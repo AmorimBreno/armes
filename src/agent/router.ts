@@ -1,4 +1,5 @@
 import type { Tier } from "../core/types.js";
+import { runCascade } from "../commander/cascade.js";
 
 /**
  * Commander, fase 1: classificador por regras (sem custo de modelo).
@@ -25,18 +26,12 @@ export function classifyByRules(prompt: string): Classification {
   return { tier, score: heavy - light, reason: reasons.join("; ") || "sem sinais" };
 }
 
-/**
+/**
  * Cascata: tenta o nível mais barato e escala quando o verificador reprova.
- * `attempt(tier)` roda o agente e devolve se passou na verificação disponível e quanto custou.
+ * Implementação única em src/commander/cascade.ts (runCascade); aqui só o formato antigo, usado pelo simulador.
  */
 export async function cascade(start: Tier, attempt: (t: Tier) => Promise<{ ok: boolean; costUsd: number }>): Promise<{ finalTier: Tier; costUsd: number; attempts: Tier[] }> {
-  const order: Tier[] = ["light", "medium", "heavy"];
-  let total = 0;
-  const attempts: Tier[] = [];
-  for (const t of order.slice(order.indexOf(start))) {
-    const r = await attempt(t);
-    total += r.costUsd; attempts.push(t);
-    if (r.ok) return { finalTier: t, costUsd: total, attempts };
-  }
-  return { finalTier: "heavy", costUsd: total, attempts };
+  const r = await runCascade<boolean>("", ["light", "medium", "heavy"].slice(["light", "medium", "heavy"].indexOf(start)) as Tier[],
+    async (c) => { const a = await attempt(c.tier); return { output: a.ok, costUsd: a.costUsd }; }, async (ok) => ({ ok }));
+  return { finalTier: r.finalTier, costUsd: r.costUsd, attempts: r.attempts.map((a) => a.tier) };
 }

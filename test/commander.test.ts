@@ -63,3 +63,49 @@ test("política fixed usa o nível configurado; classify mantém o comportamento
   assert.equal((await new Router({ ...DEFAULT_ROUTER, policy: "fixed", fixedTier: "heavy" }).route("qualquer")).tier, "heavy");
   assert.equal((await new Router(CLASSIFY_ROUTER).route("hmm")).tier, "medium");
 });
+
+import { runCascade } from "../src/commander/cascade.js";
+
+const T3: ("light" | "medium" | "heavy")[] = ["light", "medium", "heavy"];
+const mk = (passAt: string | null, fb = (t: string) => `falhou em ${t}`) => ({
+  run: async (c: { tier: string; handoff: string }) => ({ output: c.tier, costUsd: c.tier === "light" ? 1 : c.tier === "medium" ? 3 : 10, summary: `rodei ${c.tier}` }),
+  verify: async (o: string) => ({ ok: o === passAt, feedback: fb(o), costUsd: 0.5 }),
+});
+
+test("runCascade: passa no 1º nível", async () => {
+  const m = mk("light");
+  const r = await runCascade("t", T3, m.run, m.verify);
+  assert.equal(r.stop, "passed"); assert.equal(r.attempts.length, 1); assert.equal(r.costUsd, 1.5); assert.equal(r.output, "light");
+});
+
+test("runCascade: escala 1 vez, repassa o resumo e soma custo por nível (inclui verificador)", async () => {
+  const m = mk("medium"); const handoffs: string[] = [];
+  const r = await runCascade("t", T3, async (c) => (handoffs.push(c.handoff), m.run(c)), m.verify);
+  assert.equal(r.finalTier, "medium"); assert.equal(r.attempts.length, 2);
+  assert.equal(handoffs[0], ""); assert.match(handoffs[1], /rodei light.*falhou em light/s);
+  assert.deepEqual(r.costByTier, { light: 1.5, medium: 3.5, heavy: 0 }); assert.equal(r.costUsd, 5);
+});
+
+test("runCascade: escala até o fim e reprova com exhausted", async () => {
+  const m = mk(null);
+  const r = await runCascade("t", T3, m.run, m.verify);
+  assert.equal(r.stop, "exhausted"); assert.equal(r.passed, false); assert.equal(r.attempts.length, 3); assert.equal(r.output, undefined);
+});
+
+test("runCascade: parada por orçamento", async () => {
+  const m = mk(null);
+  const r = await runCascade("t", T3, m.run, m.verify, { maxUsd: 1 });
+  assert.equal(r.stop, "budget"); assert.equal(r.attempts.length, 1);
+});
+
+test("runCascade: parada por repetição (mesma falha em todos os níveis, não depende do modelo)", async () => {
+  const m = mk(null, () => "mesmo erro");
+  const r = await runCascade("t", T3, m.run, m.verify, { repeatWindow: 2 });
+  assert.equal(r.stop, "repetition"); assert.equal(r.attempts.length, 2);
+});
+
+test("runCascade: começa no nível pedido e respeita maxAttempts", async () => {
+  const m = mk(null);
+  const r = await runCascade("t", ["medium", "heavy"], m.run, m.verify, { maxAttempts: 1 });
+  assert.equal(r.attempts[0].tier, "medium"); assert.equal(r.stop, "attempts");
+});

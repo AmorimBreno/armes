@@ -7,7 +7,8 @@ Base: branch `local/bench-prs345` (já integra #3, #4 e #5). Nada foi commitado 
 | T0 Integrar a base | feito (na branch local) | `typecheck` verde e 46/46 testes. Havia 1 falha no Windows (`test/agent.test.ts` usava `/tmp` e caminhos com `\`); corrigido em `src/agent/scenarios.ts` e `session.ts`. | Decidir como entregar (PR de `local/bench-prs345`) |
 | T1 Cache | feito, medido (real) | Causa raiz achada e corrigida (abaixo). 3 sessões reais, Haiku 4.5, tarefa `orders`: `cacheRead` de 0 para 363k a 491k tokens por sessão. | Repetir no OpenRouter só se quiser outro modelo |
 | T2 Roteador leve-primeiro | feito, medido (simulado sobre dados reais) | Política `light-first` é o padrão. hh: 100% de acerto por US$ 0,065/tarefa, contra 98,9% por US$ 0,87 do roteador v1. | — |
-| T3 a T14 | não iniciadas | | |
+| T3 Cascata única | feito em parte | `runCascade(task, tiers, run, verify, stopRules)` em `src/commander/cascade.ts`: repassa resumo e falhas ao próximo nível, custo por nível (com verificador), paradas por orçamento, repetição e tentativas. As cascatas de `commander` e `agent/router` agora usam ela. 6 testes novos, 52/52 passam. | Falta: ligar ao workflow de 2 fases (`src/core/session.ts`) e reproduzir o número do #6, que exige `bench/hard` (PR #6, não está nesta branch) |
+| T4 a T14 | não iniciadas | | |
 
 ## T1: causa raiz do `cacheRead = 0`
 
