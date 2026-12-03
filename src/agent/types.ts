@@ -51,7 +51,7 @@ export interface Layers {
   /** não poda nem compacta resultados fixados (ex.: a especificação lida) */
   pin: boolean;
   /** compacta o histórico em resumo quando passa do gatilho */
-  compact?: { trigger: number; keepRecent: number };
+  compact?: { trigger: number; keepRecent: number; /** turnos mínimos entre compactações (histerese) */ cooldown?: number };
   /** ferramentas e skills carregadas sob demanda */
   lazy: boolean;
   /** passos de exploração rodam em subagente de contexto isolado que devolve resumo */

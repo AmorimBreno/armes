@@ -10,7 +10,7 @@ assertNeedsExist(root, scenarios);
 
 const FULL: Layers = {
   cache: true, stablePrefix: true, truncate: { maxChars: 3000 }, prune: { keep: 4, mode: "batch", batchTokens: 8000 }, pin: true,
-  compact: { trigger: 9000, keepRecent: 6 }, lazy: true, subagents: { tier: "haiku" },
+  compact: { trigger: 9000, keepRecent: 6, cooldown: 8 }, lazy: true, subagents: { tier: "haiku" },
 };
 const NAIVE: Layers = { cache: false, stablePrefix: false, pin: false, lazy: false };
 const A: Layers = { ...NAIVE, cache: true, stablePrefix: true };
@@ -24,7 +24,8 @@ export const variants: Variant[] = [
   { id: "V4", label: "(a)+(b2) poda por turno (keep=4), sem fixar spec", layer: "b2", L: { ...A, prune: { keep: 4, mode: "perTurn", batchTokens: 0 } } },
   { id: "V5", label: "(a)+(b2) poda em lote (>8k) + fixar spec", layer: "b2", L: { ...A, prune: { keep: 4, mode: "batch", batchTokens: 8000 }, pin: true } },
   { id: "V6", label: "(a)+(b2) poda em lote SEM fixar spec", layer: "b2 (risco)", L: { ...A, prune: { keep: 4, mode: "batch", batchTokens: 8000 }, pin: false } },
-  { id: "V7", label: "(a)+(c) compactação (gatilho 9k)", layer: "c", L: { ...A, compact: { trigger: 9000, keepRecent: 6 }, pin: true } },
+  { id: "V7", label: "(a)+(c) compactação (gatilho 9k, sem histerese)", layer: "c", L: { ...A, compact: { trigger: 9000, keepRecent: 6 }, pin: true } },
+  { id: "V7b", label: "(a)+(c) compactação (gatilho 9k, intervalo mínimo de 8 turnos)", layer: "c", L: { ...A, compact: { trigger: 9000, keepRecent: 6, cooldown: 8 }, pin: true } },
   { id: "V8", label: "(a)+(d) ferramentas e skills sob demanda", layer: "d", L: { ...A, lazy: true } },
   { id: "V9", label: "(a)+(f) subagente de exploração (modelo leve)", layer: "f", L: { ...A, subagents: { tier: "haiku" } } },
   { id: "V10", label: "(a)+(f) subagente de exploração (mesmo modelo)", layer: "f", L: { ...A, subagents: { tier: "same" } } },

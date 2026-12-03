@@ -107,7 +107,7 @@ export function buildScenarios(root: string): Scenario[] {
     // introduz um defeito que o agente "não consegue" consertar
     const f = `${dir}/textkit.mjs`;
     sh(`sed -i 's/s.slice(0, maxLength)/s.slice(0, maxLength + 1)/' ${f}`);
-    sh(`cat >> ${dir}/test/visible.test.mjs <<'EOF'\ntest("maxLength", () => assert.equal(slugify("hello world foo", { maxLength: 5 }), "hello"));\nEOF`);
+    sh(`cat >> ${dir}/test/visible.test.mjs <<'EOF'\ntest("maxLength", () => assert.equal(slugify("abcdefgh", { maxLength: 5 }), "abcde"));\nEOF`);
     const steps: Step[] = [read("TASK.md", "Leio a tarefa.")];
     for (let i = 0; i < 14; i++) {
       steps.push({ say: `Tentativa ${i + 1}: ajusto um comentário e tento de novo.`, tool: { name: "edit_file", args: { path: "textkit.mjs", old: i === 0 ? "export function slugify" : `// tentativa ${i}\nexport function slugify`, new: `// tentativa ${i + 1}\nexport function slugify` } } });

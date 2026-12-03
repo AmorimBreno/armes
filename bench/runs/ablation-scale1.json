@@ -1,0 +1,1954 @@
+[
+  {
+    "scenario": "medium",
+    "variant": "V0",
+    "label": "Baseline ingênuo (sem cache, bloco dinâmico no início)",
+    "layer": "-",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 423081,
+      "output": 4209,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 1.7765040000000003,
+      "sonnet": 0.8882520000000002,
+      "haiku": 0.04441260000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 6.435917999999987,
+    "toolMs": 373.01493600000003,
+    "verifyScore": 100,
+    "verifyFailures": []
+  },
+  {
+    "scenario": "medium",
+    "variant": "V1",
+    "label": "Cache ligado, mas bloco dinâmico no início (prefixo instável)",
+    "layer": "a (contra-exemplo)",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 0,
+      "output": 4209,
+      "cacheRead": 319014,
+      "cacheWrite": 104067
+    },
+    "costUsd": {
+      "opus": 0.6683178,
+      "sonnet": 0.3341589,
+      "haiku": 0.018303015
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 6.040883000001486,
+    "toolMs": 366.3203620000013
+  },
+  {
+    "scenario": "medium",
+    "variant": "V2",
+    "label": "(a) Prefixo estável + cache",
+    "layer": "a",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396230,
+      "cacheWrite": 26111
+    },
+    "costUsd": {
+      "opus": 0.29694099999999995,
+      "sonnet": 0.14847049999999998,
+      "haiku": 0.009404675
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.037661999997908,
+    "toolMs": 357.33606099999906
+  },
+  {
+    "scenario": "medium",
+    "variant": "V3",
+    "label": "(a)+(b1) truncamento inteligente de saídas",
+    "layer": "b1",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396230,
+      "cacheWrite": 26111
+    },
+    "costUsd": {
+      "opus": 0.29694099999999995,
+      "sonnet": 0.14847049999999998,
+      "haiku": 0.009404675
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.530115999999907,
+    "toolMs": 408.68593500000225
+  },
+  {
+    "scenario": "medium",
+    "variant": "V4",
+    "label": "(a)+(b2) poda por turno (keep=4), sem fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 22,
+    "toolCalls": 21,
+    "use": {
+      "input": 858,
+      "output": 4288,
+      "cacheRead": 415151,
+      "cacheWrite": 53876
+    },
+    "costUsd": {
+      "opus": 0.4416022,
+      "sonnet": 0.2208011,
+      "haiku": 0.013115810000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 24614,
+    "finalRequestTokens": 23257,
+    "recallFailures": 3,
+    "recoveryTurns": 3,
+    "compactions": 0,
+    "prunedResults": 18,
+    "truncatedResults": 0,
+    "layerOverheadMs": 6.723038000000997,
+    "toolMs": 388.0680370000009
+  },
+  {
+    "scenario": "medium",
+    "variant": "V5",
+    "label": "(a)+(b2) poda em lote (>8k) + fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 385890,
+      "cacheWrite": 32141
+    },
+    "costUsd": {
+      "opus": 0.325023,
+      "sonnet": 0.1625115,
+      "haiku": 0.010055024999999999
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 25264,
+    "finalRequestTokens": 24715,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 12,
+    "truncatedResults": 0,
+    "layerOverheadMs": 6.035549000000174,
+    "toolMs": 381.3760790000024
+  },
+  {
+    "scenario": "medium",
+    "variant": "V6",
+    "label": "(a)+(b2) poda em lote SEM fixar spec",
+    "layer": "b2 (risco)",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 4236,
+      "cacheRead": 409227,
+      "cacheWrite": 32192
+    },
+    "costUsd": {
+      "opus": 0.33064540000000003,
+      "sonnet": 0.16532270000000002,
+      "haiku": 0.01031227
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 25264,
+    "finalRequestTokens": 24766,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 13,
+    "truncatedResults": 0,
+    "layerOverheadMs": 6.878225999997994,
+    "toolMs": 373.74630400000024
+  },
+  {
+    "scenario": "medium",
+    "variant": "V7",
+    "label": "(a)+(c) compactação (gatilho 9k, sem histerese)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396230,
+      "cacheWrite": 26111
+    },
+    "costUsd": {
+      "opus": 0.29694099999999995,
+      "sonnet": 0.14847049999999998,
+      "haiku": 0.009404675
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.272971000000325,
+    "toolMs": 396.2221519999948
+  },
+  {
+    "scenario": "medium",
+    "variant": "V7b",
+    "label": "(a)+(c) compactação (gatilho 9k, intervalo mínimo de 8 turnos)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396230,
+      "cacheWrite": 26111
+    },
+    "costUsd": {
+      "opus": 0.29694099999999995,
+      "sonnet": 0.14847049999999998,
+      "haiku": 0.009404675
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 4.764883999996528,
+    "toolMs": 414.39956900000107
+  },
+  {
+    "scenario": "medium",
+    "variant": "V8",
+    "label": "(a)+(d) ferramentas e skills sob demanda",
+    "layer": "d",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 819,
+      "output": 4251,
+      "cacheRead": 210710,
+      "cacheWrite": 24587
+    },
+    "costUsd": {
+      "opus": 0.253373,
+      "sonnet": 0.1266865,
+      "haiku": 0.007387875000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 16631,
+    "finalRequestTokens": 16631,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.4941059999982826,
+    "toolMs": 360.37023400000544
+  },
+  {
+    "scenario": "medium",
+    "variant": "V9",
+    "label": "(a)+(f) subagente de exploração (modelo leve)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396230,
+      "cacheWrite": 26111
+    },
+    "costUsd": {
+      "opus": 0.29694099999999995,
+      "sonnet": 0.14847049999999998,
+      "haiku": 0.009404675
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26151,
+    "finalRequestTokens": 26151,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.0929059999944,
+    "toolMs": 394.34822599999825
+  },
+  {
+    "scenario": "medium",
+    "variant": "V10",
+    "label": "(a)+(f) subagente de exploração (mesmo modelo)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 396226,
+      "cacheWrite": 26110
+    },
+    "costUsd": {
+      "opus": 0.2969352,
+      "sonnet": 0.1484676,
+      "haiku": 0.00940451
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 26150,
+    "finalRequestTokens": 26150,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 4.352476000001843,
+    "toolMs": 362.6908850000018
+  },
+  {
+    "scenario": "medium",
+    "variant": "V11",
+    "label": "TODAS (a,b,c,d,f)",
+    "layer": "todas",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 819,
+      "output": 4251,
+      "cacheRead": 185276,
+      "cacheWrite": 31100
+    },
+    "costUsd": {
+      "opus": 0.28085119999999997,
+      "sonnet": 0.14042559999999998,
+      "haiku": 0.007947660000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 13785,
+    "finalRequestTokens": 13304,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 14,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.6313289999998233,
+    "toolMs": 368.3475770000041,
+    "verifyScore": 100,
+    "verifyFailures": []
+  },
+  {
+    "scenario": "medium",
+    "variant": "L-a",
+    "label": "Todas menos (a)",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 217195,
+      "output": 4251,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 0.9538,
+      "sonnet": 0.4769,
+      "haiku": 0.023844999999999998
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 13785,
+    "finalRequestTokens": 13304,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 14,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.1655679999857966,
+    "toolMs": 355.9986960000024
+  },
+  {
+    "scenario": "medium",
+    "variant": "L-b",
+    "label": "Todas menos (b) truncar+podar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 819,
+      "output": 4251,
+      "cacheRead": 175541,
+      "cacheWrite": 27554
+    },
+    "costUsd": {
+      "opus": 0.26117419999999997,
+      "sonnet": 0.13058709999999998,
+      "haiku": 0.00740706
+    },
+    "sideUse": {
+      "input": 7134,
+      "output": 414,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0.0009204,
+    "peakRequestTokens": 14612,
+    "finalRequestTokens": 11264,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 1,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.447414000002027,
+    "toolMs": 358.84241300000576
+  },
+  {
+    "scenario": "medium",
+    "variant": "L-c",
+    "label": "Todas menos (c) compactar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 819,
+      "output": 4251,
+      "cacheRead": 185276,
+      "cacheWrite": 31100
+    },
+    "costUsd": {
+      "opus": 0.28085119999999997,
+      "sonnet": 0.14042559999999998,
+      "haiku": 0.007947660000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 13785,
+    "finalRequestTokens": 13304,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 14,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.5106230000092182,
+    "toolMs": 357.5256910000062
+  },
+  {
+    "scenario": "medium",
+    "variant": "L-d",
+    "label": "Todas menos (d) sob demanda",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 4209,
+      "cacheRead": 385893,
+      "cacheWrite": 32143
+    },
+    "costUsd": {
+      "opus": 0.32503360000000003,
+      "sonnet": 0.16251680000000002,
+      "haiku": 0.010055305
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 25265,
+    "finalRequestTokens": 24716,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 12,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.717772000010882,
+    "toolMs": 352.0195550000026
+  },
+  {
+    "scenario": "medium",
+    "variant": "L-f",
+    "label": "Todas menos (f) subagente",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 21,
+    "toolCalls": 20,
+    "use": {
+      "input": 819,
+      "output": 4251,
+      "cacheRead": 185270,
+      "cacheWrite": 31096
+    },
+    "costUsd": {
+      "opus": 0.28082999999999997,
+      "sonnet": 0.14041499999999998,
+      "haiku": 0.007947100000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 13784,
+    "finalRequestTokens": 13303,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 14,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.8467669999881764,
+    "toolMs": 363.20608000000357
+  },
+  {
+    "scenario": "basic",
+    "variant": "V0",
+    "label": "Baseline ingênuo (sem cache, bloco dinâmico no início)",
+    "layer": "-",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 222984,
+      "output": 2489,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 0.941716,
+      "sonnet": 0.470858,
+      "haiku": 0.0235429
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.9417189999985567,
+    "toolMs": 193.07903400000578,
+    "verifyScore": 100,
+    "verifyFailures": []
+  },
+  {
+    "scenario": "basic",
+    "variant": "V1",
+    "label": "Cache ligado, mas bloco dinâmico no início (prefixo instável)",
+    "layer": "a (contra-exemplo)",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 0,
+      "output": 2489,
+      "cacheRead": 177230,
+      "cacheWrite": 45754
+    },
+    "costUsd": {
+      "opus": 0.31399599999999994,
+      "sonnet": 0.15699799999999997,
+      "haiku": 0.00873605
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.7145849999869824,
+    "toolMs": 221.90945999999894
+  },
+  {
+    "scenario": "basic",
+    "variant": "V2",
+    "label": "(a) Prefixo estável + cache",
+    "layer": "a",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 4.196583999997529,
+    "toolMs": 206.81682100000035
+  },
+  {
+    "scenario": "basic",
+    "variant": "V3",
+    "label": "(a)+(b1) truncamento inteligente de saídas",
+    "layer": "b1",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.9067600000016682,
+    "toolMs": 202.56967599998825
+  },
+  {
+    "scenario": "basic",
+    "variant": "V4",
+    "label": "(a)+(b2) poda por turno (keep=4), sem fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2517,
+      "cacheRead": 203986,
+      "cacheWrite": 33299
+    },
+    "costUsd": {
+      "opus": 0.2594882,
+      "sonnet": 0.1297441,
+      "haiku": 0.007507135
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 21681,
+    "finalRequestTokens": 21485,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 8,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.467192000007344,
+    "toolMs": 203.6560210000025
+  },
+  {
+    "scenario": "basic",
+    "variant": "V5",
+    "label": "(a)+(b2) poda em lote (>8k) + fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.720408999997744,
+    "toolMs": 205.13939899999968
+  },
+  {
+    "scenario": "basic",
+    "variant": "V6",
+    "label": "(a)+(b2) poda em lote SEM fixar spec",
+    "layer": "b2 (risco)",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.202266000000236,
+    "toolMs": 207.8034990000051
+  },
+  {
+    "scenario": "basic",
+    "variant": "V7",
+    "label": "(a)+(c) compactação (gatilho 9k, sem histerese)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.1122529999993276,
+    "toolMs": 204.64007500000662
+  },
+  {
+    "scenario": "basic",
+    "variant": "V7b",
+    "label": "(a)+(c) compactação (gatilho 9k, intervalo mínimo de 8 turnos)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.532593000003544,
+    "toolMs": 199.07545700000264
+  },
+  {
+    "scenario": "basic",
+    "variant": "V8",
+    "label": "(a)+(d) ferramentas e skills sob demanda",
+    "layer": "d",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2511,
+      "cacheRead": 84154,
+      "cacheWrite": 12888
+    },
+    "costUsd": {
+      "opus": 0.1333468,
+      "sonnet": 0.0666734,
+      "haiku": 0.00375444
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 1.3737209999962943,
+    "toolMs": 221.46469499999512
+  },
+  {
+    "scenario": "basic",
+    "variant": "V9",
+    "label": "(a)+(f) subagente de exploração (modelo leve)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199719,
+      "cacheWrite": 22835
+    },
+    "costUsd": {
+      "opus": 0.20559879999999997,
+      "sonnet": 0.10279939999999999,
+      "haiku": 0.006138565
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22874,
+    "finalRequestTokens": 22874,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.462346999996953,
+    "toolMs": 228.85907600000064
+  },
+  {
+    "scenario": "basic",
+    "variant": "V10",
+    "label": "(a)+(f) subagente de exploração (mesmo modelo)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199723,
+      "cacheWrite": 22836
+    },
+    "costUsd": {
+      "opus": 0.2056046,
+      "sonnet": 0.1028023,
+      "haiku": 0.00613873
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22875,
+    "finalRequestTokens": 22875,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.9433789999966393,
+    "toolMs": 206.81690100000196
+  },
+  {
+    "scenario": "basic",
+    "variant": "V11",
+    "label": "TODAS (a,b,c,d,f)",
+    "layer": "todas",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2511,
+      "cacheRead": 84154,
+      "cacheWrite": 12888
+    },
+    "costUsd": {
+      "opus": 0.1333468,
+      "sonnet": 0.0666734,
+      "haiku": 0.00375444
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 1.3528000000042084,
+    "toolMs": 221.80695799999376,
+    "verifyScore": 100,
+    "verifyFailures": []
+  },
+  {
+    "scenario": "basic",
+    "variant": "L-a",
+    "label": "Todas menos (a)",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 97506,
+      "output": 2511,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 0.440244,
+      "sonnet": 0.220122,
+      "haiku": 0.0110061
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.1538839999957418,
+    "toolMs": 211.86937599999874
+  },
+  {
+    "scenario": "basic",
+    "variant": "L-b",
+    "label": "Todas menos (b) truncar+podar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2511,
+      "cacheRead": 84154,
+      "cacheWrite": 12888
+    },
+    "costUsd": {
+      "opus": 0.1333468,
+      "sonnet": 0.0666734,
+      "haiku": 0.00375444
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 1.5466519999936281,
+    "toolMs": 238.7619330000016
+  },
+  {
+    "scenario": "basic",
+    "variant": "L-c",
+    "label": "Todas menos (c) compactar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2511,
+      "cacheRead": 84154,
+      "cacheWrite": 12888
+    },
+    "costUsd": {
+      "opus": 0.1333468,
+      "sonnet": 0.0666734,
+      "haiku": 0.00375444
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 1.8320610000046145,
+    "toolMs": 214.99853099999746
+  },
+  {
+    "scenario": "basic",
+    "variant": "L-d",
+    "label": "Todas menos (d) sob demanda",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 10,
+    "use": {
+      "input": 425,
+      "output": 2489,
+      "cacheRead": 199718,
+      "cacheWrite": 22834
+    },
+    "costUsd": {
+      "opus": 0.20559359999999996,
+      "sonnet": 0.10279679999999998,
+      "haiku": 0.00613843
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 22873,
+    "finalRequestTokens": 22873,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.728334999999788,
+    "toolMs": 219.8841400000165
+  },
+  {
+    "scenario": "basic",
+    "variant": "L-f",
+    "label": "Todas menos (f) subagente",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 12,
+    "toolCalls": 11,
+    "use": {
+      "input": 464,
+      "output": 2511,
+      "cacheRead": 84154,
+      "cacheWrite": 12888
+    },
+    "costUsd": {
+      "opus": 0.1333468,
+      "sonnet": 0.0666734,
+      "haiku": 0.00375444
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 11383,
+    "finalRequestTokens": 11383,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.2434810000049765,
+    "toolMs": 217.94710400000622
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V0",
+    "label": "Baseline ingênuo (sem cache, bloco dinâmico no início)",
+    "layer": "-",
+    "scale": 1,
+    "turns": 18,
+    "toolCalls": 17,
+    "use": {
+      "input": 533953,
+      "output": 505,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 2.145912,
+      "sonnet": 1.072956,
+      "haiku": 0.0536478
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 40219,
+    "finalRequestTokens": 40219,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.1595329999836395,
+    "toolMs": 25022.872939999987
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V1",
+    "label": "Cache ligado, mas bloco dinâmico no início (prefixo instável)",
+    "layer": "a (contra-exemplo)",
+    "scale": 1,
+    "turns": 18,
+    "toolCalls": 17,
+    "use": {
+      "input": 0,
+      "output": 505,
+      "cacheRead": 301291,
+      "cacheWrite": 232662
+    },
+    "costUsd": {
+      "opus": 1.2336682,
+      "sonnet": 0.6168341,
+      "haiku": 0.03234816
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 40219,
+    "finalRequestTokens": 40219,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 4.885398999984318,
+    "toolMs": 25029.143599999996
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V2",
+    "label": "(a) Prefixo estável + cache",
+    "layer": "a",
+    "scale": 1,
+    "turns": 18,
+    "toolCalls": 17,
+    "use": {
+      "input": 700,
+      "output": 505,
+      "cacheRead": 493073,
+      "cacheWrite": 40180
+    },
+    "costUsd": {
+      "opus": 0.3124146,
+      "sonnet": 0.1562073,
+      "haiku": 0.010275730000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 40219,
+    "finalRequestTokens": 40219,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 4.255021999953897,
+    "toolMs": 25018.85735200002
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V3",
+    "label": "(a)+(b1) truncamento inteligente de saídas",
+    "layer": "b1",
+    "scale": 1,
+    "turns": 18,
+    "toolCalls": 17,
+    "use": {
+      "input": 700,
+      "output": 505,
+      "cacheRead": 483981,
+      "cacheWrite": 36225
+    },
+    "costUsd": {
+      "opus": 0.2908212,
+      "sonnet": 0.1454106,
+      "haiku": 0.009690434999999999
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 36264,
+    "finalRequestTokens": 36264,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 2,
+    "layerOverheadMs": 5.7035849999665515,
+    "toolMs": 25020.31274399998
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V4",
+    "label": "(a)+(b2) poda por turno (keep=4), sem fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 565,
+      "cacheRead": 345456,
+      "cacheWrite": 91058
+    },
+    "costUsd": {
+      "opus": 0.5388012000000001,
+      "sonnet": 0.26940060000000005,
+      "haiku": 0.01519731
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 27448,
+    "finalRequestTokens": 20531,
+    "recallFailures": 2,
+    "recoveryTurns": 2,
+    "compactions": 0,
+    "prunedResults": 16,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.427687999908812,
+    "toolMs": 25019.089494000014
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V5",
+    "label": "(a)+(b2) poda em lote (>8k) + fixar spec",
+    "layer": "b2",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 565,
+      "cacheRead": 398089,
+      "cacheWrite": 82423
+    },
+    "costUsd": {
+      "opus": 0.5061528,
+      "sonnet": 0.2530764,
+      "haiku": 0.014644265000000002
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 29693,
+    "finalRequestTokens": 22777,
+    "recallFailures": 2,
+    "recoveryTurns": 2,
+    "compactions": 0,
+    "prunedResults": 15,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.520500999933574,
+    "toolMs": 25019.786514999927
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V6",
+    "label": "(a)+(b2) poda em lote SEM fixar spec",
+    "layer": "b2 (risco)",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 565,
+      "cacheRead": 386672,
+      "cacheWrite": 71247
+    },
+    "costUsd": {
+      "opus": 0.44798940000000004,
+      "sonnet": 0.22399470000000002,
+      "haiku": 0.013133095000000001
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 27448,
+    "finalRequestTokens": 24068,
+    "recallFailures": 2,
+    "recoveryTurns": 2,
+    "compactions": 0,
+    "prunedResults": 15,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.134239999926649,
+    "toolMs": 25020.838485000015
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V7",
+    "label": "(a)+(c) compactação (gatilho 9k, sem histerese)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 565,
+      "cacheRead": 383190,
+      "cacheWrite": 96480
+    },
+    "costUsd": {
+      "opus": 0.573458,
+      "sonnet": 0.286729,
+      "haiku": 0.0162524
+    },
+    "sideUse": {
+      "input": 36188,
+      "output": 534,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0.003885800000000001,
+    "peakRequestTokens": 29551,
+    "finalRequestTokens": 25635,
+    "recallFailures": 2,
+    "recoveryTurns": 2,
+    "compactions": 8,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.255069000064395,
+    "toolMs": 25020.246301999927
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V7b",
+    "label": "(a)+(c) compactação (gatilho 9k, intervalo mínimo de 8 turnos)",
+    "layer": "c",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 535,
+      "cacheRead": 456090,
+      "cacheWrite": 50821
+    },
+    "costUsd": {
+      "opus": 0.35898300000000005,
+      "sonnet": 0.17949150000000003,
+      "haiku": 0.011255025
+    },
+    "sideUse": {
+      "input": 18650,
+      "output": 360,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0.002045,
+    "peakRequestTokens": 34237,
+    "finalRequestTokens": 27932,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 2,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 5.500341000006301,
+    "toolMs": 25022.190777000098
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V8",
+    "label": "(a)+(d) ferramentas e skills sob demanda",
+    "layer": "d",
+    "scale": 1,
+    "turns": 19,
+    "toolCalls": 18,
+    "use": {
+      "input": 740,
+      "output": 529,
+      "cacheRead": 281780,
+      "cacheWrite": 44912
+    },
+    "costUsd": {
+      "opus": 0.294456,
+      "sonnet": 0.147228,
+      "haiku": 0.008770299999999998
+    },
+    "sideUse": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0,
+    "peakRequestTokens": 28752,
+    "finalRequestTokens": 28752,
+    "recallFailures": 0,
+    "recoveryTurns": 0,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 3.504985999985365,
+    "toolMs": 25026.558890000073
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V9",
+    "label": "(a)+(f) subagente de exploração (modelo leve)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 9,
+    "toolCalls": 19,
+    "use": {
+      "input": 347,
+      "output": 366,
+      "cacheRead": 173774,
+      "cacheWrite": 26877
+    },
+    "costUsd": {
+      "opus": 0.17784780000000003,
+      "sonnet": 0.08892390000000001,
+      "haiku": 0.005315065000000001
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004002755,
+    "peakRequestTokens": 26916,
+    "finalRequestTokens": 26916,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.520982999994885,
+    "toolMs": 25022.491570999962
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V10",
+    "label": "(a)+(f) subagente de exploração (mesmo modelo)",
+    "layer": "f",
+    "scale": 1,
+    "turns": 9,
+    "toolCalls": 19,
+    "use": {
+      "input": 347,
+      "output": 366,
+      "cacheRead": 173774,
+      "cacheWrite": 26877
+    },
+    "costUsd": {
+      "opus": 0.17784780000000003,
+      "sonnet": 0.08892390000000001,
+      "haiku": 0.005315065000000001
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.06731530000000001,
+    "peakRequestTokens": 26916,
+    "finalRequestTokens": 26916,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 2.9509189997334033,
+    "toolMs": 25018.75242699997
+  },
+  {
+    "scenario": "codebase",
+    "variant": "V11",
+    "label": "TODAS (a,b,c,d,f)",
+    "layer": "todas",
+    "scale": 1,
+    "turns": 10,
+    "toolCalls": 20,
+    "use": {
+      "input": 386,
+      "output": 390,
+      "cacheRead": 77401,
+      "cacheWrite": 11753
+    },
+    "costUsd": {
+      "opus": 0.08358919999999999,
+      "sonnet": 0.041794599999999994,
+      "haiku": 0.002476735
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004002755,
+    "peakRequestTokens": 11493,
+    "finalRequestTokens": 11493,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 2,
+    "layerOverheadMs": 2.435141999856569,
+    "toolMs": 25021.92095999996
+  },
+  {
+    "scenario": "codebase",
+    "variant": "L-a",
+    "label": "Todas menos (a)",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 10,
+    "toolCalls": 20,
+    "use": {
+      "input": 89540,
+      "output": 390,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "costUsd": {
+      "opus": 0.36596,
+      "sonnet": 0.18298,
+      "haiku": 0.009149000000000001
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004002755,
+    "peakRequestTokens": 11493,
+    "finalRequestTokens": 11493,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 2,
+    "layerOverheadMs": 1.3204219998442568,
+    "toolMs": 25017.801043000014
+  },
+  {
+    "scenario": "codebase",
+    "variant": "L-b",
+    "label": "Todas menos (b) truncar+podar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 11,
+    "toolCalls": 21,
+    "use": {
+      "input": 425,
+      "output": 420,
+      "cacheRead": 86720,
+      "cacheWrite": 19392
+    },
+    "costUsd": {
+      "opus": 0.12440400000000001,
+      "sonnet": 0.06220200000000001,
+      "haiku": 0.0035437000000000008
+    },
+    "sideUse": {
+      "input": 4438,
+      "output": 352,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004458655000000001,
+    "peakRequestTokens": 13056,
+    "finalRequestTokens": 13056,
+    "recallFailures": 2,
+    "recoveryTurns": 2,
+    "compactions": 1,
+    "prunedResults": 0,
+    "truncatedResults": 0,
+    "layerOverheadMs": 1.150757999974303,
+    "toolMs": 25015.795648999978
+  },
+  {
+    "scenario": "codebase",
+    "variant": "L-c",
+    "label": "Todas menos (c) compactar",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 10,
+    "toolCalls": 20,
+    "use": {
+      "input": 386,
+      "output": 390,
+      "cacheRead": 77400,
+      "cacheWrite": 11752
+    },
+    "costUsd": {
+      "opus": 0.083584,
+      "sonnet": 0.041792,
+      "haiku": 0.0024766
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004002755,
+    "peakRequestTokens": 11492,
+    "finalRequestTokens": 11492,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 2,
+    "layerOverheadMs": 1.5501870000734925,
+    "toolMs": 25020.547579999955
+  },
+  {
+    "scenario": "codebase",
+    "variant": "L-d",
+    "label": "Todas menos (d) sob demanda",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 9,
+    "toolCalls": 19,
+    "use": {
+      "input": 347,
+      "output": 366,
+      "cacheRead": 164682,
+      "cacheWrite": 22922
+    },
+    "costUsd": {
+      "opus": 0.15625440000000002,
+      "sonnet": 0.07812720000000001,
+      "haiku": 0.004729770000000001
+    },
+    "sideUse": {
+      "input": 464,
+      "output": 235,
+      "cacheRead": 127398,
+      "cacheWrite": 20519
+    },
+    "sideCostUsd": 0.004002755,
+    "peakRequestTokens": 22961,
+    "finalRequestTokens": 22961,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 0,
+    "prunedResults": 0,
+    "truncatedResults": 2,
+    "layerOverheadMs": 2.429716999817174,
+    "toolMs": 25019.63589500013
+  },
+  {
+    "scenario": "codebase",
+    "variant": "L-f",
+    "label": "Todas menos (f) subagente",
+    "layer": "leave-one-out",
+    "scale": 1,
+    "turns": 20,
+    "toolCalls": 19,
+    "use": {
+      "input": 780,
+      "output": 559,
+      "cacheRead": 157490,
+      "cacheWrite": 56067
+    },
+    "costUsd": {
+      "opus": 0.326133,
+      "sonnet": 0.1630665,
+      "haiku": 0.008940774999999998
+    },
+    "sideUse": {
+      "input": 2407,
+      "output": 122,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "sideCostUsd": 0.00030170000000000007,
+    "peakRequestTokens": 16245,
+    "finalRequestTokens": 12734,
+    "recallFailures": 1,
+    "recoveryTurns": 1,
+    "compactions": 1,
+    "prunedResults": 10,
+    "truncatedResults": 2,
+    "layerOverheadMs": 2.8129560000961646,
+    "toolMs": 25020.350035000127
+  }
+]

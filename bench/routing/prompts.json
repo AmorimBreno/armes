@@ -1,0 +1,413 @@
+{
+ "note": "Rótulos de dificuldade definidos pelo autor (subjetivos). dev: usado para desenhar regras; test: só avaliado no fim. heldout: 45 prompts gerados por um subagente Sonnet sem acesso às regras (conjunto realmente inédito).",
+ "dev": [
+  {
+   "prompt": "Renomeie a variável tmp para resultado em src/utils.ts",
+   "gold": "light"
+  },
+  {
+   "prompt": "Corrija o typo 'recieve' para 'receive' no README",
+   "gold": "light"
+  },
+  {
+   "prompt": "Formate o arquivo config.json com 2 espaços",
+   "gold": "light"
+  },
+  {
+   "prompt": "Adicione um teste unitário simples para a função sum",
+   "gold": "light"
+  },
+  {
+   "prompt": "Gere o boilerplate de um componente React chamado Button",
+   "gold": "light"
+  },
+  {
+   "prompt": "Troque aspas simples por duplas em todos os arquivos .ts da pasta lib",
+   "gold": "light"
+  },
+  {
+   "prompt": "Escreva um docstring para a função parseDate",
+   "gold": "light"
+  },
+  {
+   "prompt": "Add a .gitignore for a Node project",
+   "gold": "light"
+  },
+  {
+   "prompt": "Converta este objeto JSON para YAML",
+   "gold": "light"
+  },
+  {
+   "prompt": "Remova os console.log do arquivo server.js",
+   "gold": "light"
+  },
+  {
+   "prompt": "Crie um script npm 'lint' que roda eslint em src",
+   "gold": "light"
+  },
+  {
+   "prompt": "Atualize a versão no package.json para 1.2.0",
+   "gold": "light"
+  },
+  {
+   "prompt": "Implemente paginação no endpoint GET /users usando limit e offset",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Adicione validação de e-mail e senha no formulário de cadastro com mensagens de erro",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Escreva testes de integração para o módulo de pagamentos cobrindo falhas de rede",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Refatore a classe OrderService para separar a lógica de desconto em um módulo próprio",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Implement a retry with exponential backoff for the HTTP client",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Crie um endpoint de upload de arquivos com limite de tamanho e checagem de tipo",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Corrija o bug em que o filtro por data ignora o fuso horário nas consultas",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Add dark mode toggle persisted in localStorage to the settings page",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Migre as chamadas fetch da página de pedidos para o hook useQuery",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Implemente cache em memória com expiração para o repositório de produtos",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Escreva um parser de CSV que lide com aspas e quebras de linha",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Adicione autenticação por token JWT às rotas privadas e testes",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Projete a arquitetura de um sistema multi-tenant com isolamento de dados e escolha entre banco por tenant ou esquema compartilhado",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Investigue a condição de corrida intermitente que corrompe o estado da fila em produção",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Planeje a migração de um monólito Rails para serviços, definindo ordem, riscos e estratégia de dados",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Design a conflict-free sync protocol for an offline-first mobile app with concurrent edits",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Faça uma revisão de segurança do fluxo de autenticação OAuth e proponha correções priorizadas",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Otimize o algoritmo de roteamento para reduzir a complexidade de O(n^2) mantendo as garantias de ordem",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Decida a estratégia de consistência entre os microsserviços de pedido e estoque considerando falhas parciais",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Debug a memory leak that only appears after 6 hours under load, across three services",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Proponha um modelo de permissões granular (RBAC + ABAC) para toda a plataforma e plano de rollout",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Reescreva o motor de regras para suportar execução paralela sem quebrar a semântica atual, analisando todos os casos de borda",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Avalie trade-offs entre event sourcing e CRUD para o domínio financeiro e recomende uma arquitetura",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Diagnostique por que o build incremental invalida o cache em 40% dos commits e redesenhe o pipeline",
+   "gold": "heavy"
+  }
+ ],
+ "test": [
+  {
+   "prompt": "Mude a cor do botão de azul para verde no arquivo styles.css",
+   "gold": "light"
+  },
+  {
+   "prompt": "Gere um .editorconfig padrão",
+   "gold": "light"
+  },
+  {
+   "prompt": "Adicione um script 'test' ao package.json",
+   "gold": "light"
+  },
+  {
+   "prompt": "Rename function getData to fetchData across the file",
+   "gold": "light"
+  },
+  {
+   "prompt": "Insira comentários de licença MIT no topo dos arquivos",
+   "gold": "light"
+  },
+  {
+   "prompt": "Implemente um endpoint de busca com filtros por nome e categoria e ordenação",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Write unit tests for the date formatting helpers including leap years",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Adicione tratamento de erros e logs estruturados ao worker de e-mails",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Crie um hook React para debounce de input com testes",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Refatore o módulo de relatórios para usar streams em vez de carregar tudo em memória",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Corrija o cálculo de juros compostos que arredonda errado nos centavos",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Arquitete a plataforma de dados em tempo real com garantias de entrega exata e plano de capacidade",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Find the root cause of the deadlock between the scheduler and the db pool under failover",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Planeje a estratégia de testes e rollout para trocar o motor de pagamentos sem downtime",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Design the permission model and audit trail for a regulated healthcare product",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Analise o vazamento de dados entre sessões que ocorre apenas com balanceamento e cache compartilhado",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Escolha e justifique a estratégia de particionamento do banco para 10x de crescimento mantendo consultas atuais",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Formate o CHANGELOG seguindo o padrão keep-a-changelog",
+   "gold": "light"
+  },
+  {
+   "prompt": "Implemente a exportação de relatórios em PDF com cabeçalho e paginação",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Resolve the inconsistent ordering bug in the distributed job queue across replicas",
+   "gold": "heavy"
+  }
+ ],
+ "heldout": [
+  {
+   "prompt": "Bug no cálculo de desconto: quando o cupom é percentual e o carrinho está vazio dá NaN. A causa é divisão por zero em calcTotal, só precisa tratar e cobrir com teste.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Race condition: two workers occasionally pick the same job from our Postgres-backed queue. Find the root cause and propose a fix without killing throughput.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Rename the function getData to fetchUserProfile across the repo. About 12 call sites, pure find-and-replace, no behavior change.",
+   "gold": "light"
+  },
+  {
+   "prompt": "Cria um endpoint POST /api/tasks no Express que valida título e prazo e salva no Postgres",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Gera um Dockerfile básico para uma app Flask com python 3.12: copia requirements.txt, instala as dependências, copia o código, expõe a porta 5000 e roda com gunicorn",
+   "gold": "light"
+  },
+  {
+   "prompt": "Arquitetura para um editor colaborativo em tempo real: OT vs CRDT, offline, histórico e permissões. Compare e recomende.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Remove os console.log que sobraram em src/pages/Checkout.tsx",
+   "gold": "light"
+  },
+  {
+   "prompt": "Write unit tests with pytest for parse_date in utils/dates.py, covering invalid inputs and timezone offsets",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Cria um componente de tabela com ordenação por coluna em React, recebendo colunas e linhas por props.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Is optimistic locking safe here, or do we need serializable isolation? Orders, stock and loyalty points are updated in one flow.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Por que o deadlock só acontece em produção às sextas? Transações A e B travam em updates de inventory e orders.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Preciso de cache de consultas com invalidação correta em cima de event sourcing. Como garantir que leitores nunca vejam estado inconsistente?",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Fix the failing test in test_invoice.py: the expected total should include tax, so update the function to apply 8% tax.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Coloca o import do lodash no topo de cart.js, tá faltando",
+   "gold": "light"
+  },
+  {
+   "prompt": "renomeia a variável `usr` pra `user` no arquivo auth.py",
+   "gold": "light"
+  },
+  {
+   "prompt": "Esse código usa eval em input do usuário dentro de um sandbox caseiro com vm do Node. Dá pra escapar? Corrija de forma segura.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Refatora o componente OrderList para separar a lógica de filtro em um hook useOrderFilter",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Add an eslint config extending recommended with semicolons required",
+   "gold": "light"
+  },
+  {
+   "prompt": "Migrar 800 milhões de linhas de MySQL para Postgres com zero downtime, mantendo escrita dupla. Como fazer e validar a consistência?",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Implementa upload de avatar com limite de 2MB e validação de tipo (png/jpg) no backend Django.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Adiciona rate limiting simples no login (5 tentativas por minuto por IP) usando middleware do FastAPI",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Design a multi-tenant data model with row-level isolation, per-tenant encryption keys, and a path to shard by tenant later.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Implement pagination (limit/offset) on the GET /users endpoint and return the total count in a header",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Add a .gitignore for a Node project",
+   "gold": "light"
+  },
+  {
+   "prompt": "Faz o CLI aceitar a flag --output json e imprimir o resultado nesse formato.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "O botão de logout não limpa o token do localStorage, só do state. Corrige isso.",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Convert this class component to a function component with hooks (about 120 lines, uses componentDidUpdate for fetching).",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Adiciona um docstring simples nas três funções do arquivo helpers.py descrevendo o que cada uma faz",
+   "gold": "light"
+  },
+  {
+   "prompt": "Implement a distributed rate limiter across 6 regions with eventual consistency; justify token bucket vs sliding window log and list the failure modes.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Nosso serviço de pagamentos às vezes cobra em duplicidade quando o gateway faz retry. Projete uma solução de idempotência que funcione com várias réplicas e filas, discutindo trade-offs.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Memory grows ~50MB/hour in our Node API in production and heap snapshots show nothing obvious. How would you diagnose it?",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Corrige o typo 'recieve' para 'receive' em todo o README",
+   "gold": "light"
+  },
+  {
+   "prompt": "Formata src/utils.ts com prettier, usando aspas simples",
+   "gold": "light"
+  },
+  {
+   "prompt": "Move a constante MAX_RETRIES para um arquivo constants.py e atualiza os 4 imports que usam ela. É só mover mesmo, sem mudar lógica.",
+   "gold": "light"
+  },
+  {
+   "prompt": "Planeja a migração do monólito Rails para serviços separados, começando por billing, sem downtime. Quais etapas, riscos e plano de rollback?",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Our CI takes 45 min and flakes 20% of the time. Plan how to restructure the test pipeline: sharding, caching, quarantining flaky tests, and metrics to prove it works.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Add retry with exponential backoff to the HTTP client wrapper in api/client.ts, max 3 attempts",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Bump the version in package.json to 2.4.1",
+   "gold": "light"
+  },
+  {
+   "prompt": "Revisa nosso fluxo de autenticação JWT com refresh tokens e aponta vulnerabilidades (XSS, CSRF, roubo de token, rotação).",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Create boilerplate for a new React functional component called UserCard with props typed in TypeScript",
+   "gold": "light"
+  },
+  {
+   "prompt": "Troca a porta padrão do servidor de 3000 para 8080 no config.yaml",
+   "gold": "light"
+  },
+  {
+   "prompt": "Reescreve o scheduler para suportar prioridades e preempção sem starvation e mostra que não há inversão de prioridade.",
+   "gold": "heavy"
+  },
+  {
+   "prompt": "Escreve um script que lê um CSV de vendas e gera um relatório mensal agrupado por categoria",
+   "gold": "medium"
+  },
+  {
+   "prompt": "Change the button color in styles.css from #333 to #1a73e8",
+   "gold": "light"
+  },
+  {
+   "prompt": "Add a dark mode toggle to the settings page that persists the choice",
+   "gold": "medium"
+  }
+ ]
+}

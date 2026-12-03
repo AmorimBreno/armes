@@ -1,0 +1,138 @@
+[
+  {
+    "scenario": "medium",
+    "config": "G1",
+    "label": "só limite de turnos (12)",
+    "turns": 12,
+    "stopReason": "maxTurns",
+    "usd": 0.094
+  },
+  {
+    "scenario": "medium",
+    "config": "G2",
+    "label": "só orçamento (US$ 0,05)",
+    "turns": 9,
+    "stopReason": "orçamento",
+    "usd": 0.0542
+  },
+  {
+    "scenario": "medium",
+    "config": "G3",
+    "label": "detector de repetição (3 falhas idênticas)",
+    "turns": 21,
+    "stopReason": "concluiu",
+    "usd": 0.1267
+  },
+  {
+    "scenario": "medium",
+    "config": "G4",
+    "label": "combinadas (turnos 40, US$ 0,30, repetição 3)",
+    "turns": 21,
+    "stopReason": "concluiu",
+    "usd": 0.1267
+  },
+  {
+    "scenario": "basic",
+    "config": "G1",
+    "label": "só limite de turnos (12)",
+    "turns": 12,
+    "stopReason": "concluiu",
+    "usd": 0.0667
+  },
+  {
+    "scenario": "basic",
+    "config": "G2",
+    "label": "só orçamento (US$ 0,05)",
+    "turns": 9,
+    "stopReason": "orçamento",
+    "usd": 0.0575
+  },
+  {
+    "scenario": "basic",
+    "config": "G3",
+    "label": "detector de repetição (3 falhas idênticas)",
+    "turns": 12,
+    "stopReason": "concluiu",
+    "usd": 0.0667
+  },
+  {
+    "scenario": "basic",
+    "config": "G4",
+    "label": "combinadas (turnos 40, US$ 0,30, repetição 3)",
+    "turns": 12,
+    "stopReason": "concluiu",
+    "usd": 0.0667
+  },
+  {
+    "scenario": "codebase",
+    "config": "G1",
+    "label": "só limite de turnos (12)",
+    "turns": 13,
+    "stopReason": "maxTurns",
+    "usd": 0.1138
+  },
+  {
+    "scenario": "codebase",
+    "config": "G2",
+    "label": "só orçamento (US$ 0,05)",
+    "turns": 8,
+    "stopReason": "orçamento",
+    "usd": 0.0503
+  },
+  {
+    "scenario": "codebase",
+    "config": "G3",
+    "label": "detector de repetição (3 falhas idênticas)",
+    "turns": 19,
+    "stopReason": "concluiu",
+    "usd": 0.1472
+  },
+  {
+    "scenario": "codebase",
+    "config": "G4",
+    "label": "combinadas (turnos 40, US$ 0,30, repetição 3)",
+    "turns": 19,
+    "stopReason": "concluiu",
+    "usd": 0.1472
+  },
+  {
+    "scenario": "stuck",
+    "config": "G0",
+    "label": "sem regras de parada",
+    "turns": 30,
+    "stopReason": "concluiu",
+    "usd": 0.0703
+  },
+  {
+    "scenario": "stuck",
+    "config": "G1",
+    "label": "só limite de turnos (12)",
+    "turns": 12,
+    "stopReason": "maxTurns",
+    "usd": 0.0324
+  },
+  {
+    "scenario": "stuck",
+    "config": "G2",
+    "label": "só orçamento (US$ 0,05)",
+    "turns": 22,
+    "stopReason": "orçamento",
+    "usd": 0.0525
+  },
+  {
+    "scenario": "stuck",
+    "config": "G3",
+    "label": "detector de repetição (3 falhas idênticas)",
+    "turns": 7,
+    "stopReason": "sem progresso (mesma falha repetida)",
+    "usd": 0.0227
+  },
+  {
+    "scenario": "stuck",
+    "config": "G4",
+    "label": "combinadas (turnos 40, US$ 0,30, repetição 3)",
+    "turns": 7,
+    "stopReason": "sem progresso (mesma falha repetida)",
+    "usd": 0.0227
+  }
+]

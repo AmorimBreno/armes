@@ -31,6 +31,7 @@ export class Session {
   private loaded = new Set<string>();
   readonly m: SessionMetrics;
   private overhead = 0;
+  private lastCompact = -999;
 
   constructor(private sc: Scenario, private L: Layers, private ws: Workspace, private scale = 1, private isChild = false) {
     this.m = { turns: 0, toolCalls: 0, use: zeroUse(), costUsd: { opus: 0, sonnet: 0, haiku: 0 }, sideUse: zeroUse(), sideCostUsd: 0, peakRequestTokens: 0, finalRequestTokens: 0, recallFailures: 0, recoveryTurns: 0, compactions: 0, prunedResults: 0, truncatedResults: 0, layerOverheadMs: 0, toolMs: 0 };
@@ -102,7 +103,7 @@ export class Session {
   }
   private compactIfNeeded(): void {
     const C = this.L.compact;
-    if (!C || this.msgTokens() < C.trigger) return;
+    if (!C || this.msgTokens() < C.trigger || this.turn - this.lastCompact < (C.cooldown ?? 0)) return;
     const t0 = performance.now();
     const keepFrom = Math.max(1, this.msgs.length - C.keepRecent);
     const old = this.msgs.slice(1, keepFrom);
@@ -123,6 +124,7 @@ export class Session {
     this.m.sideCostUsd += costOf(side, "haiku");
     this.msgs = [this.msgs[0], summary, ...kept, ...this.msgs.slice(keepFrom)];
     this.m.compactions++;
+    this.lastCompact = this.turn;
     this.overhead += performance.now() - t0;
   }
 
@@ -165,11 +167,11 @@ export class Session {
       const out = this.act(st.tool.name, st.tool.args, st.say);
       const S = this.L.stop;
       if (S) {
-        recent.push(out.slice(-300).replace(/\d+\.\d+/g, "N"));
+        if (st.tool.name === "bash") recent.push(out.slice(-300).replace(/\d+\.\d+/g, "N"));
         if (this.m.turns >= S.maxTurns) return (this.m.stopReason = "maxTurns");
         if (this.m.costUsd.sonnet + this.m.sideCostUsd >= S.maxUsd) return (this.m.stopReason = "orçamento");
         const w = recent.slice(-S.repeatWindow);
-        if (w.length === S.repeatWindow && new Set(w).size === 1 && /\[exit [1-9]/.test(out)) return (this.m.stopReason = "sem progresso (mesma falha repetida)");
+        if (st.tool.name === "bash" && w.length === S.repeatWindow && new Set(w).size === 1 && /\[exit [1-9]/.test(out)) return (this.m.stopReason = "sem progresso (mesma falha repetida)");
       }
     }
     return undefined;
