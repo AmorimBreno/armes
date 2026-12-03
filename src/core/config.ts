@@ -28,6 +28,9 @@ export function loadWorkflow(cfg: ArmesConfig): WorkflowDef {
     if (ids.has(s.id)) throw new Error(`Workflow inválido: passo repetido "${s.id}"`);
     ids.add(s.id);
     if (s.type === "agent" && !TIERS.includes(s.tier)) throw new Error(`Passo ${s.id}: tier inválido`);
+    if (s.type === "agent" && s.cascade) {
+      if (!s.cascade.tiers?.length || s.cascade.tiers.some((t) => !TIERS.includes(t))) throw new Error(`Passo ${s.id}: cascade.tiers inválido`);
+    }
     if (s.type === "approval" && s.revise && !ids.has(s.revise))
       throw new Error(`Passo ${s.id}: revise deve apontar para um passo anterior`);
   }

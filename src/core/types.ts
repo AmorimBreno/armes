@@ -83,8 +83,17 @@ export interface ArmesConfig {
   workflow: string;
 }
 
+/** Cascata do passo (T7): começa em `tiers[0]`, verifica e sobe de nível quando o verificador reprova. */
+export interface CascadeDef {
+  /** níveis em ordem de tentativa (do mais barato ao mais forte) */
+  tiers: Tier[];
+  /** "judge" = juiz LLM do Verifier (nível medium) com tarefa + plano como especificação; "none" = aceita a 1ª saída */
+  verify?: "judge" | "none";
+  maxAttempts?: number;
+}
+
 export type StepDef =
-  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string }
+  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string; cascade?: CascadeDef }
   | { id: string; type: "approval"; message: string; show?: string; revise?: string };
 
 export interface WorkflowDef {

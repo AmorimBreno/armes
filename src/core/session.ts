@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { runCascade } from "../commander/cascade.js";
+import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
 import { StopGuard } from "./guard.js";
 import { LlmAbortError, type Llm } from "./llm.js";
 import type { Store } from "./store.js";
@@ -432,6 +434,21 @@ export class Session {
           stopReason = why;
           break;
         }
+        if (step.cascade) {
+          const r = await this.cascadeStep(step, task, outputs, feedback, runId, attempts);
+          feedback = "";
+          if (r.kind === "aborted") {
+            userStop();
+            break;
+          }
+          if (r.kind === "stopped" || r.kind === "failed") {
+            finalStatus = r.kind === "failed" ? "error" : "stopped";
+            stopReason = r.reason;
+            break;
+          }
+          i++;
+          continue;
+        }
         const n = (attempts[step.id] = (attempts[step.id] ?? 0) + 1);
         const agent = this.newAgent(runId, `${step.id}-${n}`, n > 1 ? `${step.agent} #${n}` : step.agent, step.id, step.tier);
         agent.stepId = step.id;
@@ -496,6 +513,128 @@ export class Session {
     this.setRun({ status: finalStatus, stopReason, endedAt: this.now() });
     this.run = undefined;
     this.guard = undefined;
+  }
+
+  /**
+   * Passo de agente com cascata (T7): usa a mesma `runCascade` do bench. Cada tentativa vira um agente na UI
+   * ("Implementer", "Implementer #2"...) e o juiz aparece como agente "Verifier"; tudo passa pelo StopGuard.
+   */
+  private async cascadeStep(
+    step: AgentStep,
+    task: string,
+    outputs: Record<string, string>,
+    feedback: string,
+    runId: string,
+    attempts: Record<string, number>,
+  ): Promise<{ kind: "ok" } | { kind: "stopped" | "failed"; reason: string } | { kind: "aborted" }> {
+    const cd = step.cascade!;
+    const guard = this.guard!;
+    const signal = this.abort!.signal;
+    const verifyMode = cd.verify ?? "judge";
+    let halt: { kind: "stopped" | "failed"; reason: string } | { kind: "aborted" } | undefined;
+    let lastText = "";
+    const spec = `${task}\n\nPlano aprovado:\n${outputs.plan ?? ""}`;
+
+    const paid = (a: AgentInfo, res: { text: string; model: string; usage: Usage }) => {
+      this.setAgent(a, { status: "done", output: res.text, usage: res.usage, model: res.model, endedAt: this.now() });
+      const rep = guard.record(res.text, res.usage.costUsd, res.usage.estimated);
+      this.setRun({});
+      return rep;
+    };
+    const fail = (a: AgentInfo, err: unknown) => {
+      if (err instanceof LlmAbortError) {
+        const p = err.partial;
+        this.setAgent(a, { status: "stopped", output: p.text, usage: p.usage, model: p.model, endedAt: this.now() });
+        guard.record(p.text, p.usage.costUsd, p.usage.estimated);
+        halt = { kind: "aborted" };
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.setAgent(a, { status: "error", error: msg, endedAt: this.now() });
+        halt = signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${a.name} falhou: ${msg}` };
+      }
+    };
+
+    const out = await runCascade<string>(
+      task,
+      cd.tiers,
+      async (ctx) => {
+        const why = guard.check();
+        if (why) {
+          halt = { kind: "stopped", reason: why };
+          throw new Error("halt");
+        }
+        const n = (attempts[step.id] = (attempts[step.id] ?? 0) + 1);
+        const agent = this.newAgent(runId, `${step.id}-${n}`, n > 1 ? `${step.agent} #${n}` : step.agent, step.id, ctx.tier);
+        agent.stepId = step.id;
+        this.setAgent(agent, { status: "running", startedAt: this.now(), output: "" });
+        if (ctx.attempt > 1) this.say("commander", `O verificador reprovou a tentativa anterior. Subindo para o nível ${ctx.tier} (\`${this.llm.modelFor(ctx.tier)}\`).`);
+        try {
+          const res = await this.llm.run({
+            agent: step.agent,
+            tier: ctx.tier,
+            system: step.system,
+            prompt: `${this.render(step.prompt, task, outputs, feedback)}${ctx.handoff ? `\n\n${ctx.handoff}` : ""}`,
+            demoTask: task,
+            demoFacts: { feedback: feedback || undefined, attempt: ctx.attempt },
+            signal,
+            onDelta: (text) => {
+              agent.output = (agent.output ?? "") + text;
+              this.emit({ type: "delta", target: "agent", id: agent.id, text });
+            },
+          });
+          lastText = res.text;
+          const rep = paid(agent, res);
+          if (rep) halt = { kind: "stopped", reason: rep };
+          return { output: res.text, costUsd: res.usage.costUsd, summary: res.text.slice(0, 200) };
+        } catch (err) {
+          if (!halt) fail(agent, err);
+          throw err;
+        }
+      },
+      async (output) => {
+        if (halt) return { ok: true }; // parada pendente: não gasta com juiz
+        if (verifyMode === "none") return { ok: true };
+        const why = guard.check();
+        if (why) {
+          halt = { kind: "stopped", reason: why };
+          return { ok: true };
+        }
+        const n = (attempts[`${step.id}-verifier`] = (attempts[`${step.id}-verifier`] ?? 0) + 1);
+        const v = this.newAgent(runId, `${step.id}-verifier-${n}`, n > 1 ? `Verifier #${n}` : "Verifier", "verificador", "medium");
+        v.stepId = step.id;
+        this.setAgent(v, { status: "running", startedAt: this.now() });
+        try {
+          const res = await this.llm.run({
+            agent: "Verifier",
+            tier: "medium",
+            system: JUDGE_SYSTEM_V2,
+            prompt: judgePrompt(spec, output),
+            demoTask: task,
+            signal,
+          });
+          paid(v, res);
+          const j = parseJudge(res.text);
+          // resposta ilegível reprova (falha segura), como no judge.ts
+          return { ok: j?.accept ?? false, feedback: j ? j.reason : "resposta do juiz ilegível", costUsd: res.usage.costUsd };
+        } catch (err) {
+          fail(v, err);
+          throw err;
+        }
+      },
+      { maxAttempts: cd.maxAttempts ?? cd.tiers.length, repeatWindow: 2 },
+    ).catch((err) => {
+      if (halt) return undefined;
+      throw err;
+    });
+
+    if (halt) return halt;
+    if (!out) return { kind: "failed", reason: "cascata sem resultado" };
+    outputs[step.id] = out.output ?? lastText;
+    if (!out.passed) {
+      // última tentativa vale, mas o usuário precisa saber que o verificador não aprovou
+      this.say("commander", `O verificador não aprovou nenhuma tentativa (${out.stop}). Entrego a última (nível ${out.finalTier}); confira com cuidado.`);
+    }
+    return { kind: "ok" };
   }
 
   /** O Commander sintetiza o resultado no chat (nível medium), com os modelos e custos reais. */

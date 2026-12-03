@@ -13,6 +13,8 @@ export interface DemoFacts {
   /** Ajustes pedidos pelo humano e número da tentativa do passo (1 = primeira). */
   feedback?: string;
   attempt?: number;
+  /** Só o modo demo: resposta pronta do Verifier (JSON do juiz). */
+  verdict?: string;
 }
 
 const TASK_VERB =
@@ -38,6 +40,7 @@ function route(msg: string): string {
 
 export function demoReply(agent: string, task: string, facts: DemoFacts = {}): string {
   if (agent === "Commander-router") return route(task);
+  if (agent === "Verifier") return facts.verdict ?? '{"accept":true,"reason":"demo: sem defeito concreto"}';
   if (agent === "Planner") {
     const rev = (facts.attempt ?? 1) > 1;
     const adj = facts.feedback
