@@ -1,0 +1,5 @@
+Implementa em `src/cron.mjs` a função `nextRun(expr, from)`: dada uma expressão cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana) e um `Date`, devolve um novo `Date` com a próxima execução ESTRITAMENTE depois de `from` (segundos e ms de `from` não importam; tudo em UTC). Se a expressão for inválida, lança `Error`. Se não existir nenhuma execução nos próximos 10 anos (ex.: `0 0 30 2 *`), devolve `null`.
+
+Precisa suportar: `*`, listas (`1,15,30`), faixas (`9-17`), passos (`*/15`, `10-40/10`, `5/20` = de 5 até o máximo do campo de 20 em 20), nomes de mês (`JAN`..`DEC`) e de dia (`SUN`..`SAT`, case-insensitive, inclusive em faixas como `MON-FRI`), e dia-da-semana 0-7 (0 e 7 = domingo). Regra do dia: se o campo de dia-do-mês E o de dia-da-semana forem ambos restritos (nenhum começa com `*`), a data vale se casar com UM OU OUTRO (comportamento do cron clássico); se qualquer um dos dois começar com `*`, os dois têm que casar. Cuidado com meses curtos, 29/02 e o ano 2100 (não é bissexto).
+
+Veja o README.md. Os testes em test/ são só uma amostra.

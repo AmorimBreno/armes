@@ -1,0 +1,3 @@
+Write `resolve(base, ref)` and `normalize(url)` in `src/url.mjs`. No `URL` / `new URL` allowed — WHATWG behaves differently from what we need and this has to follow RFC 3986 (§5.2 reference resolution in strict mode, §6.2.2/6.2.3 normalization) for every scheme, not just http. The rules for `normalize` are in README.md; `resolve` throws if `base` has no scheme.
+
+Things that usually go wrong: empty vs. absent components (`g?` keeps the `?`, a lone `#` keeps the `#`), `//g` replacing the authority, `?y` keeping the base path, `../../../g` not climbing past the root, dot-segments at the end of a path, and never touching `.`/`..` inside a query or fragment. The RFC §5.4 examples (base `http://a/b/c/d;p?q`) must all match. There's a tiny test in test/.

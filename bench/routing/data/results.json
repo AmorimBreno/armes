@@ -1,0 +1,1850 @@
+{
+  "generatedAt": "2026-12-03T03:05:50.161Z",
+  "counts": {
+    "tasks": 60,
+    "labeled": 60,
+    "unsolved": [],
+    "weakLabels": 8,
+    "nonMonotone": [
+      "bug-08"
+    ]
+  },
+  "labelDistribution": {
+    "light": 55,
+    "medium": 5,
+    "heavy": 0
+  },
+  "labelByClass": {
+    "brainstorm": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "bug_simple": {
+      "light": 7,
+      "medium": 0,
+      "heavy": 0
+    },
+    "bug_hard": {
+      "light": 4,
+      "medium": 2,
+      "heavy": 0
+    },
+    "ui_design": {
+      "light": 2,
+      "medium": 2,
+      "heavy": 0
+    },
+    "explain": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "feature_small": {
+      "light": 6,
+      "medium": 0,
+      "heavy": 0
+    },
+    "feature_multi": {
+      "light": 5,
+      "medium": 0,
+      "heavy": 0
+    },
+    "format": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "planning": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "refactor": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "review": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "search": {
+      "light": 4,
+      "medium": 0,
+      "heavy": 0
+    },
+    "tests_gen": {
+      "light": 3,
+      "medium": 1,
+      "heavy": 0
+    }
+  },
+  "measuredRuns": {
+    "total": 72,
+    "byModel": {
+      "haiku": {
+        "n": 60,
+        "passRate": {
+          "k": 55,
+          "n": 60,
+          "p": 0.9166666666666666,
+          "ci95": [
+            0.8193083153188752,
+            0.963880075949514
+          ]
+        },
+        "meanCostUsd": 0.00784025,
+        "meanNetCostUsd": 0.0060355833333333355,
+        "meanDurationS": 2104.8751
+      },
+      "sonnet": {
+        "n": 6,
+        "passRate": {
+          "k": 6,
+          "n": 6,
+          "p": 1,
+          "ci95": [
+            0.6096569663469354,
+            1
+          ]
+        },
+        "meanCostUsd": 0.1557095,
+        "meanNetCostUsd": 0.045036999999999994,
+        "meanDurationS": 2471.6345
+      },
+      "opus": {
+        "n": 6,
+        "passRate": {
+          "k": 5,
+          "n": 6,
+          "p": 0.8333333333333334,
+          "ci95": [
+            0.4364905634363539,
+            0.9699474141282696
+          ]
+        },
+        "meanCostUsd": 0.3393463333333333,
+        "meanNetCostUsd": 0.11801166666666667,
+        "meanDurationS": 2476.156
+      }
+    }
+  },
+  "classifiers": {
+    "regras": {
+      "accuracy": {
+        "k": 8,
+        "n": 60,
+        "p": 0.13333333333333333,
+        "ci95": [
+          0.06914026978309641,
+          0.241653945900721
+        ]
+      },
+      "underestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "overestimation": {
+        "k": 52,
+        "n": 60,
+        "p": 0.8666666666666667,
+        "ci95": [
+          0.758346054099279,
+          0.9308597302169036
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 3,
+          "n": 55,
+          "p": 0.05454545454545454,
+          "ci95": [
+            0.01872287596750009,
+            0.14853294304489928
+          ]
+        },
+        "medium": {
+          "k": 5,
+          "n": 5,
+          "p": 1,
+          "ci95": [
+            0.565508505247919,
+            1.0000000000000002
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "medium": 47,
+          "light": 3,
+          "heavy": 5
+        },
+        "medium": {
+          "medium": 5
+        }
+      },
+      "layers": {
+        "rules": 31,
+        "default": 29
+      },
+      "strongLabelsOnly": {
+        "accuracy": {
+          "k": 8,
+          "n": 52,
+          "p": 0.15384615384615385,
+          "ci95": [
+            0.08007589590882648,
+            0.2752434359154765
+          ]
+        },
+        "underestimation": {
+          "k": 0,
+          "n": 52,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06879459041288215
+          ]
+        },
+        "overestimation": {
+          "k": 44,
+          "n": 52,
+          "p": 0.8461538461538461,
+          "ci95": [
+            0.7247565640845234,
+            0.9199241040911735
+          ]
+        },
+        "perTier": {
+          "light": {
+            "k": 3,
+            "n": 47,
+            "p": 0.06382978723404255,
+            "ci95": [
+              0.021944987020772803,
+              0.17162877934377904
+            ]
+          },
+          "medium": {
+            "k": 5,
+            "n": 5,
+            "p": 1,
+            "ci95": [
+              0.565508505247919,
+              1.0000000000000002
+            ]
+          },
+          "heavy": {
+            "k": 0,
+            "n": 0,
+            "p": 0,
+            "ci95": [
+              0,
+              0
+            ]
+          }
+        },
+        "confusion": {
+          "light": {
+            "medium": 41,
+            "light": 3,
+            "heavy": 3
+          },
+          "medium": {
+            "medium": 5
+          }
+        },
+        "layers": {
+          "default": 27,
+          "rules": 25
+        }
+      }
+    },
+    "similaridade": {
+      "accuracy": {
+        "k": 5,
+        "n": 60,
+        "p": 0.08333333333333333,
+        "ci95": [
+          0.0361199240504859,
+          0.18069168468112481
+        ]
+      },
+      "underestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "overestimation": {
+        "k": 55,
+        "n": 60,
+        "p": 0.9166666666666666,
+        "ci95": [
+          0.8193083153188752,
+          0.963880075949514
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 0,
+          "n": 55,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06528714378942788
+          ]
+        },
+        "medium": {
+          "k": 5,
+          "n": 5,
+          "p": 1,
+          "ci95": [
+            0.565508505247919,
+            1.0000000000000002
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "medium": 55
+        },
+        "medium": {
+          "medium": 5
+        }
+      },
+      "layers": {
+        "default": 60
+      },
+      "strongLabelsOnly": {
+        "accuracy": {
+          "k": 5,
+          "n": 52,
+          "p": 0.09615384615384616,
+          "ci95": [
+            0.041773735183410265,
+            0.20609881861160995
+          ]
+        },
+        "underestimation": {
+          "k": 0,
+          "n": 52,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06879459041288215
+          ]
+        },
+        "overestimation": {
+          "k": 47,
+          "n": 52,
+          "p": 0.9038461538461539,
+          "ci95": [
+            0.79390118138839,
+            0.9582262648165898
+          ]
+        },
+        "perTier": {
+          "light": {
+            "k": 0,
+            "n": 47,
+            "p": 0,
+            "ci95": [
+              6.414589892600543e-18,
+              0.0755601711983887
+            ]
+          },
+          "medium": {
+            "k": 5,
+            "n": 5,
+            "p": 1,
+            "ci95": [
+              0.565508505247919,
+              1.0000000000000002
+            ]
+          },
+          "heavy": {
+            "k": 0,
+            "n": 0,
+            "p": 0,
+            "ci95": [
+              0,
+              0
+            ]
+          }
+        },
+        "confusion": {
+          "light": {
+            "medium": 47
+          },
+          "medium": {
+            "medium": 5
+          }
+        },
+        "layers": {
+          "default": 52
+        }
+      }
+    },
+    "regras+similaridade": {
+      "accuracy": {
+        "k": 8,
+        "n": 60,
+        "p": 0.13333333333333333,
+        "ci95": [
+          0.06914026978309641,
+          0.241653945900721
+        ]
+      },
+      "underestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "overestimation": {
+        "k": 52,
+        "n": 60,
+        "p": 0.8666666666666667,
+        "ci95": [
+          0.758346054099279,
+          0.9308597302169036
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 3,
+          "n": 55,
+          "p": 0.05454545454545454,
+          "ci95": [
+            0.01872287596750009,
+            0.14853294304489928
+          ]
+        },
+        "medium": {
+          "k": 5,
+          "n": 5,
+          "p": 1,
+          "ci95": [
+            0.565508505247919,
+            1.0000000000000002
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "medium": 47,
+          "light": 3,
+          "heavy": 5
+        },
+        "medium": {
+          "medium": 5
+        }
+      },
+      "layers": {
+        "rules": 31,
+        "default": 29
+      },
+      "strongLabelsOnly": {
+        "accuracy": {
+          "k": 8,
+          "n": 52,
+          "p": 0.15384615384615385,
+          "ci95": [
+            0.08007589590882648,
+            0.2752434359154765
+          ]
+        },
+        "underestimation": {
+          "k": 0,
+          "n": 52,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06879459041288215
+          ]
+        },
+        "overestimation": {
+          "k": 44,
+          "n": 52,
+          "p": 0.8461538461538461,
+          "ci95": [
+            0.7247565640845234,
+            0.9199241040911735
+          ]
+        },
+        "perTier": {
+          "light": {
+            "k": 3,
+            "n": 47,
+            "p": 0.06382978723404255,
+            "ci95": [
+              0.021944987020772803,
+              0.17162877934377904
+            ]
+          },
+          "medium": {
+            "k": 5,
+            "n": 5,
+            "p": 1,
+            "ci95": [
+              0.565508505247919,
+              1.0000000000000002
+            ]
+          },
+          "heavy": {
+            "k": 0,
+            "n": 0,
+            "p": 0,
+            "ci95": [
+              0,
+              0
+            ]
+          }
+        },
+        "confusion": {
+          "light": {
+            "medium": 41,
+            "light": 3,
+            "heavy": 3
+          },
+          "medium": {
+            "medium": 5
+          }
+        },
+        "layers": {
+          "default": 27,
+          "rules": 25
+        }
+      }
+    }
+  },
+  "baselines": {
+    "sempre-light": {
+      "accuracy": {
+        "k": 55,
+        "n": 60,
+        "p": 0.9166666666666666,
+        "ci95": [
+          0.8193083153188752,
+          0.963880075949514
+        ]
+      },
+      "underestimation": {
+        "k": 5,
+        "n": 60,
+        "p": 0.08333333333333333,
+        "ci95": [
+          0.0361199240504859,
+          0.18069168468112481
+        ]
+      },
+      "overestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 55,
+          "n": 55,
+          "p": 1,
+          "ci95": [
+            0.934712856210572,
+            0.9999999999999998
+          ]
+        },
+        "medium": {
+          "k": 0,
+          "n": 5,
+          "p": 0,
+          "ci95": [
+            -3.139202815737979e-17,
+            0.43449149475208104
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "light": 55
+        },
+        "medium": {
+          "light": 5
+        }
+      },
+      "layers": {
+        "const": 60
+      }
+    },
+    "sempre-medium": {
+      "accuracy": {
+        "k": 5,
+        "n": 60,
+        "p": 0.08333333333333333,
+        "ci95": [
+          0.0361199240504859,
+          0.18069168468112481
+        ]
+      },
+      "underestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "overestimation": {
+        "k": 55,
+        "n": 60,
+        "p": 0.9166666666666666,
+        "ci95": [
+          0.8193083153188752,
+          0.963880075949514
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 0,
+          "n": 55,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06528714378942788
+          ]
+        },
+        "medium": {
+          "k": 5,
+          "n": 5,
+          "p": 1,
+          "ci95": [
+            0.565508505247919,
+            1.0000000000000002
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "medium": 55
+        },
+        "medium": {
+          "medium": 5
+        }
+      },
+      "layers": {
+        "const": 60
+      }
+    },
+    "sempre-heavy": {
+      "accuracy": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "underestimation": {
+        "k": 0,
+        "n": 60,
+        "p": 0,
+        "ci95": [
+          -6.521353384539763e-18,
+          0.060173930477932895
+        ]
+      },
+      "overestimation": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "perTier": {
+        "light": {
+          "k": 0,
+          "n": 55,
+          "p": 0,
+          "ci95": [
+            0,
+            0.06528714378942788
+          ]
+        },
+        "medium": {
+          "k": 0,
+          "n": 5,
+          "p": 0,
+          "ci95": [
+            -3.139202815737979e-17,
+            0.43449149475208104
+          ]
+        },
+        "heavy": {
+          "k": 0,
+          "n": 0,
+          "p": 0,
+          "ci95": [
+            0,
+            0
+          ]
+        }
+      },
+      "confusion": {
+        "light": {
+          "heavy": 55
+        },
+        "medium": {
+          "heavy": 5
+        }
+      },
+      "layers": {
+        "const": 60
+      }
+    }
+  },
+  "rulesCoverage": {
+    "decided": 36,
+    "of": 60,
+    "precisionWhenDecided": {
+      "k": 9,
+      "n": 36,
+      "p": 0.25,
+      "ci95": [
+        0.13750323839225387,
+        0.41070767683203424
+      ]
+    }
+  },
+  "routerCost": null,
+  "pipeline": {
+    "note": "Células (tarefa, nível) sem execução medida são estimadas (ver measuredCellFraction); tarefas sem solução em nenhum nível não entram.",
+    "subset": 60,
+    "sempre-light": {
+      "n": 60,
+      "quality": {
+        "k": 55,
+        "n": 60,
+        "p": 0.9166666666666666,
+        "ci95": [
+          0.8193083153188752,
+          0.963880075949514
+        ]
+      },
+      "totalCostUsd": 0.4704150000000001,
+      "totalNetCostUsd": 0.362135,
+      "costPerTaskUsd": 0.007840250000000002,
+      "costPerSolvedUsd": 0.008553000000000002,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 1,
+      "costCI95": [
+        0.007195583333333334,
+        0.008569150000000001
+      ]
+    },
+    "sempre-medium": {
+      "n": 60,
+      "quality": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "totalCostUsd": 6.266035000000005,
+      "totalNetCostUsd": 1.8384039999999988,
+      "costPerTaskUsd": 0.10443391666666675,
+      "costPerSolvedUsd": 0.10443391666666675,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 0.1,
+      "costCI95": [
+        0.08613860000000008,
+        0.12269018333333345
+      ]
+    },
+    "sempre-heavy": {
+      "n": 60,
+      "quality": {
+        "k": 59,
+        "n": 60,
+        "p": 0.9833333333333333,
+        "ci95": [
+          0.911446617732205,
+          0.9970519161391264
+        ]
+      },
+      "totalCostUsd": 12.980439999999993,
+      "totalNetCostUsd": 4.128300000000004,
+      "costPerTaskUsd": 0.21634066666666654,
+      "costPerSolvedUsd": 0.2200074576271185,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 0.1,
+      "costCI95": [
+        0.17836244999999995,
+        0.25390478333333316
+      ]
+    },
+    "light + cascata": {
+      "n": 60,
+      "quality": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "totalCostUsd": 1.2478549999999997,
+      "totalNetCostUsd": 0.5862340000000001,
+      "costPerTaskUsd": 0.020797583333333328,
+      "costPerSolvedUsd": 0.020797583333333328,
+      "attemptsPerTask": 1.0833333333333333,
+      "measuredCellFraction": 1,
+      "costCI95": [
+        0.010645583333333337,
+        0.03179745
+      ]
+    },
+    "roteado": {
+      "n": 60,
+      "quality": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "totalCostUsd": 6.151292000000004,
+      "totalNetCostUsd": 1.8293119999999992,
+      "costPerTaskUsd": 0.1025215333333334,
+      "costPerSolvedUsd": 0.1025215333333334,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 0.13333333333333333,
+      "costCI95": [
+        0.08222610000000004,
+        0.12369678333333342
+      ]
+    },
+    "roteado + cascata": {
+      "n": 60,
+      "quality": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "totalCostUsd": 6.151292000000004,
+      "totalNetCostUsd": 1.8293119999999992,
+      "costPerTaskUsd": 0.1025215333333334,
+      "costPerSolvedUsd": 0.1025215333333334,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 0.13333333333333333,
+      "costCI95": [
+        0.08222610000000004,
+        0.12369678333333342
+      ]
+    },
+    "oráculo": {
+      "n": 60,
+      "quality": {
+        "k": 60,
+        "n": 60,
+        "p": 1,
+        "ci95": [
+          0.939826069522067,
+          0.9999999999999998
+        ]
+      },
+      "totalCostUsd": 1.212229,
+      "totalNetCostUsd": 0.5593110000000001,
+      "costPerTaskUsd": 0.020203816666666666,
+      "costPerSolvedUsd": 0.020203816666666666,
+      "attemptsPerTask": 1,
+      "measuredCellFraction": 1,
+      "costCI95": [
+        0.010519116666666668,
+        0.030668833333333336
+      ]
+    }
+  },
+  "cascadeRescue": {
+    "failedFirstAttempt": 0,
+    "rescuedByCascade": 0,
+    "underestimated": 0,
+    "overestimated": 52
+  },
+  "byClass": {
+    "brainstorm": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "bug_simple": {
+      "k": 0,
+      "n": 7,
+      "p": 0,
+      "ci95": [
+        0,
+        0.35433884297520657
+      ]
+    },
+    "bug_hard": {
+      "k": 2,
+      "n": 6,
+      "p": 0.3333333333333333,
+      "ci95": [
+        0.09676933255921684,
+        0.7000116786584712
+      ]
+    },
+    "ui_design": {
+      "k": 4,
+      "n": 4,
+      "p": 1,
+      "ci95": [
+        0.5100999795960008,
+        1
+      ]
+    },
+    "explain": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "feature_small": {
+      "k": 0,
+      "n": 6,
+      "p": 0,
+      "ci95": [
+        0,
+        0.3903430336530645
+      ]
+    },
+    "feature_multi": {
+      "k": 0,
+      "n": 5,
+      "p": 0,
+      "ci95": [
+        -3.139202815737979e-17,
+        0.43449149475208104
+      ]
+    },
+    "format": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "planning": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "refactor": {
+      "k": 1,
+      "n": 4,
+      "p": 0.25,
+      "ci95": [
+        0.045586062644636216,
+        0.6993639475573634
+      ]
+    },
+    "review": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "search": {
+      "k": 0,
+      "n": 4,
+      "p": 0,
+      "ci95": [
+        0,
+        0.48990002040399916
+      ]
+    },
+    "tests_gen": {
+      "k": 1,
+      "n": 4,
+      "p": 0.25,
+      "ci95": [
+        0.045586062644636216,
+        0.6993639475573634
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "brain-01",
+      "cls": "brainstorm",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "brain-02",
+      "cls": "brainstorm",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "brain-03",
+      "cls": "brainstorm",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "brain-04",
+      "cls": "brainstorm",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-01",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-02",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-03",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-04",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-05",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-06",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-07",
+      "cls": "bug_simple",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-08",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "medium",
+      "weak": false,
+      "monotone": false,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": false,
+      "sonnet": true,
+      "opus": false
+    },
+    {
+      "id": "bug-09",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "medium",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": false,
+      "sonnet": true,
+      "opus": true
+    },
+    {
+      "id": "bug-10",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-11",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-12",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "bug-13",
+      "cls": "bug_hard",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "design-01",
+      "cls": "ui_design",
+      "kind": "exec",
+      "label": "medium",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": false,
+      "sonnet": true,
+      "opus": true
+    },
+    {
+      "id": "design-02",
+      "cls": "ui_design",
+      "kind": "exec",
+      "label": "medium",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": false,
+      "sonnet": true,
+      "opus": true
+    },
+    {
+      "id": "design-03",
+      "cls": "ui_design",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "light",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "design-04",
+      "cls": "ui_design",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "light",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": true,
+      "opus": true
+    },
+    {
+      "id": "explain-01",
+      "cls": "explain",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "explain-02",
+      "cls": "explain",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "explain-03",
+      "cls": "explain",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "explain-04",
+      "cls": "explain",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-01",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-02",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-03",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-04",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-05",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-06",
+      "cls": "feature_small",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-07",
+      "cls": "feature_multi",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-08",
+      "cls": "feature_multi",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "heavy",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-09",
+      "cls": "feature_multi",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-10",
+      "cls": "feature_multi",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "feat-11",
+      "cls": "feature_multi",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "heavy",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "fmt-01",
+      "cls": "format",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "fmt-02",
+      "cls": "format",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "fmt-03",
+      "cls": "format",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "fmt-04",
+      "cls": "format",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "plan-01",
+      "cls": "planning",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "heavy",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "plan-02",
+      "cls": "planning",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "plan-03",
+      "cls": "planning",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "plan-04",
+      "cls": "planning",
+      "kind": "judged",
+      "label": "light",
+      "weak": true,
+      "monotone": true,
+      "pred": "heavy",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "ref-01",
+      "cls": "refactor",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "ref-02",
+      "cls": "refactor",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "ref-03",
+      "cls": "refactor",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "ref-04",
+      "cls": "refactor",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "light",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "rev-01",
+      "cls": "review",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "rev-02",
+      "cls": "review",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "rev-03",
+      "cls": "review",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "rev-04",
+      "cls": "review",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "heavy",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "search-01",
+      "cls": "search",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "search-02",
+      "cls": "search",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "search-03",
+      "cls": "search",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "search-04",
+      "cls": "search",
+      "kind": "answer",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "default",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "test-01",
+      "cls": "tests_gen",
+      "kind": "exec",
+      "label": "medium",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": false,
+      "sonnet": true,
+      "opus": true
+    },
+    {
+      "id": "test-02",
+      "cls": "tests_gen",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "test-03",
+      "cls": "tests_gen",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    },
+    {
+      "id": "test-04",
+      "cls": "tests_gen",
+      "kind": "exec",
+      "label": "light",
+      "weak": false,
+      "monotone": true,
+      "pred": "medium",
+      "layer": "rules",
+      "haiku": true,
+      "sonnet": null,
+      "opus": null
+    }
+  ]
+}

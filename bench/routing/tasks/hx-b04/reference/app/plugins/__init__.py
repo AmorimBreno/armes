@@ -1,0 +1,13 @@
+from app.plugins import normalize  # noqa: F401
+from app.plugins import protect_code  # noqa: F401
+from app.plugins import redact  # noqa: F401
+from app.plugins import headings  # noqa: F401
+from app.plugins import emphasis  # noqa: F401
+from app.plugins import links  # noqa: F401
+from app.plugins import autolink  # noqa: F401
+from app.plugins import abbrev  # noqa: F401
+from app.plugins import typography  # noqa: F401
+from app.plugins import paragraphs  # noqa: F401
+from app.plugins import restore_code  # noqa: F401
+from app.plugins import stats  # noqa: F401
+from app.plugins import truncate  # noqa: F401

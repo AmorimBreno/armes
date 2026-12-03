@@ -5,7 +5,7 @@ const MUTANTS = [
   ['separator = "-"', 'separator = "_"'],
   ["/[^a-z0-9]+/g", "/[^a-z0-9]/g"],
   ["s = s.slice(0, maxLength);", "s = s.slice(0, maxLength - 1);"],
-  ["s = s.replace(new RegExp(`(?:${esc})+$`), \"\");", ""],
+  ['s = s.replace(/[^a-z0-9]+$/, "");', ""],
   ["throw new TypeError", "throw new Error"],
 ];
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from "node:fs";

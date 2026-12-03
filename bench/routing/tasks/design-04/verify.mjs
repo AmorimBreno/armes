@@ -48,7 +48,7 @@ for (const [name, v] of [["claro", light], ["escuro", dm]]) {
   need(v, "color-accent", "color-surface", 4.5, name + " accent/surface");
 }
 noHexOutsideRoot(css);
-const mins = new Set([...css.matchAll(/@media[^{]*min-width\s*:\s*(\d+)px/g)].map((m) => m[1]));
+const mins = new Set([...css.matchAll(/@media[^{]*min-width\s*:\s*([\d.]+)(?:px|r?em)/g)].map((m) => m[1]));
 if (mins.size < 2) fail("precisa de >= 2 media queries min-width distintas");
 if (!/display\s*:\s*grid/.test(css)) fail("sem display:grid");
 if (!/:focus-visible/.test(css)) fail("sem :focus-visible");

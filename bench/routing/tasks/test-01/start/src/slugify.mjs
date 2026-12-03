@@ -6,7 +6,7 @@ export function slugify(text, { separator = "-", maxLength = Infinity } = {}) {
   s = s.replace(new RegExp(`^(?:${esc})+|(?:${esc})+$`, "g"), "");
   if (s.length > maxLength) {
     s = s.slice(0, maxLength);
-    s = s.replace(new RegExp(`(?:${esc})+$`), "");
+    s = s.replace(/[^a-z0-9]+$/, "");
   }
   return s;
 }

@@ -1,0 +1,4 @@
+[
+  {"id":"ord-0001","customer":"Ana","lines":[{"sku":"CAD-02","name":"Caderno","qty":2,"unitPrice":18.9,"total":37.8}],"subtotal":37.8,"discount":0,"tax":0,"total":37.8,"installments":[37.8]},
+  {"id":"ord-0002","customer":"Bruno","lines":[{"sku":"MOC-03","name":"Mochila","qty":1,"unitPrice":149.99,"total":149.99}],"subtotal":149.99,"discount":15,"tax":9.45,"total":144.44,"installments":[48.15,48.15,48.14]}
+]
