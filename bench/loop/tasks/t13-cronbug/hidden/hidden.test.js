@@ -1,0 +1,24 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { nextRun } from "../src/cron.js";
+const d = (s) => new Date(s);
+const n = (e, f) => nextRun(e, d(f)).toISOString();
+
+test("estritamente depois", () => assert.equal(n("0 12 * * *", "2024-03-10T12:00:00Z"), "2024-03-11T12:00:00.000Z"));
+test("passa do dia", () => assert.equal(n("0 0 * * *", "2024-12-31T23:59:59Z"), "2025-01-01T00:00:00.000Z"));
+test("passo */15", () => assert.equal(n("*/15 * * * *", "2024-03-10T10:16:00Z"), "2024-03-10T10:30:00.000Z"));
+test("passo vira hora", () => assert.equal(n("*/15 * * * *", "2024-03-10T10:46:00Z"), "2024-03-10T11:00:00.000Z"));
+test("intervalo com passo", () => assert.equal(n("10-30/10 * * * *", "2024-03-10T10:11:00Z"), "2024-03-10T10:20:00.000Z"));
+test("lista", () => assert.equal(n("5,20,40 8 * * *", "2024-03-10T08:21:00Z"), "2024-03-10T08:40:00.000Z"));
+test("lista com intervalos", () => assert.equal(n("0 9-11,15 * * *", "2024-03-10T11:30:00Z"), "2024-03-10T15:00:00.000Z"));
+test("mês", () => assert.equal(n("0 0 1 6 *", "2024-03-10T00:00:00Z"), "2024-06-01T00:00:00.000Z"));
+test("dia da semana (segunda=1)", () => assert.equal(n("0 9 * * 1", "2024-03-10T10:00:00Z"), "2024-03-11T09:00:00.000Z"));
+test("domingo 0 e 7", () => { assert.equal(n("0 9 * * 0", "2024-03-10T10:00:00Z"), "2024-03-17T09:00:00.000Z"); assert.equal(n("0 9 * * 7", "2024-03-10T10:00:00Z"), "2024-03-17T09:00:00.000Z"); });
+test("OU entre dia-do-mês e dia-da-semana", () => assert.equal(n("0 0 13 * 5", "2024-09-01T00:00:00Z"), "2024-09-06T00:00:00.000Z"));
+test("OU: dia do mês vence quando vem antes", () => assert.equal(n("0 0 2 * 5", "2024-09-01T00:00:00Z"), "2024-09-02T00:00:00.000Z"));
+test("29 de fevereiro", () => assert.equal(n("0 0 29 2 *", "2024-03-01T00:00:00Z"), "2028-02-29T00:00:00.000Z"));
+test("31 pula meses curtos", () => assert.equal(n("0 0 31 * *", "2024-04-01T00:00:00Z"), "2024-05-31T00:00:00.000Z"));
+test("zera segundos", () => assert.equal(n("* * * * *", "2024-03-10T10:00:59.999Z"), "2024-03-10T10:01:00.000Z"));
+test("nunca casa", () => assert.throws(() => nextRun("0 0 30 2 *", d("2024-01-01T00:00:00Z")), RangeError));
+test("inválidas", () => { for (const e of ["", "* * * * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "5-2 * * * *", "*/0 * * * *", "a * * * *", "1-2-3 * * * *", "*/ * * * *"]) assert.throws(() => nextRun(e, d("2024-01-01T00:00:00Z")), SyntaxError, e); });
+test("espaços extras toleráveis", () => assert.equal(n("  0   12  * * * ", "2024-03-10T00:00:00Z"), "2024-03-10T12:00:00.000Z"));
