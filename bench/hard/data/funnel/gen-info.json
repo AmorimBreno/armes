@@ -1,0 +1,29 @@
+{
+ "h1-inflate": {
+  "costUsd": 0.012226
+ },
+ "h2-regex": {
+  "costUsd": 0.018399
+ },
+ "h3-intervals": {
+  "costUsd": 0.018916
+ },
+ "h4-hm": {
+  "costUsd": 0.02476
+ },
+ "h5-btree": {
+  "costUsd": 0.012824
+ },
+ "h6-depsolve": {
+  "costUsd": 0.025381
+ },
+ "h7-diff": {
+  "costUsd": 0.012531
+ },
+ "h8-crdt": {
+  "costUsd": 0.011841
+ },
+ "h9-sql": {
+  "costUsd": 0.018219
+ }
+}

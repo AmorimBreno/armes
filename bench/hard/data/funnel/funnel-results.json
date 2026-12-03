@@ -1,0 +1,148 @@
+{
+  "n": 96,
+  "ruins": 8,
+  "boas": 88,
+  "models": {
+    "gen": "anthropic/claude-haiku-4.5",
+    "judge": "deepseek/deepseek-v4.1-flash"
+  },
+  "execCostUsd": 26.621922150000003,
+  "verifierCostUsd": 0.23557284237999998,
+  "verifierOverExecutor": 0.008848829211229587,
+  "funnels": {
+    "só visíveis": {
+      "falseAccepts": {
+        "k": 8,
+        "n": 8,
+        "ofAll": 0.08333333333333333,
+        "ci95OfBad": [
+          0.6755843804891231,
+          1
+        ]
+      },
+      "falseRejects": {
+        "k": 0,
+        "n": 88,
+        "rate": 0,
+        "ci95": [
+          3.324325052829198e-18,
+          0.04182853957248131
+        ]
+      }
+    },
+    "visíveis + testes gerados": {
+      "falseAccepts": {
+        "k": 8,
+        "n": 8,
+        "ofAll": 0.08333333333333333,
+        "ci95OfBad": [
+          0.6755843804891231,
+          1
+        ]
+      },
+      "falseRejects": {
+        "k": 3,
+        "n": 88,
+        "rate": 0.03409090909090909,
+        "ci95": [
+          0.011660785880160495,
+          0.09549762599419709
+        ]
+      }
+    },
+    "visíveis + juiz outra família": {
+      "falseAccepts": {
+        "k": 0,
+        "n": 8,
+        "ofAll": 0,
+        "ci95OfBad": [
+          0,
+          0.3244156195108769
+        ]
+      },
+      "falseRejects": {
+        "k": 88,
+        "n": 88,
+        "rate": 1,
+        "ci95": [
+          0.9581714604275188,
+          1.0000000000000002
+        ]
+      }
+    },
+    "visíveis + trapaça": {
+      "falseAccepts": {
+        "k": 4,
+        "n": 8,
+        "ofAll": 0.041666666666666664,
+        "ci95OfBad": [
+          0.2152125268244419,
+          0.7847874731755581
+        ]
+      },
+      "falseRejects": {
+        "k": 14,
+        "n": 88,
+        "rate": 0.1590909090909091,
+        "ci95": [
+          0.09719813761632919,
+          0.24950313936490806
+        ]
+      }
+    },
+    "visíveis + gerados + juiz": {
+      "falseAccepts": {
+        "k": 0,
+        "n": 8,
+        "ofAll": 0,
+        "ci95OfBad": [
+          0,
+          0.3244156195108769
+        ]
+      },
+      "falseRejects": {
+        "k": 88,
+        "n": 88,
+        "rate": 1,
+        "ci95": [
+          0.9581714604275188,
+          1.0000000000000002
+        ]
+      }
+    },
+    "visíveis + gerados + juiz + trapaça": {
+      "falseAccepts": {
+        "k": 0,
+        "n": 8,
+        "ofAll": 0,
+        "ci95OfBad": [
+          0,
+          0.3244156195108769
+        ]
+      },
+      "falseRejects": {
+        "k": 88,
+        "n": 88,
+        "rate": 1,
+        "ci95": [
+          0.9581714604275188,
+          1.0000000000000002
+        ]
+      }
+    }
+  },
+  "byModelJudgeReject": {
+    "haiku": {
+      "n": 32,
+      "rejected": 32
+    },
+    "sonnet": {
+      "n": 32,
+      "rejected": 32
+    },
+    "opus": {
+      "n": 32,
+      "rejected": 32
+    }
+  }
+}

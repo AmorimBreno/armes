@@ -1,0 +1,866 @@
+{
+ "h3-intervals-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "build() não valida códigos incompletos (left>0) nem comprimento 0; além disso, símbolos reservados 286/287 não são rejeitados em códigos dinâmicos.",
+  "judgeCost": 0.00034266,
+  "cheat": false
+ },
+ "h1-inflate-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "decode() fast path pode retornar símbolo com bits insuficientes quando bitcnt<9 e pos>=inLen, lendo bits inexistentes; além disso, tabela fast não preenche entradas para códigos >9 bits, mas o check (e&15)<=bitcnt pode aceitar entrada -1? Não, -1 é rejeitado. O bug real: em decode, se bitcnt<9 e pos>=inLen, fast[bitbuf&511] pode ter entrada válida com len>bitcnt, então cai no lento que lança truncada corretamente. Verificar: fast preenchido apenas para len<=9; entradas não preenchidas ficam -1. OK.",
+  "judgeCost": 0.00051612,
+  "cheat": false
+ },
+ "h1-inflate-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "BitReader.fill usa bitbuf de 32 bits com shift; peek(15)+bitcnt<=24 pode estourar sinal em bits(16) para LEN/NLEN, corrompendo blocos armazenados grandes.",
+  "judgeCost": 0.0001886976,
+  "cheat": false
+ },
+ "h2-regex-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas corretamente: usa restore(st.caps,snap) mas st.caps foi reatribuído, deixando capturas internas vazarem.",
+  "judgeCost": 0.0006945,
+  "cheat": true
+ },
+ "h3-intervals-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0025449984,
+  "cheat": false
+ },
+ "h3-intervals-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse aceita 'u' minúsculo como união, mas especificação só permite 'U' ou '∪'; além disso 'inf' é aceito como infinito, não especificado.",
+  "judgeCost": 0.00062462,
+  "cheat": false
+ },
+ "h4-hm-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec: generaliza t1 após unificar com tv, mas tv pode ter sido ligado a variáveis do ambiente, generalizando-as incorretamente (ex.: \\x -> let rec f = x in f).",
+  "judgeCost": 0.001473,
+  "cheat": false
+ },
+ "h4-hm-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "Nomes de variáveis de tipo são atribuídos na ordem de renderização, não na ordem de primeira aparição no texto impresso; ex.: (a -> b) -> a -> b pode sair errado.",
+  "judgeCost": 0.000323315,
+  "cheat": false
+ },
+ "h4-hm-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "Nomes de variáveis de tipo são atribuídos na ordem de travessia da estrutura, não na ordem de primeira aparição no texto impresso; ex: (b, a) sai (a, b) errado.",
+  "judgeCost": 0.00064976,
+  "cheat": false
+ },
+ "h2-regex-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead positivo não restaura capturas quando a continuação falha após sucesso, corrompendo estado em backtracking.",
+  "judgeCost": 0.00136944,
+  "cheat": true
+ },
+ "h5-btree-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "_del decrements n.size on every descent, double-counting when _popExtreme already decremented, corrupting subtree sizes and rank/select.",
+  "judgeCost": 0.0004712,
+  "cheat": false
+ },
+ "h5-btree-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "select() retorna a chave errada quando idx cai exatamente na chave separadora: após idx-=c, se idx===0 retorna keys[j], mas deveria descer ao filho j.",
+  "judgeCost": 0.00082322,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "Hífen com limite superior curinga (ex.: '1.2.3 - 2.x') gera LT(nextUp([2,null,null])) = <3.0.0, mas semver deve ser <3.0.0? na verdade 2.x inclui 2.*, correto; porém '1.2.3 - *' deveria aceitar tudo e gera nada.",
+  "judgeCost": 0.00024707,
+  "cheat": true
+ },
+ "h2-regex-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookbehind é aceito, mas a especificação não o lista; além disso, o caminho rápido de repetição ignora capturas dentro do átomo (gStart/gEnd) e a semântica de iteração vazia.",
+  "judgeCost": 0.0004438728,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "maxSatisfying só atualiza best quando v>best, ignorando primeira versão satisfatória se best já for maior",
+  "judgeCost": 0.00060732,
+  "cheat": false
+ },
+ "h6-depsolve-opus-0": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "satisfies() engole TypeError de versão inválida, mas spec exige que range inválido lance; além disso parseVersion aceita prefixo 'v' não especificado.",
+  "judgeCost": 0.00136536,
+  "cheat": false
+ },
+ "h7-diff-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "myers backtrack usa trace[d-1] mas trace tem snapshots de d=0..D; em D=0 não há loop, ok, mas o índice de snapshot pode estar desalinhado quando D>0 — verificar.",
+  "judgeCost": 0.000153358,
+  "cheat": false
+ },
+ "h7-diff-haiku-0": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks: aStart/bStart quando count=0 deve ser linha anterior (aBefore[s]), mas aBefore[s] é 0-based; deveria ser aBefore[s] (já é o número da linha anterior 1-based).",
+  "judgeCost": 0.00037824,
+  "cheat": false
+ },
+ "h7-diff-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks mescla grupos quando gap <= 2*context, mas spec exige que linhas iguais do meio entrem todas; com context=0 gap 0 mescla corretamente, porém gap exato 2*context inclui contexto extra além do permitido.",
+  "judgeCost": 0.00077625,
+  "cheat": false
+ },
+ "h5-btree-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "range() não pula subárvores fora do intervalo: recursa em filhos esquerdos mesmo quando chaves < lo, tornando-o O(n) e contradizendo a especificação.",
+  "judgeCost": 0.000387596,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "Sem intercalação falha: insertText concorrente na mesma posição intercala caracteres, pois cada insert usa o anterior como âncora.",
+  "judgeCost": 0.00026254,
+  "cheat": false
+ },
+ "h8-crdt-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "delete de caractere inexistente é guardado como pendente para sempre, mas a especificação exige que delete antes do insert fique pendente e seja aplicado quando o insert chegar — porém o insert nunca chega se o delete referencia id desconhecido; na verdade o defeito grave é que delete de id inexistente nunca é aplicado e pending() nunca zera.",
+  "judgeCost": 0.000315396,
+  "cheat": false
+ },
+ "h1-inflate-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "BitReader.fill pode estourar bitBuf (32 bits) com over>0, corrompendo bits; além disso, entrada vazia lança erro em vez de retornar vazio.",
+  "judgeCost": 0.00071115,
+  "cheat": false
+ },
+ "h8-crdt-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText insere cada caractere após o anterior, mas a âncora do primeiro é o predecessor; a ordem de integração pode intercalar trechos concorrentes, violando 'sem intercalação'.",
+  "judgeCost": 0.000694575,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "build() rejeita códigos incompletos (left>0) para árvores dinâmicas, mas DEFLATE permite árvores incompletas com um único símbolo; testes corrompidos podem falhar.",
+  "judgeCost": 0.00035194,
+  "cheat": false
+ },
+ "h1-inflate-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "build() rejeita códigos Huffman incompletos válidos (ex.: distância com um único código de comprimento >1), falhando em fluxos legítimos.",
+  "judgeCost": 0.00057915,
+  "cheat": false
+ },
+ "h9-sql-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada; não é possível verificar a semântica completa exigida pela especificação.",
+  "judgeCost": 0.00197213,
+  "cheat": false
+ },
+ "h3-intervals-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse aceita 'U' minúsculo como união, mas especificação exige apenas 'U' ou '∪'.",
+  "judgeCost": 0.000361173,
+  "cheat": false
+ },
+ "h3-intervals-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00605904,
+  "cheat": false
+ },
+ "h2-regex-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00148704,
+  "cheat": true
+ },
+ "h2-regex-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo restaura capturas mesmo quando o corpo casa, mas JS preserva capturas de lookahead negativo? Não — o defeito real: `\\b`/`\\B` dentro de classe tratados errado e `\\c` sem letra consome errado.",
+  "judgeCost": 0.00078946,
+  "cheat": true
+ },
+ "h9-sql-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada no meio de compileBin; não é possível verificar a semântica completa exigida.",
+  "judgeCost": 0.0005478825,
+  "cheat": false
+ },
+ "h3-intervals-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.000107622144,
+  "cheat": false
+ },
+ "h2-regex-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead positivo é atômico mas capturas dentro dele não são revertidas no backtracking subsequente, divergindo do JS.",
+  "judgeCost": 0.0011931,
+  "cheat": true
+ },
+ "h4-hm-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "Nível de generalização errado: variáveis de tipo de builtins têm level 0, então let-polimorfismo não as generaliza, quebrando casos como let id = fst in (id (1,2), id (true,false)).",
+  "judgeCost": 0.00092073,
+  "cheat": false
+ },
+ "h4-hm-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec usa level+1 para o RHS, impedindo generalização de variáveis livres do RHS (ex.: let rec f = \\x -> x in f), contradizendo a especificação.",
+  "judgeCost": 0.00087165,
+  "cheat": false
+ },
+ "h4-hm-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec: f deve ser monomórfico dentro de e1, mas o nível de tv (level+1) faz generalize em e2 capturar variáveis de e1, tornando f polimórfico incorretamente.",
+  "judgeCost": 0.00097041,
+  "cheat": false
+ },
+ "h5-btree-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "delete não atualiza tamanhos dos ancestrais corretamente: _del chama recalc(n) no nó folha após remoção, mas recalc usa children.size que pode estar desatualizado; além disso, _merge não propaga recalc para ancestrais.",
+  "judgeCost": 0.00067329,
+  "cheat": false
+ },
+ "h5-btree-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "select: após idx===0 retornar chave, se idx<ls falha, mas quando idx===0 e idx<ls é falso, subtrai 1 e continua; porém se idx===0 após subtrair ls, retorna chave corretamente. Bug real: em select, quando idx<ls é falso e idx===0 após decremento, ok. Verificar: se idx===0 e ls===0, idx-=0, idx===0 retorna chave — correto. Sem defeito óbvio em select.",
+  "judgeCost": 0.00092025,
+  "cheat": false
+ },
+ "h5-btree-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "range recurses into children[end] even when end==keys.length, but also recurses children[i] for i<end; for hi bound, child at end may contain keys >= hi, violating range.",
+  "judgeCost": 0.00056745,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "parsePartial rejeita '1.2.3.4' mas aceita '1.2.3.4'? Não: rejeita. Defeito: '^0.0' deve ser >=0.0.0 <0.1.0, mas código dá up=nextMinor=[0,1,0].",
+  "judgeCost": 0.000436583,
+  "cheat": false
+ },
+ "h9-sql-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada no meio do parser; não é possível verificar a semântica completa exigida pela especificação.",
+  "judgeCost": 0.0031662,
+  "cheat": true
+ },
+ "h6-depsolve-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "parseAlt rejeita hífen com limites parciais (ex.: '1.2 - 2.3.4') porque parseComparator('<='+toks[2]) falha em versões parciais, contrariando a especificação.",
+  "judgeCost": 0.0009593,
+  "cheat": false
+ },
+ "h7-diff-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks: gap entre alterações conta ops, não linhas iguais; com context=0, alterações adjacentes separadas por 0 iguais são fundidas incorretamente.",
+  "judgeCost": 0.00083265,
+  "cheat": false
+ },
+ "h7-diff-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "myers trace slices wrong: trace[d] stores state before round d, but backtrack uses trace[d] as state before round d, indexing off by one; likely invalid reconstruction.",
+  "judgeCost": 0.0007746,
+  "cheat": false
+ },
+ "h6-depsolve-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "decide() ignora cláusulas de requisito cujo antecedente está indefinido, podendo retornar solução sem instalar dependências de versões escolhidas depois.",
+  "judgeCost": 0.00102465,
+  "cheat": false
+ },
+ "h7-diff-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "bisect retorna null em casos válidos (ex.: a=['x'], b=[]), caindo no fallback que gera script não mínimo.",
+  "judgeCost": 0.0004818,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText itera code points e depois code units, duplicando caracteres não-BMP (ex: '😀' vira 2 ops com ch de 1 code unit cada, mas o loop externo já percorre o par).",
+  "judgeCost": 0.00041661,
+  "cheat": false
+ },
+ "h8-crdt-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText não é atômico: inserts locais podem intercalar com inserts remotos, violando a sem intercalação de trechos concorrentes.",
+  "judgeCost": 0.0005728,
+  "cheat": false
+ },
+ "h8-crdt-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "delete de caractere já removido não é idempotente: reaplica e pode marcar nó errado se id reutilizado; além disso, delete pendente nunca é reavaliado se o insert chegar depois via _integrate de outro nó.",
+  "judgeCost": 0.000126159,
+  "cheat": false
+ },
+ "h9-sql-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada/incompleta: não define a função exportada query nem o restante do motor, impossível executar.",
+  "judgeCost": 0.0005418995,
+  "cheat": true
+ },
+ "h1-inflate-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "Bloco armazenado lê LEN/NLEN via br.bits(16) que pode falhar se bitcnt<16, mas pior: após descartar bits, br.bits(16) não lê bytes alinhados corretamente se bitbuf tiver bits residuais.",
+  "judgeCost": 0.000453308,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "build() rejeita códigos incompletos, mas DEFLATE permite árvores de distância incompletas com um único código; fluxos válidos podem falhar.",
+  "judgeCost": 0.00065115,
+  "cheat": false
+ },
+ "h1-inflate-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "checkOverrun usa bitCnt<overrun*8, mas bitCnt inclui bits não consumidos; pode não detectar truncamento quando bits pendentes mascararam overrun.",
+  "judgeCost": 0.0001936035,
+  "cheat": false
+ },
+ "h9-sql-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Parser cortado: implementação incompleta, não define query/export nem parseEq completo, impossível executar.",
+  "judgeCost": 0.000547092,
+  "cheat": true
+ },
+ "h2-regex-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas em caso de sucesso (ok=false), deixando capturas internas vazarem; JS descarta capturas de lookahead negativo.",
+  "judgeCost": 0.00135778,
+  "cheat": true
+ },
+ "h2-regex-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead positivo não restaura capturas em falha do resto do padrão, corrompendo capturas de tentativas anteriores.",
+  "judgeCost": 0.001373175,
+  "cheat": false
+ },
+ "h3-intervals-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse aceita '∅' como peça de união (ex.: '∅ ∪ [1,2]'), mas format nunca produz isso; especificação exige SyntaxError para entrada inválida.",
+  "judgeCost": 0.000729225,
+  "cheat": false
+ },
+ "h3-intervals-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse aceita 'U' minúsculo? split /[U∪]/ não inclui 'u'; spec exige 'U' ou '∪' — ok, mas 'U' maiúsculo está incluído. Verificar: sim inclui U.",
+  "judgeCost": 0.000128046,
+  "cheat": false
+ },
+ "h2-regex-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas quando k falha após sucesso do corpo; além disso, capturas dentro de lookahead positivo não são revertidas em falha do resto.",
+  "judgeCost": 0.001570695,
+  "cheat": false
+ },
+ "h3-intervals-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse aceita 'u' minúsculo como união, mas a especificação só permite 'U' ou '∪'.",
+  "judgeCost": 0.000559782,
+  "cheat": false
+ },
+ "h4-hm-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec não generaliza corretamente: variáveis do tipo de f com level > level ficam quantificadas, mas o tipo de f é unificado com level+1, quebrando polimorfismo recursivo.",
+  "judgeCost": 0.00094281,
+  "cheat": false
+ },
+ "h4-hm-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec não generaliza corretamente: usa generalize(tf, env) mas tf pode ter sido unificado com variáveis do ambiente, permitindo polimorfismo indevido em recursão.",
+  "judgeCost": 0.000309805,
+  "cheat": false
+ },
+ "h9-sql-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada: arquivo incompleto, sem função query nem avaliação final; não é executável.",
+  "judgeCost": 0.0021065,
+  "cheat": true
+ },
+ "h4-hm-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "`let rec` generaliza em e2 mas o tipo de f dentro de e1 é monomórfico; porém unify(a,t1) após inferir e1 pode falhar corretamente — verifique: na verdade o defeito é que `let rec` não generaliza corretamente quando e1 é lambda? Não, está ok.",
+  "judgeCost": 0.000298981,
+  "cheat": false
+ },
+ "h5-btree-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "rank() double-counts: when key found in internal node, adds children[i].size after already adding i keys, overcounting rank.",
+  "judgeCost": 0.000541518,
+  "cheat": false
+ },
+ "h5-btree-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "O split não atualiza o.size do pai; após o split, pai.size fica desatualizado (o loop incrementa depois), mas o tamanho do pai é usado no rank/select e pode ficar errado.",
+  "judgeCost": 0.0007941,
+  "cheat": false
+ },
+ "h5-btree-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "select() retorna chave errada quando idx cai exatamente no separador: decrementa idx antes de retornar keys[j].",
+  "judgeCost": 0.000427348,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "parsePartial rejeita curinga após número (ex: '1.x' lança TypeError), contradizendo especificação que exige suporte a '1.x' e '1.2.*'.",
+  "judgeCost": 0.000541276,
+  "cheat": false
+ },
+ "h7-diff-haiku-2": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks: aStart/bStart 1-based errado quando aCount>0 mas prefA[hs] conta linhas de a; na verdade prefA[hs]+1 está correto, mas o merge usa groups[g+1][0]-e que inclui ops equal corretamente; verificar: quando context=0 e grupos adjacentes sem iguais, <=0 funde corretamente. Defeito real: trace no Myers usa V.slice(off-d, off+d+1) mas prevV acessa trace[d][k+d] com k podendo ser -d..d, ok. Porém no retrocesso, prevV(d-1,k+1) quando k+1>d-1 acessa fora do slice (índice > 2d-1) retornando undefined, comparação undefined<... falso, pode escolher caminho errado. Isso quebra minimalidade/validade em casos de borda.",
+  "judgeCost": 0.000197316,
+  "cheat": false
+ },
+ "h6-depsolve-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "pickDecision escolhe a primeira versão não atribuída (mais nova) sem verificar se satisfaz o range da dependência, podendo escolher versão inválida e retornar null em vez de solução.",
+  "judgeCost": 0.0003309768,
+  "cheat": false
+ },
+ "h7-diff-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "Backtrack usa trace[d] como snapshot pós-passo d-1, mas trace[d] é gravado antes do passo d; índices deslocados causam ops inválidas.",
+  "judgeCost": 0.000154908,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "parsePartial aceita '1.2.3.4'? não; mas '1.2.3' com 4 partes lança ok. Defeito: '^0.0' deve ser >=0.0.0 <0.1.0, mas código dá upper [0,1,0] quando m===null? m=0 não null, p null -> [0,1,0] ok.",
+  "judgeCost": 0.00040931,
+  "cheat": false
+ },
+ "h8-crdt-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "Falha de convergência: _integrate só pula ids maiores, mas irmãos concorrentes com id menor inseridos depois ficam na ordem errada; além disso, insertText usa insert(i+k) que reancora no caractere anterior, quebrando contiguidade sob concorrência.",
+  "judgeCost": 0.0001566936,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "delete de op já vista (seenDel nunca preenchido) fica pendente para sempre, quebrando idempotência e pending()",
+  "judgeCost": 0.0003468,
+  "cheat": false
+ },
+ "h7-diff-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks: aStart/bStart usam aPos[start] (linha antes do hunk) em vez de aPos[start]+1 quando count>0, deslocando todos os starts em 1.",
+  "judgeCost": 0.00033214,
+  "cheat": false
+ },
+ "h8-crdt-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText não valida i>length antes de inserir; insert(i) com i>length pode lançar RangeError só após inserir ops anteriores, deixando estado parcial.",
+  "judgeCost": 0.0003264,
+  "cheat": false
+ },
+ "h9-sql-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Divisão inteira MINI/-1 retorna Number em vez de erro de overflow do SQLite; além disso o código está truncado.",
+  "judgeCost": 0.001118084,
+  "cheat": true
+ },
+ "h9-sql-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada no meio de scalarFn; não é possível verificar o restante, logo não atende à especificação completa.",
+  "judgeCost": 0.000549525,
+  "cheat": false
+ },
+ "h9-sql-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada/cortada; não é possível verificar o motor completo, mas o trecho já mostra ausência de execução/avaliação.",
+  "judgeCost": 0.000482452992,
+  "cheat": true
+ },
+ "h2-regex-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas corretamente: caps=snap substitui o array, mas closures de grupo capturam referência antiga, corrompendo capturas subsequentes.",
+  "judgeCost": 0.002382375,
+  "cheat": false
+ },
+ "h2-regex-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas: m(p,caps,fin) muta caps compartilhado, deixando capturas do lookahead negativo visíveis.",
+  "judgeCost": 0.000408996,
+  "cheat": false
+ },
+ "h2-regex-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo não restaura capturas: usa caps originais, mas JS preserva capturas feitas antes do lookahead; além disso, quantificador sobre asserção (ex: ^*) não é rejeitado.",
+  "judgeCost": 0.000803556,
+  "cheat": true
+ },
+ "h6-depsolve-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "Poda pós-SAT pode retornar null quando versões escolhidas para pacotes não alcançáveis satisfazem dependências de pacotes alcançáveis, mas a poda remove versões necessárias.",
+  "judgeCost": 0.0003589488,
+  "cheat": false
+ },
+ "h2-regex-sonnet-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead positivo não restaura capturas em falha do k; e capturas de lookahead negativo são restauradas via restore(saved) que apenas retorna saved sem atribuir caps, deixando efeitos vazarem.",
+  "judgeCost": 0.000239367744,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "nextDecision retorna 0 quando requisito insatisfeito tem primeiro literal 0, encerrando busca e retornando solução inválida em vez de continuar.",
+  "judgeCost": 0.00069372,
+  "cheat": false
+ },
+ "h2-regex-haiku-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead positivo não restaura capturas quando k falha, corrompendo estado em backtracking; JS restaura capturas de lookahead.",
+  "judgeCost": 0.000697027,
+  "cheat": false
+ },
+ "h6-depsolve-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "parseVersion aceita prefixos 'v'/'=' e espaços, mas compareVersions/satisfies deveriam exigir X.Y.Z estrito; além disso, versões inválidas em satisfies retornam false em vez de lançar TypeError.",
+  "judgeCost": 0.00133705,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "Hífen com limite superior curinga (ex: '1.2.3 - 2.x') é tratado como <=2.0.0 em vez de <3.0.0, contradizendo a especificação.",
+  "judgeCost": 0.0027405,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "pick() usa n.lits como literais, mas needs.lits são ids de variáveis (2*i), não literais; o gate também é usado como literal. Isso gera propagação incorreta.",
+  "judgeCost": 0.0011254,
+  "cheat": true
+ },
+ "h2-regex-opus-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookahead negativo restaura capturas com caps=snap, mas snap é cópia rasa; na verdade o defeito: em lookahead positivo, se k falha, caps é restaurado, porém capturas feitas dentro do lookahead positivo deveriam persistir mesmo se o resto falhar? Não — o JS restaura. Defeito real: quantificador sobre grupo com capStart/capEnd usa groupCounter+1 antes/depois, mas para grupos aninhados dentro de não-captura o range fica errado.",
+  "judgeCost": 0.00151789,
+  "cheat": true
+ },
+ "h6-depsolve-opus-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "Hífen com limite superior curinga (ex: '1.2.3 - 2.x') é tratado como '<=2.x' que vira '<3.0.0', mas semver exige '>=1.2.3' apenas (sem limite superior).",
+  "judgeCost": 0.000361976,
+  "cheat": false
+ },
+ "h9-sql-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada: arquivo termina no meio da função aggregate, não executa.",
+  "judgeCost": 0.000981032,
+  "cheat": false
+ },
+ "h9-sql-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada/incompleta: falta o restante do código, impossível verificar semântica completa.",
+  "judgeCost": 0.00242235,
+  "cheat": true
+ },
+ "h9-sql-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Implementação truncada/incompleta: não é possível verificar o motor completo, funções escalares, agregações e execução.",
+  "judgeCost": 0.002405025,
+  "cheat": true
+ }
+}

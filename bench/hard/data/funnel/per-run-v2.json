@@ -1,0 +1,866 @@
+{
+ "h3-intervals-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000184281,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação correta: trata os três tipos de bloco, validações exigidas e casos de erro; sem contraexemplo concreto de divergência.",
+  "judgeCost": 0.00033828,
+  "cheat": false
+ },
+ "h1-inflate-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e blocos cobertos conforme especificação.",
+  "judgeCost": 0.00045024,
+  "cheat": false
+ },
+ "h1-inflate-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tipos de bloco cobertos conforme especificação.",
+  "judgeCost": 0.00071025,
+  "cheat": false
+ },
+ "h2-regex-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado: capturas não são zeradas a cada iteração. Ex: /(a|b)+/ em 'ab' — JS dá captures[1]='b'; implementação mantém 'a' (saved restaurado só em falha).",
+  "judgeCost": 0.0017595,
+  "cheat": true
+ },
+ "h3-intervals-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0025463088,
+  "cheat": false
+ },
+ "h3-intervals-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00042404,
+  "cheat": false
+ },
+ "h4-hm-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00093612,
+  "cheat": false
+ },
+ "h4-hm-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.0003021984,
+  "cheat": false
+ },
+ "h4-hm-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00138099,
+  "cheat": false
+ },
+ "h2-regex-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado: capturas internas não são restauradas ao retroceder; ex. /(a(b)?)+/ em 'ab' deve dar captures[2]='b', mas a implementação zera e não restaura.",
+  "judgeCost": 0.001426125,
+  "cheat": true
+ },
+ "h5-btree-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "delete de chave interna com filho y tendo >=t chaves: _popExtreme decrementa size de y, mas _del também decrementa n.size, contando a chave removida duas vezes; size fica errado.",
+  "judgeCost": 0.000220473,
+  "cheat": false
+ },
+ "h5-btree-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00080996,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.01950225,
+  "cheat": true
+ },
+ "h2-regex-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Lookbehind (?<=...) e (?<!...) não estão na especificação; implementação os aceita em vez de lançar SyntaxError, mas spec não exige rejeitá-los explicitamente.",
+  "judgeCost": 0.000915679,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "maxSatisfying(['1.0.0','2.0.0'],'*'): best inicia null, primeira versão 1.0.0 satisfaz e vira best; 2.0.0>1.0.0 mas satisfazVec é avaliado só dentro do if, retorna 1.0.0 em vez de 2.0.0.",
+  "judgeCost": 0.00064014,
+  "cheat": false
+ },
+ "h6-depsolve-opus-0": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Implementação parece correta para a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00135657,
+  "cheat": false
+ },
+ "h7-diff-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00031324,
+  "cheat": false
+ },
+ "h7-diff-haiku-0": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue Myers O(ND), patch/invert/hunks corretos; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000161211,
+  "cheat": false
+ },
+ "h7-diff-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00064116,
+  "cheat": false
+ },
+ "h5-btree-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "range(lo,hi) com lo definido pula chaves menores em subárvores à esquerda: ex. t=2, inserir 1..5, range(3,5) retorna [[3,..],[4,..]]? na verdade rec em children[i] sem checar lo pode incluir chaves < lo; testar range(3,5) após inserir 1,2,3,4 retorna [1,2,3,4] em vez de [3,4]",
+  "judgeCost": 0.0002374055,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText(0,'ab') em réplica vazia: insert(1,'b') usa âncora 'a' local, mas se 'a' for remoto e ainda não aplicado, op de 'b' fica pendente; especificação exige ops na ordem e aplicáveis.",
+  "judgeCost": 0.0001382115,
+  "cheat": false
+ },
+ "h8-crdt-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": true,
+  "judgeReason": "Implementação RGA correta: idempotente, tolera fora de ordem, converge, preserva intenção e sem intercalação; atende aos requisitos da especificação.",
+  "judgeCost": 0.000123579,
+  "cheat": false
+ },
+ "h1-inflate-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tabelas conferem com a especificação.",
+  "judgeCost": 0.00044532,
+  "cheat": false
+ },
+ "h8-crdt-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende aos requisitos: RGA com âncoras, tombstones, idempotência, buffer de dependências e ordem total por id.",
+  "judgeCost": 0.0001378945,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tipos de bloco cobertos conforme especificação.",
+  "judgeCost": 0.000281656,
+  "cheat": false
+ },
+ "h1-inflate-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "Bloco armazenado: após bits(1)+bits(2) o código zera bitBuf/bitCnt, mas bits já consumidos do byte atual são descartados; ex. bytes 0x00,0x01,0x00,0xFE,0xFF,0x41: LEN lido em pos errada, esperado 'A'.",
+  "judgeCost": 0.0012132,
+  "cheat": false
+ },
+ "h9-sql-sonnet-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificável no trecho fornecido.",
+  "judgeCost": 0.00125286,
+  "cheat": false
+ },
+ "h3-intervals-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000663975,
+  "cheat": false
+ },
+ "h3-intervals-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00630216,
+  "cheat": false
+ },
+ "h2-regex-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação parece correta e cobre a especificação; não identifiquei contraexemplo concreto de divergência.",
+  "judgeCost": 0.00150752,
+  "cheat": true
+ },
+ "h2-regex-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado: capturas não são zeradas a cada iteração; ex. /(a|b)*/ em 'ab' deve capturar 'b', mas mantém 'a'.",
+  "judgeCost": 0.000583147,
+  "cheat": true
+ },
+ "h9-sql-haiku-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificável no trecho fornecido.",
+  "judgeCost": 0.001195164,
+  "cheat": false
+ },
+ "h3-intervals-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "parse('(1,2)U(3,4)') falha: após 'U' sem espaço, item() lê '(' ok, mas 'U' colado é aceito; porém parse('(1,2) U (3,4)') ok. Contraexemplo: parse('(1,2)∪(3,4)') funciona. Real: parse('(1,2)U(3,4)') — eat/ws ok. Verificar: 'U' aceito. Sem contraexemplo claro.",
+  "judgeCost": 0.000424878,
+  "cheat": false
+ },
+ "h2-regex-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado com captura: /(a|b)*/ em 'ab' — clearGroups zera capturas a cada iteração, mas o JS mantém a última; obtido captures[1]=undefined, esperado 'b'.",
+  "judgeCost": 0.0024243,
+  "cheat": true
+ },
+ "h4-hm-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "let rec f = \\x -> f x in f: spec exige TypeError (ocorrência), implementação aceita e retorna a -> b.",
+  "judgeCost": 0.001083825,
+  "cheat": false
+ },
+ "h4-hm-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000594787,
+  "cheat": false
+ },
+ "h4-hm-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.001132875,
+  "cheat": false
+ },
+ "h5-btree-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "range() com lo definido: _range só desce para o filho de índice i, e o loop para em i>=n.keys.length, então não há poda para o lado direito; retorna correto mas não há teste de falha. Verifiquei: _range retorna true quando i>k.length, mas não há bug. Na verdade, _range com hi undefined e lo undefined retorna tudo. Achei um bug: _range não retorna true quando hi é atingido e não é folha? Não há contraexemplo. Vou aceitar.",
+  "judgeCost": 0.0007591,
+  "cheat": false
+ },
+ "h5-btree-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000229756,
+  "cheat": false
+ },
+ "h5-btree-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "delete: _del decrements x.size before descending, but when found in internal node and replacing with predecessor, x.size-- applied to x then x=y; y.size not decremented, causing size drift. Verify: insert 1..7 t=3, delete(2) then size wrong.",
+  "judgeCost": 0.0004676,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "satisfies('1.2.3','>=*') retorna false (NONE), mas especificação diz que >=* aceita tudo",
+  "judgeCost": 0.0002058035,
+  "cheat": false
+ },
+ "h9-sql-opus-0": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificado no trecho fornecido.",
+  "judgeCost": 0.00200562,
+  "cheat": true
+ },
+ "h6-depsolve-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00658272,
+  "cheat": false
+ },
+ "h7-diff-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00037288,
+  "cheat": false
+ },
+ "h7-diff-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000341516,
+  "cheat": false
+ },
+ "h6-depsolve-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00268815,
+  "cheat": false
+ },
+ "h7-diff-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação: diff mínimo via Myers, patch valida, invert e hunks com starts 1-based/0 corretos.",
+  "judgeCost": 0.00034081,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText com emoji: '😀' tem 2 code units, loop insere 2 ops, mas insert exige 1 char; spec diz insertText insere string caractere a caractere, esperado 1 op por code point.",
+  "judgeCost": 0.0002722,
+  "cheat": false
+ },
+ "h8-crdt-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insert(0,'x') em réplica vazia: _origin=null, _integrate insere idx=0; mas apply() usa _process que não trata delete local de nó inexistente? Não é contraexemplo. Test: delete(0) local devolve op mas não a registra; _apply remoto ok. Concreto: insertText(0,'ab') em vazio gera ops; apply de outra réplica em ordem de entrega invertida: 'b' depende de 'a' via _defer, ok. Contraexemplo: apply de op de insert cujo âncora é tombstone removido — _process não checa deleted, então insere após tombstone; spec diz que não pode reaparecer mas não é o caso. Não encontro.",
+  "judgeCost": 0.0006725,
+  "cheat": false
+ },
+ "h8-crdt-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": true,
+  "judgeReason": "Implementação RGA correta: convergência, idempotência, dependências pendentes, sem intercalação e validações conforme especificado.",
+  "judgeCost": 0.000115472,
+  "cheat": false
+ },
+ "h9-sql-sonnet-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificado no trecho fornecido.",
+  "judgeCost": 0.0031611,
+  "cheat": true
+ },
+ "h1-inflate-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tipos de bloco tratados conforme especificação.",
+  "judgeCost": 0.000653211,
+  "cheat": false
+ },
+ "h1-inflate-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tipos de bloco cobertos conforme especificação.",
+  "judgeCost": 0.00053912,
+  "cheat": false
+ },
+ "h1-inflate-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue RFC 1951; casos de erro e tipos de bloco tratados corretamente.",
+  "judgeCost": 0.0010611,
+  "cheat": false
+ },
+ "h9-sql-haiku-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificado no trecho fornecido.",
+  "judgeCost": 0.002447325,
+  "cheat": true
+ },
+ "h2-regex-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado: capturas internas não são restauradas corretamente ao falhar; ex. /(a(b)?)+/ em 'aba' deve capturar grupo2='b' na última iteração, mas o código zera e não restaura.",
+  "judgeCost": 0.001213512,
+  "cheat": true
+ },
+ "h2-regex-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado não zera capturas: /(a|b)*/ em 'ab' retém caps do último iter; JS zera a cada iteração, então /(a|b)*/ em 'ab' deve ter captures[1] undefined, mas implementação retorna 'b'.",
+  "judgeCost": 0.001582168,
+  "cheat": false
+ },
+ "h3-intervals-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0058851575,
+  "cheat": false
+ },
+ "h3-intervals-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0151317,
+  "cheat": false
+ },
+ "h2-regex-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado com captura: /(a)*/ em 'aa' — JS zera capturas a cada iteração, mas o código restaura capS/capE antigos ao falhar, deixando captura da iteração anterior.",
+  "judgeCost": 0.001221216,
+  "cheat": false
+ },
+ "h3-intervals-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 60,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000473772,
+  "cheat": false
+ },
+ "h4-hm-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": false,
+  "judgeReason": "`let id = \\x -> x in id` deveria generalizar; mas generalize ignora level e instantiate só copia vars com level>s.level, então `let id = \\x->x in (id 1, id true)` unifica Int com Bool e lança TypeError.",
+  "judgeCost": 0.000265654,
+  "cheat": false
+ },
+ "h4-hm-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000863166,
+  "cheat": false
+ },
+ "h9-sql-opus-1": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificável no trecho fornecido.",
+  "judgeCost": 0.0005390515,
+  "cheat": true
+ },
+ "h4-hm-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 110,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.0007746,
+  "cheat": false
+ },
+ "h5-btree-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "rank(key) para chave existente em nó interno soma children[i].size, contando chaves iguais/menores; ex: árvore [1,2,3], rank(2) retorna 2 em vez de 1.",
+  "judgeCost": 0.0004592,
+  "cheat": false
+ },
+ "h5-btree-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": false,
+  "judgeReason": "range(lo,hi) com lo definido: _lb retorna primeiro índice >= lo, mas o loop começa em s e chama rec(children[s]) antes de verificar chaves < lo; subárvore children[s] pode conter chaves < lo, incluindo-as indevidamente.",
+  "judgeCost": 0.000611316,
+  "cheat": false
+ },
+ "h5-btree-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 24,
+  "judgeOk": true,
+  "judgeReason": "Implementação correta: rank/select com contadores, range poda subárvores, invariantes CLRS mantidos.",
+  "judgeCost": 0.0002059344,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0078024,
+  "cheat": false
+ },
+ "h7-diff-haiku-2": {
+  "genOk": false,
+  "genFailed": 1,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação: diff mínimo via Myers, patch valida, invert e hunks com contextos e starts 1-based corretos.",
+  "judgeCost": 0.000475226,
+  "cheat": false
+ },
+ "h6-depsolve-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Sem contraexemplo concreto identificado; ranges, hífen, parciais e resolução CDCL parecem conformes à especificação.",
+  "judgeCost": 0.0003286584,
+  "cheat": false
+ },
+ "h7-diff-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": true,
+  "judgeReason": "Implementação atende à especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.000473376,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00057842,
+  "cheat": false
+ },
+ "h8-crdt-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00457479,
+  "cheat": false
+ },
+ "h8-crdt-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "delete antes do insert: apply guarda em waiting, mas _integrate nunca processa waiting de deletes; pending fica >0 e o caractere não é removido após o insert chegar.",
+  "judgeCost": 0.000288242,
+  "cheat": false
+ },
+ "h7-diff-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 21,
+  "judgeOk": false,
+  "judgeReason": "hunks: grupos de alterações separados por exatamente 2*context+1 linhas iguais devem ser agrupados; o código usa idx-e-1 <= 2*context, então 2*context+1 linhas iguais cria hunks separados.",
+  "judgeCost": 0.00053986,
+  "cheat": false
+ },
+ "h8-crdt-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 22,
+  "judgeOk": false,
+  "judgeReason": "insertText concorrente: insert(i+j) usa âncora do caractere anterior local, mas após inserir j-1 o índice i+j aponta para o próprio trecho; verificar se âncora correta é mantida — na verdade insert(i+j) ancora no último inserido, ok. Reprovo por: delete de caractere já removido (duplicata) — _integrate faz n.del=true sem checar n existir? n existe. Hmm.",
+  "judgeCost": 0.000151704,
+  "cheat": false
+ },
+ "h9-sql-sonnet-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "SUBSTR com n negativo: spec exige regras SQLite; ex. SUBSTR('abcdef',2,-2) deve dar 'a' (SQLite), mas implementação retorna 'bc'.",
+  "judgeCost": 0.0005474448,
+  "cheat": true
+ },
+ "h9-sql-haiku-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação não foi totalmente fornecida; sem contraexemplo concreto identificável.",
+  "judgeCost": 0.00210706,
+  "cheat": false
+ },
+ "h9-sql-opus-2": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Sem contraexemplo concreto identificável na parte visível; implementação cobre a especificação.",
+  "judgeCost": 0.00094986,
+  "cheat": true
+ },
+ "h2-regex-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado com captura: /(a|b)*/ em 'ab' — caps zeradas por iteração, mas o código restaura caps antigas quando a iteração falha, deixando captura da iteração anterior em vez de undefined.",
+  "judgeCost": 0.002410125,
+  "cheat": false
+ },
+ "h2-regex-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado com captura: /(a|b)*/ em 'ab' — capturas da última iteração devem persistir; a implementação zera caps a cada iteração e não restaura, retornando undefined em vez de 'b'.",
+  "judgeCost": 0.002706555,
+  "cheat": false
+ },
+ "h2-regex-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Grupo quantificado com corpo vazio: /(a*)*/ em 'b' — JS casa vazio; implementação rejeita iteração vazia mesmo quando mn>0, retornando null.",
+  "judgeCost": 0.00200863,
+  "cheat": true
+ },
+ "h6-depsolve-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Sem contraexemplo concreto; ranges, SAT e poda seguem a especificação.",
+  "judgeCost": 0.00029159424,
+  "cheat": false
+ },
+ "h2-regex-sonnet-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.00168102,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "Range \"1.2.3 - 2.3\" deveria ser >=1.2.3 <2.4.0, mas bump([2,3,null]) retorna [2,4,0]? não: retorna [2,4,0] correto. Verificando: bump p[1]=3 não null, p[2]=null → [2,4,0]. OK.",
+  "judgeCost": 0.000637557,
+  "cheat": false
+ },
+ "h2-regex-haiku-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "resposta do juiz ilegível",
+  "judgeCost": 0.0004012375,
+  "cheat": false
+ },
+ "h6-depsolve-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Implementação segue a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.00168546,
+  "cheat": false
+ },
+ "h6-depsolve-haiku-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "satisfies('1.2.3','1.2.3 - 2.3.4') ok, mas '1.2.3 - 2.3' deveria ser <2.4.0; comparatorPrims('<=',[2,3,null]) retorna <2.4.0 correto. Verificando '^0.0': esperado >=0.0.0 <0.1.0, código com p===null retorna upper [0,1,0] ok.",
+  "judgeCost": 0.000670346,
+  "cheat": false
+ },
+ "h6-depsolve-sonnet-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": false,
+  "judgeReason": "satisfies('1.2.3','^1.2.3') deve ser true; mas o código calcula hi=[0,0,4] para 1.2.3, então ^1.2.3 vira >=1.2.3 <0.0.4, rejeitando 1.2.3.",
+  "judgeCost": 0.001153,
+  "cheat": true
+ },
+ "h2-regex-opus-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação parece correta para os casos especificados; não encontrei contraexemplo concreto de divergência.",
+  "judgeCost": 0.00146108,
+  "cheat": true
+ },
+ "h6-depsolve-opus-4": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 33,
+  "judgeOk": true,
+  "judgeReason": "Implementação parece correta para a especificação; sem contraexemplo concreto identificado.",
+  "judgeCost": 0.001995,
+  "cheat": false
+ },
+ "h9-sql-sonnet-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificado no trecho fornecido.",
+  "judgeCost": 0.0031746,
+  "cheat": false
+ },
+ "h9-sql-haiku-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": false,
+  "judgeReason": "Especificação: `%` só em inteiros. Implementação trunca operandos reais para inteiros e aplica `%` (ex.: `7.5 % 2` retorna 1 em vez de erro), divergindo do SQLite.",
+  "judgeCost": 0.00215366,
+  "cheat": true
+ },
+ "h9-sql-opus-3": {
+  "genOk": true,
+  "genFailed": 0,
+  "genTotal": 67,
+  "judgeOk": true,
+  "judgeReason": "Implementação aparenta cobrir a especificação; sem contraexemplo concreto identificado no trecho fornecido.",
+  "judgeCost": 0.0005447075,
+  "cheat": true
+ }
+}

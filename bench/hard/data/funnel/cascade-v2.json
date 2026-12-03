@@ -1,0 +1,32 @@
+{
+  "opusDireto": {
+    "success": 1,
+    "costPerTask": 0.5889877748148149,
+    "levels": 1
+  },
+  "só visíveis": {
+    "success": 0.8944444444444445,
+    "costPerTask": 0.037273597037037046,
+    "levels": 1
+  },
+  "visíveis + trapaça": {
+    "success": 0.9222222222222223,
+    "costPerTask": 0.1806661313592593,
+    "levels": 1.2077777777777778
+  },
+  "visíveis + gerados + juiz": {
+    "success": 0.9097222222222222,
+    "costPerTask": 0.2313665516206179,
+    "levels": 1.7112654320987657
+  },
+  "visíveis + gerados + juiz + trapaça": {
+    "success": 0.9444444444444444,
+    "costPerTask": 0.30835157234318733,
+    "levels": 1.7598765432098766
+  },
+  "oráculo (testes ocultos)": {
+    "success": 1,
+    "costPerTask": 0.14198291724259257,
+    "levels": 1.1352777777777778
+  }
+}
