@@ -1,0 +1,1 @@
+Tidy the imports in every file under `src/`. House style: `node:` builtins first, then relative imports, each group sorted alphabetically by module specifier, with one blank line between the two groups. Don't change anything else (including the import contents themselves) — `node src/main.mjs` must print exactly what it prints now.

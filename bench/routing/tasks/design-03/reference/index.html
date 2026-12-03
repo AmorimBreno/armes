@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Abas</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app">
+    <div class="tabs">
+      <div role="tablist" aria-label="Seções do projeto">
+        <button role="tab" id="tab-resumo" aria-selected="true" aria-controls="panel-resumo" tabindex="0">Resumo</button>
+        <button role="tab" id="tab-detalhes" aria-selected="false" aria-controls="panel-detalhes" tabindex="-1">Detalhes</button>
+        <button role="tab" id="tab-historico" aria-selected="false" aria-controls="panel-historico" tabindex="-1">Histórico</button>
+      </div>
+      <div role="tabpanel" id="panel-resumo" aria-labelledby="tab-resumo"><p>Visão geral do projeto.</p></div>
+      <div role="tabpanel" id="panel-detalhes" aria-labelledby="tab-detalhes" hidden><p>Escopo, prazos e responsáveis.</p></div>
+      <div role="tabpanel" id="panel-historico" aria-labelledby="tab-historico" hidden><p>Alterações recentes.</p></div>
+    </div>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>

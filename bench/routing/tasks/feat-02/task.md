@@ -1,0 +1,1 @@
+Can you add a `uniqueBy(items, keyFn)` helper to `src/arrays.mjs`? It should return a new array with only the first item for each distinct key returned by `keyFn`, preserving the original order. `keyFn` is optional and defaults to the item itself (identity). It must not mutate the input. Thanks!

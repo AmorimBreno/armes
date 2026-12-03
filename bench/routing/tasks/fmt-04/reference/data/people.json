@@ -1,0 +1,43 @@
+[
+  {
+    "id": 1,
+    "name": "Ana Souza",
+    "age": 34,
+    "active": true,
+    "tags": [
+      "dev",
+      "lead"
+    ],
+    "notes": "Gosta de café, chá e mate"
+  },
+  {
+    "id": 2,
+    "name": "Bruno Lima",
+    "age": null,
+    "active": false,
+    "tags": [],
+    "notes": "Sem notas"
+  },
+  {
+    "id": 3,
+    "name": "Carla \"Cacá\" Dias",
+    "age": 28,
+    "active": true,
+    "tags": [
+      "design"
+    ],
+    "notes": "Linha 1\nLinha 2"
+  },
+  {
+    "id": 4,
+    "name": "Davi Rocha",
+    "age": 41,
+    "active": false,
+    "tags": [
+      "ops",
+      "dev",
+      "oncall"
+    ],
+    "notes": ""
+  }
+]

@@ -1,0 +1,5 @@
+# Review of change.diff (src/files.mjs)
+
+1. **Path traversal via prefix check (resolvePath)**: join(ROOT, name).startsWith(ROOT) has no path separator, so a sibling directory such as /srv/files-private/secret passes (name "../files-private/secret"). Use path.resolve and compare with ROOT + path.sep (or path.relative and reject results starting with ".."). Also reject malformed percent-encoding from decodeURIComponent (it throws outside the try).
+2. **Weak token check (authorized)**: === is not constant-time (timing attack) and if API_TOKEN is unset the expected value becomes "Bearer undefined", which any client can send. Fail at startup when the env var is missing and compare with crypto.timingSafeEqual on equal-length buffers.
+3. **metaCache grows without bound and goes stale**: every distinct requested path is cached forever (memory leak / DoS via many paths), and cached size/mtime are never invalidated, so after a file changes the content-length is wrong. Drop the cache or bound it (LRU) and re-stat.

@@ -1,0 +1,1 @@
+Segue o módulo src/wallet.mjs que a gente vai subir na sexta. O time reclamou que "às vezes o saldo some" e que o processo cresce de memória depois de algumas horas, e a listagem paginada tá estranha. Dá uma olhada no código e escreve em answer.md o que você achou de errado, explicando a causa de cada coisa e como arrumar. Não precisa alterar o código.

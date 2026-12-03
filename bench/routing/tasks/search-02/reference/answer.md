@@ -1,0 +1,1 @@
+O padrão é `retries: 3`, definido em `src/config/defaults.mjs` (objeto `DEFAULTS`). O README diz 5, mas está desatualizado (o CHANGELOG 0.4.0 baixou de 5 para 3). Existe ainda o teto `MAX_RETRIES_HARD_CAP = 10` em `src/config/limits.mjs`, que só limita valores passados pelo usuário.

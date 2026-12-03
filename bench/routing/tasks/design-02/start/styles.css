@@ -1,0 +1,5 @@
+body { font-family: Georgia, serif; background: #fff; color: #888; margin: 0; }
+.top { display: flex; justify-content: space-between; padding: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; padding: 1rem; }
+.card { border: 1px solid #ddd; padding: 1rem; }
+a { color: #66aaff; }

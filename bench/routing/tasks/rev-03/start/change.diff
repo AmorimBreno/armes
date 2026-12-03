@@ -1,0 +1,57 @@
+diff --git a/src/files.mjs b/src/files.mjs
+new file mode 100644
+--- /dev/null
++++ b/src/files.mjs
+@@ -0,0 +1,52 @@
++import { createReadStream, statSync } from "node:fs";
++import { join } from "node:path";
++import { createServer } from "node:http";
++
++const ROOT = "/srv/files";
++const API_TOKEN = process.env.API_TOKEN;
++const metaCache = new Map();
++
++function authorized(req) {
++  const header = req.headers["authorization"] ?? "";
++  return header === "Bearer " + API_TOKEN;
++}
++
++function resolvePath(name) {
++  const full = join(ROOT, name);
++  if (!full.startsWith(ROOT)) return null;
++  return full;
++}
++
++function getMeta(full) {
++  if (!metaCache.has(full)) {
++    const st = statSync(full);
++    metaCache.set(full, { size: st.size, mtime: st.mtimeMs });
++  }
++  return metaCache.get(full);
++}
++
++export const server = createServer((req, res) => {
++  if (!authorized(req)) {
++    res.writeHead(401).end();
++    return;
++  }
++  const url = new URL(req.url, "http://localhost");
++  const name = decodeURIComponent(url.pathname.slice(1));
++  const full = resolvePath(name);
++  if (!full) {
++    res.writeHead(403).end();
++    return;
++  }
++  try {
++    const meta = getMeta(full);
++    res.writeHead(200, {
++      "content-length": meta.size,
++      "last-modified": new Date(meta.mtime).toUTCString(),
++    });
++    createReadStream(full).pipe(res);
++  } catch {
++    res.writeHead(404).end();
++  }
++});
++
++if (process.env.NODE_ENV !== "test") server.listen(8080);

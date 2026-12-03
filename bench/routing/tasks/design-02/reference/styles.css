@@ -1,0 +1,16 @@
+:root {
+  --color-bg: #ffffff;
+  --color-text: #222222;
+  --color-link: #0b5cd5;
+  --color-border: #767676;
+}
+body { font-family: Georgia, serif; background: var(--color-bg); color: var(--color-text); margin: 0; }
+.top { display: flex; justify-content: space-between; padding: 1rem; }
+img { max-width: 100%; height: auto; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; padding: 1rem; }
+.card { border: 1px solid var(--color-border); padding: 1rem; }
+a { color: var(--color-link); }
+footer { padding: 1rem; color: var(--color-text); }
+@media (max-width: 640px) {
+  .grid { grid-template-columns: 1fr; }
+}

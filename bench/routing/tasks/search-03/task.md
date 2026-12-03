@@ -1,0 +1,1 @@
+Quais módulos de produção (fora de `tests/` e `legacy/`) chamam a função `validarCpf` que está em `src/validators/cpf.mjs`? Lista os arquivos e a função de cada um que faz a chamada no `answer.md`. Cuidado com imports renomeados e com funções de mesmo nome.

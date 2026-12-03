@@ -1,0 +1,5 @@
+[
+  { "method": "GET", "path": "/users/:id", "module": "users", "action": "load", "entity": "User" },
+  { "method": "GET", "path": "/users", "module": "users", "action": "fetch", "entity": "UserList" },
+  { "method": "GET", "path": "/orders/:id", "module": "orders", "action": "fetch", "entity": "Order" }
+]

@@ -1,0 +1,11 @@
+:root {
+  --color-bg: #ffffff;
+  --color-text: #a0a0a0;
+  --color-primary: #8ab4f8;
+  --color-on-primary: #ffffff;
+}
+body { font-family: system-ui, sans-serif; background: #fff; color: #a0a0a0; margin: 0; }
+main { max-width: 480px; margin: 2rem auto; padding: 0 1rem; }
+.field { margin-bottom: 1rem; }
+input, textarea { width: 100%; padding: .5rem; border: 1px solid #ccc; box-sizing: border-box; }
+button { background: #8ab4f8; color: #fff; border: 0; padding: .75rem 1.25rem; }
