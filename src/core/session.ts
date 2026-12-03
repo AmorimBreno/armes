@@ -179,13 +179,19 @@ export class Session {
     let release!: () => void;
     this.demoGate = new Promise<void>((r) => (release = r));
     return prev.then(() => {
-      const p = this.llm.run({
-        ...c,
-        onDelta: (d) => {
-          release();
-          c.onDelta?.(d);
-        },
-      });
+      let p: Promise<LlmResult>;
+      try {
+        p = this.llm.run({
+          ...c,
+          onDelta: (d) => {
+            release();
+            c.onDelta?.(d);
+          },
+        });
+      } catch (err) {
+        release(); // nunca deixar a fila presa
+        throw err;
+      }
       p.then(release, release);
       return p;
     });
