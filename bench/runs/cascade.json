@@ -1,0 +1,152 @@
+[
+  {
+    "task": "basic",
+    "strategy": "sempre haiku",
+    "costUsd": 0.0191,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "basic",
+    "strategy": "sempre sonnet",
+    "costUsd": 0.2063,
+    "score": 100,
+    "finalModel": "sonnet",
+    "attempts": [
+      "sonnet"
+    ]
+  },
+  {
+    "task": "basic",
+    "strategy": "sempre opus",
+    "costUsd": 0.4913,
+    "score": 100,
+    "finalModel": "opus",
+    "attempts": [
+      "opus"
+    ]
+  },
+  {
+    "task": "basic",
+    "strategy": "cascata (verificador visível)",
+    "costUsd": 0.0191,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "basic",
+    "strategy": "cascata (verificador oculto = oráculo)",
+    "costUsd": 0.0191,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "medium",
+    "strategy": "sempre haiku",
+    "costUsd": 0.0244,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "medium",
+    "strategy": "sempre sonnet",
+    "costUsd": 0.261,
+    "score": 100,
+    "finalModel": "sonnet",
+    "attempts": [
+      "sonnet"
+    ]
+  },
+  {
+    "task": "medium",
+    "strategy": "sempre opus",
+    "costUsd": 0.5907,
+    "score": 100,
+    "finalModel": "opus",
+    "attempts": [
+      "opus"
+    ]
+  },
+  {
+    "task": "medium",
+    "strategy": "cascata (verificador visível)",
+    "costUsd": 0.0244,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "medium",
+    "strategy": "cascata (verificador oculto = oráculo)",
+    "costUsd": 0.0244,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "hard",
+    "strategy": "sempre haiku",
+    "costUsd": 0.0133,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "hard",
+    "strategy": "sempre sonnet",
+    "costUsd": 0.1716,
+    "score": 100,
+    "finalModel": "sonnet",
+    "attempts": [
+      "sonnet"
+    ]
+  },
+  {
+    "task": "hard",
+    "strategy": "sempre opus",
+    "costUsd": 0.4021,
+    "score": 100,
+    "finalModel": "opus",
+    "attempts": [
+      "opus"
+    ]
+  },
+  {
+    "task": "hard",
+    "strategy": "cascata (verificador visível)",
+    "costUsd": 0.0133,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  },
+  {
+    "task": "hard",
+    "strategy": "cascata (verificador oculto = oráculo)",
+    "costUsd": 0.0133,
+    "score": 100,
+    "finalModel": "haiku",
+    "attempts": [
+      "haiku"
+    ]
+  }
+]

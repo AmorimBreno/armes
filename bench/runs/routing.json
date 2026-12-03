@@ -1,0 +1,269 @@
+{
+  "rules": {
+    "dev": {
+      "n": 36,
+      "accuracy": 0.972,
+      "underRouted": 0,
+      "overRouted": 1,
+      "confusion": {
+        "light": {
+          "light": 11,
+          "medium": 1
+        },
+        "medium": {
+          "medium": 12
+        },
+        "heavy": {
+          "heavy": 12
+        }
+      },
+      "errors": [
+        "light→medium: Adicione um teste unitário simples para a função sum"
+      ]
+    },
+    "test": {
+      "n": 20,
+      "accuracy": 1,
+      "underRouted": 0,
+      "overRouted": 0,
+      "confusion": {
+        "light": {
+          "light": 6
+        },
+        "medium": {
+          "medium": 7
+        },
+        "heavy": {
+          "heavy": 7
+        }
+      },
+      "errors": []
+    },
+    "heldout": {
+      "n": 45,
+      "accuracy": 0.689,
+      "underRouted": 11,
+      "overRouted": 3,
+      "confusion": {
+        "medium": {
+          "medium": 9,
+          "light": 6
+        },
+        "heavy": {
+          "heavy": 10,
+          "medium": 3,
+          "light": 2
+        },
+        "light": {
+          "light": 12,
+          "heavy": 2,
+          "medium": 1
+        }
+      },
+      "errors": [
+        "light→heavy: Gera um Dockerfile básico para uma app Flask com python 3.12: copia re",
+        "medium→light: Cria um componente de tabela com ordenação por coluna em React, recebe",
+        "heavy→medium: Esse código usa eval em input do usuário dentro de um sandbox caseiro ",
+        "light→medium: Add an eslint config extending recommended with semicolons required",
+        "medium→light: Adiciona rate limiting simples no login (5 tentativas por minuto por I",
+        "medium→light: Faz o CLI aceitar a flag --output json e imprimir o resultado nesse fo",
+        "medium→light: O botão de logout não limpa o token do localStorage, só do state. Corr",
+        "medium→light: Convert this class component to a function component with hooks (about",
+        "heavy→light: Memory grows ~50MB/hour in our Node API in production and heap snapsho",
+        "light→heavy: Move a constante MAX_RETRIES para um arquivo constants.py e atualiza o",
+        "heavy→medium: Our CI takes 45 min and flakes 20% of the time. Plan how to restructur",
+        "heavy→medium: Revisa nosso fluxo de autenticação JWT com refresh tokens e aponta vul",
+        "heavy→light: Reescreve o scheduler para suportar prioridades e preempção sem starva",
+        "medium→light: Escreve um script que lê um CSV de vendas e gera um relatório mensal a"
+      ]
+    }
+  },
+  "alwaysMedium": {
+    "dev": {
+      "n": 36,
+      "accuracy": 0.333,
+      "underRouted": 12,
+      "overRouted": 12,
+      "confusion": {
+        "light": {
+          "medium": 12
+        },
+        "medium": {
+          "medium": 12
+        },
+        "heavy": {
+          "medium": 12
+        }
+      },
+      "errors": [
+        "light→medium: Renomeie a variável tmp para resultado em src/utils.ts",
+        "light→medium: Corrija o typo 'recieve' para 'receive' no README",
+        "light→medium: Formate o arquivo config.json com 2 espaços",
+        "light→medium: Adicione um teste unitário simples para a função sum",
+        "light→medium: Gere o boilerplate de um componente React chamado Button",
+        "light→medium: Troque aspas simples por duplas em todos os arquivos .ts da pasta lib",
+        "light→medium: Escreva um docstring para a função parseDate",
+        "light→medium: Add a .gitignore for a Node project",
+        "light→medium: Converta este objeto JSON para YAML",
+        "light→medium: Remova os console.log do arquivo server.js",
+        "light→medium: Crie um script npm 'lint' que roda eslint em src",
+        "light→medium: Atualize a versão no package.json para 1.2.0",
+        "heavy→medium: Projete a arquitetura de um sistema multi-tenant com isolamento de dad",
+        "heavy→medium: Investigue a condição de corrida intermitente que corrompe o estado da",
+        "heavy→medium: Planeje a migração de um monólito Rails para serviços, definindo ordem",
+        "heavy→medium: Design a conflict-free sync protocol for an offline-first mobile app w",
+        "heavy→medium: Faça uma revisão de segurança do fluxo de autenticação OAuth e proponh",
+        "heavy→medium: Otimize o algoritmo de roteamento para reduzir a complexidade de O(n^2",
+        "heavy→medium: Decida a estratégia de consistência entre os microsserviços de pedido ",
+        "heavy→medium: Debug a memory leak that only appears after 6 hours under load, across",
+        "heavy→medium: Proponha um modelo de permissões granular (RBAC + ABAC) para toda a pl",
+        "heavy→medium: Reescreva o motor de regras para suportar execução paralela sem quebra",
+        "heavy→medium: Avalie trade-offs entre event sourcing e CRUD para o domínio financeir",
+        "heavy→medium: Diagnostique por que o build incremental invalida o cache em 40% dos c"
+      ]
+    },
+    "test": {
+      "n": 20,
+      "accuracy": 0.35,
+      "underRouted": 7,
+      "overRouted": 6,
+      "confusion": {
+        "light": {
+          "medium": 6
+        },
+        "medium": {
+          "medium": 7
+        },
+        "heavy": {
+          "medium": 7
+        }
+      },
+      "errors": [
+        "light→medium: Mude a cor do botão de azul para verde no arquivo styles.css",
+        "light→medium: Gere um .editorconfig padrão",
+        "light→medium: Adicione um script 'test' ao package.json",
+        "light→medium: Rename function getData to fetchData across the file",
+        "light→medium: Insira comentários de licença MIT no topo dos arquivos",
+        "heavy→medium: Arquitete a plataforma de dados em tempo real com garantias de entrega",
+        "heavy→medium: Find the root cause of the deadlock between the scheduler and the db p",
+        "heavy→medium: Planeje a estratégia de testes e rollout para trocar o motor de pagame",
+        "heavy→medium: Design the permission model and audit trail for a regulated healthcare",
+        "heavy→medium: Analise o vazamento de dados entre sessões que ocorre apenas com balan",
+        "heavy→medium: Escolha e justifique a estratégia de particionamento do banco para 10x",
+        "light→medium: Formate o CHANGELOG seguindo o padrão keep-a-changelog",
+        "heavy→medium: Resolve the inconsistent ordering bug in the distributed job queue acr"
+      ]
+    },
+    "heldout": {
+      "n": 45,
+      "accuracy": 0.333,
+      "underRouted": 15,
+      "overRouted": 15,
+      "confusion": {
+        "medium": {
+          "medium": 15
+        },
+        "heavy": {
+          "medium": 15
+        },
+        "light": {
+          "medium": 15
+        }
+      },
+      "errors": [
+        "heavy→medium: Race condition: two workers occasionally pick the same job from our Po",
+        "light→medium: Rename the function getData to fetchUserProfile across the repo. About",
+        "light→medium: Gera um Dockerfile básico para uma app Flask com python 3.12: copia re",
+        "heavy→medium: Arquitetura para um editor colaborativo em tempo real: OT vs CRDT, off",
+        "light→medium: Remove os console.log que sobraram em src/pages/Checkout.tsx",
+        "heavy→medium: Is optimistic locking safe here, or do we need serializable isolation?",
+        "heavy→medium: Por que o deadlock só acontece em produção às sextas? Transações A e B",
+        "heavy→medium: Preciso de cache de consultas com invalidação correta em cima de event",
+        "light→medium: Coloca o import do lodash no topo de cart.js, tá faltando",
+        "light→medium: renomeia a variável `usr` pra `user` no arquivo auth.py",
+        "heavy→medium: Esse código usa eval em input do usuário dentro de um sandbox caseiro ",
+        "light→medium: Add an eslint config extending recommended with semicolons required",
+        "heavy→medium: Migrar 800 milhões de linhas de MySQL para Postgres com zero downtime,",
+        "heavy→medium: Design a multi-tenant data model with row-level isolation, per-tenant ",
+        "light→medium: Add a .gitignore for a Node project",
+        "light→medium: Adiciona um docstring simples nas três funções do arquivo helpers.py d",
+        "heavy→medium: Implement a distributed rate limiter across 6 regions with eventual co",
+        "heavy→medium: Nosso serviço de pagamentos às vezes cobra em duplicidade quando o gat",
+        "heavy→medium: Memory grows ~50MB/hour in our Node API in production and heap snapsho",
+        "light→medium: Corrige o typo 'recieve' para 'receive' em todo o README",
+        "light→medium: Formata src/utils.ts com prettier, usando aspas simples",
+        "light→medium: Move a constante MAX_RETRIES para um arquivo constants.py e atualiza o",
+        "heavy→medium: Planeja a migração do monólito Rails para serviços separados, começand",
+        "heavy→medium: Our CI takes 45 min and flakes 20% of the time. Plan how to restructur",
+        "light→medium: Bump the version in package.json to 2.4.1",
+        "heavy→medium: Revisa nosso fluxo de autenticação JWT com refresh tokens e aponta vul",
+        "light→medium: Create boilerplate for a new React functional component called UserCar",
+        "light→medium: Troca a porta padrão do servidor de 3000 para 8080 no config.yaml",
+        "heavy→medium: Reescreve o scheduler para suportar prioridades e preempção sem starva",
+        "light→medium: Change the button color in styles.css from #333 to #1a73e8"
+      ]
+    }
+  },
+  "llmHaiku": {
+    "dev": {
+      "n": 36,
+      "accuracy": 1,
+      "underRouted": 0,
+      "overRouted": 0,
+      "confusion": {
+        "light": {
+          "light": 12
+        },
+        "medium": {
+          "medium": 12
+        },
+        "heavy": {
+          "heavy": 12
+        }
+      },
+      "errors": []
+    },
+    "test": {
+      "n": 20,
+      "accuracy": 1,
+      "underRouted": 0,
+      "overRouted": 0,
+      "confusion": {
+        "light": {
+          "light": 6
+        },
+        "medium": {
+          "medium": 7
+        },
+        "heavy": {
+          "heavy": 7
+        }
+      },
+      "errors": []
+    },
+    "heldout": {
+      "n": 45,
+      "accuracy": 0.956,
+      "underRouted": 1,
+      "overRouted": 1,
+      "confusion": {
+        "medium": {
+          "medium": 14,
+          "light": 1
+        },
+        "heavy": {
+          "heavy": 15
+        },
+        "light": {
+          "light": 14,
+          "medium": 1
+        }
+      },
+      "errors": [
+        "light→medium: Gera um Dockerfile básico para uma app Flask com python 3.12: copia re",
+        "medium→light: Fix the failing test in test_invoice.py: the expected total should inc"
+      ]
+    },
+    "measured": "real (subagente Haiku)"
+  }
+}
