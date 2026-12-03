@@ -25,5 +25,5 @@ export async function cascade(
     if (a.passed) return { attempts, passed: true, finalTier: tier, costUsd: spent };
     tier = upTier(tier);
   }
-  return { attempts, passed: false, finalTier: attempts.at(-1)!.tier, costUsd: spent };
+  return { attempts, passed: false, finalTier: attempts.at(-1)?.tier ?? start, costUsd: spent };
 }

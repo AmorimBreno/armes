@@ -56,8 +56,8 @@ export class Router {
       if (r && r.confidence >= o.similarityThreshold) return done("similarity", r, o.similarityThreshold);
     }
     if (o.layers.llm && this.complete) {
-      const r = await llmClassify(task, this.complete);
-      if (r?.tokens) { routerTokens.input += r.tokens.input; routerTokens.output += r.tokens.output; }
+      // `routerTokens` é acumulado dentro de llmClassify, inclusive quando as duas tentativas falham
+      const r = await llmClassify(task, this.complete, routerTokens);
       trace.push({ layer: "llm", tier: r?.tier, confidence: r?.confidence ?? 0, abstained: !r, note: r?.note });
       if (r) return done("llm", r, o.llmThreshold);
     }

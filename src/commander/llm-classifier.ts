@@ -25,11 +25,12 @@ export function parseClassification(text: string): { tier: Tier; confidence: num
 }
 
 /** Camada 3: classificador LLM barato com saída estruturada. Uma tentativa de reparo se o JSON vier inválido. */
-export async function llmClassify(task: string, complete: Complete): Promise<LayerResult | null> {
+export async function llmClassify(task: string, complete: Complete, acc?: { input: number; output: number }): Promise<LayerResult | null> {
   let tokens = { input: 0, output: 0 };
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await complete(CLASSIFIER_SYSTEM, attempt ? `Responda apenas o JSON.\n\nPedido:\n${task}` : `Pedido:\n${task}`);
     tokens = { input: tokens.input + r.input, output: tokens.output + r.output };
+    if (acc) { acc.input += r.input; acc.output += r.output; }
     const p = parseClassification(r.text);
     if (p) return { tier: p.tier, confidence: p.confidence, note: p.reason, tokens };
   }
