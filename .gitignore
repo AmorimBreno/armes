@@ -8,3 +8,5 @@ ui-dist
 .env
 .env.*
 .scratch
+bench/vs-claude-code/data/solutions/
+node_modules

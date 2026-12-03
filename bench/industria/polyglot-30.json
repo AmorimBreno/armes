@@ -1,0 +1,47 @@
+{
+  "seed": "armes-2026-12-03",
+  "quota": {
+    "python": 8,
+    "javascript": 7,
+    "go": 8,
+    "rust": 7
+  },
+  "ids": [
+    "poly-python-zipper",
+    "poly-python-scale-generator",
+    "poly-python-paasio",
+    "poly-python-hangman",
+    "poly-python-simple-linked-list",
+    "poly-python-robot-name",
+    "poly-python-proverb",
+    "poly-python-bottle-song",
+    "poly-javascript-pig-latin",
+    "poly-javascript-beer-song",
+    "poly-javascript-phone-number",
+    "poly-javascript-state-of-tic-tac-toe",
+    "poly-javascript-complex-numbers",
+    "poly-javascript-ocr-numbers",
+    "poly-javascript-tournament",
+    "poly-go-counter",
+    "poly-go-octal",
+    "poly-go-say",
+    "poly-go-robot-simulator",
+    "poly-go-beer-song",
+    "poly-go-hexadecimal",
+    "poly-go-dnd-character",
+    "poly-go-bottle-song",
+    "poly-rust-luhn-from",
+    "poly-rust-macros",
+    "poly-rust-variable-length-quantity",
+    "poly-rust-word-count",
+    "poly-rust-book-store",
+    "poly-rust-scale-generator",
+    "poly-rust-wordy"
+  ],
+  "rejected": [
+    {
+      "id": "poly-rust-alphametics",
+      "tail": "r: could not compile `alphametics` (lib test) due to 2 previous errors\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `alphametics` (lib) due to 2 previous errors\n"
+    }
+  ]
+}
