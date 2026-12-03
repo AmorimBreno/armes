@@ -7,7 +7,8 @@ Substitui o `HANDOFF.md` anterior (PR #7). O estado de T0 a T6 está em `HANDOFF
 1. **Bancadas ficam para o final** (web, mobile, hardware, brainstorming). Antes: toda a infraestrutura multiagente e todas as técnicas de redução de custo e aumento de qualidade.
 2. **A comparação principal é com o Claude Code** (referência e meta). Igualar já é ótimo; o ideal é superar, com fluxo melhor e menos repetições do usuário. O **Pi básico** continua como segundo braço (o "puro").
 3. **Qualidade de entrega conta tanto quanto custo**: design bom, todas as features funcionando, nada de botão que não faz nada, tela repetida ou "AI slop".
-4. **A interface será exatamente como o Breno quer**, com vários fluxos e telas específicos para o jeito dele de pensar. Isso vira trabalho de design (entrevista, mockups, aprovação) antes de código.
+4. **Todo teste roda em duas configurações, agente único e multiagente**, com as mesmas tarefas, para achar onde o multiagente perde (seção 4.6). Além das tarefas próprias, rodar **benchmarks padronizados da indústria** num subconjunto pequeno e barato (seção 4.7).
+5. **A interface será exatamente como o Breno quer**, com vários fluxos e telas específicos para o jeito dele de pensar. Isso vira trabalho de design (entrevista, mockups, aprovação) antes de código.
 
 ## 1. O que é o Armes (resumo)
 
@@ -98,6 +99,44 @@ Quatro camadas, da mais barata à mais cara; relatar todas, não só a que favor
 
 Nenhum desses substitui o gosto do Breno; o plano usa as camadas 1 e 4 como porteiro (barato, sempre ligado) e as camadas 2 e 3 como medida de preferência.
 
+### 4.6 Agente único contra multiagente (diagnóstico do orquestrador)
+
+**Regra**: toda tarefa de toda rodada (famílias A, B e C, e os benchmarks da indústria) roda em **duas configurações do mesmo Armes e do mesmo modelo-base**: `single` (um agente, sem subagentes) e `multi` (Commander dividindo em subagentes, com junção). Mesmos orçamento, tempo limite e verificador. O Claude Code entra nas duas formas quando possível (`single` = sessão normal; `multi` = deixando-o usar subagentes/Task livremente, com a contagem de subagentes registrada **[M: confirmar como extrair isso do JSON]**). Assim se responde: o multiagente compensa, em qual tipo de tarefa, e onde está o problema.
+
+**Hipóteses de falha a testar separadamente** (cada uma é um experimento com uma variável só):
+| Suspeita | Medida de diagnóstico | Ablação |
+|---|---|---|
+| Divisão ruim (muito ou pouco) | nº de subtarefas por tarefa; tamanho e sobreposição entre subtarefas; % de subtarefas que o juiz considera independentes e bem definidas | forçar `n_subagentes` = 1, 2, 3, 5; orquestrador com divisão proibida (= single); divisão feita à mão como controle |
+| Contexto dos agentes gasta demais | tokens de entrada por subagente; fração do contexto do pai copiada para o filho; tokens repetidos entre agentes | contexto mínimo (só a subtarefa) × resumo do pai × contexto completo |
+| Custo do orquestrador | tokens de coordenação (planejar, delegar, ler resumos, juntar) ÷ tokens totais | orquestrador em modelo barato × forte |
+| Junção com problema | conflitos de arquivo/edição; testes que quebram só depois da junção; retrabalho do pai após ler resumo; nº de releituras de arquivos que o filho já leu | junção "todos" × "melhor"; resumo curto × com diff; revisor antes de juntar |
+| Retrabalho | nº de subtarefas refeitas; tokens gastos em subtarefa descartada | limite de retentativas por ramo |
+| Paralelismo não paga | tempo de relógio single × multi; fração do tempo com ≥2 agentes ativos | ramos sequenciais × paralelos |
+
+**Métricas de diagnóstico registradas por sessão multi** (no mesmo log de eventos): tokens e US$ por agente e por papel (orquestrador, executor, revisor, junção); tokens de coordenação; nº, tamanho e dependência das subtarefas; taxa de sucesso por subtarefa; retrabalho; conflitos na junção; releituras; tempo ativo por agente. Relatório padrão: tabela single × multi por tarefa e por família, **US$ por tarefa bem-sucedida**, e um gráfico "onde foi o dinheiro" (executores × coordenação × junção × retrabalho).
+
+**Experimentos de ablação repetidos**: cada linha da tabela acima roda ≥3 réplicas por tarefa, sempre contra o `single` como linha de base, com IC. Resultado esperado de cada experimento: "mantém / ajusta / desliga". Multiagente só fica ligado por padrão onde o ganho medido (sucesso ou US$ por sucesso) supera o `single` com IC que não cruza zero. Cuidado conhecido: com tarefas pequenas o multi tende a perder (overhead fixo de ~46k tokens por subagente no Claude via CLI); por isso incluir tarefas grandes e decomponíveis em T14.
+
+### 4.7 Benchmarks padronizados da indústria (levantamento de 2026-12-03)
+
+Verificado **nesta nuvem** (clone, `pip download`, `curl`; o proxy libera `raw.githubusercontent.com`, `git clone` de GitHub e PyPI, e bloqueia Hugging Face e Docker Hub com login, e o daemon do Docker não está ativo aqui):
+
+| Benchmark | Rodável na nuvem? | Rodável no PC do Breno? | Custo / tamanho | Observação |
+|---|---|---|---|---|
+| **Aider polyglot** | **Sim, verificado**: `git clone Aider-AI/polyglot-benchmark` funciona; são **225 exercícios** (C++ 26, Go 39, Java 47, JS 49, Python 34, Rust 30) com teste de cada um; todas as toolchains (python, node, go, rust, java, g++, cmake) estão instaladas aqui | sim | muito barato: tarefas pequenas, sem Docker | **Melhor ponto de partida.** Mede edição de código multi-linguagem com teste. Usa exercícios do Exercism, então há risco de contaminação no treino dos modelos (reportar). O harness oficial do Aider fica em outro repositório (aider.chat bloqueado: escrever um runner próprio de ~100 linhas que copia o exercício, entrega a instrução e roda o teste) |
+| **Terminal-Bench** (0.1.x core ~100 tarefas; `original-tasks` com 241 diretórios; 2.0 via `harbor`) | **Parcial**: as tarefas e o pacote (`pip install terminal-bench`, v0.2.18) baixam, mas cada tarefa roda num contêiner Docker e **não há daemon de Docker na nuvem** | sim, com Docker Desktop | custo médio-alto por tarefa (tarefas longas de terminal, vários minutos); cada tarefa tem imagem própria | Bom para comparar com o Claude Code, que tem resultado publicado no placar **[M]**. Precisa de adaptador para o Armes (`tb run` aceita agente customizado **[M]**) |
+| **SWE-bench Verified / Lite** (500 / 300 problemas) | **Não**: dataset no Hugging Face (bloqueado), imagens no Docker Hub, sem daemon | sim, em x86_64 com **~120 GB livres, 16 GB de RAM e 8 núcleos** (README do SWE-bench) | caro: patches grandes por problema; o README mostra `swebench eval verified` e um agente de referência `swebench infer` (mini-SWE-agent) | Referência mais conhecida. Só vale rodar subconjunto (ex.: 30 do Lite estratificados por repositório) e só depois que o Armes estiver estável |
+| **LiveCodeBench** | **Não**: dados no Hugging Face (bloqueado); o repositório de código baixa | sim (precisa baixar o dataset) | barato por problema (geração de função com testes de entrada/saída), mas sem edição de repositório | Mede geração de algoritmos, longe do trabalho do Armes; baixa prioridade. Tem filtro por data de lançamento contra contaminação |
+| **BigCodeBench** | **Parcial**: pacote `bigcodebench` baixa do PyPI (verificado: `bigcodebench-0.2.5`); o dataset vem do Hugging Face (bloqueado) **[M]** | sim | barato; execução isolada em contêiner no modo oficial **[M]** | Chamada de bibliotecas (1140 tarefas **[M]**), geração de função isolada; baixa prioridade |
+| Outros a avaliar depois **[M, não verificados]**: HumanEval/MBPP (saturados, só rodar como teste de sanidade), SWE-bench Multilingual/Pro, Multi-SWE, tau-bench (agente com ferramentas e usuário simulado, útil para medir "intervenções"), Commit0 | | | | |
+
+**Subconjunto inicial recomendado (barato e rodável já)**:
+1. **Aider polyglot, 30 exercícios** estratificados (6 por linguagem em Python, JS, Go, Rust, Java, mais 0 a 2 em C++), semente fixa e lista salva em `bench/industria/polyglot-30.json`; depois ampliar para os 225 se os custos permitirem. Haiku custa centavos por exercício; estimar antes com 3 exercícios.
+2. **Terminal-Bench, 15 tarefas** do core estratificadas por categoria, **no PC** (Docker), como segunda etapa.
+3. **SWE-bench Lite, 20 a 30 problemas**, **no PC**, só depois da etapa 2 e se o orçamento deixar. O CC publica resultados no SWE-bench Verified **[M]**: comparar com o número publicado só como contexto, nunca como medida própria.
+
+Regras: sempre `single` e `multi` (4.6) e os braços CC/Pi/Armes (4.1); relatar contaminação possível (Exercism, SWE-bench são públicos); resultados oficiais de placar só valem se o protocolo for seguido à risca, senão chamar de "subconjunto próprio inspirado em X". Pass@1 com testes oficiais, `n` réplicas, IC; custo real.
+
 ## 5. Lista de tarefas
 
 Ordem de valor: infraestrutura e técnicas (Fase A) e a suíte de comparação (Fase B) andam juntas, porque a comparação diz quais técnicas valem. A entrevista de interface (T19) depende do Breno e **deve começar cedo**. Bancadas por último.
@@ -110,7 +149,7 @@ Ordem de valor: infraestrutura e técnicas (Fase A) e a suíte de comparação (
 
 **T9. Motor de grafo e validador.** `src/core/graph/` com nós `task, route, parallel, join, loop, approval, subflow, end`, checkpoint SQLite, retomada. Validador recusa ciclo sem limite, join incompleto, rota sem `else`, chave escrita por dois ramos (≥15 casos de teste). Pronto quando: o workflow de 2 fases roda no motor novo com 1 aprovação e 1 ramo paralelo em modo demo.
 
-**T10. Subagentes e paralelismo.** Nós `parallel/join` com subagentes de contexto isolado que devolvem resumo, política de junção (todos ou melhor), orçamento por ramo, falha de um ramo tratada. Medir: tempo e custo contra execução sequencial; releituras do pai após o resumo (o resumo bastou?).
+**T10. Subagentes e paralelismo.** Nós `parallel/join` com subagentes de contexto isolado que devolvem resumo, política de junção (todos ou melhor), orçamento por ramo, falha de um ramo tratada. Medir com o protocolo da seção 4.6: tempo, custo e US$ por sucesso contra `single`; métricas de diagnóstico por agente (tokens de coordenação, subtarefas, retrabalho, conflitos na junção, releituras do pai). Cada hipótese da tabela de 4.6 vira um experimento de ablação repetido.
 
 **T11. Catálogo de técnicas de custo e qualidade, cada uma com ablação.** Lista fechada para medir liga/desliga contra a mesma tarefa e o mesmo modelo: prefixo estável (feito), cascata (feito), truncamento e poda de saídas de ferramenta, compactação em lote perto do limite, skills progressivas, `codemode`, contexto isolado por subagente, reinjeção de objetivo + `PROGRESS.md`, adaptadores de prompt por família de modelo, roteamento de modelo por papel (planejar, implementar, revisar). Resultado: tabela "técnica × economia × efeito em qualidade × quando ligar". Técnica sem ganho medido fica desligada por padrão.
 
@@ -128,13 +167,15 @@ Ordem de valor: infraestrutura e técnicas (Fase A) e a suíte de comparação (
 
 ### Fase B: comparação com Claude Code e Pi
 
-**T18. Suíte de comparação.** `bench/vs-claude-code/`: runner único que roda um braço em pasta limpa e grava o mesmo formato de resultado (sucesso, custo, tempo, turnos, intervenções); adaptador `claude -p`; adaptador Pi; adaptador Armes; **usuário simulado** (4.4); coletor de checklist automático (4.5-1) com o rastreio de botões mortos e telas redundantes. Pronto quando: roda uma tarefa em cada braço com provedor falso e com Haiku real.
+**T18. Suíte de comparação.** `bench/vs-claude-code/`: runner único que roda um braço em pasta limpa e grava o mesmo formato de resultado (sucesso, custo, tempo, turnos, intervenções); adaptador `claude -p`; adaptador Pi; adaptador Armes; **flag `--mode single|multi`** em todos os adaptadores e coletor das métricas de diagnóstico de 4.6; **usuário simulado** (4.4); coletor de checklist automático (4.5-1) com o rastreio de botões mortos e telas redundantes. Pronto quando: roda uma tarefa em cada braço com provedor falso e com Haiku real.
 
-**T22. Rodada de comparação 1: código (família A).** CC-haiku/sonnet/opus × Armes-1 × Armes-cascata (e Pi no PC), ≥3 réplicas, com IC e análise de poder. Relatório `bench/vs-claude-code/RESULTADOS.md` com o que é real/simulado/estimado e o que ficou pendente do PC.
+**T22. Rodada de comparação 1: código (família A).** CC-haiku/sonnet/opus × Armes-1 × Armes-cascata (e Pi no PC), cada um em `single` e `multi`, ≥3 réplicas, com IC e análise de poder. Relatório `bench/vs-claude-code/RESULTADOS.md` com o que é real/simulado/estimado e o que ficou pendente do PC.
 
 **T23. Rodada 2: entrega de produto (família B) e sessões longas (família C).** Com usuário simulado, checklist automático, juiz de outra família e a amostra cega do Breno. Mede intervenções, botões mortos, telas redundantes, features que passam.
 
 **T24. Iteração guiada pela comparação.** Cada lacuna contra o Claude Code vira um item com hipótese, mudança e nova medição. Critério para propor merge na `main`: Armes-cascata ≥ CC no mesmo nível de qualidade e custo menor, ou Armes ≥ CC em intervenções e qualidade de entrega.
+
+**T28. Benchmarks padronizados (seção 4.7).** (a) Runner próprio do Aider polyglot em `bench/industria/polyglot/` (clone do repositório, cópia do exercício, instrução, teste oficial; roda na nuvem), lista fixa de 30 exercícios e estimativa de custo com 3 exercícios antes da rodada; (b) braços CC, Pi e Armes em `single` e `multi`; (c) adaptador do Armes para Terminal-Bench (`tb run` com agente customizado **[M]**) e script para o Breno rodar 15 tarefas no PC com Docker; (d) depois, 20 a 30 problemas do SWE-bench Lite no PC. Pronto quando: tabela pass@1, US$ e tempo por braço e modo, com IC e aviso de contaminação. **Entra logo depois de T18**, junto de T22.
 
 ### Fase C: interface (o app como o Breno pensa)
 
@@ -155,8 +196,8 @@ Ordem de valor: infraestrutura e técnicas (Fase A) e a suíte de comparação (
 ## 6. Ordem sugerida
 
 1. Agora, em paralelo: **T19** (entrevista, depende do Breno), **T7** e **T8** (economia e verificador), **T14** (tarefas).
-2. Depois: **T18** (suíte de comparação) + **T22** (primeira rodada contra o Claude Code), já que ela decide o que priorizar em T11 e T24.
-3. **T9, T10, T12, T13, T16** (infraestrutura multiagente) conforme a rodada 1 mostrar lacunas.
+2. Depois: **T18** (suíte de comparação) + **T28** (polyglot, barato e rodável na nuvem) + **T22** (primeira rodada contra o Claude Code), sempre em `single` e `multi`, já que ela decide o que priorizar em T11 e T24.
+3. **T9, T10, T12, T13, T16** (infraestrutura multiagente; T10 já nasce com o diagnóstico de 4.6) conforme a rodada 1 mostrar lacunas.
 4. **T20 → T21** (UI) assim que a entrevista fechar.
 5. **T23, T24**, depois a Fase D.
 
@@ -174,3 +215,5 @@ PR #6 gastou US$ 26,62 em 96 execuções (Opus ≈ US$ 0,59/tarefa, Sonnet 0,13,
 6. **Briefings da família B**: ele escreve 3 a 6 pedidos de app como pediria de verdade? Os criados por mim seriam menos fiéis ao jeito dele.
 7. **Critério de merge na `main`** (T24): confirmar a regra proposta ou ajustar.
 8. **Recursos do Claude Code que ele não quer** no Armes (para T13 não encher o escopo).
+9. **Benchmarks da indústria**: aprovar começar pelo Aider polyglot (30 exercícios, roda na nuvem)? Terminal-Bench e SWE-bench Lite exigem rodar no PC com Docker (SWE-bench: ~120 GB livres, 16 GB de RAM): o PC dele tem isso e ele topa?
+10. **Orçamento de ablação multiagente**: cada hipótese de 4.6 custa várias réplicas; definir teto total em US$ para a fase de diagnóstico (sugestão inicial: priorizar divisão, contexto dos agentes e junção, que são as suspeitas dele).
