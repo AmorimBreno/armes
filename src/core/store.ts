@@ -24,12 +24,17 @@ export class Store {
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, run_id TEXT, type TEXT, payload TEXT
       );
+      CREATE TABLE IF NOT EXISTS checkpoints (
+        run_id TEXT PRIMARY KEY, ts INTEGER, seq INTEGER, payload TEXT
+      );
     `);
     // Bancos criados por versões anteriores ganham as colunas novas.
     this.addColumn("runs", "active_ms", "INTEGER DEFAULT 0");
     this.addColumn("runs", "cost_estimated", "INTEGER DEFAULT 0");
     this.addColumn("steps", "estimated", "INTEGER DEFAULT 0");
     this.addColumn("steps", "agent_id", "TEXT");
+    this.addColumn("steps", "papel", "TEXT");
+    this.addColumn("steps", "ramo", "TEXT");
   }
 
   private addColumn(table: string, col: string, decl: string) {
@@ -86,13 +91,26 @@ export class Store {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO steps
-         (run_id, step_id, agent, tier, model, status, input_tokens, output_tokens, cost_usd, output, started_at, ended_at, estimated, agent_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         (run_id, step_id, agent, tier, model, status, input_tokens, output_tokens, cost_usd, output, started_at, ended_at, estimated, agent_id, papel, ramo)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         runId, a.stepId ?? a.id, a.name, a.tier, a.model, a.status, a.usage.input, a.usage.output, a.usage.costUsd,
-        a.output ?? null, a.startedAt ?? 0, a.endedAt ?? null, a.usage.estimated ? 1 : 0, a.id,
+        a.output ?? null, a.startedAt ?? 0, a.endedAt ?? null, a.usage.estimated ? 1 : 0, a.id, a.papel ?? null, a.ramo ?? null,
       );
+  }
+
+  /** Checkpoint do motor de grafo (T9): o último estado salvo de cada execução, para retomar. */
+  saveCheckpoint(runId: string, cp: { seq: number }) {
+    this.db
+      .prepare(`INSERT INTO checkpoints (run_id, ts, seq, payload) VALUES (?,?,?,?)
+         ON CONFLICT(run_id) DO UPDATE SET ts=excluded.ts, seq=excluded.seq, payload=excluded.payload`)
+      .run(runId, Date.now(), cp.seq, JSON.stringify(cp));
+  }
+
+  loadCheckpoint<T = unknown>(runId: string): T | undefined {
+    const r = this.db.prepare(`SELECT payload FROM checkpoints WHERE run_id = ?`).get(runId) as { payload: string } | undefined;
+    return r ? (JSON.parse(r.payload) as T) : undefined;
   }
 
   appendEvent(runId: string | undefined, e: ArmesEvent): StoredEvent {

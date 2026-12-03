@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type StepDef, type Tier, type WorkflowDef } from "./types.js";
+import { loadGraphFile } from "./graph/load.js";
+import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type Tier, type WorkflowDef } from "./types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Raiz do repositório (src/core ou dist/src/core, ambos dois níveis acima de src). */
@@ -71,19 +72,10 @@ export function loadConfig(path = resolve(ROOT, process.env.ARMES_CONFIG ?? "arm
   return cfg;
 }
 
+/**
+ * Carrega o workflow da config como grafo (T9): aceita o formato `nodes:` e o antigo `steps:`,
+ * normaliza e passa pelo validador estático (lança com a lista de problemas). Ver docs/GRAFO.md.
+ */
 export function loadWorkflow(cfg: ArmesConfig): WorkflowDef {
-  const file = resolve(ROOT, cfg.workflow);
-  const wf = parse(readFileSync(file, "utf8")) as WorkflowDef;
-  const ids = new Set<string>();
-  for (const s of wf.steps as StepDef[]) {
-    if (ids.has(s.id)) throw new Error(`Workflow inválido: passo repetido "${s.id}"`);
-    ids.add(s.id);
-    if (s.type === "agent" && !TIERS.includes(s.tier)) throw new Error(`Passo ${s.id}: tier inválido`);
-    if (s.type === "agent" && s.cascade) {
-      if (!s.cascade.tiers?.length || s.cascade.tiers.some((t) => !TIERS.includes(t))) throw new Error(`Passo ${s.id}: cascade.tiers inválido`);
-    }
-    if (s.type === "approval" && s.revise && !ids.has(s.revise))
-      throw new Error(`Passo ${s.id}: revise deve apontar para um passo anterior`);
-  }
-  return wf;
+  return loadGraphFile(resolve(ROOT, cfg.workflow));
 }

@@ -94,6 +94,30 @@ test("entrada vazia", () => assert.throws(() => run({ value: " " })));
 
 Os dois arquivos cobrem os passos 1 a 3. O exemplo do README (passo 4) fica para a próxima rodada.`;
   }
+  // agentes do workflow demo-parallel (motor de grafo, T9)
+  if (agent === "Tester") {
+    return `Testes escritos a partir do plano, sem olhar a implementação.
+
+\`\`\`ts
+// test/feature.spec.test.ts — ${topic(task)}
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { run } from "../src/feature.js";
+
+test("normaliza a entrada", () => assert.equal(run({ value: "  abc " }), "ABC"));
+test("recusa entrada vazia", () => assert.throws(() => run({ value: "" }), /vazia/));
+\`\`\`
+
+Os casos cobrem o caminho feliz e a entrada vazia citados no plano.`;
+  }
+  if (agent === "Integrador") {
+    return `Integração dos ramos: o código do ramo **codigo** e os testes do ramo **testes** são compatíveis (mesma função \`run\`, mesmo erro "entrada vazia").
+
+- Arquivos finais: \`src/feature.ts\`, \`test/feature.test.ts\`, \`test/feature.spec.test.ts\`.
+- Conflitos: nenhum; os dois ramos escreveram arquivos diferentes.
+- Próximo passo: rodar \`npm test\`.`;
+  }
+  if (agent === "Juiz") return facts.verdict ?? '{"best": 1, "reason": "demo: a primeira opção cobre o plano inteiro"}';
   // Commander: síntese final
   const rows = (facts.agents ?? []).map((a) => `- **${a.name}** (${a.model}): ${a.cost}.`).join("\n");
   return `Concluí a execução. Resumo:

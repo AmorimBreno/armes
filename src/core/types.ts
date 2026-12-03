@@ -1,5 +1,7 @@
 export type Tier = "heavy" | "medium" | "light";
 export type AgentStatus = "idle" | "running" | "waiting" | "done" | "error" | "stopped";
+/** Papel do agente na execução (métricas de coordenação × execução, HANDOFF 4.6). */
+export type Papel = "orquestrador" | "executor" | "revisor" | "junção";
 
 export interface Usage {
   input: number;
@@ -23,6 +25,10 @@ export interface AgentInfo {
   usage: Usage;
   startedAt?: number;
   endedAt?: number;
+  /** papel para as métricas de 4.6 (orquestrador, executor, revisor, junção) */
+  papel?: Papel;
+  /** ramo paralelo (`<nó parallel>/<ramo>`); ausente fora de ramos */
+  ramo?: string;
 }
 
 export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "interrupted" | "rejected" | "error";
@@ -59,6 +65,17 @@ export type ArmesEvent =
       message: string;
       content?: string;
       status: "pending" | "approved" | "revised" | "rejected";
+    }
+  | {
+      /** ciclo de vida de um nó do grafo (T9); a UI atual ignora */
+      type: "node";
+      runId: string;
+      nodeId: string;
+      nodeType: string;
+      status: "started" | "done" | "failed" | "waiting";
+      ramo?: string;
+      /** detalhe curto: rota escolhida, iteração do loop, ramos que falharam... */
+      detail?: string;
     };
 
 export type StoredEvent = ArmesEvent & { seq: number; ts: number };
@@ -169,11 +186,10 @@ export interface CascadeDef {
   maxAttempts?: number;
 }
 
+/** Formato antigo e linear (`steps:`); o carregador converte para o grafo (src/core/graph/normalize.ts). */
 export type StepDef =
-  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string; cascade?: CascadeDef }
+  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string; cascade?: CascadeDef; papel?: Papel }
   | { id: string; type: "approval"; message: string; show?: string; revise?: string };
 
-export interface WorkflowDef {
-  name: string;
-  steps: StepDef[];
-}
+/** Workflow carregado: sempre um grafo normalizado e validado (src/core/graph). */
+export type { GraphDef as WorkflowDef } from "./graph/types.js";

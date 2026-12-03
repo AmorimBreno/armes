@@ -86,5 +86,7 @@ export function reducer(s: State, a: Action): State {
       return { ...s, chat: { usage: e.usage, model: e.model } };
     case "conversation":
       return { ...s, messages: [], viewRunId: undefined, selectedAgent: undefined };
+    case "node":
+      return s; // ciclo de vida dos nós do grafo (T9): a tela de grafo da fase C vai usar
   }
 }

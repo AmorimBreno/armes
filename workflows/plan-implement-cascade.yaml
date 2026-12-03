@@ -3,33 +3,52 @@
 # sobe para o médio e depois para o pesado, repassando o que falhou.
 # ATENÇÃO: o juiz de texto reprova boa parte das soluções corretas (bench/hard/FUNIL.md), então este
 # workflow custa mais que o padrão até o verificador v2 (T8) ser integrado. Por isso não é o padrão.
+# Esquema do grafo: docs/GRAFO.md.
 name: plan-implement-cascade
-steps:
+
+state:
+  plan: { type: text, label: Plano }
+  implement: { type: text, label: Implementação }
+
+start: plan
+nodes:
   - id: plan
-    type: agent
+    type: task
     agent: Planner
+    papel: orquestrador
     tier: heavy
+    writes: plan
     system: |
       Você é o Planner do Armes. Produza um plano técnico curto e objetivo em português:
       objetivo, decisões principais, passos numerados (máx. 6) e riscos. Sem código.
     prompt: |
       Tarefa: {{task}}
       {{feedback}}
+    next: approve
 
   - id: approve
     type: approval
     message: "Aprovar o plano antes de implementar?"
     show: plan
     revise: plan
+    maxRevisions: 5
+    next: implement
 
   - id: implement
-    type: agent
+    type: task
     agent: Implementer
     tier: light
+    writes: implement
     cascade:
       tiers: [light, medium, heavy]
       verify: judge
       maxAttempts: 3
+      # o que o juiz recebe como especificação
+      spec: |
+        {{task}}
+
+        Plano aprovado:
+        {{state.plan}}
     system: |
       Você é o Implementer do Armes. Siga o plano aprovado à risca e entregue o código
       final em blocos markdown, com um comentário curto por arquivo.
@@ -37,4 +56,8 @@ steps:
       Tarefa: {{task}}
 
       Plano aprovado:
-      {{steps.plan.output}}
+      {{state.plan}}
+    next: done
+
+  - id: done
+    type: end

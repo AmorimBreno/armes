@@ -1,0 +1,99 @@
+# Demonstração do motor de grafo (T9): plano, 1 aprovação humana e 1 bloco paralelo
+# (código e testes em ramos com contexto isolado) fechado por um join com agente integrador.
+# Roda no modo demo (sem chave): ARMES_MODE=demo e workflow: workflows/demo-parallel.yaml no armes.config.yaml.
+# Esquema e regras do validador: docs/GRAFO.md.
+name: demo-parallel
+description: Plano → aprovação → (código ‖ testes) → integração
+
+state:
+  plan: { type: text, label: Plano }
+  code: { type: text, label: Código }
+  tests: { type: text, label: Testes }
+  merged: { type: text, label: Integração }
+
+start: plan
+nodes:
+  - id: plan
+    type: task
+    agent: Planner
+    papel: orquestrador
+    tier: heavy
+    writes: plan
+    system: |
+      Você é o Planner do Armes. Produza um plano técnico curto e objetivo em português:
+      objetivo, decisões principais, passos numerados (máx. 6) e riscos. Sem código.
+    prompt: |
+      Tarefa: {{task}}
+      {{feedback}}
+    next: approve
+
+  - id: approve
+    type: approval
+    message: "Aprovar o plano antes de implementar?"
+    show: plan
+    revise: plan
+    maxRevisions: 5
+    approvedMessage: "Plano aprovado. Código e testes vão rodar em paralelo, cada um no seu ramo."
+    next: split
+
+  - id: split
+    type: parallel
+    join: merge
+    onFailure: fail-fast     # um ramo falhou: o outro para e a execução encerra com o motivo
+    branches:
+      - name: codigo
+        start: implement
+        budget: { usd: 0.05, iterations: 2 }
+      - name: testes
+        start: write-tests
+        budget: { usd: 0.05, iterations: 2 }
+
+  # ramo "codigo": só vê o plano (contexto isolado do ramo "testes")
+  - id: implement
+    type: task
+    agent: Implementer
+    tier: light
+    writes: code
+    system: |
+      Você é o Implementer do Armes. Siga o plano aprovado à risca e entregue o código
+      final em blocos markdown, com um comentário curto por arquivo. Não escreva testes.
+    prompt: |
+      Tarefa: {{task}}
+
+      Plano aprovado:
+      {{state.plan}}
+    next: merge
+
+  # ramo "testes": escreve os testes a partir do plano, sem ver o código
+  - id: write-tests
+    type: task
+    agent: Tester
+    tier: light
+    writes: tests
+    system: |
+      Você é o Tester do Armes. Escreva testes automatizados a partir do plano aprovado,
+      sem supor detalhes de implementação que o plano não define.
+    prompt: |
+      Tarefa: {{task}}
+
+      Plano aprovado:
+      {{state.plan}}
+    next: merge
+
+  - id: merge
+    type: join
+    policy: all
+    writes: merged
+    agent: Integrador        # papel "junção"
+    tier: medium
+    system: |
+      Você é o integrador do Armes. Junte o código e os testes dos ramos numa entrega única,
+      apontando incompatibilidades entre eles. Seja curto.
+    prompt: |
+      Tarefa: {{task}}
+
+      {{branches}}
+    next: done
+
+  - id: done
+    type: end

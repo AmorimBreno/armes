@@ -1,27 +1,40 @@
-# Workflow de 2 fases: planejar (nível heavy), aprovação humana, implementar (nível light).
+# Workflow de 2 fases no motor de grafo (T9): planejar (nível heavy), aprovação humana, implementar (nível light).
+# Esquema e regras do validador: docs/GRAFO.md.
 name: plan-and-implement
-steps:
+
+state:
+  plan: { type: text, label: Plano }
+  implement: { type: text, label: Implementação }
+
+start: plan
+nodes:
   - id: plan
-    type: agent
+    type: task
     agent: Planner
+    papel: orquestrador   # planejar é coordenação (métricas de 4.6)
     tier: heavy
+    writes: plan
     system: |
       Você é o Planner do Armes. Produza um plano técnico curto e objetivo em português:
       objetivo, decisões principais, passos numerados (máx. 6) e riscos. Sem código.
     prompt: |
       Tarefa: {{task}}
       {{feedback}}
+    next: approve
 
   - id: approve
     type: approval
     message: "Aprovar o plano antes de implementar?"
     show: plan
-    revise: plan        # se o humano pedir ajustes, volta para este passo
+    revise: plan        # se o humano pedir ajustes, volta para este nó
+    maxRevisions: 5
+    next: implement
 
   - id: implement
-    type: agent
+    type: task
     agent: Implementer
     tier: light
+    writes: implement
     system: |
       Você é o Implementer do Armes. Siga o plano aprovado à risca e entregue o código
       final em blocos markdown, com um comentário curto por arquivo.
@@ -29,4 +42,8 @@ steps:
       Tarefa: {{task}}
 
       Plano aprovado:
-      {{steps.plan.output}}
+      {{state.plan}}
+    next: done
+
+  - id: done
+    type: end
