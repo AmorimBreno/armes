@@ -1,16 +1,53 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, relative } from "node:path";
+import { dirname, join } from "node:path";
+import { DEFAULT_POLICY, decideTool, resolveInside, type AuditLog, type Decision, type PermissionPolicy } from "./permissions.js";
+
+export interface WorkspaceOptions {
+  policy?: PermissionPolicy;
+  audit?: AuditLog;
+  /** Chamado quando a política pede aprovação. Sem ele, "ask" vira recusa. */
+  onAsk?: (req: { tool: string; args: Record<string, unknown>; reason: string }) => boolean | Promise<boolean>;
+}
 
 /** Ferramentas reais executadas dentro de um espaço de trabalho isolado. */
 export class Workspace {
-  constructor(public root: string) {}
-  private p(path: string): string {
-    const full = resolve(this.root, path);
-    if (relative(this.root, full).startsWith("..")) throw new Error("caminho fora do espaço de trabalho");
-    return full;
+  private policy: PermissionPolicy;
+  constructor(public root: string, private opts: WorkspaceOptions = {}) { this.policy = opts.policy ?? DEFAULT_POLICY; }
+  private p(path: string): string { return resolveInside(this.root, path); }
+
+  private record(tool: string, args: Record<string, unknown>, d: Decision, t0: number, approved?: boolean) {
+    this.opts.audit?.add({ ts: Date.now(), tool, args: JSON.stringify(args), action: d.action, reason: d.reason, approved, ms: Date.now() - t0 });
   }
+
+  /** Versão síncrona: "ask" só passa se onAsk for síncrono e aprovar; promessa conta como recusa. */
   exec(name: string, args: Record<string, unknown>): string {
+    const t0 = Date.now();
+    const d = decideTool(name, args, this.root, this.policy);
+    if (d.action === "deny") { this.record(name, args, d, t0); return `erro: bloqueado pela política (${d.reason})`; }
+    if (d.action === "ask") {
+      const r = this.opts.onAsk?.({ tool: name, args, reason: d.reason });
+      const ok = r === true;
+      this.record(name, args, d, t0, ok);
+      if (!ok) return `erro: requer aprovação (${d.reason})`;
+    } else this.record(name, args, d, t0);
+    return this.run(name, args);
+  }
+
+  /** Versão assíncrona: espera a aprovação humana (o grafo fica pausado enquanto isso). */
+  async execAsync(name: string, args: Record<string, unknown>): Promise<string> {
+    const t0 = Date.now();
+    const d = decideTool(name, args, this.root, this.policy);
+    if (d.action === "deny") { this.record(name, args, d, t0); return `erro: bloqueado pela política (${d.reason})`; }
+    if (d.action === "ask") {
+      const ok = (await this.opts.onAsk?.({ tool: name, args, reason: d.reason })) === true;
+      this.record(name, args, d, t0, ok);
+      if (!ok) return `erro: requer aprovação (${d.reason})`;
+    } else this.record(name, args, d, t0);
+    return this.run(name, args);
+  }
+
+  private run(name: string, args: Record<string, unknown>): string {
     try {
       switch (name) {
         case "read_file": return readFileSync(this.p(String(args.path)), "utf8");
@@ -30,8 +67,14 @@ export class Workspace {
         }
         case "list_dir": return this.list(this.p(String(args.path ?? ".")));
         case "bash": {
-          const r = spawnSync("bash", ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: 25_000, killSignal: "SIGKILL", env: { ...process.env, NODE_TEST_CONTEXT: undefined, OPENROUTER_API_KEY: undefined, TAVILY_API_KEY: undefined }, maxBuffer: 16e6 });
-          return (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "") + `\n[exit ${r.status}]`;
+          const b = this.policy.bash;
+          const env: Record<string, string | undefined> = { ...process.env };
+          for (const k of b.scrubEnv) delete env[k];
+          const r = spawnSync("bash", ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: b.timeoutMs, killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
+          const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
+          let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
+          if (out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
+          return out + (timedOut ? "\n[tempo esgotado]" : "") + `\n[exit ${r.status}]`;
         }
         default: return `erro: ferramenta desconhecida ${name}`;
       }

@@ -9,7 +9,8 @@ Base: branch `local/bench-prs345` (já integra #3, #4 e #5). Nada foi commitado 
 | T2 Roteador leve-primeiro | feito, medido (simulado sobre dados reais) | Política `light-first` é o padrão. hh: 100% de acerto por US$ 0,065/tarefa, contra 98,9% por US$ 0,87 do roteador v1. | — |
 | T3 Cascata única | feito em parte | `runCascade(task, tiers, run, verify, stopRules)` em `src/commander/cascade.ts`: repassa resumo e falhas ao próximo nível, custo por nível (com verificador), paradas por orçamento, repetição e tentativas. As cascatas de `commander` e `agent/router` agora usam ela. 6 testes novos, 52/52 passam. | Falta: ligar ao workflow de 2 fases (`src/core/session.ts`) e reproduzir o número do #6, que exige `bench/hard` (PR #6, não está nesta branch) |
 | T4 Verificador forte | feito, meta NÃO atingida | Interface `Verifier` + juiz de outra família + avaliação em 96 execuções reais. Melhor funil: 2,1% de falsos aceites, mas com 58% de falsos rejeites; a cascata fica em 94% por US$ 0,31 (oráculo: 100% por US$ 0,14). Verificador custa ~1% do executor. Detalhes em `bench/hard/FUNIL.md`. | Próximo passo sugerido: fuzz diferencial gerado por oráculo local |
-| T5 a T14 | não iniciadas | | |
+| T5 Sandbox e permissões | feito em parte | `src/agent/permissions.ts` (allow/ask/deny por ferramenta, realpath contra links, análise do bash, rede off, segredos fora do ambiente, limites, auditoria SQLite) integrado ao `Workspace`. Todos os casos adversariais barrados e 18 comandos legítimos permitidos; 0,18 ms por chamada. `docs/PERMISSOES.md`. **Não é sandbox de SO.** | Falta: diálogo de aprovação na UI e pausa do grafo (`onAsk`); teste em Linux |
+| T6 a T14 | não iniciadas | | |
 
 ## T1: causa raiz do `cacheRead = 0`
 
