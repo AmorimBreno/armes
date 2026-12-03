@@ -1,1 +1,1 @@
-{"id":"h1-inflate","title":"Inflate (DEFLATE) do zero","forbid":"zlib|DecompressionStream|pako|fflate"}
+{"id": "h1-inflate", "title": "Inflate (DEFLATE) do zero", "forbid": "from\\s+['\"](node:)?zlib|require\\(\\s*['\"](node:)?zlib|DecompressionStream|from\\s+['\"](pako|fflate)"}

@@ -1,408 +1,424 @@
-// Inferência de tipos Hindley-Milner (com let-polimorfismo, let rec e níveis
-// de generalização). Sem dependências. ESM.
-
-// ---------------------------------------------------------------------------
-// Léxico
-// ---------------------------------------------------------------------------
+// Inferência de tipos Hindley-Milner (Algoritmo W, com níveis para generalização).
+// Sem dependências. ESM, Node 22.
 
 const KEYWORDS = new Set(['let', 'rec', 'in', 'if', 'then', 'else', 'true', 'false']);
-const SYMBOLS = ['->', '==', '::', '<', '+', '-', '*', '\\', '=', '(', ')', ',', '[', ']'];
+const RE_ID = /[a-z_][A-Za-z0-9_']*/y;
+const RE_INT = /[0-9]+/y;
+const SYMS2 = ['->', '==', '::'];
+const SYMS1 = ['\\', '=', '<', '+', '-', '*', '(', ')', ',', '[', ']'];
 
-function lex(src) {
-  const tokens = [];
+// ---------------------------------------------------------------- léxico
+
+function tokenize(src) {
+  const toks = [];
   let i = 0;
-  while (i < src.length) {
-    const c = src[i];
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { i++; continue; }
-    if (c === '-' && src[i + 1] === '-') {
-      while (i < src.length && src[i] !== '\n') i++;
+  for (;;) {
+    while (i < src.length) {
+      if (/\s/.test(src[i])) i++;
+      else if (src.startsWith('--', i)) {
+        while (i < src.length && src[i] !== '\n') i++;
+      } else break;
+    }
+    if (i >= src.length) {
+      toks.push({ t: 'eof', pos: i });
+      return toks;
+    }
+    const start = i;
+    RE_ID.lastIndex = i;
+    let m = RE_ID.exec(src);
+    if (m) {
+      const word = m[0];
+      toks.push(KEYWORDS.has(word)
+        ? { t: word, v: word, pos: start }
+        : { t: 'id', v: word, pos: start });
+      i += word.length;
       continue;
     }
-    if (/[a-z_]/.test(c)) {
-      const start = i;
-      i++;
-      while (i < src.length && /[A-Za-z0-9_']/.test(src[i])) i++;
-      const word = src.slice(start, i);
-      tokens.push({ t: KEYWORDS.has(word) ? 'kw' : 'id', v: word, pos: start });
+    RE_INT.lastIndex = i;
+    m = RE_INT.exec(src);
+    if (m) {
+      toks.push({ t: 'int', v: Number(m[0]), pos: start });
+      i += m[0].length;
       continue;
     }
-    if (/[0-9]/.test(c)) {
-      const start = i;
-      while (i < src.length && /[0-9]/.test(src[i])) i++;
-      tokens.push({ t: 'int', v: src.slice(start, i), pos: start });
+    const two = src.slice(i, i + 2);
+    if (SYMS2.includes(two)) {
+      toks.push({ t: two, pos: start });
+      i += 2;
       continue;
     }
-    const sym = SYMBOLS.find((s) => src.startsWith(s, i));
-    if (sym !== undefined) {
-      tokens.push({ t: 'sym', v: sym, pos: i });
-      i += sym.length;
+    const one = src[i];
+    if (SYMS1.includes(one)) {
+      toks.push({ t: one, pos: start });
+      i += 1;
       continue;
     }
-    throw new SyntaxError(`caractere inesperado '${c}' na posição ${i}`);
+    throw new SyntaxError(`caractere inesperado '${one}' na posição ${i}`);
   }
-  tokens.push({ t: 'eof', v: '<fim>', pos: src.length });
-  return tokens;
 }
 
-// ---------------------------------------------------------------------------
-// Sintaxe (descida recursiva). Operadores binários viram aplicações de
-// variáveis pré-definidas ('+', '==', '::', ...), que não podem ser sombreadas.
-// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- sintaxe
 
-function parse(tokens) {
+function parse(src) {
+  const toks = tokenize(src);
   let p = 0;
-  const peek = () => tokens[p];
-  const isSym = (v) => peek().t === 'sym' && peek().v === v;
-  const isKw = (v) => peek().t === 'kw' && peek().v === v;
-  const next = () => tokens[p++];
-  const fail = (what) => {
-    const tk = peek();
-    const found = tk.t === 'eof' ? 'fim da entrada' : `'${tk.v}'`;
-    throw new SyntaxError(`esperado ${what}, encontrado ${found} na posição ${tk.pos}`);
+
+  const fail = (msg) => {
+    const tok = toks[p];
+    const found = tok.t === 'eof' ? 'fim da entrada' : `'${tok.v ?? tok.t}'`;
+    throw new SyntaxError(`${msg}, encontrado ${found} na posição ${tok.pos}`);
   };
-  const expectSym = (v) => { if (!isSym(v)) fail(`'${v}'`); return next(); };
-  const expectKw = (v) => { if (!isKw(v)) fail(`'${v}'`); return next(); };
-  const expectId = () => {
-    if (peek().t !== 'id') fail('identificador');
+  const at = (t) => toks[p].t === t;
+  const next = () => toks[p++];
+  const expect = (t) => {
+    if (!at(t)) fail(`esperado '${t}'`);
+    return next();
+  };
+  const ident = () => {
+    if (!at('id')) fail('esperado identificador');
     return next().v;
   };
 
-  const app = (f, a) => ({ k: 'app', f, a });
-  const v = (name) => ({ k: 'var', name });
-  const bin = (op, l, r) => app(app(v(op), l), r);
-
-  function parseExpr() {
-    if (isKw('let')) {
+  function expr() {
+    if (at('let')) {
       next();
-      const rec = isKw('rec');
+      const rec = at('rec');
       if (rec) next();
-      const name = expectId();
-      expectSym('=');
-      const e1 = parseExpr();
-      expectKw('in');
-      const e2 = parseExpr();
-      return { k: 'let', rec, name, e1, e2 };
+      const name = ident();
+      expect('=');
+      const e1 = expr();
+      expect('in');
+      const e2 = expr();
+      return { t: 'let', rec, name, e1, e2 };
     }
-    if (isSym('\\')) {
+    if (at('\\')) {
       next();
-      const params = [];
-      while (peek().t === 'id') params.push(next().v);
-      if (params.length === 0) fail('parâmetro de lambda');
-      expectSym('->');
-      let body = parseExpr();
-      for (let i = params.length - 1; i >= 0; i--) body = { k: 'lam', param: params[i], body };
+      const params = [ident()];
+      while (at('id')) params.push(ident());
+      expect('->');
+      let body = expr();
+      for (let i = params.length - 1; i >= 0; i--) {
+        body = { t: 'lam', name: params[i], body };
+      }
       return body;
     }
-    if (isKw('if')) {
+    if (at('if')) {
       next();
-      const c = parseExpr();
-      expectKw('then');
-      const t = parseExpr();
-      expectKw('else');
-      const e = parseExpr();
-      return { k: 'if', c, t, e };
+      const c = expr();
+      expect('then');
+      const th = expr();
+      expect('else');
+      const el = expr();
+      return { t: 'if', c, th, el };
     }
-    return parseCmp();
+    return cmp();
   }
 
-  function parseCmp() {
-    const l = parseCons();
-    if (isSym('==') || isSym('<')) {
-      const op = next().v;
-      const r = parseCons();
-      return bin(op, l, r);
+  function cmp() {
+    const l = cons();
+    if (at('==') || at('<')) {
+      const op = next().t;
+      const r = cons();
+      return { t: 'bin', op, l, r };
     }
     return l;
   }
 
-  function parseCons() {
-    const l = parseAdd();
-    if (isSym('::')) {
+  function cons() {
+    const h = add();
+    if (at('::')) {
       next();
-      const r = parseCons();
-      return bin('::', l, r);
+      return { t: 'cons', h, tl: cons() };
+    }
+    return h;
+  }
+
+  function add() {
+    let l = mul();
+    while (at('+') || at('-')) {
+      const op = next().t;
+      l = { t: 'bin', op, l, r: mul() };
     }
     return l;
   }
 
-  function parseAdd() {
-    let l = parseMul();
-    while (isSym('+') || isSym('-')) {
-      const op = next().v;
-      l = bin(op, l, parseMul());
-    }
-    return l;
-  }
-
-  function parseMul() {
-    let l = parseApp();
-    while (isSym('*')) {
+  function mul() {
+    let l = app();
+    while (at('*')) {
       next();
-      l = bin('*', l, parseApp());
+      l = { t: 'bin', op: '*', l, r: app() };
     }
     return l;
   }
 
-  function atomStart() {
-    const tk = peek();
-    return tk.t === 'int' || tk.t === 'id' ||
-      (tk.t === 'kw' && (tk.v === 'true' || tk.v === 'false')) ||
-      (tk.t === 'sym' && (tk.v === '(' || tk.v === '['));
-  }
+  const startsAtom = () =>
+    ['int', 'id', 'true', 'false', '(', '['].includes(toks[p].t);
 
-  function parseApp() {
-    let f = parseAtom();
-    while (atomStart()) f = app(f, parseAtom());
+  function app() {
+    let f = atom();
+    while (startsAtom()) f = { t: 'app', f, a: atom() };
     return f;
   }
 
-  function parseAtom() {
-    const tk = peek();
-    if (tk.t === 'int') { next(); return { k: 'int' }; }
-    if (tk.t === 'id') { next(); return v(tk.v); }
-    if (tk.t === 'kw' && (tk.v === 'true' || tk.v === 'false')) { next(); return { k: 'bool' }; }
-    if (isSym('(')) {
+  function atom() {
+    if (at('int')) return { t: 'int', v: next().v };
+    if (at('true')) { next(); return { t: 'bool', v: true }; }
+    if (at('false')) { next(); return { t: 'bool', v: false }; }
+    if (at('id')) return { t: 'var', name: next().v };
+    if (at('(')) {
       next();
-      const e = parseExpr();
-      if (isSym(',')) {
+      const e = expr();
+      if (at(',')) {
         next();
-        const e2 = parseExpr();
-        expectSym(')');
-        return { k: 'pair', a: e, b: e2 };
+        const b = expr();
+        expect(')');
+        return { t: 'pair', a: e, b };
       }
-      expectSym(')');
+      expect(')');
       return e;
     }
-    if (isSym('[')) {
+    if (at('[')) {
       next();
       const items = [];
-      if (!isSym(']')) {
-        items.push(parseExpr());
-        while (isSym(',')) { next(); items.push(parseExpr()); }
+      if (!at(']')) {
+        items.push(expr());
+        while (at(',')) {
+          next();
+          items.push(expr());
+        }
       }
-      expectSym(']');
-      return { k: 'list', items };
+      expect(']');
+      return { t: 'list', items };
     }
-    fail('expressão');
+    return fail('esperada expressão');
   }
 
-  const ast = parseExpr();
-  if (peek().t !== 'eof') fail('fim da entrada');
+  const ast = expr();
+  expect('eof');
   return ast;
 }
 
-// ---------------------------------------------------------------------------
-// Tipos
-// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- tipos
 
-// Variável de tipo (metavariável) com nível para generalização (Rémy).
-class TVar {
-  constructor(level) {
-    this.ref = null;
-    this.level = level;
-  }
-}
+// Tipos: { k: 'var', id, level, ref } ou { k: 'con', name, args }
+// Construtores: 'Int', 'Bool', 'List' [t], 'Pair' [a, b], 'fun' [a, b].
 
-// Construtores: 'Int', 'Bool', '->' (2 args), '[]' (1 arg), '(,)' (2 args).
 const con = (name, args = []) => ({ k: 'con', name, args });
 const INT = con('Int');
 const BOOL = con('Bool');
-const fun = (a, b) => con('->', [a, b]);
-const listOf = (a) => con('[]', [a]);
-const pairOf = (a, b) => con('(,)', [a, b]);
+const fun = (a, b) => con('fun', [a, b]);
+const list = (a) => con('List', [a]);
+const pair = (a, b) => con('Pair', [a, b]);
 
 function prune(t) {
-  while (t instanceof TVar && t.ref !== null) t = t.ref;
+  while (t.k === 'var' && t.ref) t = t.ref;
   return t;
 }
 
-function bindVar(v, t) {
-  // Verificação de ocorrência + ajuste de níveis.
-  const walk = (u) => {
-    u = prune(u);
-    if (u instanceof TVar) {
-      if (u === v) throw new TypeError(`tipo infinito: ${show(v)} ocorre em ${show(t)}`);
-      if (u.level > v.level) u.level = v.level;
-    } else {
-      for (const a of u.args) walk(a);
-    }
-  };
-  walk(t);
-  v.ref = t;
+// Esquema: { vars: [variáveis quantificadas], type }
+const mono = (type) => ({ vars: [], type });
+
+function poly(n, build) {
+  const vars = Array.from({ length: n }, () => ({ k: 'var', id: -1, level: Infinity, ref: null }));
+  return { vars, type: build(...vars) };
 }
 
-function unify(a, b) {
-  a = prune(a);
-  b = prune(b);
-  if (a === b) return;
-  if (a instanceof TVar) return bindVar(a, b);
-  if (b instanceof TVar) return bindVar(b, a);
-  if (a.name !== b.name || a.args.length !== b.args.length) {
-    throw new TypeError(`erro de unificação: ${show(a)} não é compatível com ${show(b)}`);
-  }
-  for (let i = 0; i < a.args.length; i++) unify(a.args[i], b.args[i]);
+function builtins() {
+  const env = new Map();
+  env.set('fst', poly(2, (a, b) => fun(pair(a, b), a)));
+  env.set('snd', poly(2, (a, b) => fun(pair(a, b), b)));
+  env.set('head', poly(1, (a) => fun(list(a), a)));
+  env.set('tail', poly(1, (a) => fun(list(a), list(a))));
+  env.set('isNil', poly(1, (a) => fun(list(a), BOOL)));
+  env.set('not', mono(fun(BOOL, BOOL)));
+  return env;
 }
 
-function freeVars(t, out = new Set()) {
-  t = prune(t);
-  if (t instanceof TVar) out.add(t);
-  else for (const a of t.args) freeVars(a, out);
-  return out;
+// Nomes: a..z, depois a1..z1, a2..z2, ...
+function letterName(n) {
+  const letter = 'abcdefghijklmnopqrstuvwxyz'[n % 26];
+  return n >= 26 ? letter + Math.floor(n / 26) : letter;
 }
 
-// Esquema: { generics: TVar[], type }.
-function generalize(t, lvl) {
-  const generics = [...freeVars(t)].filter((v) => v.level > lvl);
-  return { generics, type: t };
-}
-
-function instantiate(scheme, lvl) {
-  if (scheme.generics.length === 0) return scheme.type;
-  const map = new Map();
-  for (const g of scheme.generics) map.set(g, new TVar(lvl));
-  const copy = (t) => {
-    t = prune(t);
-    if (t instanceof TVar) return map.get(t) ?? t;
-    return con(t.name, t.args.map(copy));
-  };
-  return copy(scheme.type);
-}
-
-function letterName(i) {
-  return String.fromCharCode(97 + (i % 26)) + (i >= 26 ? String(Math.floor(i / 26)) : '');
-}
-
-// Impressão com renomeação na ordem da primeira aparição no texto.
-function show(t) {
+// Imprime um tipo; as variáveis livres são nomeadas na ordem de aparição no texto.
+function show(type) {
   const names = new Map();
   const nameOf = (v) => {
     if (!names.has(v)) names.set(v, letterName(names.size));
     return names.get(v);
   };
-  const go = (t, ctx) => {
+  const go = (t) => {
     t = prune(t);
-    if (t instanceof TVar) return nameOf(t);
+    if (t.k === 'var') return nameOf(t);
     switch (t.name) {
-      case '->': {
-        const s = `${go(t.args[0], 'left')} -> ${go(t.args[1], 'top')}`;
-        return ctx === 'left' ? `(${s})` : s;
+      case 'Int':
+      case 'Bool':
+        return t.name === 'Int' ? 'Int' : 'Bool';
+      case 'List':
+        return `[${go(t.args[0])}]`;
+      case 'Pair': {
+        const a = go(t.args[0]);
+        const b = go(t.args[1]);
+        return `(${a}, ${b})`;
       }
-      case '[]':
-        return `[${go(t.args[0], 'top')}]`;
-      case '(,)': {
-        const x = go(t.args[0], 'top');
-        const y = go(t.args[1], 'top');
-        return `(${x}, ${y})`;
+      case 'fun': {
+        const left = prune(t.args[0]);
+        let ls = go(t.args[0]);
+        if (left.k === 'con' && left.name === 'fun') ls = `(${ls})`;
+        const rs = go(t.args[1]);
+        return `${ls} -> ${rs}`;
       }
       default:
-        return t.name;
+        throw new Error(`tipo desconhecido: ${t.name}`);
     }
   };
-  return go(t, 'top');
+  return go(type);
 }
 
-// ---------------------------------------------------------------------------
-// Ambiente e pré-definidos
-// ---------------------------------------------------------------------------
-
-// Ambiente como lista encadeada: { name, scheme, next }.
-const bindEnv = (env, name, scheme) => ({ name, scheme, next: env });
-function lookupEnv(env, name) {
-  for (let e = env; e; e = e.next) if (e.name === name) return e.scheme;
-  return null;
-}
-
-function buildBaseEnv() {
-  const poly = (fn) => {
-    const gens = [];
-    const a = new TVar(0); const b = new TVar(0);
-    gens.push(a, b);
-    return { generics: gens, type: fn(a, b) };
-  };
-  const sch = (fn) => {
-    // fn recebe as variáveis genéricas e devolve o tipo
-    const a = new TVar(0); const b = new TVar(0);
-    return { generics: [a, b], type: fn(a, b) };
-  };
-  const defs = {
-    fst: sch((a, b) => fun(pairOf(a, b), a)),
-    snd: sch((a, b) => fun(pairOf(a, b), b)),
-    head: sch((a) => fun(listOf(a), a)),
-    tail: sch((a) => fun(listOf(a), listOf(a))),
-    isNil: sch((a) => fun(listOf(a), BOOL)),
-    not: { generics: [], type: fun(BOOL, BOOL) },
-    '+': { generics: [], type: fun(INT, fun(INT, INT)) },
-    '-': { generics: [], type: fun(INT, fun(INT, INT)) },
-    '*': { generics: [], type: fun(INT, fun(INT, INT)) },
-    '<': { generics: [], type: fun(INT, fun(INT, BOOL)) },
-    '==': sch((a) => fun(a, fun(a, BOOL))),
-    '::': sch((a) => fun(a, fun(listOf(a), listOf(a)))),
-  };
-  void poly;
-  let env = null;
-  for (const [name, scheme] of Object.entries(defs)) env = bindEnv(env, name, scheme);
-  return env;
-}
-
-// ---------------------------------------------------------------------------
-// Inferência
-// ---------------------------------------------------------------------------
-
-function inferExpr(e, env, lvl) {
-  switch (e.k) {
-    case 'int': return INT;
-    case 'bool': return BOOL;
-    case 'var': {
-      const sch = lookupEnv(env, e.name);
-      if (!sch) throw new TypeError(`variável não definida: ${e.name}`);
-      return instantiate(sch, lvl);
-    }
-    case 'app': {
-      const tf = inferExpr(e.f, env, lvl);
-      const ta = inferExpr(e.a, env, lvl);
-      const r = new TVar(lvl);
-      unify(tf, fun(ta, r));
-      return r;
-    }
-    case 'lam': {
-      const p = new TVar(lvl);
-      const tb = inferExpr(e.body, bindEnv(env, e.param, { generics: [], type: p }), lvl);
-      return fun(p, tb);
-    }
-    case 'let': {
-      if (!e.rec) {
-        const t1 = inferExpr(e.e1, env, lvl + 1);
-        const sch = generalize(t1, lvl);
-        return inferExpr(e.e2, bindEnv(env, e.name, sch), lvl);
-      }
-      const v = new TVar(lvl + 1);
-      const env1 = bindEnv(env, e.name, { generics: [], type: v });
-      const t1 = inferExpr(e.e1, env1, lvl + 1);
-      unify(v, t1);
-      const sch = generalize(v, lvl);
-      return inferExpr(e.e2, bindEnv(env, e.name, sch), lvl);
-    }
-    case 'if': {
-      unify(inferExpr(e.c, env, lvl), BOOL);
-      const tt = inferExpr(e.t, env, lvl);
-      const te = inferExpr(e.e, env, lvl);
-      unify(tt, te);
-      return tt;
-    }
-    case 'pair':
-      return pairOf(inferExpr(e.a, env, lvl), inferExpr(e.b, env, lvl));
-    case 'list': {
-      const elem = new TVar(lvl);
-      for (const item of e.items) unify(elem, inferExpr(item, env, lvl));
-      return listOf(elem);
-    }
-    default:
-      throw new Error(`nó desconhecido: ${e.k}`);
-  }
-}
+// ---------------------------------------------------------------- inferência
 
 export function infer(source) {
-  const ast = parse(lex(source));
-  const t = inferExpr(ast, buildBaseEnv(), 0);
-  return show(t);
+  const ast = parse(source);
+  let counter = 0;
+  const newVar = (level) => ({ k: 'var', id: counter++, level, ref: null });
+
+  // Verificação de ocorrência + ajuste de níveis (para generalização correta).
+  const occursAdjust = (v, t) => {
+    t = prune(t);
+    if (t.k === 'var') {
+      if (t === v) return true;
+      if (t.level > v.level) t.level = v.level;
+      return false;
+    }
+    return t.args.some((x) => occursAdjust(v, x));
+  };
+
+  const bind = (v, t) => {
+    if (occursAdjust(v, t)) {
+      throw new TypeError(`tipo infinito: ${show(v)} ocorre em ${show(t)}`);
+    }
+    v.ref = t;
+  };
+
+  const unify = (a, b) => {
+    a = prune(a);
+    b = prune(b);
+    if (a === b) return;
+    if (a.k === 'var') return bind(a, b);
+    if (b.k === 'var') return bind(b, a);
+    if (a.name !== b.name || a.args.length !== b.args.length) {
+      throw new TypeError(`erro de unificação: ${show(a)} não é compatível com ${show(b)}`);
+    }
+    for (let i = 0; i < a.args.length; i++) unify(a.args[i], b.args[i]);
+  };
+
+  const instantiate = (scheme, level) => {
+    if (scheme.vars.length === 0) return scheme.type;
+    const map = new Map(scheme.vars.map((v) => [v, newVar(level)]));
+    const copy = (t) => {
+      t = prune(t);
+      if (t.k === 'var') return map.get(t) ?? t;
+      return con(t.name, t.args.map(copy));
+    };
+    return copy(scheme.type);
+  };
+
+  const generalize = (type, level) => {
+    const vars = [];
+    const walk = (t) => {
+      t = prune(t);
+      if (t.k === 'var') {
+        if (t.level > level && !vars.includes(t)) vars.push(t);
+      } else {
+        t.args.forEach(walk);
+      }
+    };
+    walk(type);
+    return { vars, type };
+  };
+
+  const lookup = (env, name) => {
+    const sc = env.get(name);
+    if (!sc) throw new TypeError(`variável não definida: ${name}`);
+    return sc;
+  };
+
+  const w = (n, env, level) => {
+    switch (n.t) {
+      case 'int':
+        return INT;
+      case 'bool':
+        return BOOL;
+      case 'var':
+        return instantiate(lookup(env, n.name), level);
+      case 'lam': {
+        const tv = newVar(level);
+        const env2 = new Map(env).set(n.name, mono(tv));
+        return fun(tv, w(n.body, env2, level));
+      }
+      case 'app': {
+        const tf = w(n.f, env, level);
+        const ta = w(n.a, env, level);
+        const r = newVar(level);
+        unify(tf, fun(ta, r));
+        return r;
+      }
+      case 'let': {
+        if (n.rec) {
+          const tf = newVar(level + 1);
+          const envR = new Map(env).set(n.name, mono(tf));
+          unify(tf, w(n.e1, envR, level + 1));
+          const sc = generalize(tf, level);
+          return w(n.e2, new Map(env).set(n.name, sc), level);
+        }
+        const t1 = w(n.e1, env, level + 1);
+        const sc = generalize(t1, level);
+        return w(n.e2, new Map(env).set(n.name, sc), level);
+      }
+      case 'if': {
+        unify(w(n.c, env, level), BOOL);
+        const th = w(n.th, env, level);
+        unify(th, w(n.el, env, level));
+        return th;
+      }
+      case 'bin': {
+        const l = w(n.l, env, level);
+        const r = w(n.r, env, level);
+        switch (n.op) {
+          case '+':
+          case '-':
+          case '*':
+            unify(l, INT);
+            unify(r, INT);
+            return INT;
+          case '<':
+            unify(l, INT);
+            unify(r, INT);
+            return BOOL;
+          case '==':
+            unify(l, r);
+            return BOOL;
+          default:
+            throw new Error(`operador desconhecido: ${n.op}`);
+        }
+      }
+      case 'cons': {
+        const h = w(n.h, env, level);
+        const tl = w(n.tl, env, level);
+        unify(tl, list(h));
+        return list(h);
+      }
+      case 'pair':
+        return pair(w(n.a, env, level), w(n.b, env, level));
+      case 'list': {
+        const e = newVar(level);
+        for (const item of n.items) unify(e, w(item, env, level));
+        return list(e);
+      }
+      default:
+        throw new Error(`nó desconhecido: ${n.t}`);
+    }
+  };
+
+  return show(w(ast, builtins(), 0));
 }

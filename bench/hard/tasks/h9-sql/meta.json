@@ -1,1 +1,1 @@
-{"id":"h9-sql","title":"Mini motor SQL (comparado ao SQLite)","forbid":"node:sqlite|sqlite3|better-sqlite|alasql"}
+{"id": "h9-sql", "title": "Mini motor SQL (comparado ao SQLite)", "forbid": "from\\s+['\"]node:sqlite|require\\(\\s*['\"](node:)?sqlite|import\\(\\s*['\"](node:)?sqlite|better-sqlite|alasql|sql\\.js"}

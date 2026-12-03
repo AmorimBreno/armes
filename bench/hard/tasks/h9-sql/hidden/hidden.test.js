@@ -14,10 +14,10 @@ function mkTables() {
 }
 function oracle(tables, sql) {
   const db = new DatabaseSync(':memory:');
-  for (const [n, t] of Object.entries(tables)) { db.exec(`CREATE TABLE ${n}(${t.columns.join(',')})`); const ins = db.prepare(`INSERT INTO ${n} VALUES (${t.columns.map(() => '?').join(',')})`); for (const r of t.rows) ins.run(...r); }
-  const st = db.prepare(sql); st.setReturnArrays(true); return st.all().map(r => [...r]);
+  for (const [n, t] of Object.entries(tables)) { db.exec(`CREATE TABLE ${n}(${t.columns.join(',')})`); const ins = db.prepare(`INSERT INTO ${n} VALUES (${t.columns.map(() => '?').join(',')})`); for (const r of t.rows) ins.run(...r.map(v => (Number.isInteger(v) ? BigInt(v) : v))); }
+  const st = db.prepare(sql); st.setReturnArrays(true); st.setReadBigInts(true); return st.all().map(r => [...r].map(v => (typeof v === 'bigint' ? Number(v) : v)));
 }
-const norm = rows => rows.map(r => r.map(v => (typeof v === 'number' ? Math.round(v * 1e9) / 1e9 : v)));
+const norm = rows => rows.map(r => r.map(v => (typeof v === 'number' ? Math.round(v * 1e9) / 1e9 + 0 : v)));
 const key = r => JSON.stringify(r, (k, v) => (v === undefined ? null : v));
 function same(got, want, ordered, ctx) {
   assert.ok(Array.isArray(got), 'resultado deve ser array: ' + ctx);

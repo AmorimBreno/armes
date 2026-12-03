@@ -1,41 +1,27 @@
 // Motor de expressões regulares escrito do zero.
-// Semântica do RegExp do JavaScript (modo não-Unicode): backtracking com
-// continuações, quantificadores gulosos/preguiçosos, capturas, lookahead.
-// Não usa RegExp nem os métodos de String baseados em regex.
+// Semântica de regex do JavaScript (modo não-Unicode): backtracking em
+// continuation-passing style, quantificadores gulosos/preguiçosos, capturas
+// com reinício por iteração, lookahead atômico e flags i, m, s.
 
-const INF = Infinity;
+// Estado da execução corrente (o motor não é reentrante, e não precisa ser).
+let S = '';
+let L = 0;
 
-// ---------------------------------------------------------------------------
-// Predicados de caracteres (sobre unidades de código)
-// ---------------------------------------------------------------------------
+const isLT = (c) => c === 0x0a || c === 0x0d || c === 0x2028 || c === 0x2029;
+const isDigit = (c) => c >= 0x30 && c <= 0x39;
+const isWordCode = (c) =>
+  (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f;
+const isNotDigit = (c) => !isDigit(c);
+const isNotWord = (c) => !isWordCode(c);
+const isNotSpace = (c) => !isSpace(c);
 
-function isLineTerm(c) {
-  return c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
-}
-
-function isDigitCp(c) {
-  return c >= 48 && c <= 57;
-}
-
-function isWordCp(c) {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
-}
-
-function isSpaceCp(c) {
+function isSpace(c) {
+  if (c < 0x80) return c === 0x20 || (c >= 0x09 && c <= 0x0d);
   return (
-    c === 9 || c === 10 || c === 11 || c === 12 || c === 13 || c === 32 ||
     c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) ||
     c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f ||
     c === 0x3000 || c === 0xfeff
   );
-}
-
-function isOctalCp(c) {
-  return c >= 48 && c <= 55;
-}
-
-function isLetterCp(c) {
-  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 }
 
 function hexVal(c) {
@@ -45,20 +31,8 @@ function hexVal(c) {
   return -1;
 }
 
-const CLASS_ESCAPES = new Map([
-  ['d', isDigitCp],
-  ['D', (c) => !isDigitCp(c)],
-  ['w', isWordCp],
-  ['W', (c) => !isWordCp(c)],
-  ['s', isSpaceCp],
-  ['S', (c) => !isSpaceCp(c)],
-]);
-
-// ---------------------------------------------------------------------------
-// Canonicalização para a flag i (regra do modo não-Unicode)
-// ---------------------------------------------------------------------------
-
-function canon(c) {
+// Canonicalize (ECMA-262, modo não-Unicode), com tabela preenchida sob demanda.
+function canonSlow(c) {
   const u = String.fromCharCode(c).toUpperCase();
   if (u.length !== 1) return c;
   const cu = u.charCodeAt(0);
@@ -66,42 +40,128 @@ function canon(c) {
   return cu;
 }
 
-// Tabela canônico -> lista de unidades de código que o produzem (preguiçosa).
-let invCache = null;
-function invTable() {
-  if (invCache === null) {
-    invCache = new Map();
-    for (let c = 0; c < 0x10000; c++) {
-      const k = canon(c);
-      let arr = invCache.get(k);
-      if (arr === undefined) {
-        arr = [];
-        invCache.set(k, arr);
-      }
-      arr.push(c);
-    }
+let canonT = null;
+let inverse = null;
+
+function getCanon() {
+  if (canonT === null) {
+    canonT = new Uint16Array(65536);
+    for (let c = 0; c < 65536; c++) canonT[c] = canonSlow(c);
   }
-  return invCache;
+  return canonT;
 }
 
-// ---------------------------------------------------------------------------
-// Parser: padrão -> AST
-// ---------------------------------------------------------------------------
+// canon -> lista de todos os códigos cujo canon é esse valor.
+function getInverse() {
+  if (inverse === null) {
+    const t = getCanon();
+    inverse = new Map();
+    for (let c = 0; c < 65536; c++) {
+      const k = t[c];
+      let list = inverse.get(k);
+      if (list === undefined) {
+        list = [];
+        inverse.set(k, list);
+      }
+      list.push(c);
+    }
+  }
+  return inverse;
+}
 
-function parsePattern(src, totalGroups, dotAll) {
-  let pos = 0;
-  let groups = 0;
-  const len = src.length;
-  const at = (o = 0) => src.charAt(pos + o);
+// Conta grupos de captura (para validar retrorreferências antes do parse).
+function countGroups(pattern) {
+  let n = 0;
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') { i++; continue; }
+    if (inClass) { if (c === ']') inClass = false; continue; }
+    if (c === '[') inClass = true;
+    else if (c === '(' && pattern[i + 1] !== '?') n++;
+  }
+  return n;
+}
+
+function classEscapePred(e) {
+  switch (e) {
+    case 'd': return isDigit;
+    case 'D': return isNotDigit;
+    case 'w': return isWordCode;
+    case 'W': return isNotWord;
+    case 's': return isSpace;
+    case 'S': return isNotSpace;
+    default: return null;
+  }
+}
+
+// ---------------------------------------------------------------- parser
+
+function parse(pattern, total) {
+  const len = pattern.length;
+  let p = 0;
+  let groupCount = 0;
+
   const fail = (msg) => {
-    throw new SyntaxError(`Padrão inválido /${src}/: ${msg}`);
+    throw new SyntaxError(`Invalid regular expression: /${pattern}/: ${msg}`);
   };
-  const lit = (code) => ({ type: 'set', test: (x) => x === code, invert: false });
+  const at = (i) => pattern.charCodeAt(i); // NaN fora do intervalo
+  const isOctAt = (i) => { const c = at(i); return c >= 48 && c <= 55; };
+  const hexAt = (pos, count) => {
+    if (pos + count > len) return -1;
+    let v = 0;
+    for (let k = 0; k < count; k++) {
+      const h = hexVal(at(pos + k));
+      if (h < 0) return -1;
+      v = v * 16 + h;
+    }
+    return v;
+  };
+
+  // Lê {n}, {n,}, {n,m} a partir de p (sem consumir). Retorna null se não for quantificador.
+  function readBraces() {
+    let q = p + 1;
+    const s = q;
+    while (q < len && isDigit(at(q))) q++;
+    if (q === s) return null;
+    const min = Number(pattern.slice(s, q));
+    let max = min;
+    if (pattern[q] === ',') {
+      q++;
+      const s2 = q;
+      while (q < len && isDigit(at(q))) q++;
+      max = q === s2 ? Infinity : Number(pattern.slice(s2, q));
+    }
+    if (pattern[q] !== '}') return null;
+    return { min, max, end: q + 1 };
+  }
+
+  function quantStart() {
+    const c = pattern[p];
+    return c === '*' || c === '+' || c === '?' || (c === '{' && readBraces() !== null);
+  }
+
+  function readQuant() {
+    const c = pattern[p];
+    let min, max;
+    if (c === '*') { min = 0; max = Infinity; p++; }
+    else if (c === '+') { min = 1; max = Infinity; p++; }
+    else if (c === '?') { min = 0; max = 1; p++; }
+    else if (c === '{') {
+      const b = readBraces();
+      if (b === null) return null;
+      if (b.max < b.min) fail('numbers out of order in {} quantifier');
+      min = b.min; max = b.max; p = b.end;
+    } else return null;
+    let greedy = true;
+    if (pattern[p] === '?') { greedy = false; p++; }
+    return { min, max, greedy };
+  }
 
   function parseDisjunction() {
     const alts = [parseAlternative()];
-    while (at() === '|') {
-      pos++;
+    while (p < len && pattern[p] === '|') {
+      p++;
       alts.push(parseAlternative());
     }
     return alts.length === 1 ? alts[0] : { type: 'alt', alts };
@@ -109,544 +169,423 @@ function parsePattern(src, totalGroups, dotAll) {
 
   function parseAlternative() {
     const items = [];
-    while (pos < len && at() !== '|' && at() !== ')') items.push(parseTerm());
+    while (p < len && pattern[p] !== '|' && pattern[p] !== ')') items.push(parseTerm());
     return { type: 'seq', items };
   }
 
   function parseTerm() {
-    const before = groups;
-    const c = at();
+    const g0 = groupCount;
+    const c = pattern[p];
     let atom;
-    let assertion = false;
-
-    if (c === '^') {
-      pos++;
-      atom = { type: 'bol' };
-      assertion = true;
-    } else if (c === '$') {
-      pos++;
-      atom = { type: 'eol' };
-      assertion = true;
-    } else if (c === '\\' && (at(1) === 'b' || at(1) === 'B')) {
-      atom = { type: 'wordb', neg: at(1) === 'B' };
-      pos += 2;
-      assertion = true;
-    } else if (c === '(') {
-      atom = parseGroup();
-    } else if (c === '.') {
-      pos++;
-      atom = { type: 'set', test: dotAll ? () => true : (x) => !isLineTerm(x), invert: false };
-    } else if (c === '[') {
-      atom = parseClass();
-    } else if (c === '\\') {
-      atom = parseAtomEscape();
-    } else if (c === '*' || c === '+' || c === '?') {
-      fail('nada para quantificar');
-    } else if (c === '{' && braceAhead()) {
-      fail('nada para quantificar');
-    } else {
-      atom = lit(src.charCodeAt(pos));
-      pos++;
+    let quantifiable = true;
+    if (c === '^') { p++; atom = { type: 'bol' }; quantifiable = false; }
+    else if (c === '$') { p++; atom = { type: 'eol' }; quantifiable = false; }
+    else if (c === '\\' && (pattern[p + 1] === 'b' || pattern[p + 1] === 'B')) {
+      atom = { type: 'wordb', neg: pattern[p + 1] === 'B' };
+      p += 2;
+      quantifiable = false;
     }
-
-    const q = parseQuantifier();
-    if (q === null) return atom;
-    if (assertion) fail('nada para quantificar');
-    return {
-      type: 'quant',
-      min: q.min,
-      max: q.max,
-      greedy: q.greedy,
-      body: atom,
-      pStart: before + 1,
-      pCount: groups - before,
-    };
-  }
-
-  // Lê {n}, {n,} ou {n,m} a partir de '{'. Não consome se não for quantificador.
-  function braceQuant() {
-    let p = pos + 1;
-    const readNum = () => {
-      const s0 = p;
-      let v = 0;
-      while (p < len && isDigitCp(src.charCodeAt(p))) {
-        v = v * 10 + (src.charCodeAt(p) - 48);
-        p++;
-      }
-      return p > s0 ? v : null;
-    };
-    const min = readNum();
-    if (min === null) return null;
-    let max = min;
-    if (src.charAt(p) === ',') {
+    else if (c === '(') atom = parseGroup();
+    else if (c === '.') { p++; atom = { type: 'dot' }; }
+    else if (c === '[') atom = parseClass();
+    else if (c === '\\') atom = parseAtomEscape();
+    else if (c === '*' || c === '+' || c === '?') fail('Nothing to repeat');
+    else if (c === '{') {
+      if (readBraces() !== null) fail('Nothing to repeat');
       p++;
-      const m = readNum();
-      max = m === null ? INF : m;
+      atom = { type: 'char', code: 0x7b };
     }
-    if (src.charAt(p) !== '}') return null;
-    p++;
-    if (max < min) fail('quantificador fora de ordem');
-    pos = p;
-    return { min, max };
-  }
+    else { p++; atom = { type: 'char', code: c.charCodeAt(0) }; }
 
-  function braceAhead() {
-    const save = pos;
-    const r = braceQuant();
-    pos = save;
-    return r !== null;
-  }
-
-  function parseQuantifier() {
-    let min;
-    let max;
-    const c = at();
-    if (c === '*') {
-      min = 0; max = INF; pos++;
-    } else if (c === '+') {
-      min = 1; max = INF; pos++;
-    } else if (c === '?') {
-      min = 0; max = 1; pos++;
-    } else if (c === '{') {
-      const r = braceQuant();
-      if (r === null) return null;
-      min = r.min;
-      max = r.max;
-    } else {
-      return null;
+    if (!quantifiable) {
+      if (quantStart()) fail('Nothing to repeat');
+      return atom;
     }
-    let greedy = true;
-    if (at() === '?') {
-      greedy = false;
-      pos++;
-    }
-    return { min, max, greedy };
-  }
-
-  function expectClose() {
-    if (at() !== ')') fail('parêntese não fechado');
-    pos++;
+    const q = readQuant();
+    if (q === null) return atom;
+    return {
+      type: 'rep', min: q.min, max: q.max, greedy: q.greedy, body: atom,
+      first: g0 + 1, last: groupCount,
+    };
   }
 
   function parseGroup() {
-    pos++; // '('
-    let node;
-    if (at() === '?') {
-      const c2 = at(1);
-      if (c2 === ':') {
-        pos += 2;
-        node = parseDisjunction();
-      } else if (c2 === '=' || c2 === '!') {
-        pos += 2;
-        node = { type: 'look', neg: c2 === '!', body: parseDisjunction() };
-      } else if (c2 === '<') {
-        fail('lookbehind e grupos nomeados não são suportados');
-      } else {
-        fail('grupo inválido');
+    p++; // '('
+    if (pattern[p] === '?') {
+      const k = pattern[p + 1];
+      if (k === ':') {
+        p += 2;
+        const body = parseDisjunction();
+        expectClose();
+        return { type: 'group', index: null, body };
       }
-    } else {
-      const index = ++groups;
-      node = { type: 'group', index, body: parseDisjunction() };
+      if (k === '=' || k === '!') {
+        p += 2;
+        const body = parseDisjunction();
+        expectClose();
+        return { type: 'look', neg: k === '!', body };
+      }
+      fail('Invalid group');
     }
+    const index = ++groupCount;
+    const body = parseDisjunction();
     expectClose();
-    return node;
+    return { type: 'group', index, body };
   }
 
-  // Escape de caractere (pos aponta para a letra após a barra).
-  // Devolve a unidade de código.
-  function parseCharEscape(inClass) {
-    const code = src.charCodeAt(pos);
-    const c = at();
-    pos++;
-    switch (c) {
-      case 'f': return 12;
-      case 'n': return 10;
-      case 'r': return 13;
-      case 't': return 9;
-      case 'v': return 11;
-      case 'c': {
-        const n = src.charCodeAt(pos);
-        if (isLetterCp(n) || (inClass && (isDigitCp(n) || n === 95))) {
-          pos++;
-          return n % 32;
-        }
-        pos--; // '\' vira literal; o 'c' é lido depois
-        return 92;
-      }
-      case 'x': {
-        const h1 = hexVal(src.charCodeAt(pos));
-        const h2 = hexVal(src.charCodeAt(pos + 1));
-        if (h1 >= 0 && h2 >= 0) {
-          pos += 2;
-          return h1 * 16 + h2;
-        }
-        return code;
-      }
-      case 'u': {
-        let v = 0;
-        for (let x = 0; x < 4; x++) {
-          const h = hexVal(src.charCodeAt(pos + x));
-          if (h < 0) return code;
-          v = v * 16 + h;
-        }
-        pos += 4;
-        return v;
-      }
-      default:
-        if (c >= '0' && c <= '7') {
-          // escape octal legado
-          let v = code - 48;
-          let n = 1;
-          while (n < 3 && isOctalCp(src.charCodeAt(pos)) && v * 8 + (src.charCodeAt(pos) - 48) <= 255) {
-            v = v * 8 + (src.charCodeAt(pos) - 48);
-            pos++;
-            n++;
-          }
-          return v;
-        }
-        return code; // escape de identidade
-    }
+  function expectClose() {
+    if (pattern[p] !== ')') fail('Unterminated group');
+    p++;
   }
 
+  // Escape fora de classe, com \b/\B já tratados em parseTerm.
   function parseAtomEscape() {
-    pos++; // '\'
-    if (pos >= len) fail('\\ no final do padrão');
-    const c = at();
-    if (c >= '1' && c <= '9') {
-      let n = 0;
-      while (pos < len && isDigitCp(src.charCodeAt(pos))) {
-        n = n * 10 + (src.charCodeAt(pos) - 48);
-        pos++;
-      }
-      if (n > totalGroups) fail('referência a grupo inexistente');
+    const e = pattern[p + 1];
+    if (e === undefined) fail('\\ at end of pattern');
+    const pred = classEscapePred(e);
+    if (pred !== null) {
+      p += 2;
+      return { type: 'class', negate: false, items: [{ pred }] };
+    }
+    if (e >= '1' && e <= '9') {
+      let q = p + 1;
+      const s = q;
+      while (q < len && isDigit(at(q))) q++;
+      const n = Number(pattern.slice(s, q));
+      if (n > total) fail('Invalid backreference');
+      p = q;
       return { type: 'backref', n };
     }
-    const cls = CLASS_ESCAPES.get(c);
-    if (cls !== undefined) {
-      pos++;
-      return { type: 'set', test: cls, invert: false };
-    }
-    return lit(parseCharEscape(false));
+    return { type: 'char', code: parseCharEscape(false) };
   }
 
-  function classAtom() {
-    if (at() === '\\') {
-      pos++;
-      if (pos >= len) fail('\\ no final do padrão');
-      const e = at();
-      const cls = CLASS_ESCAPES.get(e);
-      if (cls !== undefined) {
-        pos++;
-        return { test: cls };
+  // Lê um escape de caractere a partir de p ('\\'), avança p e devolve o código.
+  function parseCharEscape(inClass) {
+    const e = pattern[p + 1];
+    if (e === undefined) fail('\\ at end of pattern');
+    p += 2;
+    switch (e) {
+      case 'f': return 0x0c;
+      case 'n': return 0x0a;
+      case 'r': return 0x0d;
+      case 't': return 0x09;
+      case 'v': return 0x0b;
+      case 'b': return 0x08; // só chega aqui dentro de classe
+      case 'c': {
+        const l = at(p);
+        if ((l >= 65 && l <= 90) || (l >= 97 && l <= 122)) { p++; return l % 32; }
+        p -= 1; // Annex B: '\' vira literal e o 'c' é lido depois
+        return 0x5c;
       }
-      if (e === 'b') {
-        pos++;
-        return { cp: 8 };
+      case 'x': {
+        const v = hexAt(p, 2);
+        if (v >= 0) { p += 2; return v; }
+        return 0x78;
       }
-      return { cp: parseCharEscape(true) };
+      case 'u': {
+        const v = hexAt(p, 4);
+        if (v >= 0) { p += 4; return v; }
+        return 0x75;
+      }
+      default:
+        if (e >= '0' && e <= '7') {
+          // octal legado (Annex B)
+          let v = e.charCodeAt(0) - 48;
+          const maxd = v <= 3 ? 3 : 2;
+          let cnt = 1;
+          while (cnt < maxd && isOctAt(p)) { v = v * 8 + at(p) - 48; p++; cnt++; }
+          return v;
+        }
+        return e.charCodeAt(0); // escape de identidade
     }
-    const cp = src.charCodeAt(pos);
-    pos++;
-    return { cp };
+  }
+
+  function parseClassAtom() {
+    if (pattern[p] === '\\') {
+      const e = pattern[p + 1];
+      if (e === undefined) fail('\\ at end of pattern');
+      const pred = classEscapePred(e);
+      if (pred !== null) { p += 2; return { pred }; }
+      return { code: parseCharEscape(true) };
+    }
+    const code = at(p);
+    p++;
+    return { code };
+  }
+
+  function toItem(a) {
+    return a.pred !== undefined ? a : { lo: a.code, hi: a.code };
   }
 
   function parseClass() {
-    pos++; // '['
-    let invert = false;
-    if (at() === '^') {
-      invert = true;
-      pos++;
-    }
-    const tests = [];
-    const add = (a) => {
-      if (a.cp !== undefined) {
-        const v = a.cp;
-        tests.push((x) => x === v);
-      } else {
-        tests.push(a.test);
-      }
-    };
+    p++; // '['
+    let negate = false;
+    if (pattern[p] === '^') { negate = true; p++; }
+    const items = [];
     for (;;) {
-      if (pos >= len) fail('[ sem fechamento');
-      if (at() === ']') {
-        pos++;
-        break;
-      }
-      const a = classAtom();
-      if (at() === '-' && pos + 1 < len && at(1) !== ']') {
-        pos++; // '-'
-        const b = classAtom();
-        if (a.cp !== undefined && b.cp !== undefined) {
-          if (a.cp > b.cp) fail('intervalo fora de ordem');
-          const lo = a.cp;
-          const hi = b.cp;
-          tests.push((x) => x >= lo && x <= hi);
+      if (p >= len) fail('Unterminated character class');
+      if (pattern[p] === ']') { p++; break; }
+      const a = parseClassAtom();
+      if (pattern[p] === '-' && p + 1 < len && pattern[p + 1] !== ']') {
+        p++; // '-'
+        const b = parseClassAtom();
+        if (a.pred !== undefined || b.pred !== undefined) {
+          // Annex B: intervalo com classe é tratado como três itens, '-' literal
+          items.push(toItem(a), { lo: 0x2d, hi: 0x2d }, toItem(b));
         } else {
-          add(a);
-          tests.push((x) => x === 45);
-          add(b);
+          if (a.code > b.code) fail('Range out of order in character class');
+          items.push({ lo: a.code, hi: b.code });
         }
       } else {
-        add(a);
+        items.push(toItem(a));
       }
     }
-    return { type: 'set', test: (x) => tests.some((t) => t(x)), invert };
+    return { type: 'class', negate, items };
   }
 
-  const root = parseDisjunction();
-  if (pos < len) fail('parêntese sem abertura');
-  return { ast: root, groups };
+  const ast = parseDisjunction();
+  if (p < len) fail("Unmatched ')'");
+  return { ast, groupCount };
 }
 
-// Conta grupos de captura (para validar retrorreferências antes de parsear).
-function countCaptureGroups(src) {
-  let n = 0;
-  let inClass = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src.charAt(i);
-    if (c === '\\') {
-      i++;
-      continue;
-    }
-    if (inClass) {
-      if (c === ']') inClass = false;
-      continue;
-    }
-    if (c === '[') inClass = true;
-    else if (c === '(' && src.charAt(i + 1) !== '?') n++;
-  }
-  return n;
+// --------------------------------------------------------------- compiler
+
+function clearGroups(caps, first, last) {
+  if (first > last) return caps;
+  const c = caps.slice();
+  for (let n = first; n <= last; n++) c[n] = undefined;
+  return c;
 }
 
-// ---------------------------------------------------------------------------
-// Compilação: AST -> funções de casamento em estilo de continuação.
-// Cada matcher tem a forma (i, k) => boolean, onde k(j) é a continuação.
-// ---------------------------------------------------------------------------
-
-function setMatcher(test, invert, ic, ctx) {
-  let found = test;
-  if (ic) {
-    const inv = invTable();
-    found = (c) => {
-      const arr = inv.get(canon(c));
-      for (let t = 0; t < arr.length; t++) {
-        if (test(arr[t])) return true;
-      }
-      return false;
-    };
-  }
-  return (i, k) => {
-    const s = ctx.s;
-    if (i >= s.length) return false;
-    return found(s.charCodeAt(i)) !== invert && k(i + 1);
-  };
-}
-
-function seqMatcher(ms) {
-  if (ms.length === 0) return (i, k) => k(i);
-  let m = ms[ms.length - 1];
-  for (let x = ms.length - 2; x >= 0; x--) {
-    const a = ms[x];
-    const b = m;
-    m = (i, k) => a(i, (j) => b(j, k));
-  }
-  return m;
-}
-
-function restoreCaps(ctx, snap) {
-  for (let x = 0; x < snap.length; x++) ctx.caps[x] = snap[x];
-}
-
-// Repetição (RepeatMatcher da especificação).
-function repMatcher(body, min, max, greedy, pStart, pCount, ctx) {
-  const clear = () => {
-    const saved = [];
-    for (let g = pStart; g < pStart + pCount; g++) {
-      saved.push(ctx.caps[g]);
-      ctx.caps[g] = undefined;
+function classPred(node, ctx) {
+  const items = node.items;
+  const rawIn = (c) => {
+    for (const it of items) {
+      if (it.pred !== undefined) { if (it.pred(c)) return true; }
+      else if (c >= it.lo && c <= it.hi) return true;
     }
-    return saved;
-  };
-  const unclear = (saved) => {
-    for (let x = 0; x < saved.length; x++) ctx.caps[pStart + x] = saved[x];
-  };
-  const go = (i, k, mn, mx) => {
-    if (mx === 0) return k(i);
-    const d = (j) => {
-      if (mn === 0 && j === i) return false; // iteração vazia após o mínimo
-      return go(j, k, mn === 0 ? 0 : mn - 1, mx === INF ? INF : mx - 1);
-    };
-    if (mn > 0) {
-      const sv = clear();
-      if (body(i, d)) return true;
-      unclear(sv);
-      return false;
-    }
-    if (greedy) {
-      const sv = clear();
-      if (body(i, d)) return true;
-      unclear(sv);
-      return k(i);
-    }
-    if (k(i)) return true;
-    const sv = clear();
-    if (body(i, d)) return true;
-    unclear(sv);
     return false;
   };
-  return (i, k) => go(i, k, min, max);
+  if (!ctx.icase) return node.negate ? (c) => !rawIn(c) : rawIn;
+  const t = getCanon();
+  const inv = getInverse();
+  return (c) => {
+    let found = false;
+    for (const m of inv.get(t[c])) {
+      if (rawIn(m)) { found = true; break; }
+    }
+    return node.negate ? !found : found;
+  };
 }
 
-function gen(node, opts) {
-  const { ctx, ic, ml } = opts;
+// Predicado sobre um único code unit, para nós que casam exatamente 1 caractere.
+function singlePred(node, ctx) {
+  if (node.type === 'dot') return ctx.dotAll ? () => true : (c) => !isLT(c);
+  if (node.type === 'char') {
+    if (!ctx.icase) { const code = node.code; return (c) => c === code; }
+    const t = getCanon();
+    const cc = t[node.code];
+    return (c) => t[c] === cc;
+  }
+  return classPred(node, ctx);
+}
+
+const SINGLE = new Set(['char', 'dot', 'class']);
+
+function compileSeq(items, idx, ctx) {
+  if (idx === items.length) return (i, caps, k) => k(i, caps);
+  const m = compileNode(items[idx], ctx);
+  if (idx === items.length - 1) return m;
+  const rest = compileSeq(items, idx + 1, ctx);
+  return (i, caps, k) => m(i, caps, (j, c) => rest(j, c, k));
+}
+
+// Cada matcher tem a forma (i, caps, k) -> resultado | null.
+// k(j, caps) é a continuação; null significa falha (e dispara backtracking).
+function compileNode(node, ctx) {
   switch (node.type) {
+    case 'char':
+    case 'dot':
+    case 'class': {
+      const pred = singlePred(node, ctx);
+      return (i, caps, k) => (i < L && pred(S.charCodeAt(i))) ? k(i + 1, caps) : null;
+    }
+
     case 'seq':
-      return seqMatcher(node.items.map((n) => gen(n, opts)));
+      return compileSeq(node.items, 0, ctx);
 
     case 'alt': {
-      const ms = node.alts.map((n) => gen(n, opts));
-      return (i, k) => {
-        for (let x = 0; x < ms.length; x++) {
-          if (ms[x](i, k)) return true;
+      const alts = node.alts.map((a) => compileNode(a, ctx));
+      return (i, caps, k) => {
+        for (const a of alts) {
+          const r = a(i, caps, k);
+          if (r !== null) return r;
         }
-        return false;
+        return null;
       };
     }
 
-    case 'set':
-      return setMatcher(node.test, node.invert, ic, ctx);
-
     case 'group': {
-      const body = gen(node.body, opts);
+      const body = compileNode(node.body, ctx);
+      if (node.index === null) return body;
       const n = node.index;
-      return (i, k) =>
-        body(i, (j) => {
-          const old = ctx.caps[n];
-          ctx.caps[n] = [i, j];
-          if (k(j)) return true;
-          ctx.caps[n] = old;
-          return false;
-        });
+      return (i, caps, k) => body(i, caps, (j, c) => {
+        const c2 = c.slice();
+        c2[n] = [i, j];
+        return k(j, c2);
+      });
     }
 
     case 'look': {
-      const body = gen(node.body, opts);
-      const accept = () => true;
+      const body = compileNode(node.body, ctx);
       if (!node.neg) {
-        return (i, k) => {
-          const snap = ctx.caps.slice();
-          if (!body(i, accept)) return false;
-          if (k(i)) return true;
-          restoreCaps(ctx, snap);
-          return false;
+        // positivo: atômico, mantém as capturas feitas dentro
+        return (i, caps, k) => {
+          const r = body(i, caps, (j, c) => ({ caps: c }));
+          return r === null ? null : k(i, r.caps);
         };
       }
-      return (i, k) => {
-        const snap = ctx.caps.slice();
-        if (body(i, accept)) {
-          restoreCaps(ctx, snap);
-          return false;
-        }
-        return k(i);
-      };
+      // negativo: sucesso se o corpo falha; capturas descartadas
+      return (i, caps, k) =>
+        body(i, caps, (j, c) => ({ caps: c })) !== null ? null : k(i, caps);
     }
 
     case 'bol':
-      return (i, k) => (i === 0 || (ml && isLineTerm(ctx.s.charCodeAt(i - 1)))) && k(i);
+      return (i, caps, k) =>
+        (i === 0 || (ctx.multiline && isLT(S.charCodeAt(i - 1)))) ? k(i, caps) : null;
 
     case 'eol':
-      return (i, k) => (i === ctx.s.length || (ml && isLineTerm(ctx.s.charCodeAt(i)))) && k(i);
+      return (i, caps, k) =>
+        (i === L || (ctx.multiline && isLT(S.charCodeAt(i)))) ? k(i, caps) : null;
 
     case 'wordb': {
       const neg = node.neg;
-      return (i, k) => {
-        const a = isWordCp(ctx.s.charCodeAt(i - 1));
-        const b = isWordCp(ctx.s.charCodeAt(i));
-        return (a !== b) !== neg && k(i);
+      return (i, caps, k) => {
+        const a = i > 0 && isWordCode(S.charCodeAt(i - 1));
+        const b = i < L && isWordCode(S.charCodeAt(i));
+        return ((a !== b) !== neg) ? k(i, caps) : null;
       };
     }
 
     case 'backref': {
       const n = node.n;
-      return (i, k) => {
-        const cap = ctx.caps[n];
-        if (cap === undefined) return k(i);
-        const s = ctx.s;
-        const len = cap[1] - cap[0];
-        if (i + len > s.length) return false;
+      const icase = ctx.icase;
+      const t = icase ? getCanon() : null;
+      return (i, caps, k) => {
+        const cap = caps[n];
+        if (cap === undefined) return k(i, caps);
+        const s = cap[0];
+        const len = cap[1] - s;
+        if (i + len > L) return null;
         for (let x = 0; x < len; x++) {
-          const a = s.charCodeAt(cap[0] + x);
-          const b = s.charCodeAt(i + x);
-          if (a !== b && !(ic && canon(a) === canon(b))) return false;
+          const a = S.charCodeAt(s + x);
+          const b = S.charCodeAt(i + x);
+          if (a !== b && !(icase && t[a] === t[b])) return null;
         }
-        return k(i + len);
+        return k(i + len, caps);
       };
     }
 
-    case 'quant':
-      return repMatcher(
-        gen(node.body, opts),
-        node.min,
-        node.max,
-        node.greedy,
-        node.pStart,
-        node.pCount,
-        ctx,
-      );
+    case 'rep': {
+      const { min, max, greedy, first, last } = node;
+
+      // Caso rápido: átomo de um caractere, sem capturas. Equivale ao RepeatMatcher,
+      // pois cada iteração consome exatamente 1 caractere (nunca vazia).
+      if (SINGLE.has(node.body.type)) {
+        const pred = singlePred(node.body, ctx);
+        if (greedy) {
+          return (i, caps, k) => {
+            let n = 0;
+            while (n < max && i + n < L && pred(S.charCodeAt(i + n))) n++;
+            for (let c = n; c >= min; c--) {
+              const r = k(i + c, caps);
+              if (r !== null) return r;
+            }
+            return null;
+          };
+        }
+        return (i, caps, k) => {
+          let c = 0;
+          for (;;) {
+            if (c >= min) {
+              const r = k(i + c, caps);
+              if (r !== null) return r;
+            }
+            if (c >= max || i + c >= L || !pred(S.charCodeAt(i + c))) return null;
+            c++;
+          }
+        };
+      }
+
+      const body = compileNode(node.body, ctx);
+      // Espelha RepeatMatcher da especificação.
+      const tryRep = (i, caps, k, mn, mx) => {
+        if (mx === 0) return k(i, caps);
+        const cleared = clearGroups(caps, first, last);
+        const d = (j, c) => {
+          if (mn === 0 && j === i) return null; // iteração vazia após o mínimo
+          return tryRep(j, c, k, mn === 0 ? 0 : mn - 1, mx - 1);
+        };
+        if (mn !== 0) return body(i, cleared, d);
+        if (!greedy) {
+          const z = k(i, caps);
+          if (z !== null) return z;
+          return body(i, cleared, d);
+        }
+        const z = body(i, cleared, d);
+        if (z !== null) return z;
+        return k(i, caps);
+      };
+      return (i, caps, k) => tryRep(i, caps, k, min, max);
+    }
 
     default:
       throw new Error(`nó desconhecido: ${node.type}`);
   }
 }
 
-// ---------------------------------------------------------------------------
-// API pública
-// ---------------------------------------------------------------------------
+// ------------------------------------------------------------------ API
 
 export function compile(pattern, flags = '') {
-  const src = String(pattern);
-  const flagStr = String(flags);
+  pattern = String(pattern);
+  flags = String(flags);
+
+  const ctx = { icase: false, multiline: false, dotAll: false };
   const seen = new Set();
-  for (const f of flagStr) {
-    if (f !== 'i' && f !== 'm' && f !== 's') {
-      throw new SyntaxError(`Flag não suportada: ${f}`);
+  for (const f of flags) {
+    if (seen.has(f) || (f !== 'i' && f !== 'm' && f !== 's')) {
+      throw new SyntaxError(`Invalid regular expression flags '${flags}'`);
     }
-    if (seen.has(f)) throw new SyntaxError(`Flag repetida: ${f}`);
     seen.add(f);
   }
-  const ic = seen.has('i');
-  const ml = seen.has('m');
-  const dotAll = seen.has('s');
+  ctx.icase = seen.has('i');
+  ctx.multiline = seen.has('m');
+  ctx.dotAll = seen.has('s');
 
-  const total = countCaptureGroups(src);
-  const { ast, groups } = parsePattern(src, total, dotAll);
-
-  const ctx = { s: '', caps: [] };
-  const root = gen(ast, { ctx, ic, ml });
-  const N = groups;
+  const total = countGroups(pattern);
+  const { ast, groupCount } = parse(pattern, total);
+  const matcher = compileNode(ast, ctx);
+  const emptyCaps = new Array(groupCount + 1).fill(undefined);
+  const done = (j, c) => ({ end: j, caps: c });
 
   return {
-    source: src,
-    flags: flagStr,
+    source: pattern,
+    flags,
     exec(str, start = 0) {
-      const s = String(str);
-      ctx.s = s;
-      let i = Number(start);
-      if (!(i >= 0)) i = 0;
-      i = Math.floor(i);
-      for (; i <= s.length; i++) {
-        ctx.caps = new Array(N + 1).fill(undefined);
-        let end = -1;
-        if (root(i, (j) => {
-          end = j;
-          return true;
-        })) {
-          const captures = [s.slice(i, end)];
-          for (let g = 1; g <= N; g++) {
-            const c = ctx.caps[g];
-            captures.push(c === undefined ? undefined : s.slice(c[0], c[1]));
+      str = String(str);
+      S = str;
+      L = str.length;
+      let from = Number(start);
+      if (!(from > 0)) from = 0;
+      for (let s = from; s <= L; s++) {
+        const r = matcher(s, emptyCaps, done);
+        if (r !== null) {
+          const captures = [str.slice(s, r.end)];
+          for (let n = 1; n <= groupCount; n++) {
+            const cap = r.caps[n];
+            captures.push(cap === undefined ? undefined : str.slice(cap[0], cap[1]));
           }
-          return { index: i, end, captures };
+          return { index: s, end: r.end, captures };
         }
       }
       return null;

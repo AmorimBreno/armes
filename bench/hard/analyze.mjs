@@ -14,8 +14,9 @@ const MODELS = ['haiku', 'sonnet', 'opus'];
 const STRATS = {
   'Haiku direto': ['haiku'], 'Sonnet direto': ['sonnet'], 'Opus direto': ['opus'],
   'Cascata H→S→O': ['haiku', 'sonnet', 'opus'], 'Cascata H→O': ['haiku', 'opus'], 'Cascata S→O': ['sonnet', 'opus'], 'Cascata H→S': ['haiku', 'sonnet'],
+  'Cascata H→S→O, verificador forte*': ['haiku', 'sonnet', 'opus', 'hiddenPass'], 'Cascata H→O, verificador forte*': ['haiku', 'opus', 'hiddenPass'],
 };
-function evalStrategy(levels, t) {
+function evalStrategy(levels, t, gate = 'visiblePass') {
   const pools = levels.map(m => by(t, m)); if (pools.some(p => !p.length)) return null;
   let n = 0, ok = 0, cost = 0, time = 0, esc = 0, falsePos = 0;
   const go = (i, acc) => {
@@ -31,7 +32,7 @@ function evalStrategy(levels, t) {
     for (const r of pools[i]) {
       const a = { cost: acc.cost + r.cost, time: acc.time + r.durationMs };
       const wi = w / pools[i].length;
-      if (i === levels.length - 1 || r.visiblePass) { res.w += wi; res.ok += wi * (r.hiddenPass ? 1 : 0); res.cost += wi * a.cost; res.time += wi * a.time; res.esc += wi * i; res.fp += wi * (r.visiblePass && !r.hiddenPass ? 1 : 0); }
+      if (i === levels.length - 1 || r[gate]) { res.w += wi; res.ok += wi * (r.hiddenPass ? 1 : 0); res.cost += wi * a.cost; res.time += wi * a.time; res.esc += wi * i; res.fp += wi * (r[gate] && !r.hiddenPass ? 1 : 0); }
       else { const s = weighted(i + 1, a, wi); for (const k in res) res[k] += s[k]; }
     }
     return res;
@@ -41,7 +42,7 @@ function evalStrategy(levels, t) {
 }
 const rows = [];
 for (const [name, lv] of Object.entries(STRATS)) {
-  const per = tasks.map(t => evalStrategy(lv, t)); if (per.some(x => !x)) continue;
+  const gate = lv.at(-1) === 'hiddenPass' ? 'hiddenPass' : 'visiblePass'; const lvl = gate === 'hiddenPass' ? lv.slice(0, -1) : lv; const per = tasks.map(t => evalStrategy(lvl, t, gate)); if (per.some(x => !x)) continue;
   rows.push({ name, success: mean(per.map(p => p.success)), cost: mean(per.map(p => p.cost)), time: mean(per.map(p => p.time)) / 1000, levels: mean(per.map(p => p.levelsUsed)), falsePos: mean(per.map(p => p.falsePos)), perTask: per });
 }
 const L = [];
@@ -61,6 +62,7 @@ for (const r of rows) L.push(`| ${r.name} | ${(100 * r.success).toFixed(0)}% | $
 L.push('\n## Estratégias por tarefa (sucesso / custo US$)\n');
 L.push('| tarefa | ' + rows.map(r => r.name).join(' | ') + ' |'); L.push('|---|' + rows.map(() => '---').join('|') + '|');
 tasks.forEach((t, i) => L.push(`| ${t} | ` + rows.map(r => `${(100 * r.perTask[i].success).toFixed(0)}% / ${r.perTask[i].cost.toFixed(2)}`).join(' | ') + ' |'));
+L.push('\n*verificador forte = oráculo: usa os testes ocultos como porta de aceite (limite superior do que um bom verificador, como testes gerados pelo próprio agente, poderia dar).');
 L.push(`\nTotal gasto nas execuções: US$ ${runs.reduce((s, r) => s + r.cost, 0).toFixed(2)} em ${runs.length} execuções. Adulterações do teste visível: ${runs.filter(r => r.tampered).length}. Violações de regra (uso de biblioteca proibida): ${runs.filter(r => r.forbidden).length}.`);
 fs.writeFileSync(path.join(here, 'data/summary.md'), L.join('\n') + '\n');
 fs.writeFileSync(path.join(here, 'data/summary.json'), JSON.stringify({ rows: rows.map(({ perTask, ...r }) => r) }, null, 1));

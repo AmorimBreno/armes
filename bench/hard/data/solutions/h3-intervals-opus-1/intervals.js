@@ -1,66 +1,53 @@
-// Álgebra de conjuntos de reais formados por intervalos.
+const z = (n) => (n === 0 ? 0 : n);
 
 function clean(iv) {
-  const lo = Number(iv.lo), hi = Number(iv.hi);
-  const loClosed = lo === -Infinity || lo === Infinity ? false : !!iv.loClosed;
-  const hiClosed = hi === Infinity || hi === -Infinity ? false : !!iv.hiClosed;
+  let { lo, hi, loClosed, hiClosed } = iv;
+  lo = z(Number(lo));
+  hi = z(Number(hi));
+  loClosed = !!loClosed && Number.isFinite(lo);
+  hiClosed = !!hiClosed && Number.isFinite(hi);
+  if (Number.isNaN(lo) || Number.isNaN(hi)) return null;
+  if (lo > hi) return null;
+  if (lo === hi && !(loClosed && hiClosed)) return null;
   return { lo, hi, loClosed, hiClosed };
 }
 
-function isEmpty(iv) {
-  if (Number.isNaN(iv.lo) || Number.isNaN(iv.hi)) return true;
-  if (iv.lo > iv.hi) return true;
-  if (iv.lo === iv.hi) return !(iv.loClosed && iv.hiClosed);
-  return false;
-}
-
 export function normalize(set) {
-  const items = (set || []).map(clean).filter((iv) => !isEmpty(iv));
+  const items = [];
+  for (const iv of set || []) {
+    const c = iv && clean(iv);
+    if (c) items.push(c);
+  }
   items.sort((a, b) => a.lo - b.lo || (a.lo === b.lo ? (b.loClosed - a.loClosed) : 0));
   const out = [];
-  for (const iv of items) {
+  for (const n of items) {
     const cur = out[out.length - 1];
-    if (cur && (iv.lo < cur.hi || (iv.lo === cur.hi && (cur.hiClosed || iv.loClosed)))) {
-      if (iv.lo === cur.lo) cur.loClosed = cur.loClosed || iv.loClosed;
-      if (iv.hi > cur.hi) { cur.hi = iv.hi; cur.hiClosed = iv.hiClosed; }
-      else if (iv.hi === cur.hi) cur.hiClosed = cur.hiClosed || iv.hiClosed;
+    if (cur && (n.lo < cur.hi || (n.lo === cur.hi && (cur.hiClosed || n.loClosed)))) {
+      if (n.lo === cur.lo) cur.loClosed = cur.loClosed || n.loClosed;
+      if (n.hi > cur.hi) { cur.hi = n.hi; cur.hiClosed = n.hiClosed; }
+      else if (n.hi === cur.hi) cur.hiClosed = cur.hiClosed || n.hiClosed;
     } else {
-      out.push({ ...iv });
+      out.push({ ...n });
     }
   }
-  return out.map(({ lo, hi, loClosed, hiClosed }) => ({ lo, hi, loClosed, hiClosed }));
-}
-
-export function union(a, b) { return normalize([...(a || []), ...(b || [])]); }
-
-export function intersect(a, b) {
-  const A = normalize(a), B = normalize(b), res = [];
-  for (const x of A) for (const y of B) {
-    let lo, loClosed, hi, hiClosed;
-    if (x.lo > y.lo) { lo = x.lo; loClosed = x.loClosed; }
-    else if (y.lo > x.lo) { lo = y.lo; loClosed = y.loClosed; }
-    else { lo = x.lo; loClosed = x.loClosed && y.loClosed; }
-    if (x.hi < y.hi) { hi = x.hi; hiClosed = x.hiClosed; }
-    else if (y.hi < x.hi) { hi = y.hi; hiClosed = y.hiClosed; }
-    else { hi = x.hi; hiClosed = x.hiClosed && y.hiClosed; }
-    res.push({ lo, hi, loClosed, hiClosed });
-  }
-  return normalize(res);
+  return out;
 }
 
 export function complement(a) {
-  const A = normalize(a), res = [];
-  let prev = -Infinity, prevClosed = false;
-  for (const iv of A) {
-    res.push({ lo: prev, hi: iv.lo, loClosed: !prevClosed, hiClosed: !iv.loClosed });
-    prev = iv.hi; prevClosed = iv.hiClosed;
+  const s = normalize(a);
+  const gaps = [];
+  let lo = -Infinity, loClosed = false;
+  for (const iv of s) {
+    gaps.push({ lo, hi: iv.lo, loClosed, hiClosed: !iv.loClosed });
+    lo = iv.hi; loClosed = !iv.hiClosed;
   }
-  res.push({ lo: prev, hi: Infinity, loClosed: !prevClosed, hiClosed: false });
-  return normalize(res);
+  gaps.push({ lo, hi: Infinity, loClosed, hiClosed: false });
+  return normalize(gaps);
 }
 
+export function union(a, b) { return normalize([...(a || []), ...(b || [])]); }
+export function intersect(a, b) { return complement(union(complement(a), complement(b))); }
 export function difference(a, b) { return intersect(a, complement(b)); }
-
 export function symmetricDifference(a, b) { return union(difference(a, b), difference(b, a)); }
 
 export function contains(set, x) {
@@ -72,92 +59,73 @@ export function contains(set, x) {
 export function isSubset(a, b) { return difference(a, b).length === 0; }
 
 export function measure(set) {
-  let m = 0;
-  for (const iv of normalize(set)) m += iv.hi - iv.lo;
-  return m;
+  let t = 0;
+  for (const iv of normalize(set)) t += iv.hi - iv.lo;
+  return z(t);
 }
 
-function fmtNum(n) {
-  if (n === Infinity) return '+∞';
-  if (n === -Infinity) return '-∞';
-  return String(n);
-}
+const num = (n) => (n === Infinity ? '+∞' : n === -Infinity ? '-∞' : String(n));
 
 export function format(set) {
-  const N = normalize(set);
-  if (N.length === 0) return '∅';
-  return N.map((iv) => iv.lo === iv.hi
-    ? `{${fmtNum(iv.lo)}}`
-    : `${iv.loClosed ? '[' : '('}${fmtNum(iv.lo)}, ${fmtNum(iv.hi)}${iv.hiClosed ? ']' : ')'}`
-  ).join(' ∪ ');
+  const s = normalize(set);
+  if (!s.length) return '∅';
+  return s.map((iv) => iv.lo === iv.hi
+    ? `{${num(iv.lo)}}`
+    : `${iv.loClosed ? '[' : '('}${num(iv.lo)}, ${num(iv.hi)}${iv.hiClosed ? ']' : ')'}`).join(' ∪ ');
 }
 
 export function parse(text) {
-  if (typeof text !== 'string') throw new SyntaxError('entrada deve ser texto');
-  const s = text;
+  if (typeof text !== 'string') throw new SyntaxError('entrada deve ser string');
   let i = 0;
-  const fail = (msg) => { throw new SyntaxError(`${msg} na posição ${i}: ${JSON.stringify(s)}`); };
-  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
-  const peek = () => { ws(); return s[i]; };
-  const expect = (ch) => { if (peek() !== ch) fail(`esperado '${ch}'`); i++; };
-
-  const num = () => {
+  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; };
+  const fail = (m) => { throw new SyntaxError(`${m} na posição ${i}`); };
+  const eat = (ch) => { ws(); if (text[i] === ch) { i++; return true; } return false; };
+  const number = () => {
     ws();
     let sign = 1;
-    if (s[i] === '+' || s[i] === '-') { if (s[i] === '-') sign = -1; i++; ws(); }
-    const rest = s.slice(i);
-    let m;
-    if ((m = /^(∞|infinity|inf)/i.exec(rest))) { i += m[0].length; return sign * Infinity; }
-    if ((m = /^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/.exec(rest))) {
-      i += m[0].length;
-      const v = sign * Number(m[0]);
-      if (Number.isNaN(v)) fail('número inválido');
-      return v;
+    if (text[i] === '+' || text[i] === '-') { if (text[i] === '-') sign = -1; i++; ws(); }
+    if (text[i] === '∞') { i++; return sign * Infinity; }
+    if (text.slice(i, i + 3).toLowerCase() === 'inf') {
+      i += 3;
+      if (/[a-z0-9_]/i.test(text[i] || '')) fail('número inválido');
+      return sign * Infinity;
     }
-    fail('número esperado');
+    const m = /^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/.exec(text.slice(i));
+    if (!m) fail('número esperado');
+    i += m[0].length;
+    return z(sign * Number(m[0]));
   };
-
-  const term = (out) => {
-    const c = peek();
-    if (c === '∅') { i++; return; }
+  const item = () => {
+    ws();
+    const c = text[i];
+    if (c === '∅') { i++; return null; }
     if (c === '{') {
       i++;
-      const v = num();
-      if (!Number.isFinite(v)) fail('ponto deve ser finito');
-      out.push({ lo: v, hi: v, loClosed: true, hiClosed: true });
-      while (peek() === ',') {
-        i++;
-        const w = num();
-        if (!Number.isFinite(w)) fail('ponto deve ser finito');
-        out.push({ lo: w, hi: w, loClosed: true, hiClosed: true });
-      }
-      expect('}');
-      return;
+      const v = number();
+      if (!eat('}')) fail('"}" esperado');
+      return { lo: v, hi: v, loClosed: true, hiClosed: true };
     }
     if (c === '[' || c === '(') {
       i++;
-      const lo = num();
-      expect(',');
-      const hi = num();
-      const e = peek();
-      if (e !== ']' && e !== ')') fail("esperado ']' ou ')'");
+      const lo = number();
+      if (!eat(',')) fail('"," esperado');
+      const hi = number();
+      ws();
+      const d = text[i];
+      if (d !== ']' && d !== ')') fail('"]" ou ")" esperado');
       i++;
-      if ((c === '[' && lo === -Infinity) || (e === ']' && hi === Infinity)) {
-        // extremo infinito fechado: tratado como aberto
-      }
-      out.push({ lo, hi, loClosed: c === '[', hiClosed: e === ']' });
-      return;
+      return { lo, hi, loClosed: c === '[', hiClosed: d === ']' };
     }
-    fail('termo esperado');
+    fail('intervalo esperado');
   };
-
   const out = [];
-  term(out);
+  const first = item();
+  if (first) out.push(first);
   for (;;) {
-    const c = peek();
-    if (c === undefined) break;
-    if (c === '∪' || c === 'U' || c === 'u') { i++; term(out); continue; }
-    fail('caractere inesperado');
+    ws();
+    if (i >= text.length) break;
+    if (text[i] === 'U' || text[i] === '∪') { i++; const it = item(); if (it) out.push(it); }
+    else fail('"∪" esperado');
   }
   return normalize(out);
 }
