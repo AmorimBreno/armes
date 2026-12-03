@@ -34,13 +34,13 @@ session.subscribe(async (e: any) => {
     else if (/^(n|não|nao|no)$/i.test(ans)) session.decide({ kind: "reject" });
     else session.decide({ kind: "revise", feedback: ans });
   }
-  if (e.type === "run" && ["done", "stopped", "rejected", "error"].includes(e.run.status)) {
+  if (e.type === "run" && ["done", "stopped", "interrupted", "rejected", "error"].includes(e.run.status)) {
     console.log(`\nStatus: ${e.run.status}${e.run.stopReason ? ` (${e.run.stopReason})` : ""} · ${e.run.iterations} chamadas · US$ ${e.run.totalUsd.toFixed(4)}`);
     done();
   }
 });
 
-session.send(task);
+session.startTask(task);
 await finished;
 rl.close();
 process.exit(0);

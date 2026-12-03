@@ -37,6 +37,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const llm = new Llm(cfg, opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined));
   const store = new Store(opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db"));
   const session = new Session(cfg, wf, llm, store);
+  session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
 
   const json = (res: ServerResponse, code: number, body: unknown) => {
@@ -103,6 +104,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         if (url.pathname === "/api/message") {
           session.send(String(body.text ?? ""));
           return json(res, 202, { ok: true });
+        }
+        if (url.pathname === "/api/new") {
+          const ok = session.newConversation();
+          return json(res, ok ? 200 : 409, { ok });
         }
         if (url.pathname === "/api/decision") {
           const ok = session.decide(

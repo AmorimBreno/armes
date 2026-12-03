@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import type { AgentInfo, Tier } from "../../src/core/types";
-import { initial, reducer, type State } from "./state";
+import type { AgentInfo, RunInfo, Tier, Usage } from "../../src/core/types";
+import { currentRun, initial, isLive, reducer, viewedRun, type State } from "./state";
 
 interface Info {
   mode: "demo" | "live";
@@ -18,21 +18,30 @@ const STATUS_LABEL: Record<string, string> = {
   waiting: "aguardando você",
   done: "concluído",
   error: "erro",
+  stopped: "interrompido",
 };
 const RUN_LABEL: Record<string, string> = {
   running: "em execução",
   waiting_approval: "aguardando aprovação",
   done: "concluída",
-  stopped: "parada",
+  stopped: "parada por limite",
+  interrupted: "interrompida",
   rejected: "rejeitada",
   error: "erro",
 };
 
-const usd = (n: number) => `US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.1 ? 4 : 3)}`;
+const usd = (n: number, est?: boolean) => `${est ? "~" : ""}US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.1 ? 4 : 3)}`;
 const tok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const secs = (ms: number) => `${Math.round(ms / 1000)}s`;
 
-async function post(path: string, body: unknown) {
-  await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+/** Envia um comando. Devolve false se o núcleo recusou (ex.: 409, nada aguardando). */
+async function post(path: string, body: unknown): Promise<boolean> {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return r.ok;
+  } catch {
+    return false;
+  }
 }
 
 function useNow(active: boolean) {
@@ -66,23 +75,39 @@ export function App() {
     return () => es.close();
   }, []);
 
-  const running = state.run?.status === "running" || state.run?.status === "waiting_approval";
-  const now = useNow(!!state.agents.some((a) => a.status === "running"));
+  const cur = currentRun(state);
+  const running = isLive(cur);
+  const streaming = state.messages.some((m) => m.streaming);
+  const working = running || streaming;
+  const now = useNow(cur?.status === "running" || streaming);
 
   return (
     <div className="app">
-      <Sidebar state={state} info={info} running={!!running} />
+      <Sidebar state={state} info={info} working={working} dispatch={dispatch} now={now} />
       <main className="center">
         <WorkflowStrip state={state} info={info} />
-        <Chat state={state} running={!!running} />
+        <Chat state={state} working={working} />
       </main>
       <AgentsPanel state={state} dispatch={dispatch} now={now} />
     </div>
   );
 }
 
-function Sidebar({ state, info, running }: { state: State; info?: Info; running: boolean }) {
-  const cmd = state.agents.find((a) => a.id === "commander");
+function ChatCost({ usage }: { usage?: Usage }) {
+  if (!usage || usage.input + usage.output === 0) return null;
+  return (
+    <div className="muted small mono">
+      conversa: {tok(usage.input + usage.output)} tok · {usd(usage.costUsd, usage.estimated)}
+    </div>
+  );
+}
+
+function Sidebar({ state, info, working, dispatch, now }: { state: State; info?: Info; working: boolean; dispatch: (a: any) => void; now: number }) {
+  const cur = currentRun(state);
+  const run = viewedRun(state);
+  const cmd = cur && (state.agentsByRun[cur.id] ?? []).find((a) => a.id === "commander");
+  const activeMs = run ? run.activeMs + (run.status === "running" ? Math.max(0, now - (state.seenAt[run.id] ?? now)) : 0) : 0;
+  const history = [...state.runs].reverse();
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -100,19 +125,19 @@ function Sidebar({ state, info, running }: { state: State; info?: Info; running:
         <span className={`dot ${state.connected ? "ok" : "off"}`} title={state.connected ? "conectado" : "desconectado"} />
       </div>
 
+      <button className="btn" disabled={working || state.messages.length === 0} onClick={() => post("/api/new", {})} title="Limpa o chat; o histórico das execuções continua abaixo">
+        + Nova conversa
+      </button>
+
       <section>
         <h4>Commander</h4>
         <div className="card cmd">
           <div className="row">
-            <span className={`dot ${cmd?.status ?? "idle"}`} />
+            <span className={`dot ${working ? "running" : cmd?.status === "waiting" ? "waiting" : "idle"}`} />
             <strong>Orquestrador</strong>
           </div>
-          <div className="muted small">{STATUS_LABEL[cmd?.status ?? "idle"]}</div>
-          {cmd && (
-            <div className="muted small mono">
-              {tok(cmd.usage.input + cmd.usage.output)} tok · {usd(cmd.usage.costUsd)}
-            </div>
-          )}
+          <div className="muted small">{working ? (cmd?.status === "waiting" ? "aguardando você" : "trabalhando") : "pronto para conversar"}</div>
+          <ChatCost usage={state.chat?.usage} />
         </div>
       </section>
 
@@ -127,55 +152,83 @@ function Sidebar({ state, info, running }: { state: State; info?: Info; running:
       </section>
 
       <section>
-        <h4>Execução atual</h4>
-        {state.run ? (
+        <h4>{run && run.id !== cur?.id ? "Execução (histórico)" : "Execução atual"}</h4>
+        {run ? (
           <div className="card stats">
             <div className="row between">
               <span className="muted">Status</span>
-              <span className={`status ${state.run.status}`}>{RUN_LABEL[state.run.status]}</span>
+              <span className={`status ${run.status}`}>{RUN_LABEL[run.status]}</span>
             </div>
             <div className="row between">
               <span className="muted">Chamadas</span>
               <span className="mono">
-                {state.run.iterations}
+                {run.iterations}
                 {info ? ` / ${info.stop.maxIterations}` : ""}
               </span>
             </div>
             <div className="row between">
               <span className="muted">Custo</span>
               <span className="mono">
-                {usd(state.run.totalUsd)}
+                {usd(run.totalUsd, run.costEstimated)}
                 {info ? ` / ${info.stop.maxUsd.toFixed(2)}` : ""}
               </span>
             </div>
-            {state.run.stopReason && <div className="stop-reason">Motivo: {state.run.stopReason}</div>}
+            <div className="row between" title="Só conta enquanto os agentes trabalham; a espera pela sua aprovação não entra">
+              <span className="muted">Tempo ativo</span>
+              <span className="mono">
+                {secs(activeMs)}
+                {info ? ` / ${info.stop.maxSeconds}s` : ""}
+              </span>
+            </div>
+            {run.status === "waiting_approval" && <div className="muted small">Relógio pausado enquanto você decide.</div>}
+            {run.stopReason && <div className="stop-reason">Motivo: {run.stopReason}</div>}
+            {run.costEstimated && <div className="muted small">~ custo estimado (chamada interrompida)</div>}
           </div>
         ) : (
           <div className="muted small">Nenhuma execução ainda.</div>
         )}
       </section>
 
-      <div className="spacer" />
-      {running && (
-        <button className="btn danger" onClick={() => post("/api/stop", {})}>
-          Parar execução
-        </button>
+      {history.length > 0 && (
+        <section>
+          <h4>Histórico</h4>
+          <div className="history">
+            {history.map((r) => (
+              <button
+                key={r.id}
+                className={`hist ${r.id === run?.id ? "sel" : ""}`}
+                onClick={() => dispatch({ type: "view", runId: r.id === cur?.id ? undefined : r.id })}
+                title={r.task}
+              >
+                <span className="ellipsis">{r.task}</span>
+                <span className="row between small muted">
+                  <span className={`status ${r.status}`}>{RUN_LABEL[r.status]}</span>
+                  <span className="mono">{usd(r.totalUsd, r.costEstimated)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
+
     </aside>
   );
 }
 
 function WorkflowStrip({ state, info }: { state: State; info?: Info }) {
   if (!info) return <div className="strip" />;
+  const run = viewedRun(state);
   const stateOf = (s: Info["steps"][number]) => {
+    if (!run) return "todo";
     if (s.type === "approval") {
-      const a = state.approval;
+      const a = state.approvals[run.id];
       if (!a) return "todo";
-      return a.status === "pending" ? "waiting" : a.status === "rejected" ? "error" : "done";
+      if (a.status === "pending") return run.status === "waiting_approval" ? "waiting" : "stopped";
+      return a.status === "rejected" ? "error" : "done";
     }
-    const ags = state.agents.filter((x) => x.stepId === s.id);
+    const ags = (state.agentsByRun[run.id] ?? []).filter((x) => x.stepId === s.id);
     const last = ags[ags.length - 1];
-    return last ? (last.status === "running" ? "running" : last.status === "error" ? "error" : "done") : "todo";
+    return last ? (last.status === "running" ? "running" : last.status === "error" ? "error" : last.status === "stopped" ? "stopped" : "done") : "todo";
   };
   return (
     <div className="strip">
@@ -194,16 +247,19 @@ function WorkflowStrip({ state, info }: { state: State; info?: Info }) {
   );
 }
 
-function Chat({ state, running }: { state: State; running: boolean }) {
+function Chat({ state, working }: { state: State; working: boolean }) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
+  const cur = currentRun(state);
+  const pending = cur?.status === "waiting_approval" ? state.approvals[cur.id] : undefined;
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [state.messages, state.approval]);
+  }, [state.messages, pending]);
 
+  const canSend = !!text.trim() && !working;
   const submit = () => {
+    if (!canSend) return; // Enter respeita o mesmo bloqueio do botão
     const t = text.trim();
-    if (!t) return;
     setText("");
     post("/api/message", { text: t });
   };
@@ -214,10 +270,12 @@ function Chat({ state, running }: { state: State; running: boolean }) {
         {state.messages.length === 0 && (
           <div className="empty">
             <div className="empty-title">O que vamos construir?</div>
-            <div className="muted">Descreva a tarefa. O Commander escolhe o modelo certo para cada etapa e pede sua aprovação antes de implementar.</div>
+            <div className="muted">
+              Converse com o Commander à vontade (custa pouco). Quando você descrever uma tarefa, ele escolhe o modelo certo para cada etapa e pede sua aprovação antes de implementar.
+            </div>
             <div className="examples">
               {["Criar uma CLI de lista de tarefas em TypeScript", "Adicionar rate limit à API de login", "Planejar a bancada de hardware com ESP32"].map((e) => (
-                <button key={e} className="example" onClick={() => post("/api/message", { text: e })}>
+                <button key={e} className="example" disabled={working} onClick={() => post("/api/message", { text: e })}>
                   {e}
                 </button>
               ))}
@@ -234,14 +292,14 @@ function Chat({ state, running }: { state: State; running: boolean }) {
             </div>
           </div>
         ))}
-        {state.approval?.status === "pending" && <ApprovalCard approval={state.approval} />}
+        {pending?.status === "pending" && <ApprovalCard approval={pending} />}
         <div ref={end} />
       </div>
 
       <div className="composer">
         <textarea
           value={text}
-          placeholder={running ? "Execução em andamento…" : "Descreva a tarefa para o Commander…"}
+          placeholder={working ? "O Commander está trabalhando…" : "Converse com o Commander ou descreva uma tarefa…"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -251,17 +309,36 @@ function Chat({ state, running }: { state: State; running: boolean }) {
           }}
           rows={2}
         />
-        <button className="btn primary" onClick={submit} disabled={!text.trim() || running}>
-          Enviar
-        </button>
+        {working ? (
+          <button className="btn danger" onClick={() => post("/api/stop", {})}>
+            Parar
+          </button>
+        ) : (
+          <button className="btn primary" onClick={submit} disabled={!canSend}>
+            Enviar
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function ApprovalCard({ approval }: { approval: NonNullable<State["approval"]> }) {
+function ApprovalCard({ approval }: { approval: NonNullable<State["approvals"][string]> }) {
   const [fb, setFb] = useState("");
   const [open, setOpen] = useState(false);
+  const [confirmReject, setConfirmReject] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState("");
+
+  const decide = async (body: object) => {
+    setSending(true);
+    setErr("");
+    const ok = await post("/api/decision", body);
+    setSending(false);
+    if (!ok) setErr("Este plano não está mais aguardando resposta (o app pode ter sido reiniciado). Envie a tarefa de novo.");
+  };
+  const revise = () => (open && fb.trim() ? decide({ kind: "revise", feedback: fb }) : setOpen(true));
+
   return (
     <div className="approval">
       <div className="approval-head">
@@ -279,26 +356,40 @@ function ApprovalCard({ approval }: { approval: NonNullable<State["approval"]> }
           placeholder="O que ajustar no plano? (Enter para enviar)"
           value={fb}
           onChange={(e) => setFb(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && fb.trim() && post("/api/decision", { kind: "revise", feedback: fb })}
+          onKeyDown={(e) => e.key === "Enter" && fb.trim() && !sending && decide({ kind: "revise", feedback: fb })}
         />
       )}
-      <div className="row gap">
-        <button className="btn primary" onClick={() => post("/api/decision", { kind: "approve" })}>
-          Aprovar e implementar
-        </button>
-        <button className="btn" onClick={() => (open && fb.trim() ? post("/api/decision", { kind: "revise", feedback: fb }) : setOpen(true))}>
-          Pedir ajustes
-        </button>
-        <button className="btn ghost" onClick={() => post("/api/decision", { kind: "reject" })}>
-          Rejeitar
-        </button>
-      </div>
+      {err && <div className="error-box">{err}</div>}
+      {confirmReject ? (
+        <div className="row gap">
+          <span>Rejeitar o plano e encerrar a execução?</span>
+          <button className="btn danger" disabled={sending} onClick={() => decide({ kind: "reject" })}>
+            Sim, rejeitar
+          </button>
+          <button className="btn ghost" onClick={() => setConfirmReject(false)}>
+            Voltar
+          </button>
+        </div>
+      ) : (
+        <div className="row gap">
+          <button className="btn primary" disabled={sending} onClick={() => decide({ kind: "approve" })}>
+            Aprovar e implementar
+          </button>
+          <button className="btn" disabled={sending} onClick={revise}>
+            Pedir ajustes
+          </button>
+          <button className="btn ghost" disabled={sending} onClick={() => setConfirmReject(true)}>
+            Rejeitar
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 function AgentsPanel({ state, dispatch, now }: { state: State; dispatch: (a: any) => void; now: number }) {
-  const list = state.agents;
+  const run: RunInfo | undefined = viewedRun(state);
+  const list = run ? state.agentsByRun[run.id] ?? [] : [];
   const selected = list.find((a) => a.id === state.selectedAgent);
   const dur = (a: AgentInfo) => {
     if (!a.startedAt) return "";
@@ -308,11 +399,11 @@ function AgentsPanel({ state, dispatch, now }: { state: State; dispatch: (a: any
   return (
     <aside className="agents">
       <div className="panel-head">
-        <h3>Agentes</h3>
-        {state.run && <span className="muted small mono">{usd(state.run.totalUsd)}</span>}
+        <h3>Agentes{run && run.id !== currentRun(state)?.id ? " · histórico" : ""}</h3>
+        {run && <span className="muted small mono">{usd(run.totalUsd, run.costEstimated)}</span>}
       </div>
       <div className="agent-list">
-        {list.length === 0 && <div className="muted small pad">Os agentes aparecem aqui quando a execução começa.</div>}
+        {list.length === 0 && <div className="muted small pad">Os agentes aparecem aqui quando uma tarefa começa.</div>}
         {list.map((a) => (
           <button
             key={a.id}
@@ -330,7 +421,7 @@ function AgentsPanel({ state, dispatch, now }: { state: State; dispatch: (a: any
             <div className="row between small muted">
               <span>{STATUS_LABEL[a.status]}</span>
               <span className="mono">
-                {a.usage.input + a.usage.output > 0 ? `${tok(a.usage.input + a.usage.output)} tok · ${usd(a.usage.costUsd)}` : dur(a)}
+                {a.usage.input + a.usage.output > 0 ? `${tok(a.usage.input + a.usage.output)} tok · ${usd(a.usage.costUsd, a.usage.estimated)}` : dur(a)}
               </span>
             </div>
           </button>
@@ -345,7 +436,10 @@ function AgentsPanel({ state, dispatch, now }: { state: State; dispatch: (a: any
         <div className="result-body">
           {!selected && <div className="muted small pad">Selecione um agente para ver o que ele produziu.</div>}
           {selected?.error && <div className="error-box">{selected.error}</div>}
-          {selected && (selected.output ? <Md text={selected.output} /> : !selected.error && <span className="cursor" />)}
+          {selected?.status === "stopped" && (
+            <div className="warn-box">Interrompido por você. {selected.usage.estimated ? "O custo é uma estimativa (o provedor não informa o uso de chamadas cortadas)." : ""}</div>
+          )}
+          {selected && (selected.output ? <Md text={selected.output} /> : !selected.error && selected.status === "running" && <span className="cursor" />)}
         </div>
       </div>
     </aside>
