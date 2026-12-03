@@ -109,3 +109,17 @@ test("runCascade: começa no nível pedido e respeita maxAttempts", async () => 
   const r = await runCascade("t", ["medium", "heavy"], m.run, m.verify, { maxAttempts: 1 });
   assert.equal(r.attempts[0].tier, "medium"); assert.equal(r.stop, "attempts");
 });
+
+test("regras: acentos no fim de palavra e 'às vezes' não quebram o \\b", () => {
+  assert.equal(rulesClassify("Onde está o arquivo de config?")?.tier, "light");
+  assert.equal(rulesClassify("O teste falha às vezes, só no CI, parece race condition")?.tier, "heavy");
+});
+
+test("cascata com orçamento zero não lança e conta tokens do roteador mesmo se o JSON falhar", async () => {
+  const out = await cascade("light", async (tier) => ({ tier, passed: true, costUsd: 1 }), { maxAttempts: 0 });
+  assert.equal(out.passed, false);
+  const r = new Router(CLASSIFY_ROUTER, undefined, async () => ({ text: "lixo", input: 50, output: 5 }));
+  const p = await r.route("hmm");
+  assert.equal(p.layer, "default");
+  assert.deepEqual(p.routerTokens, { input: 100, output: 10 });
+});

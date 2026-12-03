@@ -17,13 +17,13 @@ const R = (name: string, tier: Tier, weight: number, re: RegExp): Rule => ({ nam
 export const RULES: Rule[] = [
   // --- leve: mecânico, localizável, sem decisão
   R("formatar", "light", 2, /\b(format(ar|e|a)|reformat|prettier|lint(er)?|indent|ordene? (os )?imports|sort imports|converta?\b.*\b(csv|json|yaml)|jsdoc|docstring|type hints?|renomei?e?a?r?|rename)\b/i),
-  R("onde-fica", "light", 2, /\b(onde (é|fica|está|esta|são|ficam)\b|where is|which file|qual (o )?arquivo|quem chama|who calls|find (all )?(usages|references)|liste? (os |as )?(arquivos|funções|ocorrências))/i),
+  R("onde-fica", "light", 2, /\b(onde (é|fica|está|esta|são|ficam)(?!\p{L})|where is|which file|qual (o )?arquivo|quem chama|who calls|find (all )?(usages|references)|liste? (os |as )?(arquivos|funções|ocorrências))/iu),
   R("boilerplate", "light", 1.5, /\b(boilerplate|scaffold|esqueleto|stub|getter|setter|renomeie)\b/i),
   R("curto-simples", "light", 1, /\b(simples|trivial|rapidinho|só (mude|troque|adicione)|just (change|add|rename))\b/i),
   // --- pesado: arquitetura, decisão, concorrência, planejamento aberto
   R("arquitetura", "heavy", 2.5, /\b(arquitet|architecture|projete|design (a|an|the) (system|architecture)|desenhe a (arquitetura|solução)|trade-?offs?|escalabilidade|scalab)/i),
   R("planejar", "heavy", 2, /\b(planeje|plano de (migração|execução)|roadmap|migra(ção|r) (de|para|from|to)|migration plan|estratégia de)\b/i),
-  R("concorrencia", "heavy", 2, /\b(race condition|condição de corrida|deadlock|concorr[êe]n|thread-?safe|atomic|intermitente|flaky|às vezes (falha|quebra)|sometimes fails)\b/i),
+  R("concorrencia", "heavy", 2, /\b(race condition|condição de corrida|deadlock|concorr[êe]n|thread-?safe|atomic|intermitente|flaky|sometimes fails)\b|(?<!\p{L})às vezes (falha|quebra)/iu),
   R("raiz", "heavy", 1.5, /\b(causa raiz|root cause|não consigo (achar|descobrir)|can'?t figure|ninguém sabe|heisenbug)\b/i),
   R("multi-modulo", "heavy", 1.5, /\b(em todo o (projeto|código)|across (the )?(codebase|modules)|todos os módulos|vários módulos|end-to-end|de ponta a ponta)\b/i),
   // --- médio: engenharia padrão
