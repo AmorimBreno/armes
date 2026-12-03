@@ -1,0 +1,31 @@
+# Configuração do Armes. A chave (OPENROUTER_API_KEY) vem SEMPRE do ambiente.
+provider: openrouter
+
+# Níveis de dificuldade que o Commander usa para escolher o modelo de cada agente.
+# Troque os ids por qualquer modelo do OpenRouter.
+tiers:
+  heavy:    # raciocínio difícil: planejar, arquitetar
+    model: anthropic/claude-opus-5.5
+    reasoning: high
+  medium:   # orquestração e síntese
+    model: anthropic/claude-sonnet-5.5
+    reasoning: low
+  light:    # código mecânico, formatação
+    model: deepseek/deepseek-v4.1-flash
+    reasoning: minimal
+
+# Preços (US$ por milhão de tokens) usados no modo demo e quando o provedor
+# não informa o custo real.
+demoPricing:
+  heavy:  { input: 4,    output: 20 }
+  medium: { input: 2,    output: 10 }
+  light:  { input: 0.05, output: 0.2 }
+
+# Regras de parada globais (valem para cada execução de workflow).
+stop:
+  maxIterations: 8      # chamadas ao modelo por execução
+  maxUsd: 0.50
+  maxSeconds: 300
+  repeatWindow: 3       # para se as últimas N saídas forem idênticas
+
+workflow: workflows/plan-and-implement.yaml
