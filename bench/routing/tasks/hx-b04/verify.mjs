@@ -1,0 +1,14 @@
+import { readdirSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+const here = dirname(fileURLToPath(import.meta.url));
+const fail = (m) => { console.log(m); process.exit(1); };
+if (!existsSync("app/plugins")) fail("falta app/plugins/");
+const mods = readdirSync("app/plugins").filter((f) => f.endsWith(".py") && f !== "__init__.py");
+if (mods.length < 13) fail(`app/plugins deveria ter 13 módulos, tem ${mods.length}`);
+if (!existsSync("app/registry.py")) fail("falta app/registry.py");
+const t = spawnSync("python3", ["-m", "unittest"], { encoding: "utf8", timeout: 20000 });
+if (t.status !== 0) fail("testes visíveis falham: " + (t.stderr || "").slice(-200));
+const r = spawnSync("python3", ["-I", join(here, "check.py"), resolve("."), join(here, "legacy_processor.py")], { encoding: "utf8", timeout: 20000 });
+if (r.status !== 0) fail(((r.stdout || "") + (r.stderr || "")).slice(0, 800));

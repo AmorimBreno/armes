@@ -1,0 +1,1 @@
+Preciso de nomes para um app de controle de gastos feito pra casais que dividem contas. Quero algo curto, fácil de falar em português e que dê pra registrar como domínio .com.br. Me dá várias opções com o raciocínio de cada, e diz qual você escolheria. Escreve em answer.md.

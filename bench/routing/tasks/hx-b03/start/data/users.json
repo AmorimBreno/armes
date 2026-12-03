@@ -1,0 +1,10 @@
+[
+  {"id":"vera","org":"acme","roles":["viewer"],"deny":[]},
+  {"id":"edu","org":"acme","roles":["editor"],"deny":[]},
+  {"id":"pia","org":"acme","roles":["publisher"],"deny":[]},
+  {"id":"mara","org":"acme","roles":["manager"],"deny":[]},
+  {"id":"adam","org":"acme","roles":["admin"],"deny":["doc:publish"]},
+  {"id":"root","org":"*","roles":["admin"],"deny":[]},
+  {"id":"gus","org":"acme","roles":["editor","guest-legacy"],"deny":[]},
+  {"id":"otto","org":"globex","roles":["admin"],"deny":[]}
+]

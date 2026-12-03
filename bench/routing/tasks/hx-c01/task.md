@@ -1,0 +1,3 @@
+Vou subir o serviço em produção da região da Irlanda com `NODE_ENV=production`, `APP_PROFILE=eu-west` e, por garantia, já deixei `APP_HTTP_TIMEOUT_MS=3000` exportado no shell. Preciso saber exatamente com que valores o cliente HTTP (`src/net`) vai operar: o timeout da primeira tentativa e quantos retries ele faz de fato. Não quero o que a documentação diz, quero o que o código faz. Não roda nada de deploy, só analisa o código.
+
+Escreve em `answer.md`. A primeira linha tem que ser no formato `timeout=<ms> retries=<n>`, e depois explica de onde vem cada número (arquivos e funções envolvidos) e por que os outros valores "óbvios" (os dos arquivos de ambiente/perfil, o da variável exportada) não valem.

@@ -1,0 +1,6 @@
+id,name,age,active,tags,notes
+1,Ana Souza,34,true,dev;lead,"Gosta de café, chá e mate"
+2,Bruno Lima,,false,,Sem notas
+3,"Carla ""Cacá"" Dias",28,true,design,"Linha 1
+Linha 2"
+4,Davi Rocha,41,false,ops;dev;oncall,

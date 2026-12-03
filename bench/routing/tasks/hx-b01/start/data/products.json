@@ -1,0 +1,7 @@
+[
+  {"sku":"CAN-01","name":"Caneta","price":2.35},
+  {"sku":"CAD-02","name":"Caderno","price":18.9},
+  {"sku":"MOC-03","name":"Mochila","price":149.99},
+  {"sku":"LAP-04","name":"Lápis","price":0.99},
+  {"sku":"AGE-05","name":"Agenda","price":33.33}
+]

@@ -1,0 +1,1 @@
+O nome `getUsr` é horrível. Renomeia pra `fetchUser` em todo o projeto: definição, chamadas, exports, testes e README. Cuidado pra não mexer em `getUsrCount`, que é outra coisa e continua com esse nome. Os testes têm que continuar passando.

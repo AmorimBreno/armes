@@ -1,0 +1,3 @@
+Users report that the search box sometimes shows results for an OLD query: they type "ab" quickly, and after a moment the list flips to the results of "a" because that request was slower. The spinner also disappears while the newer request is still in flight, and a failure from an old request sometimes shows an error banner even though the latest one succeeded.
+
+The logic lives in src/searcher.mjs (createSearcher). Expected: only the most recent search() call may affect `state` (results, loading, error) and trigger subscriber notifications; older in-flight calls are ignored when they settle. search() should still return a promise that resolves once its own request settles (never rejects).

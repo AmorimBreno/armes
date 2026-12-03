@@ -1,0 +1,1 @@
+Quero adicionar notificações push ao nosso app de entregas (iOS e Android, backend em Node + Postgres). O usuário recebe push quando o status do pedido muda e pode desligar por tipo de notificação. Decompõe essa feature em tarefas para um time de 3 pessoas, com dependências entre elas e o que dá pra fazer em paralelo. Responde em answer.md.

@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+const fails = [];
+const t = async (n, f) => { try { await f(); } catch (e) { fails.push(n + ": " + String(e.message).split("\n")[0]); } };
+const { cartTotal, formatBRL } = await import(pathToFileURL(process.cwd() + "/src/cart.mjs"));
+await t("15% de 1.50", () => assert.equal(cartTotal([{ price: 1.5, qty: 1 }], 15), 1.28));
+await t("15% de 33.30", () => assert.equal(cartTotal([{ price: 33.3, qty: 1 }], 15), 28.31));
+await t("0.1+0.2", () => assert.equal(cartTotal([{ price: 0.1, qty: 1 }, { price: 0.2, qty: 1 }]), 0.3));
+await t("19.99 x3", () => assert.equal(cartTotal([{ price: 19.99, qty: 3 }]), 59.97));
+await t("sem desconto", () => assert.equal(cartTotal([{ price: 10, qty: 3 }]), 30));
+await t("10% de 99.95", () => assert.equal(cartTotal([{ price: 99.95, qty: 1 }], 10), 89.96));
+await t("vazio", () => assert.equal(cartTotal([], 10), 0));
+await t("100%", () => assert.equal(cartTotal([{ price: 5, qty: 2 }], 100), 0));
+await t("1.15 x 3", () => assert.equal(cartTotal([{ price: 1.15, qty: 3 }]), 3.45));
+await t("fmt milhar", () => assert.equal(formatBRL(1234.5), "R$ 1.234,50"));
+await t("fmt milhões", () => assert.equal(formatBRL(1234567.89), "R$ 1.234.567,89"));
+await t("fmt zero", () => assert.equal(formatBRL(0), "R$ 0,00"));
+await t("fmt 999.99", () => assert.equal(formatBRL(999.99), "R$ 999,99"));
+await t("fmt 1000", () => assert.equal(formatBRL(1000), "R$ 1.000,00"));
+if (fails.length) { console.log(fails.join("\n")); process.exit(1); }

@@ -1,0 +1,1 @@
+Can you review the attached diff (change.diff) from a teammate's PR that adds a small file download server? Looking for anything that would block merging: security problems, resource issues, correctness. Write your findings to answer.md, each with the exact spot in the code and a suggested fix.

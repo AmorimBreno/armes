@@ -1,0 +1,14 @@
+:root {
+  --color-bg: #ffffff;
+  --color-text: #222222;
+  --color-tab-active-bg: #0b5cd5;
+  --color-tab-active-text: #ffffff;
+  --color-focus: #8a4b00;
+}
+body { font-family: system-ui, sans-serif; background: var(--color-bg); color: var(--color-text); }
+[role="tab"] { background: transparent; color: var(--color-text); border: 0; padding: .6rem 1rem; transition: background-color .2s; }
+[role="tab"][aria-selected="true"] { background: var(--color-tab-active-bg); color: var(--color-tab-active-text); }
+[role="tab"]:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

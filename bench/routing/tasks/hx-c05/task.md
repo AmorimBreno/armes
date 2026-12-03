@@ -1,0 +1,3 @@
+Preciso de uma revisão de código antes de mergear o PR de tarifas/reembolsos/estorno. O diff completo está em `change.diff` (as mudanças já estão aplicadas na árvore em `src/` e `tests/`, e o resto do projeto, como `ledger.mjs`, é o que já existia). Esse módulo mexe com dinheiro, então qualquer erro aqui dói.
+
+Me escreve em `answer.md` uma lista dos problemas REAIS que você encontrou, cada um com arquivo, função, o que acontece de errado e como corrigir. Se alguma coisa parecer suspeita mas na verdade está correta, não coloca na lista de problemas: põe numa seção separada "Parece problema mas está ok" explicando por quê. Não precisa reescrever o código.

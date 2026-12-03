@@ -1,0 +1,1 @@
+{"name":"ranking","type":"module","scripts":{"test":"node --test tests/"}}

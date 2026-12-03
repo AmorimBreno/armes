@@ -1,0 +1,1 @@
+Write a proper test suite for `src/listutil.mjs` using `node:test`. Put it under `tests/` (e.g. `tests/listutil.test.mjs`). I want edge cases covered: empty arrays, invalid arguments, boundaries. It should pass with `node --test` and actually catch regressions if someone touches the implementation.
