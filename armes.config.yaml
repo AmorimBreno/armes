@@ -1,8 +1,21 @@
-# Configuração do Armes. A chave (OPENROUTER_API_KEY) vem SEMPRE do ambiente.
+# Configuração do Armes. Chaves de API vêm SEMPRE do ambiente (nunca escreva a chave aqui:
+# cada perfil guarda só o NOME da variável em apiKeyEnv; a config recusa campos com cara de chave).
+
+# Perfil principal (um nome de `providers`). ARMES_PROVIDER no ambiente sobrescreve.
 provider: openrouter
+# Perfis tentados em ordem quando o anterior falha por erro transitório, limite (429), chave ausente
+# ou modelo indisponível. Vazio por padrão: trocar de provedor no meio de uma medição muda o custo e o
+# modelo, então só ligue de propósito. Exemplo: [anthropic, claude-cli]
+fallback: []
+
+# Novas tentativas no mesmo provedor (erro transitório ou 429), com espera exponencial.
+retry:
+  attempts: 3
+  baseMs: 1000
+  maxMs: 20000
 
 # Níveis de dificuldade que o Commander usa para escolher o modelo de cada agente.
-# Troque os ids por qualquer modelo do OpenRouter.
+# Perfis sem `tiers` herdam estes (ids do OpenRouter). Também são os modelos do modo demo.
 tiers:
   heavy:    # raciocínio difícil: planejar, arquitetar
     model: anthropic/claude-opus-5.5
@@ -14,8 +27,64 @@ tiers:
     model: deepseek/deepseek-v4.1-flash
     reasoning: minimal
 
-# Preços (US$ por milhão de tokens) usados no modo demo e quando o provedor
-# não informa o custo real.
+# Papel -> nível para todos os perfis (planner, implementer, reviewer, verifier, commander, judge).
+# Vazio por padrão: o nível vem do workflow e do roteador light-first; fixar o nível de um papel aqui
+# desliga a escalada do Commander para esse papel. Exemplo: { reviewer: medium, judge: heavy }
+roles: {}
+
+providers:
+  openrouter:
+    type: openrouter
+    apiKeyEnv: OPENROUTER_API_KEY
+    # sem tiers: herda os do topo
+
+  anthropic:                       # API da Anthropic direto (controle de cache_control)
+    type: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+    cache: short                   # none | short (5 min) | long (1 h)
+    cacheBreakpoints: system+prompt  # system: só o system prompt é cacheado
+    tiers:
+      heavy:  { model: claude-opus-5-5, reasoning: high }
+      medium: { model: claude-sonnet-5-5, reasoning: low }
+      light:  { model: claude-haiku-5-5, reasoning: minimal }
+
+  claude-cli:                      # Claude Code em modo `claude -p` (roda na nuvem sem chave)
+    type: claude-cli
+    maxBudgetUsd: 0.5              # teto por chamada (--max-budget-usd)
+    timeoutMs: 600000
+    tiers:
+      heavy:  { model: opus }
+      medium: { model: sonnet }
+      light:  { model: haiku }
+
+  local:                           # qualquer servidor compatível com a API da OpenAI (vLLM, LM Studio...)
+    type: openai-compatible
+    baseUrl: http://localhost:8000/v1
+    # apiKeyEnv: LOCAL_LLM_API_KEY  # só se o servidor exigir chave
+    tiers:
+      heavy:  { model: qwen3-coder-30b }
+      medium: { model: qwen3-coder-30b }
+      light:  { model: qwen3-coder-30b }
+
+  ollama:
+    type: ollama
+    baseUrl: http://localhost:11434/v1
+    tiers:
+      heavy:  { model: qwen3:32b }
+      medium: { model: qwen3:14b }
+      light:  { model: qwen3:8b }
+    # Papel pode sobrescrever o nível ou fixar um modelo, por perfil:
+    # roles:
+    #   judge: { model: gemma3:27b }
+
+# Preços: tabela em src/providers/pricing.yaml (data de referência `asOf`). Para sobrescrever:
+# pricing:
+#   asOf: "2026-12-03"
+#   models:
+#     local/qwen3-coder-30b: { input: 0, output: 0 }
+
+# Preços (US$ por milhão de tokens) usados no modo demo e como último recurso quando nem o
+# provedor nem a tabela de preços dão o custo.
 demoPricing:
   heavy:  { input: 4,    output: 20 }
   medium: { input: 2,    output: 10 }

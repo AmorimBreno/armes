@@ -1,14 +1,26 @@
 /**
- * Preços em US$ por milhão de tokens.
- * Fonte: https://platform.claude.com/docs/en/about-claude/pricing.md (consultada em 2026-12-03).
- * Cache: escrita 5 min = 1,25x entrada; leitura = 0,05x (Opus/Sonnet 5.5) ou 0,1x (Haiku 5.5).
- * Haiku 5.5 vale para prompts até 100k tokens.
+ * Preços em US$ por milhão de tokens para as simulações de `src/agent/`.
+ * Não há valor fixo aqui: tudo vem da tabela configurável `src/providers/pricing.yaml`
+ * (data de referência em `PRICES_AS_OF`). Cache: escrita 5 min = 1,25x entrada; leitura = 0,05x
+ * (Opus/Sonnet 5.5) ou 0,1x (Haiku 5.5). Haiku 5.5 com estes valores vale para prompts até 100k tokens.
  */
+import { basePriceTable, lookupPrice } from "../providers/pricing.js";
+
 export interface Price { input: number; output: number; cacheWrite: number; cacheRead: number }
+
+const TABLE = basePriceTable();
+function priceFor(key: string): Price {
+  const hit = lookupPrice(TABLE, [key]);
+  if (!hit) throw new Error(`Tabela de preços sem a entrada ${key}`);
+  const p = hit.price;
+  return { input: p.input, output: p.output, cacheWrite: p.cacheWrite ?? p.input, cacheRead: p.cacheRead ?? p.input };
+}
+
+export const PRICES_AS_OF = TABLE.asOf;
 export const PRICES: Record<"opus" | "sonnet" | "haiku", Price> = {
-  opus: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
-  sonnet: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
-  haiku: { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
+  opus: priceFor("anthropic/claude-opus-5-5"),
+  sonnet: priceFor("anthropic/claude-sonnet-5-5"),
+  haiku: priceFor("anthropic/claude-haiku-5-5"),
 };
 export type PriceTier = keyof typeof PRICES;
 export interface TokenUse { input: number; output: number; cacheRead: number; cacheWrite: number }

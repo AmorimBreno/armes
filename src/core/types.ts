@@ -75,8 +75,85 @@ export interface StopRules {
   repeatWindow: number;
 }
 
+/** Papéis dos agentes. Um papel pode sobrescrever o nível pedido (ver `RoleOverride`). */
+export type Role = "planner" | "implementer" | "reviewer" | "verifier" | "commander" | "judge";
+export const ROLES: Role[] = ["planner", "implementer", "reviewer", "verifier", "commander", "judge"];
+
+export type ProviderType = "openrouter" | "anthropic" | "openai-compatible" | "ollama" | "claude-cli";
+export const PROVIDER_TYPES: ProviderType[] = ["openrouter", "anthropic", "openai-compatible", "ollama", "claude-cli"];
+
+/** Sobrescrita por papel: `model` fixa o modelo; `tier` troca o nível pedido pelo chamador. */
+export interface RoleOverride {
+  tier?: Tier;
+  model?: string;
+  reasoning?: TierConfig["reasoning"];
+}
+
+/**
+ * Perfil de provedor. Nunca guarda a chave: só o NOME da variável de ambiente (`apiKeyEnv`).
+ * `tiers` ausente herda os `tiers` do topo da config.
+ */
+export interface ProviderProfile {
+  type: ProviderType;
+  apiKeyEnv?: string;
+  baseUrl?: string;
+  tiers?: Partial<Record<Tier, TierConfig>>;
+  roles?: Partial<Record<Role, RoleOverride>>;
+  /** Anthropic direto: retenção do cache de prompt (none, short = 5 min, long = 1 h). */
+  cache?: "none" | "short" | "long";
+  /** Anthropic direto: onde pôr `cache_control` (só no system, ou no system e no prompt). */
+  cacheBreakpoints?: "system" | "system+prompt";
+  /** claude-cli: teto de gasto por chamada, repassado em `--max-budget-usd`. */
+  maxBudgetUsd?: number;
+  /** claude-cli: executável (padrão `claude`). */
+  command?: string;
+  /** Tempo máximo de uma chamada, em ms. */
+  timeoutMs?: number;
+  /** openai-compatible/ollama: limites do modelo local. */
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+/** Preço em US$ por milhão de tokens. `cacheWrite` = escrita de 5 min; `cacheWrite1h` = escrita de 1 h. */
+export interface PriceEntry {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWrite1h?: number;
+  /** Preço acima de `above` tokens de prompt (entrada + cache), quando o provedor cobra diferente. */
+  longContext?: { above: number; input: number; output: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number };
+  /** Outra entrada da tabela com o mesmo preço (ex.: claude-cli/haiku -> anthropic/claude-haiku-5-5). */
+  alias?: string;
+  source?: string;
+}
+
+export interface PricingTableConfig {
+  /** Data de referência dos preços (AAAA-MM-DD). */
+  asOf?: string;
+  source?: string;
+  /** Chave: `<perfil ou tipo>/<modelo>`. */
+  models?: Record<string, PriceEntry>;
+}
+
+export interface RetryConfig {
+  /** Tentativas por provedor (1 = sem nova tentativa). */
+  attempts: number;
+  baseMs: number;
+  maxMs: number;
+}
+
 export interface ArmesConfig {
+  /** Perfil principal (nome de um item de `providers`). `ARMES_PROVIDER` no ambiente sobrescreve. */
   provider: string;
+  /** Perfis tentados em ordem quando o anterior falha por erro transitório, limite ou indisponibilidade. */
+  fallback?: string[];
+  providers?: Record<string, ProviderProfile>;
+  /** Papel -> nível, para todos os perfis (opcional; o perfil pode refinar em `roles`). */
+  roles?: Partial<Record<Role, Tier>>;
+  retry?: RetryConfig;
+  /** Sobrescritas da tabela de preços (`src/providers/pricing.yaml`). */
+  pricing?: PricingTableConfig;
   tiers: Record<Tier, TierConfig>;
   demoPricing: Record<Tier, { input: number; output: number }>;
   stop: StopRules;
