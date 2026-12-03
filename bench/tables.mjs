@@ -6,15 +6,19 @@ const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 const row = (...c) => `| ${c.join(" | ")} |`;
 const table = (head, rows) => [row(...head), row(...head.map(() => "---")), ...rows.map((r) => row(...r))].join("\n");
 
-export function baselineTable() {
-  const b = J("bench/runs/baseline-claude.json") ?? [];
-  return table(["Tarefa", "Modelo", "Nota oculta", "Features", "Turnos", "Tool calls", "Entrada", "Saída", "Cache lido", "Cache escrito", "Tempo (s)", "Custo (US$)", "LOC"],
-    b.map((r) => [r.task, r.model, `${r.score} (${r.passed}/${r.total})`, r.features, r.turns, r.toolCalls, r.input, k(r.output), k(r.cacheRead), k(r.cacheWrite), (r.durationMs / 1000).toFixed(0), f3(r.costUsd), r.loc]));
+const mean = (x) => x.reduce((s, v) => s + v, 0) / x.length;
+const sdv = (x) => (x.length < 2 ? 0 : Math.sqrt(x.reduce((s, v) => s + (v - mean(x)) ** 2, 0) / (x.length - 1)));
+export function baselineTable() { // execuções reais repetidas: média, desvio e IC95% (bench/stats.mjs)
+  const S = J("bench/runs/stats.json"); if (!S) return "(rode node bench/stats.mjs)";
+  const f = (x, d = 3) => (Number.isFinite(x) ? x.toFixed(d) : "–");
+  return table(["Tarefa", "Modelo", "n", "Custo US$ média ± dp", "IC95% custo", "Nota média ± dp", "% com 100% nos ocultos", "Tempo médio (s)", "Turnos"],
+    S.cells.map((c) => [c.task, c.model, c.n, `${f(c.cost.mean)} ± ${f(c.cost.sd)}`, `[${f(c.cost.ci[0])}; ${f(c.cost.ci[1])}]`, `${f(c.score.mean, 1)} ± ${f(c.score.sd, 1)}`, `${(c.pass * 100).toFixed(0)}%`, f(c.sec.mean, 0), f(c.turns.mean, 1)]));
 }
 export function baselineRatios() {
-  const b = J("bench/runs/baseline-claude.json") ?? [];
-  return table(["Tarefa", "Opus / Haiku", "Sonnet / Haiku", "Opus / Sonnet"], ["basic", "medium", "hard"].map((t) => {
-    const g = (m) => b.find((r) => r.task === t && r.model === m)?.costUsd ?? NaN;
+  const S = J("bench/runs/stats.json"); if (!S) return "";
+  const tasks = [...new Set(S.cells.map((c) => c.task))];
+  return table(["Tarefa", "Opus / Haiku", "Sonnet / Haiku", "Opus / Sonnet"], tasks.map((t) => {
+    const g = (m) => S.cells.find((c) => c.task === t && c.model === m)?.cost.mean ?? NaN;
     return [t, `${(g("opus") / g("haiku")).toFixed(0)}x`, `${(g("sonnet") / g("haiku")).toFixed(0)}x`, `${(g("opus") / g("sonnet")).toFixed(1)}x`];
   }));
 }
@@ -54,17 +58,22 @@ export function routingTable() {
   }
   return table(["Classificador", "Conjunto", "N", "Acurácia", "Sub-roteados (risco)", "Super-roteados (custo)"], rows);
 }
-export function cascadeTable() {
-  const r = J("bench/runs/cascade.json") ?? [];
-  return table(["Tarefa", "Estratégia", "Tentativas", "Modelo final", "Nota", "Custo (US$)"], r.map((x) => [x.task, x.strategy, x.attempts.join(" → "), x.finalModel, x.score, f4(x.costUsd)]));
+export function cascadeTable() { // custo esperado da cascata sobre amostras reais (bench/stats.mjs)
+  const S = J("bench/runs/stats.json"); if (!S) return "";
+  const pct = (x) => `${(x * 100).toFixed(0)}%`;
+  return table(["Tarefa", "Sempre Opus", "Sempre Sonnet", "Sempre Haiku", "Cascata, verificador oculto", "Economia vs Opus", "Cascata, verificador visível", "Economia vs Opus", "Nota entregue (visível)"],
+    S.cascade.map((c) => [c.task, f3(c.opus), f3(c.sonnet ?? NaN), f3(c.haiku), f4(c.cascadeOracle.cost), pct(c.savingOracle), f4(c.cascadeVisible.cost), pct(c.savingVisible), c.cascadeVisible.quality.toFixed(1)]));
 }
 export function costBreakdown() {
   const b = J("bench/runs/baseline-claude.json") ?? [];
   const P = J("bench/lib/pricing.json").models;
-  return table(["Tarefa", "Modelo", "Escrita de cache", "Leitura de cache", "Saída", "Entrada direta", "Total (US$)"], b.map((r) => {
-    const p = P[r.model], w = r.cacheWrite * p.cacheWrite / 1e6, rd = r.cacheRead * p.cacheRead / 1e6, o = r.output * p.output / 1e6, i = r.input * p.input / 1e6, t = w + rd + o + i;
+  const keys = [...new Set(b.map((r) => `${r.task}|${r.model}`))];
+  return table(["Tarefa", "Modelo", "Escrita de cache", "Leitura de cache", "Saída", "Entrada direta", "Total médio (US$)"], keys.map((kk) => {
+    const [task, model] = kk.split("|"), v = b.filter((r) => r.task === task && r.model === model), p = P[model];
+    const m = (f) => mean(v.map(f));
+    const w = m((r) => r.cacheWrite) * p.cacheWrite / 1e6, rd = m((r) => r.cacheRead) * p.cacheRead / 1e6, o = m((r) => r.output) * p.output / 1e6, i = m((r) => r.input) * p.input / 1e6, t = w + rd + o + i;
     const pc = (x) => `${(100 * x / t).toFixed(0)}%`;
-    return [r.task, r.model, pc(w), pc(rd), pc(o), pc(i), f3(t)];
+    return [task, model, pc(w), pc(rd), pc(o), pc(i), f3(t)];
   }));
 }
 if (process.argv[1]?.endsWith("tables.mjs")) {
