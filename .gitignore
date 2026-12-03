@@ -10,3 +10,4 @@ ui-dist
 .scratch
 bench/vs-claude-code/data/solutions/
 node_modules
+.claude/worktrees/
