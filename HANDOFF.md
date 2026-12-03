@@ -1,6 +1,6 @@
-# HANDOFF v2: Armes (replanejamento de 2026-12-03)
+# HANDOFF v2.1: Armes (replanejamento de 2026-12-03, divisão entre contas atualizada às 18:40 UTC)
 
-Substitui o `HANDOFF.md` anterior (PR #7). O estado de T0 a T6 está em `HANDOFF-PROGRESSO.md`. Este arquivo é o plano de T7 em diante, com a nova direção do Breno. Quem executa (outra conta, nuvem ou PC) lê este arquivo inteiro e segue as regras da seção 2.
+**Se você é a OUTRA conta, comece pela seção 9 (divisão do trabalho).** Substitui o `HANDOFF.md` anterior (PR #7). O estado de T0 a T6 está em `HANDOFF-PROGRESSO.md`. Este arquivo é o plano de T7 em diante, com a nova direção do Breno. Quem executa (outra conta, nuvem ou PC) lê este arquivo inteiro e segue as regras da seção 2.
 
 ## 0. Nova direção (decisão do Breno, 2026-12-03)
 
@@ -217,3 +217,42 @@ PR #6 gastou US$ 26,62 em 96 execuções (Opus ≈ US$ 0,59/tarefa, Sonnet 0,13,
 8. **Recursos do Claude Code que ele não quer** no Armes (para T13 não encher o escopo).
 9. **Benchmarks da indústria**: aprovar começar pelo Aider polyglot (30 exercícios, roda na nuvem)? Terminal-Bench e SWE-bench Lite exigem rodar no PC com Docker (SWE-bench: ~120 GB livres, 16 GB de RAM): o PC dele tem isso e ele topa?
 10. **Orçamento de ablação multiagente**: cada hipótese de 4.6 custa várias réplicas; definir teto total em US$ para a fase de diagnóstico (sugestão inicial: priorizar divisão, contexto dos agentes e junção, que são as suspeitas dele).
+
+## 9. Divisão entre as duas contas (atualizada 2026-12-03, 18:40 UTC)
+
+Duas contas do Breno trabalham no mesmo repositório. Para não haver conflito: **cada conta é dona de pastas diferentes**, trabalha em **branch própria derivada da `base-harness`** e integra por `git merge`/`rebase` na `base-harness` só quando a tarefa fecha (commit direto na `base-harness` continua valendo; nunca `main`). Antes de integrar: `git fetch origin base-harness && git rebase origin/base-harness`, `npm run typecheck && npm test`, e só então `git push origin <sua-branch>:base-harness`. Se o push for rejeitado, refaça o rebase; nunca force-push na `base-harness`.
+
+### 9.1 Estado em 18:40 UTC (commits na `base-harness`, topo `4e89bfc`)
+
+| Tarefa | Estado | Evidência |
+|---|---|---|
+| T7 cascata única no workflow | **feito** | `b57dac4`, 5 testes novos, números do #6 reproduzidos |
+| T13 paridade com o Claude Code | **feito** | `docs/PARIDADE.md` (fatos da CLI `claude -p`, lacunas viradas em itens) |
+| T18 suíte de comparação | **em andamento** (conta A, fase B) | `8ee1fed`: runner `bench/vs-claude-code/run.mjs`, adaptador via CLI, `bench/industria/polyglot-30.json` validado. Falta: `--mode single|multi` completo, usuário simulado, checklist 4.5, adaptador Pi |
+| T28 polyglot | **em andamento** (conta A, fase B) | lista dos 30 exercícios pronta; falta o runner e a estimativa de custo |
+| T8, T9, T10, T11, T12, T16 | **em andamento / não começado** (conta A, fase A) | thread "Construir infraestrutura multiagente do Armes (fase A)" ativa; ver `HANDOFF-PROGRESSO.md` |
+| T14, T15, T17, T19 e preparos de T20 a T28 | **livres** | são o que a outra conta pega |
+
+### 9.2 Conta A (a que já está rodando as threads de fase A e B)
+
+Dona de: `src/core/` (inclui o motor de grafo de T9, `session.ts`), `src/commander/`, `src/server/` (T16), `bench/vs-claude-code/`, `bench/industria/`, `bench/hard/` (verificador de T8), `armes.config.yaml` e provedores (T12), `docs/IMPLEMENTACAO.md`.
+Faz, nesta ordem: T8, T9, T10 (com o diagnóstico 4.6), T12, T16; e na fase B, T18 → T28 (polyglot) → T22 (rodada 1). T11 é dividida (ver 9.3).
+
+### 9.3 Conta B (a outra conta): itens independentes, sem tocar nas pastas da conta A
+
+Branch sugerida: `conta-b/<tarefa>` a partir de `base-harness`. Ordem de pegar (do que mais destrava para o que menos):
+
+1. **T14: tarefas novas e difíceis.** Só cria arquivos novos em `bench/hard-v2/tasks/` (não editar `bench/hard`). Pronto quando: ≥10 tarefas com testes ocultos, solução de referência passando e Haiku <70% em ≥3 réplicas; mais ≥4 briefings de produto (família B) com testes de aceite escondidos em `bench/produto/`. Medir: tabela de dificuldade por tarefa (Haiku/Sonnet/Opus) em `bench/hard-v2/RESULTADOS.md`; tarefa com 100% em todos é "teto" e sai. Conta A consome essas tarefas em T8/T22, então publique cada lote na `base-harness` assim que validado.
+2. **T19: roteiro da entrevista com o Breno** e **T20: mapa de telas**. Só texto em `docs/ui/`: `ROTEIRO-ENTREVISTA.md` (10 a 15 perguntas, 20 min), depois `DESCOBERTA.md` com as respostas dele, depois `MAPA-DE-TELAS.md` (uma função por tela; todo botão nomeia o evento do núcleo que dispara). Mockups clicáveis em `ui/mockups/` só depois que o Breno responder; ele aprova tela a tela antes de qualquer código. Pronto quando: Breno aprovou cada tela.
+3. **T17: revisão de código e dívida técnica** (somente leitura + relatório `docs/REVISAO.md`; correções pequenas em `src/agent/` são da conta B, em `src/core/` e `src/commander/` vira item para a conta A). Pronto quando: lista de achados com arquivo:linha, gravidade e dono.
+4. **T15: permissões completas** (`src/agent/permissions.ts`, `docs/PERMISSOES.md`, `test/permissions*.test.ts`): ≥30 casos adversariais automatizados 100% barrados, teste em Linux, ponto de extensão `onAsk` documentado para a UI. Medir: relatório de casos barrados/permitidos e latência por chamada.
+5. **T11, parte de ablações de técnicas de contexto** que não mexem no núcleo: poda/truncamento de saídas de ferramenta, compactação em lote, skills progressivas, reinjeção de objetivo + `PROGRESS.md` (código em `src/agent/`, medições em `bench/tecnicas/`). Cada técnica liga/desliga na mesma tarefa e no mesmo modelo, ≥3 réplicas, IC; tabela "técnica × economia × efeito em qualidade × quando ligar". As partes que dependem do motor de grafo (contexto isolado por subagente, roteamento por papel) ficam com a conta A.
+6. **T28 (c) e (d): scripts para o PC** (Terminal-Bench e SWE-bench Lite): só adaptadores e comandos prontos em `bench/industria/terminal-bench/` e `bench/industria/swebench/`, marcados **pendente (precisa de Docker no PC)**; não rodar na nuvem.
+7. **Fase D (T25 a T27)**: só pesquisa e esqueleto, e só depois de A, B e C medidas. Não começar antes.
+
+### 9.4 Regras de convivência
+
+- Arquivos compartilhados: `HANDOFF-PROGRESSO.md` (cada conta escreve **na própria seção**, "Registro da conta A" e "Registro da conta B", para não dar conflito de merge), `package.json` (só adicionar dependência com aviso na seção da própria conta), `README.md` (só a conta A edita).
+- Ao terminar uma tarefa: commit na sua branch, rebase, testes, push na `base-harness`, linha na sua seção do `HANDOFF-PROGRESSO.md` com resultado real e o que falta.
+- Dúvida de escopo ou de decisão do Breno (seção 8): registre em "Perguntas para o Breno" no `HANDOFF-PROGRESSO.md` e continue em outro item; não bloqueie.
+- Limite: a conta com reset em 10/12 gasta o máximo possível em medição honesta (seção 7). Se qualquer conta chegar ao limite: commit, estado exato no progresso, parar.

@@ -12,6 +12,8 @@ Branch de trabalho: `base-harness` (commit direto, sem PR; nada na `main` até e
 | T5 Sandbox e permissões | feito em parte | `src/agent/permissions.ts` (allow/ask/deny por ferramenta, realpath contra links, análise do bash, rede off, segredos fora do ambiente, limites, auditoria SQLite) integrado ao `Workspace`. Todos os casos adversariais barrados e 18 comandos legítimos permitidos; 0,18 ms por chamada. `docs/PERMISSOES.md`. **Não é sandbox de SO.** | Falta: diálogo de aprovação na UI e pausa do grafo (`onAsk`); teste em Linux |
 | T6 Windows no bench | feito, CI não executado | `prepare-run.sh` virou `prepare-run.mjs`; cenários e simulador sem `rm/cp/sed/cat/ln` (`src/agent/fsutil.ts`); `run-all.mjs` sem `npx` nem `/tmp`; `.gitattributes`; `.github/workflows/windows.yml`. Local: typecheck, 143 testes e bench `--faux` passam. | Abrir o PR para o Actions rodar o job; `bash` (Git for Windows) segue necessário para a ferramenta `bash` do agente |
 | T7 Fechar a cascata única | feito (2026-12-03) | Passo de agente aceita `cascade: {tiers, verify, maxAttempts}`; `Session.cascadeStep` usa a mesma `runCascade` do bench (tentativas aparecem como "Implementer #2", juiz como "Verifier", tudo passa pelo StopGuard, repetição e orçamento). `workflows/plan-implement-cascade.yaml` (opt-in; o padrão não muda porque o juiz de texto reprova muitas corretas, ver T8). `bench/hard/analyze-cascade.ts` reproduz os números do PR #6 com a mesma função: Haiku 89% a US$ 0,037; cascata com verificador forte 100% a US$ 0,142; idênticos a `analyze.mjs`. 5 testes novos em `test/cascade-step.test.ts`. | — |
+| T13 Paridade com o Claude Code | feito (2026-12-03) | `docs/PARIDADE.md`: tabela de recursos, lacunas priorizadas e fatos da CLI `claude -p` (custo, `modelUsage`, `subagent_stats`). | Decisão 8 do HANDOFF (recursos que ele não quer) |
+| T18 Suíte de comparação | em andamento (conta A) | `bench/vs-claude-code/` com runner, adaptador via CLI e `bench/industria/polyglot-30.json` validado (commit `8ee1fed`). Falta modo single/multi completo, usuário simulado, checklist 4.5, adaptador Pi. | Chave de API no PC para a rodada final |
 | T8 em diante | **replanejadas em 2026-12-03** | Nova numeração T7 a T27 em `HANDOFF.md` (todo teste em `single` e `multi`; benchmarks da indústria em T28; fases A infraestrutura, B comparação com Claude Code, C interface, D bancadas). Antigas T9, T12, T14 (bancadas) foram para T25 a T27. | Decisões da seção 8 do `HANDOFF.md` |
 
 ## T1: causa raiz do `cacheRead = 0`
@@ -61,3 +63,13 @@ Ameaças à validade: só 28% das células Sonnet e 7% das Opus são medidas; o 
 ## Pendências que só o Breno pode fazer
 - Revisar o diff e decidir se abre PR (nada foi commitado).
 - O diff antigo não commitado (`bench/run-all.mjs`, `bench/run-live.ts`, `src/agent/tools.ts`) e as pastas `bench/runs/live*` continuam como estavam.
+
+
+## Registro da conta A (nuvem, threads de fase A e B)
+Escrever aqui: tarefa, data, commit, resultado real, o que falta. Estado inicial em 2026-12-03 18:40 UTC: T7 e T13 feitas; T18 e T28 iniciadas; T8 a T12 e T16 em andamento.
+
+## Registro da conta B (a outra conta)
+Escrever aqui. Comece pela seção 9 do `HANDOFF.md`. Primeiras tarefas sugeridas: T14, T19/T20 (texto), T17, T15.
+
+## Perguntas para o Breno (qualquer conta acrescenta; ele responde na thread do projeto)
+Ver a seção 8 do `HANDOFF.md` (10 decisões abertas). Acrescente novas abaixo, uma linha cada.
