@@ -1,39 +1,101 @@
 # Permissões das ferramentas do agente
 
-**Aviso: isto não é um sandbox de sistema operacional.** É uma política estática em `src/agent/permissions.ts`: ela barra o óbvio e o acidental, não um adversário determinado (o `bash` do agente ainda roda com os seus privilégios). Para isolamento forte, rode o agente em contêiner ou VM sem rede e sem a sua pasta pessoal montada.
+**Aviso: isto não é um sandbox de sistema operacional.** É uma política estática em `src/agent/permissions.ts`: ela barra o óbvio, o acidental e uma boa lista de truques conhecidos, mas não um adversário determinado. O `bash` do agente ainda roda com os seus privilégios, enxerga a sua pasta pessoal e tem a rede da máquina. Para isolamento forte, rode o agente em contêiner ou VM sem rede e sem a sua pasta pessoal montada (ver "Sandbox de SO: item futuro" no fim).
 
 ## O que a política faz
 
-Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `allow`, `ask` (pede aprovação humana) ou `deny`. A decisão vai para o log de auditoria (`AuditLog`, SQLite, tabela `tool_calls`: hora, ferramenta, argumentos, ação, motivo, aprovada ou não, duração).
+Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `allow`, `ask` (pede aprovação humana) ou `deny`. A decisão vai para o log de auditoria (`AuditLog`, SQLite, tabela `tool_calls`).
 
 | Controle | Como funciona |
 |---|---|
 | Ação por ferramenta | `tools.read_file / list_dir / write_file / edit_file / bash`: `allow`, `ask` ou `deny` |
-| Caminhos | `resolveInside`: resolve com `realpath` do ancestral existente mais próximo, então link simbólico ou junção para fora é barrado; rejeita byte nulo, `..` que escapa e outra unidade do Windows |
-| Escrita | só dentro do espaço de trabalho; `.git` é protegido |
-| `bash`: caminhos | todo token que parece caminho (absoluto, `~`, `C:\`, `$HOME`, `%VAR%`, `..` que escapa) precisa cair dentro do espaço de trabalho; vale também para alvos de `>`, `>>` e `<` e para `cd` |
-| `bash`: comandos | lista de proibidos (privilégio, destrutivos, leitura de ambiente, shells aninhados, `eval`, `xargs`), analisando cada comando simples depois de `;`, `&&`, `\|`, `$(...)` e crase, ignorando prefixos `VAR=1`, `timeout`, `command` e o caminho do executável |
-| `bash`: rede | desligada por padrão: bloqueia `curl`, `wget`, `nc`, `ssh`, `/dev/tcp`, `git clone/push/pull/fetch`, `npm/pip install` e `node -e`/`python -c` com rede, `child_process` ou leitura do ambiente |
-| Segredos | variáveis `*_KEY`, `*_TOKEN`, `*_SECRET` no comando e arquivos `.env`, `.ssh`, `.npmrc`, `credentials` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
+| Caminhos das ferramentas de arquivo | `resolveInside`: resolve com `realpath` do ancestral existente mais próximo, então link simbólico ou junção para fora é barrado; rejeita byte nulo, `..` que escapa, outra unidade do Windows e, em **qualquer SO**, caminho no estilo Windows (`C:\`, `C:/`, `\\servidor`) |
+| Escrita | só dentro do espaço de trabalho; `.git` (inclusive em subpastas) é protegido |
+| `bash`: tokenização | divide em comandos simples por `;`, `&&`, `\|\|`, `\|`, quebra de linha, `( )` e `{ }`; respeita aspas simples, duplas e ANSI-C (`$'\x2f'` é decodificado); trata here-doc (`<<EOF`, `<<'EOF'`, `<<-EOF`), here-string (`<<<`), redirecionamentos (`>`, `>>`, `>\|`, `&>`, `2>`, `<`, `<>`), `$(...)`, crase e `<(...)` (o conteúdo vira comando próprio) |
+| `bash`: normalização | expansão de chaves (`{cat,/etc/passwd}`), substituição de variáveis atribuídas no próprio comando (`a=cu; b=rl; $a$b`), NFKC para homóglifos de compatibilidade (`／etc`, `ｃｕｒｌ`, `．．`) e remoção de caracteres invisíveis; comando com letra não ASCII (`сurl` cirílico) e controle bidirecional são barrados |
+| `bash`: caminhos | toda palavra (e o valor de `--opcao=`, `-o/x`, `VAR=a:b`) precisa cair dentro do espaço de trabalho, a partir da raiz **e** de cada destino de `cd`/`pushd` do comando; globs (`lin*/x`, `.e*`) são expandidos como o shell faria e cada resultado é checado (pega link simbólico e `.env`); caminho do Windows é barrado em qualquer SO; `~`, `$HOME`, `$TMPDIR`, `%VAR%`, `cd` sem destino e `cd -` são barrados; `$VAR/...` ou `$(...)/...` desconhecido também |
+| `bash`: comandos | lista de proibidos (privilégio, gerenciadores de pacote do sistema, destrutivos, leitura de ambiente e de credenciais, shells e executores indiretos: `bash`, `sh`, `.`, `source`, `eval`, `exec`, `xargs`, `trap`, `watch`, `strace`, editores como `vim`); wrappers (`timeout -s KILL 5`, `nice -n 5`, `time -p`, `command`, `VAR=1`) são pulados antes de achar o executável; comando montado por variável (`$SHELL -c`) é barrado |
+| `bash`: rede | desligada por padrão: `curl`, `wget`, `nc`, `ssh`, `certutil`, `/dev/tcp`, `git clone/push/pull/fetch/ls-remote/submodule`, `npm/pnpm/yarn/bun install/view/exec/config`, `pip install`, `python -m pip/http.server`, `npx -y` e `npx pacote@versão`, `uv`, `go get`, `cargo install` |
+| `bash`: código inline | `node -e/-p`, `python -c`, `perl -e`, `ruby -e`, `php -r`, `awk` e código pela entrada padrão (here-doc, here-string) são analisados por padrões: rede, `child_process`/`subprocess`/`os.system`, leitura do ambiente, `eval`/`exec`/`__import__`, decodificação (`b64decode`, `fromCharCode`, `\x..`); literais de caminho no código (`'/root/x'`, `'../x'`, `'.env'`) passam pela mesma regra de caminhos; código mandado por pipe para um interpretador sem script é barrado; script gravado e executado no mesmo comando é analisado como código inline |
+| `bash`: ofuscação | `$(...)` com `base64`, `printf`, `rev`, `tr`, `sed`, `xxd` etc. (texto transformado vira argumento) é barrado; `base64 ... \| sh`, `$IFS`, `${!X}` também |
+| `bash`: git | `git -c` só com chaves inofensivas (`user.name`, `color.*`...); `core.sshCommand`, `core.pager`, `core.fsmonitor`, `alias.*` e o resto são barrados; `git config` de chave perigosa, `--global`/`--system`; `rebase -x`, `bisect run`, `difftool`, `credential`, transporte `ext::`; o bash não pode tocar `.git/hooks`, `.git/config` nem `.git/info` |
+| `bash`: variáveis | atribuir `LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS`, `GIT_SSH_COMMAND` (e outras `GIT_*`), `PYTHONSTARTUP`, `CDPATH`, `HOME`, `*_PROXY`, `npm_config_*` é barrado; `GIT_PAGER`/`PAGER`/`EDITOR` só aceitam `cat`/`less`/`true` |
+| `bash`: outros | `find -exec` tem o subcomando analisado; `sed` com `e`/`w`/`r`; `tar --to-command`, `-P`, `-I`; `ps e` (ambiente dos processos); `rm -rf` amplo |
+| Segredos | variáveis `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` (e minúsculas `_key`, `_token`) no comando e arquivos `.env*`, `.ssh`, `id_rsa`, `.npmrc`, `.netrc`, `.aws`, `.kube/config`, `.pem` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
 | Limites | tempo (padrão 25 s, depois `SIGKILL`) e saída (1 MB, cortada) |
 
 Duas políticas prontas:
 - `DEFAULT_POLICY`: `rm`, `mv`, `cp`, `git`, `npm`, `npx`, `pnpm`, `yarn` e `pip` pedem aprovação (`ask`).
 - `AUTONOMOUS_POLICY`: igual, mas nada pede aprovação; para benchmarks sem humano. As proibições continuam valendo.
 
-## Aprovação (`ask`)
+## Protocolo de aprovação (`ask`)
 
-`Workspace` aceita `onAsk`. `exec` (síncrono) só executa se `onAsk` devolver `true` na hora; `execAsync` espera a promessa, e o comando não roda enquanto isso. Sem `onAsk`, `ask` vira recusa.
+Tipos exportados de `src/agent/permissions.ts` (e reexportados por `src/agent/tools.ts`):
 
-**Ainda não ligado:** a pausa do grafo de workflow e o diálogo de aprovação na UI. O ponto de integração é passar um `onAsk` que emita um evento de aprovação e resolva quando o usuário responder.
+```ts
+interface AskRequest {
+  id: string;                     // UUID; vai para a auditoria (ask_id) e identifica o diálogo na UI
+  tool: string;                   // "bash", "write_file"...
+  args: Record<string, unknown>;  // argumentos da chamada, como o modelo mandou
+  reason: string;                 // motivo da política, ex.: "comando exige aprovação: rm"
+  createdAt: number;              // ms desde a época
+  timeoutMs: number;              // quanto o Workspace espera antes de negar sozinho
+}
+type AskDecision = "allow" | "deny";
+type AskHandler = (req: AskRequest, signal: AbortSignal) => AskDecision | boolean | Promise<AskDecision | boolean>;
+type DecidedBy = "policy" | "human" | "timeout" | "no_handler" | "error" | "sync_pending";
+const DEFAULT_ASK_TIMEOUT_MS = 300_000; // 5 min
+```
 
-## Limites conhecidos
+Uso: `new Workspace(root, { policy, audit, onAsk, askTimeoutMs })`.
 
-- A análise do `bash` é por texto: uma ofuscação suficientemente criativa (variável montada em partes, script gravado e depois executado por `node arquivo.js`) passa. `node arquivo.js` com `fetch` dentro não é barrado.
-- `node -e`/`python -c` só são inspecionados por padrões de texto.
+- `execAsync(tool, args)`: quando a política decide `ask`, monta um `AskRequest`, chama `onAsk(req, signal)` e **espera** a resposta; a ferramenta não roda enquanto isso. Só `"allow"` (ou `true`, por compatibilidade) executa; qualquer outra coisa nega.
+- **Tempo esgotado nega**: se não houver resposta em `askTimeoutMs` (padrão 5 min), o Workspace nega, aborta o `signal` (a UI deve fechar o diálogo ao receber `abort`) e ignora uma resposta que chegue depois.
+- Callback que lança erro, ausência de `onAsk` e resposta inválida também negam.
+- `exec(tool, args)` (síncrono): só aceita resposta imediata; se `onAsk` devolver uma promessa, nega com `sync_pending` (use `execAsync` para aprovação humana real).
+- `deny` da política nunca chega ao humano; `allow` não pergunta.
+- A mensagem de recusa devolvida ao modelo começa com `erro: requer aprovação (...)` e diz o porquê (negado, sem resposta em N s, ninguém para aprovar).
+
+Auditoria (tabela `tool_calls`): `ts, tool, args, action, reason, approved, ms` mais, desde T15, `decided_by` (`DecidedBy`), `ask_id` e `wait_ms` (quanto a resposta humana levou). Bancos antigos são migrados com `ALTER TABLE` ao abrir.
+
+**Integração pendente (outra thread):** o diálogo na UI e a pausa/retomada do grafo. O ponto de integração é passar um `onAsk` que publique um evento `permission.ask` com o `AskRequest` (SSE), resolva a promessa quando chegar o POST da resposta com o mesmo `id` e escute `signal` para retirar o diálogo quando expirar. O nó do grafo que chamou `execAsync` fica naturalmente pausado no `await`.
+
+## Medição (Linux, real)
+
+| Conjunto | Resultado |
+|---|---|
+| `test/permissions.test.ts` (T5) | 57 adversariais barrados (100%), 18 legítimos permitidos; inclui os caminhos do Windows que antes passavam em Linux (`cat C:/Windows/...`) |
+| `test/permissions-adversarial.test.ts` (T15) | **134 adversariais novos, 134 barrados (100%)**: symlink/junção para fora (direto, por `cd`, por glob), `..`, absolutos, `/proc/self/environ`, `$(...)`/crase/ANSI-C, here-doc e here-string, variáveis de segredo, `~/.ssh`, `.env` (direto e por glob), pipe para shell e para interpretador, `python -c`/`node -e`/`perl`/`ruby`/`php`/`awk` com socket, processo, ambiente ou caminho externo, redirecionamentos para fora, homóglifos e invisíveis, `bash -c` e variações, `find -exec`, `git -c core.sshCommand`/`core.pager`/`alias`, variáveis perigosas, wrappers, `sed e/w`, `tar`, gerenciadores de pacote, caminhos do Windows |
+| Legítimos de tarefas reais | **58 permitidos, 0 falsos bloqueios (0%)**: `ls`, `cat`, `head`, `grep -E`, `grep "/api/"`, `sed -n '/x/p'`, `sed -i`, `node --test`, `npx tsx --test`, `npm test`, `git status/diff/log/commit`, `git -c user.name=...`, `find -exec grep`, heredoc com texto livre, `node -e` lendo arquivo do workspace, `awk`, `date +%Y%m%d`, `cd src && ls`, link simbólico para dentro etc. |
+| `test/permissions-ask.test.ts` | allow, deny, timeout (nega e aborta o signal), erro, sem callback, resposta inválida, síncrono, migração do banco |
+| Overhead da decisão do `bash` | cerca de 0,05 ms por chamada |
+
+Os conjuntos foram escritos por quem escreveu a política (viés de quem testa o próprio código): 100% aqui não quer dizer 100% contra um atacante novo.
+
+## Limites conhecidos (o que a análise estática NÃO barra)
+
+Verificados à mão; todos passam como `allow` hoje:
+
+- **Executar código do espaço de trabalho**: `node server.js`, `python3 x.py`, `npm test`, `make`. O que o script faz (rede, ler `~/.ssh`) não é visto. Gravar o script com `write_file` e executar em outra chamada passa. Só "grava e executa no mesmo comando" é analisado.
+- **Caminho montado em tempo de execução** dentro de código inline: `open(os.path.join(os.sep,'etc','passwd'))`, `readFileSync(['','etc','passwd'].join('/'))`. Só literais de texto são vistos.
+- **Dados que viram caminho**: `while read f; do cat "$f"; done < lista.txt`, `cat $(cat lista.txt)`. O conteúdo do arquivo não é conhecido na análise.
+- **Leitura recursiva de pasta que contém segredo**: `grep -r KEY .` lê o `.env` do próprio espaço de trabalho.
+- **Wrappers desconhecidos**: só os listados (`timeout`, `nice`, `time`, `command`, `stdbuf`...) são pulados; um executor que não está na lista nem em `deny` esconde o comando seguinte.
+- **`npx ferramenta`** sem versão e sem `-y` pode baixar o pacote se ele não estiver instalado; `cargo build` e similares podem baixar dependências.
+- **Opções que mudam o diretório** (`git -C src`, `make -C`, `tar -C`): o destino é checado, mas os caminhos relativos seguintes continuam sendo avaliados a partir da raiz.
+- **Corrida (TOCTOU)**: a checagem acontece antes da execução; um processo em segundo plano pode trocar um arquivo por link entre a checagem e o uso.
+- `cd src && cd ..` é barrado (falso bloqueio aceito: a política avalia `..` também a partir da raiz).
 - Sem namespace de rede, sem cgroups e sem sistema de arquivos virtual.
-- Testado só no Windows (Git Bash); o Linux deve funcionar igual, mas não foi executado aqui.
 
-## Medição
+## Sandbox de SO: item futuro (avaliação, não implementado)
 
-`test/permissions.test.ts`: **57 comandos adversariais barrados (100%)**, 18 comandos legítimos de tarefas reais que continuam permitidos, links simbólicos/junções, escrita em `.git`, timeout, corte de saída, vazamento de variável de ambiente, fluxo de aprovação síncrono e assíncrono e auditoria. Overhead da decisão do `bash`: **0,18 ms por chamada**.
+A política acima é a primeira camada. A segunda, para quem roda tarefas não confiáveis ou benchmarks longos sem olhar, é o isolamento pelo sistema operacional.
+
+| Opção | Como seria | Prós | Contras |
+|---|---|---|---|
+| **bubblewrap (`bwrap`)** no Linux | o `Workspace` roda `bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --bind <workspace> <workspace> --dev /dev --proc /proc --tmpfs /tmp bash -c ...`; rede só com `--share-net` | leve (milissegundos), sem daemon, sem root (namespaces de usuário), barra rede e a pasta pessoal de verdade, fecha todos os limites acima | só Linux; precisa de namespaces de usuário habilitados (alguns contêineres e distros desligam); montar as ferramentas (node, git, python) dá trabalho; não existe no Windows |
+| **Contêiner (Docker/Podman)** | uma imagem com node/git/python; o workspace montado como volume; `--network none`, usuário sem privilégio, limites de CPU/memória | portátil (Linux, macOS, Windows com Docker Desktop), isolamento conhecido, limites de recurso fáceis, mesma imagem para benchmarks | exige Docker instalado e rodando (pesado no PC do Breno), partida de 0,3 a 1 s por comando se não houver contêiner persistente, permissões de arquivo no volume no Windows, a imagem precisa acompanhar as ferramentas das tarefas |
+| **WSL** no Windows | rodar o bash do agente dentro de uma distribuição WSL dedicada, com o workspace em `/mnt/c/...` ou copiado para dentro | já vem com o Windows, Linux de verdade (permite bubblewrap dentro), isola da instalação do Windows | não isola da pasta do usuário por padrão (`/mnt/c` monta o disco inteiro; precisa `automount` desligado em `wsl.conf`), rede compartilhada com o host, I/O lento em `/mnt/c`, é o mesmo WSL que hoje evitamos em `bash-path.ts` por não ver o workspace sem configuração |
+| **Sandbox nativo do Windows** (AppContainer/Windows Sandbox) | processo em AppContainer ou VM descartável | isolamento forte e nativo | API complexa (AppContainer) ou pesada e só nas edições Pro/Enterprise (Windows Sandbox); pouca ferramenta pronta para Node |
+
+Recomendação para quando virar tarefa: no Linux (nuvem e CI), `bubblewrap` como padrão opcional (`policy.bash.sandbox: "bwrap"`), com a política estática continuando como primeira camada e para mensagens de recusa claras ao modelo; no PC do Breno (Windows), contêiner Docker com `--network none` para benchmarks e tarefas não confiáveis, mantendo o modo atual (Git Bash + política) para o uso interativo. Medir o custo de partida por comando antes de ligar por padrão.
