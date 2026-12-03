@@ -95,13 +95,11 @@
       "SubagentHandback": 1
     },
     "costUsd": 0.5907,
-    "score": 98.2,
-    "passed": 55,
+    "score": 100,
+    "passed": 56,
     "total": 56,
-    "features": "8/9",
-    "failures": [
-      "list/filtro prioridade: Expected values to be strictly deep-equal:"
-    ],
+    "features": "9/9",
+    "failures": [],
     "loc": 329,
     "sourceFiles": 5,
     "visibleTestsPass": true
@@ -150,14 +148,11 @@
       "SubagentHandback": 1
     },
     "costUsd": 0.0244,
-    "score": 96.4,
-    "passed": 54,
+    "score": 100,
+    "passed": 56,
     "total": 56,
-    "features": "8/9",
-    "failures": [
-      "list/filtro prioridade: Expected values to be strictly deep-equal:",
-      "list/sort createdAt e invalido: Expected values to be strictly deep-equal:"
-    ],
+    "features": "9/9",
+    "failures": [],
     "loc": 401,
     "sourceFiles": 4,
     "visibleTestsPass": true
