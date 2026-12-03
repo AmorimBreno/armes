@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, relative } from "node:path";
+import { dirname, isAbsolute, join, resolve, relative, sep } from "node:path";
 
 /** Ferramentas reais executadas dentro de um espaço de trabalho isolado. */
 export class Workspace {
   constructor(public root: string) {}
   private p(path: string): string {
     const full = resolve(this.root, path);
-    if (relative(this.root, full).startsWith("..")) throw new Error("caminho fora do espaço de trabalho");
+    const rel = relative(this.root, full);
+    // `isAbsolute(rel)`: no Windows, outro drive devolve caminho absoluto; `..nome` é arquivo legítimo
+    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) throw new Error("caminho fora do espaço de trabalho");
     return full;
   }
   exec(name: string, args: Record<string, unknown>): string {

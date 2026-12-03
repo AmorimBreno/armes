@@ -46,3 +46,13 @@ test("cascata escala quando o verificador reprova", async () => {
 test("preço: leitura de cache do Sonnet 5.5 é 0,05x a entrada", () => {
   assert.equal(costOf({ input: 0, output: 0, cacheRead: 1e6, cacheWrite: 0 }, "sonnet"), 0.1);
 });
+
+test("espaço de trabalho: bloqueia saída por .., aceita arquivo '..x'", async () => {
+  const { Workspace } = await import("../src/agent/tools.js");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const ws = new Workspace(mkdtempSync(join(tmpdir(), "ws-")));
+  assert.match(ws.exec("read_file", { path: "../x" }), /fora do espaço/);
+  assert.match(ws.exec("write_file", { path: "..ok.txt", content: "a" }), /^ok/);
+});

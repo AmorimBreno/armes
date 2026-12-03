@@ -171,7 +171,7 @@ export class Session {
         if (this.m.turns >= S.maxTurns) return (this.m.stopReason = "maxTurns");
         if (this.m.costUsd.sonnet + this.m.sideCostUsd >= S.maxUsd) return (this.m.stopReason = "orçamento");
         const w = recent.slice(-S.repeatWindow);
-        if (st.tool.name === "bash" && w.length === S.repeatWindow && new Set(w).size === 1 && /\[exit [1-9]/.test(out)) return (this.m.stopReason = "sem progresso (mesma falha repetida)");
+        if (st.tool.name === "bash" && w.length === S.repeatWindow && new Set(w).size === 1 && /\[exit (?:[1-9]|null)/.test(out)) return (this.m.stopReason = "sem progresso (mesma falha repetida)");
       }
     }
     return undefined;
