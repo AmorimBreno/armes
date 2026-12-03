@@ -1,16 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { appendText, copyByExt, copyDirInto, copyFile, freshDir, replaceInFile } from "./fsutil.js";
 import type { Scenario, Step } from "./types.js";
 
 export const SIM = tmpdir().split("\\").join("/") + "/armes-sim";
 const rd = (p: string) => readFileSync(p, "utf8");
-const sh = (c: string) => spawnSync("bash", ["-c", c], { encoding: "utf8" });
 
-function base(name: string, taskDir: string, root: string, extra = ""): string {
+function base(name: string, taskDir: string, root: string, extra: string[] = []): string {
   const dir = `${SIM}/base-${name}`;
-  sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/bench/tasks/${taskDir}/template/. ${dir}/ && cp ${root}/bench/tasks/${taskDir}/TASK.md ${dir}/TASK.md ${extra}`);
+  freshDir(dir); copyDirInto(`${root}/bench/tasks/${taskDir}/template`, dir); copyFile(`${root}/bench/tasks/${taskDir}/TASK.md`, `${dir}/TASK.md`);
+  for (const e of extra) copyFile(e, `${dir}/${e.split("/").pop()}`);
   return dir;
 }
 const w = (path: string, content: string, say: string): Step => ({ say, tool: { name: "write_file", args: { path, content } } });
@@ -77,7 +77,10 @@ export function buildScenarios(rootDir: string): Scenario[] {
   // ---------- CÓDIGO EXISTENTE: exploração do núcleo do Armes + edição pequena ----------
   {
     const dir = `${SIM}/base-codebase`;
-    sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/src ${root}/test ${root}/package.json ${root}/tsconfig.json ${root}/armes.config.yaml ${root}/workflows ${dir}/ && rm -rf ${dir}/src/agent && cp ${root}/README.md ${dir}/README.md`);
+    freshDir(dir);
+    for (const p of ["src", "test", "workflows"]) copyDirInto(`${root}/${p}`, `${dir}/${p}`);
+    for (const p of ["package.json", "tsconfig.json", "armes.config.yaml"]) copyFile(`${root}/${p}`, `${dir}/${p}`);
+    rmSync(`${dir}/src/agent`, { recursive: true, force: true }); copyFile(`${root}/README.md`, `${dir}/README.md`);
     const files = readdirSync(`${dir}/src/core`).filter((f) => f.endsWith(".ts"));
     const steps: Step[] = [
       { say: "Vejo a estrutura.", tool: { name: "list_dir", args: { path: "." } }, phase: "explore" },
@@ -106,11 +109,12 @@ export function buildScenarios(rootDir: string): Scenario[] {
   // ---------- PRESO: mesma falha repetida (regras de parada) ----------
   {
     const dir = `${SIM}/base-stuck`;
-    sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/bench/tasks/basic/template/. ${dir}/ && cp ${root}/bench/tasks/basic/TASK.md ${dir}/ && cp ${root}/bench/tasks/basic/reference/*.mjs ${dir}/`);
+    freshDir(dir); copyDirInto(`${root}/bench/tasks/basic/template`, dir); copyFile(`${root}/bench/tasks/basic/TASK.md`, `${dir}/TASK.md`); copyByExt(`${root}/bench/tasks/basic/reference`, dir, ".mjs");
     // introduz um defeito que o agente "não consegue" consertar
     const f = `${dir}/textkit.mjs`;
-    sh(`sed -i 's/s.slice(0, maxLength)/s.slice(0, maxLength + 1)/' ${f}`);
-    sh(`cat >> ${dir}/test/visible.test.mjs <<'EOF'\ntest("maxLength", () => assert.equal(slugify("abcdefgh", { maxLength: 5 }), "abcde"));\nEOF`);
+    replaceInFile(f, "s.slice(0, maxLength)", "s.slice(0, maxLength + 1)");
+    appendText(`${dir}/test/visible.test.mjs`, `test("maxLength", () => assert.equal(slugify("abcdefgh", { maxLength: 5 }), "abcde"));
+`);
     const steps: Step[] = [read("TASK.md", "Leio a tarefa.")];
     for (let i = 0; i < 14; i++) {
       steps.push({ say: `Tentativa ${i + 1}: ajusto um comentário e tento de novo.`, tool: { name: "edit_file", args: { path: "textkit.mjs", old: i === 0 ? "export function slugify" : `// tentativa ${i}\nexport function slugify`, new: `// tentativa ${i + 1}\nexport function slugify` } } });

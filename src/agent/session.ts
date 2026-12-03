@@ -6,6 +6,7 @@ import { est } from "./tokens.js";
 import { Workspace } from "./tools.js";
 import { AUTONOMOUS_POLICY } from "./permissions.js";
 import { SIM } from "./scenarios.js";
+import { copyDirInto, freshDir, linkDir } from "./fsutil.js";
 import type { Layers, Msg, Scenario, SessionMetrics, Step } from "./types.js";
 
 interface Seg { text: string; tokens: number; ephemeral?: boolean }
@@ -208,7 +209,7 @@ export interface RunOptions { scale?: number; verify?: boolean }
 
 export function runScenario(sc: Scenario, L: Layers, opts: RunOptions = {}): SessionMetrics {
   const dir = `${SIM}/${sc.name}-${Math.random().toString(36).slice(2, 8)}`;
-  spawnSync("bash", ["-c", `rm -rf ${dir} && mkdir -p ${dir} && cp -r ${sc.workspace}/. ${dir}/ && ln -s ${process.cwd().split("\\").join("/")}/node_modules ${dir}/node_modules`]);
+  freshDir(dir); copyDirInto(sc.workspace, dir); linkDir(`${process.cwd()}/node_modules`, `${dir}/node_modules`);
   const ws = new Workspace(dir, { policy: AUTONOMOUS_POLICY });
   const s = new Session(sc, L, ws, opts.scale ?? 1);
   let reason: string | undefined;

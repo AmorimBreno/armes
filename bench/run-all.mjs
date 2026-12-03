@@ -9,6 +9,7 @@
 // Teto: antes de cada execução soma o custo já medido (informado pelo provedor); ao atingir --budget-usd, para e grava o relatório.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 const a = process.argv.slice(2);
 const val = (n, d) => (a.includes(n) ? a[a.indexOf(n) + 1] : d);
 const has = (n) => a.includes(n);
@@ -18,7 +19,7 @@ const tasks = val("--tasks", "basic,medium,hard,rx,queue,orders,ambig").split(",
 const models = val("--models", faux ? "faux/x" : "anthropic/claude-haiku-4.5").split(",");
 const configs = val("--configs", "baseline,armes").split(",");
 const samples = +val("--samples", 1);
-const outDir = val("--out", faux ? "/tmp/armes-live-faux" : "bench/runs/live");
+const outDir = val("--out", faux ? `${tmpdir()}/armes-live-faux` : "bench/runs/live");
 if (!faux && !dry && !process.env.OPENROUTER_API_KEY) { console.error("Defina OPENROUTER_API_KEY (use uma chave com limite de crédito). Para testar sem chave: --faux"); process.exit(2); }
 mkdirSync(outDir, { recursive: true });
 const plan = [];
@@ -29,7 +30,7 @@ let spent = 0; const rows = []; let stopped = null;
 for (const p of plan) {
   if (spent >= budget) { stopped = `teto de US$ ${budget} atingido (gasto US$ ${spent.toFixed(4)})`; break; }
   const file = `${outDir}/${p.t}-${p.m.replace(/\W+/g, "_")}-${p.c}-${p.s}.json`;
-  const r = spawnSync("npx", ["tsx", "bench/run-live.ts", p.t, p.m, "--config", p.c, "--out", file, ...(faux ? ["--faux"] : [])], { encoding: "utf8", timeout: 20 * 60_000 });
+  const r = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "bench/run-live.ts", p.t, p.m, "--config", p.c, "--out", file, ...(faux ? ["--faux"] : [])], { encoding: "utf8", timeout: 20 * 60_000 });
   if (r.status !== 0 || !existsSync(file)) { console.log(`FALHOU ${p.t} ${p.m} ${p.c}: ${(r.stderr || r.stdout || "").slice(-300)}`); rows.push({ ...p, erro: true }); continue; }
   const o = JSON.parse(readFileSync(file, "utf8")); spent += o.costUsd ?? 0;
   rows.push({ ...p, costUsd: o.costUsd, score: o.score, turns: o.turns, input: o.input, output: o.output, cacheRead: o.cacheRead, stop: o.stopReason, ms: o.wallMs });

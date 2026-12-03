@@ -3,6 +3,9 @@
 // Sem chave: use --faux para testar o loop com o provedor falso (NÃO produz números de modelo).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+// @ts-ignore módulo .mjs sem tipos
+import { prepareRun } from "./prepare-run.mjs";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { runLive, type LiveOptions } from "../src/agent/live.js";
@@ -14,8 +17,8 @@ if (!task || !modelId) { console.error("uso: run-live.ts <basic|medium|hard|rx|q
 const flag = (n: string) => rest.includes(n);
 const val = (n: string) => rest[rest.indexOf(n) + 1];
 const config = val("--config") ?? "armes";
-const dir = `${(await import("node:os")).tmpdir().split(String.fromCharCode(92)).join("/")}/armes-live/${task}-${modelId.replace(/\W+/g, "_")}-${config}-${Date.now()}`;
-spawnSync("bash", ["bench/prepare-run.sh", task, dir], { stdio: "inherit" });
+const dir = `${tmpdir().split("\\").join("/")}/armes-live/${task}-${modelId.replace(/\W+/g, "_")}-${config}-${Date.now()}`;
+prepareRun(task, dir);
 
 const base: LiveOptions = {
   system: "Você é um agente de programação. Use as ferramentas para implementar a tarefa descrita em TASK.md dentro do diretório atual (Node 22, sem dependências). Rode os testes visíveis e confira seu trabalho. Ao terminar, responda sem chamar ferramentas.",

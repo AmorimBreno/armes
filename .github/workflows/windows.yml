@@ -1,0 +1,22 @@
+name: CI (Windows)
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # o bash vem com o Git for Windows (Git Bash); o runner já tem
+      - name: Bench no modo faux (sem chave, sem custo)
+        shell: bash
+        run: node bench/run-all.mjs --faux --tasks basic,medium --configs baseline,armes
