@@ -27,6 +27,16 @@ export interface LlmResult {
   usage: Usage;
 }
 
+/** A chamada foi interrompida (botão Parar). Leva o que já foi produzido e o custo contabilizado. */
+export class LlmAbortError extends Error {
+  constructor(public partial: LlmResult) {
+    super("chamada interrompida pelo usuário");
+    this.name = "LlmAbortError";
+  }
+}
+
+const estTokens = (chars: number) => Math.ceil(chars / 4);
+
 export class Llm {
   readonly mode: "demo" | "live";
   private models = createModels();
@@ -65,6 +75,28 @@ export class Llm {
     return m;
   }
 
+  /**
+   * Tokens e custo de uma chamada. Usa o que o provedor informou; se faltar (típico quando a
+   * chamada é interrompida, pois o provedor só manda o uso no fim), estima por caracteres
+   * (~4 por token) e pelos preços da config, e marca `estimated`.
+   */
+  private usageOf(call: LlmCall, u: { input: number; output: number; cost: { total: number } }, text: string): Usage {
+    const p = this.cfg.demoPricing[call.tier];
+    let { input, output } = u;
+    let estimated = false;
+    if (input + output === 0) {
+      input = estTokens(call.system.length + call.prompt.length);
+      output = estTokens(text.length);
+      estimated = true;
+    }
+    let costUsd = u.cost.total;
+    if (!(costUsd > 0) || estimated) {
+      costUsd = (input * p.input + output * p.output) / 1e6;
+      if (this.mode === "live") estimated = true;
+    }
+    return { input, output, costUsd, ...(estimated ? { estimated: true } : {}) };
+  }
+
   async run(call: LlmCall): Promise<LlmResult> {
     const model = this.resolve(call.tier);
     const context: Context = {
@@ -75,26 +107,27 @@ export class Llm {
       this.faux.setResponses([fauxAssistantMessage(demoReply(call.agent, call.demoTask ?? call.prompt, call.demoFacts))]);
     }
     const reasoning = model.reasoning ? this.cfg.tiers[call.tier].reasoning : undefined;
-    const stream = this.models.streamSimple(model, context, { reasoning, signal: call.signal });
+    const modelId = this.cfg.tiers[call.tier].model;
+    const aborted = (text: string, u?: { input: number; output: number; cost: { total: number } }) =>
+      new LlmAbortError({ text, model: modelId, usage: this.usageOf(call, u ?? { input: 0, output: 0, cost: { total: 0 } }, text) });
+
     let text = "";
-    for await (const ev of stream) {
-      if (ev.type === "text_delta") {
-        text += ev.delta;
-        call.onDelta?.(ev.delta);
+    let msg;
+    try {
+      const stream = this.models.streamSimple(model, context, { reasoning, signal: call.signal });
+      for await (const ev of stream) {
+        if (ev.type === "text_delta") {
+          text += ev.delta;
+          call.onDelta?.(ev.delta);
+        }
       }
+      msg = await stream.result();
+    } catch (err) {
+      if (call.signal?.aborted) throw aborted(text);
+      throw err;
     }
-    const msg = await stream.result();
-    if (msg.stopReason === "error" || msg.stopReason === "aborted") {
-      throw new Error(msg.errorMessage ?? `chamada ao modelo falhou (${msg.stopReason})`);
-    }
-    const u = msg.usage;
-    const p = this.cfg.demoPricing[call.tier];
-    // Se o provedor não informa custo (ou no demo), estima pelos preços da config.
-    const costUsd = u.cost.total > 0 ? u.cost.total : (u.input * p.input + u.output * p.output) / 1e6;
-    return {
-      text,
-      model: this.cfg.tiers[call.tier].model,
-      usage: { input: u.input, output: u.output, costUsd },
-    };
+    if (msg.stopReason === "aborted" || call.signal?.aborted) throw aborted(text, msg.usage);
+    if (msg.stopReason === "error") throw new Error(msg.errorMessage ?? `chamada ao modelo falhou (${msg.stopReason})`);
+    return { text, model: modelId, usage: this.usageOf(call, msg.usage, text) };
   }
 }

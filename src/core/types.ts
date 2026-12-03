@@ -1,10 +1,12 @@
 export type Tier = "heavy" | "medium" | "light";
-export type AgentStatus = "idle" | "running" | "waiting" | "done" | "error";
+export type AgentStatus = "idle" | "running" | "waiting" | "done" | "error" | "stopped";
 
 export interface Usage {
   input: number;
   output: number;
   costUsd: number;
+  /** true quando tokens ou custo foram estimados (ex.: chamada interrompida sem contagem do provedor). */
+  estimated?: boolean;
 }
 
 export interface AgentInfo {
@@ -23,7 +25,9 @@ export interface AgentInfo {
   endedAt?: number;
 }
 
-export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "rejected" | "error";
+export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "interrupted" | "rejected" | "error";
+
+export const FINAL_RUN: RunStatus[] = ["done", "stopped", "interrupted", "rejected", "error"];
 
 export interface RunInfo {
   id: string;
@@ -33,6 +37,10 @@ export interface RunInfo {
   stopReason?: string;
   iterations: number;
   totalUsd: number;
+  /** true se parte do custo é estimada. */
+  costEstimated?: boolean;
+  /** Tempo ativo (só o trabalho dos agentes; a espera pela aprovação não conta). */
+  activeMs: number;
   startedAt: number;
   endedAt?: number;
 }
@@ -42,6 +50,8 @@ export type ArmesEvent =
   | { type: "delta"; target: "message" | "agent"; id: string; text: string }
   | { type: "agent"; agent: AgentInfo }
   | { type: "run"; run: RunInfo }
+  | { type: "conversation" }
+  | { type: "chat"; usage: Usage; model: string }
   | {
       type: "approval";
       runId: string;

@@ -6,17 +6,47 @@ function topic(task: string): string {
 }
 
 export interface DemoFacts {
-  planCost?: string;
-  implCost?: string;
-  planModel?: string;
-  implModel?: string;
+  /** Uma linha por agente que rodou: nome, modelo e custo já formatado. */
+  agents?: { name: string; model: string; cost: string }[];
+  total?: string;
   outcome?: string;
+  /** Ajustes pedidos pelo humano e número da tentativa do passo (1 = primeira). */
+  feedback?: string;
+  attempt?: number;
+}
+
+const TASK_VERB =
+  /\b(cri[ae]r?|cri[ae]m|fa[çc]a|fazer|implement\w*|adicion\w*|planej\w*|constru\w*|corrij\w*|corrig\w*|desenvolv\w*|escrev\w*|escrit\w*|ger[ae]r?|gere|refator\w*|migr\w*|projet\w*|arquitet\w*|monte|montar|configur\w*|instal\w*|integr\w*|otimiz\w*|build|create|add|implement|fix|write)\b/i;
+
+/** Simula a decisão do Commander: conversar ou abrir um plano de trabalho. */
+function route(msg: string): string {
+  const m = msg.trim();
+  const words = m.split(/\s+/).filter(Boolean).length;
+  const lower = m.toLowerCase();
+  if (TASK_VERB.test(m) && words >= 3 && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
+    return `TAREFA: ${topic(m)}`;
+  }
+  if (/^(oi|ol[aá]|e a[ií]|bom dia|boa tarde|boa noite|hey|hello|hi)\b/.test(lower))
+    return "Olá! Sou o Commander. Posso conversar sobre ideias, ou, quando você descrever uma tarefa concreta, montar um plano, pedir sua aprovação e implementar com o modelo certo para cada etapa.";
+  if (/obrigad|valeu|thanks/.test(lower)) return "De nada! Quando quiser, descreva a próxima tarefa.";
+  if (/(o que|oque).*(faz|pode)|quem (é|e) voc|ajuda|help|como funciona/.test(lower))
+    return "Eu coordeno os agentes: o **Planner** (modelo pesado) faz o plano, você aprova, e o **Implementer** (modelo leve) escreve o código. Conversar comigo custa pouco; o fluxo completo só começa quando você descreve uma tarefa, como “criar uma CLI de tarefas em TypeScript”.";
+  if (/custo|quanto|pre[çc]o|gasto/.test(lower))
+    return "Cada passo mostra modelo, tokens e custo no painel de agentes. Só a execução gasta; conversar comigo custa uma chamada curta ao modelo médio.";
+  return "Entendi. Isso parece mais uma conversa do que uma tarefa, então não abri nenhum plano. Se quiser que eu construa ou planeje algo, descreva o que fazer (por exemplo: “criar uma CLI de tarefas em TypeScript”).";
 }
 
 export function demoReply(agent: string, task: string, facts: DemoFacts = {}): string {
+  if (agent === "Commander-router") return route(task);
   if (agent === "Planner") {
-    return `## Plano: ${topic(task)}
-
+    const rev = (facts.attempt ?? 1) > 1;
+    const adj = facts.feedback
+      ? `\n**Ajustes considerados (revisão ${facts.attempt}).** ${topic(facts.feedback)}\n- Plano reorganizado para refletir o pedido; o restante do escopo continua igual.\n`
+      : rev
+        ? `\n**Revisão ${facts.attempt}.**\n`
+        : "";
+    return `## Plano: ${topic(task)}${rev ? ` (revisão ${facts.attempt})` : ""}
+${adj}
 **Objetivo.** Entregar a tarefa com o menor custo possível, deixando a parte mecânica para um modelo leve.
 
 **Decisões principais**
@@ -62,10 +92,11 @@ test("entrada vazia", () => assert.throws(() => run({ value: " " })));
 Os dois arquivos cobrem os passos 1 a 3. O exemplo do README (passo 4) fica para a próxima rodada.`;
   }
   // Commander: síntese final
+  const rows = (facts.agents ?? []).map((a) => `- **${a.name}** (${a.model}): ${a.cost}.`).join("\n");
   return `Concluí a execução. Resumo:
 
-- **Planner** (${facts.planModel ?? "heavy"}) montou o plano por ${facts.planCost ?? "—"}.
-- **Implementer** (${facts.implModel ?? "light"}) escreveu o código por ${facts.implCost ?? "—"}.
+${rows || "- (sem dados de agentes)"}
+- Custo total: ${facts.total ?? "—"}.
 - Resultado: ${facts.outcome ?? "ok"}.
 
 A parte cara (raciocínio) ficou só no planejamento; a implementação rodou no modelo barato.`;
