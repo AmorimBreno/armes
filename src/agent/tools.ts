@@ -30,7 +30,7 @@ export class Workspace {
         }
         case "list_dir": return this.list(this.p(String(args.path ?? ".")));
         case "bash": {
-          const r = spawnSync("bash", ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: 25_000, killSignal: "SIGKILL", maxBuffer: 16e6 });
+          const r = spawnSync("bash", ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: 25_000, killSignal: "SIGKILL", env: { ...process.env, NODE_TEST_CONTEXT: undefined }, maxBuffer: 16e6 });
           return (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "") + `\n[exit ${r.status}]`;
         }
         default: return `erro: ferramenta desconhecida ${name}`;
