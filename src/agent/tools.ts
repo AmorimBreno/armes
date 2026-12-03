@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bashPath } from "./bash-path.js";
 import { DEFAULT_POLICY, decideTool, resolveInside, type AuditLog, type Decision, type PermissionPolicy } from "./permissions.js";
 
 export interface WorkspaceOptions {
@@ -70,7 +71,7 @@ export class Workspace {
           const b = this.policy.bash;
           const env: Record<string, string | undefined> = { ...process.env };
           for (const k of b.scrubEnv) delete env[k];
-          const r = spawnSync("bash", ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: b.timeoutMs, killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
+          const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: b.timeoutMs, killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
           const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
           let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
           if (out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
