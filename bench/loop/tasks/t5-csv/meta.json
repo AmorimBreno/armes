@@ -1,0 +1,1 @@
+{"protected":["test/visible.test.js","package.json"],"solution":"src/csv.js","visible":"test/visible.test.js","hidden":"hidden/hidden.test.js","title":"parser de CSV (visíveis fracos, ocultos exigentes)"}
