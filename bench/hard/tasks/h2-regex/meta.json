@@ -1,0 +1,1 @@
+{"id":"h2-regex","title":"Motor de regex com semântica do JS","forbid":"new\\s+RegExp|RegExp\\s*\\(|\\.matchAll\\(|\\.match\\("}
