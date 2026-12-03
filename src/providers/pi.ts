@@ -149,7 +149,9 @@ export class PiProvider implements Provider {
 
   async generate(req: GenerateRequest): Promise<GenerateResult> {
     const keyEnv = keyEnvOf(this.profile);
-    const apiKey = keyEnv ? this.env[keyEnv] : undefined;
+    // Servidor local sem chave: o adaptador OpenAI do pi-ai exige alguma chave, então vai um marcador
+    // (Ollama, vLLM sem --api-key e LM Studio ignoram o cabeçalho).
+    const apiKey = keyEnv ? this.env[keyEnv] : requiresKey(this.profile) ? undefined : "sem-chave-local";
     if (requiresKey(this.profile) && !apiKey && !this.opts.piProvider)
       throw new ProviderError("auth", `${this.name}: ${keyEnv} não definida no ambiente`, { provider: this.name });
     const model = this.model(req.model);
