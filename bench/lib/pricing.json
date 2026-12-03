@@ -1,0 +1,11 @@
+{
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing.md",
+  "fetchedAt": "2026-12-03",
+  "unit": "USD por milhão de tokens",
+  "note": "Haiku 5.5: preços valem para prompts até 100k tokens (acima disso sobe). Cache: escrita de 5 min = 1,25x a entrada base; leitura (hit) = 0,05x para Opus/Sonnet 5.5 e 0,1x para Haiku 5.5.",
+  "models": {
+    "opus":   { "id": "claude-opus-5-5",   "input": 4,   "output": 20,  "cacheWrite": 5,     "cacheRead": 0.20 },
+    "sonnet": { "id": "claude-sonnet-5-5", "input": 2,   "output": 10,  "cacheWrite": 2.5,   "cacheRead": 0.10 },
+    "haiku":  { "id": "claude-haiku-5-5",  "input": 0.10,"output": 0.50,"cacheWrite": 0.125, "cacheRead": 0.01 }
+  }
+}
