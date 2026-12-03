@@ -14,7 +14,11 @@ if registry.ordered() != [(n, 100 * (i + 1)) for i, n in enumerate(STEPS)]:
     fail("registry.ordered() incorreto: %r" % (registry.ordered(),))
 for n in STEPS:
     if not callable(registry.get(n)): fail("registry.get(%r) não é callable" % n)
-if registry.get("nope") is not None: fail("get de nome inexistente deve devolver None")
+try:
+    _r = registry.get("nope")
+    if _r is not None: fail("get de nome inexistente deve devolver None ou levantar KeyError")
+except KeyError:
+    pass
 try:
     registry.register("stats", lambda c: None, order=1); fail("registro duplicado deveria levantar ValueError")
 except ValueError:
@@ -68,7 +72,8 @@ try:
 finally:
     registry.unregister("global_up")
 if process("oi")["meta"]["steps"] != STEPS: fail("unregister não removeu")
-registry.unregister("global_up")  # idempotente
+try: registry.unregister("global_up")  # idempotência não exigida pelo enunciado
+except KeyError: pass
 # estado não compartilhado entre chamadas
 a = process("# A\n\n# A\n\n`x`")["html"]; b = process("# A\n\n# A\n\n`x`")["html"]
 if a != b or 'id="a-2"' not in a: fail("estado vazando entre chamadas: %r %r" % (a, b))

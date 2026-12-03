@@ -135,7 +135,7 @@ function simulate(policy: (i: Item) => { start: Tier; cascade: boolean }, subset
 const results: any = { generatedAt: new Date().toISOString(), counts: { tasks: items.length, labeled: labeled.length, unsolved: unsolved.map((i) => i.id), weakLabels: labeled.filter((i) => i.weak).length, nonMonotone: items.filter((i) => !i.monotone).map((i) => i.id) } };
 results.labelDistribution = Object.fromEntries(TIERS.map((t) => [t, labeled.filter((i) => i.label === t).length]));
 results.labelByClass = Object.fromEntries([...new Set(items.map((i) => i.cls))].map((c) => [c, Object.fromEntries(TIERS.map((t) => [t, labeled.filter((i) => i.cls === c && i.label === t).length]))]));
-results.measuredRuns = { total: runs.length, byModel: Object.fromEntries(["haiku", "sonnet", "opus"].map((m) => { const r = runs.filter((x) => x.model === m); return [m, { n: r.length, passRate: frac(r.filter((x) => x.passed).length, r.length), meanCostUsd: r.reduce((a, b) => a + b.costUsd, 0) / (r.length || 1), meanNetCostUsd: r.reduce((a, b) => a + b.costNetUsd, 0) / (r.length || 1), meanDurationS: r.reduce((a, b) => a + b.durationMs, 0) / (r.length || 1) / 1000 }]; })) };
+results.measuredRuns = { total: runs.length, byModel: Object.fromEntries(["haiku", "sonnet", "opus"].map((m) => { const r = runs.filter((x) => x.model === m); return [m, { n: r.length, passRate: frac(r.filter((x) => x.passed).length, r.length), meanCostUsd: r.reduce((a, b) => a + b.costUsd, 0) / (r.length || 1), meanNetCostUsd: r.reduce((a, b) => a + b.costNetUsd, 0) / (r.length || 1) }]; })) };
 
 const hasLlm = Object.keys(llmOut).length > 0;
 const configs: Record<string, { opts: RouterOptions; llm: boolean }> = {
