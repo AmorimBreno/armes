@@ -63,7 +63,7 @@ Três famílias, todas com **critérios de aceite escondidos** do agente:
 
 ### 4.3 Como rodar o Claude Code de forma justa
 
-- `claude -p "<tarefa>" --model haiku|sonnet|opus --output-format json` devolve custo (`total_cost_usd`), `duration_ms`, `num_turns` e `usage` **[M: confirmar nomes dos campos na versão instalada]**. Usar `--max-budget-usd` e as flags de permissão para rodar sem prompt dentro de um diretório descartável e sem rede além do necessário **[M: confirmar flags]**.
+- `claude -p "<tarefa>" --model haiku|sonnet|opus --output-format json` devolve custo (`total_cost_usd`, inclui subagentes), `duration_ms`, `num_turns`, `usage` (só o agente principal) e `modelUsage` (por modelo, inclui subagentes) **(confirmado na CLI 2.1.335; detalhes em `docs/PARIDADE.md` seção 3)**. Rodar sem prompt num diretório descartável com `--permission-mode acceptEdits --allowedTools "Bash"` (ou `bypassPermissions` só em contêiner), `--max-budget-usd` (estimativa no cliente, conta subagentes, pode passar do teto) e `--max-turns`; não usar `--bare` (pula o `CLAUDE.md`), isolar a configuração com `CLAUDE_CONFIG_DIR` vazio e `--strict-mcp-config`. O apelido `haiku` resolve para `claude-haiku-5-5`: fixar o ID completo.
 - Cada run em pasta limpa, cópia idêntica do repositório inicial, mesmo `package.json`/ferramentas instaladas.
 - Custo do CC é "equivalente em API" (assinatura não cobra por token); declarar isso. Cache do CC é próprio e não se desliga; é parte do que se compara.
 - **Ameaça à validade a declarar**: na nuvem o Armes só alcança modelos Claude via CLI, não via OpenRouter, e a CLI não deixa o Armes controlar `cache_control`. Para a medição final, rodar no PC do Breno com chave da Anthropic ou OpenRouter (ver decisões, seção 8).
@@ -101,7 +101,7 @@ Nenhum desses substitui o gosto do Breno; o plano usa as camadas 1 e 4 como port
 
 ### 4.6 Agente único contra multiagente (diagnóstico do orquestrador)
 
-**Regra**: toda tarefa de toda rodada (famílias A, B e C, e os benchmarks da indústria) roda em **duas configurações do mesmo Armes e do mesmo modelo-base**: `single` (um agente, sem subagentes) e `multi` (Commander dividindo em subagentes, com junção). Mesmos orçamento, tempo limite e verificador. O Claude Code entra nas duas formas quando possível (`single` = sessão normal; `multi` = deixando-o usar subagentes/Task livremente, com a contagem de subagentes registrada **[M: confirmar como extrair isso do JSON]**). Assim se responde: o multiagente compensa, em qual tipo de tarefa, e onde está o problema.
+**Regra**: toda tarefa de toda rodada (famílias A, B e C, e os benchmarks da indústria) roda em **duas configurações do mesmo Armes e do mesmo modelo-base**: `single` (um agente, sem subagentes) e `multi` (Commander dividindo em subagentes, com junção). Mesmos orçamento, tempo limite e verificador. O Claude Code entra nas duas formas quando possível (`single` = sessão normal; `multi` = deixando-o usar subagentes/Task livremente, com a contagem de subagentes registrada pelo campo `subagent_stats` do JSON (`spawned`, `completed`, `failed`, `max_depth`, `by_type`), confirmado na CLI 2.1.335 mas ausente da documentação; `single` = `--disallowedTools "Agent"`; ver `docs/PARIDADE.md` seção 3). Assim se responde: o multiagente compensa, em qual tipo de tarefa, e onde está o problema.
 
 **Hipóteses de falha a testar separadamente** (cada uma é um experimento com uma variável só):
 | Suspeita | Medida de diagnóstico | Ablação |
