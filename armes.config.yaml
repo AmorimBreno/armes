@@ -28,4 +28,9 @@ stop:
   maxSeconds: 300
   repeatWindow: 3       # para se as últimas N saídas forem idênticas
 
+# Nível inicial do Commander: light-first (padrão, começa leve e escala quando o verificador falha),
+# classify (classificador, política antiga) ou fixed (sempre fixedTier). Medido: o classificador não discrimina.
+routing:
+  policy: light-first
+
 workflow: workflows/plan-and-implement.yaml

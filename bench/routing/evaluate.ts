@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Router, SimilarityClassifier, DEFAULT_ROUTER, rulesClassify, TIERS, tierRank, upTier, type Tier, type RouterOptions } from "../../src/commander/index.js";
+import { Router, SimilarityClassifier, CLASSIFY_ROUTER, rulesClassify, TIERS, tierRank, upTier, type Tier, type RouterOptions } from "../../src/commander/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const J = (p: string) => JSON.parse(readFileSync(join(here, p), "utf8"));
@@ -80,7 +80,7 @@ async function runConfig(opts: RouterOptions, useLlm: boolean): Promise<Pred[]> 
   }
   return out;
 }
-const only = (l: Partial<RouterOptions["layers"]>, bump = true): RouterOptions => ({ ...DEFAULT_ROUTER, bumpWhenUnsure: bump, layers: { rules: false, similarity: false, llm: false, ...l } });
+const only = (l: Partial<RouterOptions["layers"]>, bump = true): RouterOptions => ({ ...CLASSIFY_ROUTER, bumpWhenUnsure: bump, layers: { rules: false, similarity: false, llm: false, ...l } });
 
 function score(preds: Pred[], subset: Item[] = labeled) {
   const byId = new Map(preds.map((p) => [p.id, p]));
@@ -142,9 +142,9 @@ const configs: Record<string, { opts: RouterOptions; llm: boolean }> = {
   "regras": { opts: only({ rules: true }), llm: false },
   "similaridade": { opts: only({ similarity: true }), llm: false },
   "llm": { opts: only({ llm: true }), llm: true },
-  "regras+similaridade": { opts: { ...DEFAULT_ROUTER, layers: { rules: true, similarity: true, llm: false } }, llm: false },
-  "completo (regras+sim+llm)": { opts: DEFAULT_ROUTER, llm: true },
-  "completo sem viés conservador": { opts: { ...DEFAULT_ROUTER, bumpWhenUnsure: false }, llm: true },
+  "regras+similaridade": { opts: { ...CLASSIFY_ROUTER, layers: { rules: true, similarity: true, llm: false } }, llm: false },
+  "completo (regras+sim+llm)": { opts: CLASSIFY_ROUTER, llm: true },
+  "completo sem viés conservador": { opts: { ...CLASSIFY_ROUTER, bumpWhenUnsure: false }, llm: true },
 };
 const predsBy: Record<string, Pred[]> = {};
 results.classifiers = {};

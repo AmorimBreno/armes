@@ -52,8 +52,13 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
     if (r.costUsd >= o.maxUsd) { r.stopReason = "orçamento"; break; }
     // montagem do pedido: prefixo estável (sistema + ferramentas + histórico), bloco dinâmico no fim
     const dyn = dynamicBlock(turn);
+    // Causa raiz do cacheRead=0 (9 execuções reais: cacheWrite alto, cacheRead 0 em todas): o pi-ai põe o
+    // breakpoint de cache na ÚLTIMA mensagem. Com o bloco dinâmico como mensagem avulsa só neste pedido, o
+    // breakpoint caía num trecho que nunca se repete (só custava escrita). Agora o bloco entra no histórico de
+    // forma permanente: o pedido N+1 começa com os mesmos bytes do pedido N e o breakpoint é reaproveitado.
+    if (o.stablePrefix) msgs.push({ role: "user", content: dyn, timestamp: Date.now() });
     const ctx: Context = o.stablePrefix
-      ? { systemPrompt: o.system, tools: TOOLS, messages: [...msgs, { role: "user", content: dyn, timestamp: Date.now() }] }
+      ? { systemPrompt: o.system, tools: TOOLS, messages: msgs }
       : { systemPrompt: `${dyn}\n${o.system}`, tools: TOOLS, messages: msgs };
     const stream = models.streamSimple(model, ctx, { reasoning: o.reasoning, cacheRetention: "short" });
     for await (const _ of stream) void _;

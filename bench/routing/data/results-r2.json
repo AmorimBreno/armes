@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T06:50:32.818Z",
+  "generatedAt": "2026-12-03T13:42:43.516Z",
   "labelRule": "menor nível com taxa de aprovação ≥ 50% nas réplicas (3 réplicas → 2 de 3)",
   "counts": {
     "tasks": 115,
@@ -1618,6 +1618,34 @@
         "attemptsPerTask": 1.0121951219512195,
         "measuredCellFraction": 0.20481927710843373
       },
+      "light-first (padrão) + cascata": {
+        "n": 82,
+        "quality": {
+          "mean": 1,
+          "sd": 0
+        },
+        "costPerTaskUsd": {
+          "mean": 0.0705960605243402,
+          "sd": 0
+        },
+        "netCostPerTaskUsd": 0.03544957910234557,
+        "attemptsPerTask": 1.1219512195121952,
+        "measuredCellFraction": 0.9347826086956522
+      },
+      "light-first (padrão) sem cascata": {
+        "n": 82,
+        "quality": {
+          "mean": 0.8902439024390244,
+          "sd": 0
+        },
+        "costPerTaskUsd": {
+          "mean": 0.04047874345116947,
+          "sd": 0
+        },
+        "netCostPerTaskUsd": 0.020178969346247997,
+        "attemptsPerTask": 1,
+        "measuredCellFraction": 0.926829268292683
+      },
       "oráculo": {
         "n": 82,
         "quality": {
@@ -1817,6 +1845,34 @@
         "attemptsPerTask": 1.0344827586206897,
         "measuredCellFraction": 0.2776580459770115
       },
+      "light-first (padrão) + cascata": {
+        "n": 29,
+        "quality": {
+          "mean": 1,
+          "sd": 0
+        },
+        "costPerTaskUsd": {
+          "mean": 0.06520557190844052,
+          "sd": 0.00393326677941897
+        },
+        "netCostPerTaskUsd": 0.05275453039816547,
+        "attemptsPerTask": 1.1264367816091954,
+        "measuredCellFraction": 0.98989898989899
+      },
+      "light-first (padrão) sem cascata": {
+        "n": 29,
+        "quality": {
+          "mean": 0.8850574712643677,
+          "sd": 0.0199086299720561
+        },
+        "costPerTaskUsd": {
+          "mean": 0.02394608045977011,
+          "sd": 0.0017205756666456744
+        },
+        "netCostPerTaskUsd": 0.021108482758620695,
+        "attemptsPerTask": 1,
+        "measuredCellFraction": 1
+      },
       "oráculo": {
         "n": 29,
         "quality": {
@@ -2015,6 +2071,34 @@
         "netCostPerTaskUsd": 0.08838440649545938,
         "attemptsPerTask": 1.018018018018018,
         "measuredCellFraction": 0.2241718426501035
+      },
+      "light-first (padrão) + cascata": {
+        "n": 111,
+        "quality": {
+          "mean": 1,
+          "sd": 0
+        },
+        "costPerTaskUsd": {
+          "mean": 0.06918773466973577,
+          "sd": 0.0010276102396680113
+        },
+        "netCostPerTaskUsd": 0.03997069250395618,
+        "attemptsPerTask": 1.1231231231231231,
+        "measuredCellFraction": 0.9492043010752688
+      },
+      "light-first (padrão) sem cascata": {
+        "n": 111,
+        "quality": {
+          "mean": 0.888888888888889,
+          "sd": 0.005201353776483126
+        },
+        "costPerTaskUsd": {
+          "mean": 0.0361593990660291,
+          "sd": 0.0004495197687632797
+        },
+        "netCostPerTaskUsd": 0.020421815192723753,
+        "attemptsPerTask": 1,
+        "measuredCellFraction": 0.9459459459459459
       },
       "oráculo": {
         "n": 111,

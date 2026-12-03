@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { Scenario, Step } from "./types.js";
 
+export const SIM = tmpdir().split("\\").join("/") + "/armes-sim";
 const rd = (p: string) => readFileSync(p, "utf8");
 const sh = (c: string) => spawnSync("bash", ["-c", c], { encoding: "utf8" });
 
 function base(name: string, taskDir: string, root: string, extra = ""): string {
-  const dir = `/tmp/armes-sim/base-${name}`;
+  const dir = `${SIM}/base-${name}`;
   sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/bench/tasks/${taskDir}/template/. ${dir}/ && cp ${root}/bench/tasks/${taskDir}/TASK.md ${dir}/TASK.md ${extra}`);
   return dir;
 }
@@ -15,7 +17,8 @@ const w = (path: string, content: string, say: string): Step => ({ say, tool: { 
 const bash = (command: string, say: string, needs?: string[]): Step => ({ say, tool: { name: "bash", args: { command } }, needs });
 const read = (path: string, say: string, needs?: string[], phase?: "explore"): Step => ({ say, tool: { name: "read_file", args: { path } }, needs, phase });
 
-export function buildScenarios(root: string): Scenario[] {
+export function buildScenarios(rootDir: string): Scenario[] {
+  const root = rootDir.split("\\").join("/");
   const out: Scenario[] = [];
 
   // ---------- MÉDIA: Taskboard (roteiro baseado nos arquivos de referência reais) ----------
@@ -73,7 +76,7 @@ export function buildScenarios(root: string): Scenario[] {
 
   // ---------- CÓDIGO EXISTENTE: exploração do núcleo do Armes + edição pequena ----------
   {
-    const dir = `/tmp/armes-sim/base-codebase`;
+    const dir = `${SIM}/base-codebase`;
     sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/src ${root}/test ${root}/package.json ${root}/tsconfig.json ${root}/armes.config.yaml ${root}/workflows ${dir}/ && rm -rf ${dir}/src/agent && cp ${root}/README.md ${dir}/README.md`);
     const files = readdirSync(`${dir}/src/core`).filter((f) => f.endsWith(".ts"));
     const steps: Step[] = [
@@ -102,7 +105,7 @@ export function buildScenarios(root: string): Scenario[] {
 
   // ---------- PRESO: mesma falha repetida (regras de parada) ----------
   {
-    const dir = `/tmp/armes-sim/base-stuck`;
+    const dir = `${SIM}/base-stuck`;
     sh(`rm -rf ${dir} && mkdir -p ${dir} && cp -r ${root}/bench/tasks/basic/template/. ${dir}/ && cp ${root}/bench/tasks/basic/TASK.md ${dir}/ && cp ${root}/bench/tasks/basic/reference/*.mjs ${dir}/`);
     // introduz um defeito que o agente "não consegue" consertar
     const f = `${dir}/textkit.mjs`;

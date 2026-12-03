@@ -4,6 +4,7 @@ import { addUse, costOf, zeroUse, type PriceTier, type TokenUse } from "./pricin
 import { ALL_TOOL_NAMES, BASE_PROMPT, CORE_TOOLS, SKILLS, dynamicBlock, skillsFull, skillsIndex, toolSchemas } from "./prefix.js";
 import { est } from "./tokens.js";
 import { Workspace } from "./tools.js";
+import { SIM } from "./scenarios.js";
 import type { Layers, Msg, Scenario, SessionMetrics, Step } from "./types.js";
 
 interface Seg { text: string; tokens: number; ephemeral?: boolean }
@@ -205,8 +206,8 @@ export class Session {
 export interface RunOptions { scale?: number; verify?: boolean }
 
 export function runScenario(sc: Scenario, L: Layers, opts: RunOptions = {}): SessionMetrics {
-  const dir = `/tmp/armes-sim/${sc.name}-${Math.random().toString(36).slice(2, 8)}`;
-  spawnSync("bash", ["-c", `rm -rf ${dir} && mkdir -p ${dir} && cp -r ${sc.workspace}/. ${dir}/ && ln -s ${process.cwd()}/node_modules ${dir}/node_modules`]);
+  const dir = `${SIM}/${sc.name}-${Math.random().toString(36).slice(2, 8)}`;
+  spawnSync("bash", ["-c", `rm -rf ${dir} && mkdir -p ${dir} && cp -r ${sc.workspace}/. ${dir}/ && ln -s ${process.cwd().split("\\").join("/")}/node_modules ${dir}/node_modules`]);
   const ws = new Workspace(dir);
   const s = new Session(sc, L, ws, opts.scale ?? 1);
   let reason: string | undefined;

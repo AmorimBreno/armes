@@ -3,7 +3,20 @@ import { rulesClassify } from "./rules.js";
 import type { SimilarityClassifier } from "./similarity.js";
 import { tierRank, TIERS, upTier, type LayerResult, type Prediction, type Tier } from "./types.js";
 
+/**
+ * Política de nível inicial. Medido (bench/routing, bench/hard): o classificador não discrimina (AUC 0,50) e a
+ * cascata barato-primeiro economiza 87-97% contra sempre-Opus. Portanto o padrão é começar no mais leve e escalar
+ * quando o verificador falha (ver cascade.ts).
+ * - light-first: começa em `light`; só sobe sem tentar se uma regra FORTE de heavy dispara (arquitetura, planejamento...).
+ * - classify: política antiga (regras, similaridade, LLM, com viés para cima).
+ * - fixed: sempre `fixedTier`.
+ */
+export type RouterPolicy = "light-first" | "classify" | "fixed";
+
 export interface RouterOptions {
+  policy: RouterPolicy;
+  /** Nível usado quando policy = "fixed". */
+  fixedTier: Tier;
   /** Confiança mínima para a camada de regras decidir sozinha. */
   rulesThreshold: number;
   /** Idem para a similaridade. */
@@ -19,6 +32,8 @@ export interface RouterOptions {
 }
 
 export const DEFAULT_ROUTER: RouterOptions = {
+  policy: "light-first",
+  fixedTier: "medium",
   rulesThreshold: 0.6,
   similarityThreshold: 0.55,
   llmThreshold: 0.6,
@@ -26,6 +41,9 @@ export const DEFAULT_ROUTER: RouterOptions = {
   layers: { rules: true, similarity: true, llm: true },
   bumpWhenUnsure: true,
 };
+
+/** Política antiga (classificar e escolher), mantida para comparação nos benchmarks. */
+export const CLASSIFY_ROUTER: RouterOptions = { ...DEFAULT_ROUTER, policy: "classify" };
 
 export class Router {
   constructor(
@@ -39,6 +57,14 @@ export class Router {
     const o = this.opts;
     const trace: Prediction["trace"] = [];
     const routerTokens = { input: 0, output: 0 };
+    if (o.policy === "fixed") return { tier: o.fixedTier, confidence: 1, layer: "default", trace, routerTokens };
+    if (o.policy === "light-first") {
+      const r = o.layers.rules ? rulesClassify(task) : null;
+      const strongHeavy = !!r && r.tier === "heavy" && r.confidence >= o.rulesThreshold;
+      trace.push({ layer: "rules", tier: r?.tier, confidence: r?.confidence ?? 0, abstained: !strongHeavy, note: r?.note });
+      if (strongHeavy) return { tier: "heavy", confidence: r!.confidence, layer: "rules", trace, routerTokens };
+      return { tier: "light", confidence: 0, layer: "default", trace, routerTokens };
+    }
     const done = (layer: Prediction["layer"], r: LayerResult, thr: number): Prediction => {
       let tier = r.tier;
       if (o.bumpWhenUnsure && r.confidence < thr + 0.15) tier = upTier(tier) ?? tier;

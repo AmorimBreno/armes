@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Router, SimilarityClassifier, DEFAULT_ROUTER, rulesClassify, TIERS, tierRank, decideFromProbs, type Tier, type RouterOptions } from "../../src/commander/index.js";
+import { Router, SimilarityClassifier, CLASSIFY_ROUTER, DEFAULT_ROUTER, rulesClassify, TIERS, tierRank, decideFromProbs, type Tier, type RouterOptions } from "../../src/commander/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const J = (p: string) => JSON.parse(readFileSync(join(here, p), "utf8"));
@@ -78,12 +78,13 @@ const subsets: Record<string, string[]> = { r1: lab("r1"), hh: lab("hh"), todas:
 // regras e similaridade (leave-one-out sobre o conjunto rotulado completo)
 const examples = lab().map((id) => ({ id, text: text.get(id)!, tier: label.get(id)! }));
 const sim = new SimilarityClassifier(examples, 5);
-const only = (l: any): RouterOptions => ({ ...DEFAULT_ROUTER, bumpWhenUnsure: true, layers: { rules: false, similarity: false, llm: false, ...l } });
+const only = (l: any): RouterOptions => ({ ...CLASSIFY_ROUTER, bumpWhenUnsure: true, layers: { rules: false, similarity: false, llm: false, ...l } });
 async function routeAll(opts: RouterOptions, llm?: (id: string) => any) {
   const out = new Map<string, Tier>();
   for (const id of ids) { const r = new Router(opts, sim, llm?.(id)); out.set(id, (await r.route(text.get(id)!, id)).tier); }
   return out;
 }
+const predLF = await routeAll(DEFAULT_ROUTER); // política padrão light-first (T2)
 const predRules = await routeAll(only({ rules: true }));
 const predSim = await routeAll(only({ similarity: true }));
 const predV1 = new Map<string, Tier>(ids.filter((i) => v1[i]).map((i) => [i, v1[i].tier]));
@@ -158,6 +159,8 @@ const pipelines = (sub: string[]) => {
   out["sempre-heavy"] = simulate(() => ({ start: "heavy", cascade: false }), sub);
   out["light + cascata"] = simulate(() => ({ start: "light", cascade: true }), sub);
   out["medium + cascata"] = simulate(() => ({ start: "medium", cascade: true }), sub);
+  out["light-first (padrão) + cascata"] = simulate((id) => ({ start: predLF.get(id)!, cascade: true }), sub);
+  out["light-first (padrão) sem cascata"] = simulate((id) => ({ start: predLF.get(id)!, cascade: false }), sub);
   out["oráculo"] = simulate((id) => ({ start: lbl(id), cascade: false }), sub);
   const has1 = sub.filter((i) => v1[i]), has2 = sub.filter((i) => v2[i]);
   if (has1.length === sub.length) { out["roteado v1 (sem cascata)"] = simulate((id) => ({ start: v1[id].tier, cascade: false, rc: routerCall(id, 1) }), sub); out["roteado v1 + cascata"] = simulate((id) => ({ start: v1[id].tier, cascade: true, rc: routerCall(id, 1) }), sub); }

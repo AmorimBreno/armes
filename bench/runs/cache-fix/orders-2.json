@@ -1,0 +1,25 @@
+{
+  "task": "orders",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 37,
+  "toolCalls": 45,
+  "input": 6701,
+  "output": 21379,
+  "cacheRead": 474928,
+  "cacheWrite": 57723,
+  "costUsd": 0.23324255000000005,
+  "stopReason": "orçamento",
+  "wallMs": 131071,
+  "prunedResults": 40,
+  "truncatedResults": 0,
+  "score": 94.9,
+  "features": "4/5",
+  "failures": [
+    "tax/taxIncluded: Expected values to be strictly deep-equal:",
+    "tax/taxIncluded com cupom: Expected values to be strictly deep-equal:"
+  ],
+  "loc": 191
+}

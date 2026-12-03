@@ -5,7 +5,7 @@ Níveis:
 - light: mecânico ou localizável (formatar, renomear, achar onde algo está, boilerplate, bug trivial de uma linha, explicação simples).
 - medium: engenharia padrão (bug com causa conhecida ou razoável de achar, feature em poucos arquivos, testes, explicação ou revisão não trivial, ideias).
 - heavy: raciocínio difícil (causa raiz sutil, concorrência, mudança coordenada em muitos arquivos, arquitetura, planejamento, trade-offs).
-Na dúvida entre dois níveis, escolha o MAIS ALTO (errar para baixo custa uma tentativa extra e perde qualidade; errar para cima só custa dinheiro).
+Na dúvida entre dois níveis, escolha o MENOR: o harness escala sozinho quando o verificador falha, então errar para baixo custa só uma tentativa extra.
 Responda SOMENTE com JSON em uma linha: {"tier":"light|medium|heavy","confidence":0.0-1.0,"reason":"<=15 palavras"}`;
 
 export type Complete = (system: string, user: string) => Promise<{ text: string; input: number; output: number }>;

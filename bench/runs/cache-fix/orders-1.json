@@ -1,0 +1,27 @@
+{
+  "task": "orders",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 35,
+  "toolCalls": 42,
+  "input": 6321,
+  "output": 21669,
+  "cacheRead": 490798,
+  "cacheWrite": 56555,
+  "costUsd": 0.23443955,
+  "stopReason": "orçamento",
+  "wallMs": 126948,
+  "prunedResults": 37,
+  "truncatedResults": 0,
+  "score": 89.7,
+  "features": "3/5",
+  "failures": [
+    "coupon/bogo: valor de cupom BOGO inválido",
+    "coupon/bogo com 1 unidade não dá desconto: valor de cupom BOGO inválido",
+    "tax/taxIncluded: Expected values to be strictly deep-equal:",
+    "tax/taxIncluded com cupom: Expected values to be strictly deep-equal:"
+  ],
+  "loc": 200
+}

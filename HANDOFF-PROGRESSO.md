@@ -1,0 +1,58 @@
+# Progresso do HANDOFF (PR #7)
+
+Base: branch `local/bench-prs345` (já integra #3, #4 e #5). Nada foi commitado nem enviado ainda.
+
+| Tarefa | Estado | Resultado principal | Depende do Breno |
+|---|---|---|---|
+| T0 Integrar a base | feito (na branch local) | `typecheck` verde e 46/46 testes. Havia 1 falha no Windows (`test/agent.test.ts` usava `/tmp` e caminhos com `\`); corrigido em `src/agent/scenarios.ts` e `session.ts`. | Decidir como entregar (PR de `local/bench-prs345`) |
+| T1 Cache | feito, medido (real) | Causa raiz achada e corrigida (abaixo). 3 sessões reais, Haiku 4.5, tarefa `orders`: `cacheRead` de 0 para 363k a 491k tokens por sessão. | Repetir no OpenRouter só se quiser outro modelo |
+| T2 Roteador leve-primeiro | feito, medido (simulado sobre dados reais) | Política `light-first` é o padrão. hh: 100% de acerto por US$ 0,065/tarefa, contra 98,9% por US$ 0,87 do roteador v1. | — |
+| T3 a T14 | não iniciadas | | |
+
+## T1: causa raiz do `cacheRead = 0`
+
+Nas 9 execuções reais anteriores (`bench/runs/live`) o `cacheWrite` era alto e o `cacheRead` era 0 em todas. Então o `cache_control` chegava ao provedor (ele escrevia cache), mas nunca era reaproveitado. A hipótese "OpenRouter não repassa `cache_control`" está descartada.
+
+Causa: o pi-ai (`openai-completions.js`, `applyAnthropicCacheControl`) marca só 3 pontos: o prompt do sistema, a última ferramenta e a **última mensagem**. Em `src/agent/live.ts` o bloco dinâmico (hora, turno, etc.) era anexado como mensagem avulsa só naquele pedido. Logo, o breakpoint da última mensagem caía num trecho que nunca se repetia, e o pedido seguinte não encontrava nada para ler. Sistema e ferramentas sozinhos provavelmente ficam abaixo do mínimo cacheável do Haiku 4.5 (4096 tokens **[M]**).
+
+Correção: no modo `stablePrefix` o bloco dinâmico passa a fazer parte do histórico, e cada pedido começa com os bytes do anterior. O custo é de ~60 tokens por turno.
+
+Teste: `test/cache-prefix.test.ts` com provedor falso (falha no código antigo, passa no novo).
+
+Medição real (Haiku 4.5, config `armes`, `bench/runs/cache-fix/`):
+
+| execução | turnos | input | cacheRead | cacheWrite | US$ | fração lida do cache |
+|---|---|---|---|---|---|---|
+| 1 | 35 | 6.321 | 490.798 | 56.555 | 0,234 | 88,6% |
+| 2 | 37 | 6.701 | 474.928 | 57.723 | 0,233 | 88,1% |
+| 3 | 29 | 6.698 | 362.661 | 58.987 | 0,229 | 84,7% |
+
+Fração = `cacheRead / (cacheRead + input + cacheWrite)`. Gasto total: US$ 0,70.
+
+Limites:
+- Não há braço "antes" com a mesma tarefa e o mesmo teto de gasto. O `orders-armes` anterior custou US$ 0,217 com 22 turnos e `cacheRead` 0; as novas rodadas fizeram 29 a 37 turnos pelo mesmo preço. Isso sugere economia por turno, mas não é uma comparação controlada. Falta rodar o braço antigo.
+- Duas das três sessões pararam por orçamento (`maxUsd` 0,2, valor que já estava no diff não commitado de `bench/run-live.ts`), então as notas (89,7 / 94,9 / 100) não servem como medida de qualidade.
+- Só uma tarefa e um modelo.
+- A medição foi direto na API do pi-ai com a chave do OpenRouter que já estava no ambiente.
+
+## T2: roteador leve-primeiro
+
+- `src/commander/router.ts`: nova `policy` (`light-first` padrão, `classify` = política antiga, `fixed`). No `light-first` só uma regra forte de heavy (arquitetura, planejamento) pula o nível leve; o resto começa em `light` e a cascata escala.
+- A política antiga ficou em `CLASSIFY_ROUTER`; `bench/routing/evaluate*.ts` e o teste antigo usam ela, para os baselines continuarem iguais.
+- Removido o desempate "nível mais alto" do prompt v1 (`llm-classifier.ts`). Atenção: isso altera o prompt v1 histórico, mas os resultados gravados não mudam porque o avaliador lê saídas salvas.
+- `armes.config.yaml` e `ArmesConfig` ganharam o bloco `routing.policy`.
+- Medição (`npx tsx bench/routing/evaluate2.ts`, reutiliza os runs gravados, custo novo de API zero), conjunto hh:
+
+| política | acerto | US$/tarefa |
+|---|---|---|
+| sempre-Opus | 98,9% | 0,870 |
+| roteado v1 | 98,9% | 0,870 |
+| roteado v2 c=0,5 | 98,9% | 0,673 |
+| **light-first + cascata** | **100%** | **0,065** |
+| light-first sem cascata | 88,5% | 0,024 |
+
+Ameaças à validade: só 28% das células Sonnet e 7% das Opus são medidas; o resto é estimado por monotonicidade. O "100%" depende disso. Nenhuma tarefa hh dispara a regra forte de heavy, então `light-first + cascata` é igual a `light + cascata` aqui.
+
+## Pendências que só o Breno pode fazer
+- Revisar o diff e decidir se abre PR (nada foi commitado).
+- O diff antigo não commitado (`bench/run-all.mjs`, `bench/run-live.ts`, `src/agent/tools.ts`) e as pastas `bench/runs/live*` continuam como estavam.
