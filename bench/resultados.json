@@ -1,5 +1,5 @@
 {
-  "geradoEm": "2026-12-03T03:26:15.318Z",
+  "geradoEm": "2026-12-03T03:30:11.335Z",
   "precos": {
     "source": "https://platform.claude.com/docs/en/about-claude/pricing.md",
     "fetchedAt": "2026-12-03",
@@ -4680,6 +4680,56 @@
       "task": "medium",
       "strategy": "cascata (verificador oculto = oráculo)",
       "costUsd": 0.0244,
+      "score": 100,
+      "finalModel": "haiku",
+      "attempts": [
+        "haiku"
+      ]
+    },
+    {
+      "task": "hard",
+      "strategy": "sempre haiku",
+      "costUsd": 0.0133,
+      "score": 100,
+      "finalModel": "haiku",
+      "attempts": [
+        "haiku"
+      ]
+    },
+    {
+      "task": "hard",
+      "strategy": "sempre sonnet",
+      "costUsd": 0.1716,
+      "score": 100,
+      "finalModel": "sonnet",
+      "attempts": [
+        "sonnet"
+      ]
+    },
+    {
+      "task": "hard",
+      "strategy": "sempre opus",
+      "costUsd": 0.4021,
+      "score": 100,
+      "finalModel": "opus",
+      "attempts": [
+        "opus"
+      ]
+    },
+    {
+      "task": "hard",
+      "strategy": "cascata (verificador visível)",
+      "costUsd": 0.0133,
+      "score": 100,
+      "finalModel": "haiku",
+      "attempts": [
+        "haiku"
+      ]
+    },
+    {
+      "task": "hard",
+      "strategy": "cascata (verificador oculto = oráculo)",
+      "costUsd": 0.0133,
       "score": 100,
       "finalModel": "haiku",
       "attempts": [

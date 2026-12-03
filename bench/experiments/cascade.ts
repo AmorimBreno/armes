@@ -4,7 +4,7 @@ const base: any[] = JSON.parse(readFileSync("bench/runs/baseline-claude.json", "
 const order = ["haiku", "sonnet", "opus"] as const;
 const get = (task: string, m: string) => base.find((r) => r.task === task && r.model === m);
 const rows: any[] = [];
-for (const task of ["basic", "medium"]) {
+for (const task of ["basic", "medium", "hard"]) {
   for (const m of order) rows.push({ task, strategy: `sempre ${m}`, costUsd: get(task, m).costUsd, score: get(task, m).score, finalModel: m, attempts: [m] });
   for (const [name, check] of [["cascata (verificador visível)", (r: any) => r.visibleTestsPass], ["cascata (verificador oculto = oráculo)", (r: any) => r.score === 100]] as const) {
     let cost = 0; const attempts: string[] = []; let fin = "opus";
