@@ -1,0 +1,1 @@
+{"id":"h9-sql","title":"Mini motor SQL (comparado ao SQLite)","forbid":"node:sqlite|sqlite3|better-sqlite|alasql"}
