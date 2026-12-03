@@ -236,6 +236,7 @@ Detalhes, contrato de eventos e rotas, pastas de cada dona, regras de convivênc
 | T18 suíte de comparação | A | **parado no meio** (thread da fase B falhou; retomar) | `8ee1fed`: runner `bench/vs-claude-code/run.mjs`, adaptador via CLI. Falta `--mode single\|multi` completo, usuário simulado, checklist 4.5, adaptador Pi |
 | T28 polyglot | A | **parado no meio** | lista de 30 exercícios (`bench/industria/polyglot-30.json`); falta o runner e a estimativa de custo |
 | T8, T9, T10, T11, T12, T16 | A | **em andamento / não começado** | thread "Construir infraestrutura multiagente do Armes (fase A)" ativa |
-| T14, T15, T17, L1 a L10 | A | não começado | T15: falha conhecida no Linux em `test/permissions.test.ts` (caminho `C:/...`) |
+| T14, T17, L1 a L10 | A | não começado | |
+| T15 permissões | A | núcleo feito (`84896ce` a `cab86aa`, 134 adversariais barrados); falta evento/rota para a UI | `docs/PERMISSOES.md` |
 | T19, T20, T21 | B | não começado | depende da entrevista com o Breno |
 | T25 a T27 (bancadas) | A | só depois de A, B e C medidas | |

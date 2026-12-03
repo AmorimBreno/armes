@@ -69,7 +69,7 @@ Ameaças à validade: só 28% das células Sonnet e 7% das Opus são medidas; o 
 Conta A (nuvem) = **base**; conta B (desktop do Breno) = **front-end**. Pastas, contrato e sincronização: `DIVISAO-CONTAS.md`. Cada conta escreve **só na própria seção** abaixo. Commits com prefixo `base:` (A) e `front:` (B), direto na `base-harness`, `git pull --rebase` antes de cada push, nunca na `main`.
 
 ## Registro da conta A (base, nuvem)
-Escrever aqui: tarefa, data, commit, resultado real, o que falta. Estado em 2026-12-03 21:50 UTC: T7 e T13 feitas; T18 e T28 iniciadas e paradas (retomar); T8 a T12 e T16 em andamento; T14, T15, T17 e L1 a L10 não começadas (passaram da conta B para a A). Teste conhecido falhando no Linux: `test/permissions.test.ts` (caminho `C:/...`), faz parte de T15.
+Escrever aqui: tarefa, data, commit, resultado real, o que falta. Estado em 2026-12-03 21:50 UTC: T7 e T13 feitas; T18 e T28 iniciadas e paradas (retomar); T8 a T12 e T16 em andamento; T14, T15, T17 e L1 a L10 não começadas (passaram da conta B para a A). T15: núcleo feito pela conta A (commits `84896ce` a `cab86aa`, 355/355 testes); falta a integração com a UI/grafo (evento e rota, ver `DIVISAO-CONTAS.md` 4.2).
 
 ## Entregas da base para o front (conta A escreve; conta B lê ao começar cada sessão)
 Uma linha por entrega: `data | commit | evento ou rota | forma final (se mudou da proposta da seção 4 de DIVISAO-CONTAS.md) | como testar`.
