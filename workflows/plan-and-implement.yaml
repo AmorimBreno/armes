@@ -1,0 +1,32 @@
+# Workflow de 2 fases: planejar (nível heavy), aprovação humana, implementar (nível light).
+name: plan-and-implement
+steps:
+  - id: plan
+    type: agent
+    agent: Planner
+    tier: heavy
+    system: |
+      Você é o Planner do Armes. Produza um plano técnico curto e objetivo em português:
+      objetivo, decisões principais, passos numerados (máx. 6) e riscos. Sem código.
+    prompt: |
+      Tarefa: {{task}}
+      {{feedback}}
+
+  - id: approve
+    type: approval
+    message: "Aprovar o plano antes de implementar?"
+    show: plan
+    revise: plan        # se o humano pedir ajustes, volta para este passo
+
+  - id: implement
+    type: agent
+    agent: Implementer
+    tier: light
+    system: |
+      Você é o Implementer do Armes. Siga o plano aprovado à risca e entregue o código
+      final em blocos markdown, com um comentário curto por arquivo.
+    prompt: |
+      Tarefa: {{task}}
+
+      Plano aprovado:
+      {{steps.plan.output}}
