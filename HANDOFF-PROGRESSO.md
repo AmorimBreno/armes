@@ -65,11 +65,28 @@ Ameaças à validade: só 28% das células Sonnet e 7% das Opus são medidas; o 
 - O diff antigo não commitado (`bench/run-all.mjs`, `bench/run-live.ts`, `src/agent/tools.ts`) e as pastas `bench/runs/live*` continuam como estavam.
 
 
-## Registro da conta A (nuvem, threads de fase A e B)
-Escrever aqui: tarefa, data, commit, resultado real, o que falta. Estado inicial em 2026-12-03 18:40 UTC: T7 e T13 feitas; T18 e T28 iniciadas; T8 a T12 e T16 em andamento.
+## Divisão entre as contas (2026-12-03, 21:50 UTC)
+Conta A (nuvem) = **base**; conta B (desktop do Breno) = **front-end**. Pastas, contrato e sincronização: `DIVISAO-CONTAS.md`. Cada conta escreve **só na própria seção** abaixo. Commits com prefixo `base:` (A) e `front:` (B), direto na `base-harness`, `git pull --rebase` antes de cada push, nunca na `main`.
 
-## Registro da conta B (a outra conta)
-Escrever aqui. Comece pela seção 9 do `HANDOFF.md`. Primeiras tarefas sugeridas: T14, T19/T20 (texto), T17, T15.
+## Registro da conta A (base, nuvem)
+Escrever aqui: tarefa, data, commit, resultado real, o que falta. Estado em 2026-12-03 21:50 UTC: T7 e T13 feitas; T18 e T28 iniciadas e paradas (retomar); T8 a T12 e T16 em andamento; T14, T15, T17 e L1 a L10 não começadas (passaram da conta B para a A). Teste conhecido falhando no Linux: `test/permissions.test.ts` (caminho `C:/...`), faz parte de T15.
 
-## Perguntas para o Breno (qualquer conta acrescenta; ele responde na thread do projeto)
-Ver a seção 8 do `HANDOFF.md` (10 decisões abertas). Acrescente novas abaixo, uma linha cada.
+## Entregas da base para o front (conta A escreve; conta B lê ao começar cada sessão)
+Uma linha por entrega: `data | commit | evento ou rota | forma final (se mudou da proposta da seção 4 de DIVISAO-CONTAS.md) | como testar`.
+
+| data | commit | evento/rota | forma final | como testar |
+|---|---|---|---|---|
+| (vazio) | | | | |
+
+## Registro da conta B (front-end, desktop)
+Escrever aqui: tarefa, data, commit, resultado, o que falta, e **escolhas de stack** (a pesquisa de `docs/ui/PESQUISA-STACK.md` é só proposta). Ordem: T19 (entrevista) → T20 (mapa de telas e mockups aprovados pelo Breno) → T21 (implementar). Comece por `DIVISAO-CONTAS.md` e pelo prompt da seção 6 dele.
+
+## Pedidos de contrato (qualquer conta escreve; a dona da pasta responde)
+Uma linha por pedido. Quem responde só muda o estado e acrescenta a forma final. Estados: aberto, aceito, feito, recusado. A conta A lê os pedidos abertos primeiro em cada thread.
+
+| data | de | para | o que a tela precisa | evento/rota proposto | estado |
+|---|---|---|---|---|---|
+| (vazio) | | | | | |
+
+## Perguntas para o Breno (qualquer conta acrescenta; ele responde na thread do projeto ou na entrevista)
+Ver a seção 8 do `HANDOFF.md` (10 decisões abertas). A conta B fecha as decisões 4, 5, 8 e 12 na entrevista (T19). Acrescente novas abaixo, uma linha cada.
