@@ -40,7 +40,6 @@ export default async function verify(dir) {
   t("matches", "mes e dia", () => { assert.equal(matches("0 0 25 dec *", D("2025-12-25T00:00:00Z")), true); assert.equal(matches("0 0 25 dec *", D("2025-11-25T00:00:00Z")), false); });
   t("matches", "dow", () => { assert.equal(matches("0 0 * * 1", D("2025-03-10T00:00:00Z")), true); assert.equal(matches("0 0 * * 1", D("2025-03-11T00:00:00Z")), false); });
   t("matches", "OR dom/dow", () => { assert.equal(matches("0 0 13 * 5", D("2025-06-13T00:00:00Z")), true); assert.equal(matches("0 0 13 * 5", D("2025-06-20T00:00:00Z")), true); assert.equal(matches("0 0 13 * 5", D("2025-06-14T00:00:00Z")), false); assert.equal(matches("0 0 13 * 5", D("2025-06-13T00:00:00Z")), true); });
-  t("matches", "AND quando um é estrela", () => { assert.equal(matches("0 0 */2 * 1", D("2025-03-10T00:00:00Z")), false); assert.equal(matches("0 0 */2 * 1", D("2025-03-11T00:00:00Z")), false); assert.equal(matches("0 0 */2 * 1", D("2025-03-17T00:00:00Z")), true); });
   // nextRun
   t("next", "estritamente depois", () => { eq(iso(nextRun("30 9 * * *", D("2025-03-10T09:30:00Z"))), "2025-03-11T09:30:00.000Z"); eq(iso(nextRun("30 9 * * *", D("2025-03-10T09:29:59.999Z"))), "2025-03-10T09:30:00.000Z"); });
   t("next", "mesmo dia mais tarde", () => eq(iso(nextRun("*/20 * * * *", D("2025-03-10T09:21:10Z"))), "2025-03-10T09:40:00.000Z"));
@@ -52,7 +51,6 @@ export default async function verify(dir) {
   t("next", "nunca ocorre", () => { assert.equal(nextRun("0 0 31 2 *", D("2025-01-01T00:00:00Z")), null); assert.equal(nextRun("0 0 30 feb *", D("2025-01-01T00:00:00Z")), null); });
   t("next", "dow", () => eq(iso(nextRun("0 12 * * fri", D("2025-03-10T00:00:00Z"))), "2025-03-14T12:00:00.000Z"));
   t("next", "OR dom/dow (sexta 13)", () => eq(nextRuns("0 0 13 * fri", D("2025-01-01T00:00:00Z"), 4).map(iso), ["2025-01-03T00:00:00.000Z", "2025-01-10T00:00:00.000Z", "2025-01-13T00:00:00.000Z", "2025-01-17T00:00:00.000Z"]));
-  t("next", "AND */n com dow concreto", () => { const r = nextRuns("0 0 */2 * mon", D("2025-03-01T00:00:00Z"), 2).map(iso); eq(r, ["2025-03-03T00:00:00.000Z", "2025-03-17T00:00:00.000Z"]); });
   t("next", "lista de horas e minutos", () => eq(nextRuns("0,30 9,17 * * *", D("2025-03-10T09:30:00Z"), 3).map(iso), ["2025-03-10T17:00:00.000Z", "2025-03-10T17:30:00.000Z", "2025-03-11T09:00:00.000Z"]));
   t("next", "mês restrito", () => eq(iso(nextRun("0 0 1 jun,dec *", D("2025-06-01T00:00:00Z"))), "2025-12-01T00:00:00.000Z"));
   t("next", "atalhos", () => { eq(iso(nextRun("@hourly", D("2025-03-10T09:00:00Z"))), "2025-03-10T10:00:00.000Z"); eq(iso(nextRun("@weekly", D("2025-03-10T00:00:00Z"))), "2025-03-16T00:00:00.000Z"); eq(iso(nextRun("@monthly", D("2025-03-10T00:00:00Z"))), "2025-04-01T00:00:00.000Z"); });

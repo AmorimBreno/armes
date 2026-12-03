@@ -8,6 +8,7 @@ const price = JSON.parse(readFileSync(new URL("./lib/pricing.json", import.meta.
 const runs = [
   ["basic", "opus", "a265d556eb3b5bb93", 52001], ["basic", "sonnet", "a34231f553894b747", 28579], ["basic", "haiku", "ab0ad1bd9d864a892", 59225],
   ["medium", "opus", "aeddd474bf0520614", 76502], ["medium", "sonnet", "a67da30a13a46ef2c", 49214], ["medium", "haiku", "a370a4c0a07bab6a3", 83275],
+  ["hard", "opus", "accb702d06ed29cc8", 46738], ["hard", "sonnet", "a39a487debf023016", 24662], ["hard", "haiku", "ad0588acaa91f9f74", 62852],
 ];
 const out = [];
 for (const [task, model, id, ms] of runs) {
