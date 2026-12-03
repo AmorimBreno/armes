@@ -1,0 +1,1 @@
+Converte esse mini-projeto de CommonJS pra ES Modules. Quero `"type": "module"` no package.json, `import`/`export` em tudo e nada de `require`/`module.exports` sobrando. O comportamento (`node index.js`) tem que continuar idêntico.

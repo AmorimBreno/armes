@@ -1,0 +1,1 @@
+Can you explain what `runs.mjs` prints for each of the two `console.log` calls, and why the two outputs differ? I'm especially confused about the `0`/`-0` and `NaN` entries. Write it up in `answer.md`.

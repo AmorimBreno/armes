@@ -1,0 +1,1 @@
+{ "acme": { "new-checkout": true }, "beta": { "new-checkout": false } }

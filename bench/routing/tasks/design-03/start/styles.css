@@ -1,0 +1,8 @@
+:root {
+  --color-bg: #ffffff;
+  --color-text: #222222;
+  --color-tab-active-bg: #0b5cd5;
+  --color-tab-active-text: #ffffff;
+  --color-focus: #b5b5b5;
+}
+body { font-family: system-ui, sans-serif; background: var(--color-bg); color: var(--color-text); }

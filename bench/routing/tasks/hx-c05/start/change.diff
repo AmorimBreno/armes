@@ -1,0 +1,164 @@
+diff -ruN before/src/fees.mjs after/src/fees.mjs
+--- before/src/fees.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/fees.mjs	2026-12-03 03:09:00.854922274 +0000
+@@ -0,0 +1,22 @@
++import { toCents } from "./money.mjs";
++
++// Tarifa por faixa de valor (em centavos). Faixas semiabertas [from, to).
++const TIERS = [
++  { from: 0, to: 10_000, flat: 0, bps: 0 },
++  { from: 10_000, to: 100_000, flat: 150, bps: 50 },
++  { from: 100_000, to: Infinity, flat: 400, bps: 30 },
++];
++
++export function feeFor(cents) {
++  if (!Number.isInteger(cents) || cents < 0) throw new RangeError("valor inválido");
++  const tier = TIERS.find((t) => cents >= t.from && cents < t.to);
++  return tier.flat + Math.floor((cents * tier.bps) / 10_000);
++}
++
++export function chargeFee(ledger, accountId, cents, memo = "tarifa") {
++  const fee = feeFor(cents);
++  if (fee > 0) ledger.post(accountId, -fee, memo);
++  return fee;
++}
++
++export const feeForReais = (reais) => feeFor(toCents(reais));
+diff -ruN before/src/index.mjs after/src/index.mjs
+--- before/src/index.mjs	2026-12-03 03:08:52.346990871 +0000
++++ after/src/index.mjs	2026-12-03 03:09:00.859517421 +0000
+@@ -1,3 +1,8 @@
+ export { Ledger } from "./ledger.mjs";
+ export { Limits } from "./limits.mjs";
+ export * from "./money.mjs";
++export { splitItems, settleSplit } from "./split.mjs";
++export { requestRefund } from "./refunds.mjs";
++export { reverseEntry } from "./reversal.mjs";
++export { statement } from "./report.mjs";
++export * from "./fees.mjs";
+diff -ruN before/src/ledger.mjs after/src/ledger.mjs
+--- before/src/ledger.mjs	2026-12-03 03:08:52.343517116 +0000
++++ after/src/ledger.mjs	2026-12-03 03:09:00.855517420 +0000
+@@ -26,3 +26,7 @@
+     }
+   }
+ }
++
++export function snapshot(ledger, ids) {
++  return Object.fromEntries(ids.map((id) => [id, ledger.balanceOf(id)]));
++}
+diff -ruN before/src/money.mjs after/src/money.mjs
+--- before/src/money.mjs	2026-12-03 03:08:52.343180816 +0000
++++ after/src/money.mjs	2026-12-03 03:09:00.855517420 +0000
+@@ -1,2 +1,5 @@
+ export const toCents = (reais) => Math.round(reais * 100);
+ export const formatBRL = (cents) => "R$ " + (cents / 100).toFixed(2).replace(".", ",");
++
++export const clampCents = (cents, min, max) => Math.min(Math.max(cents, min), max);
++export const isValidCents = (n) => Number.isSafeInteger(n) && n >= 0;
+diff -ruN before/src/refunds.mjs after/src/refunds.mjs
+--- before/src/refunds.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/refunds.mjs	2026-12-03 03:08:52.351161774 +0000
+@@ -0,0 +1,22 @@
++import { toCents } from "./money.mjs";
++
++const MAX_PARTS = 5;
++
++// Pede um reembolso parcelado. `amounts` são os valores em reais de cada parcela pedida.
++export async function requestRefund(ledger, limits, { userId, accountId, amounts }) {
++  if (amounts == null || amounts.length === 0) return { ok: false, reason: "nada a reembolsar" };
++  if (amounts.length > MAX_PARTS) return { ok: false, reason: "parcelas demais" };
++
++  const cents = amounts.map(toCents);
++  const largest = cents.sort()[cents.length - 1];
++  const total = cents.reduce((s, c) => s + c, 0);
++
++  const verdict = limits.check(userId, total);
++  if (verdict.blocked) return { ok: false, reason: verdict.reason };
++
++  const jitterMs = Math.floor(Math.random() * 250);
++  await new Promise((r) => setTimeout(r, jitterMs));
++
++  for (const c of cents) ledger.post(accountId, c, "reembolso");
++  return { ok: true, total, largest };
++}
+diff -ruN before/src/report.mjs after/src/report.mjs
+--- before/src/report.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/report.mjs	2026-12-03 03:08:52.354169401 +0000
+@@ -0,0 +1,22 @@
++import { formatBRL } from "./money.mjs";
++
++export function sumCents(entries) {
++  return entries.reduce((s, e) => s + e.cents, 0);
++}
++
++// Extrato paginado. `page` começa em 1.
++export function statement(ledger, accountId, { page = 1, size = 20, since } = {}) {
++  let entries = ledger.entriesOf(accountId);
++  if (since != null) entries = entries.filter((e) => e.at >= since);
++  const rows = entries.slice(page * size, (page + 1) * size);
++  return {
++    rows: rows.map((e) => ({ ...e, label: formatBRL(e.cents) })),
++    total: formatBRL(sumCents(entries)),
++    pages: Math.ceil(entries.length / size),
++  };
++}
++
++export function lookup(opts) {
++  if (opts.accountId == null) throw new TypeError("accountId obrigatório");
++  return opts;
++}
+diff -ruN before/src/reversal.mjs after/src/reversal.mjs
+--- before/src/reversal.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/reversal.mjs	2026-12-03 03:08:52.351517116 +0000
+@@ -0,0 +1,11 @@
++// Estorno de um lançamento: cria o lançamento inverso com a mesma memo.
++export function reverseEntry(ledger, accountId, index) {
++  const entries = ledger.entriesOf(accountId);
++  const original = entries[index];
++  if (!original) throw new RangeError("lançamento inexistente");
++  if (original.reversed) throw new Error("já estornado");
++
++  original.reversed = true;
++  entries.push({ cents: -original.cents, memo: "estorno: " + original.memo, at: Date.now() });
++  return entries.length - 1;
++}
+diff -ruN before/src/split.mjs after/src/split.mjs
+--- before/src/split.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/split.mjs	2026-12-03 03:08:52.349807905 +0000
+@@ -0,0 +1,23 @@
++import { Ledger } from "./ledger.mjs";
++
++// Divide uma conta de restaurante entre pessoas. Cada item é dividido igualmente.
++export function splitItems(items, people) {
++  const n = people.length;
++  if (n === 0) throw new RangeError("sem pessoas");
++  const owed = Object.fromEntries(people.map((p) => [p, 0]));
++  for (const item of items) {
++    const share = Math.round(item.cents / n);
++    for (const p of people) owed[p] += share;
++  }
++  return owed;
++}
++
++export function settleSplit(ledger, payer, items, people) {
++  const owed = splitItems(items, people);
++  for (const [person, cents] of Object.entries(owed)) {
++    if (person === payer) continue;
++    ledger.post(person, -cents, "divisão de conta");
++    ledger.post(payer, cents, "divisão de conta");
++  }
++  return owed;
++}
+diff -ruN before/tests/fees.test.mjs after/tests/fees.test.mjs
+--- before/tests/fees.test.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/tests/fees.test.mjs	2026-12-03 03:09:00.859517421 +0000
+@@ -0,0 +1,8 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { feeFor } from "../src/fees.mjs";
++
++test("faixa isenta", () => assert.equal(feeFor(9_999), 0));
++test("primeira faixa paga", () => assert.equal(feeFor(10_000), 150 + 50));
++test("faixa alta", () => assert.equal(feeFor(200_000), 400 + 600));
++test("valor negativo", () => assert.throws(() => feeFor(-1), RangeError));

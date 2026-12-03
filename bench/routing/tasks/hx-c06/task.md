@@ -1,0 +1,3 @@
+Can you review this PR before I merge it? The full diff is in `change.diff`; the changes are already applied in `src/` and `tests/`, and everything else (e.g. `payments.mjs`, `config.mjs`) is the code that already existed. It's the new payments client layer for our multi-tenant API, so anything that leaks between customers or double-charges someone is a release blocker.
+
+Write `answer.md` with a list of the REAL problems you find: file, function, what goes wrong, and how to fix it. If something looks suspicious but is actually fine, don't put it in the problems list; put it in a separate section titled "Looks wrong but is fine" with a one-line reason. No need to rewrite the code.

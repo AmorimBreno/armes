@@ -1,0 +1,7 @@
+{"id":"a1","category":"Food","amount":"10.5","ts":"2024-01-02"}
+{"id":"a2","category":" food ","amount":"3","ts":"2024-01-03"}
+{"id":"a1","category":"food","amount":"99","ts":"2024-01-04"}
+not json
+{"id":"a3","category":"toys","amount":"-1","ts":"2024-01-05"}
+{"id":"a4","category":"toys","amount":"7.25","ts":"2024-02-30"}
+{"id":"a5","category":"Toys","amount":"0.05","ts":"2024-02-29"}

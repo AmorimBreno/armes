@@ -1,0 +1,1 @@
+I'm trying to figure out how long a user session lasts in production when no environment variables are set. Which config values and files decide that, and what's the effective duration? Write the answer (with the number and the unit) in `answer.md`.

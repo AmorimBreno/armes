@@ -1,0 +1,9 @@
+[
+  { "id": "p-001", "name": "Caneta", "price": 3.5, "currency": "BRL", "stock": 120 },
+  { "id": "p-002", "name": "Caderno", "price": 19.99, "currency": "BRL", "stock": 40 },
+  { "id": "p-003", "name": "Mouse", "price": 29, "currency": "USD", "stock": 15 },
+  { "id": "p-004", "name": "Cabo USB", "price": 0.29, "currency": "USD", "stock": 500 },
+  { "id": "p-005", "name": "Onigiri", "price": 1200, "currency": "JPY", "stock": 30 },
+  { "id": "p-006", "name": "Tâmaras", "price": 2.345, "currency": "KWD", "stock": 8 },
+  { "id": "p-007", "name": "Grampo", "price": 0.1, "currency": "EUR", "stock": 1000 }
+]

@@ -1,0 +1,1 @@
+Revisa o arquivo src/users.mjs antes de eu mandar pra produção. Quero saber o que tem de errado, principalmente de segurança. Escreve a lista de problemas em answer.md (cada um com a função afetada e como corrigir).

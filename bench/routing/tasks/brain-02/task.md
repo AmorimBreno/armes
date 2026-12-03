@@ -1,0 +1,1 @@
+Nosso app de meditação perde 60% dos usuários no primeiro dia depois de instalar. O onboarding atual é um cadastro com 7 telas antes de qualquer áudio tocar. Levanta ideias de como redesenhar o primeiro uso para o usuário sentir valor em menos de 2 minutos. Quero ideias variadas, com como medir cada uma. Responde em answer.md.

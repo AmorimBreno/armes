@@ -1,0 +1,8 @@
+{
+  "projects":[{"id":"p-1","name":"Site","org":"acme"},{"id":"p-2","name":"Contratos","org":"globex"}],
+  "documents":[
+    {"id":"d-1","projectId":"p-1","title":"Home","body":"x","author":"edu","status":"draft"},
+    {"id":"d-2","projectId":"p-1","title":"Sobre","body":"y","author":"mara","status":"published"},
+    {"id":"d-3","projectId":"p-2","title":"NDA","body":"z","author":"otto","status":"draft"}
+  ]
+}

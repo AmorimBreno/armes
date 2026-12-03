@@ -1,0 +1,1 @@
+Temos um monolito Rails de 8 anos (a gente chama de "core") com Postgres único, e o módulo de faturamento está travando as entregas do resto. A diretoria quer extrair o faturamento para um serviço próprio em 3 meses, com 4 devs. O contexto está em start/contexto.md. Escreve em answer.md um plano de migração: fases, ordem, como migrar os dados e como ficamos se der errado.

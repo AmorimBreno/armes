@@ -1,0 +1,1 @@
+`calcularFrete` é definida em `src/pricing/frete.mjs`: `calcularFrete(pedido, opcoes = {})`. O `carrinho.mjs` a importa via o barrel `src/index.mjs`, que a reexporta. (O método `Transportadora.calcularFrete(km)` em `src/transport/transportadora.mjs` é outra coisa.)

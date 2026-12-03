@@ -1,0 +1,149 @@
+diff -ruN before/src/client.mjs after/src/client.mjs
+--- before/src/client.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/client.mjs	2026-12-03 03:09:51.887519245 +0000
+@@ -0,0 +1,20 @@
++import { DEFAULTS } from "./config.mjs";
++import { charge } from "./payments.mjs";
++
++// Monta as opções de uma chamada para o gateway, escopadas ao tenant da requisição.
++export function makeClientOptions(tenant, overrides = {}) {
++  const opts = { ...DEFAULTS, ...overrides };
++  if (tenant) opts.headers["x-tenant"] = tenant;
++  return opts;
++}
++
++export function createClient(tenant) {
++  const opts = makeClientOptions(tenant);
++  return {
++    opts,
++    async post(path, body, extraHeaders = {}) {
++      const req = { path, body, headers: { ...opts.headers, ...extraHeaders } };
++      return charge(req);
++    },
++  };
++}
+diff -ruN before/src/downloads.mjs after/src/downloads.mjs
+--- before/src/downloads.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/downloads.mjs	2026-12-03 03:09:51.890285660 +0000
+@@ -0,0 +1,14 @@
++import { readFile } from "node:fs/promises";
++import { join } from "node:path";
++import { EXPORT_DIR } from "./config.mjs";
++import { json } from "./http-util.mjs";
++
++export async function readExport(name) {
++  if (!name) return json(400, { error: "name obrigatório" });
++  try {
++    const data = await readFile(join(EXPORT_DIR, name), "utf8");
++    return { status: 200, headers: { "content-type": "text/csv" }, body: data };
++  } catch {
++    return json(404, { error: "não encontrado" });
++  }
++}
+diff -ruN before/src/index.mjs after/src/index.mjs
+--- before/src/index.mjs	2026-12-03 03:09:51.883519245 +0000
++++ after/src/index.mjs	2026-12-03 03:10:00.461293985 +0000
+@@ -1,3 +1,9 @@
+ export { charge, chargesCount } from "./payments.mjs";
+ export { json } from "./http-util.mjs";
+ export { DEFAULTS, EXPORT_DIR } from "./config.mjs";
++export { makeClientOptions, createClient } from "./client.mjs";
++export { chargeWithRetry } from "./retry.mjs";
++export { readExport } from "./downloads.mjs";
++export { handleWebhook, onEvent } from "./webhook.mjs";
++export { listOrders, newRequestId } from "./orders.mjs";
++export { validateChargeBody, rejectInvalid } from "./validate.mjs";
+diff -ruN before/src/orders.mjs after/src/orders.mjs
+--- before/src/orders.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/orders.mjs	2026-12-03 03:09:51.892794362 +0000
+@@ -0,0 +1,12 @@
++import { json } from "./http-util.mjs";
++
++export function newRequestId() {
++  return "req_" + Math.random().toString(36).slice(2, 10);
++}
++
++// Lista os pedidos mais recentes, no máximo `limit` (padrão 20, teto 100).
++export function listOrders(orders, { limit = 20 } = {}) {
++  const n = Math.min(Math.max(Number(limit) || 20, 1), 100);
++  const sorted = [...orders].sort((a, b) => b.createdAt - a.createdAt);
++  return json(200, { requestId: newRequestId(), items: sorted.slice(0, n + 1) });
++}
+diff -ruN before/src/retry.mjs after/src/retry.mjs
+--- before/src/retry.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/retry.mjs	2026-12-03 03:09:51.889043444 +0000
+@@ -0,0 +1,19 @@
++import { randomUUID } from "node:crypto";
++
++const MAX_ATTEMPTS = 3;
++
++// Cobra com retentativa em caso de erro transitório (5xx ou exceção de rede).
++export async function chargeWithRetry(client, payload) {
++  let last;
++  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
++    const key = randomUUID();
++    try {
++      const res = await client.post("/charge", payload, { "idempotency-key": key });
++      if (res.status < 500) return res;
++      last = res;
++    } catch (err) {
++      last = { status: 599, body: { error: err.message } };
++    }
++  }
++  return last;
++}
+diff -ruN before/src/validate.mjs after/src/validate.mjs
+--- before/src/validate.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/validate.mjs	2026-12-03 03:10:00.459519552 +0000
+@@ -0,0 +1,18 @@
++import { json } from "./http-util.mjs";
++
++const CURRENCIES = new Set(["BRL", "USD", "EUR"]);
++
++export function validateChargeBody(body) {
++  const errors = [];
++  if (body === null || typeof body !== "object") return ["corpo inválido"];
++  if (!Number.isInteger(body.cents) || body.cents <= 0) errors.push("cents deve ser inteiro positivo");
++  if (body.cents > 5_000_000) errors.push("cents acima do máximo");
++  if (!CURRENCIES.has(body.currency)) errors.push("moeda não suportada");
++  if (typeof body.customerId !== "string" || body.customerId.length === 0) errors.push("customerId obrigatório");
++  return errors;
++}
++
++export function rejectInvalid(body) {
++  const errors = validateChargeBody(body);
++  return errors.length ? json(422, { errors }) : null;
++}
+diff -ruN before/src/webhook.mjs after/src/webhook.mjs
+--- before/src/webhook.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/src/webhook.mjs	2026-12-03 03:09:51.891514975 +0000
+@@ -0,0 +1,15 @@
++import { json } from "./http-util.mjs";
++
++const handlers = new Map();
++
++export function onEvent(type, fn) { handlers.set(type, fn); }
++
++onEvent("charge.refunded", (evt) => ({ refunded: evt.data.chargeId }));
++onEvent("charge.disputed", (evt) => ({ disputed: evt.data.chargeId }));
++
++export async function handleWebhook(rawBody) {
++  const evt = JSON.parse(rawBody);
++  const fn = handlers.get(evt.type);
++  if (!fn) return json(202, { ignored: evt.type });
++  return json(200, await fn(evt));
++}
+diff -ruN before/tests/validate.test.mjs after/tests/validate.test.mjs
+--- before/tests/validate.test.mjs	1970-01-01 00:00:00.000000000 +0000
++++ after/tests/validate.test.mjs	2026-12-03 03:10:00.461293985 +0000
+@@ -0,0 +1,10 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { validateChargeBody } from "../src/validate.mjs";
++
++const ok = { cents: 1000, currency: "BRL", customerId: "c1" };
++
++test("corpo válido", () => assert.deepEqual(validateChargeBody(ok), []));
++test("cents zero", () => assert.equal(validateChargeBody({ ...ok, cents: 0 }).length, 1));
++test("moeda desconhecida", () => assert.equal(validateChargeBody({ ...ok, currency: "XYZ" }).length, 1));
++test("corpo nulo", () => assert.deepEqual(validateChargeBody(null), ["corpo inválido"]));
