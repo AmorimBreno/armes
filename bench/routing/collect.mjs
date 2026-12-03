@@ -13,12 +13,12 @@ for (const f of readdirSync(tdir).filter((x) => x.endsWith(".output"))) {
   const agentId = f.replace(".output", "");
   if (done.has(agentId) || voided.has(agentId)) continue;
   let txt; try { txt = readFileSync(join(tdir, f), "utf8"); } catch { continue; }
-  const m = txt.match(/\/home\/user\/lab\/prompts\/(haiku|sonnet|opus)-([a-z]+-[a-z]?\d+)\.md/);
+  const m = txt.match(/\/home\/user\/lab\/prompts\/(haiku|sonnet|opus)(\.r\d)?-([a-z]+-[a-z]?\d+)\.md/);
   if (!m) continue;
   const ts = [...txt.matchAll(/"timestamp":"([^"]+)"/g)].map((x) => Date.parse(x[1]));
   if (txt.split("\n").filter(Boolean).length < 4) continue;
   const dur = ts.length ? Math.max(...ts) - Math.min(...ts) : 0;
   const phase = process.argv[2] ?? "label";
-  const r = spawnSync("node", [join(here, "record.mjs"), m[1], m[2], agentId, String(dur), phase], { encoding: "utf8" });
+  const r = spawnSync("node", [join(here, "record.mjs"), m[1] + (m[2] ?? ""), m[3], agentId, String(dur), phase], { encoding: "utf8" });
   console.log(r.stdout.trim() || r.stderr.trim().slice(0, 200));
 }

@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const [model, id, agentId, durationMs, phase = "label"] = process.argv.slice(2);
-const price = JSON.parse(readFileSync(join(here, "data/pricing.json"), "utf8")).models[model];
+const base = model.split(".")[0]; const rep = model.includes(".r") ? +model.split(".r")[1] : 1;
+const price = JSON.parse(readFileSync(join(here, "data/pricing.json"), "utf8")).models[base];
 const tdir = "/tmp/claude-0/-home-user/80523a9f-83d7-53a8-862b-7c7792a5b5b2/tasks";
 const msgs = new Map(); const order = [];
 for (const l of readFileSync(join(tdir, `${agentId}.output`), "utf8").split("\n")) {
@@ -23,6 +24,6 @@ const fixed = (u[0]?.input_tokens ?? 0) + (u[0]?.cache_creation_input_tokens ?? 
 const net = { ...t, cacheWrite: t.cacheWrite - (u[0]?.cache_creation_input_tokens ?? 0), cacheRead: t.cacheRead - (u[0]?.cache_read_input_tokens ?? 0), input: t.input - (u[0]?.input_tokens ?? 0) };
 const s = spawnSync("node", [join(here, "score.mjs"), model, id], { encoding: "utf8" });
 const sc = JSON.parse(s.stdout.trim().split("\n").pop());
-const row = { model, id, phase, agentId, passed: sc.passed, detail: sc.detail, tokens: t, fixedPrefixTokens: fixed, costUsd: +cost(t).toFixed(6), costNetUsd: +cost(net).toFixed(6), durationMs: +durationMs };
+const row = { model: base, rep, id, phase, agentId, passed: sc.passed, detail: sc.detail, tokens: t, fixedPrefixTokens: fixed, costUsd: +cost(t).toFixed(6), costNetUsd: +cost(net).toFixed(6), durationMs: +durationMs };
 appendFileSync(join(here, "data/runs.jsonl"), JSON.stringify(row) + "\n");
-console.log(JSON.stringify({ id, model, passed: row.passed, cost: row.costUsd, net: row.costNetUsd, calls: t.calls, detail: row.detail.slice(0, 100) }));
+console.log(JSON.stringify({ id, model, rep, passed: row.passed, cost: row.costUsd, net: row.costNetUsd, calls: t.calls, detail: row.detail.slice(0, 100) }));
