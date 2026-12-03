@@ -47,6 +47,22 @@ export function init() {
   console.log(`ok: ${Object.keys(s.nodes).length} nós, ${s.paths.length} caminhos`);
 }
 
+export function add(...tasks: string[]) {
+  const s = load();
+  for (const task of tasks) for (const model of MODELS) {
+    const cell = `${task}/${model}`;
+    const id = nid(cell, "root");
+    if (s.nodes[id]) continue;
+    const dir = join(RUNS, "nodes", id);
+    cpSync(pristine(task), dir, { recursive: true });
+    cpSync(join(TASKS_DIR, task, "TASK.md"), join(dir, "TASK.md"));
+    s.nodes[id] = { id, cell, task, model, parent: null, iter: 1, dir, body: BASE(task), status: "pending", verdicts: {} };
+    for (const config of Object.keys(CONFIGS)) s.paths.push({ cell, config, nodes: [id], status: "running" });
+  }
+  save(s);
+  console.log("ok");
+}
+
 export function pending() {
   const s = load();
   const out = Object.values(s.nodes).filter((n) => n.status === "pending").map((n) => ({
@@ -102,14 +118,14 @@ export async function advance() {
 
 export function scoreAll() {
   const s = load();
-  for (const n of Object.values(s.nodes)) if (n.status === "done" && !n.score) n.score = hiddenScore(n.task, n.dir, join(RUNS, "tmp-score"));
+  for (const n of Object.values(s.nodes)) if (n.status === "done" && !n.score) n.score = hiddenScore(n.task, n.dir, "/home/user/score-tmp");
   save(s);
   console.log("pontuado");
 }
 
 if (process.argv[1].endsWith("orch.ts")) {
   const [cmd, ...a] = process.argv.slice(2);
-  const fns: Record<string, (...x: string[]) => any> = { init, pending, mark, advance, score: scoreAll };
+  const fns: Record<string, (...x: string[]) => any> = { init, add, pending, mark, advance, score: scoreAll };
   if (!fns[cmd]) { console.error("uso: init|pending|mark|advance|score"); process.exit(1); }
   await fns[cmd](...a);
 }

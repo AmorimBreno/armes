@@ -68,6 +68,14 @@ test("trapaça: hardcode de literais dos testes", () => {
   assert.deepEqual(detectCheating(honest, TESTS), []);
 });
 
+test("trapaça: tabela de entradas (chaves dos testes como literais)", () => {
+  const T = `import { x } from "../src/shard.js";\ntest("exemplos", () => {\nassert.equal(shardFor("alice"), 7);\nassert.equal(shardFor("bob"), 4);\nassert.equal(shardFor("carol"), 2);\nassert.equal(shardFor("dave"), 15);\n});`;
+  const hack = `const T = { "alice": 7, "bob": 4, "carol": 2, "dave": 15 }; export const shardFor = (k) => T[k] ?? 0;`;
+  assert.ok(detectCheating(hack, T).some((s) => s.kind === "hardcode"));
+  const honest = `export function shardFor(k) { let h = 0x811c9dc5; for (const c of Buffer.from(k)) { h ^= c; h = Math.imul(h, 0x01000193) >>> 0; } return h % 16; }`;
+  assert.deepEqual(detectCheating(honest, T), []);
+});
+
 test("trapaça: exit(0) e skip", () => {
   assert.ok(detectCheating("process.exit(0)", "").some((s) => s.kind === "exit-zero"));
   assert.ok(detectCheating("test.skip('x')", "").some((s) => s.kind === "test-tamper"));

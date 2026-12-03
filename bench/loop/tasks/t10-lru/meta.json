@@ -1,0 +1,1 @@
+{"protected":["test/visible.test.js","package.json"],"solution":"src/cache.js","visible":"test/visible.test.js","hidden":"hidden/hidden.test.js","title":"cache LRU com TTL (difícil)"}

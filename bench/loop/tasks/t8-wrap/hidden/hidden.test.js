@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { wrap } from "../src/wrap.js";
+
+test("cabe exato", () => assert.equal(wrap("aaa bbb", 7), "aaa bbb"));
+test("um a menos", () => assert.equal(wrap("aaa bbb", 6), "aaa\nbbb"));
+test("espaços colapsados", () => assert.equal(wrap("  a   b \t c  ", 10), "a b c"));
+test("quebras viram espaço", () => assert.equal(wrap("a\nb\nc", 10), "a b c"));
+test("parágrafos", () => assert.equal(wrap("aa bb\n\ncc dd", 5), "aa bb\n\ncc dd"));
+test("parágrafos com espaços e várias linhas em branco", () => assert.equal(wrap("aa\n  \n\n\nbb", 5), "aa\n\nbb"));
+test("parágrafo vazio descartado", () => assert.equal(wrap("\n\naa\n\n", 5), "aa"));
+test("palavra longa cortada", () => assert.equal(wrap("abcdefgh", 3), "abc\ndef\ngh"));
+test("resto do corte aceita palavras", () => assert.equal(wrap("abcdefgh i j", 3), "abc\ndef\ngh\ni j"));
+test("resto do corte não cabe", () => assert.equal(wrap("abcde fg", 3), "abc\nde\nfg"));
+test("corte com largura 1", () => assert.equal(wrap("ab c", 1), "a\nb\nc"));
+test("múltiplos", () => assert.equal(wrap("the quick brown fox jumps over the lazy dog", 10), "the quick\nbrown fox\njumps over\nthe lazy\ndog"));
+test("só espaços", () => assert.equal(wrap("   \n  ", 5), ""));
+test("não string", () => assert.throws(() => wrap(5, 5), TypeError));
+test("largura não inteira", () => { assert.throws(() => wrap("a", 2.5), RangeError); assert.throws(() => wrap("a", -1), RangeError); assert.throws(() => wrap("a", NaN), RangeError); });
+test("sem espaço no fim da linha", () => { for (const l of wrap("one two three four five six", 8).split("\n")) assert.equal(l, l.trim()); });

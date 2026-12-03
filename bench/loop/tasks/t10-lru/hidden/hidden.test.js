@@ -1,0 +1,23 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { LruTtl } from "../src/cache.js";
+const mk = (o = {}) => { const clock = { t: 0 }; const c = new LruTtl({ capacity: 3, ttlMs: 100, now: () => clock.t, ...o }); return { c, clock }; };
+
+test("get promove recência", () => { const { c } = mk(); c.set("a", 1).set("b", 2).set("c", 3); c.get("a"); c.set("d", 4); assert.deepEqual(c.keys(), ["c", "a", "d"]); });
+test("has não promove", () => { const { c } = mk(); c.set("a", 1).set("b", 2).set("c", 3); c.has("a"); c.set("d", 4); assert.deepEqual(c.keys(), ["b", "c", "d"]); });
+test("get não renova TTL", () => { const { c, clock } = mk(); c.set("a", 1); clock.t = 90; assert.equal(c.get("a"), 1); clock.t = 100; assert.equal(c.get("a"), undefined); });
+test("set existente reinicia TTL e promove", () => { const { c, clock } = mk(); c.set("a", 1).set("b", 2); clock.t = 50; c.set("a", 9); clock.t = 120; assert.equal(c.get("a"), 9); assert.equal(c.get("b"), undefined); assert.deepEqual(c.keys(), ["a"]); });
+test("set existente promove a mais recente", () => { const { c } = mk(); c.set("a", 1).set("b", 2).set("c", 3); c.set("a", 10); assert.deepEqual(c.keys(), ["b", "c", "a"]); });
+test("TTL por entrada", () => { const { c, clock } = mk(); c.set("a", 1, 10).set("b", 2); clock.t = 10; assert.equal(c.has("a"), false); assert.equal(c.has("b"), true); });
+test("Infinity nunca expira", () => { const { c, clock } = mk(); c.set("a", 1, Infinity); clock.t = 1e12; assert.equal(c.get("a"), 1); });
+test("expiradas saem antes de evictar LRU", () => { const { c, clock } = mk(); c.set("a", 1, 10).set("b", 2).set("c", 3); clock.t = 20; c.set("d", 4); assert.deepEqual(c.keys(), ["b", "c", "d"]); });
+test("sem expiradas evicta o LRU", () => { const { c } = mk(); c.set("a", 1).set("b", 2).set("c", 3).set("d", 4); assert.deepEqual(c.keys(), ["b", "c", "d"]); });
+test("size só conta vivas", () => { const { c, clock } = mk(); c.set("a", 1, 10).set("b", 2, 20).set("c", 3); clock.t = 15; assert.equal(c.size, 2); clock.t = 25; assert.equal(c.size, 1); });
+test("keys omite expiradas", () => { const { c, clock } = mk(); c.set("a", 1, 10).set("b", 2); clock.t = 10; assert.deepEqual(c.keys(), ["b"]); });
+test("delete devolve true só se viva", () => { const { c, clock } = mk(); c.set("a", 1, 10).set("b", 2); assert.equal(c.delete("b"), true); assert.equal(c.delete("b"), false); clock.t = 10; assert.equal(c.delete("a"), false); assert.equal(c.size, 0); });
+test("clear", () => { const { c } = mk(); c.set("a", 1).set("b", 2); c.clear(); assert.equal(c.size, 0); assert.deepEqual(c.keys(), []); });
+test("chaves de qualquer tipo", () => { const { c } = mk(); const k = {}; c.set(k, 1).set(1, "n").set("1", "s"); assert.equal(c.get(k), 1); assert.equal(c.get(1), "n"); assert.equal(c.get("1"), "s"); });
+test("valor undefined/null/0 guardados", () => { const { c } = mk(); c.set("z", 0).set("n", null); assert.equal(c.get("z"), 0); assert.equal(c.get("n"), null); assert.equal(c.has("n"), true); });
+test("capacidade 1", () => { const { c } = mk({ capacity: 1 }); c.set("a", 1).set("b", 2); assert.deepEqual(c.keys(), ["b"]); });
+test("validações", () => { for (const o of [{ capacity: 0 }, { capacity: 1.5 }, { capacity: -1 }, { ttlMs: 0 }, { ttlMs: -5 }, { ttlMs: NaN }]) assert.throws(() => mk(o), RangeError); const { c } = mk(); for (const t of [0, -1, NaN]) assert.throws(() => c.set("a", 1, t), RangeError); });
+test("set devolve this", () => { const { c } = mk(); assert.equal(c.set("a", 1), c); });
