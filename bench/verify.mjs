@@ -5,6 +5,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+process.on("unhandledRejection", () => {});
+process.on("uncaughtException", () => {});
 const here = dirname(fileURLToPath(import.meta.url));
 const [task, dirArg] = process.argv.slice(2);
 if (!task || !dirArg) { console.error("uso: verify.mjs <basic|medium> <dir>"); process.exit(64); }

@@ -4,18 +4,20 @@
 
 ## Resumo
 
-Construímos um laboratório reproduzível (`bench/`) com três tarefas de programação de dificuldade crescente (básica, média, difícil), cada uma com testes ocultos que dão nota objetiva, e medimos duas coisas. Primeiro, **o que três modelos Claude (Opus 5.5, Sonnet 5.5, Haiku 5.5) gastam e entregam** na mesma tarefa, com tokens lidos das transcrições reais. Segundo, **o efeito de sete camadas de economia e eficiência do Armes** (prefixo estável com cache, truncamento e poda, compactação, carregamento sob demanda, subagentes, roteamento por tier e regras de parada), por ablação, em um simulador determinístico com tokens estimados.
+Construímos um laboratório reproduzível (`bench/`) com sete tarefas de programação (três da rodada 1: básica, média, difícil; quatro da rodada 2: motor de regex com 275 testes diferenciais contra o `RegExp` nativo, fila de jobs com 5 bugs sutis de concorrência e estado, funcionalidade em base multiarquivo com cupons/estoque/imposto em aritmética exata, e um requisito ambíguo em que o certo é perguntar), cada uma com testes ocultos que dão nota objetiva, e medimos duas coisas. Primeiro, **o que três modelos Claude (Opus 5.5, Sonnet 5.5, Haiku 5.5) gastam e entregam** na mesma tarefa, com tokens lidos das transcrições reais. Segundo, **o efeito de sete camadas de economia e eficiência do Armes** (prefixo estável com cache, truncamento e poda, compactação, carregamento sob demanda, subagentes, roteamento por tier e regras de parada), por ablação, em um simulador determinístico com tokens estimados.
 
 Resultados principais, com a origem de cada número marcada:
 
-1. **[real]** Os três modelos acertaram 100% dos testes ocultos nas três tarefas. O custo, não a qualidade, separou os modelos: Opus custou 24x a 30x o Haiku e 2,3x a 2,4x o Sonnet na mesma tarefa. Com tarefas que todos resolvem, o teto de qualidade não discrimina; a conclusão válida é "para estas tarefas, o tier mais barato bastou", não "Haiku é tão bom quanto Opus".
+1. **[real, 80 execuções, n=5 para Haiku e Sonnet nas tarefas principais]** Nas sete tarefas, incluindo as quatro mais difíceis da rodada 2, **o Haiku acertou 100% dos testes ocultos em 34 de 35 execuções** (a exceção: 97,6% na tarefa difícil, por um atalho `@MIDNIGHT` em maiúsculas); Sonnet e Opus acertaram 100% em todas. O custo separou os modelos: Opus custou de 19x a 30x o Haiku e de 1,6x a 3,2x o Sonnet. **Não encontramos o ponto em que o tier barato deixa de bastar**: a conclusão válida é "para estas sete tarefas, o tier mais barato bastou", não "Haiku é tão bom quanto Opus".
+1b. **[real, calculado sobre as amostras]** A cascata barato-primeiro (Haiku, depois Sonnet, depois Opus quando o verificador reprova) custou de 87% a 97% menos que "sempre Opus" em todas as tarefas. Com verificador oculto (perfeito) a única escalada aconteceu na execução com 97,6% (economia de 87% nessa tarefa); com o verificador visível realista a falha passou sem ser detectada (economia de 96%, nota entregue 99,5). O risco de qualidade da cascata está no verificador, não no modelo.
+1c. **[real]** No requisito ambíguo, os 9 agentes (Haiku ×5, Sonnet ×3, Opus ×1) perguntaram em vez de adivinhar, com custo de US$ 0,004 (Haiku) a US$ 0,133 (Opus). Perguntar é barato; o erro a medir seria adivinhar errado, que não ocorreu.
 2. **[real]** Em subagentes Claude Code de poucos turnos, 29% a 73% do custo foi **escrita de cache do prefixo inicial** (31 mil a 76 mil tokens por execução). O prefixo grande é o maior custo fixo, e é onde um harness enxuto mais economiza (inferência a partir das medições, não ablação medida).
 3. **[simulado]** Prefixo estável com cache cortou o custo em 78% a 85% sobre um harness ingênuo sem cache. Ligar o cache com um bloco dinâmico no início do prompt cortou só 43% a 67%.
 4. **[simulado]** Carregar ferramentas e skills sob demanda deu mais 6% a 35% de economia sobre o cache (27% a 45% com prefixo grande), e um subagente leve de exploração deu mais 40% no cenário de exploração de código.
 5. **[simulado]** Poda e compactação **aumentaram** o custo em sessões curtas com cache ligado (+9% a +86% sobre o cache sozinho), porque quebram o prefixo; só reduziram o pico de contexto. Elas servem para o limite da janela, não para o custo.
 6. **[simulado]** O detector de "mesma falha repetida" parou uma sessão presa no turno 7 de 30 (−68% de custo) e **não interrompeu nenhuma sessão saudável**; limites fixos de turnos cortaram sessões saudáveis.
 7. **[real, rótulos do autor]** Um classificador LLM pequeno (Haiku) acertou 95,6% do tier em 45 pedidos inéditos; as regras desenhadas à mão acertaram 100% do conjunto em que foram desenhadas e só 68,9% nos pedidos inéditos (11 sub-roteados).
-8. **Pendente**: Pi básico e Armes com modelo real não foram medidos porque esta sessão não tinha chave de provedor. O runner está pronto (`bench/run-live.ts`).
+8. **Pendente**: Pi básico e Armes (camadas ligadas) com modelo real via OpenRouter não foram medidos porque a nuvem não tem a chave. O runner de um comando está pronto e **testado com provedor falso** (`node bench/run-all.mjs`, com teto de gasto `--budget-usd`); falta rodar no computador do Breno.
 
 ## 1. Objetivos e perguntas de pesquisa
 
@@ -50,7 +52,7 @@ Cada tarefa tem `TASK.md` (especificação em português), modelo inicial (`temp
 
 ### 3.3 Linhas de base com modelos reais
 
-Cada modelo (opus, sonnet, haiku) recebeu a mesma tarefa em uma pasta isolada, com o mesmo prompt, por um subagente do Claude Code (uma execução por célula). O uso (entrada, saída, cache lido, cache escrito) foi somado das transcrições dos subagentes (`bench/lib/transcript-usage.mjs`), por mensagem do modelo; o custo usa a tabela oficial; o tempo é o `duration_ms` informado pela ferramenta Agent. Limitações: o subagente carrega o prompt de sistema e as ferramentas do Claude Code (prefixo de 50 a 76 mil tokens), que não são os do Armes; uma execução por célula não permite estimar variância.
+Cada modelo (opus, sonnet, haiku) recebeu a mesma tarefa em uma pasta isolada, com o mesmo prompt, por um subagente do Claude Code. A rodada 1 fez uma execução por célula; a rodada 2 repetiu: Haiku ×5 em todas as 7 tarefas, Sonnet ×5 em 6 tarefas e ×3 em `ambig`, Opus ×3 em `orders` e `queue`, ×2 em `rx`, ×1 nas demais (o Opus foi limitado pelo orçamento: é de 19x a 30x mais caro que o Haiku). O IC95% usa a t de Student; com n=1 não há intervalo, e com n=2 ou 3 o IC é muito largo (leia como ordem de grandeza). O uso (entrada, saída, cache lido, cache escrito) foi somado das transcrições dos subagentes (`bench/lib/transcript-usage.mjs`), por mensagem do modelo; o custo usa a tabela oficial; o tempo é o `duration_ms` informado pela ferramenta Agent. Limitações: o subagente carrega o prompt de sistema e as ferramentas do Claude Code (prefixo de 50 a 76 mil tokens), que não são os do Armes.
 
 ### 3.4 Simulador de camadas
 
@@ -70,42 +72,72 @@ Roteamento: três conjuntos de pedidos rotulados por tier. `dev` (36) foi usado 
 
 ### 4.1 Linhas de base reais (P1)
 
-| Tarefa | Modelo | Nota oculta | Features | Turnos | Tool calls | Entrada | Saída | Cache lido | Cache escrito | Tempo (s) | Custo (US$) | LOC |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| basic | opus | 100 (45/45) | 6/6 | 6 | 6 | 12 | 6.4k | 280.1k | 61.5k | 52 | 0.491 | 175 |
-| basic | sonnet | 100 (45/45) | 6/6 | 4 | 4 | 8 | 4.2k | 160.1k | 59.2k | 29 | 0.206 | 171 |
-| basic | haiku | 100 (45/45) | 6/6 | 7 | 7 | 14 | 13.6k | 365.0k | 69.6k | 59 | 0.019 | 256 |
-| medium | opus | 100 (56/56) | 9/9 | 6 | 6 | 12 | 10.1k | 290.3k | 66.3k | 77 | 0.591 | 329 |
-| medium | sonnet | 100 (56/56) | 9/9 | 5 | 5 | 10 | 8.0k | 224.5k | 63.6k | 49 | 0.261 | 302 |
-| medium | haiku | 100 (56/56) | 9/9 | 8 | 8 | 16 | 20.7k | 446.6k | 76.3k | 83 | 0.024 | 401 |
-| hard | opus | 100 (42/42) | 4/4 | 4 | 4 | 8 | 5.5k | 142.9k | 52.6k | 47 | 0.402 | 136 |
-| hard | sonnet | 100 (42/42) | 4/4 | 4 | 4 | 8 | 3.2k | 137.7k | 50.4k | 25 | 0.172 | 105 |
-| hard | haiku | 100 (42/42) | 4/4 | 5 | 5 | 10 | 14.2k | 229.4k | 30.9k | 63 | 0.013 | 192 |
+| Tarefa | Modelo | n | Custo US$ média ± dp | IC95% custo | Nota média ± dp | % com 100% nos ocultos | Tempo médio (s) | Turnos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ambig | haiku | 5 | 0.004 ± 0.000 | [0.004; 0.005] | 100.0 ± 0.0 | 100% | 10 | 4.0 |
+| ambig | sonnet | 3 | 0.055 ± 0.004 | [0.045; 0.065] | 100.0 ± 0.0 | 100% | 8 | 3.3 |
+| ambig | opus | 1 | 0.133 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 13 | 4.0 |
+| basic | haiku | 5 | 0.018 ± 0.001 | [0.017; 0.020] | 100.0 ± 0.0 | 100% | 84 | 7.6 |
+| basic | sonnet | 5 | 0.189 ± 0.010 | [0.176; 0.201] | 100.0 ± 0.0 | 100% | 30 | 4.0 |
+| basic | opus | 1 | 0.491 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 52 | 6.0 |
+| hard | haiku | 5 | 0.017 ± 0.003 | [0.014; 0.020] | 99.5 ± 1.1 | 80% | 67 | 5.4 |
+| hard | sonnet | 5 | 0.176 ± 0.005 | [0.169; 0.183] | 100.0 ± 0.0 | 100% | 29 | 4.0 |
+| hard | opus | 1 | 0.402 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 47 | 4.0 |
+| medium | haiku | 5 | 0.030 ± 0.005 | [0.024; 0.036] | 100.0 ± 0.0 | 100% | 133 | 11.8 |
+| medium | sonnet | 5 | 0.248 ± 0.042 | [0.196; 0.300] | 100.0 ± 0.0 | 100% | 50 | 4.8 |
+| medium | opus | 1 | 0.591 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 77 | 6.0 |
+| orders | haiku | 5 | 0.017 ± 0.003 | [0.013; 0.020] | 100.0 ± 0.0 | 100% | 91 | 7.2 |
+| orders | sonnet | 5 | 0.182 ± 0.002 | [0.179; 0.185] | 100.0 ± 0.0 | 100% | 27 | 4.0 |
+| orders | opus | 3 | 0.317 ± 0.073 | [0.136; 0.497] | 100.0 ± 0.0 | 100% | 45 | 4.3 |
+| queue | haiku | 5 | 0.012 ± 0.002 | [0.010; 0.015] | 100.0 ± 0.0 | 100% | 45 | 7.4 |
+| queue | sonnet | 5 | 0.149 ± 0.001 | [0.147; 0.150] | 100.0 ± 0.0 | 100% | 14 | 4.0 |
+| queue | opus | 3 | 0.231 ± 0.082 | [0.028; 0.434] | 100.0 ± 0.0 | 100% | 23 | 4.0 |
+| rx | haiku | 5 | 0.032 ± 0.005 | [0.026; 0.038] | 100.0 ± 0.0 | 100% | 186 | 10.4 |
+| rx | sonnet | 5 | 0.273 ± 0.022 | [0.246; 0.300] | 100.0 ± 0.0 | 100% | 78 | 6.0 |
+| rx | opus | 2 | 0.873 ± 0.254 | [-1.412; 3.158] | 100.0 ± 0.0 | 100% | 307 | 11.0 |
 
 Razão de custo entre modelos (mesma tarefa, mesma nota):
 
 | Tarefa | Opus / Haiku | Sonnet / Haiku | Opus / Sonnet |
 | --- | --- | --- | --- |
-| basic | 26x | 11x | 2.4x |
-| medium | 24x | 11x | 2.3x |
-| hard | 30x | 13x | 2.3x |
+| ambig | 30x | 13x | 2.4x |
+| basic | 27x | 10x | 2.6x |
+| hard | 24x | 10x | 2.3x |
+| medium | 20x | 8x | 2.4x |
+| orders | 19x | 11x | 1.7x |
+| queue | 19x | 12x | 1.6x |
+| rx | 28x | 9x | 3.2x |
 
 Composição do custo (fração do total):
 
-| Tarefa | Modelo | Escrita de cache | Leitura de cache | Saída | Entrada direta | Total (US$) |
+| Tarefa | Modelo | Escrita de cache | Leitura de cache | Saída | Entrada direta | Total médio (US$) |
 | --- | --- | --- | --- | --- | --- | --- |
+| ambig | haiku | 44% | 38% | 18% | 0% | 0.004 |
+| ambig | opus | 55% | 25% | 20% | 0% | 0.133 |
+| ambig | sonnet | 63% | 24% | 12% | 0% | 0.055 |
+| basic | haiku | 43% | 20% | 37% | 0% | 0.018 |
 | basic | opus | 63% | 11% | 26% | 0% | 0.491 |
-| basic | sonnet | 72% | 8% | 20% | 0% | 0.206 |
-| basic | haiku | 45% | 19% | 36% | 0% | 0.019 |
-| medium | opus | 56% | 10% | 34% | 0% | 0.591 |
-| medium | sonnet | 61% | 9% | 30% | 0% | 0.261 |
-| medium | haiku | 39% | 18% | 43% | 0% | 0.024 |
+| basic | sonnet | 70% | 7% | 22% | 0% | 0.189 |
+| hard | haiku | 42% | 13% | 45% | 0% | 0.017 |
 | hard | opus | 65% | 7% | 27% | 0% | 0.402 |
-| hard | sonnet | 73% | 8% | 18% | 0% | 0.172 |
-| hard | haiku | 29% | 17% | 54% | 0% | 0.013 |
+| hard | sonnet | 72% | 8% | 21% | 0% | 0.176 |
+| medium | haiku | 33% | 23% | 44% | 0% | 0.030 |
+| medium | opus | 56% | 10% | 34% | 0% | 0.591 |
+| medium | sonnet | 59% | 8% | 34% | 0% | 0.248 |
+| orders | haiku | 26% | 23% | 51% | 0% | 0.017 |
+| orders | opus | 52% | 11% | 37% | 0% | 0.317 |
+| orders | sonnet | 72% | 8% | 21% | 0% | 0.182 |
+| queue | haiku | 30% | 29% | 41% | 0% | 0.012 |
+| queue | opus | 64% | 14% | 22% | 0% | 0.231 |
+| queue | sonnet | 83% | 9% | 8% | 0% | 0.149 |
+| rx | haiku | 21% | 22% | 57% | 0% | 0.032 |
+| rx | opus | 32% | 14% | 54% | 0% | 0.873 |
+| rx | sonnet | 53% | 9% | 38% | 0% | 0.273 |
 
 Observações:
-- Todos acertaram 100% nas três tarefas, então não há diferença de qualidade mensurável nesta bateria. Para separar os modelos pela qualidade, as tarefas precisam ser mais difíceis (ver melhorias).
+- A qualidade praticamente não separou os modelos: Sonnet e Opus 100% em todas as execuções; Haiku 100% em 34 de 35, com um 97,6%. As tarefas mais difíceis da rodada 2 (`rx`, `queue`, `orders`) não derrubaram o Haiku; o custo dele foi de US$ 0,012 a US$ 0,032 por execução, contra US$ 0,149 a US$ 0,273 do Sonnet e US$ 0,23 a US$ 0,87 do Opus (médias).
+- Os desvios-padrão de custo são pequenos para Haiku e Sonnet (coeficiente de variação de 1% a 17%), então as razões entre modelos são estáveis; no Opus, com n de 1 a 3, o IC é largo.
+- Sonnet e Opus resolveram quase tudo em 3 a 6 chamadas (escrevem o módulo inteiro de uma vez), enquanto o Haiku iterou mais (5 a 12 turnos) e levou mais tempo de relógio (45 a 186 s contra 14 a 78 s do Sonnet), embora custe menos.
 - O Haiku usou mais tokens de saída (de 2,6x a 4,5x o Sonnet) e escreveu mais código (192 a 401 linhas contra 105 a 302), mas ainda assim custou de 11x a 13x menos que o Sonnet.
 - O Sonnet foi o mais rápido e o mais enxuto em tokens de saída em todas as tarefas; o Opus gastou de 1,3x a 1,7x mais saída que o Sonnet e não ganhou nota.
 - A escrita de cache do prefixo inicial domina o custo dos modelos grandes. Esse é custo fixo do harness (prompt de sistema e ferramentas do Claude Code), não do trabalho.
@@ -227,25 +259,17 @@ O detector de repetição (G3) e a combinação (G4) param o cenário preso no t
 
 Cascata calculada sobre as linhas de base **reais** (haiku → sonnet → opus, escalando quando o verificador reprova):
 
-| Tarefa | Estratégia | Tentativas | Modelo final | Nota | Custo (US$) |
-| --- | --- | --- | --- | --- | --- |
-| basic | sempre haiku | haiku | haiku | 100 | 0.0191 |
-| basic | sempre sonnet | sonnet | sonnet | 100 | 0.2063 |
-| basic | sempre opus | opus | opus | 100 | 0.4913 |
-| basic | cascata (verificador visível) | haiku | haiku | 100 | 0.0191 |
-| basic | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0191 |
-| medium | sempre haiku | haiku | haiku | 100 | 0.0244 |
-| medium | sempre sonnet | sonnet | sonnet | 100 | 0.2610 |
-| medium | sempre opus | opus | opus | 100 | 0.5907 |
-| medium | cascata (verificador visível) | haiku | haiku | 100 | 0.0244 |
-| medium | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0244 |
-| hard | sempre haiku | haiku | haiku | 100 | 0.0133 |
-| hard | sempre sonnet | sonnet | sonnet | 100 | 0.1716 |
-| hard | sempre opus | opus | opus | 100 | 0.4021 |
-| hard | cascata (verificador visível) | haiku | haiku | 100 | 0.0133 |
-| hard | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0133 |
+| Tarefa | Sempre Opus | Sempre Sonnet | Sempre Haiku | Cascata, verificador oculto | Economia vs Opus | Cascata, verificador visível | Economia vs Opus | Nota entregue (visível) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ambig | 0.133 | 0.055 | 0.004 | 0.0044 | 97% | 0.0044 | 97% | 100.0 |
+| basic | 0.491 | 0.189 | 0.018 | 0.0184 | 96% | 0.0184 | 96% | 100.0 |
+| hard | 0.402 | 0.176 | 0.017 | 0.0521 | 87% | 0.0170 | 96% | 99.5 |
+| medium | 0.591 | 0.248 | 0.030 | 0.0300 | 95% | 0.0300 | 95% | 100.0 |
+| orders | 0.317 | 0.182 | 0.017 | 0.0166 | 95% | 0.0166 | 95% | 100.0 |
+| queue | 0.231 | 0.149 | 0.012 | 0.0124 | 95% | 0.0124 | 95% | 100.0 |
+| rx | 0.873 | 0.273 | 0.032 | 0.0317 | 96% | 0.0317 | 96% | 100.0 |
 
-Como o Haiku acertou 100% nas três tarefas, a cascata nunca escalou e custou o mesmo que "sempre Haiku", 96% a 97% menos que "sempre Opus". O teste decisivo da cascata (quanto custa errar no tier barato e ter de refazer) exige tarefas em que o Haiku falhe; não há dado aqui.
+A tabela acima é o **custo esperado** `c_Haiku + P(rejeita Haiku) × (c_Sonnet + P(rejeita Sonnet) × c_Opus)`, com probabilidades e custos vindos das execuções reais (medido, não simulado); a verificação é suposta de custo zero. O Haiku só foi reprovado em uma execução de 35, então a cascata quase nunca escala e custa o mesmo que "sempre Haiku": de 87% a 97% menos que "sempre Opus". Dois limites: (1) a estimativa de P(falha) do Haiku é de 1/35 com IC largo; a economia real depende de tarefas em que o Haiku falhe mais, que não encontramos; (2) com o verificador visível, a execução de 97,6% não foi detectada, e a nota entregue na tarefa `hard` ficou em 99,5 em média. O ganho vem do preço (Opus 19x a 30x o Haiku) e do verificador que decide a escalada, não de roteamento sofisticado.
 
 ## 5. Discussão
 
@@ -258,8 +282,9 @@ Como o Haiku acertou 100% nas três tarefas, a cascata nunca escalou e custou o 
 
 ## 6. Ameaças à validade
 
-- **Uma execução por célula** nas linhas de base reais: sem variância; as razões de custo são ordens de grandeza.
-- **Teto de qualidade**: 100% em todas as células; a bateria não discrimina qualidade entre os modelos.
+- **Amostras pequenas no Opus** (n=1 a 3) por custo; Haiku e Sonnet com n=5 (exceto `ambig` com Sonnet n=3). Os ICs do Opus são muito largos.
+- **Teto de qualidade**: 100% em quase todas as células; a bateria, mesmo com as quatro tarefas novas, não achou o limite do Haiku. Os resultados de economia da cascata valem para tarefas que o tier barato resolve; para tarefas mais difíceis que estas, não há dado.
+- **Tarefas escritas por nós**, com verificadores nossos: o Haiku pode ter se saído bem porque as especificações são completas e os testes ocultos seguem a especificação.
 - **Simulador**: tokens estimados por caracteres, não por tokenizador; o modelo é um roteiro (não decide, não erra, não se perde); o prefixo é sintético; o resumo da compactação e do subagente é extrativo e não escrito por um LLM; o cache é um modelo de prefixo comum sem TTL. Os ganhos devem ser lidos como cálculo de economia sob essas premissas, não como medição com modelo real.
 - **Recall simulado** mede se um fato estava no contexto, não se o modelo o usaria.
 - **Linhas de base com prefixo do Claude Code**: 31 a 76 mil tokens de prefixo, diferentes do Armes; comparações de custo absoluto com o Armes exigem o runner real.
@@ -272,7 +297,7 @@ Como o Haiku acertou 100% nas três tarefas, a cascata nunca escalou e custou o 
 ## 7. Melhorias e próximos passos
 
 1. **Rodar o runner real** (`bench/run-live.ts`) com a chave do OpenRouter: Pi básico, Armes sem camadas e Armes com camadas, nos três níveis, 3 repetições por célula. Isso transforma os números simulados em medidos.
-2. **Tarefas mais difíceis** (multiarquivo, base de código existente com bug, especificação com armadilhas) para separar os modelos por qualidade e testar a cascata de verdade.
+2. **Tarefas ainda mais difíceis** (base real grande com histórico, requisito que muda no meio, bugs que só aparecem sob carga) para achar onde o Haiku falha, e medir a cascata com falha real. As quatro tarefas da rodada 2 não bastaram.
 3. **Prefixo enxuto como meta explícita**: orçamento de tokens do prefixo por bancada, medido em cada versão (o maior custo fixo observado).
 4. **Poda e compactação acionadas por pressão de contexto**, com resumo escrito por um modelo leve e poda aprendida (AgentDiet, SWE-Pruner) como alternativa.
 5. **Classificador de tier**: regras só para casos óbvios, LLM pequeno para o resto, calibrar com mais rótulos de pessoas; medir a taxa de sub-roteamento por tier.
@@ -290,8 +315,11 @@ npx tsx bench/experiments/stop-rules.ts                # regras de parada
 npx tsx bench/experiments/routing.ts                   # roteamento
 npx tsx bench/experiments/cascade.ts                   # cascata sobre as linhas de base
 node bench/report.mjs && node bench/build-docs.mjs     # resultados.json, gráficos e documentos
-# com modelo real (pendente):
-OPENROUTER_API_KEY=... npx tsx bench/run-live.ts medium anthropic/claude-sonnet-5.5 --config armes
+# um comando, modelo real via OpenRouter, com teto de gasto (rodar no PC; pendente de execução):
+export OPENROUTER_API_KEY=...   # chave nova, com limite de crédito no OpenRouter
+node bench/run-all.mjs --budget-usd 3
+# testar sem chave e sem custo: node bench/run-all.mjs --faux
+node bench/collect-baselines.mjs && node bench/stats.mjs   # baselines Claude: coleta + média, desvio, IC95%, cascata
 ```
 
 As execuções dos subagentes Claude (linhas de base) não são reproduzíveis por script, porque dependem da ferramenta Agent do Claude Code; `bench/collect-baselines.mjs` registra os identificadores usados nesta rodada.

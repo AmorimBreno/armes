@@ -4,35 +4,63 @@ Origem de cada número: **real** = tokens lidos de transcrições de modelos rea
 
 ## Linhas de base reais
 
-| Tarefa | Modelo | Nota oculta | Features | Turnos | Tool calls | Entrada | Saída | Cache lido | Cache escrito | Tempo (s) | Custo (US$) | LOC |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| basic | opus | 100 (45/45) | 6/6 | 6 | 6 | 12 | 6.4k | 280.1k | 61.5k | 52 | 0.491 | 175 |
-| basic | sonnet | 100 (45/45) | 6/6 | 4 | 4 | 8 | 4.2k | 160.1k | 59.2k | 29 | 0.206 | 171 |
-| basic | haiku | 100 (45/45) | 6/6 | 7 | 7 | 14 | 13.6k | 365.0k | 69.6k | 59 | 0.019 | 256 |
-| medium | opus | 100 (56/56) | 9/9 | 6 | 6 | 12 | 10.1k | 290.3k | 66.3k | 77 | 0.591 | 329 |
-| medium | sonnet | 100 (56/56) | 9/9 | 5 | 5 | 10 | 8.0k | 224.5k | 63.6k | 49 | 0.261 | 302 |
-| medium | haiku | 100 (56/56) | 9/9 | 8 | 8 | 16 | 20.7k | 446.6k | 76.3k | 83 | 0.024 | 401 |
-| hard | opus | 100 (42/42) | 4/4 | 4 | 4 | 8 | 5.5k | 142.9k | 52.6k | 47 | 0.402 | 136 |
-| hard | sonnet | 100 (42/42) | 4/4 | 4 | 4 | 8 | 3.2k | 137.7k | 50.4k | 25 | 0.172 | 105 |
-| hard | haiku | 100 (42/42) | 4/4 | 5 | 5 | 10 | 14.2k | 229.4k | 30.9k | 63 | 0.013 | 192 |
+| Tarefa | Modelo | n | Custo US$ média ± dp | IC95% custo | Nota média ± dp | % com 100% nos ocultos | Tempo médio (s) | Turnos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ambig | haiku | 5 | 0.004 ± 0.000 | [0.004; 0.005] | 100.0 ± 0.0 | 100% | 10 | 4.0 |
+| ambig | sonnet | 3 | 0.055 ± 0.004 | [0.045; 0.065] | 100.0 ± 0.0 | 100% | 8 | 3.3 |
+| ambig | opus | 1 | 0.133 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 13 | 4.0 |
+| basic | haiku | 5 | 0.018 ± 0.001 | [0.017; 0.020] | 100.0 ± 0.0 | 100% | 84 | 7.6 |
+| basic | sonnet | 5 | 0.189 ± 0.010 | [0.176; 0.201] | 100.0 ± 0.0 | 100% | 30 | 4.0 |
+| basic | opus | 1 | 0.491 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 52 | 6.0 |
+| hard | haiku | 5 | 0.017 ± 0.003 | [0.014; 0.020] | 99.5 ± 1.1 | 80% | 67 | 5.4 |
+| hard | sonnet | 5 | 0.176 ± 0.005 | [0.169; 0.183] | 100.0 ± 0.0 | 100% | 29 | 4.0 |
+| hard | opus | 1 | 0.402 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 47 | 4.0 |
+| medium | haiku | 5 | 0.030 ± 0.005 | [0.024; 0.036] | 100.0 ± 0.0 | 100% | 133 | 11.8 |
+| medium | sonnet | 5 | 0.248 ± 0.042 | [0.196; 0.300] | 100.0 ± 0.0 | 100% | 50 | 4.8 |
+| medium | opus | 1 | 0.591 ± 0.000 | [–; –] | 100.0 ± 0.0 | 100% | 77 | 6.0 |
+| orders | haiku | 5 | 0.017 ± 0.003 | [0.013; 0.020] | 100.0 ± 0.0 | 100% | 91 | 7.2 |
+| orders | sonnet | 5 | 0.182 ± 0.002 | [0.179; 0.185] | 100.0 ± 0.0 | 100% | 27 | 4.0 |
+| orders | opus | 3 | 0.317 ± 0.073 | [0.136; 0.497] | 100.0 ± 0.0 | 100% | 45 | 4.3 |
+| queue | haiku | 5 | 0.012 ± 0.002 | [0.010; 0.015] | 100.0 ± 0.0 | 100% | 45 | 7.4 |
+| queue | sonnet | 5 | 0.149 ± 0.001 | [0.147; 0.150] | 100.0 ± 0.0 | 100% | 14 | 4.0 |
+| queue | opus | 3 | 0.231 ± 0.082 | [0.028; 0.434] | 100.0 ± 0.0 | 100% | 23 | 4.0 |
+| rx | haiku | 5 | 0.032 ± 0.005 | [0.026; 0.038] | 100.0 ± 0.0 | 100% | 186 | 10.4 |
+| rx | sonnet | 5 | 0.273 ± 0.022 | [0.246; 0.300] | 100.0 ± 0.0 | 100% | 78 | 6.0 |
+| rx | opus | 2 | 0.873 ± 0.254 | [-1.412; 3.158] | 100.0 ± 0.0 | 100% | 307 | 11.0 |
 
 | Tarefa | Opus / Haiku | Sonnet / Haiku | Opus / Sonnet |
 | --- | --- | --- | --- |
-| basic | 26x | 11x | 2.4x |
-| medium | 24x | 11x | 2.3x |
-| hard | 30x | 13x | 2.3x |
+| ambig | 30x | 13x | 2.4x |
+| basic | 27x | 10x | 2.6x |
+| hard | 24x | 10x | 2.3x |
+| medium | 20x | 8x | 2.4x |
+| orders | 19x | 11x | 1.7x |
+| queue | 19x | 12x | 1.6x |
+| rx | 28x | 9x | 3.2x |
 
-| Tarefa | Modelo | Escrita de cache | Leitura de cache | Saída | Entrada direta | Total (US$) |
+| Tarefa | Modelo | Escrita de cache | Leitura de cache | Saída | Entrada direta | Total médio (US$) |
 | --- | --- | --- | --- | --- | --- | --- |
+| ambig | haiku | 44% | 38% | 18% | 0% | 0.004 |
+| ambig | opus | 55% | 25% | 20% | 0% | 0.133 |
+| ambig | sonnet | 63% | 24% | 12% | 0% | 0.055 |
+| basic | haiku | 43% | 20% | 37% | 0% | 0.018 |
 | basic | opus | 63% | 11% | 26% | 0% | 0.491 |
-| basic | sonnet | 72% | 8% | 20% | 0% | 0.206 |
-| basic | haiku | 45% | 19% | 36% | 0% | 0.019 |
-| medium | opus | 56% | 10% | 34% | 0% | 0.591 |
-| medium | sonnet | 61% | 9% | 30% | 0% | 0.261 |
-| medium | haiku | 39% | 18% | 43% | 0% | 0.024 |
+| basic | sonnet | 70% | 7% | 22% | 0% | 0.189 |
+| hard | haiku | 42% | 13% | 45% | 0% | 0.017 |
 | hard | opus | 65% | 7% | 27% | 0% | 0.402 |
-| hard | sonnet | 73% | 8% | 18% | 0% | 0.172 |
-| hard | haiku | 29% | 17% | 54% | 0% | 0.013 |
+| hard | sonnet | 72% | 8% | 21% | 0% | 0.176 |
+| medium | haiku | 33% | 23% | 44% | 0% | 0.030 |
+| medium | opus | 56% | 10% | 34% | 0% | 0.591 |
+| medium | sonnet | 59% | 8% | 34% | 0% | 0.248 |
+| orders | haiku | 26% | 23% | 51% | 0% | 0.017 |
+| orders | opus | 52% | 11% | 37% | 0% | 0.317 |
+| orders | sonnet | 72% | 8% | 21% | 0% | 0.182 |
+| queue | haiku | 30% | 29% | 41% | 0% | 0.012 |
+| queue | opus | 64% | 14% | 22% | 0% | 0.231 |
+| queue | sonnet | 83% | 9% | 8% | 0% | 0.149 |
+| rx | haiku | 21% | 22% | 57% | 0% | 0.032 |
+| rx | opus | 32% | 14% | 54% | 0% | 0.873 |
+| rx | sonnet | 53% | 9% | 38% | 0% | 0.273 |
 
 ![](charts/baseline-basic.svg)
 ![](charts/baseline-medium.svg)
@@ -222,24 +250,20 @@ Origem de cada número: **real** = tokens lidos de transcrições de modelos rea
 
 ## Cascata (sobre baselines reais)
 
-| Tarefa | Estratégia | Tentativas | Modelo final | Nota | Custo (US$) |
-| --- | --- | --- | --- | --- | --- |
-| basic | sempre haiku | haiku | haiku | 100 | 0.0191 |
-| basic | sempre sonnet | sonnet | sonnet | 100 | 0.2063 |
-| basic | sempre opus | opus | opus | 100 | 0.4913 |
-| basic | cascata (verificador visível) | haiku | haiku | 100 | 0.0191 |
-| basic | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0191 |
-| medium | sempre haiku | haiku | haiku | 100 | 0.0244 |
-| medium | sempre sonnet | sonnet | sonnet | 100 | 0.2610 |
-| medium | sempre opus | opus | opus | 100 | 0.5907 |
-| medium | cascata (verificador visível) | haiku | haiku | 100 | 0.0244 |
-| medium | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0244 |
-| hard | sempre haiku | haiku | haiku | 100 | 0.0133 |
-| hard | sempre sonnet | sonnet | sonnet | 100 | 0.1716 |
-| hard | sempre opus | opus | opus | 100 | 0.4021 |
-| hard | cascata (verificador visível) | haiku | haiku | 100 | 0.0133 |
-| hard | cascata (verificador oculto = oráculo) | haiku | haiku | 100 | 0.0133 |
+| Tarefa | Sempre Opus | Sempre Sonnet | Sempre Haiku | Cascata, verificador oculto | Economia vs Opus | Cascata, verificador visível | Economia vs Opus | Nota entregue (visível) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ambig | 0.133 | 0.055 | 0.004 | 0.0044 | 97% | 0.0044 | 97% | 100.0 |
+| basic | 0.491 | 0.189 | 0.018 | 0.0184 | 96% | 0.0184 | 96% | 100.0 |
+| hard | 0.402 | 0.176 | 0.017 | 0.0521 | 87% | 0.0170 | 96% | 99.5 |
+| medium | 0.591 | 0.248 | 0.030 | 0.0300 | 95% | 0.0300 | 95% | 100.0 |
+| orders | 0.317 | 0.182 | 0.017 | 0.0166 | 95% | 0.0166 | 95% | 100.0 |
+| queue | 0.231 | 0.149 | 0.012 | 0.0124 | 95% | 0.0124 | 95% | 100.0 |
+| rx | 0.873 | 0.273 | 0.032 | 0.0317 | 96% | 0.0317 | 96% | 100.0 |
+
+## Estatística das execuções reais (n repetido)
+
+Ver `bench/runs/stats.md` (gerado por `node bench/stats.mjs`). Sonnet/Opus com n pequeno têm IC95% largo.
 
 ## Pendente
 
-- Pi básico e Armes com modelo real: sem chave de provedor nesta sessão. Runner: `OPENROUTER_API_KEY=... npx tsx bench/run-live.ts <basic|medium|hard> <modelo> --config baseline|armes`.
+- Pi básico e Armes com modelo real: a nuvem não tem a chave. Runner de um comando, testado com `--faux`: `export OPENROUTER_API_KEY=...; node bench/run-all.mjs --budget-usd 3`.
