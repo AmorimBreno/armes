@@ -1,0 +1,1 @@
+{"id":"m3-lume","title":"Linguagem Lume: lexer → parser → interpretador com interfaces fixadas","family":"camadas","forbid":"\\bfrom\\s+['\"](?!\\.{1,2}/|node:)[^'\"]+['\"]|\\brequire\\s*\\(|\\bnew Function\\b|\\beval\\s*\\("}

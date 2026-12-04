@@ -33,7 +33,7 @@ export function prepare(taskDir, useRef) {
 }
 
 function runTests(d, file) {
-  const r = spawnSync('node', ['--test', '--test-reporter=tap', file], { cwd: d, encoding: 'utf8', timeout: 240000 });
+  const r = spawnSync('node', ['--test', '--test-timeout=30000', '--test-reporter=tap', file], { cwd: d, encoding: 'utf8', timeout: 120000 });
   const out = (r.stdout || '') + (r.stderr || '');
   return { ok: r.status === 0, ...tap(out), out };
 }
