@@ -1,0 +1,1 @@
+{"id":"m1-utilkit","title":"Biblioteca de utilidades: 5 módulos independentes atrás de uma fachada","family":"independentes","forbid":"\\bfrom\\s+['\"](?!\\.{1,2}/|node:)[^'\"]+['\"]|\\brequire\\s*\\("}
