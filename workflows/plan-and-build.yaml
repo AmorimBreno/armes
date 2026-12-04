@@ -1,0 +1,57 @@
+# Workflow de 2 fases COM FERRAMENTAS (L1): o Planner lê a pasta do projeto (só leitura), o humano aprova o
+# plano e o Implementer grava os arquivos de verdade na pasta do projeto, com as permissões do modo atual
+# (no modo default, gravar arquivo pede aprovação: evento `permission`, resposta em POST /api/permission).
+# Pasta do projeto: --project na CLI, ARMES_PROJECT, `project:` na config ou .armes/projeto.
+# Cada turno do agente é uma chamada ao modelo e conta em stop.maxIterations (este fluxo usa ~6 no demo).
+name: plan-and-build
+
+state:
+  plan: { type: text, label: Plano }
+  build: { type: text, label: Execução }
+
+start: plan
+nodes:
+  - id: plan
+    type: task
+    agent: Planner
+    papel: orquestrador
+    tier: heavy
+    tools: read          # read_file e list_dir: o plano é feito olhando o código
+    maxTurns: 6
+    writes: plan
+    system: |
+      Você é o Planner do Armes. Leia o que precisar da pasta do projeto e produza um plano técnico curto
+      em português: objetivo, decisões principais, passos numerados (máx. 6) e riscos. Sem código.
+    prompt: |
+      Tarefa: {{task}}
+      {{feedback}}
+    next: approve
+
+  - id: approve
+    type: approval
+    message: "Aprovar o plano antes de executar no projeto?"
+    show: plan
+    revise: plan
+    maxRevisions: 5
+    approvedMessage: "Plano aprovado. O Implementer vai trabalhar na pasta do projeto."
+    next: build
+
+  - id: build
+    type: task
+    agent: Implementer
+    tier: light
+    tools: true          # read_file, write_file, edit_file, list_dir, bash
+    maxTurns: 12
+    writes: build
+    system: |
+      Você é o Implementer do Armes. Siga o plano aprovado à risca: grave os arquivos na pasta do projeto
+      com as ferramentas, confira o resultado e termine com um resumo curto do que mudou.
+    prompt: |
+      Tarefa: {{task}}
+
+      Plano aprovado:
+      {{state.plan}}
+    next: done
+
+  - id: done
+    type: end

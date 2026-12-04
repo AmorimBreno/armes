@@ -1,4 +1,5 @@
 /** Respostas simuladas do modo demonstração (sem chave, sem rede). */
+import { fauxText, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
 
 function topic(task: string): string {
   const t = task.trim().replace(/\s+/g, " ");
@@ -127,4 +128,44 @@ ${rows || "- (sem dados de agentes)"}
 - Resultado: ${facts.outcome ?? "ok"}.
 
 A parte cara (raciocínio) ficou só no planejamento; a implementação rodou no modelo barato.`;
+}
+
+// ---------------------------------------------------------------- agente com ferramentas (L1), modo demo
+
+/** Arquivo citado na tarefa (`hello.txt`, `src/x.ts`...), relativo e sem `..`; senão `armes-demo.md`. */
+export function demoFileOf(task: string): string {
+  const m = task.match(/(?:^|[\s"'`(])((?:[\w-]+\/)*[\w-]+\.(?:txt|md|ts|tsx|js|mjs|cjs|json|py|html|css|yaml|yml|sh))\b/i);
+  return m ? m[1] : "armes-demo.md";
+}
+
+function demoFileContent(file: string, task: string): string {
+  const t = topic(task);
+  if (/\.md$/i.test(file)) return `# ${t}\n\nArquivo criado pelo Armes no modo demo, depois do plano aprovado.\n`;
+  if (/\.(ts|tsx|js|mjs|cjs)$/i.test(file))
+    return `// ${t}\n// criado pelo Armes (modo demo)\nexport function run(value) {\n  if (!String(value).trim()) throw new Error("entrada vazia");\n  return String(value).trim().toUpperCase();\n}\n`;
+  return `Olá! Arquivo criado pelo Armes (modo demo).\nTarefa: ${t}\n`;
+}
+
+/**
+ * Roteiro determinístico do agente com ferramentas no modo demo (L1). Só leitura (Planner com `tools: read`):
+ * lista a pasta do projeto e devolve o plano. Com escrita: grava o arquivo citado na tarefa (passa pela
+ * permissão `ask` no modo default), relê para conferir e resume. Se a gravação for negada, diz isso e para.
+ */
+export function demoToolTurn(agent: string, task: string, tools: string[], ctx: Context, facts: DemoFacts = {}): string | FauxContentBlock[] {
+  const turn = ctx.messages.filter((m) => m.role === "assistant").length;
+  const last = ctx.messages[ctx.messages.length - 1];
+  const result = last?.role === "toolResult" ? last.content.map((c) => (c.type === "text" ? c.text : "")).join("") : "";
+  if (!tools.includes("write_file")) {
+    if (turn === 0 && tools.includes("list_dir")) return [fauxText("Vejo o que já existe na pasta do projeto."), fauxToolCall("list_dir", { path: "." })];
+    const seen = result.trim() ? result.trim().split("\n").length : 0;
+    return `${demoReply(agent, task, facts)}\n\n_Pasta do projeto lida antes de planejar: ${seen ? `${seen} item(ns)` : "vazia"}._`;
+  }
+  const file = demoFileOf(task);
+  if (turn === 0) return [fauxText(`Gravo \`${file}\` seguindo o plano.`), fauxToolCall("write_file", { path: file, content: demoFileContent(file, task) })];
+  if (turn === 1) {
+    if (/^erro/.test(result)) return `Não consegui gravar \`${file}\`: ${result.replace(/^erro:\s*/, "")}. Nada foi alterado no projeto.`;
+    return [fauxText("Confiro o que foi gravado."), fauxToolCall("read_file", { path: file })];
+  }
+  const bytes = Buffer.byteLength(result, "utf8");
+  return `Criei \`${file}\` (${bytes} bytes) na pasta do projeto e conferi o conteúdo.\n\n- Arquivo: \`${file}\`\n- Próximo passo: revisar o texto e ajustar se precisar.`;
 }

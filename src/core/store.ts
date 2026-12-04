@@ -1,7 +1,22 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentInfo, ArmesEvent, RunInfo, StoredEvent } from "./types.js";
+import type { AgentInfo, CoreEvent, RunInfo, StoredEvent } from "./types.js";
+
+/** Linha da tabela `sessions` com os totais calculados (a `Session` monta o `SessionInfo` da API). */
+export interface SessionRow {
+  id: string;
+  title: string;
+  startedAt: number;
+  lastEventAt: number;
+  chatUsd: number;
+  runsUsd: number;
+  runs: number;
+  project?: string;
+}
+
+/** Sessão que recebe os eventos gravados antes de T16 (sem sessão). */
+export const LEGACY_SESSION = "legado";
 
 /** Log de execuções, passos e eventos em SQLite (WAL). */
 export class Store {
@@ -27,6 +42,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS checkpoints (
         run_id TEXT PRIMARY KEY, ts INTEGER, seq INTEGER, payload TEXT
       );
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY, title TEXT, started_at INTEGER, last_event_at INTEGER, chat_usd REAL DEFAULT 0, project TEXT
+      );
     `);
     // Bancos criados por versões anteriores ganham as colunas novas.
     this.addColumn("runs", "active_ms", "INTEGER DEFAULT 0");
@@ -35,6 +53,87 @@ export class Store {
     this.addColumn("steps", "agent_id", "TEXT");
     this.addColumn("steps", "papel", "TEXT");
     this.addColumn("steps", "ramo", "TEXT");
+    // T16: sessões (conversas) com numeração própria dos eventos
+    this.addColumn("events", "session_id", "TEXT");
+    this.addColumn("events", "sseq", "INTEGER");
+    this.addColumn("runs", "session_id", "TEXT");
+    this.db.exec("CREATE INDEX IF NOT EXISTS events_session ON events(session_id, sseq)");
+    this.migrateLegacy();
+  }
+
+  /** Eventos e execuções de antes de T16 (sem sessão) vão para uma sessão "legado", numerados na ordem do log. */
+  private migrateLegacy() {
+    const rows = this.db.prepare("SELECT seq, ts FROM events WHERE session_id IS NULL ORDER BY seq").all() as { seq: number; ts: number }[];
+    if (!rows.length) return;
+    this.db.exec("BEGIN");
+    try {
+      const had = this.db.prepare("SELECT COALESCE(MAX(sseq), 0) AS n FROM events WHERE session_id = ?").get(LEGACY_SESSION) as { n: number };
+      const upd = this.db.prepare("UPDATE events SET session_id = ?, sseq = ? WHERE seq = ?");
+      rows.forEach((r, i) => upd.run(LEGACY_SESSION, had.n + i + 1, r.seq));
+      this.db.prepare("UPDATE runs SET session_id = ? WHERE session_id IS NULL").run(LEGACY_SESSION);
+      const first = this.db.prepare("SELECT payload FROM events WHERE session_id = ? AND type = 'message' ORDER BY sseq").all(LEGACY_SESSION) as { payload: string }[];
+      const user = first.map((r) => JSON.parse(r.payload)).find((m) => m.role === "user");
+      this.db
+        .prepare(`INSERT INTO sessions (id, title, started_at, last_event_at) VALUES (?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET last_event_at = MAX(last_event_at, excluded.last_event_at)`)
+        .run(LEGACY_SESSION, user ? String(user.text).slice(0, 80) : "Histórico anterior às sessões", rows[0].ts, rows[rows.length - 1].ts);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  // ---------------------------------------------------------------- sessões (T16)
+
+  createSession(id: string, ts: number, project?: string) {
+    this.db.prepare("INSERT OR IGNORE INTO sessions (id, title, started_at, last_event_at, project) VALUES (?,?,?,?,?)").run(id, "", ts, ts, project ?? null);
+  }
+
+  /** Sessão com o evento mais recente (a que o app retoma ao abrir). */
+  latestSession(): SessionRow | undefined {
+    const r = this.db.prepare("SELECT id FROM sessions ORDER BY last_event_at DESC, rowid DESC LIMIT 1").get() as { id: string } | undefined;
+    return r && this.getSession(r.id);
+  }
+
+  getSession(id: string): SessionRow | undefined {
+    return this.listSessions(id)[0];
+  }
+
+  /** Sessões da mais recente para a mais antiga, com o custo somado das execuções e da conversa. */
+  listSessions(only?: string): SessionRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.title, s.started_at, s.last_event_at, s.chat_usd, s.project,
+           (SELECT COALESCE(SUM(total_usd), 0) FROM runs r WHERE r.session_id = s.id) AS runs_usd,
+           (SELECT COUNT(*) FROM runs r WHERE r.session_id = s.id) AS runs
+         FROM sessions s ${only ? "WHERE s.id = ?" : ""} ORDER BY s.last_event_at DESC, s.rowid DESC`,
+      )
+      .all(...(only ? [only] : [])) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title ?? "",
+      startedAt: r.started_at,
+      lastEventAt: r.last_event_at,
+      chatUsd: r.chat_usd ?? 0,
+      runsUsd: r.runs_usd ?? 0,
+      runs: r.runs ?? 0,
+      ...(r.project ? { project: r.project } : {}),
+    }));
+  }
+
+  addSessionChatUsd(id: string, usd: number) {
+    this.db.prepare("UPDATE sessions SET chat_usd = COALESCE(chat_usd, 0) + ? WHERE id = ?").run(usd, id);
+  }
+
+  /** Eventos de uma sessão com `sseq > after`, na ordem. */
+  sessionEvents(id: string, afterSseq = 0): StoredEvent[] {
+    const rows = this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE session_id = ? AND sseq > ? ORDER BY sseq`).all(id, afterSseq) as any[];
+    return rows.map((r) => this.toEvent(r));
+  }
+
+  private toEvent(r: { seq: number; ts: number; session_id?: string | null; sseq?: number | null; payload: string }): StoredEvent {
+    return { ...JSON.parse(r.payload), seq: r.seq, ts: r.ts, ...(r.session_id ? { session: r.session_id, sseq: r.sseq } : {}) };
   }
 
   private addColumn(table: string, col: string, decl: string) {
@@ -45,15 +144,15 @@ export class Store {
   saveRun(r: RunInfo) {
     this.db
       .prepare(
-        `INSERT INTO runs (id, task, workflow, status, stop_reason, iterations, total_usd, started_at, ended_at, active_ms, cost_estimated)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO runs (id, task, workflow, status, stop_reason, iterations, total_usd, started_at, ended_at, active_ms, cost_estimated, session_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET status=excluded.status, stop_reason=excluded.stop_reason,
          iterations=excluded.iterations, total_usd=excluded.total_usd, ended_at=excluded.ended_at,
          active_ms=excluded.active_ms, cost_estimated=excluded.cost_estimated`,
       )
       .run(
         r.id, r.task, r.workflow, r.status, r.stopReason ?? null, r.iterations, r.totalUsd,
-        r.startedAt, r.endedAt ?? null, Math.round(r.activeMs), r.costEstimated ? 1 : 0,
+        r.startedAt, r.endedAt ?? null, Math.round(r.activeMs), r.costEstimated ? 1 : 0, r.session ?? null,
       );
   }
 
@@ -83,6 +182,7 @@ export class Store {
       activeMs: r.active_ms ?? 0,
       startedAt: r.started_at,
       endedAt: r.ended_at ?? undefined,
+      ...(r.session_id ? { session: r.session_id } : {}),
     };
   }
 
@@ -113,31 +213,38 @@ export class Store {
     return r ? (JSON.parse(r.payload) as T) : undefined;
   }
 
-  appendEvent(runId: string | undefined, e: ArmesEvent): StoredEvent {
+  /**
+   * Grava um evento. Com `sessionId`, numera dentro da sessão (`sseq`), atualiza a hora do último evento e,
+   * na primeira mensagem do usuário, o título da sessão.
+   */
+  appendEvent(runId: string | undefined, e: CoreEvent, sessionId?: string): StoredEvent {
     const ts = Date.now();
+    let sseq: number | null = null;
+    if (sessionId) {
+      sseq = (this.db.prepare("SELECT COALESCE(MAX(sseq), 0) + 1 AS n FROM events WHERE session_id = ?").get(sessionId) as { n: number }).n;
+      this.db.prepare("UPDATE sessions SET last_event_at = ? WHERE id = ?").run(ts, sessionId);
+      if (e.type === "message" && e.role === "user" && !e.queued)
+        this.db.prepare("UPDATE sessions SET title = ? WHERE id = ? AND (title IS NULL OR title = '')").run(e.text.replace(/\s+/g, " ").slice(0, 80), sessionId);
+    }
     const r = this.db
-      .prepare(`INSERT INTO events (ts, run_id, type, payload) VALUES (?,?,?,?)`)
-      .run(ts, runId ?? null, e.type, JSON.stringify(e));
-    return { ...e, seq: Number(r.lastInsertRowid), ts } as StoredEvent;
+      .prepare(`INSERT INTO events (ts, run_id, type, payload, session_id, sseq) VALUES (?,?,?,?,?,?)`)
+      .run(ts, runId ?? null, e.type, JSON.stringify(e), sessionId ?? null, sseq);
+    return { ...e, seq: Number(r.lastInsertRowid), ts, ...(sessionId ? { session: sessionId, sseq: sseq! } : {}) } as StoredEvent;
   }
 
   events(afterSeq = 0): StoredEvent[] {
-    const rows = this.db.prepare(`SELECT seq, ts, payload FROM events WHERE seq > ? ORDER BY seq`).all(afterSeq) as {
-      seq: number;
-      ts: number;
-      payload: string;
-    }[];
-    return rows.map((r) => ({ ...JSON.parse(r.payload), seq: r.seq, ts: r.ts }));
+    const rows = this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE seq > ? ORDER BY seq`).all(afterSeq) as any[];
+    return rows.map((r) => this.toEvent(r));
   }
 
   eventsOf(runId: string): StoredEvent[] {
-    const rows = this.db.prepare(`SELECT seq, ts, payload FROM events WHERE run_id = ? ORDER BY seq`).all(runId) as any[];
-    return rows.map((r) => ({ ...JSON.parse(r.payload), seq: r.seq, ts: r.ts }));
+    const rows = this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE run_id = ? ORDER BY seq`).all(runId) as any[];
+    return rows.map((r) => this.toEvent(r));
   }
 
   lastEvent(type: string): StoredEvent | undefined {
-    const r = this.db.prepare(`SELECT seq, ts, payload FROM events WHERE type = ? ORDER BY seq DESC LIMIT 1`).get(type) as any;
-    return r && { ...JSON.parse(r.payload), seq: r.seq, ts: r.ts };
+    const r = this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE type = ? ORDER BY seq DESC LIMIT 1`).get(type) as any;
+    return r && this.toEvent(r);
   }
 
   stepsOf(runId: string) {

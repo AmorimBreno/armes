@@ -50,7 +50,7 @@ export type AskDecision = "allow" | "deny";
  */
 export type AskHandler = (req: AskRequest, signal: AbortSignal) => AskDecision | boolean | Promise<AskDecision | boolean>;
 /** Quem fechou a decisão registrada na auditoria. */
-export type DecidedBy = "policy" | "human" | "timeout" | "no_handler" | "error" | "sync_pending";
+export type DecidedBy = "policy" | "human" | "timeout" | "no_handler" | "error" | "sync_pending" | "aborted";
 /** Tempo padrão de espera por uma resposta humana; ao esgotar, nega. */
 export const DEFAULT_ASK_TIMEOUT_MS = 300_000;
 
@@ -770,6 +770,9 @@ export class AuditLog {
     this.db.prepare("INSERT INTO tool_calls (ts, tool, args, action, reason, approved, ms, decided_by, ask_id, wait_ms) VALUES (?,?,?,?,?,?,?,?,?,?)").run(
       e.ts, e.tool, e.args.slice(0, 2000), e.action, e.reason, e.approved === undefined ? null : e.approved ? 1 : 0, e.ms ?? null, e.decidedBy ?? null, e.askId ?? null, e.waitMs ?? null);
   }
+  close() {
+    this.db.close();
+  }
   all(): AuditEntry[] {
     return (this.db.prepare("SELECT * FROM tool_calls ORDER BY id").all() as any[]).map((r) => ({
       ts: r.ts, tool: r.tool, args: r.args, action: r.action, reason: r.reason, approved: r.approved === null ? undefined : !!r.approved, ms: r.ms ?? undefined,
@@ -780,3 +783,23 @@ export class AuditLog {
 
 /** Para execuções sem humano (benchmarks): nada pede aprovação, mas as proibições continuam valendo. */
 export const AUTONOMOUS_POLICY: PermissionPolicy = { ...DEFAULT_POLICY, bash: { ...DEFAULT_POLICY.bash, ask: [] } };
+
+/**
+ * Política de cada modo de permissão do app (L1/T15; nomes do Claude Code):
+ * - `default`: gravar/editar arquivo pede aprovação; bash como `DEFAULT_POLICY` (rm, mv, git, npm... pedem);
+ * - `acceptEdits`: edições liberadas; bash como `DEFAULT_POLICY`;
+ * - `plan`: só leitura (gravar, editar e bash negados sem perguntar);
+ * - `autonomous`: nada pergunta (`AUTONOMOUS_POLICY`); as proibições continuam valendo.
+ */
+export function policyForMode(mode: "default" | "acceptEdits" | "plan" | "autonomous"): PermissionPolicy {
+  switch (mode) {
+    case "default":
+      return { ...DEFAULT_POLICY, tools: { ...DEFAULT_POLICY.tools, write_file: "ask", edit_file: "ask" } };
+    case "acceptEdits":
+      return DEFAULT_POLICY;
+    case "plan":
+      return { ...DEFAULT_POLICY, tools: { ...DEFAULT_POLICY.tools, write_file: "deny", edit_file: "deny", bash: "deny" } };
+    case "autonomous":
+      return AUTONOMOUS_POLICY;
+  }
+}

@@ -1,4 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { runAgentLoop, type TurnDriver, type TurnUsage } from "../agent/loop.js";
+import { AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
+import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
 import { StopGuard } from "./guard.js";
@@ -16,9 +22,57 @@ import {
   type TaskRequest,
   type TaskResult,
 } from "./graph/index.js";
-import { LlmAbortError, type Llm, type LlmCall, type LlmResult } from "./llm.js";
-import type { Store } from "./store.js";
-import type { AgentInfo, ArmesConfig, ArmesEvent, Papel, RunInfo, RunStatus, StoredEvent, Tier, Usage, WorkflowDef } from "./types.js";
+import { LlmAbortError, type AgentDriverSpec, type Llm, type LlmCall, type LlmResult } from "./llm.js";
+import { ROOT } from "./config.js";
+import type { SessionRow, Store } from "./store.js";
+import { clipOutput, rememberKey, summarizeArgs, toolLine, toolOutcome, toolPath, toolSchemas, toolsOf } from "./tool-events.js";
+import {
+  PERMISSION_MODES,
+  PROTOCOL_VERSION,
+  type AgentInfo,
+  type ArmesConfig,
+  type ArmesEvent,
+  type CoreEvent,
+  type CoreFeature,
+  type Papel,
+  type PermissionEvent,
+  type PermissionMode,
+  type RunInfo,
+  type RunStatus,
+  type SessionInfo,
+  type StoredEvent,
+  type Tier,
+  type ToolEvent,
+  type ToolName,
+  type Usage,
+  type WorkflowDef,
+} from "./types.js";
+
+/** Opções da `Session` além da config, do workflow, do modelo e do log. */
+export interface SessionOptions {
+  now?: () => number;
+  /** pasta do projeto onde os agentes com ferramentas trabalham (padrão: `project` da config ou `.armes/projeto`) */
+  project?: string;
+  /** auditoria das ferramentas (padrão: em memória) */
+  audit?: AuditLog;
+  /** modo de permissão inicial (padrão: `permissions.mode` da config ou `default`) */
+  permissionMode?: PermissionMode;
+  /** espera pela resposta humana a um pedido `ask` antes de negar (padrão: config ou 5 min) */
+  askTimeoutMs?: number;
+  /** motorista de turnos do agente com ferramentas (testes); padrão: `llm.agentDriver` */
+  toolDriver?: (spec: AgentDriverSpec) => TurnDriver;
+}
+
+/** Recursos do protocolo que este núcleo entrega (`/api/info` → `features`). */
+export const FEATURES: CoreFeature[] = ["tools", "permission", "permission-mode", "sessions", "queue", "graph-events"];
+
+/** Pedido de aprovação de ferramenta esperando o humano. */
+interface PendingAsk {
+  ev: PermissionEvent;
+  key: string;
+  agent: AgentInfo;
+  settle(status: "allowed" | "denied" | "expired", by: NonNullable<PermissionEvent["decidedBy"]>, remember?: "session"): void;
+}
 
 type Decision = ApprovalDecision;
 
@@ -49,7 +103,7 @@ Como o Armes funciona, se perguntarem: o Planner (modelo pesado) faz o plano, o 
  * conduz o grafo (src/core/graph), aplica as regras de parada e resume o resultado.
  */
 export class Session {
-  private listeners = new Set<(e: StoredEvent | (ArmesEvent & { seq?: undefined })) => void>();
+  private listeners = new Set<(e: StoredEvent | (CoreEvent & { seq?: undefined; session?: string })) => void>();
   private run?: RunInfo;
   private guard?: StopGuard;
   private pending?: { resolve: (d: Decision) => void };
@@ -65,16 +119,61 @@ export class Session {
   private inflight = 0;
   /** no modo demo o provedor falso guarda uma resposta por vez: as chamadas começam uma de cada vez */
   private demoGate: Promise<void> = Promise.resolve();
+  /** sessão (conversa) atual: todo evento gravado leva o id e a numeração dela (T16) */
+  private sid!: string;
+  private project: string;
+  private permMode: PermissionMode;
+  private askTimeoutMs?: number;
+  private audit: AuditLog;
+  private toolDriver?: SessionOptions["toolDriver"];
+  /** pedidos `ask` esperando o humano, por id */
+  private asks = new Map<string, PendingAsk>();
+  /** regras "lembrar nesta sessão": `<sessão>|<ferramenta ou comando>` */
+  private remembered = new Set<string>();
+  /** espaços de trabalho dos agentes com ferramentas em andamento (troca de modo vale na hora) */
+  private workspaces = new Map<Workspace, { fixed: boolean }>();
+  /** mensagens que chegaram durante uma execução (atendidas em ordem quando ela termina) */
+  private queue: { id: string; text: string }[] = [];
 
   constructor(
     private cfg: ArmesConfig,
     private wf: WorkflowDef,
     private llm: Llm,
     private store: Store,
-    opts: { now?: () => number } = {},
+    opts: SessionOptions = {},
   ) {
     this.now = opts.now ?? Date.now;
     this.graph = compileGraph(wf);
+    this.project = resolve(opts.project ?? defaultProject(cfg));
+    this.permMode = opts.permissionMode ?? cfg.permissions?.mode ?? "default";
+    if (!PERMISSION_MODES.includes(this.permMode)) throw new Error(`modo de permissão inválido: ${this.permMode}`);
+    this.askTimeoutMs = opts.askTimeoutMs ?? cfg.permissions?.askTimeoutMs;
+    this.audit = opts.audit ?? new AuditLog();
+    this.toolDriver = opts.toolDriver;
+    const last = store.latestSession();
+    if (last) {
+      this.sid = last.id;
+      if (last.project && !opts.project) this.project = last.project;
+    } else this.openSession();
+  }
+
+  /** Cria uma sessão nova (vazia) e passa a gravar nela. */
+  private openSession() {
+    this.sid = randomUUID();
+    this.store.createSession(this.sid, this.now(), this.project);
+  }
+
+  /** Id da sessão atual. */
+  get sessionId() {
+    return this.sid;
+  }
+
+  get projectDir() {
+    return this.project;
+  }
+
+  get permissionMode() {
+    return this.permMode;
   }
 
   get mode() {
@@ -110,11 +209,26 @@ export class Session {
       tiers: Object.fromEntries((["heavy", "medium", "light"] as Tier[]).map((t) => [t, this.cfg.tiers[t].model])),
       stop: this.cfg.stop,
       busy: this.busy,
+      // T16: versão do protocolo, recursos, sessão atual, pasta do projeto, modo de permissão e fila
+      protocol: PROTOCOL_VERSION,
+      features: FEATURES,
+      session: this.sid,
+      project: this.project,
+      permissionMode: this.permMode,
+      permissionModes: PERMISSION_MODES,
+      queue: this.queue.length,
+      pendingPermissions: [...this.asks.values()].map((a) => a.ev.id),
     };
   }
 
+  /** Log global (todas as sessões), com `seq` global. */
   history(afterSeq = 0) {
     return this.store.events(afterSeq);
+  }
+
+  /** Eventos de uma sessão com `seq` = número dentro da sessão (SSE com `?session=`). */
+  sessionHistory(id: string, afterSeq = 0): StoredEvent[] {
+    return this.store.sessionEvents(id, afterSeq).map((e) => ({ ...e, seq: e.sseq ?? e.seq }));
   }
 
   subscribe(fn: (e: any) => void) {
@@ -122,8 +236,8 @@ export class Session {
     return () => this.listeners.delete(fn);
   }
 
-  private emit(e: ArmesEvent, persist = e.type !== "delta") {
-    const out = persist ? this.store.appendEvent(this.run?.id, e) : e;
+  private emit(e: CoreEvent, persist = e.type !== "delta") {
+    const out = persist ? this.store.appendEvent(this.run?.id, e, this.sid) : { ...e, session: this.sid };
     for (const l of this.listeners) l(out);
   }
 
@@ -158,6 +272,7 @@ export class Session {
   }
 
   private addChatUsage(u: Usage, model: string) {
+    this.store.addSessionChatUsd(this.sid, u.costUsd);
     const c = this.chatUsage;
     this.chatUsage = {
       input: c.input + u.input,
@@ -199,25 +314,40 @@ export class Session {
 
   // ---------------------------------------------------------------- entrada
 
-  /** Mensagem do usuário no chat. */
-  send(text: string) {
+  /**
+   * Mensagem do usuário no chat. Durante uma execução (ou uma resposta do Commander), a mensagem entra na
+   * fila (`queued: true`) e é atendida quando o trabalho atual termina, na ordem de chegada (T16).
+   */
+  send(text: string): { queued: boolean; position?: number } {
     const t = text.trim();
-    if (!t) return;
-    this.emit({ type: "message", id: randomUUID(), role: "user", text: t });
+    if (!t) return { queued: false };
+    const id = randomUUID();
     if (this.busy) {
-      this.say(
-        "commander",
-        this.pending
-          ? "Há um plano aguardando sua aprovação. Use os botões de aprovação, ou peça ajustes no campo do plano."
-          : "Ainda estou trabalhando. Espere terminar ou clique em Parar.",
-      );
-      return;
+      this.queue.push({ id, text: t });
+      this.emit({ type: "message", id, role: "user", text: t, queued: true });
+      return { queued: true, position: this.queue.length };
     }
+    this.emit({ type: "message", id, role: "user", text: t });
+    this.begin(() => this.handle(t));
+    return { queued: false };
+  }
+
+  /** Marca a sessão como ocupada enquanto `work` roda; no fim, atende a próxima mensagem da fila. */
+  private begin(work: () => Promise<void>) {
     this.busy = true;
-    void this.handle(t).finally(() => {
+    void work().finally(() => {
       this.busy = false;
       this.pending = undefined;
+      this.drain();
     });
+  }
+
+  private drain() {
+    if (this.busy) return;
+    const next = this.queue.shift();
+    if (!next) return;
+    this.emit({ type: "message", id: next.id, role: "user", text: next.text }); // mesmo id: sai da fila
+    this.begin(() => this.handle(next.text));
   }
 
   /** Começa o fluxo direto, sem passar pela conversa (usado pela CLI, onde tudo é tarefa). */
@@ -225,17 +355,14 @@ export class Session {
     const t = text.trim();
     if (!t || this.busy) return false;
     this.emit({ type: "message", id: randomUUID(), role: "user", text: t });
-    this.busy = true;
-    void this.execute(t).finally(() => {
-      this.busy = false;
-      this.pending = undefined;
-    });
+    this.begin(() => this.execute(t));
     return true;
   }
 
-  /** Nova conversa: limpa o chat (o histórico das execuções continua guardado). */
+  /** Nova conversa: abre uma sessão nova e limpa o chat (o histórico das execuções continua guardado). */
   newConversation() {
     if (this.busy) return false;
+    this.openSession();
     this.convo = [];
     this.emit({ type: "conversation" });
     return true;
@@ -249,9 +376,85 @@ export class Session {
     return true;
   }
 
-  stop() {
+  /**
+   * Parar: aborta a chamada ao modelo, o loop de ferramentas (o processo do bash é morto), nega os pedidos
+   * de permissão abertos, rejeita a aprovação pendente e descarta a fila. Devolve quantas mensagens saíram da fila.
+   */
+  stop(): { discarded: number } {
     this.abort?.abort();
+    for (const a of [...this.asks.values()]) a.settle("denied", "stop");
     this.decide({ kind: "reject" });
+    const dropped = this.queue.splice(0);
+    for (const m of dropped) this.emit({ type: "message", id: m.id, role: "user", text: m.text, discarded: true });
+    return { discarded: dropped.length };
+  }
+
+  // ---------------------------------------------------------------- sessões (T16)
+
+  private sessionInfo(r: SessionRow): SessionInfo {
+    const current = r.id === this.sid;
+    const status: SessionInfo["status"] = !current || !this.run ? "idle" : this.run.status === "waiting_approval" ? "waiting" : "running";
+    return {
+      id: r.id,
+      title: r.title || "(sem mensagens)",
+      startedAt: r.startedAt,
+      lastEventAt: r.lastEventAt,
+      totalUsd: r.runsUsd + r.chatUsd,
+      status,
+      current,
+      runs: r.runs,
+      ...(r.project ? { project: r.project } : {}),
+    };
+  }
+
+  /** Sessões da mais recente para a mais antiga. */
+  sessions(): SessionInfo[] {
+    return this.store.listSessions().map((r) => this.sessionInfo(r));
+  }
+
+  /**
+   * Retoma uma sessão antiga: os próximos eventos vão para ela, a memória curta do Commander volta (últimas
+   * mensagens) e a pasta do projeto da sessão passa a valer. Recusa (`busy`) durante uma execução.
+   */
+  resumeSession(id: string): { ok: true; session: SessionInfo } | { ok: false; reason: "busy" | "not_found" } {
+    const row = this.store.getSession(id);
+    if (!row) return { ok: false, reason: "not_found" };
+    if (this.busy) return { ok: false, reason: "busy" };
+    this.sid = id;
+    if (row.project) this.project = row.project;
+    this.convo = [];
+    const msgs = this.store
+      .sessionEvents(id)
+      .filter((e): e is StoredEvent & Extract<ArmesEvent, { type: "message" }> => e.type === "message" && e.role !== "system" && !e.streaming && !e.queued && !e.discarded);
+    const latest = new Map<string, (typeof msgs)[number]>();
+    for (const m of msgs) latest.set(m.id, m);
+    for (const m of [...latest.values()].slice(-8)) this.remember(m.role === "user" ? "user" : "commander", m.text);
+    const session = this.sessionInfo({ ...row, lastEventAt: this.now() });
+    this.emit({ type: "session", action: "resumed", info: session });
+    return { ok: true, session };
+  }
+
+  // ---------------------------------------------------------------- permissões (T15 ponta a ponta)
+
+  /** Troca o modo de permissão; vale já para as próximas chamadas de ferramenta (inclusive no meio da execução). */
+  setPermissionMode(mode: string): boolean {
+    if (!PERMISSION_MODES.includes(mode as PermissionMode)) return false;
+    this.permMode = mode as PermissionMode;
+    for (const [ws, o] of this.workspaces) if (!o.fixed) ws.setPolicy(policyForMode(this.permMode));
+    this.say("system", `Modo de permissão das ferramentas: ${mode}.`);
+    return true;
+  }
+
+  /**
+   * Resposta humana a um pedido `ask` (POST /api/permission). `remember: "session"` libera chamadas iguais
+   * (mesma ferramenta, ou o mesmo comando do bash) até o fim da sessão. Falso se o pedido não existe mais.
+   */
+  answerPermission(id: string, allow: boolean, remember?: "session"): boolean {
+    const a = this.asks.get(id);
+    if (!a) return false;
+    if (allow && remember === "session") this.remembered.add(`${this.sid}|${a.key}`);
+    a.settle(allow ? "allowed" : "denied", "human", allow ? remember : undefined);
+    return true;
   }
 
   // ---------------------------------------------------------------- recuperação ao abrir
@@ -271,6 +474,7 @@ export class Session {
       if (r) {
         resumed = true;
         this.busy = true;
+        if (run.session && this.store.getSession(run.session)) this.sid = run.session;
         this.run = r.run;
         this.say(
           "commander",
@@ -279,10 +483,7 @@ export class Session {
             : `Retomei a execução “${clip(run.task, 80)}”: o plano já está pronto e aguarda a sua aprovação. Nada foi gasto de novo.`,
         );
         this.run = undefined;
-        void this.execute(run.task, r).finally(() => {
-          this.busy = false;
-          this.pending = undefined;
-        });
+        this.begin(() => this.execute(run.task, r));
       } else {
         this.interruptOrphan(run);
       }
@@ -457,6 +658,7 @@ export class Session {
         totalUsd: 0,
         activeMs: 0,
         startedAt: this.now(),
+        session: this.sid,
       };
       this.setRun({});
       this.commander = this.newAgent(runId, "commander", "Commander", "orquestrador", "medium", "orquestrador");
@@ -557,7 +759,12 @@ export class Session {
   /** O que o motor de grafo pede ao mundo: agentes, aprovações, eventos de nó e checkpoints. */
   private host(runId: string, task: string): GraphHost {
     return {
-      task: (req) => (req.node.type === "task" && req.node.cascade ? this.cascadeTask(req, runId, task) : this.agentTask(req, runId, task)),
+      task: (req) =>
+        req.node.type === "task" && req.node.tools
+          ? this.toolTask(req, runId, task)
+          : req.node.type === "task" && req.node.cascade
+            ? this.cascadeTask(req, runId, task)
+            : this.agentTask(req, runId, task),
       approval: (req) => this.approval(req, runId),
       checkpoint: (cp) => this.store.saveCheckpoint(runId, cp),
       event: (e) => this.emit({ type: "node", runId, ...e }),
@@ -588,13 +795,14 @@ export class Session {
     }
   }
 
-  /** Regras globais de parada, contando as chamadas ainda em voo dos ramos paralelos. */
-  private guardCheck(): string | null {
+  /** Regras globais de parada, contando as chamadas ainda em voo dos ramos paralelos (menos a do próprio chamador). */
+  private guardCheck(self = 0): string | null {
     const g = this.guard!;
     const why = g.check();
     if (why) return why;
     const max = this.cfg.stop.maxIterations;
-    if (this.inflight > 0 && g.calls + this.inflight >= max) return `limite de ${max} iterações`;
+    const others = this.inflight - self;
+    if (others > 0 && g.calls + others >= max) return `limite de ${max} iterações`;
     return null;
   }
 
@@ -649,6 +857,211 @@ export class Session {
     } finally {
       this.inflight--;
     }
+  }
+
+  /**
+   * Nó task com ferramentas (L1): roda o loop de src/agent (`runAgentLoop`) na pasta do projeto, com o
+   * Workspace e a política do modo de permissão. Cada turno é uma chamada paga (StopGuard, orçamento do ramo,
+   * `usage` com cache no agente); cada ferramenta vira um evento `tool` (início e fim); pedidos `ask` viram
+   * eventos `permission` e pausam o nó até a resposta (POST /api/permission), o tempo esgotar ou o Parar.
+   */
+  private async toolTask(req: TaskRequest, runId: string, task: string): Promise<TaskResult> {
+    const node = req.node.type === "task" ? req.node : undefined;
+    const names = toolsOf(node?.tools);
+    const why = this.guardCheck();
+    if (why) return { kind: "stopped", reason: why };
+    const b = req.budget.check();
+    if (b) return { kind: "failed", reason: b };
+    const { agent, n } = this.startAgent(req, runId, req.path, req.agent, req.tier, req.papel, req.path);
+    let driver: TurnDriver;
+    try {
+      const spec: AgentDriverSpec = { agent: req.agent, tier: req.tier, tools: names, demoTask: task, demoFacts: { feedback: req.feedback || undefined, attempt: n } };
+      driver = this.toolDriver ? this.toolDriver(spec) : this.llm.agentDriver(spec);
+      mkdirSync(this.project, { recursive: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setAgent(agent, { status: "error", error: msg, endedAt: this.now() });
+      return { kind: "failed", reason: `${req.agent} falhou: ${msg}` };
+    }
+    this.setAgent(agent, { tools: names, turns: 0, model: driver.model, usage: { input: 0, output: 0, costUsd: 0, cacheRead: 0, cacheWrite: 0 } });
+
+    let callId: string | undefined;
+    const fixed = node?.mode !== undefined;
+    const ws = new Workspace(this.project, {
+      policy: policyForMode(node?.mode ?? this.permMode),
+      audit: this.audit,
+      ...(this.askTimeoutMs !== undefined ? { askTimeoutMs: this.askTimeoutMs } : {}),
+      onAsk: (r, signal) => this.onAsk(r, signal, agent, req, callId),
+    });
+    this.workspaces.set(ws, { fixed });
+    const write = (text: string) => {
+      agent.output = (agent.output ?? "") + text;
+      this.emit({ type: "delta", target: "agent", id: agent.id, text });
+    };
+    const toolEvent = (c: ToolCall, patch: Partial<ToolEvent>): ToolEvent => {
+      const { args, truncated } = summarizeArgs(c.arguments as Record<string, unknown>);
+      const path = toolPath(c.name, c.arguments as Record<string, unknown>);
+      return {
+        type: "tool",
+        runId,
+        agentId: agent.id,
+        stepId: req.path,
+        callId: c.id,
+        name: c.name,
+        args,
+        ...(truncated ? { argsTruncated: true } : {}),
+        ...(path !== undefined ? { path } : {}),
+        status: "running",
+        ...patch,
+      };
+    };
+    let halt: { kind: "stopped" | "failed"; reason: string } | undefined;
+    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}`;
+
+    this.inflight++;
+    try {
+      const r = await runAgentLoop(
+        driver,
+        {
+          system,
+          prompt: req.prompt,
+          tools: toolSchemas(names),
+          maxTurns: node?.maxTurns ?? 12,
+          maxUsd: Number.POSITIVE_INFINITY, // o teto em US$ é do StopGuard e do orçamento do ramo
+          repeatWindow: this.cfg.stop.repeatWindow,
+          truncateChars: 12_000,
+          pruneKeep: 0,
+          pruneAboveTokens: 0,
+          stablePrefix: true,
+          signal: req.signal,
+        },
+        {
+          check: () => {
+            const g = this.guardCheck(1);
+            if (g) return (halt = { kind: "stopped", reason: g }).reason;
+            const bb = req.budget.check();
+            if (bb) return (halt = { kind: "failed", reason: bb }).reason;
+            return null;
+          },
+          onTurn: ({ message, usage }) => {
+            const rep = this.toolTurnPaid(agent, usage, message.content, req);
+            if (rep) halt = { kind: "stopped", reason: rep };
+            return rep;
+          },
+          onDelta: write,
+          onToolStart: (c) => {
+            callId = c.id;
+            write(`${agent.output ? "\n" : ""}[ferramenta] ${toolLine(c.name, c.arguments as Record<string, unknown>)}\n`);
+            this.emit(toolEvent(c, { status: "running" }));
+          },
+          exec: async (c, signal) => {
+            if (!names.includes(c.name as ToolName)) return `erro: ferramenta ${c.name} não está disponível para este agente (${names.join(", ")})`;
+            return ws.execAsync(c.name, c.arguments as Record<string, unknown>, { signal });
+          },
+          onToolEnd: (c, out, ms) => {
+            const o = toolOutcome(c.name, out);
+            const { output, truncated } = clipOutput(out);
+            write(`[ferramenta] → ${o.status}${o.interrupted ? " (interrompida)" : ""}\n`);
+            this.emit(
+              toolEvent(c, { status: o.status, output, ms, outputChars: out.length, ...(truncated ? { truncated: true } : {}), ...(o.interrupted ? { interrupted: true } : {}) }),
+            );
+          },
+        },
+      );
+      if (r.status === "aborted") {
+        this.setAgent(agent, { status: "stopped", endedAt: this.now() });
+        return { kind: "aborted" };
+      }
+      if (r.status === "stopped") {
+        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? 12} turnos` : `${req.agent}: ${r.stopReason}`);
+        this.setAgent(agent, { status: "stopped", error: reason, endedAt: this.now() });
+        return { kind: halt?.kind ?? "stopped", reason };
+      }
+      this.setAgent(agent, { status: "done", endedAt: this.now() });
+      return { kind: "ok", text: r.text };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setAgent(agent, { status: req.signal.aborted ? "stopped" : "error", error: msg, endedAt: this.now() });
+      return req.signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${req.agent} falhou: ${msg}` };
+    } finally {
+      this.inflight--;
+      this.workspaces.delete(ws);
+      // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
+      for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
+    }
+  }
+
+  /** Um turno pago do agente com ferramentas: soma tokens (com cache) e custo, conta no StopGuard e no ramo. */
+  private toolTurnPaid(agent: AgentInfo, u: TurnUsage, content: AssistantMessage["content"], req: TaskRequest): string | null {
+    const a = agent.usage;
+    const prompt = u.input + u.cacheRead + u.cacheWrite;
+    const usage: Usage = {
+      input: a.input + prompt,
+      output: a.output + u.output,
+      costUsd: a.costUsd + u.costUsd,
+      cacheRead: (a.cacheRead ?? 0) + u.cacheRead,
+      cacheWrite: (a.cacheWrite ?? 0) + u.cacheWrite,
+      ...(a.estimated || u.estimated ? { estimated: true } : {}),
+    };
+    this.setAgent(agent, { usage, turns: (agent.turns ?? 0) + 1 });
+    // a assinatura do turno (texto + chamadas, sem os ids gerados pelo provedor) alimenta o detector de
+    // repetição: turnos idênticos seguidos = agente preso
+    const sig = JSON.stringify(content.map((c) => (c.type === "toolCall" ? [c.name, c.arguments] : c.type === "text" ? c.text : "")));
+    const rep = this.guard!.record(sig, u.costUsd, u.estimated);
+    req.budget.charge(u.costUsd);
+    this.setRun({});
+    return rep;
+  }
+
+  /**
+   * Pedido `ask` do Workspace: publica o evento `permission` (pending), pausa o relógio e a execução
+   * (`waiting_approval`, agente `waiting`) e espera `answerPermission`, o tempo esgotar (o Workspace aborta o
+   * `signal`: expired, nega) ou o Parar (denied por stop). Regra lembrada na sessão libera sem perguntar.
+   */
+  private onAsk(r: AskRequest, signal: AbortSignal, agent: AgentInfo, req: TaskRequest, callId: string | undefined): Promise<AskDecision> {
+    const key = rememberKey(r.tool, r.args);
+    const base: PermissionEvent = {
+      type: "permission",
+      id: r.id,
+      runId: agent.runId,
+      agentId: agent.id,
+      stepId: req.path,
+      ...(callId ? { callId } : {}),
+      tool: r.tool,
+      args: summarizeArgs(r.args).args,
+      reason: r.reason,
+      createdAt: r.createdAt,
+      timeoutMs: r.timeoutMs,
+      status: "pending",
+    };
+    if (this.remembered.has(`${this.sid}|${key}`)) {
+      this.emit({ ...base, status: "allowed", decidedBy: "remembered", remember: "session" });
+      return Promise.resolve("allow");
+    }
+    return new Promise<AskDecision>((resolveAsk) => {
+      const entry: PendingAsk = {
+        ev: base,
+        key,
+        agent,
+        settle: (status, by, remember) => {
+          if (!this.asks.has(r.id)) return;
+          this.asks.delete(r.id);
+          this.emit({ ...base, status, decidedBy: by, ...(remember ? { remember } : {}) });
+          if (![...this.asks.values()].some((x) => x.agent === agent) && agent.status === "waiting") this.setAgent(agent, { status: "running" });
+          if (this.asks.size === 0 && this.run && !req.signal.aborted) {
+            this.guard?.resume();
+            this.setRun({ status: "running" });
+          }
+          resolveAsk(status === "allowed" ? "allow" : "deny");
+        },
+      };
+      this.asks.set(r.id, entry);
+      this.guard?.pause(); // o tempo que o humano leva para decidir não conta no limite de tempo ativo
+      this.setRun({ status: "waiting_approval" });
+      this.setAgent(agent, { status: "waiting" });
+      this.emit(base);
+      signal.addEventListener("abort", () => entry.settle(req.signal.aborted ? "denied" : "expired", req.signal.aborted ? "stop" : "timeout"), { once: true });
+    });
   }
 
   /**
@@ -820,6 +1233,19 @@ export class Session {
     });
     this.setRun({});
   }
+}
+
+/** Pasta do projeto: `ARMES_PROJECT`, `project` da config (relativo à raiz do Armes) ou `.armes/projeto`. */
+export function defaultProject(cfg: ArmesConfig): string {
+  return resolve(ROOT, process.env.ARMES_PROJECT ?? cfg.project ?? ".armes/projeto");
+}
+
+/** Instrução fixa acrescentada ao system do agente com ferramentas (estável entre turnos, entra no cache). */
+function toolNote(names: ToolName[]): string {
+  const write = names.some((n) => n === "write_file" || n === "edit_file" || n === "bash");
+  return `Você trabalha na pasta do projeto com as ferramentas ${names.join(", ")}. Caminhos são relativos a essa pasta.${
+    write ? " Algumas ações pedem aprovação humana; se uma ferramenta for negada, não insista: explique e siga sem ela." : " Você só pode ler: não tente alterar arquivos."
+  } Quando terminar, responda só com texto, sem chamar ferramentas.`;
 }
 
 /** Arestas de saída de um nó (para a UI desenhar o grafo). */

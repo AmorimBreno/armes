@@ -1,3 +1,5 @@
+import { PERMISSION_MODES } from "../types.js";
+import { validToolsSpec } from "../tool-events.js";
 import { normalizeGraph } from "./normalize.js";
 import { NODE_TYPES, type Cond, type GraphDef, type GraphIssue, type NodeDef } from "./types.js";
 
@@ -385,6 +387,10 @@ function schema(n: NodeDef, add: Add) {
       req("prompt", typeof n.prompt === "string");
       req("papel", !n.papel || PAPEIS.includes(n.papel));
       if (n.cascade) req("cascade.tiers", Array.isArray(n.cascade.tiers) && n.cascade.tiers.length > 0 && n.cascade.tiers.every((t) => TIERS.includes(t)));
+      req("tools", validToolsSpec(n.tools));
+      if (n.maxTurns !== undefined) req("maxTurns", Number.isInteger(n.maxTurns) && n.maxTurns >= 1);
+      if (n.mode !== undefined) req("mode", PERMISSION_MODES.includes(n.mode));
+      if (n.cascade && n.tools) add("esquema", `nó "${n.id}": cascade e tools juntos ainda não são suportados`, n.id);
       break;
     case "route":
       if (!n.else) add("rota-sem-else", `rota "${n.id}" sem else: toda rota precisa de um destino padrão`, n.id);

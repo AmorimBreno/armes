@@ -1,0 +1,168 @@
+import type { AssistantMessage, Context, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
+import { est } from "./tokens.js";
+
+/**
+ * Loop de agente com ferramentas (gather-act-verify), assíncrono e com ganchos. É o mesmo loop do bench
+ * (`runLive` em live.ts é um invólucro fino sobre ele) e o que o app usa nos nós `task` com `tools` (L1).
+ *
+ * O loop não conhece provedor nem permissões: o modelo vem de um `TurnDriver` (pi-ai real, provedor falso
+ * do modo demo ou roteiro de teste) e cada ferramenta é executada pelo gancho `exec` (no app: Workspace com
+ * política, pedido de aprovação e auditoria).
+ */
+
+/** Tokens e custo de um turno. `input` = só o que não veio do cache (convenção do pi-ai). */
+export interface TurnUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  costUsd: number;
+  /** tokens ou custo estimados (ex.: turno interrompido sem contagem do provedor) */
+  estimated?: boolean;
+}
+
+export interface TurnResult {
+  message: AssistantMessage;
+  usage: TurnUsage;
+}
+
+/** Um pedido ao modelo com o contexto inteiro (system, ferramentas, histórico). */
+export interface TurnDriver {
+  /** id do modelo, para exibir */
+  readonly model: string;
+  turn(ctx: Context, o: { signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<TurnResult>;
+}
+
+export interface AgentLoopOptions {
+  system: string;
+  /** primeira mensagem do usuário */
+  prompt: string;
+  tools: Tool[];
+  maxTurns: number;
+  maxUsd: number;
+  /** para quando as últimas N falhas do bash são iguais; 0 = desliga */
+  repeatWindow: number;
+  /** trunca saídas de bash maiores que isto (caracteres) antes de devolver ao modelo; 0 = desliga */
+  truncateChars: number;
+  /** poda resultados de ferramentas mais velhos que N turnos quando o contexto passa de pruneAboveTokens; 0 = desliga */
+  pruneKeep: number;
+  pruneAboveTokens: number;
+  /** bloco dinâmico no fim do histórico (estável para cache) em vez de no início do sistema */
+  stablePrefix: boolean;
+  /** bloco dinâmico por turno (o bench usa um sintético); ausente = sem bloco */
+  dynamic?: (turn: number) => string;
+  signal?: AbortSignal;
+}
+
+export interface AgentLoopHooks {
+  /** executa uma ferramenta e devolve o texto que volta ao modelo */
+  exec(call: ToolCall, signal?: AbortSignal): Promise<string>;
+  /** checagem externa antes de cada turno (regras globais, orçamento do ramo): motivo para parar ou null */
+  check?(): string | null;
+  /** depois de cada turno pago; pode devolver um motivo para parar (ex.: saídas repetidas) */
+  onTurn?(t: { turn: number; message: AssistantMessage; usage: TurnUsage }): string | null | void;
+  onDelta?(text: string): void;
+  onToolStart?(call: ToolCall): void;
+  onToolEnd?(call: ToolCall, output: string, ms: number): void;
+}
+
+export type AgentLoopStatus = "done" | "stopped" | "aborted";
+
+export interface AgentLoopResult {
+  status: AgentLoopStatus;
+  /** "concluiu", "maxTurns", "orçamento", "sem progresso (mesma falha repetida)", "interrompido" ou o motivo de `check`/`onTurn` */
+  stopReason: string;
+  /** texto da última resposta do modelo */
+  text: string;
+  turns: number;
+  toolCalls: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  costUsd: number;
+  estimated: boolean;
+  wallMs: number;
+  prunedResults: number;
+  truncatedResults: number;
+}
+
+const textOf = (m: AssistantMessage) => m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+
+export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {
+  const msgs: Message[] = [{ role: "user", content: o.prompt, timestamp: Date.now() }];
+  const r: AgentLoopResult = {
+    status: "done", stopReason: "", text: "", turns: 0, toolCalls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0,
+    estimated: false, wallMs: 0, prunedResults: 0, truncatedResults: 0,
+  };
+  const recent: string[] = [];
+  const t0 = Date.now();
+  const age = new Map<number, number>();
+  const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
+  for (let turn = 0; ; turn++) {
+    if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
+    if (turn >= o.maxTurns) { stop("stopped", "maxTurns"); break; }
+    if (r.costUsd >= o.maxUsd) { stop("stopped", "orçamento"); break; }
+    const why = h.check?.();
+    if (why) { stop("stopped", why); break; }
+    // montagem do pedido: prefixo estável (sistema + ferramentas + histórico), bloco dinâmico no fim
+    const dyn = o.dynamic?.(turn);
+    // Causa raiz do cacheRead=0 (9 execuções reais: cacheWrite alto, cacheRead 0 em todas): o pi-ai põe o
+    // breakpoint de cache na ÚLTIMA mensagem. Com o bloco dinâmico como mensagem avulsa só neste pedido, o
+    // breakpoint caía num trecho que nunca se repete (só custava escrita). Agora o bloco entra no histórico de
+    // forma permanente: o pedido N+1 começa com os mesmos bytes do pedido N e o breakpoint é reaproveitado.
+    if (dyn !== undefined && o.stablePrefix) msgs.push({ role: "user", content: dyn, timestamp: Date.now() });
+    const ctx: Context = dyn !== undefined && !o.stablePrefix
+      ? { systemPrompt: `${dyn}\n${o.system}`, tools: o.tools, messages: msgs }
+      : { systemPrompt: o.system, tools: o.tools, messages: msgs };
+    const { message: a, usage: u } = await driver.turn(ctx, { signal: o.signal, onDelta: h.onDelta });
+    const aborted = a.stopReason === "aborted" || !!o.signal?.aborted;
+    if (a.stopReason === "error" && !aborted) throw new Error(a.errorMessage ?? "erro do provedor");
+    r.turns++; r.input += u.input; r.output += u.output; r.cacheRead += u.cacheRead; r.cacheWrite += u.cacheWrite; r.costUsd += u.costUsd;
+    if (u.estimated) r.estimated = true;
+    const text = textOf(a);
+    if (text.trim()) r.text = text;
+    const after = h.onTurn?.({ turn, message: a, usage: u });
+    if (aborted) { stop("aborted", "interrompido"); break; }
+    msgs.push(a);
+    const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
+    if (!calls.length) { stop("done", "concluiu"); break; }
+    if (after) { stop("stopped", after); break; }
+    let failedSig = "";
+    for (const c of calls) {
+      if (o.signal?.aborted) break;
+      r.toolCalls++;
+      h.onToolStart?.(c);
+      const ts = Date.now();
+      let out = await h.exec(c, o.signal);
+      h.onToolEnd?.(c, out, Date.now() - ts);
+      if (c.name === "bash") failedSig = /\[exit [1-9]/.test(out) ? out.slice(-300).replace(/\d+\.\d+/g, "N") : "";
+      if (o.truncateChars && c.name === "bash" && out.length > o.truncateChars) {
+        const k = Math.floor(o.truncateChars * 0.45);
+        out = `${out.slice(0, k)}\n... [${out.length - 2 * k} caracteres omitidos] ...\n${out.slice(-k)}`;
+        r.truncatedResults++;
+      }
+      msgs.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: out }], isError: false, timestamp: Date.now() });
+      age.set(msgs.length - 1, turn);
+    }
+    if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
+    if (o.pruneKeep) {
+      const tokens = msgs.reduce((s, m) => s + est(JSON.stringify(m)), 0);
+      if (tokens > o.pruneAboveTokens) {
+        msgs.forEach((m, i) => {
+          if (m.role === "toolResult" && turn - (age.get(i) ?? turn) >= o.pruneKeep && !/^\[resultado/.test((m.content[0] as { text: string }).text)) {
+            m.content = [{ type: "text", text: `[resultado de ${m.toolName} omitido; reexecute se precisar]` }];
+            r.prunedResults++;
+          }
+        });
+      }
+    }
+    if (failedSig) {
+      recent.push(failedSig);
+      const w = recent.slice(-o.repeatWindow);
+      if (w.length === o.repeatWindow && new Set(w).size === 1) { stop("stopped", "sem progresso (mesma falha repetida)"); break; }
+    } else if (calls.some((c) => c.name === "bash")) recent.length = 0;
+  }
+  r.wallMs = Date.now() - t0;
+  return r;
+}

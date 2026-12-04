@@ -112,6 +112,15 @@ export class ProviderChain {
     return this.entries.map((e) => e.provider.name);
   }
 
+  /** Primeiro perfil com modelo para o papel/nível e o provedor dele (agente com ferramentas, que não usa a cadeia). */
+  entry(tier: Tier, role?: Role): { provider: Provider; resolved: ResolvedModel } | undefined {
+    for (const e of this.entries) {
+      const r = e.resolve(tier, role);
+      if (r) return { provider: e.provider, resolved: r };
+    }
+    return undefined;
+  }
+
   /** Modelo que o primeiro perfil capaz usaria (para exibir antes da chamada). */
   preview(tier: Tier, role?: Role): { provider: string; resolved: ResolvedModel } | undefined {
     for (const e of this.entries) {

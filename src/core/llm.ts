@@ -5,7 +5,9 @@ import {
   type Context,
   type Model,
 } from "@earendil-works/pi-ai";
-import { demoReply, type DemoFacts } from "./demo.js";
+import type { TurnDriver } from "../agent/loop.js";
+import { fauxDriver } from "./agent-driver.js";
+import { demoReply, demoToolTurn, type DemoFacts } from "./demo.js";
 import type { ArmesConfig, Role, Tier, Usage } from "./types.js";
 import {
   buildChain,
@@ -58,6 +60,18 @@ export class LlmAbortError extends Error {
 }
 
 export interface LlmOptions extends BuildOptions {}
+
+/** Pedido de um motorista de turnos para um agente com ferramentas (L1). */
+export interface AgentDriverSpec {
+  agent: string;
+  tier: Tier;
+  role?: Role;
+  /** ferramentas oferecidas ao agente (o roteiro do modo demo depende delas) */
+  tools: string[];
+  /** só o modo demo */
+  demoTask?: string;
+  demoFacts?: DemoFacts;
+}
 
 const estTokens = (chars: number) => Math.ceil(chars / 4);
 
@@ -174,6 +188,45 @@ export class Llm {
       estimated = true;
     }
     return { input, output, costUsd, ...(estimated ? { estimated: true } : {}) };
+  }
+
+  /**
+   * Motorista de turnos para o loop com ferramentas (L1). Demo: provedor falso com o roteiro determinístico de
+   * `demoToolTurn` (custo pelos preços demo do nível, cache simulado pelo pi-ai). Live: o primeiro perfil da
+   * cadeia com modelo para o papel/nível, se ele tiver `turn` (pi-ai: openrouter, anthropic, openai-compatible,
+   * ollama); sem novas tentativas nem fallback no meio do loop. claude-cli ainda não roda ferramentas no app.
+   */
+  agentDriver(spec: AgentDriverSpec): TurnDriver {
+    const role = spec.role ?? inferRole(spec.agent);
+    if (!this.chain) {
+      const tier = this.demoTier(spec.tier, role);
+      return fauxDriver((ctx) => demoToolTurn(spec.agent, spec.demoTask ?? "", spec.tools, ctx, spec.demoFacts), {
+        model: this.cfg.tiers[tier].model,
+        price: this.cfg.demoPricing[tier],
+      });
+    }
+    const e = this.chain.entry(spec.tier, role);
+    if (!e) throw new Error(`nenhum perfil da cadeia tem modelo para ${role ?? spec.tier}`);
+    const turn = e.provider.turn?.bind(e.provider);
+    if (!turn)
+      throw new Error(`o perfil ${e.provider.name} (${e.provider.type}) não roda agentes com ferramentas no app; use openrouter, anthropic, openai-compatible ou ollama`);
+    const { model, reasoning } = e.resolved;
+    const provider = e.provider.name;
+    return {
+      model,
+      turn: async (ctx, t) => {
+        const r = await turn({ model, reasoning, context: ctx, signal: t.signal, onDelta: t.onDelta });
+        const u = r.usage;
+        let usage = { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, costUsd: u.costUsd, estimated: u.costSource === "estimated" };
+        if (u.input + u.output + u.cacheRead + u.cacheWrite === 0) {
+          // turno cortado antes do provedor contar: estima pelo tamanho do pedido e do que já tinha chegado
+          const input = estTokens(JSON.stringify(ctx).length);
+          const output = estTokens(r.message.content.map((c) => (c.type === "text" ? c.text : "")).join("").length);
+          usage = { input, output, cacheRead: 0, cacheWrite: 0, costUsd: this.estimateCost(spec.tier, input, output, provider, model), estimated: true };
+        }
+        return { message: r.message, usage: usage.estimated ? usage : { ...usage, estimated: undefined } };
+      },
+    };
   }
 
   async run(call: LlmCall): Promise<LlmResult> {

@@ -3,6 +3,7 @@
  * Toda a variação entre provedores (OpenRouter, Anthropic, OpenAI-compatível, Ollama, claude-cli)
  * fica atrás de `generate`.
  */
+import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type { ProviderType, TierConfig } from "../core/types.js";
 
 export type Reasoning = NonNullable<TierConfig["reasoning"]>;
@@ -42,11 +43,25 @@ export interface GenerateResult {
   meta?: Record<string, unknown>;
 }
 
+/** Um turno de conversa com ferramentas (agente com `tools`, L1): contexto completo do pi-ai. */
+export interface TurnRequest {
+  model: string;
+  reasoning?: Reasoning;
+  context: Context;
+  signal?: AbortSignal;
+  onDelta?: (text: string) => void;
+}
+
 export interface Provider {
   /** Nome do perfil na config. */
   readonly name: string;
   readonly type: ProviderType;
   generate(req: GenerateRequest): Promise<GenerateResult>;
+  /**
+   * Turno multi-mensagem com ferramentas nativas (opcional). Só os provedores do pi-ai têm; sem ele o perfil
+   * não roda agentes com ferramentas no app. Interrupção devolve a mensagem com `stopReason: "aborted"`.
+   */
+  turn?(req: TurnRequest): Promise<{ message: AssistantMessage; usage: ProviderUsage }>;
 }
 
 /**

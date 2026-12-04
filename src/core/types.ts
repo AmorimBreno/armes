@@ -4,12 +4,36 @@ export type AgentStatus = "idle" | "running" | "waiting" | "done" | "error" | "s
 export type Papel = "orquestrador" | "executor" | "revisor" | "junção";
 
 export interface Usage {
+  /** tokens de prompt (sem cache + leitura de cache + escrita de cache) */
   input: number;
   output: number;
   costUsd: number;
   /** true quando tokens ou custo foram estimados (ex.: chamada interrompida sem contagem do provedor). */
   estimated?: boolean;
+  /** tokens de prompt lidos do cache (já contados em `input`); ausente quando o provedor não informa */
+  cacheRead?: number;
+  /** tokens de prompt gravados no cache (já contados em `input`) */
+  cacheWrite?: number;
 }
+
+/**
+ * Versão do protocolo núcleo↔UI (`GET /api/info` → `protocol`). Dentro da mesma versão só há mudanças
+ * aditivas (evento novo, campo opcional novo, rota nova); a UI ignora o que não conhece. Remover ou mudar o
+ * sentido de um campo exige versão nova. Regras e lista de recursos: docs/NUCLEO.md.
+ */
+export const PROTOCOL_VERSION = 1;
+
+/** Recursos anunciados em `GET /api/info` → `features` (detecção de recurso, sem depender da versão). */
+export type CoreFeature = "tools" | "permission" | "permission-mode" | "sessions" | "queue" | "graph-events";
+
+/** Modo de permissão das ferramentas (equivalentes do Claude Code: default, acceptEdits, plan; `autonomous` ≈ bypass com as proibições). */
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "autonomous";
+export const PERMISSION_MODES: PermissionMode[] = ["default", "acceptEdits", "plan", "autonomous"];
+
+/** Ferramentas do agente com ferramentas (L1). */
+export type ToolName = "read_file" | "write_file" | "edit_file" | "list_dir" | "bash";
+export const TOOL_NAMES: ToolName[] = ["read_file", "write_file", "edit_file", "list_dir", "bash"];
+export const READ_TOOLS: ToolName[] = ["read_file", "list_dir"];
 
 export interface AgentInfo {
   id: string;
@@ -29,6 +53,10 @@ export interface AgentInfo {
   papel?: Papel;
   /** ramo paralelo (`<nó parallel>/<ramo>`); ausente fora de ramos */
   ramo?: string;
+  /** ferramentas que o agente pode usar (só agentes com `tools`, L1) */
+  tools?: ToolName[];
+  /** turnos (chamadas ao modelo) do agente com ferramentas */
+  turns?: number;
 }
 
 export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "interrupted" | "rejected" | "error";
@@ -49,10 +77,27 @@ export interface RunInfo {
   activeMs: number;
   startedAt: number;
   endedAt?: number;
+  /** sessão (conversa) a que a execução pertence (T16) */
+  session?: string;
 }
 
+/**
+ * Eventos do protocolo 1 que a UI protótipo (`ui/src/state.ts`) trata com `switch` exaustivo. Os eventos
+ * acrescentados depois (T16/L1) ficam em `CoreEvent`, para não quebrar a checagem de tipos da UI atual;
+ * no fio (SSE) chegam todos. UI nova: use `CoreEvent` e ignore `type` desconhecido.
+ */
 export type ArmesEvent =
-  | { type: "message"; id: string; role: "user" | "commander" | "system"; text: string; streaming?: boolean }
+  | {
+      type: "message";
+      id: string;
+      role: "user" | "commander" | "system";
+      text: string;
+      streaming?: boolean;
+      /** mensagem do usuário que chegou durante uma execução e espera na fila (T16); o mesmo id volta sem `queued` quando é atendida */
+      queued?: boolean;
+      /** mensagem da fila descartada pelo botão Parar */
+      discarded?: boolean;
+    }
   | { type: "delta"; target: "message" | "agent"; id: string; text: string }
   | { type: "agent"; agent: AgentInfo }
   | { type: "run"; run: RunInfo }
@@ -78,7 +123,90 @@ export type ArmesEvent =
       detail?: string;
     };
 
-export type StoredEvent = ArmesEvent & { seq: number; ts: number };
+export type ToolStatus = "running" | "ok" | "error" | "denied";
+
+/** Chamada de ferramenta de um agente (L1). Upsert por `callId`: sai com `running` e de novo com o resultado. */
+export interface ToolEvent {
+  type: "tool";
+  runId: string;
+  agentId: string;
+  /** nó do grafo (stepId do agente) */
+  stepId?: string;
+  callId: string;
+  name: ToolName | string;
+  /** argumentos resumidos: textos longos cortados (ver `argsTruncated`) */
+  args: Record<string, unknown>;
+  argsTruncated?: boolean;
+  status: ToolStatus;
+  /** saída cortada (início e fim) */
+  output?: string;
+  /** a saída original era maior que `output` */
+  truncated?: boolean;
+  /** tamanho da saída original, em caracteres */
+  outputChars?: number;
+  ms?: number;
+  /** arquivo tocado (ferramentas de arquivo), relativo à pasta do projeto */
+  path?: string;
+  /** a chamada foi cortada pelo botão Parar (processo do bash morto) */
+  interrupted?: boolean;
+}
+
+export type PermissionStatus = "pending" | "allowed" | "denied" | "expired";
+
+/** Pedido de aprovação de ferramenta (T15 ponta a ponta). Upsert por `id`; responder com `POST /api/permission`. */
+export interface PermissionEvent {
+  type: "permission";
+  /** id do AskRequest (o mesmo da auditoria `tool_calls.ask_id`) */
+  id: string;
+  runId: string;
+  agentId: string;
+  stepId?: string;
+  callId?: string;
+  tool: string;
+  args: Record<string, unknown>;
+  reason: string;
+  createdAt: number;
+  timeoutMs: number;
+  status: PermissionStatus;
+  /** quem fechou: human (POST), timeout (expirou e negou), stop (botão Parar), remembered (regra lembrada na sessão) */
+  decidedBy?: "human" | "timeout" | "stop" | "remembered";
+  /** a decisão foi lembrada para a sessão (`remember: "session"`) */
+  remember?: "session";
+}
+
+/** Resumo de uma sessão (conversa) para a lista de sessões (T16). */
+export interface SessionInfo {
+  id: string;
+  /** primeira mensagem do usuário (cortada) */
+  title: string;
+  startedAt: number;
+  lastEventAt: number;
+  /** execuções + conversa com o Commander */
+  totalUsd: number;
+  /** running/waiting só na sessão atual com execução em andamento */
+  status: "running" | "waiting" | "idle";
+  current: boolean;
+  runs: number;
+  /** pasta do projeto onde as ferramentas rodam */
+  project?: string;
+}
+
+/** A sessão atual mudou (retomada de uma sessão antiga). */
+export interface SessionEvent {
+  type: "session";
+  action: "resumed";
+  /** a sessão retomada (o campo `session` do evento gravado é só o id) */
+  info: SessionInfo;
+}
+
+/** Todos os eventos do núcleo (protocolo 1): os do protótipo + ferramentas, permissões e sessões. */
+export type CoreEvent = ArmesEvent | ToolEvent | PermissionEvent | SessionEvent;
+
+/**
+ * Evento persistido. `seq` é o número global do log (ou o número na sessão, no SSE com `?session=`);
+ * `session` e `sseq` (número dentro da sessão) existem desde T16.
+ */
+export type StoredEvent = CoreEvent & { seq: number; ts: number; session?: string; sseq?: number };
 
 export interface TierConfig {
   model: string;
@@ -175,6 +303,15 @@ export interface ArmesConfig {
   demoPricing: Record<Tier, { input: number; output: number }>;
   stop: StopRules;
   workflow: string;
+  /** Pasta do projeto onde os agentes com ferramentas trabalham (relativa à raiz do Armes). `ARMES_PROJECT` sobrescreve. Padrão: `.armes/projeto`. */
+  project?: string;
+  /** Permissões das ferramentas no app (L1/T15). */
+  permissions?: {
+    /** modo inicial (padrão `default`: edições e comandos sensíveis pedem aprovação) */
+    mode?: PermissionMode;
+    /** quanto esperar a resposta humana antes de negar (padrão 300000 = 5 min) */
+    askTimeoutMs?: number;
+  };
 }
 
 /** Cascata do passo (T7): começa em `tiers[0]`, verifica e sobe de nível quando o verificador reprova. */

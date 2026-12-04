@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
+import { AuditLog } from "../agent/permissions.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
 import { Llm } from "../core/llm.js";
 import { Session } from "../core/session.js";
@@ -20,6 +21,12 @@ export interface ServerOptions {
   dbPath?: string;
   mode?: "demo" | "live";
   uiDir?: string;
+  /** pasta do projeto dos agentes com ferramentas (padrão: ARMES_PROJECT, `project` da config ou .armes/projeto) */
+  project?: string;
+  /** workflow (caminho relativo à raiz do Armes) no lugar do da config */
+  workflow?: string;
+  /** espera pela resposta a um pedido de permissão antes de negar (ms) */
+  askTimeoutMs?: number;
 }
 
 export interface RunningServer {
@@ -33,10 +40,14 @@ const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):5173$/;
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
+  if (opts.workflow) cfg.workflow = opts.workflow;
   const wf = loadWorkflow(cfg);
   const llm = new Llm(cfg, opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined));
-  const store = new Store(opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db"));
-  const session = new Session(cfg, wf, llm, store);
+  const dbPath = opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db");
+  const store = new Store(dbPath);
+  // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
+  const audit = new AuditLog(dbPath);
+  const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
   session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
 
@@ -79,7 +90,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     try {
       if (url.pathname === "/api/info") return json(res, 200, session.info());
 
+      if (req.method === "GET" && url.pathname === "/api/sessions") return json(res, 200, session.sessions());
+
       if (url.pathname === "/events") {
+        // ?session=<id>: só os eventos dessa sessão, com `seq` (e `id:`) numerado dentro dela; sem ele, o log global
+        const sid = url.searchParams.get("session");
+        if (sid && !session.sessions().some((x) => x.id === sid)) return json(res, 404, { error: "sessão não encontrada" });
         res.writeHead(200, {
           "content-type": "text/event-stream",
           "cache-control": "no-cache",
@@ -87,8 +103,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         });
         const write = (e: any) => res.write(`${e.seq ? `id: ${e.seq}\n` : ""}data: ${JSON.stringify(e)}\n\n`);
         const after = Number(url.searchParams.get("after") ?? req.headers["last-event-id"] ?? 0) || 0;
-        for (const e of session.history(after)) write(e);
-        const off = session.subscribe(write);
+        if (sid) for (const e of session.sessionHistory(sid, after)) write(e);
+        else for (const e of session.history(after)) write(e);
+        const off = session.subscribe(
+          sid
+            ? (e: any) => {
+                if (e.session !== sid) return;
+                write(e.sseq !== undefined ? { ...e, seq: e.sseq } : e);
+              }
+            : write,
+        );
         const ping = setInterval(() => res.write(": ping\n\n"), 15000);
         req.on("close", () => {
           off();
@@ -102,8 +126,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return json(res, 415, { error: "use application/json" });
         const body = await readBody(req);
         if (url.pathname === "/api/message") {
-          session.send(String(body.text ?? ""));
-          return json(res, 202, { ok: true });
+          const r = session.send(String(body.text ?? ""));
+          return json(res, 202, { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) });
         }
         if (url.pathname === "/api/new") {
           const ok = session.newConversation();
@@ -120,8 +144,24 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return json(res, ok ? 200 : 409, { ok });
         }
         if (url.pathname === "/api/stop") {
-          session.stop();
-          return json(res, 200, { ok: true });
+          const r = session.stop();
+          return json(res, 200, { ok: true, discarded: r.discarded });
+        }
+        if (url.pathname === "/api/permission") {
+          if (typeof body.id !== "string" || typeof body.allow !== "boolean") return json(res, 400, { error: "use { id: string, allow: boolean, remember?: \"session\" }" });
+          if (body.remember !== undefined && body.remember !== "session") return json(res, 400, { error: 'remember aceita só "session"' });
+          const ok = session.answerPermission(body.id, body.allow, body.remember);
+          return json(res, ok ? 200 : 404, ok ? { ok } : { ok, error: "pedido de permissão inexistente ou já decidido" });
+        }
+        if (url.pathname === "/api/mode") {
+          const ok = session.setPermissionMode(String(body.mode ?? ""));
+          return json(res, ok ? 200 : 400, ok ? { ok, mode: session.permissionMode } : { ok, error: "modo inválido (default, acceptEdits, plan, autonomous)" });
+        }
+        const resume = url.pathname.match(/^\/api\/sessions\/([^/]+)\/resume$/);
+        if (resume) {
+          const r = session.resumeSession(decodeURIComponent(resume[1]));
+          if (r.ok) return json(res, 200, r);
+          return json(res, r.reason === "busy" ? 409 : 404, { ok: false, error: r.reason === "busy" ? "há uma execução em andamento" : "sessão não encontrada" });
         }
         return json(res, 404, { error: "não encontrado" });
       }
@@ -155,6 +195,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         server.closeAllConnections?.();
         server.close(() => {
           store.close();
+          audit.close();
           ok();
         });
       }),

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,6 +25,8 @@ const isAllow = (r: unknown) => r === "allow" || r === true;
 export class Workspace {
   private policy: PermissionPolicy;
   constructor(public root: string, private opts: WorkspaceOptions = {}) { this.policy = opts.policy ?? DEFAULT_POLICY; }
+  /** Troca a política (modo de permissão mudado no meio da execução); vale a partir da próxima chamada. */
+  setPolicy(p: PermissionPolicy) { this.policy = p; }
   private p(path: string): string { return resolveInside(this.root, path); }
 
   private record(tool: string, args: Record<string, unknown>, d: Decision, t0: number, extra: { approved?: boolean; decidedBy?: DecidedBy; askId?: string; waitMs?: number } = {}) {
@@ -68,8 +70,10 @@ export class Workspace {
    * Versão assíncrona: espera a aprovação humana (o grafo fica pausado enquanto isso). Se o humano não responder
    * em `askTimeoutMs`, nega, aborta o `signal` entregue ao onAsk e registra `decidedBy: "timeout"`.
    */
-  async execAsync(name: string, args: Record<string, unknown>): Promise<string> {
+  async execAsync(name: string, args: Record<string, unknown>, opts: { signal?: AbortSignal } = {}): Promise<string> {
     const t0 = Date.now();
+    const stop = opts.signal;
+    if (stop?.aborted) return "erro: interrompido";
     const d = decideTool(name, args, this.root, this.policy);
     if (d.action === "deny") { this.record(name, args, d, t0); return `erro: bloqueado pela política (${d.reason})`; }
     if (d.action === "ask") {
@@ -81,20 +85,79 @@ export class Workspace {
       else {
         const ac = new AbortController();
         let timer: NodeJS.Timeout | undefined;
+        let onStop: (() => void) | undefined;
         const expired = new Promise<"__timeout__">((r) => { timer = setTimeout(() => r("__timeout__"), req.timeoutMs); });
+        // botão Parar enquanto o humano decide: nega na hora e fecha o diálogo
+        const stopped = new Promise<"__stop__">((r) => { onStop = () => r("__stop__"); stop?.addEventListener("abort", onStop, { once: true }); });
         try {
           const answer = Promise.resolve().then(() => handler(req, ac.signal));
           answer.catch(() => {});
-          const r = await Promise.race([answer, expired]);
+          const r = await Promise.race([answer, expired, stopped]);
           if (r === "__timeout__") { by = "timeout"; ac.abort(); }
+          else if (r === "__stop__") { by = "aborted"; ac.abort(); }
           else ok = isAllow(r);
         } catch { by = "error"; ac.abort(); }
-        finally { clearTimeout(timer); }
+        finally { clearTimeout(timer); if (onStop) stop?.removeEventListener("abort", onStop); }
       }
       this.record(name, args, d, t0, { approved: ok, decidedBy: by, askId: req.id, waitMs: Date.now() - req.createdAt });
-      if (!ok) return Workspace.refusal(d.reason, by, req.timeoutMs);
+      if (!ok) return by === "aborted" ? "erro: interrompido" : Workspace.refusal(d.reason, by, req.timeoutMs);
     } else this.record(name, args, d, t0);
-    return this.run(name, args);
+    return name === "bash" ? this.bashAsync(String(args.command), stop) : this.run(name, args);
+  }
+
+  /**
+   * bash assíncrono (execAsync): mesmo formato de saída do síncrono, mas não trava o processo do Armes e
+   * pode ser interrompido. No Parar (signal) ou no tempo esgotado, mata o grupo de processos inteiro
+   * (bash e filhos, ex.: `sleep` ou um servidor iniciado pelo comando); no Windows, `taskkill /T /F`.
+   */
+  private bashAsync(command: string, signal?: AbortSignal): Promise<string> {
+    const b = this.policy.bash;
+    const env: Record<string, string | undefined> = { ...process.env };
+    for (const k of b.scrubEnv) delete env[k];
+    const win = process.platform === "win32";
+    return new Promise((done) => {
+      let stdout = "";
+      let stderr = "";
+      let cut = false;
+      let timedOut = false;
+      let interrupted = false;
+      let finished = false;
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(bashPath(), ["-c", command], { cwd: this.root, env, detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      } catch (e) {
+        return done(`erro: ${(e as Error).message}`);
+      }
+      const kill = () => {
+        if (finished || child.pid === undefined) return;
+        try {
+          if (win) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+          else process.kill(-child.pid, "SIGKILL");
+        } catch { try { child.kill("SIGKILL"); } catch { /* já saiu */ } }
+      };
+      const take = (which: "out" | "err") => (chunk: Buffer) => {
+        if (cut) return;
+        if (which === "out") stdout += chunk.toString("utf8"); else stderr += chunk.toString("utf8");
+        if (stdout.length + stderr.length > b.maxOutputBytes) { cut = true; kill(); }
+      };
+      child.stdout?.on("data", take("out"));
+      child.stderr?.on("data", take("err"));
+      const timer = setTimeout(() => { timedOut = true; kill(); }, b.timeoutMs);
+      const onAbort = () => { interrupted = true; kill(); };
+      if (signal?.aborted) onAbort(); else signal?.addEventListener("abort", onAbort, { once: true });
+      const finish = (code: number | null, err?: Error) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (err && !stdout && !stderr) return done(`erro: ${err.message}`);
+        let out = stdout + (stderr ? `\n[stderr]\n${stderr}` : "");
+        if (cut || out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
+        done(out + (timedOut ? "\n[tempo esgotado]" : "") + (interrupted ? "\n[interrompido]" : "") + `\n[exit ${timedOut || interrupted || cut ? null : code}]`);
+      };
+      child.on("error", (e) => finish(null, e));
+      child.on("close", (code) => finish(code));
+    });
   }
 
   private run(name: string, args: Record<string, unknown>): string {

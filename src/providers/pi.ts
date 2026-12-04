@@ -10,6 +10,7 @@ import {
   createModels,
   createProvider,
   envApiKeyAuth,
+  type AssistantMessage,
   type Context,
   type Model,
   type Provider as PiAiProvider,
@@ -28,6 +29,7 @@ import {
   type GenerateResult,
   type Provider,
   type ProviderUsage,
+  type TurnRequest,
 } from "./types.js";
 
 const DEFAULT_KEY_ENV: Partial<Record<ProviderType, string>> = {
@@ -147,18 +149,14 @@ export class PiProvider implements Provider {
     return { ...tokens, costUsd: u?.cost?.total ?? 0, costSource: "catalog" };
   }
 
-  async generate(req: GenerateRequest): Promise<GenerateResult> {
+  /** Opções do pi-ai comuns a `generate` e `turn` (chave do ambiente, sem novas tentativas, cache da Anthropic). */
+  private options(model: Model<any>, req: { reasoning?: GenerateRequest["reasoning"]; signal?: AbortSignal }): Record<string, unknown> {
     const keyEnv = keyEnvOf(this.profile);
     // Servidor local sem chave: o adaptador OpenAI do pi-ai exige alguma chave, então vai um marcador
     // (Ollama, vLLM sem --api-key e LM Studio ignoram o cabeçalho).
     const apiKey = keyEnv ? this.env[keyEnv] : requiresKey(this.profile) ? undefined : "sem-chave-local";
     if (requiresKey(this.profile) && !apiKey && !this.opts.piProvider)
       throw new ProviderError("auth", `${this.name}: ${keyEnv} não definida no ambiente`, { provider: this.name });
-    const model = this.model(req.model);
-    const context: Context = {
-      systemPrompt: req.system,
-      messages: [{ role: "user", content: req.prompt, timestamp: Date.now() }],
-    };
     const options: Record<string, unknown> = {
       reasoning: model.reasoning ? req.reasoning : undefined,
       signal: req.signal,
@@ -171,6 +169,47 @@ export class PiProvider implements Provider {
       options.cacheRetention = this.profile.cache ?? "short";
       if (this.profile.cacheBreakpoints === "system") options.onPayload = (p: unknown) => stripMessageCacheControl(p);
     }
+    return options;
+  }
+
+  /**
+   * Turno com ferramentas nativas (agente com `tools` no app, L1): o contexto inteiro vai ao pi-ai, que põe o
+   * cache no system, na última ferramenta e na última mensagem. Sem novas tentativas nem fallback (o histórico
+   * do agente é do loop). Interrupção devolve a mensagem parcial com `stopReason: "aborted"`.
+   */
+  async turn(req: TurnRequest): Promise<{ message: AssistantMessage; usage: ProviderUsage }> {
+    const model = this.model(req.model);
+    const options = this.options(model, req);
+    try {
+      const stream = this.models.streamSimple(model, req.context, options);
+      for await (const ev of stream) if (ev.type === "text_delta") req.onDelta?.(ev.delta);
+      const message = await stream.result();
+      if (message.stopReason === "error" && !req.signal?.aborted) {
+        const msg = message.errorMessage ?? "chamada ao modelo falhou";
+        const c = classifyErrorMessage(msg);
+        throw new ProviderError(c.kind, `${this.name}: ${msg}`, { provider: this.name, status: c.status });
+      }
+      return { message, usage: this.usage(message.usage, req.model) };
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      if (req.signal?.aborted) {
+        const message = { role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, stopReason: "aborted", timestamp: Date.now(),
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } as AssistantMessage;
+        return { message, usage: this.usage(undefined, req.model) };
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      const c = classifyErrorMessage(message);
+      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, cause: err });
+    }
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const model = this.model(req.model);
+    const context: Context = {
+      systemPrompt: req.system,
+      messages: [{ role: "user", content: req.prompt, timestamp: Date.now() }],
+    };
+    const options = this.options(model, req);
 
     let text = "";
     let msg;

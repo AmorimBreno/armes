@@ -1,4 +1,4 @@
-import type { CascadeDef, Papel, Tier } from "../types.js";
+import type { CascadeDef, Papel, PermissionMode, Tier, ToolName } from "../types.js";
 
 /**
  * Tipos do motor de grafo (T9). Um workflow é um grafo de nós fechados
@@ -57,6 +57,15 @@ export interface TaskNode extends NodeBase {
   /** chave do estado que recebe a saída (padrão: o id do nó) */
   writes?: string;
   cascade?: TaskCascade;
+  /**
+   * Agente com ferramentas (L1): `true` (read_file, write_file, edit_file, list_dir, bash), `read` (só leitura)
+   * ou uma lista. Roda o loop de src/agent na pasta do projeto, com as permissões do modo atual.
+   */
+  tools?: true | "all" | "read" | ToolName[];
+  /** limite de turnos do loop com ferramentas (padrão 12) */
+  maxTurns?: number;
+  /** fixa o modo de permissão deste nó (ex.: `plan` = só leitura), ignorando o modo da sessão */
+  mode?: PermissionMode;
   next?: string | null;
 }
 
