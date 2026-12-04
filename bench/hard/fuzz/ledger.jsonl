@@ -20,3 +20,9 @@
 {"task":"h9-sql","model":"haiku","cost":0,"turns":1,"ok":false}
 {"task":"h3-intervals","model":"haiku","cost":0.04467273,"turns":8,"ok":true}
 {"task":"h4-hm","model":"haiku","cost":0.21598442,"turns":27,"ok":true}
+{"task":"h5-btree","model":"haiku","cost":0.07191439,"turns":17,"ok":true}
+{"task":"h1-inflate","model":"haiku","cost":0.25762359,"turns":19,"ok":true}
+{"task":"h6-depsolve","model":"haiku","cost":0.05847125,"turns":10,"ok":true}
+{"task":"h7-diff","model":"haiku","cost":0.043648290000000006,"turns":8,"ok":true}
+{"task":"h8-crdt","model":"haiku","cost":0.12892408,"turns":10,"ok":true}
+{"task":"h9-sql","model":"haiku","cost":0.15096149000000003,"turns":13,"ok":true}

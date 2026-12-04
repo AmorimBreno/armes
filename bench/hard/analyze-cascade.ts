@@ -37,7 +37,7 @@ async function evalStrategy(models: string[], gate: "visiblePass" | "hiddenPass"
       { maxAttempts: models.length },
     );
     ok += last.hiddenPass ? 1 : 0; // o último nível é aceito mesmo reprovado (é a última tentativa)
-    cost += out.costUsd + (gate === "fuzz" ? (genCost.get(t) ?? 0) : 0);
+    cost += out.costUsd + (gate === "fuzz" ? (process.env.FUZZ_NOGEN ? 0 : genCost.get(t) ?? 0) : 0);
     time += out.attempts.reduce((s, a) => s + rec.get(a.tier)!.durationMs, 0);
     levels += out.attempts.length;
     if (out.passed && !last.hiddenPass) falsePos++;
