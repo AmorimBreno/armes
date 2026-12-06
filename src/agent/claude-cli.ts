@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { spawn } from "node:child_process";
 import type { AssistantMessage, Context, Message, Model, ToolCall } from "@earendil-works/pi-ai";
 import type { Streamer } from "./live.js";
@@ -65,7 +66,9 @@ export function claudeCliStreamer(o: ClaudeCliOptions = {}): Streamer {
           if (!j) return fail(`saída inválida da CLI: ${(so || se).slice(-200)}`);
           if (j.is_error) return fail(String(j.result ?? "erro da CLI").slice(0, 200));
           const u = j.usage ?? {};
+          if (process.env.ARMES_TRACE) process.stderr.write(`turn in=${u.input_tokens} out=${u.output_tokens} cr=${u.cache_read_input_tokens} cw=${u.cache_creation_input_tokens} promptChars=${JSON.stringify(ctx.messages).length}\n`);
           const r = parseReply(String(j.result ?? ""));
+          if (process.env.ARMES_DUMP) { try { fs.appendFileSync(process.env.ARMES_DUMP, `\n=== RESPOSTA ===\n${j.result}\n`); } catch { /* ignora */ } }
           const content: AssistantMessage["content"] = [];
           if (r.text) content.push({ type: "text", text: r.text });
           r.calls.forEach((c, i) => content.push({ type: "toolCall", id: `cli_${Date.now()}_${i}`, name: c.name, arguments: c.arguments } as ToolCall));

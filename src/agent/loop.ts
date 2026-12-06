@@ -100,7 +100,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   const recent: string[] = [];
   const t0 = Date.now();
   const age = new Map<number, number>();
-  let dirty = false, lastBashFailed = false, nudges = 0;
+  let dirty = false, lastBashFailed = false, nudges = 0, wrote = false;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
   for (let turn = 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
@@ -130,10 +130,10 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     msgs.push(a);
     const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
     if (!calls.length) {
-      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (dirty || lastBashFailed || r.toolCalls === 0)) {
+      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (dirty || lastBashFailed || !wrote)) {
         nudges++;
-        msgs.push({ role: "user", content: r.toolCalls === 0
-          ? "Você respondeu sem chamar nenhuma ferramenta, então nada foi criado nem testado no diretório. Use as ferramentas para ler o esqueleto, gravar a solução e rodar os testes."
+        msgs.push({ role: "user", content: !wrote
+          ? "Você ainda não gravou nenhum arquivo, então nada foi implementado no diretório. Use as ferramentas para gravar a solução (write_file ou edit_file) e rodar os testes."
           : dirty ? "Você alterou arquivos depois do último comando. Antes de encerrar, rode os testes (ou o comando de verificação do projeto) e confirme o resultado; se falhar, corrija e rode de novo."
           : "O último comando terminou com erro. Não encerre ainda: leia a saída, corrija a causa e rode de novo até passar.", timestamp: Date.now() });
         continue;
@@ -149,8 +149,8 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const ts = Date.now();
       let out = await h.exec(c, o.signal);
       h.onToolEnd?.(c, out, Date.now() - ts);
-      if (c.name === "write_file" || c.name === "edit_file") dirty = true;
-      if (c.name === "bash") { dirty = false; lastBashFailed = /\[exit [1-9]/.test(out); }
+      if (c.name === "write_file" || c.name === "edit_file") { dirty = true; wrote = true; }
+      if (c.name === "bash") { dirty = false; lastBashFailed = /\[exit [1-9]/.test(out) || /\b(\d+ failed|FAILED|FAIL\b|# fail [1-9]|Tests:\s+\d+ failed|error(\[E\d+\])?:|Traceback|AssertionError|panic:)/.test(out); }
       if (c.name === "bash") failedSig = /\[exit [1-9]/.test(out) ? out.slice(-300).replace(/\d+\.\d+/g, "N") : "";
       if (o.truncateChars && c.name === "bash" && out.length > o.truncateChars) {
         const k = Math.floor(o.truncateChars * 0.45);
