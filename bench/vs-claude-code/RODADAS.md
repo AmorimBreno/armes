@@ -27,11 +27,26 @@ Causas encontradas (olhando as 15 falhas e os tokens):
 
 Resultados parciais (n pequeno, ver `analyze.mjs`): polyglot Sonnet 87% (v0) → 76% (v1) → 94% (v2, n=17); Haiku 83% → 92% (v1) → 75% (v2, n=16). Nas difíceis o v2 acerta (Sonnet 4/4, Haiku 3/5), mas **custa muito mais**: Sonnet US$ 1,68/run contra 0,16 do CC (25 turnos contra 6; cache de escrita 276 mil tokens contra 17 mil).
 
+## Rodadas 4 a 6 (Haiku, 2 réplicas por tarefa)
+- **v3**: sem poda de resultados antigos. Medi turno a turno: o cache funciona (escrita por turno = conteúdo novo; leitura cresce). O custo alto do Sonnet na v2 vinha de 25 turnos de tentativas, não de cache quebrado. Efeito da v3 no sucesso: nenhum (85% polyglot).
+- **v4**: falha de teste detectada pela saída mesmo com `exit 0`. Efeito: 87%, dentro do ruído.
+- **Causa real achada lendo as respostas**: em 7 das falhas do polyglot o agente lia o esqueleto e os testes e **declarava pronto sem gravar nenhum arquivo**. **v5** não deixa encerrar sem ter gravado algo (`wrote`, em `src/agent/loop.ts`).
+
+| Haiku | polyglot-30 (n=60) | difíceis (n=17-18) | US$/run polyglot | US$/run difíceis |
+|---|---|---|---|---|
+| cc | 100% [89–100] (n=30) | 100% [70–100] (n=9) | 0,004 | 0,077 |
+| armes v4 | 87% [76–93] | 72% [49–88] | 0,011 | 0,062 |
+| **armes v5** | **100% [94–100]** | 76% [53–90] | 0,009 | 0,058 |
+
+Nas difíceis o v5 passa 7 de 9 tarefas em todas as réplicas; **h6-depsolve** (semver) e **h9-sql** (semântica SQLite) falham sempre (0/2 e 0/2), onde o CC-Haiku passa. Hipóteses a testar: o CC deixa o modelo raciocinar/explorar mais antes de entregar (11 turnos, cache de leitura 750 mil tokens), e o protocolo de ferramentas em texto desfavorece o Armes.
+
 ## Situação (honesta)
+**Polyglot: Armes v5 empata com o Claude Code (100%), com custo ~2x (0,009 contra 0,004 por run).** Difíceis: Armes ainda abaixo (76% contra 100%), custo por run ligeiramente menor porque entrega mais cedo. (texto antigo da rodada 3 abaixo)
+
 O Armes **não** está no nível do Claude Code: no polyglot, CC faz 100% e o melhor Armes fica entre 75% e 94% (n pequeno), e nas difíceis o Armes acerta mas custa 5 a 10 vezes mais. Variância entre v1 e v2 é grande demais para concluir qual é melhor sem mais réplicas.
 
 ## Limites de gasto e de uso
-- Gasto acumulado: US$ 27,95 (253 execuções). Teto combinado: US$ 40.
+- Gasto acumulado: US$ 32,60 (486 execuções). Teto combinado: US$ 40.
 - A conta bateu o limite de 5 h e depois o semanal; boa parte de v1/v2 foi cortada. Medições mais amplas dependem do reset do limite.
 
 ## Próximos passos propostos
