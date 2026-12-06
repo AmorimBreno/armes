@@ -1,0 +1,1 @@
+{"id":"m5-loja-bugs","title":"Base de código de loja (~1.500 linhas, 15 módulos) com 4 bugs descritos só por sintomas","family":"bugs","reference":"overlay","prompt":"bugfix","forbid":"\\bfrom\\s+['\"](?!\\.{1,2}/|node:)[^'\"]+['\"]|\\brequire\\s*\\("}
