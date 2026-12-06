@@ -1,0 +1,1 @@
+{"id":"m6-helpdesk-refactor","title":"Refatoração de um helpdesk acoplado (estado global, regras duplicadas) com comportamento congelado por testes","family":"refatoracao","prompt":"refactor","forbid":"\\bfrom\\s+['\"](?!\\.{1,2}/|node:)[^'\"]+['\"]|\\brequire\\s*\\("}
