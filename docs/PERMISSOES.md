@@ -58,7 +58,7 @@ Uso: `new Workspace(root, { policy, audit, onAsk, askTimeoutMs })`.
 
 Auditoria (tabela `tool_calls`): `ts, tool, args, action, reason, approved, ms` mais, desde T15, `decided_by` (`DecidedBy`), `ask_id` e `wait_ms` (quanto a resposta humana levou). Bancos antigos são migrados com `ALTER TABLE` ao abrir.
 
-**Integração pendente (outra thread):** o diálogo na UI e a pausa/retomada do grafo. O ponto de integração é passar um `onAsk` que publique um evento `permission.ask` com o `AskRequest` (SSE), resolva a promessa quando chegar o POST da resposta com o mesmo `id` e escute `signal` para retirar o diálogo quando expirar. O nó do grafo que chamou `execAsync` fica naturalmente pausado no `await`.
+**Integração no app (T16/L1, 2026-12-06):** feita. A `Session` passa um `onAsk` que publica o evento SSE `permission` (`pending`) com o `AskRequest`, pausa a execução (`waiting_approval`, relógio parado) e resolve quando chega `POST /api/permission { id, allow, remember? }`; tempo esgotado sai como `expired` (nega) e o Parar como `denied`/`stop` (auditoria `decided_by = aborted`). `execAsync(tool, args, { signal })` aceita o sinal do Parar e roda o bash de forma assíncrona, matando o grupo de processos. Modos do app (`policyForMode`): `default` (gravar/editar pede aprovação), `acceptEdits`, `plan` (só leitura), `autonomous`. Detalhes e exemplos: `docs/NUCLEO.md`.
 
 ## Medição (Linux, real)
 

@@ -166,6 +166,6 @@ export function demoToolTurn(agent: string, task: string, tools: string[], ctx: 
     if (/^erro/.test(result)) return `Não consegui gravar \`${file}\`: ${result.replace(/^erro:\s*/, "")}. Nada foi alterado no projeto.`;
     return [fauxText("Confiro o que foi gravado."), fauxToolCall("read_file", { path: file })];
   }
-  const bytes = Buffer.byteLength(result, "utf8");
-  return `Criei \`${file}\` (${bytes} bytes) na pasta do projeto e conferi o conteúdo.\n\n- Arquivo: \`${file}\`\n- Próximo passo: revisar o texto e ajustar se precisar.`;
+  const chars = result.length;
+  return `Criei \`${file}\` (${chars} caracteres) na pasta do projeto e conferi o conteúdo.\n\n- Arquivo: \`${file}\`\n- Próximo passo: revisar o texto e ajustar se precisar.`;
 }

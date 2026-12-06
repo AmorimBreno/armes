@@ -8,6 +8,8 @@ Legenda: **TEM** (existe e é usado pelo app), **PARCIAL** (existe só em parte,
 
 ## 0. Fato estrutural que pesa em quase todas as linhas
 
+> **Atualização 2026-12-06 (L1 feito, `docs/NUCLEO.md`):** nós `task` com `tools` rodam o loop com ferramentas no app (Workspace, permissões `allow/ask/deny` com diálogo pela UI, modos `default/acceptEdits/plan/autonomous`, Parar que mata o bash). `workflows/plan-and-build.yaml` tem Planner só leitura e Implementer que grava. Medido só com provedor falso; o workflow padrão ainda é o sem ferramentas. O texto abaixo descreve o estado de 2026-12-03.
+
 O app do Armes (`src/core/session.ts`, usado por `src/server/server.ts`, `src/cli.ts` e pela UI) **não executa ferramentas**: o Planner devolve um plano em texto e o Implementer devolve código em blocos markdown (`workflows/plan-and-implement.yaml`). O loop de agente com ferramentas reais (`read_file`, `write_file`, `edit_file`, `list_dir`, `bash`) e a política de permissões existem, mas só em `src/agent/live.ts` + `src/agent/tools.ts` + `src/agent/permissions.ts`, chamados por `bench/run-live.ts`. Da mesma forma, verificador, funil e reinjeção de objetivo (`src/core/loop/`) só são usados por `bench/`. Por isso várias linhas abaixo estão "PARCIAL: só no bench". **Ligar o loop com ferramentas ao app é pré-requisito de quase toda lacuna** (item L1).
 
 ## 1. Tabela de paridade (recursos que importam para desenvolver e planejar com economia)
