@@ -398,3 +398,12 @@ test("demo de ponta a ponta (provedor falso): plano com leitura, aprovação, pe
   assert.match(planner.output, /1 item/); // viu o LEIAME.md
   assert.ok(run.iterations <= cfg.stop.maxIterations);
 });
+
+test("formato antigo (steps: type agent) aceita tools e vira nó task com ferramentas", () => {
+  const g = normalizeGraph({ name: "velho", steps: [{ id: "implement", type: "agent", agent: "Implementer", tier: "light", system: "s", prompt: "{{task}}", tools: true, maxTurns: 4 }] });
+  const n = g.nodes[0] as any;
+  assert.equal(n.type, "task");
+  assert.equal(n.tools, true);
+  assert.equal(n.maxTurns, 4);
+  assert.equal(validateGraph(g).ok, true);
+});

@@ -325,7 +325,7 @@ export interface CascadeDef {
 
 /** Formato antigo e linear (`steps:`); o carregador converte para o grafo (src/core/graph/normalize.ts). */
 export type StepDef =
-  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string; cascade?: CascadeDef; papel?: Papel }
+  | { id: string; type: "agent"; agent: string; tier: Tier; system: string; prompt: string; cascade?: CascadeDef; papel?: Papel; tools?: true | "all" | "read" | ToolName[]; maxTurns?: number; mode?: PermissionMode }
   | { id: string; type: "approval"; message: string; show?: string; revise?: string };
 
 /** Workflow carregado: sempre um grafo normalizado e validado (src/core/graph). */

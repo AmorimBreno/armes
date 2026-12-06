@@ -536,6 +536,9 @@ export class Session {
   }
 
   private interruptOrphan(run: RunInfo) {
+    // os avisos vão para a sessão da execução (o SSE por sessão mostra o fim dela)
+    const prev = this.sid;
+    if (run.session && this.store.getSession(run.session)) this.sid = run.session;
     this.run = run;
     const latest = new Map<string, AgentInfo>();
     for (const e of this.store.eventsOf(run.id)) if (e.type === "agent") latest.set(e.agent.id, e.agent);
@@ -547,6 +550,7 @@ export class Session {
     });
     this.say("system", this.interruptedText(run));
     this.run = undefined;
+    this.sid = prev;
   }
 
   private stopOrphanAgents(agents: Iterable<AgentInfo>) {
