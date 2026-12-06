@@ -1,0 +1,175 @@
+/* Armes · board-stacks.css: pilha/pasta de itens do whiteboard ("cartão-pasta que espia").
+   Camadas (de trás para a frente): fatias que espiam à direita (.ws-peeks) → painel da frente (.ws-face)
+   com aba, brilho, faixa curva na borda direita e canto levantado opcional.
+   Só tokens de shared/tokens.css; variáveis locais --ws-* quando falta token. */
+
+.ws-stack {
+  --ws-w: 176px;
+  --ws-p: 0;                       /* 0 = fechada, 1 = espiando mais (hover/foco) */
+  --ws-lift: 0;
+  position: relative; display: block; width: var(--ws-w); aspect-ratio: 17 / 20;
+  perspective: 720px; cursor: pointer; border-radius: var(--r-card);
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.ws-stack:hover, .ws-stack:focus-visible, .ws-stack.is-peek { --ws-p: 1; }
+.ws-stack.is-open { --ws-p: 0; }
+.ws-stack.is-hidden { visibility: hidden; }
+.ws-stack.is-drag { cursor: grabbing; z-index: 5; --ws-p: 1; }
+.ws-stack.is-drop-target { --ws-p: 1.7; z-index: 6; }
+.ws-stack[data-drag="1"] { touch-action: none; }
+.ws-stack.is-selected { outline: 2px solid var(--a-blue); outline-offset: 6px; border-radius: var(--r-card); }
+.ws-stack[data-tint] .ws-face { background: linear-gradient(165deg, color-mix(in srgb, var(--ws-tint) 22%, var(--surface)) 0%, color-mix(in srgb, var(--ws-tint) 12%, var(--surface-2)) 100%); }
+.ws-stack:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; border-radius: var(--r-card); }
+
+/* ── fatias que espiam: o conteúdo aparece por trás, à direita ── */
+.ws-peeks { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+.ws-peek {
+  --i: 0;
+  position: absolute; left: 54%; width: 60%; top: calc(11% + var(--i) * 3%); height: calc(70% - var(--i) * 6%);
+  border-radius: var(--r-control); overflow: hidden; box-shadow: var(--e1);
+  transform-origin: 0 50%;
+  transform:
+    translateX(calc(var(--ws-p) * (14px + var(--i) * 9px)))
+    rotateY(calc(var(--ws-p) * -12deg - 10deg))
+    rotate(calc(var(--i) * var(--ws-p) * 3deg));
+  transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out);
+  transition-delay: calc(var(--i) * 30ms);
+}
+.ws-peek--empty { opacity: 0; background: var(--surface-3); }
+.ws-stack.is-open .ws-peek { opacity: 0; transition-delay: 0ms; }
+.ws-stack.is-drop-target .ws-peek--empty { opacity: .7; }
+
+/* ── painel da frente ── */
+.ws-face {
+  position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
+  padding: var(--s-4); border-radius: var(--r-card) calc(var(--r-card) + 8px) calc(var(--r-card) + 8px) var(--r-card) / var(--r-card) 28% 28% var(--r-card);
+  background: linear-gradient(165deg, var(--surface) 0%, var(--surface-2) 62%, var(--surface-3) 100%);
+  box-shadow: var(--e2), var(--e-inset);
+  transform-origin: 0 50%;
+  transform: translateY(calc(var(--ws-p) * -2px)) rotateY(calc(var(--ws-p) * 5deg));
+  transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3) var(--ease-out);
+  overflow: hidden;
+}
+.ws-stack:hover .ws-face, .ws-stack:focus-visible .ws-face, .ws-stack.is-peek .ws-face { box-shadow: var(--e3), var(--e-inset); }
+.ws-stack:active .ws-face { transform: translateY(0) rotateY(2deg) scale(.985); transition-duration: var(--dur-1); }
+.ws-stack.is-drag .ws-face { box-shadow: var(--e3), var(--e-inset); transform: translateY(-4px) rotateY(5deg) scale(1.02); }
+
+/* alvo de soltar: a face ganha um realce azul suave (sombra, sem borda) e o aviso aparece acima */
+.ws-stack.is-drop-target .ws-face {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--a-blue) 14%, var(--surface)) 0%, color-mix(in srgb, var(--a-blue) 8%, var(--surface-2)) 100%);
+  box-shadow: var(--e3), var(--e-inset), 0 0 0 6px color-mix(in srgb, var(--a-blue) 24%, transparent);
+}
+.ws-drop {
+  position: absolute; left: 50%; bottom: calc(100% + var(--s-3)); translate: -50% 0; z-index: 3; pointer-events: none;
+  display: inline-flex; align-items: center; height: 32px; padding: 0 var(--s-4); border-radius: var(--r-chip); white-space: nowrap;
+  background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); font-weight: 500; box-shadow: var(--e2);
+  animation: ws-drop-in var(--dur-2) var(--ease-out) backwards;
+}
+@keyframes ws-drop-in { from { opacity: 0; translate: -50% 6px; } }
+.ws-tab.is-bump { animation: ws-bump var(--dur-2) var(--ease-out); }
+@keyframes ws-bump { 40% { scale: 1.18; } }
+
+/* brilho: luz vinda do canto superior direito + faixa curva na borda direita (superfície abaulada) */
+.ws-face::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 70% at 85% 0%, color-mix(in srgb, var(--surface) 90%, transparent), transparent 62%);
+}
+.ws-face::after {
+  content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 26%; pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--surface) 75%, transparent) 55%, color-mix(in srgb, var(--ink) 7%, transparent) 100%);
+}
+
+.ws-tab {
+  position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--s-1);
+  height: 22px; padding: 0 var(--s-2) 0 var(--s-2); border-radius: var(--r-chip);
+  background: var(--surface-3); color: var(--ink-2); font-size: var(--fs-12); line-height: 1; font-weight: 500;
+}
+.ws-tab svg { width: 14px; height: 14px; }
+.ws-labels { position: relative; z-index: 1; display: grid; gap: 2px; padding-right: 22%; }
+.ws-code { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); line-height: 1.3; }
+.ws-title { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-16); letter-spacing: var(--track-display); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
+.ws-sub { font-size: var(--fs-12); color: var(--ink-3); line-height: 1.3; }
+
+/* canto levantado (cópia): o verso do papel aparece no canto inferior direito */
+.ws-curl { display: none; }
+.ws-stack--curl .ws-curl {
+  display: block; position: absolute; right: 0; bottom: 0; width: 34%; aspect-ratio: 1; z-index: 2; pointer-events: none;
+  border-radius: var(--r-card) 0 var(--r-card) 0;
+  background: linear-gradient(135deg, var(--surface-3) 0%, var(--surface) 55%, color-mix(in srgb, var(--surface) 60%, var(--surface-2)) 100%);
+  box-shadow: var(--e1), var(--e-inset);
+  transform-origin: 100% 100%;
+  transform: scale(calc(1 + var(--ws-p) * .18));
+  transition: transform var(--dur-3) var(--ease-out);
+}
+.ws-stack--curl .ws-face { overflow: visible; }
+
+/* ── arte gerada (sem imagens externas): gradientes + silhueta com tokens ── */
+.ws-art { position: absolute; inset: 0; overflow: hidden; }
+.ws-art::before, .ws-art::after { content: ""; position: absolute; }
+.ws-art--0 { background: linear-gradient(160deg, var(--a-orange), var(--a-red)); }
+.ws-art--0::before { width: 70%; aspect-ratio: 1; left: 18%; top: 14%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--a-yellow), transparent 70%); }
+.ws-art--0::after { left: -10%; right: -10%; bottom: -30%; height: 60%; border-radius: 50%; background: var(--ink); opacity: .9; }
+.ws-art--1 { background: linear-gradient(200deg, var(--a-blue), var(--a-violet)); }
+.ws-art--1::before { width: 56%; aspect-ratio: 1; right: -14%; top: -10%; border-radius: 50%; background: radial-gradient(circle, var(--surface), transparent 70%); opacity: .8; }
+.ws-art--1::after { left: 12%; bottom: 0; width: 46%; height: 52%; border-radius: var(--r-control) var(--r-control) 0 0; background: var(--ink); opacity: .85; }
+.ws-art--2 { background: linear-gradient(170deg, var(--ink) 0%, var(--surface-3) 130%); }
+.ws-art--2::before { left: 14%; top: 18%; width: 48%; height: 64%; border-radius: var(--r-control); background: var(--surface); opacity: .92; }
+.ws-art--2::after { right: 12%; bottom: 14%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--a-yellow); }
+.ws-art--3 { background: linear-gradient(150deg, var(--a-green), var(--a-blue)); }
+.ws-art--3::before { inset: auto -20% -35% -20%; height: 80%; border-radius: 50%; background: var(--surface); opacity: .35; }
+.ws-art--3::after { width: 34%; aspect-ratio: 1; left: 20%; top: 20%; border-radius: 50%; background: var(--surface); opacity: .9; }
+.ws-art--4 { background: linear-gradient(180deg, var(--surface-3), var(--surface-2)); }
+.ws-art--4::before { left: 18%; top: 14%; width: 52%; height: 72%; border-radius: var(--r-control); background: var(--a-violet); }
+.ws-art--4::after { right: 14%; bottom: 14%; width: 30%; height: 40%; border-radius: var(--r-control); background: var(--a-orange); }
+.ws-art--5 { background: linear-gradient(220deg, var(--a-yellow), var(--a-orange)); }
+.ws-art--5::before { left: 8%; bottom: 10%; width: 58%; height: 58%; border-radius: 50% 50% 8% 50%; background: var(--ink); opacity: .88; }
+.ws-art--5::after { right: 12%; top: 14%; width: 26%; aspect-ratio: 1; border-radius: 50%; background: var(--surface); opacity: .9; }
+
+/* ── leque (itens saem de trás do painel) ── */
+.ws-layer { position: fixed; inset: 0; z-index: 60; }
+.ws-scrim {
+  position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-3) var(--ease-out);
+  backdrop-filter: blur(16px) saturate(1.05); -webkit-backdrop-filter: blur(16px) saturate(1.05);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+.ws-layer.is-in .ws-scrim { opacity: 1; }
+.ws-ghost { position: fixed; margin: 0; }
+.ws-fan { position: fixed; width: 0; height: 0; pointer-events: none; }
+.ws-fan--static { position: absolute; }
+.ws-fanitem {
+  --w: 116px; --h: 148px; --tx: 0px; --ty: 0px; --rot: 0deg; --d: 0ms;
+  position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); pointer-events: auto;
+  display: flex; flex-direction: column; overflow: hidden; text-align: left;
+  border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2);
+  transform: translate(-50%, -50%) scale(.6) rotate(0deg); opacity: 0;
+  transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.ws-fan.is-in .ws-fanitem {
+  transform: translate(-50%, -50%) translate(var(--tx), var(--ty)) rotate(var(--rot)); opacity: 1;
+  transition-delay: var(--d), var(--d), 0ms, 0ms;
+}
+.ws-fanitem:hover, .ws-fanitem:focus-visible { translate: 0 -6px; box-shadow: var(--e3); z-index: 2; }
+.ws-fanitem:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.ws-fanitem__art { position: relative; flex: 1; min-height: 0; }
+.ws-fanitem__cap { padding: var(--s-2) var(--s-3); font-size: var(--fs-12); line-height: 1.3; color: var(--ink); font-weight: 500; background: var(--surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-fanitem--nota { background: color-mix(in srgb, var(--a-yellow) 30%, var(--surface)); }
+.ws-fanitem--nota .ws-fanitem__art { display: grid; align-content: start; gap: var(--s-2); padding: var(--s-3); }
+.ws-fanitem--nota .ws-fanitem__cap { background: transparent; white-space: normal; }
+.ws-fanitem--doc .ws-fanitem__art {
+  margin: var(--s-3) var(--s-3) 0; border-radius: var(--s-1);
+  background:
+    linear-gradient(var(--ink), var(--ink)) 0 0 / 55% 8px no-repeat,
+    repeating-linear-gradient(180deg, var(--surface-3) 0 5px, transparent 5px 12px) 0 18px / 100% 100% no-repeat;
+}
+.ws-line { height: 6px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.ws-line:nth-child(2) { width: 80%; } .ws-line:nth-child(3) { width: 55%; }
+
+.ws-actions { position: fixed; z-index: 1; opacity: 0; transform: translateY(4px); transition: opacity var(--dur-2) var(--ease-out) var(--dur-2), transform var(--dur-2) var(--ease-out) var(--dur-2); display: flex; gap: var(--s-2); }
+.ws-layer.is-in .ws-actions { opacity: 1; transform: none; }
+.ws-hint { display: inline-flex; align-items: center; height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); color: var(--ink-2); font-size: var(--fs-14); box-shadow: var(--e1); }
+.ws-actions .btn svg { width: 18px; height: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-peek, .ws-face, .ws-curl, .ws-fanitem, .ws-scrim, .ws-actions { transition-duration: 1ms !important; transition-delay: 0ms !important; }
+  .ws-drop, .ws-tab.is-bump { animation: none; }
+}

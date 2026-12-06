@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primitivos de diagrama · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="diagram-kit.css">
+<style>
+  .spec { max-width: clamp(1200px, 90vw, 2200px); padding-left: var(--s-7); padding-right: var(--s-7); }
+  /* Espelho dos tokens de shared/tokens.css em escopo por classe, para mostrar claro e escuro lado a lado.
+     Remover quando tokens.css ganhar seletor genérico (ex.: [data-theme]) em vez de só :root. */
+  .scope-light {
+    --bg: #f7f7f7; --surface: #ffffff; --surface-2: #f0f0f0; --surface-3: #e7e7e7; --ink: #0b0b0c; --ink-2: #4a4a4f; --ink-3: #6b6b72; --ink-inverse: #ffffff;
+    --line: rgba(11, 11, 12, 0.08); --focus: #0b0b0c;
+    --e1: 0 1px 2px rgba(11,11,12,.05), 0 2px 6px rgba(11,11,12,.04);
+    --e2: 0 1px 2px rgba(11,11,12,.05), 0 6px 16px rgba(11,11,12,.07), 0 18px 40px rgba(11,11,12,.05);
+  }
+  .scope-dark {
+    --bg: #0c0c0d; --surface: #161617; --surface-2: #1f1f21; --surface-3: #2a2a2d; --ink: #f4f4f5; --ink-2: #b4b4ba; --ink-3: #8f8f96; --ink-inverse: #0b0b0c;
+    --line: rgba(255, 255, 255, 0.10); --focus: #f4f4f5;
+    --e1: 0 1px 2px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35);
+    --e2: 0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.45), 0 20px 48px rgba(0,0,0,.35);
+  }
+  .themes { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .pane { background: var(--bg); color: var(--ink); border-radius: var(--r-sheet); padding: var(--s-5); display: grid; gap: var(--s-6); box-shadow: var(--e1); min-width: 0; }
+  .pane > h3 { font-size: var(--fs-16); color: var(--ink-2); font-weight: 500; }
+  .grp-t { font-family: var(--font-display); font-size: var(--fs-16); font-weight: 600; margin-bottom: var(--s-3); letter-spacing: var(--track-display); }
+  .tiles { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .tiles--wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .tile { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); padding: var(--s-3) var(--s-3) var(--s-3); display: grid; gap: var(--s-2); justify-items: center; }
+  .tile svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .tile figcaption { font-size: var(--fs-12); color: var(--ink-3); text-align: center; }
+  .tile { margin: 0; }
+  .tile .dg__legend { position: static; box-shadow: none; padding: 0; background: none; max-width: none; }
+  .tile--legend { grid-column: 1 / -1; }
+  .tile .dg__legend svg { width: 28px; height: 18px; }
+  .mock-box { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; margin-bottom: var(--s-3); }
+  .lab { font-size: var(--fs-14); color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Diagramas · primitivos</p>
+  <h1>Primitivos de diagrama</h1>
+  <p class="spec__lead">As peças que os três diagramas reaproveitam: nós, ligações, rótulos, grupo, legenda e caixa de código. Tudo é SVG vetorial e nítido em qualquer zoom.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>A biblioteca aparece nos dois temas ao mesmo tempo. O botão Tema do topo troca o tema da página, não destes dois painéis. <span class="tag tag--mock">mock</span> Textos e dados são de exemplo.</p>
+    <div class="themes">
+      <div class="pane scope-light dgscope" data-scope="light" id="pane-light" aria-label="Primitivos em tema claro"><h3>Tema claro</h3></div>
+      <div class="pane scope-dark dgscope" data-scope="dark" id="pane-dark" aria-label="Primitivos em tema escuro"><h3>Tema escuro</h3></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Cada nó mostra repouso, hover, selecionado, foco e atenuado nos painéis acima. Estados de execução (pendente, executando, esperando você, concluído, erro, pulado) usam sempre texto ou forma além da cor, e nunca um ponto colorido. O ponto escuro nas faces dos cubos é o conector da ligação, parte do desenho.</p>
+    <dl class="fires">
+      <dt>Hover</dt><dd>Cubo sobe 3 px e a sombra aumenta; cartão ganha sombra mais alta; o resto do diagrama cai para 32% e as ligações do nó ficam cheias (200 ms).</dd>
+      <dt>Selecionado</dt><dd>Contorno cheio de 2 px na tinta principal, a única borda dos nós.</dd>
+      <dt>Foco por teclado</dt><dd>O mesmo contorno, tracejado.</dd>
+      <dt>Atenuado</dt><dd>40% de opacidade, usado para nós fora do foco ou desabilitados.</dd>
+    </dl>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Medidas e movimento dos primitivos, e as regras do auto-layout que a IA não precisa conhecer: ela só envia <code>nodes</code> e <code>edges</code>.</p>
+
+    <h3 style="font-size:var(--fs-20);margin:var(--s-6) 0 var(--s-3)">Medidas</h3>
+    <table class="dgtable">
+      <thead><tr><th>Primitivo</th><th>Medida</th><th>Observação</th></tr></thead>
+      <tbody>
+        <tr><td>Nó cubo</td><td><code>aresta 56</code> (97 × 112)</td><td>Isometria 30°; três faces recebem tinta 0%, 7% e 15% no claro (invertido no escuro); raio de 9 na silhueta; glifo deitado na face de cima.</td></tr>
+        <tr><td>Nó cartão</td><td><code>244 × 68</code></td><td>Ícone do tipo à esquerda, rótulo e nível, selo de estado à direita. Raio <code>--r-card</code>.</td></tr>
+        <tr><td>Nó pílula</td><td><code>altura 44</code></td><td>Nós de controle: decisão, paralelo, junção, fim. Raio <code>--r-chip</code>.</td></tr>
+        <tr><td>Nó tela</td><td><code>136 × 248</code></td><td>Miniatura de wireframe com blocos (título, texto, tiles, cartões, lista, botão, gráfico...).</td></tr>
+        <tr><td>Ligação</td><td>traço <code>1,5</code>; principal <code>2,5</code>; ativa <code>2,25</code></td><td>Pontas redondas. Seta de 9 × 9,2. Pontos de fluxo de 3,4 andando a 16 px por 0,9 s.</td></tr>
+        <tr><td>Rótulo</td><td><code>altura 24</code></td><td>Pílula com sombra <code>e1</code> sobre a linha; fonte 12 (mono 11 para rotas); ícone de gesto opcional.</td></tr>
+        <tr><td>Grupo</td><td>traço <code>1,3</code> tracejado <code>5 7</code></td><td>Retângulo de raio 30 com folga de 22 px; rótulo no canto de cima.</td></tr>
+        <tr><td>Caixa de código</td><td>raio <code>14</code></td><td>Cabeçalho mono com método em cinza; linhas em mono 11; linhas destacadas em violeta.</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="font-size:var(--fs-20);margin:var(--s-7) 0 var(--s-3)">Regras do auto-layout</h3>
+    <ol class="dgrules">
+      <li><strong>Ligações de retorno.</strong> Uma busca em profundidade a partir dos nós sem entrada marca como retorno toda ligação que volta para um nó ainda aberto. Retornos não contam para camadas e saem por baixo, tracejados.</li>
+      <li><strong>Camada.</strong> É o caminho mais longo até o nó, sem contar retornos. Todo ramo converge para a camada mais à direita entre seus pais.</li>
+      <li><strong>Linha.</strong> Cada nó quer a média das linhas dos pais; os nós da camada são ordenados por esse valor, separados por no mínimo 1 linha e centralizados em torno dele.</li>
+      <li><strong>Caminho principal.</strong> Ligações com <code>main: true</code> formam a espinha. Na camada, o nó da espinha fica fixo na linha dele e os demais se acomodam em volta (no flow, a espinha fica na linha 0).</li>
+      <li><strong>Coordenadas.</strong> Arquitetura: a camada anda <code>(0,866; -0,5) × 240</code> e a linha anda <code>(0,866; 0,5) × 240</code>, os dois eixos isométricos. Flow: coluna de <code>136 + 170</code>, linha de <code>248 + 118</code>. Grafo de execução: coluna de <code>296</code>, linha de <code>92</code>.</li>
+      <li><strong>Portas.</strong> Ligação sai pela direita e entra pela esquerda. Várias ligações no mesmo lado se espalham 16 px entre si, ordenadas pela posição do outro nó, para não se sobreporem. Nos cubos as portas ficam na face; nas telas a ligação pode sair do elemento tocado (<code>fromHot</code>).</li>
+      <li><strong>Rota.</strong> Arquitetura usa reta; flow usa cotovelo com cantos de raio 14; execução usa curva. Cada ligação pode pedir outra com <code>route</code>.</li>
+      <li><strong>Grupo.</strong> Retângulo que cobre os membros, sem mover ninguém. Se um não membro cair dentro, o grupo é só visual: a IA deve agrupar nós vizinhos.</li>
+      <li><strong>Enquadramento.</strong> A visão se ajusta ao conjunto (zoom máximo 1,2 na arquitetura e 1 nos demais). Se ficar abaixo do zoom mínimo de legibilidade, alinha à esquerda e deixa mover.</li>
+    </ol>
+
+    <h3 style="font-size:var(--fs-20);margin:var(--s-7) 0 var(--s-3)">Experimente o layout</h3>
+    <p style="color:var(--ink-2);margin-bottom:var(--s-3)">Acrescente ramos e voltas e veja camadas e linhas serem recalculadas. <span class="tag tag--mock">mock</span></p>
+    <div class="mock-box">
+      <button class="dgbtn dgbtn--ink" id="l-add" type="button">Adicionar ramo</button>
+      <button class="dgbtn" id="l-back" type="button">Adicionar volta</button>
+      <button class="dgbtn" id="l-reset" type="button">Reiniciar</button>
+    </div>
+    <div id="lay"></div>
+    <p class="dgcap" id="lay-out" role="status" aria-live="polite" style="font-family:var(--font-mono)"></p>
+
+    <h3 style="font-size:var(--fs-20);margin:var(--s-7) 0 var(--s-3)">Movimento</h3>
+    <p>Entrada: nós em 300 ms com <code>--ease-out</code> e 8 px de subida, em sequência por camada; linhas se desenham em 600 ms; setas, rótulos e caixas surgem depois. Estados de nó: 200 ms. Só dois elementos se movem sem parar, e só com estado real: o anel de <em>executando</em> (1,1 s por volta) e os pontos de uma ligação com fluxo. Ambos pausam pelo controle da página. Sem mola nem bounce. Com <code>prefers-reduced-motion</code> tudo para e aparece pronto.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>Esta página é só biblioteca: os primitivos não disparam nada sozinhos. Quem dispara é a página que os usa.</p>
+    <dl class="fires">
+      <dt>Primitivos desenhados a partir de JSON <span class="tag tag--prop">proposto</span></dt>
+      <dd>Eventos <code>diagram</code> (arquitetura e flow) e <code>graph</code> com <code>node</code> (execução). Ver <a href="architecture-diagram.html">arquitetura</a>, <a href="app-flow-diagram.html">flow</a> e <a href="execution-graph.html">execução</a>.</dd>
+      <dt>Adicionar ramo, Adicionar volta, Reiniciar <span class="tag tag--mock">mock</span></dt>
+      <dd>Alteram só o grafo de exemplo desta página para mostrar o auto-layout.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="diagram-kit.js"></script>
+<script>
+(function () {
+  const D = ArmesDiagram, el = D.el, h = D.h;
+
+  function tile(parent, cap, w, hgt, draw, wide) {
+    const fig = h("figure", { class: "tile" }), svg = el("svg", { viewBox: `${-w / 2} ${-hgt / 2} ${w} ${hgt}`, role: "img", "aria-label": cap });
+    draw(svg); fig.append(svg, h("figcaption", { text: cap })); parent.appendChild(fig); return fig;
+  }
+  function section(pane, title, wide) { const wrap = h("div"); wrap.appendChild(h("div", { class: "grp-t", text: title })); const g = h("div", { class: "tiles" + (wide ? " tiles--wide" : "") }); wrap.appendChild(g); pane.appendChild(wrap); return g; }
+  const place = (svg, b, cls, dx, dy) => { const g = el("g", { transform: `translate(${dx || 0} ${dy || 0})` }); b.g.classList.add(...(cls || "").split(" ").filter(Boolean)); g.appendChild(b.g); svg.appendChild(g); };
+  const cube = (n, cls) => (svg) => place(svg, D.buildCube(Object.assign({ type: "api", label: "Núcleo", sub: "HTTP" }, n), { sides: { l: true, r: true } }), cls, 0, 24);
+
+  function edgeTile(pane, cap, opt) {
+    return (svg) => {
+      const back = !!opt.back, a = back ? { x: -80, y: -14 } : { x: -92, y: opt.mode === "line" ? 14 : -16 }, b = back ? { x: 80, y: -14 } : { x: 92, y: opt.mode === "line" ? -14 : 16 };
+      const rt = D.routePath(a, b, opt.mode, back), cls = (opt.cls || "") + (opt.dashed ? " is-dashed" : "");
+      const g = el("g", { class: "dge " + cls, transform: "translate(0 " + (back ? -4 : 0) + ")" }, el("path", { class: "dge__line", d: rt.d }), opt.flow ? el("path", { class: "dge__flow", d: rt.d }) : null);
+      const top = el("g", { class: "dge-top " + cls, transform: g.getAttribute("transform") }, el("path", { class: "dge__arrow", d: "M0,0 L-9,-4.6 L-6.5,0 L-9,4.6Z", transform: `translate(${b.x} ${b.y}) rotate(${rt.ang})` }));
+      svg.append(g, top);
+      if (opt.hl) { g.classList.add("is-hl"); top.classList.add("is-hl"); }
+    };
+  }
+
+  function build(pane) {
+    let g = section(pane, "Nó cubo");
+    tile(g, "Repouso", 150, 190, cube({}));
+    tile(g, "Hover", 150, 190, cube({}, "is-hl"));
+    tile(g, "Selecionado", 150, 190, cube({}, "is-sel"));
+    tile(g, "Foco por teclado", 150, 190, cube({}, "is-focus"));
+    tile(g, "Em destaque", 150, 190, cube({ accent: "violet", label: "Em destaque" }));
+    tile(g, "Externo", 150, 190, cube({ type: "external", label: "Provedor", sub: "externo" }));
+    tile(g, "Atenuado", 150, 190, cube({ type: "db", label: "Log" }, "is-dim"));
+    tile(g, "Acento azul", 150, 190, cube({ accent: "blue", type: "queue", label: "Fila", sub: "azul" }));
+
+    g = section(pane, "Nó cartão", true);
+    D.STATUSES.forEach((s) => tile(g, D.STATUS_PT[s][0].toUpperCase() + D.STATUS_PT[s].slice(1), 280, 100, (svg) => place(svg, D.buildCard({ id: "x", type: s === "waiting" ? "approval" : "task", label: s === "waiting" ? "Aprovar o plano" : "Implementar API", status: s, tier: s === "waiting" ? null : "medium" }), "st-" + s)));
+    tile(g, "Hover", 280, 100, (svg) => place(svg, D.buildCard({ id: "x", type: "task", label: "Implementar API", status: "done", tier: "medium" }), "st-done is-hl"));
+    tile(g, "Selecionado", 280, 100, (svg) => place(svg, D.buildCard({ id: "x", type: "task", label: "Implementar API", status: "pending", tier: "medium" }), "st-pending is-sel"));
+
+    g = section(pane, "Nó elipse (só texto)");
+    [["parallel", "Dividir", "done"], ["join", "Reunir", "running"], ["route", "Decisão", "pending"], ["route", "Revisar", "waiting"], ["join", "Reunir", "error"]].forEach(([t, l, s]) => tile(g, D.typeLabel[t] + ", " + D.STATUS_PT[s], 170, 70, (svg) => place(svg, D.buildPill({ id: "x", type: t, label: l, status: s }), "st-" + s)));
+
+    g = section(pane, "Nó final (linha de chegada)");
+    [["pending", ""], ["running", ""], ["done", "is-arrive"], ["skipped", ""]].forEach(([s, c]) => tile(g, "Fim, " + D.STATUS_PT[s] + (c ? " (bandeira acena)" : ""), 200, 130, (svg) => place(svg, D.buildEnd({ id: "x", type: "end", label: "Concluir", status: s }), "st-" + s + " " + c, 0, 22)));
+
+    g = section(pane, "Estado (pill .st, ref 18)", true);
+    D.STATUSES.forEach((s) => tile(g, D.STATUS_PT[s], 190, 50, (svg) => { const fo = el("foreignObject", { class: "bdg", x: -70, y: -14, width: 150, height: 30 }); fo.innerHTML = '<div xmlns="http://www.w3.org/1999/xhtml" class="bdg__in">' + D.stPill(s) + "</div>"; svg.appendChild(fo); }));
+
+    g = section(pane, "Botão flutuante (.ico-btn, ref 19)", true);
+    [["minus", "Diminuir"], ["plus", "Aumentar"], ["fit", "Ajustar"], ["retry", "Reproduzir"], ["pause", "Pausar"], ["layout", "Reorganizar"]].forEach(([ic, c]) => { const f = h("figure", { class: "tile" }); f.appendChild(h("button", { type: "button", class: "ico-btn", "aria-label": c, html: D.iconSvg(ic), style: "width:48px;height:48px" })); f.querySelector("svg").style.cssText = "width:22px;height:22px"; f.appendChild(h("figcaption", { text: c })); g.appendChild(f); });
+
+    g = section(pane, "Nó tela");
+    tile(g, "Repouso", 190, 330, (svg) => place(svg, D.buildScreen({ id: "x", label: "Projetos", sub: "/projetos", _step: 1, screen: { blocks: [{ k: "title" }, { k: "tiles", n: 4 }, { k: "button", id: "go" }] } }, { hots: ["go"] }), "", 0, 12));
+    tile(g, "Selecionada", 190, 330, (svg) => place(svg, D.buildScreen({ id: "x", label: "Chat", sub: "/chat", screen: { blocks: [{ k: "bubbles", n: 4 }, { k: "text" }, { k: "toolbar" }] } }, {}), "is-sel", 0, 12));
+
+    g = section(pane, "Ligação", true);
+    tile(g, "Reta", 240, 70, edgeTile(pane, "", { mode: "line" }));
+    tile(g, "Curva", 240, 70, edgeTile(pane, "", { mode: "curve" }));
+    tile(g, "Cotovelo", 240, 70, edgeTile(pane, "", { mode: "elbow" }));
+    tile(g, "Tracejada", 240, 70, edgeTile(pane, "", { mode: "curve", dashed: true }));
+    tile(g, "Com fluxo real", 240, 70, edgeTile(pane, "", { mode: "curve", flow: true }));
+    tile(g, "Caminho principal", 240, 70, edgeTile(pane, "", { mode: "elbow", cls: "is-main" }));
+    tile(g, "Ativa (execução)", 240, 70, edgeTile(pane, "", { mode: "curve", cls: "e-active", flow: true }));
+    tile(g, "Destacada (hover)", 240, 70, edgeTile(pane, "", { mode: "curve", hl: true }));
+    tile(g, "Erro", 240, 70, edgeTile(pane, "", { mode: "curve", cls: "e-error" }));
+    tile(g, "Pulada", 240, 70, edgeTile(pane, "", { mode: "curve", cls: "e-skipped" }));
+    tile(g, "De retorno", 240, 90, edgeTile(pane, "", { mode: "curve", back: true, dashed: true }));
+
+    g = section(pane, "Rótulo", true);
+    const lbl = (e) => (svg) => svg.appendChild(el("g", { class: "dge-top" + (e.main ? " is-main" : "") }, D.Viewer.prototype._label.call(null, e).g));
+    tile(g, "Texto", 200, 50, lbl({ label: "grava evento" }));
+    tile(g, "Mono (rota)", 200, 50, lbl({ label: "POST /api/message", mono: true }));
+    D.GESTURE_NAMES.forEach((k) => tile(g, D.GESTURE_PT[k], 240, 64, lbl({ label: D.GESTURE_PT[k], gesture: k })));
+    tile(g, "Principal (azul)", 240, 64, lbl({ label: "Criar projeto", gesture: "tap", main: true }));
+    tile(g, "Só o círculo", 120, 64, lbl({ gesture: "tap" }));
+
+    g = section(pane, "Grupo tracejado", true);
+    tile(g, "Grupo com membros", 280, 150, (svg) => {
+      svg.appendChild(el("g", { class: "grp" }, el("rect", { class: "grp__box", x: -125, y: -60, width: 250, height: 120 }), el("text", { class: "grp__lbl", x: -101, y: -36, text: "Criar o projeto" })));
+      place(svg, D.buildPill({ id: "a", type: "task", label: "Perguntas", status: "done" }), "st-done", -34, 12);
+    });
+
+    g = section(pane, "Caixa de código", true);
+    const cb = (d) => (svg) => { const b = D.buildCodeBox(d); svg.appendChild(el("g", { transform: `translate(${-b.w / 2} ${-b.h / 2})` }, b.g)); };
+    tile(g, "Rota e corpo", 280, 120, cb({ title: "POST /api/message", lines: ["{ \"text\": \"o que é isso?\",", "  \"refs\": [{ \"id\": \"api\" }] }"], hl: [1] }));
+    tile(g, "Só rota", 280, 120, cb({ title: "GET /events?after=<seq>", lines: [] }));
+
+    g = section(pane, "Legenda", true);
+    const lf = h("figure", { class: "tile tile--legend" }), lg = h("div", { class: "dg__legend" });
+    D.LEGENDS.architecture.concat(D.LEGENDS.graph).forEach(([k, t]) => { const s = h("span", { html: D.legendSvg(k) }); s.appendChild(document.createTextNode(t)); lg.appendChild(s); });
+    lf.append(lg, h("figcaption", { text: "Legenda flutuante: cartão com sombra, ícones do mesmo desenho dos nós" })); g.appendChild(lf);
+  }
+  build(document.getElementById("pane-light")); build(document.getElementById("pane-dark"));
+
+  /* playground do auto-layout */
+  const BASE = () => ({ kind: "graph", nodes: [
+    { id: "a", type: "task", label: "Início", status: "done" }, { id: "b", type: "task", label: "Passo B", status: "done" },
+    { id: "c", type: "route", label: "Decisão", status: "running" }, { id: "d", type: "task", label: "Passo D", status: "pending" }],
+    edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "a", to: "d" }] });
+  let raw = BASE(), k = 0;
+  const viewer = new D.Viewer(document.getElementById("lay"), { kind: "graph", cls: "dg--md", pan: true, zoom: true, legend: false, minFit: 0.6, align: "left", maxFit: 1, pad: { t: 30, r: 30, b: 70, l: 30 }, label: "Playground de auto-layout" });
+  function draw(animate) {
+    const s = D.normalize(raw, "graph").spec; viewer.setSpec(s, { animate: !!animate, fit: true });
+    const L = D.autoLayout(s.nodes, s.edges, new Set()), by = {};
+    s.nodes.forEach((n) => (by[L.layer.get(n.id)] = (by[L.layer.get(n.id)] || []).concat(n.label + " (linha " + L.row.get(n.id).toFixed(1).replace(/\.0$/, "") + ")")));
+    document.getElementById("lay-out").textContent = Object.keys(by).map((l) => "camada " + l + ": " + by[l].join(", ")).join("  |  ") + (L.back.size ? "  |  retornos: " + L.back.size : "");
+  }
+  document.getElementById("l-add").addEventListener("click", () => {
+    k++; const from = raw.nodes[(k * 2) % raw.nodes.length].id, id = "n" + k;
+    raw.nodes.push({ id, type: "task", label: "Ramo " + k, status: "pending" }); raw.edges.push({ from, to: id }); draw(false);
+  });
+  document.getElementById("l-back").addEventListener("click", () => {
+    const last = raw.nodes[raw.nodes.length - 1].id; if (!raw.edges.some((e) => e.from === last && e.to === "a")) raw.edges.push({ from: last, to: "a", label: "volta" }); draw(false);
+  });
+  document.getElementById("l-reset").addEventListener("click", () => { raw = BASE(); k = 0; draw(true); });
+  draw(true);
+})();
+</script>
+</body>
+</html>

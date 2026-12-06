@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formatação inline do editor · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="notion-format.css">
+<style>
+  .ne { max-width: 720px; padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); }
+  .ne-block { padding: var(--s-1) 0; }
+  .ne-t { outline: none; min-height: 1.5em; font-size: var(--fs-16); line-height: var(--lh-body); }
+  .ne-t:empty::before { content: "Digite algo…"; color: var(--ink-3); }
+  .ne-block[data-type="h1"] .ne-t { font: 600 var(--fs-28)/1.2 var(--font-display); }
+  .ne-prev { max-width: 720px; margin-top: var(--s-4); padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); }
+  .nf-log { margin-top: var(--s-3); color: var(--ink-3); font: 400 var(--fs-12)/1.4 var(--font-mono); word-break: break-all; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+  <p class="spec__eyebrow">Whiteboard · editor de blocos</p>
+  <h1>Formatação inline</h1>
+  <p class="spec__lead">Selecione texto para abrir a barra. Atalhos: Ctrl+B, I, U, E (código), K (link), Shift+S (tachado), Shift+E (fórmula), Ctrl+\ limpa. Digite <code>**negrito**</code>, <code>*itálico*</code>, <code>`código`</code>, <code>~~tachado~~</code> ou <code>$x^2$</code>.</p>
+
+  <section class="spec__section">
+    <h2>Editor de teste</h2>
+    <div class="ne" id="ne">
+      <div class="ne-block" data-type="text"><div class="ne-t" contenteditable="true">Uma frase com <b>negrito</b>, <i>itálico</i>, <u>sublinhado</u>, <s>tachado</s>, <code>código</code> e um <a href="https://example.com">link</a>.</div></div>
+      <div class="ne-block" data-type="text"><div class="ne-t" contenteditable="true">Cores: <span data-c="texto:blue">azul</span>, <span data-c="texto:red">vermelho</span>, <span data-c="fundo:yellow">fundo amarelo</span> e a fórmula <span data-formula="\frac{a+b}{2}"></span> no meio.</div></div>
+      <div class="ne-block" data-type="text"><div class="ne-t" contenteditable="true">Selecione esta frase para transformar, colorir ou virar fórmula: x^2 + \sqrt{y}</div></div>
+      <div class="ne-block" data-type="text"><div class="ne-t" contenteditable="true"></div></div>
+    </div>
+    <div class="nf-log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Pré-visualização estática</h2>
+    <div class="ne-prev" id="prev"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Fórmulas</h2>
+    <div class="ne-prev" id="fx">
+      <p><span data-formula="\frac{-b \pm \sqrt{b^2-4ac}}{2a}"></span> &nbsp; <span data-formula="\sum_{i=1}^{n} i = \frac{n(n+1)}{2}"></span> &nbsp; <span data-formula="\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}"></span></p>
+      <p><span data-formula="\alpha + \beta \leq \gamma \neq \delta \times \infty"></span> &nbsp; <span data-formula="x_{i}^{2} \geq 0 \Rightarrow \lim_{n \to \infty} \frac{1}{n} = 0"></span> &nbsp; <span data-formula="\sqrt[3]{x} \cdot \text{texto} \; \mathbf{v}"></span></p>
+    </div>
+  </section>
+</main>
+<script src="../../shared/icons.js"></script>
+<script src="../../shared/motion.js"></script>
+<script src="notion-format.js"></script>
+<script>
+  const ne = document.getElementById('ne'), prev = document.getElementById('prev'), log = document.getElementById('log');
+  function sync() {
+    prev.innerHTML = [...ne.querySelectorAll('.ne-t')].map((t) => '<p>' + NotionFormat.sanitize(t.innerHTML) + '</p>').join('');
+    NotionFormat.renderFormulas(prev);
+  }
+  ne.addEventListener('ne:input', () => { sync(); log.textContent = 'ne:input · ' + NotionFormat.sanitize(document.activeElement.innerHTML || ''); });
+  ne.addEventListener('ne:turninto', (e) => {
+    const b = e.detail.blocks || [];
+    b.forEach((blk) => blk.setAttribute('data-type', e.detail.type));
+    log.textContent = 'ne:turninto · ' + e.detail.type + ' · ' + b.length + ' bloco(s)';
+  });
+  const fmt = NotionFormat.attach(ne);
+  NotionFormat.renderFormulas(document.getElementById('fx'));
+  sync();
+</script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+/* Armes · casca do app (protótipo). Rotas por hash:
+   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings
+   Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
+(function () {
+  const { ico, esc, pill, blobHTML, TYPES, toast } = Hz;
+  const D = window.AppData;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const screen = $("#screen"), live = $("#live");
+  const usd = (n) => "US$ " + n.toFixed(2).replace(".", ",");
+  const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const go = (h) => { location.hash = h; };
+
+  let cleanup = [];            // desmontagem da tela atual
+  let proj = null;             // projeto aberto { id, p, view, ... }
+  let pops = {};               // popovers abertos { chave: { close(refocus), el } }
+  let firstChat = null;        // id do projeto recém-criado: foca o composer
+  let loadedOnce = false;
+  let chatOpen = true;         // estado do chat flutuante no whiteboard (sobrevive à troca de tela)
+
+  /* ───────── utilidades ───────── */
+  const setTitle = (t) => { document.title = t + " · Armes"; live.textContent = t; };
+  function missing(host, nome, tag) {
+    host.insertAdjacentHTML("beforeend", `<div class="missing${tag ? " missing--tag" : ""}" role="status"><b>${esc(nome)} ainda não está disponível</b>${tag ? "" : "<p>Este pedaço do protótipo é montado por outro módulo. O resto do app continua funcionando.</p>"}</div>`);
+  }
+  function safeMount(host, nome, fn, tag) {
+    try { const r = fn(); if (r) return r; } catch (e) { console.error(nome, e); }
+    missing(host, nome, tag); return null;
+  }
+  function closePops(except, refocus) { Object.keys(pops).forEach((k) => { if (k !== except) pops[k].close(refocus); }); }
+  const iconBtn = (id, name, label, extra) => `<button class="ico-btn ico-btn--lg" type="button" id="${id}" aria-label="${label}" ${extra || ""}>${ico(name, 22)}</button>`;
+  const themeBtn = `<button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" title="Alternar tema">${ico("sun", 22)}</button>`;
+
+  /* ───────── roteador ───────── */
+  function parse() {
+    const h = decodeURIComponent(location.hash.replace(/^#/, "") || "/").replace(/\/+$/, "") || "/";
+    let m;
+    if (h === "/") return { name: "home" };
+    if (h === "/new") return { name: "new" };
+    if (h === "/settings") return { name: "settings" };
+    if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
+    if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + m[1] + "/chat" };
+    return { name: "error", kind: "route" };
+  }
+  function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
+  function render() {
+    const r = parse();
+    if (r.name === "redirect") { history.replaceState(null, "", r.to); return render(); }
+    if (r.name === "project" && proj && proj.id === r.id && D.get(r.id) && screen.querySelector(".pbody")) { closePops(); return projectView(r.view, true); }
+    closePops(); teardown(); proj = null;
+    $("#app").dataset.route = r.name;
+    screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
+    ({ home: homeScreen, new: newScreen, settings: settingsScreen, project: projectScreen, error: errorScreen }[r.name])(r);
+  }
+  window.addEventListener("hashchange", render);
+
+  /* ───────── tela de erro ───────── */
+  function errorScreen(r) {
+    const proj404 = r.kind === "project";
+    setTitle(proj404 ? "Projeto não encontrado" : "Página não encontrada");
+    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : "Essa página não existe"}</h1><p>${proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : "O endereço não corresponde a nenhuma tela do app."}</p><a class="fpill" href="#/" style="background:var(--ink);color:var(--ink-inverse)">${ico("chevron-left", 18)} Voltar aos projetos</a></main>`;
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── todos os projetos ───────── */
+  const hzOf = (p) => ({ id: p.id, type: p.kind, agents: p.benches.flatMap((b) => b.agents.filter((a) => a.state === "working" || a.state === "thinking").map((a) => a.color)) });
+  function cardHTML(p) {
+    const n = hzOf(p).agents.length;
+    const st = p.status === "running" ? (n ? pill("running", `Executando ${n} ${n === 1 ? "agente" : "agentes"}`) : pill("running", "Em andamento")) : p.status === "waiting" ? pill("waiting", "Aguardando você") : p.status === "done" ? pill("done", "Concluído") : pill("draft", "Planejando");
+    const nb = p.benches.length;
+    return `<article class="folder pa-host" data-id="${esc(p.id)}">${Hz.artHTML(hzOf(p))}<div class="folder__meta"><h3 class="folder__title"><a class="folder__select" href="#/p/${encodeURIComponent(p.id)}/chat" data-act="open" aria-label="Abrir projeto ${esc(p.name)}">${esc(p.name)}</a></h3><p class="folder__count">${nb} ${nb === 1 ? "bancada" : "bancadas"} · ${TYPES[p.kind] || ""} · <span class="cost">${usd(p.cost.total)}</span></p>${st}</div></article>`;
+  }
+  function homeScreen() {
+    setTitle("Projetos");
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill" id="new" href="#/new" style="background:var(--ink);color:var(--ink-inverse)">${ico("plus", 18)} Novo projeto</a></div>
+      <label class="search">${ico("search", 18)}<span class="hz-sr">Buscar projetos</span><input id="q" type="search" placeholder="Buscar projetos" autocomplete="off" aria-controls="grid"><kbd aria-hidden="true">/</kbd></label>
+      <div class="top__r">${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn}</div></div>
+      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count"></p></div><div id="grid" class="pgrid" aria-live="polite"></div></div></main>`;
+    const grid = $("#grid"), q = $("#q");
+    $("#cfg").onclick = () => go("#/settings");
+    const live_ = () => D.projects.filter((p) => !p.archived);
+    function draw() {
+      const all = live_(), t = q.value.trim().toLowerCase(), list = t ? all.filter((p) => (p.name + " " + (TYPES[p.kind] || "")).toLowerCase().includes(t)) : all;
+      $("#count").textContent = all.length === 1 ? "1 projeto" : all.length + " projetos";
+      if (!all.length) {
+        grid.className = ""; grid.innerHTML = `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((k) => ProjectArt.svg(k, { scale: 0.7 })).join("")}</div><h2>Nenhum projeto ainda</h2><p>Comece um projeto de site, celular ou placa. O chat te faz a primeira pergunta.</p><a class="fpill" href="#/new" style="background:var(--ink);color:var(--ink-inverse)">${ico("plus", 18)} Novo projeto</a></div>`; return;
+      }
+      grid.className = "pgrid";
+      grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<p class="sub" style="grid-column:1/-1;text-align:center;color:var(--ink-3)">Nada encontrado para "${esc(q.value.trim())}".</p>`;
+    }
+    if (!loadedOnce && live_().length) {
+      loadedOnce = true; $("#count").textContent = "";
+      grid.setAttribute("aria-busy", "true"); grid.innerHTML = [0, 1, 2].map(() => Hz.folderHTML({ loading: true })).join("");
+      const t = setTimeout(() => { grid.removeAttribute("aria-busy"); draw(); }, reduce() ? 0 : 380); cleanup.push(() => clearTimeout(t));
+    } else draw();
+    q.addEventListener("input", draw);
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (q.value) { q.value = ""; draw(); } else q.blur(); e.stopPropagation(); } });
+    const off = D.on("projects", draw); cleanup.push(off);
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── novo projeto ───────── */
+  const DEFAULTS = { web: [["design", "Design e front-end"], ["db", "Banco de dados"], ["api", "API"]], mobile: [["design", "Design e front-end"], ["api", "API"]], hardware: [["file", "Esquemático"], ["firmware", "Firmware"]] };
+  function newScreen() {
+    setTitle("Novo projeto");
+    const ptype = (k) => { const m = ProjectArt.META[k];
+      return `<label class="ptype ptype--${k} pa-host"><input type="radio" name="ptype" value="${k}"><span class="ptype__art">${ProjectArt.svg(k, { scale: 1 })}</span><span class="ptype__name">${m.name}</span><ul class="ptype__els" aria-label="Elementos do projeto">${m.elements.map((e) => `<li class="chip">${ico(e[1], 14)}${e[0]}</li>`).join("")}</ul><span class="ptype__act"><span class="ptype__idle">Escolher</span><span class="ptype__sel">Selecionado</span><span class="ptype__go"><span class="ptype__idle">${ico("arrow-up-right", 16)}</span><span class="ptype__sel">${ico("check", 16)}</span></span></span></label>`; };
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="#/">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${themeBtn}</div></div>
+      <main class="nw" id="main" tabindex="-1" aria-label="Novo projeto"><div class="flowcard" id="flow">
+        <section class="nstep is-on" data-step="1" aria-labelledby="s1"><div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div><h2 id="s1">Que tipo de projeto vai ser?</h2><p class="nstep__sub">Clique no tipo para seguir. Você pode mudar as bancadas depois.</p><fieldset class="presets" id="presets"><legend class="hz-sr">Tipo de projeto</legend>${["web", "mobile", "hardware"].map(ptype).join("")}</fieldset></section>
+        <section class="nstep" data-step="2" aria-labelledby="s2"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div><h2 id="s2">Qual é o nome do projeto?</h2><p class="nstep__sub">Algo curto que você reconheça de relance.</p>
+          <form class="formcol" id="nameform" novalidate><label for="pname">Nome do projeto</label><input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp"><div id="nhelp" aria-live="polite"><p class="count" id="ncount">0 de 60</p></div><div class="actions"><button class="btn btn--ghost" id="b1" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div></form></section>
+        <section class="nstep" data-step="3" aria-labelledby="s3"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div><h2 id="s3">Tudo certo para criar?</h2>
+          <div class="sum"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
+            <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div>
+            <div class="sum__row"><span class="sum__k" id="bk">Bancadas iniciais</span><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul></div>
+            <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat com a primeira pergunta. O resumo ajuda a IA a começar com menos perguntas.</p></div>
+          <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
+          <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div></section>
+        <section class="nstep" data-step="4" aria-labelledby="s4"><div class="born"><div class="born__stage" id="born-stage"></div><h2 id="s4">Projeto criado</h2><p id="born-p">Abrindo o chat com a primeira pergunta.</p><button class="btn btn--primary" id="born-go" type="button">Abrir agora</button></div></section>
+      </div></main>`;
+    const st = { type: null, name: "", step: 1 };
+    const steps = () => $$(".nstep");
+    let timer = 0; cleanup.push(() => clearTimeout(timer));
+    function step(n) {
+      const cur = $(".nstep.is-on"), next = $(`.nstep[data-step="${n}"]`); if (cur === next) return;
+      if (cur) { cur.classList.remove("is-on"); if (!reduce()) { cur.classList.add("is-out"); setTimeout(() => cur.classList.remove("is-out"), 200); } }
+      setTimeout(() => { next.classList.add("is-on"); const f = next.querySelector("input:checked, input.field, .btn--primary:not([disabled])"); if (f && n < 4) f.focus({ preventScroll: true }); }, reduce() ? 0 : 200);
+      st.step = n;
+    }
+    function pick(k) { st.type = k; clearTimeout(pick.t); pick.t = setTimeout(() => { if (st.step === 1) step(2); }, reduce() ? 0 : 280); }
+    $("#presets").addEventListener("click", (e) => { const i = e.target.closest("input"); if (i && e.detail > 0) pick(i.value); });
+    $("#presets").addEventListener("change", (e) => { st.type = e.target.value; });
+    $("#presets").addEventListener("keydown", (e) => { const i = e.target.closest("input"); if (i && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); i.checked = true; pick(i.value); } });
+    $("#b1").onclick = () => step(1); $("#b2").onclick = () => step(2);
+    const clearErr = () => { $("#pname").removeAttribute("aria-invalid"); const m = $("#nhelp .msg-err"); if (m) m.remove(); };
+    const nameErr = (t) => { clearErr(); $("#pname").setAttribute("aria-invalid", "true"); $("#nhelp").insertAdjacentHTML("afterbegin", `<p class="msg-err" role="alert">${ico("warning", 16)}${t}</p>`); $("#pname").focus(); };
+    $("#pname").addEventListener("input", (e) => { $("#ncount").textContent = e.target.value.length + " de 60"; clearErr(); });
+    $("#psum").addEventListener("input", (e) => { $("#scount").textContent = e.target.value.length + " de 600"; });
+    $("#nameform").addEventListener("submit", (e) => {
+      e.preventDefault(); const v = $("#pname").value.trim();
+      if (!v) return nameErr("Dê um nome ao projeto.");
+      if (D.projects.some((p) => p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
+      st.name = v; $("#sum-type").textContent = TYPES[st.type]; $("#sum-name").textContent = v;
+      $("#sum-benches").innerHTML = DEFAULTS[st.type].map((b) => `<li class="chip">${ico(b[0], 14)}${b[1]}</li>`).join("");
+      step(3);
+    });
+    function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
+    $("#create").onclick = async () => {
+      const btn = $("#create"); $("#err").hidden = true; btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
+      await new Promise((r) => setTimeout(r, reduce() ? 0 : 700));
+      if (!$("#create")) return;
+      let p;
+      try { p = D.create({ name: st.name, kind: st.type, summary: $("#psum").value.trim() }); }
+      catch (e) { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto"; $("#err-t").textContent = "Não foi possível criar o projeto. Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; return; }
+      $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [] })}</div>`;
+      $("#born-go").onclick = () => { clearTimeout(timer); open(p.id); };
+      setTitle("Projeto criado"); step(4);
+      timer = setTimeout(() => open(p.id), reduce() ? 300 : 1500);
+    };
+    const onKey = (e) => { if (e.key === "Escape" && st.step !== 4) go("#/"); };
+    document.addEventListener("keydown", onKey); cleanup.push(() => document.removeEventListener("keydown", onKey));
+    $("#main").focus({ preventScroll: true }); const f0 = $("#presets input"); if (f0) f0.focus({ preventScroll: true });
+  }
+
+  /* ───────── configurações ───────── */
+  const getTheme = () => { try { return localStorage.getItem("armes-theme") || "auto"; } catch (e) { return document.documentElement.dataset.theme || "auto"; } };
+  function setTheme(t) {
+    const root = document.documentElement;
+    try { if (t === "auto") localStorage.removeItem("armes-theme"); else localStorage.setItem("armes-theme", t); } catch (e) {}
+    if (t === "auto") delete root.dataset.theme; else root.dataset.theme = t;
+    D.prefs.theme = t;
+  }
+  function settingsScreen() {
+    setTitle("Configurações");
+    const rows = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${p.ctx}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("");
+    const total = D.projects.reduce((a, p) => a + p.cost.total, 0);
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${themeBtn}</div></div>
+      <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1>
+      <section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
+      <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat. Na visão de chat, foca a mensagem</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
+      <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Contas e uso <span class="tag tag--mock">mock</span></h2><div class="row"><div><strong>Conta pessoal</strong><small>Plano de protótipo · sem cobrança</small></div></div>
+        <table class="tbl"><thead><tr><th>Projeto</th><th>Tipo</th><th class="num">Contexto</th><th class="num">Custo</th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="color:var(--ink-3)">Sem projetos.</td></tr>'}</tbody><tfoot><tr><td colspan="3">Total</td><td class="num">${usd(total)}</td></tr></tfoot></table></section>
+      <section class="sec" aria-labelledby="h-da"><h2 id="h-da">Dados <span class="tag tag--mock">mock</span></h2><div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. Nada fica salvo fora do navegador.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div><div class="row" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
+        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os três projetos originais.</small></div><div class="acts"><button type="button" id="rst">Restaurar</button></div></div></section></div></main>`;
+    const paint = () => { const t = getTheme(); $$("#seg button").forEach((b) => { b.setAttribute("aria-checked", b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; }); };
+    paint();
+    $("#seg").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { setTheme(b.dataset.t); paint(); } });
+    $("#seg").addEventListener("keydown", (e) => {
+      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1 }[e.key]; if (to == null || i < 0) return;
+      e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
+    });
+    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); cleanup.push(() => mo.disconnect());
+    $("#clr").onclick = () => { $("#clr-c").hidden = false; $("#clr-y").focus(); };
+    $("#clr-n").onclick = () => { $("#clr-c").hidden = true; $("#clr").focus(); };
+    $("#clr-y").onclick = () => { D.projects.length = 0; D.emit("projects", null); toast("Dados de exemplo removidos."); settingsScreen(); $("#clr").focus(); };
+    $("#rst").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── projeto ───────── */
+  const BC = ["var(--a-blue)", "var(--a-orange)", "var(--a-violet)", "var(--a-yellow)", "var(--ink-3)"];
+  function projectScreen(r) {
+    const p = D.get(r.id);
+    if (!p || p.archived) return errorScreen({ kind: "project" });
+    D.setCurrent(p.id);
+    proj = { id: p.id, p, view: null, mod: null, chat: null };
+    if (!p._ctx) { const c = p.ctx; p._ctx = [Math.round(c * .22), Math.round(c * .4), Math.round(c * .22), c - Math.round(c * .22) - Math.round(c * .4) - Math.round(c * .22)]; }
+    screen.innerHTML = `<div class="top">
+      <div class="top__l" id="pid"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a>
+        <button class="pj-cbtn pj-char" type="button" id="cbtn" aria-keyshortcuts="C"><span class="pj-char__art" id="cbtn-art" aria-hidden="true"></span></button>
+        <button class="pj-name" type="button" id="p-btn" aria-expanded="false" aria-controls="info"><span id="p-name"></span><span class="chip" id="p-type"></span><span class="chev">${ico("chevron-down", 14)}</span></button>
+        <div class="pop info" id="info" role="group" aria-label="Informações e configurações do projeto">
+          <div data-pane="read"><h4>Sobre o projeto</h4><p id="p-sum"></p><dl><dt>Tipo</dt><dd id="i-type"></dd><dt>Bancadas</dt><dd id="i-ben"></dd><dt>Criado</dt><dd id="i-cr"></dd></dl><div class="acts"><button type="button" id="i-edit">Editar</button></div></div>
+          <div data-pane="edit" hidden><h4>Configurações</h4><label>Nome do projeto<input class="field" id="i-name" type="text" maxlength="60" aria-describedby="i-err"></label><p class="err" id="i-err" role="alert" hidden></p><label>Resumo<textarea class="field" id="i-sum" maxlength="600" rows="3"></textarea></label>
+            <div class="acts"><button type="button" class="is-primary" id="i-save">Salvar</button><button type="button" id="i-cancel">Cancelar</button></div>
+            <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div></div></div>
+        </div></div>
+      <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
+      <div class="top__r"><div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
+          <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
+            <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div></div></div></div>
+    </div><div id="slot"></div>`;
+    fillInfo(); wirePops(); renderUsage();
+    const ro = new ResizeObserver(() => placeInd(false)); ro.observe($(".pj-mode")); cleanup.push(() => ro.disconnect());
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placeInd(false));
+    $(".pj-mode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b && b.dataset.v !== proj.view) go("#/p/" + encodeURIComponent(proj.id) + "/" + b.dataset.v); });
+    $(".pj-mode").addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const l = $$(".pj-mode button"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[(i + (e.key === "ArrowRight" ? 1 : -1) + 2) % 2].focus(); } });
+    $("#cbtn").onclick = chatBtn;
+    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art") }); cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
+    cleanup.push(() => { if (proj) projTeardown(); });
+    projectView(r.view, false);
+  }
+  function placeInd(anim) {
+    const on = $('.pj-mode button[aria-pressed="true"]'), ind = $("#ind"); if (!on || !ind || !on.offsetWidth) return;
+    ind.style.transition = anim && !reduce() ? "" : "none"; ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+    if (!anim) { void ind.offsetWidth; ind.style.transition = ""; }
+  }
+  function projTeardown() {
+    if (!proj) return;
+    try { proj.chat && proj.chat.destroy && proj.chat.destroy(); } catch (e) { console.error(e); }
+    try { proj.mod && proj.mod.destroy && proj.mod.destroy(); } catch (e) { console.error(e); }
+    proj.chat = proj.mod = null;
+  }
+  const composer = () => $("#slot textarea");
+  function chatBtn() {
+    if (!proj) return;
+    if (proj.view === "chat") { const c = composer(); if (c) c.focus(); return; }
+    if (!proj.chat) return;
+    const open = chatIsOpen(); (open ? proj.chat.close : proj.chat.open).call(proj.chat); chatOpen = !open; syncChatBtn();
+    if (chatOpen) setTimeout(() => proj.chat && proj.chat.focus && proj.chat.focus(), 120);
+  }
+  function chatIsOpen() { return proj.chat && typeof proj.chat.isOpen === "function" ? !!proj.chat.isOpen() : chatOpen; }
+  function syncChatBtn() {
+    const b = $("#cbtn"); if (!b || !proj) return;
+    if (proj.view === "board") { b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", chatIsOpen() ? "Fechar o chat" : "Abrir o chat"); b.title = (chatIsOpen() ? "Fechar o chat" : "Abrir o chat") + " (C)"; }
+    else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Ir para a mensagem"); b.title = "Ir para a mensagem (C)"; }
+  }
+  function projectView(view, swap) {
+    const p = proj.p, label = view === "chat" ? "Chat" : "Whiteboard";
+    proj.view = view; projTeardown();
+    $$(".pj-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === view));
+    placeInd(swap);
+    const slot = $("#slot"); const hadFocus = slot.contains(document.activeElement);
+    slot.innerHTML = `<div class="pbody pbody--${view}${swap ? " is-in" : ""}" id="${swap ? "main" : "main"}" tabindex="-1" aria-label="${label} do projeto ${esc(p.name)}"><div class="mount" id="mount"></div></div>`;
+    const mount = $("#mount");
+    if (view === "chat") {
+      proj.mod = safeMount(mount, "A visão de chat", () => window.ChatView && ChatView.mount(mount, { projectId: p.id }));
+      if (firstChat === p.id) { firstChat = null; setTimeout(() => { const c = composer(); if (c) c.focus({ preventScroll: true }); }, 60); }
+      else if (!swap) $("#main").focus({ preventScroll: true });
+    } else {
+      proj.mod = safeMount(mount, "O whiteboard", () => window.BoardApp && BoardApp.mount(mount, { projectId: p.id }));
+      const fl = document.createElement("div"); fl.className = "fl"; $(".pbody").appendChild(fl);
+      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, benchId: null, selection: [] }), onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
+      if (proj.chat) { try { (chatOpen ? proj.chat.open : proj.chat.close).call(proj.chat); } catch (e) { console.error(e); } }
+      if (!swap) $("#main").focus({ preventScroll: true });
+    }
+    if (swap && !hadFocus && document.activeElement === document.body) $("#main").focus({ preventScroll: true });
+    syncChatBtn(); setTitle(p.name + " · " + label);
+  }
+
+  /* contexto, custo e informações (fiéis a harness/project.html) */
+  function seg(list, tot, fmt, key) {
+    return { bar: list.map((c, i) => `<i data-k="${key}${i}" style="width:${(c[1] / tot * 100).toFixed(2)}%;--seg:${c[2]}" title="${esc(c[0])}: ${fmt(c[1])}"></i>`).join(""),
+      leg: list.map((c, i) => `<li tabindex="0" data-k="${key}${i}"><i style="--seg:${c[2]}"></i><span>${esc(c[0])}</span><span class="num">${fmt(c[1])}</span></li>`).join("") };
+  }
+  function renderUsage() {
+    const p = proj.p, N = ["Sistema e regras", "Conversa", "Arquivos do projeto", "Ferramentas"], C = ["var(--ink)", "var(--agent-gray)", "var(--agent-brown)", "var(--agent-green)"];
+    const used = p._ctx.reduce((a, b) => a + b, 0); p.ctx = used;
+    const sc = seg(N.map((n, i) => [n, p._ctx[i], C[i]]).concat([["Livre", Math.max(0, 100 - used), "var(--surface-3)"]]), 100, (v) => v + "%", "c");
+    $("#b-ctx").innerHTML = sc.bar; $("#l-ctx").innerHTML = sc.leg;
+    $("#c-big").innerHTML = used + "<small>%</small>"; $("#c-sub").textContent = `Contexto usado · ${used * 2} mil de 200 mil tokens`;
+    $("#u-pct").textContent = used + "%"; $("#u-mini").innerHTML = `<i style="width:${used}%;--seg:var(--ink)"></i>`;
+    const parts = p.cost.parts.map((c, i) => [c[0], c[1], BC[i % BC.length]]), tot = p.cost.parts.reduce((a, c) => a + c[1], 0) || 1, sk = seg(parts, tot, usd, "k");
+    $("#b-cost").innerHTML = sk.bar; $("#l-cost").innerHTML = sk.leg; $("#u-cost").textContent = usd(p.cost.total); $("#u-cost2").textContent = usd(p.cost.total);
+    $("#usage-btn").setAttribute("aria-label", `Contexto ${used}%, custo ${usd(p.cost.total)}. Ver detalhes`);
+    $("#compact").disabled = p._ctx[1] <= 3;
+    $$("#usage-pop .bar, #u-mini").forEach((x) => x.setAttribute("aria-hidden", "true"));
+  }
+  function fillInfo() {
+    const p = proj.p;
+    $("#p-name").textContent = p.name; $("#p-type").innerHTML = ico(p.kind === "mobile" ? "mobile" : p.kind === "hardware" ? "hardware" : "web", 14) + " " + (TYPES[p.kind] || "");
+    $("#p-sum").textContent = p.summary || "Sem resumo ainda."; $("#i-type").textContent = TYPES[p.kind] || ""; $("#i-ben").textContent = p.benches.map((b) => b.name).join(", ") || "Nenhuma ainda"; $("#i-cr").textContent = p.createdAt || "";
+  }
+  function wirePops() {
+    const p = proj.p, ub = $("#usage-btn"), pb = $("#p-btn"), us = $("#usage"), info = $("#info"), pid = $("#pid");
+    const mode = (edit) => { $('[data-pane="read"]').hidden = edit; $('[data-pane="edit"]').hidden = !edit; $("#i-conf").hidden = true; $("#i-err").hidden = true; };
+    const usage = (open, refocus) => { $("#usage-pop").classList.toggle("is-open", open); ub.setAttribute("aria-expanded", open); if (open) pops.usage = { close: (r) => usage(false, r) }; else { delete pops.usage; if (refocus) ub.focus(); } };
+    const infoF = (open, refocus) => { info.classList.toggle("is-open", open); pb.setAttribute("aria-expanded", open); if (open) { pops.info = { close: (r) => infoF(false, r) }; mode(false); setTimeout(() => $("#i-edit") && $("#i-edit").focus({ preventScroll: true }), 60); } else { delete pops.info; if (refocus) pb.focus(); } };
+    ub.onclick = () => { const o = !$("#usage-pop").classList.contains("is-open"); closePops("usage"); usage(o); };
+    pb.onclick = () => { const o = !info.classList.contains("is-open"); closePops("info"); infoF(o); };
+    $("#i-edit").onclick = () => { $("#i-name").value = p.name; $("#i-sum").value = p.summary || ""; mode(true); $("#i-name").focus(); };
+    $("#i-cancel").onclick = () => { mode(false); $("#i-edit").focus(); };
+    $("#i-name").addEventListener("input", () => { $("#i-name").removeAttribute("aria-invalid"); $("#i-err").hidden = true; });
+    $("#i-save").onclick = () => {
+      const n = $("#i-name").value.trim();
+      if (!n) { $("#i-name").setAttribute("aria-invalid", "true"); $("#i-err").textContent = "Dê um nome ao projeto."; $("#i-err").hidden = false; $("#i-name").focus(); return; }
+      p.name = n; p.summary = $("#i-sum").value.trim(); fillInfo(); setTitle(p.name + " · " + (proj.view === "chat" ? "Chat" : "Whiteboard")); D.emit("projects", p); infoF(false, true); toast("Projeto salvo.");
+    };
+    $("#i-arch").onclick = () => { $("#i-conf").hidden = false; $("#i-yes").focus(); };
+    $("#i-no").onclick = () => { $("#i-conf").hidden = true; $("#i-arch").focus(); };
+    $("#i-yes").onclick = () => { p.archived = true; D.emit("projects", p); toast("Projeto arquivado."); go("#/"); };
+    $("#compact").onclick = () => { p._ctx[1] = Math.max(2, Math.round(p._ctx[1] * .25)); renderUsage(); toast("Conversa compactada."); };
+    const hl = (k) => $$("#usage-pop .bar i").forEach((i) => i.classList.toggle("is-hl", !!k && i.dataset.k === k)), pop = $("#usage-pop");
+    pop.addEventListener("mouseover", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
+    pop.addEventListener("focusin", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
+    pop.addEventListener("mouseleave", () => hl(null)); pop.addEventListener("focusout", () => hl(null));
+    pop.addEventListener("keydown", (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const l = $$("#usage-pop li[tabindex], #usage-pop button:not(:disabled)"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[Math.max(0, Math.min(l.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); });
+    const away = (sel, k) => $(sel).addEventListener("focusout", (e) => { if (e.relatedTarget && !e.relatedTarget.closest(sel) && pops[k]) pops[k].close(false); });
+    away("#usage", "usage"); away("#pid", "info");
+  }
+
+  /* ───────── globais ───────── */
+  document.addEventListener("click", (e) => {
+    if (!Object.keys(pops).length) return;
+    if (!e.target.closest("#usage") && pops.usage) pops.usage.close(false);
+    if (!e.target.closest("#pid") && pops.info) pops.info.close(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const k = Object.keys(pops)[0]; if (k) { pops[k].close(true); e.preventDefault(); }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
+    const r = parse().name;
+    if (e.key === "/" && r === "home") { const q = $("#q"); if (q) { e.preventDefault(); q.focus(); } }
+    else if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
+  });
+  /* conteúdo adicionado pelos módulos pode trazer <i data-icon>: mantém os ícones montados */
+  if (window.ArmesIcons) new MutationObserver(() => { if (screen.querySelector("i[data-icon]")) ArmesIcons.mount(screen); }).observe(screen, { childList: true, subtree: true });
+
+  render();
+})();

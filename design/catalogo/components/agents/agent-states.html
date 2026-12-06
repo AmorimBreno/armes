@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estados dos blobs · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="agents-kit.css">
+<style>
+  .lab { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--s-6); align-items: stretch; }
+  .lab .stage { min-height: 480px; }
+  .big { --ab-size: 240px; padding-top: 90px; min-height: 360px; display: grid; place-items: end center; }
+  .big .ab-btn { padding: var(--s-4); }
+  .panel { display: grid; gap: var(--s-5); align-content: start; }
+  .panel h3 { font-size: var(--fs-14); font-family: var(--font-ui); font-weight: 500; color: var(--ink-3); letter-spacing: 0; margin-bottom: var(--s-2); }
+  .opts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+  .chip { display: inline-flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3) !important; height: 40px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); color: var(--ink-2);
+    transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .chip:hover { box-shadow: var(--e2); color: var(--ink); }
+  .chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--ink); color: var(--ink-inverse); box-shadow: var(--e2); }
+  .roles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-1); }
+  .roles button { padding: var(--s-1) 0; height: 44px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--surface); box-shadow: var(--e1); transition: box-shadow var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+  .roles button:hover { box-shadow: var(--e2); }
+  .roles button[aria-pressed="true"] { background: var(--surface-3); box-shadow: none; }
+  .roles .ab { --ab-size: 32px; }
+  .hint { color: var(--ink-2); font-size: var(--fs-14); min-height: 3em; }
+  .evlog { background: var(--surface-2); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); min-height: 6.2em; max-height: 10em; overflow: auto; display: grid; gap: 2px; align-content: start; }
+  .evlog:empty::before { content: "Eventos simulados aparecem aqui."; color: var(--ink-3); }
+
+  .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-5) var(--s-4); }
+  .cell { display: grid; gap: var(--s-2); justify-items: center; text-align: center; }
+  .cell .ab { --ab-size: 96px; }
+  .cell__stage { padding-top: 46px; display: grid; place-items: end center; min-height: 170px; }
+  .cell__stage .ab-btn { padding: var(--s-2); }
+  .cell h3 { font-size: var(--fs-16); }
+  .cell p { color: var(--ink-3); font-size: var(--fs-12); max-width: 26ch; }
+  .poses { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--s-4); }
+  .poses .state { justify-items: center; text-align: center; }
+  .poses .ab { --ab-size: 96px; }
+  .poses__pad { padding-top: 38px; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+  .tbl th, .tbl td { text-align: left; padding: var(--s-3) var(--s-4) var(--s-3) 0; vertical-align: top; }
+  .tbl th { font-weight: 500; color: var(--ink-3); font-size: var(--fs-12); }
+  .tbl tr + tr td { box-shadow: inset 0 1px 0 var(--line); }
+  .tbl-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Agentes · estados</p>
+  <h1>Estados com animação</h1>
+  <p class="spec__lead">Sete estados contados só por olhos, postura e um adereço desenhado à mão. Nada de ponto de status: o personagem é o indicador.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Escolha um personagem e um estado. Em "Precisa de você" o blob é clicável. "Concluído" comemora, sai pulando e volta como parado para a demonstração continuar.</p>
+    <div class="lab">
+      <div class="stage stage--tall" style="place-items: end center; padding-bottom: var(--s-6);">
+        <div class="big"><button type="button" class="ab-btn" id="main-btn" aria-label="Personagem em demonstração"></button></div>
+      </div>
+      <div class="panel">
+        <div>
+          <h3 id="h-state">Estado</h3>
+          <div class="opts" id="states" role="group" aria-labelledby="h-state"></div>
+        </div>
+        <p class="hint" id="hint" aria-live="polite"></p>
+        <div>
+          <h3 id="h-role">Personagem</h3>
+          <div class="roles" id="roles" role="group" aria-labelledby="h-role"></div>
+        </div>
+        <div>
+          <h3 id="h-err">Olhos no erro</h3>
+          <div class="opts" role="group" aria-labelledby="h-err">
+            <button type="button" class="chip" id="err-w" aria-pressed="true">Preocupado</button>
+            <button type="button" class="chip" id="err-x" aria-pressed="false">Olhos X</button>
+          </div>
+        </div>
+        <button class="btn btn--primary" type="button" id="cycle"><i data-icon="play" data-size="18"></i>Reproduzir ciclo de trabalho</button>
+        <div class="evlog" id="evlog" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Todos rodando ao mesmo tempo, cada um no personagem que costuma vivê-lo. Passe o cursor: o blob reage com um aperto e olha para você.</p>
+    <div class="stage" style="place-items: stretch;"><div class="cells" id="cells"></div></div>
+
+    <h3 style="font-size: var(--fs-20); margin: var(--s-7) 0 var(--s-2);">Poses estáticas (movimento reduzido)</h3>
+    <p style="color: var(--ink-2); margin-bottom: var(--s-4);">É assim que cada estado aparece com <code>prefers-reduced-motion</code>: pose parada e o olhar troca de ponto a cada 3,2 s, sem deslizar.</p>
+    <div class="stage" style="place-items: stretch;"><div class="poses" id="poses"></div></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th scope="col">Estado</th><th scope="col">Olhos</th><th scope="col">Corpo</th><th scope="col">Adereço</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Parado</th><td>Abertos, olham o cursor ou vagam a cada 1,1 a 3,6 s</td><td>Respira (0,34 a 0,62 Hz conforme a forma, 1,6 a 3,6%)</td><td>Nenhum</td></tr>
+        <tr><th scope="row">Codando</th><td>Semicerrados e inclinados para dentro; olham para o teclado; piscam menos</td><td>Respiração curta; cada toque afunda 1,2%</td><td>Teclado de 62 unidades com 18 teclas; dois braços batem em rajadas irregulares (5 a 9 Hz) e acendem teclas</td></tr>
+        <tr><th scope="row">Pesquisando</th><td>Varrem a página da esquerda para a direita em 1,8 s</td><td>Balanço lento de 1,6 grau</td><td>Livro aberto; a página vira a cada 3,6 s (500 ms, giro em escala horizontal)</td></tr>
+        <tr><th scope="row">Pensando</th><td>Para cima e para o lado do balão; o olho distante fecha 30%</td><td>Inclina 3 a 5 graus para o balão</td><td>Balão com três reticências em onda; lado se ajusta à borda da tela</td></tr>
+        <tr><th scope="row">Precisa de você</th><td>Arregalados, seguem o cursor</td><td>Pulo duplo a cada 2,4 s (28 px, depois 15 px); no hover, 1,3x mais alto</td><td>Selo amarelo com exclamação que balança; clicável</td></tr>
+        <tr><th scope="row">Concluído</th><td>Arcos de contentamento</td><td>Um pulo de comemoração; depois sai (pulo para fora)</td><td>Selo verde com visto</td></tr>
+        <tr><th scope="row">Erro</th><td>Preocupados (inclinados para fora) ou X; olham para baixo</td><td>Tremor de 0,7 s; fica 7% mais baixo, sem pulo</td><td>Gota vermelha de suor escorrendo</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="margin-top: var(--s-5);"><strong>Mola.</strong> Todo adereço entra por mola (teclado e livro: rigidez 340, amortecimento 20; balão 300/13; selos 420/12), então surge com um leve estouro. A troca de estado dá um aperto no corpo (<code>kick</code>: 2,4 de velocidade) antes de assentar na mola de repouso. O pulo é balístico (gravidade 2600 px/s²) com anticipação de 95 ms, esticar no ar por <code>ArmesMotion.squash</code> e achatamento de pouso proporcional ao impacto. Nenhum estado usa mais de um adereço.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>O estado visual vem do <code>status</code> do agente e, dentro de "running", da atividade atual.</p>
+    <dl class="fires">
+      <dt>Parado <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>agent</code> com <code>status: "idle"</code> (criado, ainda sem trabalho).</dd>
+      <dt>Codando / Pesquisando <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>tool</code> (<code>DIVISAO-CONTAS.md</code> 4.1) com <code>status: "running"</code>: <code>write_file</code>, <code>edit_file</code> e <code>bash</code> viram codando; <code>read_file</code>, <code>list_dir</code> e buscas viram pesquisando. Hoje, sem <code>tool</code>, o mock deriva do <code>role</code>.</dd>
+      <dt>Pensando <span class="tag tag--real">real</span></dt>
+      <dd><code>status: "running"</code> com <code>delta</code> (<code>target: "agent"</code>) chegando e sem ferramenta em curso.</dd>
+      <dt>Precisa de você <span class="tag tag--real">real</span></dt>
+      <dd><code>status: "waiting"</code> e evento <code>approval</code> com <code>status: "pending"</code>. O clique abre o resumo do agente, e a resposta vai por <code>POST /api/decision</code>. Para pedido de permissão: evento <code>permission</code> pendente <span class="tag tag--prop">proposto</span> (4.2).</dd>
+      <dt>Concluído <span class="tag tag--real">real</span></dt>
+      <dd><code>status: "done"</code>; após a comemoração o personagem sai e o canto esvazia.</dd>
+      <dt>Erro <span class="tag tag--real">real</span></dt>
+      <dd><code>status: "error"</code> (campo <code>error</code>); <code>stopped</code> sai suave, sem comemorar.</dd>
+      <dt>Seletor de estado, personagem, olhos no erro, ciclo <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles desta página; simulam o evento <code>agent</code> mostrado no registro abaixo do seletor.</dd>
+      <dt>Clicar no personagem <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre o resumo do agente (<code>agent-tray.html</code>). Aqui, "Precisa de você" registra a intenção e passa a pensando.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="agents-kit.js"></script>
+<script>
+(function () {
+  const A = ArmesAgents;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const log = document.getElementById("evlog");
+  function emit(txt) {
+    const d = document.createElement("div"); d.textContent = txt; log.prepend(d);
+    while (log.children.length > 14) log.lastChild.remove();
+  }
+  const hint = document.getElementById("hint");
+  const stateBox = document.getElementById("states");
+  const roleBox = document.getElementById("roles");
+  const btn = document.getElementById("main-btn");
+  const STATUS = { idle: "idle", coding: "running", reading: "running", thinking: "running", attention: "waiting", done: "done", error: "error" };
+  let role = "implementador", main = null, cur = "idle", token = 0;
+
+  const stBtns = {};
+  A.STATES.forEach((s) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.innerHTML = ArmesIcons.svg("st-" + ({ idle: "draft", coding: "running", reading: "running", thinking: "running", attention: "waiting", done: "done", error: "error" })[s.id], { size: 18 }) + "<span>" + s.label + "</span>"; b.setAttribute("aria-pressed", "false");
+    b.onclick = () => choose(s.id, true);
+    stateBox.appendChild(b); stBtns[s.id] = b;
+  });
+  const roleBtns = {};
+  A.ROLES.forEach((r) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("aria-label", r.name); b.title = r.name; b.setAttribute("aria-pressed", "false");
+    b.appendChild(A.portrait(r.id, { size: 32, shadow: false }));
+    b.onclick = () => { role = r.id; build(); };
+    roleBox.appendChild(b); roleBtns[r.id] = b;
+  });
+
+  function build() {
+    if (main) main.destroy();
+    btn.textContent = "";
+    main = A.create(role, { mount: btn });
+    main.side = 1; main.spawn("drip");
+    Object.keys(roleBtns).forEach((k) => roleBtns[k].setAttribute("aria-pressed", k === role));
+    const keep = cur; cur = "idle"; token++;
+    paint("idle");
+    if (keep !== "idle" && keep !== "done") choose(keep, false);
+  }
+  function paint(s) {
+    cur = s;
+    Object.keys(stBtns).forEach((k) => stBtns[k].setAttribute("aria-pressed", k === s));
+    const d = A.STATES.find((x) => x.id === s);
+    hint.textContent = d.hint;
+    btn.setAttribute("aria-label", d.label + ": " + A.roleById(role).name + (s === "attention" ? ". Clique para abrir o resumo." : ""));
+  }
+  function choose(s, user) {
+    token++;
+    paint(s);
+    main.setState(s);
+    if (user) emit("mock · agent { status: \"" + STATUS[s] + "\", role: \"" + A.roleById(role).name + "\" }");
+    if (s === "done") playDone(token);
+  }
+  async function playDone(my) {
+    await wait(2300); if (my !== token) return;
+    emit("mock · agent saiu (pulo para fora)");
+    await main.exit("leap", 1); if (my !== token) return;
+    await wait(800); if (my !== token) return;
+    main.setState("idle"); paint("idle");
+    emit("mock · novo agent começa (status: \"idle\")");
+    await main.spawn("drip");
+  }
+  btn.addEventListener("click", () => {
+    if (cur === "attention") { emit("mock · clique no blob: abriria o resumo e a pergunta (approval pendente)"); choose("thinking", false); }
+    else { main.hop({ power: 0.8 }); main.boost = 1; }
+  });
+  document.getElementById("err-w").onclick = () => errStyle("worried");
+  document.getElementById("err-x").onclick = () => errStyle("x");
+  function errStyle(k) {
+    main.errorStyle = k;
+    document.getElementById("err-w").setAttribute("aria-pressed", k === "worried");
+    document.getElementById("err-x").setAttribute("aria-pressed", k === "x");
+    allCells.forEach((c) => { if (c.state === "error") c.errorStyle = k; });
+    if (cur !== "error") choose("error", true);
+  }
+  let cycling = false;
+  document.getElementById("cycle").onclick = async function () {
+    if (cycling) return; cycling = true; this.disabled = true;
+    const seq = [["thinking", 2600], ["reading", 3400], ["coding", 3400], ["attention", 3200], ["coding", 2000]];
+    for (const [s, ms] of seq) { choose(s, true); await wait(ms); }
+    choose("done", true); await wait(5200);
+    cycling = false; this.disabled = false;
+  };
+
+  /* células ao vivo */
+  const cells = document.getElementById("cells");
+  const allCells = [];
+  const demo = [
+    ["idle", "pesquisador"], ["coding", "implementador"], ["reading", "pesquisador"], ["thinking", "planejador"],
+    ["attention", "verificador"], ["done", "revisor"], ["error", "chefe"],
+  ];
+  const labelOf = (id) => A.STATES.find((s) => s.id === id);
+  demo.forEach(([s, r]) => {
+    const c = document.createElement("div"); c.className = "cell";
+    const st = document.createElement("div"); st.className = "cell__stage";
+    const b = document.createElement("button"); b.type = "button"; b.className = "ab-btn";
+    b.setAttribute("aria-label", labelOf(s).label + ": " + A.roleById(r).name);
+    const ag = A.create(r, { mount: b, state: s });
+    if (s === "thinking") ag.setSide(1);
+    st.appendChild(b);
+    const h = document.createElement("h3"); h.textContent = labelOf(s).label;
+    const p = document.createElement("p"); p.textContent = A.roleById(r).name;
+    c.append(st, h, p); cells.appendChild(c);
+    allCells.push(ag);
+    b.addEventListener("click", () => {
+      if (s === "attention") emit("mock · clique: abriria o resumo de " + A.roleById(r).name);
+      else { ag.hop({ power: 0.8 }); }
+    });
+    if (s === "done") loopDone(ag);
+  });
+  async function loopDone(ag) {
+    for (;;) {
+      await wait(2600);
+      await ag.exit("dissolve");
+      await wait(900);
+      ag.setState("idle");
+      await ag.spawn("bud");
+      await wait(900);
+      ag.setState("done");
+    }
+  }
+
+  /* poses estáticas */
+  const poses = document.getElementById("poses");
+  demo.forEach(([s, r]) => {
+    const w = document.createElement("div"); w.className = "state";
+    const pad = document.createElement("div"); pad.className = "poses__pad";
+    pad.appendChild(A.portrait(r, { state: s, shadow: false }));
+    const l = document.createElement("span"); l.className = "state__label"; l.textContent = labelOf(s).label;
+    w.append(pad, l); poses.appendChild(w);
+  });
+
+  build();
+  choose("idle", false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartão de projeto · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="project-art.css">
+<link rel="stylesheet" href="harness.css">
+<style>
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s-9) var(--s-8); padding: var(--s-4) var(--s-4) 0; }
+  .invite { display: grid; justify-items: center; gap: var(--s-5); text-align: center; padding: var(--s-6) 0 var(--s-7); }
+  .invite__arts { display: flex; gap: var(--s-8); align-items: flex-end; justify-content: center; margin-bottom: var(--s-3); }
+  .invite h3 { font-size: var(--fs-28); }
+  .invite p { color: var(--ink-2); max-width: 44ch; margin-inline: auto; }
+  .states { display: grid; gap: var(--s-8) var(--s-6); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); padding-top: var(--s-4); }
+  .states .state { justify-items: stretch; gap: var(--s-4); }
+  .states .state__label { text-align: center; }
+  .spec__section ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); max-width: 68ch; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Harness · projeto</p>
+  <h1>Cartão de projeto</h1>
+  <p class="spec__lead">Cada projeto aparece como o que ele é: um celular, um site ou uma placa. Embaixo ficam o nome, a contagem, as bancadas e o estado.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Passe o mouse ou use Tab: o celular rola a tela, o site arruma os blocos e a placa acende as trilhas uma vez. Clique em qualquer parte do cartão: ele vai direto para a <a href="../app/project-chat.html">tela do projeto</a>. Troque a visão da grade nos controles abaixo.</p>
+    <div class="demo-bar">
+      <span class="demo-bar__label">Controle do catálogo</span>
+      <div class="seg" role="group" aria-label="Estado da grade">
+        <button type="button" data-grid="list" aria-pressed="true">Com projetos</button>
+        <button type="button" data-grid="loading" aria-pressed="false">Carregando</button>
+        <button type="button" data-grid="empty" aria-pressed="false">Vazio</button>
+      </div>
+    </div>
+    <div class="scene" id="scene">
+      <div class="scene__top">
+        <a class="fpill" style="background:var(--ink);color:var(--ink-inverse)" href="new-project.html" data-fire="create"><span id="ico-plus"></span> Criar novo projeto</a>
+        <div class="pillbar"><span class="is-on"><strong>Projetos</strong></span><span id="count">3 projetos</span><span class="tag tag--mock">mock</span></div>
+        <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="ico-sun"></button>
+      </div>
+      <div id="grid" aria-live="polite"></div>
+    </div>
+    </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Cada pasta abaixo está presa num estado para comparar lado a lado. Dados de exemplo <span class="tag tag--mock">mock</span>.</p>
+    <div class="stage stage--bg stage--flow"><div class="states" id="states"></div></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Hover e foco (em qualquer parte do cartão): a ilustração sobe 7 px e a sombra de chão encolhe; o acento sobe de 26% para 44%. 300 ms, <code>--ease-out</code>, sem overshoot.</li>
+      <li>Celular: o conteúdo da tela rola 78 px (300 ms). Site: cabeçalho, herói e colunas, antes desalinhados, se organizam (300 ms). Placa: as 8 trilhas e os terminais acendem em sequência (55 ms entre cada), uma vez, e permanecem acesas enquanto durar o hover. Nada pulsa em laço.</li>
+      <li>Clique: o cartão inteiro é um link para a tela do projeto, sem resumo nem confirmação no meio. No hover o título vira pílula preta (200 ms). Foco por teclado: anel de 2 px ao redor de todo o cartão.</li>
+      <li>Alinhamento: celular, site e placa usam a mesma escala e ficam sobre a mesma linha de base, numa caixa de arte de altura fixa. Os títulos começam na mesma altura em todos os cartões, mesmo com quantidades diferentes de bancadas.</li>
+      <li>Carregando: o esqueleto pulsa a opacidade (1,4 s) enquanto durar a leitura. Com <code>prefers-reduced-motion</code>, tudo é instantâneo e o esqueleto fica parado.</li>
+      <li>Sem mola: este componente não é gesto-assinatura. As ilustrações vêm de <code>project-art.js</code> (veja <a href="project-types.html">project-types.html</a>).</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>Todo gesto tem alvo. Os eventos marcados como propostos ainda não existem no núcleo (<code>DIVISAO-CONTAS.md</code> seção 4).</p>
+    <dl class="fires">
+      <dt>Carregar a grade <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>GET /api/projects</code> devolve a lista; o evento <code>project</code> cria ou atualiza o cartão por <code>id</code> (upsert).</dd>
+      <dt>Estado "Executando N agentes" <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Conta de eventos <code>agent</code> com <code>status: running</code> (real); a filtragem por projeto usa <code>projectId</code> no agente (proposto).</dd>
+      <dt>Estado "Aguardando você" <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>approval</code> com <code>status: pending</code>; para perguntas, o evento <code>question</code> pendente (proposto).</dd>
+      <dt>Estado "Planejando" <span class="tag tag--prop">proposto</span></dt>
+      <dd>Campo <code>phase</code> do evento <code>project</code>.</dd>
+      <dt>Clicar no cartão <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre direto a tela do projeto (<code>#/p/:id/chat</code>), define o projeto ativo e carrega <code>GET /api/projects/:id</code> (proposto). O chat e o log passam a filtrar por esse <code>projectId</code>; o log dele vem de <code>GET /events</code> (real).</dd>
+      <dt>Alternar tema (botão circular) <span class="tag tag--mock">mock</span></dt>
+      <dd>Preferência local <code>armes-theme</code>; não toca o núcleo.</dd>
+      <dt>Criar novo projeto <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre o fluxo em <code>new-project.html</code>, que envia <code>POST /api/projects</code>.</dd>
+      <dt>Tentar de novo <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>GET /api/projects</code> outra vez.</dd>
+      <dt>Controles "Com projetos / Carregando / Vazio" <span class="tag tag--mock">mock</span></dt>
+      <dd>Existem só no catálogo para mostrar os estados; não entram no produto.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="project-art.js"></script>
+<script src="harness.js"></script>
+<script>
+  const { ico, folderHTML, artHTML, PROJECTS, toast } = Hz;
+  document.getElementById("ico-plus").innerHTML = ico("plus", 18);
+  document.getElementById("ico-sun").innerHTML = ico("sun", 22);
+  const $ = (s) => document.querySelector(s);
+  let mode = "list", timer = 0;
+
+  function inviteHTML() {
+    const A = ProjectArt;
+    return `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((t) => A.svg(t, { height: 150 })).join("")}</div>
+      <h3>Seu primeiro projeto começa aqui</h3>
+      <p>Um projeto reúne a conversa, o quadro e os agentes de um mesmo trabalho. Escolha um tipo e o chat global faz as perguntas.</p>
+      <a class="btn btn--primary" href="new-project.html">${ico("plus", 18)} Criar novo projeto</a></div>`;
+  }
+  function render() {
+    const g = $("#grid");
+    $("#count").textContent = mode === "empty" ? "Nenhum projeto" : mode === "loading" ? "Carregando" : PROJECTS.length + " projetos";
+    if (mode === "empty") { g.innerHTML = inviteHTML(); return; }
+    if (mode === "loading") { g.innerHTML = `<div class="pgrid">${[1, 2, 3].map(() => folderHTML({ loading: true })).join("")}</div>`; return; }
+    g.innerHTML = `<div class="pgrid">${PROJECTS.map((p) => folderHTML(p, {})).join("")}</div>`;
+  }
+  document.querySelectorAll("[data-grid]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.grid;
+    document.querySelectorAll("[data-grid]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    render();
+    if (mode === "loading") { clearTimeout(timer); timer = setTimeout(() => { mode = "list"; document.querySelectorAll("[data-grid]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.grid === "list")); render(); }, 2200); }
+  }));
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    if (b.dataset.act === "retry") {
+      toast("Tentando de novo: <code>GET /api/projects</code> (proposto)");
+    }
+  });
+
+  /* Estados fixos */
+  const P = PROJECTS;
+  const S = [
+    ["Repouso · planejando", P[2], {}],
+    ["Hover (preso)", P[0], { force: "is-hover" }],
+    ["Foco por teclado (preso)", P[0], { force: "is-focus" }],
+    ["Executando 3 agentes", P[0], {}],
+    ["Aguardando você", P[1], {}],
+    ["Sem itens", { id: "n1", name: "Painel interno", type: "web", items: 0, benches: [], state: "planning", agents: [] }, {}],
+    ["Mobile com 1 agente", { id: "n2", name: "Agenda de treinos", type: "mobile", items: 3, benches: ["design"], state: "running", agents: ["green"] }, {}],
+    ["Título longo", { id: "n3", name: "Plataforma de reservas para clínicas de bairro", type: "web", items: 21, benches: ["design", "db", "api"], state: "waiting", agents: [] }, {}],
+    ["Erro ao ler", { id: "n4", name: "Loja Aurora", type: "mobile", items: 0, benches: [], state: "planning", agents: [], error: true }, {}],
+    ["Carregando", { loading: true }, {}]
+  ];
+  $("#states").innerHTML = S.map(([l, p, o]) => `<div class="state"><div>${folderHTML(p, o)}</div><span class="state__label">${l}</span></div>`).join("");
+  render();
+</script>
+</body>
+</html>

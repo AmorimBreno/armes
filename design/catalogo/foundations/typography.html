@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tipografia · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&family=Schibsted+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&family=Onest:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  .pair { --pd: var(--font-display); --pu: var(--font-ui); }
+  .pair[data-pair="a"] { --pd: "Instrument Sans", system-ui, sans-serif; --pu: "Geist", system-ui, sans-serif; }
+  .pair[data-pair="b"] { --pd: "Schibsted Grotesk", system-ui, sans-serif; --pu: "Hanken Grotesk", system-ui, sans-serif; }
+  .pair[data-pair="c"] { --pd: "Onest", system-ui, sans-serif; --pu: "Figtree", system-ui, sans-serif; }
+  .seg { display: inline-flex; background: var(--surface); border-radius: var(--r-chip); padding: var(--s-1); box-shadow: var(--e1); gap: var(--s-1); margin-bottom: var(--s-5); }
+  .seg button { height: 40px; padding: 0 var(--s-5); border-radius: var(--r-chip); font-size: var(--fs-14); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .sample { background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e1); padding: var(--s-7) var(--s-6); display: grid; gap: var(--s-6); }
+  .sample h2.d { font-family: var(--pd); font-size: clamp(2.5rem, 6vw, var(--fs-64)); letter-spacing: var(--track-display); line-height: var(--lh-tight); font-weight: 600; margin: 0; max-width: 18ch; }
+  .sample h3.d { font-family: var(--pd); font-size: var(--fs-28); letter-spacing: var(--track-display); font-weight: 600; margin: 0; }
+  .sample p.u { font-family: var(--pu); font-size: var(--fs-16); color: var(--ink-2); max-width: 62ch; }
+  .sample .ui-row { font-family: var(--pu); display: flex; gap: var(--s-5); align-items: center; flex-wrap: wrap; font-size: var(--fs-14); }
+  .sample .num { font-family: var(--font-mono); font-size: var(--fs-14); color: var(--ink-2); }
+  .scale { display: grid; gap: var(--s-4); }
+  .scale div { display: flex; align-items: baseline; gap: var(--s-5); }
+  .scale small { width: 88px; color: var(--ink-3); font-family: var(--font-mono); font-size: var(--fs-12); flex: none; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+  <p class="spec__eyebrow">Fundamentos</p>
+  <h1>Tipografia</h1>
+  <p class="spec__lead">Duas famílias com função clara: uma para títulos grandes e firmes, outra para a interface. Monoespaçada só em código, caminhos, ids e custo.</p>
+
+  <section class="spec__section">
+    <h2>Escolha a combinação</h2>
+    <p>Três candidatas, mesma amostra. Decisão do Breno: qual fica.</p>
+    <div class="seg" role="group" aria-label="Combinação de fontes">
+      <button aria-pressed="true" data-p="a">A · Instrument Sans + Geist</button>
+      <button aria-pressed="false" data-p="b">B · Schibsted Grotesk + Hanken Grotesk</button>
+      <button aria-pressed="false" data-p="c">C · Onest + Figtree</button>
+    </div>
+    <div class="pair" data-pair="a" id="pair">
+      <div class="sample">
+        <h2 class="d">Pense menos. Construa mais.</h2>
+        <p class="u">O Armes conduz o projeto por perguntas curtas, desenha a arquitetura e distribui o trabalho entre agentes. Você acompanha de onde quiser e conversa com o projeto a qualquer momento.</p>
+        <div class="ui-row"><button class="btn btn--primary" style="font-family:var(--pu)">Criar novo projeto</button><span>Fase 2 de 5 · Arquitetura</span><span class="num">US$ 0,0057 · 3 agentes</span></div>
+        <h3 class="d">Plano de implementação</h3>
+        <p class="u">Três etapas, cada uma com um responsável. Você aprova antes de qualquer arquivo ser alterado.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Escala</h2>
+    <p>Seis tamanhos. O título é grande e firme; o corpo nunca desce de 14 px.</p>
+    <div class="scale">
+      <div><small>--fs-64</small><span style="font-family:var(--font-display);font-size:var(--fs-64);line-height:1;letter-spacing:var(--track-display);font-weight:600">Projetos</span></div>
+      <div><small>--fs-40</small><span style="font-family:var(--font-display);font-size:var(--fs-40);line-height:1.1;letter-spacing:var(--track-display);font-weight:600">Arquitetura</span></div>
+      <div><small>--fs-28</small><span style="font-family:var(--font-display);font-size:var(--fs-28);font-weight:600">Fase atual</span></div>
+      <div><small>--fs-20</small><span style="font-size:var(--fs-20)">Descrição da fase</span></div>
+      <div><small>--fs-16</small><span>Texto de leitura e conversa</span></div>
+      <div><small>--fs-14</small><span style="font-size:var(--fs-14)">Rótulos, botões e metadados</span></div>
+      <div><small>--fs-12</small><span style="font-size:var(--fs-12);color:var(--ink-3)">Apoio mínimo, nunca para texto de leitura</span></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires"><dt>Sem ações no núcleo</dt><dd>Página de referência: o seletor só troca a amostra.</dd></dl>
+  </section>
+</main>
+<script src="../shared/motion.js"></script>
+<script>
+  const pair = document.getElementById("pair");
+  document.querySelectorAll("[data-p]").forEach(b => b.addEventListener("click", () => {
+    pair.dataset.pair = b.dataset.p;
+    document.querySelectorAll("[data-p]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+</script>
+</body>
+</html>

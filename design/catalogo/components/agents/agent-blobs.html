@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elenco de blobs · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="agents-kit.css">
+<style>
+  .cast { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: var(--s-5); --ab-size: clamp(76px, 11vw, 120px); padding-top: var(--s-5); }
+  .cast__item { display: grid; justify-items: center; gap: var(--s-3); }
+  .cast__item .ab-btn { padding: var(--s-2); }
+  .cast__name { font-size: var(--fs-14); color: var(--ink-2); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin-top: var(--s-5); }
+  .seg { display: inline-flex; padding: var(--s-1); background: var(--surface-2); border-radius: var(--r-chip); }
+  .seg button { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); font-size: var(--fs-14); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .seg button:not([aria-pressed="true"]):hover { color: var(--ink); }
+
+  .legend { display: grid; gap: var(--s-1); margin-top: var(--s-5); }
+  .legend__row { display: grid; grid-template-columns: 64px minmax(0, 1.2fr) minmax(0, 2fr) minmax(0, 1.3fr); gap: var(--s-4); align-items: center; padding: var(--s-3) var(--s-4); border-radius: var(--r-card); text-align: left; width: 100%; transition: background var(--dur-2) var(--ease-out); }
+  .legend__row:hover { background: var(--surface); box-shadow: var(--e1); }
+  .legend__row .ab { --ab-size: 52px; }
+  .legend__name { font-weight: 600; font-family: var(--font-display); font-size: var(--fs-16); }
+  .legend__sub { color: var(--ink-3); font-size: var(--fs-12); display: block; margin-top: 2px; }
+  .legend__does { color: var(--ink-2); font-size: var(--fs-14); }
+  .legend__meta { color: var(--ink-3); font-size: var(--fs-12); display: grid; gap: 2px; }
+  .legend__meta code { color: var(--ink-2); }
+
+  .sizes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-5); }
+  .sizes__col { display: grid; gap: var(--s-3); justify-items: center; }
+  .sizes__row { display: flex; align-items: flex-end; gap: var(--s-3); }
+  .sizes__lab { font-size: var(--fs-12); color: var(--ink-3); }
+  .sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s-4); }
+  .sheet .state { justify-items: center; text-align: center; }
+  .sheet .ab { --ab-size: 84px; }
+  .gaze { display: grid; grid-template-columns: repeat(3, 84px); gap: var(--s-3); justify-content: start; }
+  .gaze .ab { --ab-size: 84px; }
+  .evlog { margin-top: var(--s-5); background: var(--surface-2); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); min-height: 4.2em; max-height: 8em; overflow: auto; display: grid; gap: 2px; align-content: start; }
+  .evlog:empty::before { content: "Eventos simulados aparecem aqui."; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Agentes · elenco</p>
+  <h1>Blobs dos agentes</h1>
+  <p class="spec__lead">Seis formas, seis cores, um par de olhos em pílula. Cada papel do Armes é reconhecível pela silhueta antes mesmo de ler o nome.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Mexa o cursor: os olhos acompanham. Sem movimento por alguns segundos, o olhar vaga sozinho e cada blob pisca no seu ritmo. Clique num personagem ou numa linha da legenda para cumprimentar.</p>
+    <div class="stage stage--tall">
+      <div class="cast" id="cast"></div>
+    </div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Para onde os olhos olham">
+        <button type="button" id="gz-ptr" aria-pressed="true">Olhar o cursor</button>
+        <button type="button" id="gz-auto" aria-pressed="false">Deixar vagar</button>
+      </div>
+      <button class="btn" type="button" id="blink-all"><i data-icon="eye" data-size="18"></i>Piscar todos</button>
+      <button class="btn" type="button" id="hello-all"><i data-icon="sparkle" data-size="18"></i>Cumprimentar</button>
+      <span class="tag tag--mock">controles de demonstração</span>
+    </div>
+    <div class="evlog" id="evlog" aria-live="polite"></div>
+
+    <div class="legend" id="legend" role="list" aria-label="Papéis e personagens"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Legibilidade em tamanho real de uso (a bandeja usa 56 a 72 px) e a folha de expressões: tudo é dito pelos olhos.</p>
+    <div class="stage" style="place-items: start; align-content: center;">
+      <div class="sizes" id="sizes"></div>
+    </div>
+    <h3 style="font-size: var(--fs-20); margin: var(--s-7) 0 var(--s-4);">Expressões dos olhos</h3>
+    <div class="stage" style="place-items: stretch;"><div class="sheet" id="sheet"></div></div>
+    <h3 style="font-size: var(--fs-20); margin: var(--s-7) 0 var(--s-4);">Direção do olhar</h3>
+    <div class="stage" style="place-items: start;"><div class="gaze" id="gaze"></div></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Olhar: segue o cursor com suavização exponencial (cerca de 70 ms), alcance de 5 a 6,5 px por forma; o olho mais distante estreita até 14% e o corpo se inclina até 1,4 grau para o mesmo lado. Fora do cursor, o olhar muda de alvo a cada 1,1 a 3,6 s e, em saltos grandes, pisca junto 4 vezes em 10.</p>
+    <p style="margin-top: var(--s-3);">Piscar: 170 ms, intervalo irregular de 1,3 a 7,5 s, com 18% de chance de piscada dupla. Respiração por forma: a nuvem é a mais lenta e fofa (0,34 Hz, 3,6%), a pílula a mais agitada (0,62 Hz), o triângulo o mais rígido (1,6%). Cumprimentar: agacha por 95 ms, salta 28 px com gravidade de 2600 px/s² e aterrissa com mola (rigidez 260, amortecimento 14), esticando no ar e achatando ao pousar via <code>ArmesMotion.squash</code>.</p>
+    <p style="margin-top: var(--s-3);">Com <code>prefers-reduced-motion</code>: sem respiração, sem pulo e sem piscada; o olhar passa a trocar de ponto a cada 3,2 s, sem deslizar.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>O elenco é só aparência; o vínculo com o núcleo está nas páginas de estados e bandeja. Aqui, o que existe:</p>
+    <dl class="fires">
+      <dt>Papel do blob <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>agent</code>, campo <code>role</code> (Commander, Planner, Implementer…) e <code>tier</code>: define forma e cor. O Commander do núcleo é o orquestrador, que fala com você pelo chat global (<code>VISAO-BRENO.md</code> seção 11).</dd>
+      <dt>Mais de um agente do mesmo papel <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>parentId</code>/<code>branchId</code> em <code>AgentInfo</code> (<code>DIVISAO-CONTAS.md</code> 4.4): repete forma e cor do papel e a bandeja numera ("Implementador 2").</dd>
+      <dt>Olhar o cursor, Deixar vagar, Piscar todos, Cumprimentar <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles só desta página, sem evento no produto. No produto, clicar num blob abre o resumo do agente (ver <code>agent-tray.html</code>).</dd>
+      <dt>Linha da legenda <span class="tag tag--mock">mock</span></dt>
+      <dd>Apresenta o personagem (salto curto). Nomes de modelo vêm de <code>armes.config.yaml</code> (<code>tiers</code>).</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="agents-kit.js"></script>
+<script>
+(function () {
+  const A = ArmesAgents;
+  const log = document.getElementById("evlog");
+  function emit(txt) {
+    const d = document.createElement("div");
+    d.textContent = txt;
+    log.prepend(d);
+    while (log.children.length > 12) log.lastChild.remove();
+  }
+
+  /* elenco */
+  const cast = document.getElementById("cast");
+  const blobs = {};
+  A.ROLES.forEach((r) => {
+    const item = document.createElement("div");
+    item.className = "cast__item";
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "ab-btn";
+    btn.setAttribute("aria-label", "Cumprimentar: " + r.name);
+    const a = A.create(r.id, { mount: btn });
+    btns(btn, a, r);
+    blobs[r.id] = a;
+    const nm = document.createElement("span");
+    nm.className = "cast__name"; nm.textContent = r.name;
+    item.append(btn, nm);
+    cast.appendChild(item);
+  });
+  function btns(btn, a, r) {
+    btn.addEventListener("click", () => { a.hop(); a.boost = 1; a.blinkNow(); emit("mock · cumprimento · " + r.name); });
+  }
+
+  /* legenda */
+  const legend = document.getElementById("legend");
+  A.ROLES.forEach((r) => {
+    const S = A.SHAPES[r.shape];
+    const row = document.createElement("button");
+    row.type = "button"; row.className = "legend__row"; row.setAttribute("role", "listitem");
+    row.innerHTML = '<span class="legend__pt"></span>' +
+      '<span><span class="legend__name">' + r.name + '</span><span class="legend__sub">' + S.name + " · " + r.colorName + "</span></span>" +
+      '<span class="legend__does">' + r.does + "</span>" +
+      '<span class="legend__meta"><span>Nível: ' + A.TIER[r.tier] + '</span><code>' + r.model + '</code><code>var(' + r.color + ")</code></span>";
+    row.querySelector(".legend__pt").appendChild(A.portrait(r.id, { size: 52 }));
+    row.addEventListener("click", () => { blobs[r.id].hop(); blobs[r.id].boost = 1; emit("mock · apresentar · " + r.name); });
+    legend.appendChild(row);
+  });
+
+  /* controles */
+  const gp = document.getElementById("gz-ptr"), ga = document.getElementById("gz-auto");
+  function setGaze(ptr) {
+    A.followPointer = ptr;
+    gp.setAttribute("aria-pressed", ptr); ga.setAttribute("aria-pressed", !ptr);
+  }
+  gp.onclick = () => setGaze(true); ga.onclick = () => setGaze(false);
+  document.getElementById("blink-all").onclick = () => { Object.values(blobs).forEach((b, i) => setTimeout(() => b.blinkNow(), i * 70)); emit("mock · piscar todos"); };
+  document.getElementById("hello-all").onclick = () => { Object.values(blobs).forEach((b, i) => setTimeout(() => { b.hop(); b.boost = 1; }, i * 90)); emit("mock · cumprimentar todos"); };
+
+  /* tamanhos */
+  const sizes = document.getElementById("sizes");
+  [24, 32, 48, 72].forEach((px) => {
+    const col = document.createElement("div"); col.className = "sizes__col";
+    const row = document.createElement("div"); row.className = "sizes__row";
+    A.ROLES.forEach((r) => row.appendChild(A.portrait(r.id, { size: px, shadow: false })));
+    const lab = document.createElement("span"); lab.className = "sizes__lab"; lab.textContent = px + " px";
+    col.append(row, lab); sizes.appendChild(col);
+  });
+
+  /* folha de expressões */
+  const sheet = document.getElementById("sheet");
+  const exprs = [
+    ["Neutro", {}], ["Concentrado", { d: 11, open: 0.74 }], ["Leitura", { d: 4, open: 0.86 }], ["Pensativo", { asym: 1, open: 0.96 }],
+    ["Alerta", { open: 1.16, w: 1.12 }], ["Satisfeito", { happy: 1 }], ["Preocupado", { d: -15, open: 0.92, w: 0.96 }], ["Olho X", { x: 1 }], ["Piscando", { open: 0.1 }],
+  ];
+  const gz = { "Concentrado": [0, 0.82], "Leitura": [0.4, 0.8], "Pensativo": [0.72, -0.85], "Preocupado": [-0.55, 0.75] };
+  exprs.forEach(([name, ex]) => {
+    const s = document.createElement("div"); s.className = "state";
+    const g = gz[name] || [0, 0];
+    s.appendChild(A.portrait("implementador", { expr: ex, gx: g[0], gy: g[1], shadow: false }));
+    const l = document.createElement("span"); l.className = "state__label"; l.textContent = name; s.appendChild(l);
+    sheet.appendChild(s);
+  });
+  /* direção do olhar */
+  const gaze = document.getElementById("gaze");
+  [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].forEach(([x, y]) => {
+    gaze.appendChild(A.portrait("planejador", { gx: x, gy: y, shadow: false }));
+  });
+})();
+</script>
+</body>
+</html>

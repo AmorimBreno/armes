@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tipos de projeto · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="project-art.css">
+<link rel="stylesheet" href="harness.css">
+<style>
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); }
+  .pair .stage { padding: var(--s-7) var(--s-6); display: block; min-height: 0; }
+  .pair h3 { font-size: var(--fs-14); font-weight: 500; color: var(--ink-3); font-family: var(--font-ui); letter-spacing: 0; margin-bottom: var(--s-6); }
+  .row { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: var(--s-5); align-items: end; justify-items: center; margin-bottom: var(--s-8); }
+  .row:last-child { margin-bottom: 0; }
+  .cell { display: grid; gap: var(--s-4); justify-items: center; }
+  .cell small { color: var(--ink-3); font-size: var(--fs-12); }
+  .thumbs { display: flex; gap: var(--s-6); align-items: flex-end; flex-wrap: wrap; }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; margin-bottom: var(--s-4); }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); max-width: 68ch; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Harness · projeto</p>
+  <h1>Tipos de projeto</h1>
+  <p class="spec__lead">Um celular, um site e uma placa: cada tipo tem a sua representação, em tons de cinza e um único acento.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Passe o mouse sobre qualquer ilustração para ver o movimento do tipo. Os controles abaixo prendem um estado em todas, nos temas claro e escuro lado a lado.</p>
+    <div class="ctl">
+      <span class="demo-bar__label">Controle do catálogo</span>
+      <div class="seg" role="group" aria-label="Estado preso">
+        <button type="button" data-force="" aria-pressed="true">Repouso</button>
+        <button type="button" data-force="is-hover" aria-pressed="false">Hover preso</button>
+        <button type="button" data-force="is-selected" aria-pressed="false">Selecionado</button>
+      </div>
+    </div>
+    <div class="pair" id="pair"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Repouso, hover e selecionado de cada tipo, no tema atual, e a miniatura de 48 px usada em listas.</p>
+    <div class="stage stage--bg stage--flow">
+      <div class="row" id="states"></div>
+      <div class="thumbs" id="thumbs" style="justify-content:center"></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Gatilho: a própria ilustração (<code>.pa</code>) ou qualquer ancestral com <code>.pa-host</code>. Estados presos para demonstração: <code>.is-hover</code> e <code>.is-selected</code>.</li>
+      <li>Hover: sobe 7 px, a sombra de chão encolhe e o acento sobe de 26% para 44%. 300 ms, <code>--ease-out</code>, sem overshoot.</li>
+      <li>Celular: o conteúdo da tela rola 78 px por baixo da ilha e da barra de abas, que ficam fixas.</li>
+      <li>Site: o cabeçalho, as linhas do herói e as três colunas, antes desalinhados, se organizam.</li>
+      <li>Placa: as 8 trilhas (ângulos de 45°) e os terminais acendem em sequência, 55 ms entre cada, uma vez; ficam acesas enquanto o estado durar. Não há animação em laço.</li>
+      <li>Selecionado: o acento sobe a 90% e o movimento fica no estado final (trilhas acesas, blocos alinhados).</li>
+      <li>Acentos por tipo: Web <code>--a-blue</code>, Mobile <code>--a-violet</code>, Hardware <code>--a-green</code>. Cinzas derivados de <code>--ink</code> e <code>--surface</code>, por isso valem nos dois temas. <code>prefers-reduced-motion</code>: tudo muda sem transição.</li>
+      <li>API: <code>ProjectArt.svg(tipo, { height | width, selected, cls, ground })</code> devolve o HTML; <code>ProjectArt.META</code> traz nome, elementos e acento.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>Componente de apresentação: não tem botão próprio. Quem o usa dispara.</p>
+    <dl class="fires">
+      <dt>Cartão de projeto <span class="tag tag--prop">proposto</span></dt>
+      <dd>Em <code>project-card.html</code>; o tipo vem do campo <code>type</code> do evento <code>project</code> e de <code>GET /api/projects</code>.</dd>
+      <dt>Pergunta "qual o tipo de projeto" <span class="tag tag--prop">proposto</span></dt>
+      <dd>Em <code>new-project.html</code>; o escolhido segue em <code>POST /api/projects</code> <code>{ type }</code>.</dd>
+      <dt>Estado preso (repouso, hover, selecionado) <span class="tag tag--mock">mock</span></dt>
+      <dd>Controle do catálogo.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="project-art.js"></script>
+<script src="harness.js"></script>
+<script>
+  const T = ProjectArt.types, A = ProjectArt;
+  let force = "";
+  const cls = () => force;
+  function scopeHTML(sc, label) {
+    const row = (h, tag) => `<div class="row">${["mobile", "web", "hardware"].map((t) => `<div class="cell">${A.svg(t, { height: h, cls: cls() })}<small>${A.META[t].short}</small></div>`).join("")}</div>`;
+    return `<div><div class="stage stage--bg" data-scope="${sc}"><h3>${label}</h3>${row(150)}${row(100)}<div class="thumbs" style="justify-content:center">${["mobile", "web", "hardware"].map((t) => A.svg(t, { height: 48, cls: cls(), ground: false })).join("")}</div></div></div>`;
+  }
+  function render() { $pair.innerHTML = scopeHTML("light", "Tema claro") + scopeHTML("dark", "Tema escuro"); }
+  const $pair = document.getElementById("pair");
+  document.querySelectorAll("[data-force]").forEach((b) => b.addEventListener("click", () => {
+    force = b.dataset.force; document.querySelectorAll("[data-force]").forEach((x) => x.setAttribute("aria-pressed", x === b)); render();
+  }));
+  render();
+  document.getElementById("states").innerHTML = T.map((t) => ["", "is-hover", "is-selected"].map((c) => `<div class="cell">${A.svg(t, { height: 170, cls: c })}<small>${A.META[t].short}: ${c === "" ? "repouso" : c === "is-hover" ? "hover" : "selecionado"}</small></div>`).join("")).join("");
+  document.getElementById("states").style.gridTemplateColumns = "repeat(3, auto)"; document.getElementById("states").style.justifyContent = "space-around";
+  document.getElementById("states").style.rowGap = "var(--s-8)";
+  document.getElementById("thumbs").innerHTML = T.map((t) => `<div class="cell">${A.svg(t, { height: 48, ground: false })}<small>48 px · ${A.META[t].short}</small></div>`).join("");
+</script>
+</body>
+</html>

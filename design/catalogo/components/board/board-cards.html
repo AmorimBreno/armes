@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartões do whiteboard · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="board-cards.css">
+<style>
+  .wcp-board { height: clamp(520px, 74vh, 700px); }
+  .wcp-grid { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .wcp-h3 { font-size: var(--fs-20); margin: var(--s-7) 0 var(--s-4); }
+  .wcp-row { display: flex; gap: var(--s-2); margin-bottom: var(--s-4); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Whiteboard · cartões</p>
+  <h1>Cartões do quadro</h1>
+  <p class="spec__lead">Documento, post-it, foto, texto e cópia: papel claro, sombra em camadas, tipografia minúscula e uma inclinação leve quando pegamos o cartão.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Clique para selecionar, arraste para mover: a sombra sobe e o cartão inclina até 4° na direção do movimento. Com o foco no cartão, Enter seleciona e as setas movem 8 px (Shift, 32 px). Fotos são ilustrações geradas, dados de exemplo (mock).</p>
+    <div class="wcp-row"><button class="btn" id="reset">Restaurar exemplo</button></div>
+    <div id="board" class="wcp-board" role="group" aria-label="Quadro de cartões de exemplo"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Repouso, hover, selecionado e arrastando para cada tipo. Conteúdo de exemplo <span class="tag tag--mock">mock</span>.</p>
+    <div id="states"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <dl class="fires">
+      <dt>Camadas e sombra</dt><dd>Papel (<code>--surface</code>) com <code>--e1</code> em repouso, <code>--e2</code> no hover e <code>--e3</code> ao arrastar, mais o brilho interno <code>--e-inset</code>. Sem borda.</dd>
+      <dt>Escala tipográfica</dt><dd>O texto usa uma unidade proporcional à largura (<code>--wc-u</code> = 1% de <code>--wc-w</code>): o cartão pode ter qualquer largura e a proporção das linhas se mantém.</dd>
+      <dt>Marca-texto</dt><dd>Trecho destacado com <code>--a-yellow</code> a 78%, cantos de 2 px; quebra de linha preserva o destaque.</dd>
+      <dt>Post-it</dt><dd>Verde, rosa e amarelo: 30% da cor sobre <code>--surface</code>. Marcador circular preto por linha; linha concluída fica em <code>--ink-2</code>.</dd>
+      <dt>A Copy</dt><dd>Papel recortado no canto inferior direito, com a dobra virada por cima (gradiente e sombra própria) e um brilho diagonal. Usa <code>drop-shadow</code> em três camadas, porque o recorte esconderia <code>box-shadow</code>.</dd>
+      <dt>Arrastar</dt><dd>Limiar de 4 px separa clique de arraste. Escala 1,03 em 200 ms, sem overshoot; inclinação de até 4° volta a zero 90 ms depois de parar. Com <code>prefers-reduced-motion</code> não há inclinação nem escala.</dd>
+      <dt>Teclado e leitor de tela</dt><dd>Cada cartão é <code>role="button"</code> com <code>aria-pressed</code> e <code>aria-label</code>; foco visível com contorno de 2 px.</dd>
+    </dl>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Mover, selecionar <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>PUT /api/projects/:id/board</code> com a posição do item (gravação com atraso de 400 ms). Aqui nada é salvo.</dd>
+      <dt>Conteúdo dos cartões <span class="tag tag--mock">mock</span></dt>
+      <dd>Textos e ilustrações fabricados no navegador; os reais virão de <code>GET /api/projects/:id/files/:fid</code> (proposto).</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="board-cards.js"></script>
+<script>
+(function () {
+  const W = WCards;
+  const LOREM = ['Ao reunir os rascunhos num só lugar, cada decisão fica registrada junto do que a motivou.', 'Próximos passos: revisar o texto, validar com o time e publicar.'];
+  const draft = (o) => W.doc(Object.assign({ title: '[[A Draft]]', sub: 'Rascunho do projeto', lines: LOREM, footer: 'Drop Note', tag: 'Hoje' }, o));
+  const dropNote = (o) => W.doc(Object.assign({ title: 'Drop Note', sub: 'Anotação rápida', lines: ['Colar aqui o que chegar de fora.'], footer: 'Drop Note' }, o));
+  const checklist = [{ t: 'Reunir referências' }, { t: '[[Revisar o rascunho]]' }, { t: 'Enviar ao time' }];
+  const green = (o) => W.note(Object.assign({ color: 'green', title: 'Tarefas do dia', lines: [{ t: 'Reunir referências', done: true }, { t: 'Revisar o rascunho', hl: true }, { t: 'Enviar ao time' }], tag: 'Hoje' }, o));
+  const pink = (o) => W.note(Object.assign({ color: 'pink', title: 'Perguntas', lines: ['Quem aprova?', { t: 'Qual o prazo?', hl: true }, 'Falta algum anexo?'] }, o));
+  const yellow = (o) => W.note(Object.assign({ color: 'yellow', title: 'Ideias', lines: ['Agrupar por tema', { t: 'Cores com significado', hl: true }] }, o));
+  const txt = (o) => W.text(Object.assign({ paragraphs: ['Um texto simples vive solto no quadro. Ele cresce com o conteúdo e pode virar uma lista a qualquer momento.', 'Hoje:'], items: [{ t: 'Escolher a capa', done: true }, { t: 'Revisar legendas', done: true }, { t: 'Publicar' }] }, o));
+  const cp = (o) => W.copy(Object.assign({ label: 'A Copy', sub: 'Criado em 3 de dezembro' }, o));
+
+  function seed() {
+    return [
+      { card: W.photo({ kind: 'helmet', alt: 'capacete branco sobre fundo azul', w: 190 }), x: 24, y: 24, rot: 0 },
+      { card: draft({ w: 120 }), x: 232, y: 18, rot: .6 },
+      { card: dropNote({ w: 120 }), x: 244, y: 190, rot: -.8 },
+      { card: green({ w: 130 }), x: 86, y: 188, rot: -2 },
+      { card: W.photo({ kind: 'meadow', alt: 'figura em um gramado', w: 170 }), x: 400, y: 18, rot: 0 },
+      { card: pink({ w: 120 }), x: 372, y: 96, rot: 1.5 },
+      { card: txt({ w: 130 }), x: 420, y: 258, rot: .5 },
+      { card: W.photo({ kind: 'mono', alt: 'letra M em branco sobre preto', w: 140 }), x: 160, y: 300, rot: 0 },
+      { card: cp({ w: 130 }), x: 312, y: 320, rot: 0 },
+      { card: draft({ w: 110, title: '[[A Draft]]' }), x: 600, y: 40, rot: -.4 },
+      { card: yellow({ w: 126 }), x: 40, y: 380, rot: 2 },
+      { card: dropNote({ w: 110 }), x: 600, y: 230, rot: .7 },
+    ];
+  }
+  const host = document.getElementById('board');
+  function mount() { host.replaceChildren(); WCards.board(host, seed()); }
+  mount();
+  document.getElementById('reset').onclick = mount;
+
+  /* ── estados ── */
+  const kinds = [
+    ['Documento', draft], ['Post-it', green], ['Foto', (o) => W.photo(Object.assign({ kind: 'helmet', alt: 'capacete' }, o))],
+    ['Texto e checklist', txt], ['Cópia', cp],
+  ];
+  const sts = [['Repouso', ''], ['Hover', 'is-hover'], ['Selecionado', 'is-selected'], ['Arrastando', 'is-dragging is-selected']];
+  const out = document.getElementById('states');
+  kinds.forEach(([name, make]) => {
+    const h = document.createElement('h3'); h.className = 'wcp-h3'; h.textContent = name; out.appendChild(h);
+    const g = document.createElement('div'); g.className = 'wcp-grid'; out.appendChild(g);
+    sts.forEach(([lbl, cls]) => {
+      const cell = document.createElement('div'); cell.className = 'wc-cell';
+      const stage = document.createElement('div'); stage.className = 'wc-stage';
+      const c = make({ rot: cls.includes('drag') ? -2 : 0 });
+      if (cls) c.classList.add(...cls.split(' '));
+      if (cls.includes('selected')) c.setAttribute('aria-pressed', 'true');
+      stage.appendChild(c);
+      const l = document.createElement('span'); l.className = 'state__label'; l.textContent = lbl;
+      cell.append(stage, l); g.appendChild(cell);
+    });
+  });
+})();
+</script>
+</body>
+</html>

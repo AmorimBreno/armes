@@ -1,0 +1,66 @@
+/* Armes: DiagramEmbed. Só tokens de shared/tokens.css. O desenho em si vem do diagram-kit.css. */
+
+.dge { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: inherit; overflow: hidden; container: dge / inline-size; }
+.dge__stage { position: absolute; inset: 0; }
+/* o kit dá altura própria a .dg (clamp de vh); dentro do embed o contêiner manda */
+.dge .dg { height: 100%; width: 100%; border-radius: inherit; box-shadow: none; }
+.dge__wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-14); background: var(--surface-2); }
+
+/* prévia silenciosa: nada recebe ponteiro nem foco */
+.dge--preview, .dge--preview * { pointer-events: none !important; user-select: none; }
+.dge--preview .dg { background: transparent; }
+.dge--preview .dg__ctl, .dge--preview .dg__legend, .dge--preview .dgbar, .dge--preview .dg__hint { display: none; }
+/* estático: sem fluxo correndo (o kit já troca por traços fixos com prefers-reduced-motion) */
+.dge--preview .is-still .dge__flow { animation: none !important; stroke-dasharray: 2 12; }
+.dge--preview .is-paused .dge__flow { animation-play-state: paused; }
+/* destaque da prévia mais suave que o do interativo */
+.dge--preview .dg.has-hl .dgn:not(.is-hl), .dge--preview .dg.has-hl .dge:not(.is-hl), .dge--preview .dg.has-hl .dge-top:not(.is-hl), .dge--preview .dg.has-hl .dgd:not(.is-hl) { opacity: .62; }
+/* a mudança de destaque entre nós é suave e curta */
+.dge--preview .dgn, .dge--preview .dge, .dge--preview .dge-top, .dge--preview .dgd { transition: opacity var(--dur-3) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .dge--preview .dge__flow { animation: none !important; stroke-dasharray: 2 12; }
+}
+
+/* detalhes do nó (cartão aberto no diagrama interativo) */
+.dge__node { display: grid; gap: var(--s-3); }
+.dge__node h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); }
+.dge__nodeid { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); }
+.dge__node p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); line-height: var(--lh-body); }
+
+/* modal: ocupa a maior parte da tela; o blur fica só no fundo */
+.dge-modal {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--s-5);
+  backdrop-filter: blur(20px) saturate(1.05); -webkit-backdrop-filter: blur(20px) saturate(1.05);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  animation: dge-fade var(--dur-3) var(--ease-out) both;
+}
+.dge-modal__card {
+  display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(100%, 2400px); height: 100%;
+  background: var(--surface); color: var(--ink); border-radius: var(--r-sheet); box-shadow: var(--e3); overflow: hidden; outline: none;
+  animation: dge-rise var(--dur-3) var(--ease-out) both;
+}
+.dge-modal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-3) var(--s-6); }
+.dge-modal__kind { display: block; font-size: var(--fs-12); color: var(--ink-3); }
+.dge-modal__title { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); font-weight: 600; }
+.dge-modal__x {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-4); border-radius: var(--r-chip);
+  background: var(--surface-2); color: var(--ink); font: 500 var(--fs-14) var(--font-ui); cursor: pointer;
+  transition: transform var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
+}
+.dge-modal__x:hover { transform: translateY(-1px); background: var(--bg); }
+.dge-modal__x:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dge-modal__x svg { width: 18px; height: 18px; fill: currentColor; }
+.dge-modal__body { position: relative; min-height: 0; background: var(--surface-2); margin: 0 var(--s-3) var(--s-3); border-radius: var(--r-card); overflow: hidden; }
+
+@keyframes dge-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dge-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dge-modal, .dge-modal__card { animation: none; } }
+
+/* coluna estreita (aba no meio da visão de chat): o kit foi pensado para telas largas, então legenda e controles
+   descem para o rodapé, os controles viram só ícones e o dock do topo fica livre */
+@container dge (max-width: 899px) {
+  .dge--live .dg__ctl { top: auto; bottom: var(--s-4); right: var(--s-4); gap: var(--s-1); }
+  .dge--live .dg__ctl button { min-width: 44px; padding: 0; justify-content: center; }
+  .dge--live .dg__ctl button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dge--live .dg__legend { top: auto; bottom: var(--s-4); left: var(--s-4); max-width: calc(100% - 340px); padding: var(--s-3) var(--s-4); }
+}

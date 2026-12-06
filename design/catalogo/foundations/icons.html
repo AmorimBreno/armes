@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ícones · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="../shared/status.css">
+<style>
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tools { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-6); }
+  .search {
+    flex: 1 1 320px; max-width: 480px; display: flex; align-items: center; gap: var(--s-3);
+    height: 52px; padding: 0 var(--s-4) 0 var(--s-4); border-radius: var(--r-chip);
+    background: var(--surface); color: var(--ink-3); box-shadow: var(--e2), var(--e-inset);
+    transition: box-shadow var(--dur-2) var(--ease-out);
+  }
+  .search:focus-within { box-shadow: var(--e2), 0 0 0 2px var(--focus); color: var(--ink); }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 var(--fs-16) var(--font-ui); }
+  .search input::placeholder { color: var(--ink-3); }
+  .seg { display: inline-flex; padding: var(--s-1); gap: var(--s-1); background: var(--surface); border-radius: var(--r-chip); box-shadow: var(--e1); }
+  .seg button { height: 44px; min-width: 52px; padding: 0 var(--s-3); border-radius: var(--r-chip); color: var(--ink-2); font-size: var(--fs-14); font-variant-numeric: tabular-nums; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .seg button:hover { background: var(--surface-2); color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .count { color: var(--ink-3); font-size: var(--fs-14); margin-left: auto; }
+
+  .group { margin-top: var(--s-7); }
+  .group:first-child { margin-top: 0; }
+  .group h3 { font-size: var(--fs-20); margin-bottom: var(--s-4); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--s-3); }
+  .tile {
+    display: grid; justify-items: center; align-content: center; gap: var(--s-3); height: 112px; padding: var(--s-3);
+    border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--e1);
+    transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+  }
+  .tile:hover { transform: translateY(-2px); box-shadow: var(--e2); }
+  .tile:active { transform: translateY(0); box-shadow: var(--e1); }
+  .tile span { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile.is-copied { box-shadow: var(--e1), 0 0 0 2px var(--focus); }
+  .empty { padding: var(--s-8) 0; color: var(--ink-2); display: none; }
+  .empty.is-on { display: block; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: var(--s-6); transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+    display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip);
+    background: var(--ink); color: var(--ink-inverse); box-shadow: var(--e3); font-size: var(--fs-14);
+    transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+  }
+  .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* folha de tamanhos */
+  .ladder { display: grid; gap: var(--s-5); width: 100%; }
+  .ladder__row { display: grid; grid-template-columns: 56px 1fr; gap: var(--s-4); align-items: center; }
+  .ladder__px { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); }
+  .ladder__icons { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: center; color: var(--ink); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); width: 100%; }
+  .pane { border-radius: var(--r-card); background: var(--surface); color: var(--ink); padding: var(--s-5); box-shadow: var(--e1); }
+  .pane h3 { font-size: var(--fs-14); font-family: var(--font-ui); font-weight: 500; color: var(--ink-2); letter-spacing: 0; margin-bottom: var(--s-4); }
+  .pane__row { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-4); }
+  .pane__row:last-child { margin-bottom: 0; }
+  .pane .ico-btn { color: var(--icon-btn-fg); }
+  .stage--flat { display: block; place-items: unset; }
+  .rules { display: grid; gap: var(--s-3); padding: 0; margin: 0; list-style: none; color: var(--ink-2); max-width: 70ch; }
+  .rules li { padding-left: var(--s-5); position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 0; top: .62em; width: 10px; height: 2px; border-radius: 1px; background: var(--ink-3); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Fundamentos · ícones</p>
+  <h1>Ícones preenchidos</h1>
+  <p class="spec__lead">Um conjunto só, original, em SVG 24×24, sempre sólido e arredondado. Clique num ícone para copiar o nome.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Busque por nome ou grupo e troque o tamanho de exibição. Enter ou clique copia o nome para usar em <code>&lt;i data-icon="nome"&gt;</code>.</p>
+    <div class="stage stage--bg stage--flat" style="padding: var(--s-7) var(--s-6);">
+      <div class="tools">
+        <label class="search">
+          <span data-icon-slot><i data-icon="search" data-size="20"></i></span>
+          <span class="vh">Buscar ícone</span>
+          <input id="q" type="search" placeholder="Buscar: seta, estado, pasta…" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="seg" role="group" aria-label="Tamanho de exibição" id="sizes">
+          <button type="button" aria-pressed="false" data-s="16">16</button>
+          <button type="button" aria-pressed="false" data-s="20">20</button>
+          <button type="button" aria-pressed="true" data-s="24">24</button>
+          <button type="button" aria-pressed="false" data-s="32">32</button>
+          <button type="button" aria-pressed="false" data-s="40">40</button>
+        </div>
+        <span class="count" id="count" aria-live="polite"></span>
+      </div>
+      <div id="catalog"></div>
+      <p class="empty" id="empty">Nenhum ícone com esse nome. Tente "seta", "pasta" ou "estado".</p>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Folha de legibilidade: o conjunto inteiro de 16 a 40 px. Se um ícone vira mancha a 16 px, ele volta para a prancheta.</p>
+    <div class="stage stage--flat" style="padding: var(--s-6);"><div class="ladder" id="ladder"></div></div>
+
+    <p style="margin-top: var(--s-6);">Mesmo desenho nos dois temas, só com <code>currentColor</code>. Painéis abaixo são espelhos fixos dos tokens.</p>
+    <div class="pair">
+      <div class="pane" data-scope="light"><h3>Claro</h3><div class="pane__rows" data-sample></div></div>
+      <div class="pane" data-scope="dark"><h3>Escuro</h3><div class="pane__rows" data-sample></div></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Ícones não animam sozinhos. Quem anima é o componente que os usa (por exemplo o meio círculo de "em andamento" gira devagar só enquanto há agente rodando).</p>
+    <ul class="rules">
+      <li>Massa: forma sólida de 18 a 20 px dentro da malha de 24, margem de 2 px. Detalhes são recortes dentro da forma, nunca contorno fino.</li>
+      <li>Cantos: raio mínimo de 1 px; pontas de seta, cursor e triângulos arredondadas por curva, não por traço.</li>
+      <li>Traços grossos (2,6 a 3,4) só onde a forma é uma linha: check, X, setas, clipe, chevrons, link e código.</li>
+      <li>Cor vem do contexto (<code>currentColor</code>). A amostra <code>color</code> lê <code>--c</code>.</li>
+      <li>Sempre <code>aria-hidden</code>; quem usa dá o nome acessível ao botão.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>O catálogo só copia texto. Os ícones em si não disparam nada; cada componente que os usa declara o seu evento.</p>
+    <dl class="fires">
+      <dt>Clicar num ícone <span class="tag tag--mock">mock</span></dt>
+      <dd>Copia o nome para a área de transferência e mostra a confirmação. Não chama rota.</dd>
+      <dt>Ícones de estado <span class="tag tag--real">real</span></dt>
+      <dd>Quem escolhe o ícone é o dado: <code>run.status</code>, <code>agent.status</code> e <code>approval.status</code> (ver <code>components/chrome/status-pills.html</code>).</dd>
+    </dl>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="../shared/motion.js"></script>
+<script src="../shared/icons.js"></script>
+<script>
+(function () {
+  const Ic = window.ArmesIcons;
+  const catalog = document.getElementById("catalog");
+  const q = document.getElementById("q");
+  const count = document.getElementById("count");
+  const empty = document.getElementById("empty");
+  let size = 24;
+  const norm = (t) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const alias = {
+    select: "cursor seta ponteiro", hand: "mao mover pan", pencil: "lapis desenhar", brush: "pincel", eraser: "borracha apagar", bucket: "balde preencher",
+    note: "post-it nota", folder: "pasta", file: "arquivo", link: "url", text: "texto", list: "lista", settings: "engrenagem ajustes", project: "projeto camadas",
+    bench: "bancada teste", agent: "agente blob robo", bell: "sino aviso notificacao", clock: "relogio tempo", retry: "tentar de novo repetir", warning: "alerta atencao",
+    trash: "lixeira excluir apagar", copy: "copiar duplicar", expand: "expandir tela cheia", fit: "ajustar encaixar", eye: "olho ver", code: "codigo", database: "banco dados",
+    api: "rota", server: "servidor", cloud: "nuvem", monitor: "tela", layout: "layout painel", sidebar: "barra lateral", calendar: "calendario data", user: "usuario pessoa",
+    inbox: "caixa de entrada", bookmark: "marcador favorito", sparkle: "brilho ia magica", "st-draft": "rascunho estado", "st-running": "andamento executando estado",
+    "st-review": "revisao estado", "st-done": "concluido pronto estado", "st-error": "erro falha estado", "st-paused": "pausado estado", "st-waiting": "aguardando espera estado", "st-skipped": "ignorado pulado estado",
+    "arrow-up-right": "abrir externo seta", close: "fechar x", check: "ok confirmar", plus: "mais adicionar", minus: "menos remover", search: "buscar lupa", more: "mais opcoes tres pontos",
+    chat: "conversa mensagem", send: "enviar", attach: "anexar clipe", sun: "sol claro tema", moon: "lua escuro tema", lock: "travar cadeado", unlock: "destravar cadeado aberto",
+    "shape-line": "linha forma", "shape-arrow": "seta forma", "stroke-width": "espessura traco", "corner-radius": "borda arredondada raio", color: "cor amostra",
+  };
+
+  function render() {
+    const term = norm(q.value.trim());
+    let n = 0;
+    catalog.innerHTML = "";
+    Object.entries(Ic.groups).forEach(([gname, names]) => {
+      const hit = names.filter((nm) => !term || norm(nm + " " + (alias[nm] || "") + " " + gname).includes(term));
+      if (!hit.length) return;
+      n += hit.length;
+      const sec = document.createElement("div");
+      sec.className = "group";
+      sec.innerHTML = `<h3>${gname}</h3><div class="tiles"></div>`;
+      const tiles = sec.querySelector(".tiles");
+      hit.forEach((nm) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "tile"; b.dataset.name = nm;
+        b.setAttribute("aria-label", `Copiar nome ${nm}`);
+        b.innerHTML = Ic.svg(nm, { size }) + `<span>${nm}</span>`;
+        tiles.appendChild(b);
+      });
+      catalog.appendChild(sec);
+    });
+    count.textContent = `${n} de ${Ic.names.length} ícones`;
+    empty.classList.toggle("is-on", n === 0);
+  }
+  q.addEventListener("input", render);
+  document.getElementById("sizes").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    size = +b.dataset.s;
+    document.querySelectorAll("#sizes button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    render();
+  });
+
+  const toast = document.getElementById("toast");
+  let tt;
+  function say(t) {
+    toast.innerHTML = Ic.svg("check", { size: 16 }) + t;
+    toast.classList.add("is-on");
+    clearTimeout(tt); tt = setTimeout(() => toast.classList.remove("is-on"), 1600);
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    ta.remove(); return ok;
+  }
+  catalog.addEventListener("click", async (e) => {
+    const b = e.target.closest(".tile"); if (!b) return;
+    const ok = await copy(b.dataset.name);
+    b.classList.add("is-copied"); setTimeout(() => b.classList.remove("is-copied"), 900);
+    say(ok ? `Copiado: ${b.dataset.name}` : `Selecione e copie: ${b.dataset.name}`);
+  });
+
+  /* folha de tamanhos */
+  const ladder = document.getElementById("ladder");
+  [16, 20, 24, 32, 40].forEach((px) => {
+    const row = document.createElement("div");
+    row.className = "ladder__row";
+    row.innerHTML = `<span class="ladder__px">${px} px</span><div class="ladder__icons">${Ic.names.map((n) => Ic.svg(n, { size: px })).join("")}</div>`;
+    ladder.appendChild(row);
+  });
+  /* par claro e escuro */
+  const sample = ["select", "pencil", "bucket", "shape-diamond", "note", "folder", "agent", "bell", "settings", "chat", "trash", "lock", "sparkle", "calendar", "inbox", "warning"];
+  document.querySelectorAll("[data-sample]").forEach((box) => {
+    [16, 20, 24, 32, 40].forEach((px) => {
+      const r = document.createElement("div"); r.className = "pane__row";
+      r.innerHTML = sample.map((n) => Ic.svg(n, { size: px })).join("");
+      box.appendChild(r);
+    });
+    const st = document.createElement("div"); st.className = "pane__row";
+    st.innerHTML = ["draft", "running", "review", "done", "error", "paused"].map((k) => `<span class="st st--icon" data-st="${k}">${Ic.svg({ draft: "st-draft", running: "st-running", review: "st-review", done: "st-done", error: "st-error", paused: "st-paused" }[k], { size: 20 })}</span>`).join("") +
+      ["a-blue", "a-green", "a-orange", "a-red", "a-violet"].map((c) => `<span style="--c: var(--${c}); display:inline-flex">${Ic.svg("color", { size: 24 })}</span>`).join("");
+    box.appendChild(st);
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+/* Armes: kit dos personagens (blobs). Compartilhado pelas 4 páginas de components/agents/.
+   Só tokens. Tokens que faltaram ficam aqui com prefixo --c- (ver relatório). */
+:root {
+  --c-eye: #ffffff;            /* olho dos blobs: branco fixo nos dois temas (falta token --agent-eye) */
+  --c-on-badge: #0b0b0c;       /* glifo sobre selos amarelo/verde (= --agent-ink, fixo nos dois temas) */
+  --ab-size: 72px;
+}
+
+.ab { position: relative; width: var(--ab-size); aspect-ratio: 1; display: block; flex: none; }
+.ab svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.ab .shadow { fill: var(--ink); opacity: .1; }
+.ab .fill { fill: var(--blob); }
+.ab .eye rect { fill: var(--c-eye); }
+.ab .eh, .ab .ex { fill: none; stroke: var(--c-eye); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* esfera preta some no tema escuro: sobe um degrau de superfície */
+:root[data-theme="dark"] .ab[data-role="chefe"] { --blob: var(--surface-3) !important; }
+:root[data-theme="dark"] .ab[data-role="chefe"] .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ab[data-role="chefe"] { --blob: var(--surface-3) !important; }
+  :root:not([data-theme="light"]) .ab[data-role="chefe"] .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
+}
+
+/* adereços */
+.ab .kb-base { fill: var(--ink); }
+.ab .kb-key { fill: var(--ink-inverse); opacity: .35; }
+.ab .arm { fill: var(--blob); }
+.ab .bk-cover { fill: var(--ink); }
+.ab .bk-page { fill: var(--surface); }
+.ab .bk-flip { fill: var(--surface-2); }
+.ab .bk-line { stroke: var(--ink-3); stroke-width: 1.6; stroke-linecap: round; opacity: .55; fill: none; }
+.ab .bk-spine { stroke: var(--ink); stroke-width: 1.4; opacity: .5; }
+.ab .bb-shadow { fill: var(--ink); opacity: .1; }
+.ab .bb-body { fill: var(--surface); }
+.ab .bb-dot { fill: var(--ink-2); }
+.ab .badge-shadow { fill: var(--ink); opacity: .14; }
+.ab .badge-excl { fill: var(--a-yellow); }
+.ab .badge-done { fill: var(--a-green); }
+.ab .badge-glyph { fill: var(--c-on-badge); }
+.ab .badge-check { fill: none; stroke: var(--c-on-badge); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.ab .sweat { fill: var(--a-red); }
+
+/* contêiner de botão que envolve um blob (bandeja / popover) */
+.ab-btn { display: block; border-radius: var(--r-card); line-height: 0; }
+.ab-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

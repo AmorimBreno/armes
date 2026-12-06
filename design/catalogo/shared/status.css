@@ -1,0 +1,142 @@
+/* Armes: pills de estado (ref 18), botões-ícone em squircle (ref 19) e o menu de troca de estado.
+   Só tokens (tokens.css). Ícones: shared/icons.js. Estado = ícone preenchido + rótulo; nunca ponto colorido.
+   Uso:  <span class="st" data-st="running"><i data-icon="st-running"></i>Executando 3 agentes</span>
+         <button class="st st--btn" data-st="review" aria-haspopup="menu">…</button>
+         <span class="st st--icon st--sm" data-st="done" role="img" aria-label="Concluído">…</span>
+         <button class="ico-btn" aria-label="Anexar"><i data-icon="attach"></i></button> */
+
+/* Espelhos dos tokens para mostrar claro e escuro lado a lado na mesma página.
+   Devem acompanhar tokens.css. Proposta: em tokens.css trocar `:root[data-theme="dark"]` por
+   `:root[data-theme="dark"], [data-scope="dark"]` (e o mesmo no claro) e apagar este bloco. */
+[data-scope="light"] {
+  color-scheme: light; color: var(--ink);
+  --surface: #ffffff; --surface-2: #f0f0f0; --surface-3: #e7e7e7; --bg: #f7f7f7;
+  --ink: #0b0b0c; --ink-2: #4a4a4f; --ink-3: #6b6b72; --ink-inverse: #ffffff; --line: rgba(11, 11, 12, 0.08); --focus: #0b0b0c;
+  --e1: 0 1px 2px rgba(11,11,12,.05), 0 2px 6px rgba(11,11,12,.04);
+  --e2: 0 1px 2px rgba(11,11,12,.05), 0 6px 16px rgba(11,11,12,.07), 0 18px 40px rgba(11,11,12,.05);
+  --e3: 0 2px 4px rgba(11,11,12,.06), 0 12px 28px rgba(11,11,12,.10), 0 32px 72px rgba(11,11,12,.10);
+  --st-draft-bg: #f1f3f6; --st-draft-fg: #374151; --st-run-bg: #feecd8; --st-run-fg: #ee7d1c;
+  --st-review-bg: #ecf2fe; --st-review-fg: #1c5de2; --st-done-bg: #e7f8ee; --st-done-fg: #108a4b;
+  --st-error-bg: #fdecec; --st-error-fg: #d1383d; --st-paused-bg: #eceef1; --st-paused-fg: #5b6470;
+  --icon-btn-bg: #ececec; --icon-btn-fg: #8a8a90;
+}
+[data-scope="dark"] {
+  color-scheme: dark; color: var(--ink);
+  --surface: #161617; --surface-2: #1f1f21; --surface-3: #2a2a2d; --bg: #0c0c0d;
+  --ink: #f4f4f5; --ink-2: #b4b4ba; --ink-3: #8f8f96; --ink-inverse: #0b0b0c; --line: rgba(255, 255, 255, 0.10); --focus: #f4f4f5;
+  --e1: 0 1px 2px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35);
+  --e2: 0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.45), 0 20px 48px rgba(0,0,0,.35);
+  --e3: 0 2px 4px rgba(0,0,0,.5), 0 14px 32px rgba(0,0,0,.55), 0 36px 80px rgba(0,0,0,.5);
+  --st-draft-bg: #25272b; --st-draft-fg: #c8ccd3; --st-run-bg: #3a2a18; --st-run-fg: #ff9a45;
+  --st-review-bg: #1c2a45; --st-review-fg: #7da8ff; --st-done-bg: #14301f; --st-done-fg: #4fd68a;
+  --st-error-bg: #3a1d1f; --st-error-fg: #ff7a7e; --st-paused-bg: #2a2c30; --st-paused-fg: #a4abb5;
+  --icon-btn-bg: #26262a; --icon-btn-fg: #9a9aa2;
+}
+
+.armes-icon { flex: none; display: block; }
+
+/* ── Pill de estado ── */
+.st {
+  --st-bg: var(--st-draft-bg); --st-fg: var(--st-draft-fg);
+  /* o texto é o mesmo matiz do ícone, mais escuro (claro) ou mais claro (escuro) para passar de 4,5:1 */
+  --st-text: color-mix(in srgb, var(--st-fg) 62%, var(--ink));
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-3) 0 var(--s-2);
+  border-radius: calc(var(--r-state) * .8); background: var(--st-bg); color: var(--st-text);
+  font: 500 var(--fs-14)/1 var(--font-ui); white-space: nowrap; vertical-align: middle; border: 0;
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.st > .armes-icon { color: var(--st-fg); }
+.st[data-st="draft"]   { --st-bg: var(--st-draft-bg);  --st-fg: var(--st-draft-fg); }
+.st[data-st="running"] { --st-bg: var(--st-run-bg);    --st-fg: var(--st-run-fg); }
+.st[data-st="review"], .st[data-st="waiting"] { --st-bg: var(--st-review-bg); --st-fg: var(--st-review-fg); }
+.st[data-st="done"]    { --st-bg: var(--st-done-bg);   --st-fg: var(--st-done-fg); }
+.st[data-st="error"]   { --st-bg: var(--st-error-bg);  --st-fg: var(--st-error-fg); }
+.st[data-st="paused"], .st[data-st="skipped"] { --st-bg: var(--st-paused-bg); --st-fg: var(--st-paused-fg); }
+
+.st--sm { height: 28px; gap: 6px; padding: 0 10px 0 6px; font-size: var(--fs-12); border-radius: calc(var(--r-state) * .65); }
+.st--icon { width: 36px; padding: 0; justify-content: center; }
+.st--icon.st--sm { width: 28px; padding: 0; }
+
+/* Versão clicável (abre o menu de troca de estado) */
+.st--btn { cursor: pointer; padding-right: var(--s-2); }
+.st--btn.st--sm { padding-right: 6px; }
+.st--btn .st__caret { color: var(--st-text); opacity: .75; transition: transform var(--dur-2) var(--ease-out); }
+.st--btn:hover, .st--btn.is-hover { background: color-mix(in srgb, var(--st-fg) 12%, var(--st-bg)); }
+.st--btn:active, .st--btn.is-active { transform: scale(.975); background: color-mix(in srgb, var(--st-fg) 20%, var(--st-bg)); }
+.st--btn:focus-visible, .st--btn.is-focus { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: calc(var(--r-state) * .8); }
+.st--btn[aria-expanded="true"] .st__caret { transform: rotate(180deg); }
+.st--btn[disabled], .st--btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
+/* Atividade real: o meio círculo gira devagar; pausa quando [data-paused="true"] ou reduced-motion */
+.st[data-live="true"] > .st__spin, .st[data-live="true"] .st__spin { animation: st-spin 2.4s linear infinite; transform-origin: 50% 50%; }
+[data-paused="true"] .st__spin { animation-play-state: paused; }
+@keyframes st-spin { to { transform: rotate(360deg); } }
+
+/* Menu de troca de estado */
+.st-wrap { position: relative; display: inline-block; }
+.st-menu {
+  position: absolute; z-index: 20; top: calc(100% + var(--s-2)); left: 0; min-width: 264px; padding: var(--s-2);
+  background: var(--surface); color: var(--ink); border-radius: var(--r-card); box-shadow: var(--e3);
+  display: grid; gap: 2px;
+  opacity: 0; transform: translateY(-6px); visibility: hidden; pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2);
+}
+.st-menu--up { top: auto; bottom: calc(100% + var(--s-2)); transform: translateY(6px); }
+.st-menu--right { left: auto; right: 0; }
+.st-menu.is-open { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+.st-menu__item {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s-3);
+  min-height: 48px; padding: 6px var(--s-3) 6px 6px; border-radius: var(--r-control); text-align: left;
+  color: var(--ink); font-size: var(--fs-14); transition: background var(--dur-1) var(--ease-out);
+}
+.st-menu__item small { display: block; color: var(--ink-3); font-size: var(--fs-12); line-height: 1.3; }
+.st-menu__item:hover, .st-menu__item:focus-visible { background: var(--surface-2); outline: 0; }
+.st-menu__item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.st-menu__item[aria-checked="true"] { background: var(--surface-2); }
+.st-menu__item .st__tick { color: var(--ink); opacity: 0; }
+.st-menu__item[aria-checked="true"] .st__tick { opacity: 1; }
+
+/* ── Botão-ícone em squircle cinza (ref 19) ── */
+.ico-btn {
+  --ib: 44px;
+  display: inline-grid; place-items: center; width: var(--ib); height: var(--ib); border-radius: var(--r-control);
+  background: var(--icon-btn-bg); color: var(--icon-btn-fg); flex: none;
+  transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-out);
+}
+.ico-btn--sm { --ib: 36px; border-radius: calc(var(--r-control) * .85); }
+.ico-btn--lg { --ib: 56px; border-radius: calc(var(--r-control) * 1.3); }
+.ico-btn:hover, .ico-btn.is-hover { background: color-mix(in srgb, var(--icon-btn-bg) 82%, var(--ink)); color: color-mix(in srgb, var(--icon-btn-fg) 60%, var(--ink)); }
+.ico-btn:active, .ico-btn.is-active { transform: scale(.95); }
+.ico-btn:focus-visible, .ico-btn.is-focus { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-control); }
+.ico-btn[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+.ico-btn[disabled], .ico-btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.ico-btn--bare { background: transparent; }
+.ico-btn--bare:hover { background: var(--icon-btn-bg); }
+.ico-btn--bare[aria-pressed="true"] { background: transparent; color: var(--ink); }
+.ico-btn--bare[aria-pressed="true"]:hover { background: var(--icon-btn-bg); }
+
+/* ── Cartão no espírito da ref 19 ── */
+.card19 {
+  width: 380px; padding: var(--s-5) var(--s-5) var(--s-4); border-radius: var(--r-sheet);
+  background: var(--surface); color: var(--ink); box-shadow: var(--e2); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4);
+}
+.card19__head { display: flex; align-items: center; gap: var(--s-3); }
+.card19__mark { color: var(--a-red); display: inline-flex; flex: none; }
+.card19__title {
+  flex: 1; min-width: 0; border: 0; background: none; outline: 0; color: var(--ink);
+  font: 600 var(--fs-28)/1.1 var(--font-display); letter-spacing: var(--track-display); padding: var(--s-1) 0;
+  border-radius: var(--r-control); text-overflow: ellipsis;
+}
+.card19__title::placeholder { color: var(--ink-3); }
+.card19__title:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.card19__title[readonly] { cursor: default; }
+.card19__rule { height: 1px; background: var(--line); border: 0; margin: 0; }
+.card19__row { display: flex; align-items: center; justify-content: space-between; }
+.card19__foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.card19__act {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-3) 0 var(--s-2);
+  border-radius: var(--r-control); color: var(--ink-2); font-size: var(--fs-14); font-weight: 500;
+  transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.card19__act:hover { background: var(--surface-2); color: var(--ink); }
+.card19__act:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }

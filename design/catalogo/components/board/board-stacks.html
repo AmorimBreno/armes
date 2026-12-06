@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pilhas do whiteboard · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="board-stacks.css">
+<style>
+  .st-board { position: relative; min-height: 640px; border-radius: var(--r-sheet); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; padding: var(--s-7) var(--s-6); display: flex; flex-wrap: wrap; gap: var(--s-7) var(--s-8); align-content: flex-start; }
+  .st-log { margin-top: var(--s-4); min-height: 44px; display: inline-flex; align-items: center; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); color: var(--ink-2); }
+  .st-row { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin-bottom: var(--s-4); }
+  .st-grid { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .st-cell { display: grid; gap: var(--s-3); }
+  .st-box { position: relative; height: 340px; border-radius: var(--r-card); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; display: grid; place-items: center; }
+  .st-box--fan { place-items: end center; padding-bottom: var(--s-6); }
+  .st-box--fan .ws-stack { --ws-w: 130px; }
+  .st-box--fan .ws-fanitem { --w: 84px; --h: 108px; }
+  .st-spec { display: grid; gap: var(--s-2); margin: 0; } .st-spec dt { font-weight: 500; font-size: var(--fs-14); } .st-spec dd { margin: 0 0 var(--s-3); color: var(--ink-2); font-size: var(--fs-14); max-width: 84ch; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Whiteboard · pilha</p>
+  <h1>Pilha de itens</h1>
+  <p class="spec__lead">Um cartão-pasta que mostra de longe o que guarda: fatias do conteúdo espiam por trás da borda direita. Passar o mouse espia mais; clicar abre os itens em leque.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Passe o mouse (ou foque com Tab) para as fatias avançarem e o painel inclinar. Clique ou Enter abre o leque; <strong>Abrir como whiteboard</strong> dispara a entrada na pasta; Esc, ou clicar no fundo, fecha. As duas primeiras pilhas são arrastáveis (também pelas setas, com Shift para passos maiores).</p>
+    <div class="st-row">
+      <span class="tag tag--mock">itens e imagens são mock</span>
+    </div>
+    <div class="st-board" id="board" aria-label="Quadro com pilhas de exemplo"></div>
+    <div class="st-log" id="log" role="status" aria-live="polite">Nenhum evento ainda.</div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <div class="st-grid" id="states"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <dl class="st-spec">
+      <dt>Camadas</dt><dd>De trás para a frente: até três fatias do conteúdo (arte gerada) saindo pela borda direita, cada uma 3% mais baixa e menor que a anterior; o painel da frente, em gradiente de <code>--surface</code> a <code>--surface-3</code>, com raio maior e ligeiramente elíptico no lado direito (superfície abaulada), brilho radial no canto superior direito e uma faixa clara na borda direita; a aba com ícone e contagem no topo; o rótulo em duas linhas (código em mono, título em display) e o subtítulo embaixo. Sombra <code>--e2</code>, sem borda.</dd>
+      <dt>Espiar mais (hover e foco)</dt><dd>Uma variável <code>--ws-p</code> vai de 0 a 1 em 300 ms (<code>ease-out</code>, sem overshoot). As fatias avançam 14 px mais 9 px por camada, giram em perspectiva (de −10° a −22° em Y) e abrem 3° por camada, com atraso de 30 ms entre elas. O painel levanta 2 px, inclina 5° e a sombra sobe para <code>--e3</code>. Pressionar volta o painel ao lugar em 120 ms.</dd>
+      <dt>Abrir em leque</dt><dd>Clique, Enter ou Espaço. Uma camada com <code>backdrop-filter: blur(16px)</code> aparece em 300 ms; o painel fica no lugar, as fatias recuam e os itens saem de trás dele em arco de até 130° (para cima, ou para baixo se a pilha estiver na metade de cima), começando de 60% do tamanho. 300 ms, 40 ms de atraso por posição a partir do centro, giro de até 0,4 × o ângulo. Mais de 6 itens ganham uma segunda linha. Itens são limitados à tela.</dd>
+      <dt>Fechar</dt><dd>Esc, clique no fundo ou novo clique na pilha: o caminho inverso, sem atraso entre itens, e o foco volta à pilha.</dd>
+      <dt>Abrir como whiteboard</dt><dd>O botão sob a pilha (sobre ela, quando o leque abre para baixo) dispara <code>ws-enter</code> e fecha o leque; quem usa o componente decide a transição de câmera (veja <code>board-flow.html</code>).</dd>
+      <dt>Canto levantado</dt><dd>Variante para cópias (<code>canto: true</code>): o verso do papel aparece no canto inferior direito e cresce 18% ao espiar.</dd>
+      <dt>Arrastar</dt><dd>Opcional (<code>arrastavel: true</code>). Passa de 4 px de movimento, vira arrasto: o painel levanta com <code>--e3</code>. Setas movem 8 px (Shift, 32 px). Arrastar não abre.</dd>
+      <dt>Acessibilidade e movimento</dt><dd>Papel <code>button</code> com <code>aria-expanded</code>, leque em <code>dialog</code> modal com Tab preso, foco visível. Com redução de movimento, tudo é instantâneo.</dd>
+    </dl>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Espiar e abrir o leque <span class="tag tag--mock">mock</span></dt>
+      <dd>Estado de interface local. Os itens vêm do documento do quadro (<code>GET /api/projects/:id/board</code>, proposto).</dd>
+      <dt>Evento <code>ws-open</code> <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>detail: {id, titulo, itens, contagem, modo:'leque', el}</code>. A tela pode carregar os itens sob demanda quando a pasta é grande.</dd>
+      <dt>Evento <code>ws-enter</code> (abrir como whiteboard) <span class="tag tag--prop">proposto</span></dt>
+      <dd>Navegação da interface para <code>/projects/:id/board/:pilhaId</code>; lê o mesmo documento do quadro.</dd>
+      <dt>Evento <code>ws-move</code> (soltar após arrastar) <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>PUT /api/projects/:id/board</code> com a nova posição da pilha.</dd>
+      <dt>Evento <code>ws-item</code> e <code>ws-close</code> <span class="tag tag--mock">mock</span></dt>
+      <dd>Só interface: selecionar um item do leque e fechar. Nada é gravado.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="board-stacks.js"></script>
+<script>
+(function () {
+  const W = window.WStacks;
+  const I = (titulo, tipo, arte) => ({ titulo, tipo, arte });
+  const colagem = [I('Capa', 'imagem', 0), I('Estudo de luz', 'imagem', 1), I('Notas da reunião', 'nota'), I('Brief', 'doc'), I('Paleta', 'imagem', 4), I('Moodboard', 'imagem', 3)];
+  const rua = [I('Fachada', 'imagem', 2), I('Esquina', 'imagem', 5), I('Decisão', 'nota'), I('Proposta v2', 'doc')];
+  const acme = [I('Hall', 'imagem', 3), I('Planta', 'doc'), I('Referências', 'imagem', 1)];
+
+  const defs = [
+    { codigo: 'Cliente 001', titulo: 'A Colagem', subtitulo: 'Atualizado hoje', itens: colagem, arrastavel: true },
+    { codigo: 'Cliente 004', titulo: 'Rua 44', subtitulo: 'Atualizado ontem', itens: rua, arrastavel: true, capa: 2 },
+    { codigo: 'Cliente 003', titulo: 'Sede ACME', subtitulo: 'Há 3 dias', itens: acme, capa: 3 },
+    { codigo: 'cp-0012', titulo: 'Uma cópia', subtitulo: 'Criada em 12 de novembro', itens: rua.slice(0, 2), canto: true, capa: 5 },
+  ];
+  const board = document.getElementById('board'), log = document.getElementById('log');
+  defs.forEach((d) => board.appendChild(W.stack(d)));
+  const say = (t) => { log.textContent = t; };
+  board.addEventListener('ws-open', (e) => say('ws-open: ' + e.detail.titulo + ' (' + e.detail.contagem + ' itens)'));
+  board.addEventListener('ws-enter', (e) => say('ws-enter: abrir "' + e.detail.titulo + '" como whiteboard'));
+  board.addEventListener('ws-close', (e) => say('ws-close: ' + e.detail.id));
+  board.addEventListener('ws-item', (e) => say('ws-item: ' + (e.detail.item.titulo || 'sem título')));
+  board.addEventListener('ws-move', (e) => say('ws-move: ' + e.detail.id + ' em ' + Math.round(e.detail.x) + ', ' + Math.round(e.detail.y)));
+
+  /* ── estados ── */
+  const host = document.getElementById('states');
+  function cell(label, build, cls) {
+    const c = document.createElement('div'); c.className = 'st-cell';
+    const b = document.createElement('div'); b.className = 'st-box' + (cls ? ' ' + cls : ''); c.appendChild(b); build(b);
+    const l = document.createElement('span'); l.className = 'state__label'; l.textContent = label; c.appendChild(l); host.appendChild(c);
+  }
+  const mk = (o, cls) => { const s = W.stack(Object.assign({ codigo: 'Cliente 001', titulo: 'A Colagem', subtitulo: 'Atualizado hoje', itens: colagem }, o)); (cls || []).forEach((c) => s.classList.add(c)); return s; };
+  cell('Repouso: capa, aba com contagem e fatias discretas', (b) => b.appendChild(mk()));
+  cell('Hover ou foco: fatias avançam, painel inclina', (b) => b.appendChild(mk({}, ['is-peek'])));
+  cell('Canto levantado (cópia)', (b) => b.appendChild(mk({ canto: true, codigo: 'cp-0012', titulo: 'Uma cópia' }, ['is-peek'])));
+  cell('Arrastando', (b) => b.appendChild(mk({ arrastavel: true }, ['is-drag'])));
+  cell('Vazia: sem fatias, avisa ao abrir', (b) => b.appendChild(mk({ itens: [], titulo: 'Nova pasta', subtitulo: 'Sem itens', codigo: 'Cliente 009' })));
+  cell('Aberta: itens saem de trás do painel', (b) => {
+    const s = mk({ itens: rua, titulo: 'Rua 44', codigo: 'Cliente 004' }, ['is-open']);
+    s.style.position = 'relative';
+    const f = W.fan(rua, { dir: -1, raio: 82, estatico: true });
+    f.style.left = '50%'; f.style.top = 'calc(100% - 24px - 70px)';
+    b.appendChild(f); b.appendChild(s);
+  }, 'st-box--fan');
+})();
+</script>
+</body>
+</html>

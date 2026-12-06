@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor de blocos · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="notion-editor.css">
+<style>
+  .nep-wrap { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .nep-card { padding: var(--s-4); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); max-height: 200px; overflow: hidden; }
+  .nep-stage { background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e1); padding: var(--s-4) 0; }
+  .nep-row { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-4); }
+  .nep-log { margin-top: var(--s-4); padding: var(--s-4); background: var(--surface-2); border-radius: var(--r-control); font: var(--fs-12)/1.5 var(--font-mono); color: var(--ink-2); max-height: 160px; overflow: auto; white-space: pre-wrap; }
+  .spec__section h2 { margin-bottom: var(--s-4); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema claro e escuro">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Whiteboard · documento</p>
+  <h1>Editor de blocos</h1>
+  <p class="spec__lead">Editor no estilo Notion: digite “/” para inserir blocos, arraste a alça para reordenar, use Ctrl+Z e selecione vários blocos com Shift+clique ou arrastando em área vazia. Use o botão Tema para ver claro e escuro.</p>
+
+  <section class="spec__section">
+    <h2>Editor</h2>
+    <div class="nep-row">
+      <button class="btn" id="b-sample">Documento de exemplo</button>
+      <button class="btn" id="b-empty">Documento vazio</button>
+      <button class="btn" id="b-undo">Desfazer</button>
+      <button class="btn" id="b-redo">Refazer</button>
+      <button class="btn" id="b-ro" aria-pressed="false">Somente leitura</button>
+    </div>
+    <div class="nep-stage"><div id="host"></div></div>
+    <div class="nep-log" id="log" aria-live="off">onChange aparece aqui…</div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Prévia para cartão</h2>
+    <div class="nep-wrap" id="previews"></div>
+  </section>
+</main>
+<script src="../../shared/icons.js"></script>
+<script src="../../shared/motion.js"></script>
+<script src="notion-editor.js"></script>
+<script>
+(function () {
+  const host = document.getElementById('host'), log = document.getElementById('log'), pv = document.getElementById('previews');
+  let ed, ro = false, n = 0;
+  function previews(doc) {
+    pv.innerHTML = '';
+    [3, 6, 12].forEach((m) => { const c = document.createElement('div'); c.className = 'nep-card'; c.innerHTML = NotionEditor.preview(doc, m); pv.appendChild(c); });
+  }
+  function mount(doc) {
+    if (ed) ed.destroy();
+    ed = NotionEditor.mount(host, { doc, readOnly: ro, onChange: (d) => { n++; log.textContent = 'onChange #' + n + ' · ' + d.blocks.length + ' blocos\n' + JSON.stringify(d).slice(0, 600); previews(d); } });
+    previews(ed.getDoc());
+  }
+  window.__ed = () => ed;
+  mount(NotionEditor.sampleDoc());
+  document.getElementById('b-sample').onclick = () => ed.setDoc(NotionEditor.sampleDoc());
+  document.getElementById('b-empty').onclick = () => { ed.setDoc(NotionEditor.emptyDoc()); ed.focus(); };
+  document.getElementById('b-undo').onclick = () => ed.undo();
+  document.getElementById('b-redo').onclick = () => ed.redo();
+  document.getElementById('b-ro').onclick = (e) => { ro = !ro; e.currentTarget.setAttribute('aria-pressed', ro); mount(ed.getDoc()); };
+})();
+</script>
+</body>
+</html>

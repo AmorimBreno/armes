@@ -1,0 +1,37 @@
+/* Armes · board-flow.css: só a página de catálogo do whiteboard (cabeçalho, legenda, palco, registro, especificação).
+   O quadro em si é do BoardApp (board-app.css). Só tokens de shared/tokens.css. */
+
+.spec--wide { max-width: 2200px; padding-top: var(--s-5); }
+.spec--wide .spec__top { margin-bottom: var(--s-4); }
+.bf-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-3) var(--s-6); margin-bottom: var(--s-4); }
+.bf-head h1 { margin: 0; font-size: var(--fs-28); }
+.bf-legend { max-width: 100%; }
+.bf-legend summary { display: inline-flex; align-items: center; height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-14); font-weight: 500; cursor: pointer; box-shadow: var(--e1); list-style: none; }
+.bf-legend summary::-webkit-details-marker { display: none; }
+.bf-legend summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bf-legend[open] summary { background: var(--ink); color: var(--ink-inverse); }
+.bf-legend__grid { margin-top: var(--s-3); padding: var(--s-4) var(--s-5); display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s-4) var(--s-6); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); font-size: var(--fs-14); }
+.bf-legend dl { margin: 0; display: grid; gap: var(--s-1); align-content: start; }
+.bf-legend dt { font-weight: 600; }
+.bf-legend dd { margin: 0 0 var(--s-2); color: var(--ink-2); }
+.bf-legend kbd { font-family: var(--font-ui); font-size: var(--fs-12); padding: 1px 6px; border-radius: var(--s-1); background: var(--surface-2); color: var(--ink); }
+
+/* palco: o contêiner que o BoardApp preenche */
+.bf-stage { position: relative; width: 100%; height: clamp(640px, calc(100vh - 190px), 1200px); border-radius: var(--r-sheet); overflow: hidden; box-shadow: var(--e2); background: var(--surface-2); }
+.bf-stage:focus-within { box-shadow: var(--e3); }
+.bf-tests { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); }
+.bf-tests .btn[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+.bf-tests__sep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s-2); }
+
+.bf-log { margin-top: var(--s-4); display: grid; gap: var(--s-3); }
+.bf-state { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; font-size: var(--fs-14); color: var(--ink-2); }
+.bf-state b { color: var(--ink); font-weight: 600; }
+.bf-events { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); font-size: var(--fs-12); color: var(--ink-2); min-height: calc(5 * 28px + 4 * var(--s-1)); align-content: start; }
+.bf-events li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-height: 28px; }
+.bf-events code { background: var(--surface-2); padding: 2px 8px; border-radius: var(--r-chip); color: var(--ink); }
+
+.bf-spec { display: grid; gap: var(--s-2); margin: var(--s-5) 0 0; }
+.bf-spec dt { font-weight: 500; font-size: var(--fs-14); }
+.bf-spec dd { margin: 0 0 var(--s-3); color: var(--ink-2); font-size: var(--fs-14); max-width: 90ch; }
+
+@media (min-width: 2200px) { .bf-stage { height: clamp(760px, calc(100vh - 210px), 1300px); } }

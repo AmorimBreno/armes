@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow do aplicativo · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="diagram-kit.css">
+<style>
+  .spec { max-width: clamp(1200px, 90vw, 2200px); padding-left: var(--s-7); padding-right: var(--s-7); }
+  .note { margin-top: var(--s-3); color: var(--ink-3); font-size: var(--fs-12); }
+  .minis { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .mini { margin: 0; }
+  .mini figcaption { font-size: var(--fs-14); font-weight: 500; margin-top: var(--s-3); }
+  .mini figcaption span { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-12); margin-top: 2px; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Diagramas · flow do app</p>
+  <h1>Flow do aplicativo</h1>
+  <p class="spec__lead">Depois da arquitetura, a IA sugere como o app funciona: telas em miniatura, ligadas pelas ações do usuário. O caminho principal fica em azul e numerado.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Arraste o fundo para mover e use a roda do mouse para dar zoom. Clicar numa tela a seleciona e a traz para o centro; Shift+arrastar seleciona várias. <span class="tag tag--mock">mock</span> As telas são um exemplo inventado para a página.</p>
+    <div id="flow"></div>
+    <p class="note">Teclado: Tab percorre as telas; Enter seleciona e centraliza; Esc limpa a seleção ou fecha o cartão em foco. Os botões + e − dão zoom e Ajustar mostra tudo.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <div class="minis" id="minis"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Roda do mouse: zoom em torno do cursor, de 25% a 250%, sem animação (acompanha o dedo). Arrastar: pan direto. Clicar numa tela: ela vai ao centro em 300 ms (<code>--ease-out</code>, sem overshoot) e o zoom sobe até 100% se estiver menor. Ajustar: volta à visão geral em 300 ms. Em tela de toque, um dedo move e dois dedos fazem pinça.</p>
+    <p style="margin-top:var(--s-3)">Entrada: telas aparecem em sequência por camada, linhas se desenham, rótulos e grupo surgem por último. Sem mola: não é gesto-assinatura. Com <code>prefers-reduced-motion</code> tudo aparece pronto e o centralizar vira salto.</p>
+    <p style="margin-top:var(--s-3)">Layout: o caminho principal (<code>main: true</code>) fica na linha 0; ramificações vão para as linhas de baixo; ligações de volta são tracejadas e saem por baixo. O ponto azul numa tela marca o elemento de onde a ação parte (<code>fromHot</code>).</p>
+      <p style="margin-top:var(--s-3)">Ligações: saem do centro do elemento de ação (<code>fromHot</code>) e chegam ao centro da borda esquerda da tela de destino, em curva suave. No meio de cada seta há um círculo com o ícone preenchido do gesto e, saindo dele, um retângulo branco de mesma altura com a descrição; o conjunto fica centrado no traçado e se desloca para não cobrir telas nem outros rótulos. Gestos: tap, doubletap, hold, drag, swipe-left, swipe-right, swipe-up, swipe-down, pinch, type, scroll, key (apelidos: select, back, swipe).</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Gesto na ligação <span class="tag tag--prop">proposto</span></dt>
+      <dd>Campo <code>gesture</code> da ligação com um dos 12 nomes acima; é só apresentação, sem evento.</dd>
+      <dt>A IA sugere o flow <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento SSE <code>diagram</code> com <code>kind: "app-flow"</code>; nós são telas (<code>screen.blocks</code>) e ligações levam <code>label</code>, <code>gesture</code>, <code>main</code> e <code>fromHot</code>.</dd>
+      <dt>Perguntar sobre isto, chip e Enviar <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/message {"{ text, refs: [{ kind: 'diagram-node', id }] }"}</code>; resposta da página <span class="tag tag--mock">mock</span>.</dd>
+      <dt>Zoom, pan, Ajustar, centralizar, selecionar <span class="tag">local</span></dt>
+      <dd>Só visão; sem evento.</dd>
+      <dt>Flow, JSON da IA, fechar o cartão, Formatar e Restaurar exemplo <span class="tag">local</span></dt>
+      <dd>Controles do editor de JSON; sem evento.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="diagram-kit.js"></script>
+<script>
+(function () {
+  const D = ArmesDiagram;
+  const SAMPLE = {
+    id: "flow-demo", kind: "app-flow", title: "Do projeto novo ao harness rodando",
+    nodes: [
+      { id: "home", label: "Projetos", sub: "/projetos", desc: "Lista de pastas, uma por projeto. É daqui que se cria ou se abre um projeto.", screen: { blocks: [{ k: "title" }, { k: "tiles", n: 4, id: "tiles" }, { k: "button", id: "btn-new" }] } },
+      { id: "new", label: "Novo projeto", sub: "/novo", desc: "Escolha do tipo: Aplicativo Web, Mobile ou Hardware. O tipo define as bancadas iniciais.", screen: { blocks: [{ k: "title" }, { k: "cards", n: 3 }, { k: "button", id: "btn-go" }] } },
+      { id: "quiz", label: "Questionário", sub: "/projeto/perguntas", desc: "Uma pergunta por vez, em cartões. As respostas definem escopo, vibe e arquitetura.", screen: { blocks: [{ k: "progress" }, { k: "title" }, { k: "text" }, { k: "chips", n: 3 }, { k: "button", id: "btn-next" }] } },
+      { id: "arch", label: "Arquitetura", sub: "/projeto/arquitetura", desc: "O diagrama de cubos que a IA desenha. Dá para selecionar uma parte e perguntar sobre ela.", screen: { blocks: [{ k: "title" }, { k: "graph" }, { k: "text" }, { k: "button", id: "btn-ok" }] } },
+      { id: "flow", label: "Flow do app", sub: "/projeto/flow", desc: "Esta própria visão: as telas do aplicativo e como o usuário passa de uma para outra.", screen: { blocks: [{ k: "title" }, { k: "hero" }, { k: "list", n: 2 }, { k: "button", id: "btn-ok" }] } },
+      { id: "harness", label: "Harness", sub: "/projeto/execucao", desc: "Mostra os agentes trabalhando, quantos já terminaram e em que fase do plano estamos.", screen: { blocks: [{ k: "tabs" }, { k: "list", n: 4 }, { k: "progress" }, { k: "button", soft: true, id: "btn-bench" }] } },
+      { id: "bench", label: "Bancada", sub: "/projeto/bancada", desc: "Um harness menor e focado (design, banco, API). Mostra só os agentes daquela bancada.", screen: { blocks: [{ k: "title" }, { k: "cards", n: 3 }, { k: "progress" }] } },
+      { id: "board", label: "Whiteboard", sub: "/projeto/quadro", desc: "Canvas do projeto com referências, notas e pastas. O conjunto vira contexto para a IA.", screen: { blocks: [{ k: "canvas", id: "canvas" }, { k: "text" }, { k: "toolbar" }] } },
+      { id: "chat", label: "Chat do projeto", sub: "/projeto/chat", desc: "Conversa sobre o projeto. Aceita itens do quadro e partes de diagramas como referência.", screen: { blocks: [{ k: "bubbles", n: 4 }, { k: "text" }, { k: "button", soft: true }] } }
+    ],
+    edges: [
+      { from: "home", to: "new", label: "Criar projeto", gesture: "tap", fromHot: "btn-new", main: true },
+      { from: "new", to: "quiz", label: "Escolher tipo", gesture: "type", fromHot: "btn-go", main: true },
+      { from: "quiz", to: "arch", label: "Responder tudo", gesture: "doubletap", fromHot: "btn-next", main: true },
+      { from: "arch", to: "flow", label: "Aprovar desenho", gesture: "hold", fromHot: "btn-ok", main: true },
+      { from: "flow", to: "harness", label: "Aprovar flow", gesture: "swipe-up", fromHot: "btn-ok", main: true },
+      { from: "harness", to: "bench", label: "Abrir bancada", gesture: "scroll", fromHot: "btn-bench" },
+      { from: "home", to: "board", label: "Abrir projeto", gesture: "pinch", fromHot: "tiles" },
+      { from: "board", to: "chat", label: "Selecionar e perguntar", gesture: "drag" },
+      { from: "chat", to: "board", label: "Voltar", gesture: "swipe-left" },
+      { from: "arch", to: "quiz", label: "Ajustar respostas", gesture: "key" }
+    ],
+    groups: [{ id: "criar", label: "Criar o projeto", members: ["new", "quiz", "arch", "flow"] }]
+  };
+
+  let spec = D.normalize(SAMPLE, "app-flow").spec, chat;
+  const viewer = new D.Viewer(document.getElementById("flow"), {
+    kind: "app-flow", pan: true, zoom: true, focusOnClick: true, minFit: 0.7, align: "left", maxFit: 1.35,
+    label: "Flow do aplicativo",
+    onAsk: (ids) => chat.addRefs(ids)
+  });
+  const stage = document.getElementById("flow"), panelEl = D.h("div"), ov = new D.Overlay(stage);
+  const dock = new D.Dock(stage, [{ id: "draw", label: "Flow", icon: "diamond" }, { id: "json", label: "JSON da IA", icon: "code" }], (id) => (id === "json" ? ov.open(panelEl, "JSON da IA", { width: 900, key: "json" }) : ov.close()));
+  dock.set("draw"); ov.onOpen = (k) => dock.set(k === "json" ? "json" : "draw"); ov.afterClose = () => dock.set("draw");
+  const panel = new D.JsonPanel(panelEl, {
+    kind: "app-flow", eventType: "diagram", initial: SAMPLE,
+    onSpec: (s) => { spec = s; viewer.setSpec(s, { animate: false }); chat && chat.prune(); }
+  });
+  chat = new D.ChatMock(stage, ov, { getSpec: () => spec });
+  viewer.setSpec(spec, { animate: true, fit: true });
+
+  /* estados */
+  const base = () => ({ kind: "app-flow", nodes: [
+    { id: "a", label: "Início", sub: "/inicio", screen: { blocks: [{ k: "title" }, { k: "list", n: 3 }, { k: "button", id: "go" }] } },
+    { id: "b", label: "Detalhe", sub: "/detalhe", screen: { blocks: [{ k: "title" }, { k: "hero" }, { k: "text" }] } }],
+    edges: [{ from: "a", to: "b", label: "Abrir", gesture: "tap", fromHot: "go", main: true }] });
+  const cases = [
+    ["Caminho principal", "Linha azul mais grossa, telas numeradas na ordem.", () => base()],
+    ["Caminho secundário", "Linha cinza fina, sem número.", () => { const s = base(); s.edges[0].main = false; return s; }],
+    ["Tela selecionada", "Contorno de 2 px e barra Perguntar sobre isto.", () => base(), (v) => v.forceClass("b", "is-sel")],
+    ["Foco por teclado", "Contorno tracejado ao navegar com Tab.", () => base(), (v) => v.forceClass("a", "is-focus")],
+    ["Hover", "A tela sobe de sombra, o resto escurece e a ligação fica cheia.", () => base(), (v) => v.forceHover("a")],
+    ["Ligação de volta", "Tracejada, sai por baixo e entra por baixo.", () => { const s = base(); s.edges.push({ from: "b", to: "a", label: "Voltar", gesture: "swipe-left" }); return s; }],
+    ["Vazio", "Nenhuma tela enviada ainda.", "empty"],
+    ["Carregando", "A IA está montando o flow.", "loading"],
+    ["JSON inválido", "Mantém o último flow válido e explica o erro.", "error"]
+  ];
+  const wrap = document.getElementById("minis");
+  cases.forEach(([name, desc, get, fn]) => {
+    const f = document.createElement("figure"); f.className = "mini"; const box = document.createElement("div"); f.appendChild(box);
+    const cap = document.createElement("figcaption"); cap.textContent = name; const sp = document.createElement("span"); sp.textContent = desc; cap.appendChild(sp); f.appendChild(cap); wrap.appendChild(f);
+    const v = new D.Viewer(box, { kind: "app-flow", cls: "dg--md", legend: false, interactive: false, maxFit: 0.9, pad: { t: 12, r: 16, b: 12, l: 16 }, label: name });
+    if (typeof get === "string") { v.setSpec({ kind: "app-flow", nodes: [], edges: [] }, { animate: false }); v.setState(get, get === "error" ? 'edges[2]: o nó "tela-x" (to) não existe em nodes.' : null); if (get !== "empty") { v.setSpec(D.normalize(base(), "app-flow").spec, { animate: false }); v.setState(get, get === "error" ? 'edges[2]: o nó "tela-x" (to) não existe em nodes.' : null); } }
+    else { v.setSpec(D.normalize(get(), "app-flow").spec, { animate: false }); if (fn) fn(v); }
+  });
+})();
+</script>
+</body>
+</html>
