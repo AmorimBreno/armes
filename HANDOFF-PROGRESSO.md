@@ -99,3 +99,6 @@ Ver a seção 8 do `HANDOFF.md` (10 decisões abertas). A conta B fecha as decis
 
 ## Fase B (conta B, T18/T22 em andamento)
 Runner `bench/vs-claude-code/` (CC e Armes via CLI), polyglot-30 em `bench/industria/`. Até 2026-12-06: Armes ainda abaixo do CC (polyglot 75–94% contra 100%; nas difíceis acerta mas custa 5–10x mais). US$ 27,95 de US$ 40 gastos. Causas e rodadas em `bench/vs-claude-code/RODADAS.md`. A regra `verifyBeforeStop` foi portada para `src/agent/loop.ts`. Pendente: Pi e multi, réplicas, famílias B e C.
+
+## Fase B no PC (2026-12-06, conta A rodando no PC do Breno)
+Pi básico e Armes v5 com **tool use nativo via OpenRouter** (Haiku 5.5, 3 réplicas, 9 difíceis + 15 do polyglot Py/JS; US$ 0,69). Polyglot: ambos 100% (empate com o Claude Code). Difíceis: **Pi 78% [59–89], Armes 56% [37–72]**, Claude Code 100% (n=9). O protocolo em texto não era a causa principal: o Armes ainda encerra cedo. Detalhes e ameaças à validade na rodada 7 de `bench/vs-claude-code/RODADAS.md`. Novo: adaptadores `armes-agent.ts --provider openrouter` e `pi-agent.mjs`, braços `armesor:` e `pi:` no `run.mjs`, runner ajustado para Windows. Chave: `ARMES_OPENROUTER_KEY` no `.env` da pasta do armes (nunca commitada). Pendente: Go e Rust no PC (16 tarefas), Sonnet, `reasoning`, investigar encerramento precoce.

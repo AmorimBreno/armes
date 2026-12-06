@@ -2,7 +2,7 @@
 // Runner único da comparação Armes × Claude Code × Pi. Roda os mesmos tarefas em pasta limpa, grava o mesmo formato de resultado.
 // uso: node bench/vs-claude-code/run.mjs --arms cc:haiku,armes:haiku:v0 --sets hard,polyglot --reps 3 [--tasks prefixo,..] [--modes single]
 //        [--concurrency 4] [--budget-usd 10] [--run-budget 4] [--timeout 900] [--out data/runs.jsonl] [--shuffle]
-// Braços: cc:<modelo> (Claude Code com prompt padrão), cc-lean:<modelo> (prompt enxuto igual ao de bench/hard), armes:<modelo>:<variante> (agente do Armes via CLI), pi:<modelo> (só no PC: pendente).
+// Braços: cc:<modelo> (Claude Code com prompt padrão), cc-lean:<modelo> (prompt enxuto igual ao de bench/hard), armes:<modelo>:<variante> (agente do Armes via CLI, protocolo de texto), armesor:<modelo>:<variante> (Armes via OpenRouter, tool use nativo; só no PC), pi:<modelo> (Pi básico via OpenRouter; só no PC).
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { allTasks } from './tasks.mjs';
@@ -23,17 +23,27 @@ const LEAN = 'Você é um engenheiro de software experiente trabalhando de forma
 const tasks = allTasks().filter(t => sets.includes(t.source) && (!only.length || only.some(o => t.id.startsWith(o))));
 let jobs = [];
 for (let rep = repFrom; rep < repFrom + reps; rep++) for (const t of tasks) for (const a of arms) for (const mode of modes) {
-  if (a.startsWith('pi:')) continue; // Pi só roda no PC com OPENROUTER_API_KEY (pendente)
   if (a.startsWith('armes:') && mode === 'multi' && !fs.existsSync(path.join(here, '../../src/agent/multi.ts'))) continue; // multi do Armes depende da fase A
   const job = { t, arm: a, mode, rep }; if (!done.has(key({ arm: a, mode, task: t.id, rep }))) jobs.push(job);
 }
 if (process.argv.includes('--shuffle')) jobs.sort(() => Math.random() - 0.5);
 
+// Chave do Armes: lida só de ARMES_OPENROUTER_KEY no .env da pasta do armes e passada como OPENROUTER_API_KEY apenas ao processo filho (nunca impressa).
+// A OPENROUTER_API_KEY do ambiente do usuário (outro projeto) é ignorada de propósito. O Pi usa um agentDir vazio para não ler o auth.json global.
+function orEnv() {
+  const f = process.env.ARMES_ENV_FILE || 'C:/Users/breno/Projects/armes/.env';
+  const m = fs.existsSync(f) ? /^\s*ARMES_OPENROUTER_KEY\s*=\s*(.+?)\s*$/m.exec(fs.readFileSync(f, 'utf8')) : null;
+  const key = m ? m[1].replace(/^["']|["']$/g, '') : process.env.ARMES_OPENROUTER_KEY;
+  if (!key) throw new Error('ARMES_OPENROUTER_KEY ausente (.env da pasta armes)');
+  const agentDir = path.resolve(here, '../../../armes-bench-data/pi-agent'); fs.mkdirSync(agentDir, { recursive: true });
+  return { ...process.env, OPENROUTER_API_KEY: key, PI_CODING_AGENT_DIR: agentDir };
+}
 function spawnP(cmd, args, cwd, stdin, env) {
   return new Promise(res => {
     const t0 = Date.now(); const p = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ?? process.env });
     let so = '', se = ''; p.stdout.on('data', d => so += d); p.stderr.on('data', d => se += d);
     const kill = setTimeout(() => p.kill('SIGKILL'), timeout);
+    p.on('error', e => { clearTimeout(kill); res({ code: -1, so: '', se: String(e), wall: Date.now() - t0 }); });
     p.on('close', code => { clearTimeout(kill); res({ code, so, se, wall: Date.now() - t0, timedOut: Date.now() - t0 >= timeout }); });
     p.stdin.end(stdin ?? '');
   });
@@ -51,12 +61,21 @@ async function runCC(kind, model, mode, cwd, prompt) {
     inTok: u.input_tokens, outTok: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, stop: j.terminal_reason ?? 'ok',
     subagents: (j.num_subagents ?? null) };
 }
-async function runArmes(model, variant, mode, cwd, prompt) {
+async function runArmes(model, variant, mode, cwd, prompt, provider = 'claude-cli') {
   const pf = path.join(os.tmpdir(), `armes-prompt-${process.pid}-${Math.random().toString(36).slice(2)}.txt`); fs.writeFileSync(pf, prompt);
-  const r = await spawnP('npx', ['--prefix', path.resolve(here, '../..'), 'tsx', path.join(here, 'armes-agent.ts'), '--cwd', cwd, '--model', model, '--prompt-file', pf, '--max-usd', runBudget, '--variant', variant, '--mode', mode], cwd, '');
+  const tsx = path.resolve(here, '../../node_modules/tsx/dist/cli.mjs');
+  const r = await spawnP(process.execPath, [tsx, path.join(here, 'armes-agent.ts'), '--cwd', cwd, '--model', model, '--prompt-file', pf, '--max-usd', runBudget, '--variant', variant, '--mode', mode, '--provider', provider], cwd, '', provider === 'openrouter' ? orEnv() : undefined);
   fs.rmSync(pf, { force: true });
   let j = null; try { j = JSON.parse(r.so.trim().split('\n').filter(l => l.startsWith('{')).pop()); } catch {}
   if (!j || !j.ok) return { ...r, err: (j?.error || r.se || r.so).slice(0, 200) };
+  return { ...r, err: null, cost: j.costUsd, durationMs: j.wallMs, turns: j.turns, inTok: j.input, outTok: j.output, cacheRead: j.cacheRead, cacheWrite: j.cacheWrite, stop: j.stopReason, toolCalls: j.toolCalls };
+}
+async function runPi(model, cwd, prompt) {
+  const pf = path.join(os.tmpdir(), `pi-prompt-${process.pid}-${Math.random().toString(36).slice(2)}.txt`); fs.writeFileSync(pf, prompt);
+  const r = await spawnP(process.execPath, [path.join(here, 'pi-agent.mjs'), '--cwd', cwd, '--model', model, '--prompt-file', pf], cwd, '', orEnv());
+  fs.rmSync(pf, { force: true });
+  let j = null; try { j = JSON.parse(r.so.trim().split('\n').filter(l => l.startsWith('{')).pop()); } catch {}
+  if (!j || !j.ok) return { ...r, err: (j?.error || r.se || r.so || 'sem saída').slice(0, 200) };
   return { ...r, err: null, cost: j.costUsd, durationMs: j.wallMs, turns: j.turns, inTok: j.input, outTok: j.output, cacheRead: j.cacheRead, cacheWrite: j.cacheWrite, stop: j.stopReason, toolCalls: j.toolCalls };
 }
 async function one({ t, arm, mode, rep }) {
@@ -67,7 +86,7 @@ async function one({ t, arm, mode, rep }) {
   let r;
   for (let attempt = 0; attempt < 4; attempt++) { // erro de API (limite, sobrecarga, saída inválida) não conta como resultado: repete
     if (attempt) t.reset(cwd);
-    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : await runCC(kind, model, mode, cwd, prompt);
+    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v5', mode, cwd, prompt, 'openrouter') : kind === 'pi' ? await runPi(model, cwd, prompt) : await runCC(kind, model, mode, cwd, prompt);
     spent += r.cost ?? 0;
     if (!r.err) break;
     console.log(`erro de API em ${t.id} ${arm}#${rep} (tentativa ${attempt + 1}): ${r.err.slice(0, 120)}`);

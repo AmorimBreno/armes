@@ -1,6 +1,6 @@
 # Comparação Armes × Claude Code: relatório de rodadas (fase B)
 
-Tudo **real** (agentes Claude via CLI `claude -p`, custo informado pela CLI, equivalente em API). Nada simulado. Pi não rodou (precisa de OPENROUTER_API_KEY no PC: **pendente**). Modo `multi` do Armes ainda não existe (fase A): só `single` foi medido. Dados brutos: `bench/vs-claude-code/data/runs.jsonl`. Tabelas geradas por `node bench/vs-claude-code/analyze.mjs`.
+Tudo **real** (agentes Claude via CLI `claude -p`, custo informado pela CLI, equivalente em API). Nada simulado. Pi e Armes via OpenRouter rodaram no PC na rodada 7 (abaixo). Modo `multi` do Armes ainda não existe (fase A): só `single` foi medido. Dados brutos: `bench/vs-claude-code/data/runs.jsonl`. Tabelas geradas por `node bench/vs-claude-code/analyze.mjs`.
 
 ## Como foi medido
 - Tarefas: 9 difíceis do PR #6 (`bench/hard`, teste oculto) + 30 exercícios do Aider polyglot (Python 8, JS 7, Go 8, Rust 7; semente `armes-2026-12-03`, lista em `bench/industria/polyglot-30.json`, solução de referência validada em cada um). Java ficou fora (gradle precisa do Maven Central, bloqueado pelo proxy).
@@ -53,3 +53,22 @@ O Armes **não** está no nível do Claude Code: no polyglot, CC faz 100% e o me
 1. Investigar o custo do cache no Armes (hipótese: a CLI marca breakpoint só no último bloco e cada turno regrava resultados grandes de ferramentas; testar poda/truncamento mais agressivo e comparar `cacheWrite` por turno).
 2. Completar v2 (e Haiku/Sonnet) até 3 réplicas por célula; só então Opus nas tarefas que separam.
 3. Pi e Armes via OpenRouter no PC; família B (produto) e C (sessão longa) com usuário simulado.
+
+## Rodada 7 (no PC, via OpenRouter, tool use nativo): Armes v5 × Pi básico, Haiku 5.5, 3 réplicas
+Rodada feita no PC do Breno, com a chave do OpenRouter própria do Armes (`ARMES_OPENROUTER_KEY`, lida do `.env` e passada só ao processo filho). Dados: `data/pc-runs.jsonl`. Armes = `armesor:haiku:v5` (mesmo `runAgentLoop` e variante v5, mas com tool use nativo pelo pi-ai/OpenRouter, sem o protocolo `<tool_call>` em texto). Pi = `pi:haiku` (CLI 1.2.0, `--no-extensions --no-skills --no-context-files --no-mcp --thinking off`, agentDir vazio). Modelo `anthropic/claude-haiku-5.5`. Tarefas: 9 difíceis + 15 do polyglot-30 (Python 8, JS 7). **Go e Rust ficaram de fora: não há toolchain no PC (16 das 30 tarefas).** Gasto total: US$ 0,69 (144 execuções), fora do teto da API da nuvem.
+
+| braço | polyglot (Py+JS, n=45) | difíceis (n=27) IC 95% | US$/run difíceis | turnos difíceis | s/run difíceis |
+|---|---|---|---|---|---|
+| Claude Code Haiku (nuvem, rodadas 4-6) | 100% (n=30, todas as linguagens) | 100% (n=9) | 0,077 | ~11 | |
+| Armes v5, protocolo em texto (nuvem) | 100% (n=60) | 76% (n=17) | 0,058 | | |
+| **Armes v5, tool use nativo (PC)** | **100%** | **56% [37–72]** (15/27) | 0,008 | 9,2 | 44 |
+| **Pi básico (PC)** | **100%** | **78% [59–89]** (21/27) | 0,012 | 7,5 | 74 |
+
+Por tarefa difícil (passou/réplicas): h1 3/3 e 3/3; h2-regex 0/3 (Armes) e 3/3 (Pi); h3 2/3 e 3/3; h4 3/3 e 3/3; h5 2/3 e 3/3; **h6-depsolve 0/3 e 0/3**; h7 3/3 e 3/3; h8-crdt 1/3 e 3/3; h9-sql 1/3 e 0/3.
+
+Leitura honesta:
+- **Polyglot Py+JS: os três empatam em 100%**; o polyglot não separa os braços. Custo por run ~US$ 0,002 nos dois do PC.
+- **Difíceis: nem o tool use nativo salvou o Armes.** Ficou em 56%, pior que o protocolo em texto da nuvem (76%, mas n=17 e outras réplicas; IC se sobrepõem) e pior que o Pi básico (78%). A hipótese de que o protocolo em texto era o culpado não se confirma: o Armes v5 falha por parar cedo (4 das 12 falhas "concluiu" com testes ocultos falhando; ele roda o teste visível, passa e entrega), em h2-regex, h3, h5 e h8, onde o Pi quase sempre passa.
+- **Pi básico usa mais tempo e um pouco mais de custo por run, mas acerta mais.** Ainda abaixo do Claude Code (100%, n=9) em h6 e h9; ambos os braços do PC erram h6-depsolve sempre.
+- Ameaças à validade: n=3 por célula, ICs largos; Haiku 5.5 no OpenRouter versus Haiku na CLI do Claude Code (mesmo modelo, mas prompt e ferramentas do CC diferem); `--thinking off` no Pi e sem raciocínio no Armes, enquanto o CC usa o raciocínio padrão; Pi não tem a regra `verifyBeforeStop`; só Haiku; Sonnet e Opus não rodaram; Go e Rust fora; modo `multi` não existe.
+- Próximos passos: (1) tentar `reasoning: low` no Armes; (2) investigar por que o Armes encerra após passar só o teste visível (o Pi parece ler/testar mais casos); (3) Sonnet, com ok do Breno (custo estimado US$ 2 a 4 para o mesmo lote); (4) instalar Go e Rust para fechar o polyglot-30.

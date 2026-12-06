@@ -6,6 +6,8 @@ import { runLive, type LiveOptions } from "../../src/agent/live.js";
 import { Workspace } from "../../src/agent/tools.js";
 import { AUTONOMOUS_POLICY } from "../../src/agent/permissions.js";
 import { claudeCliStreamer } from "../../src/agent/claude-cli.js";
+import { createModels } from "@earendil-works/pi-ai";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { armesOptions } from "./armes-config.js";
 
 const a = process.argv.slice(2);
@@ -13,8 +15,18 @@ const val = (n: string, d?: string) => { const i = a.indexOf("--" + n); return i
 const cwd = val("cwd")!, modelId = val("model", "haiku")!, prompt = readFileSync(val("prompt-file")!, "utf8");
 const variant = val("variant", "v0")!;
 const opts: LiveOptions = { ...armesOptions(variant), task: prompt, maxUsd: +(val("max-usd", "4")!), maxTurns: +(val("max-turns", "80")!) };
-const streamer = claudeCliStreamer();
-const model = { id: modelId, provider: "claude-cli", api: "claude-cli", name: modelId, reasoning: false } as never;
+// --provider openrouter: tool use NATIVO via OpenRouter (pi-ai); padrão claude-cli: protocolo de ferramentas em texto (nuvem).
+const OR_IDS: Record<string, string> = { haiku: "anthropic/claude-haiku-5.5", sonnet: "anthropic/claude-sonnet-5.5", opus: "anthropic/claude-opus-5.5" };
+let streamer: never, model: never;
+if (val("provider", "claude-cli") === "openrouter") {
+  if (!process.env.OPENROUTER_API_KEY) { console.log(JSON.stringify({ ok: false, error: "OPENROUTER_API_KEY ausente" })); process.exit(0); }
+  const models = createModels(); models.setProvider(openrouterProvider());
+  streamer = models as never; model = models.getModel("openrouter", OR_IDS[modelId] ?? modelId) as never;
+  if (!model) { console.log(JSON.stringify({ ok: false, error: "modelo não encontrado: " + modelId })); process.exit(0); }
+} else {
+  streamer = claudeCliStreamer() as never;
+  model = { id: modelId, provider: "claude-cli", api: "claude-cli", name: modelId, reasoning: false } as never;
+}
 try {
   const r = await runLive(streamer, model, new Workspace(cwd, { policy: AUTONOMOUS_POLICY }), opts);
   console.log(JSON.stringify({ ok: true, ...r }));

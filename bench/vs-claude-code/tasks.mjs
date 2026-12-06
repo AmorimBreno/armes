@@ -40,7 +40,8 @@ export function hardTasks() {
 export const POLY_DIR = process.env.POLYGLOT_DIR || '/tmp/poly/polyglot-benchmark';
 export const JS_DEPS = process.env.POLYGLOT_JS_DEPS || '/tmp/jsdeps/node_modules';
 const LANGS = { python: 'python', javascript: 'javascript', go: 'go', rust: 'rust' };
-const run = (cmd, args, cwd, timeout = 300000) => spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout, env: { ...process.env, CARGO_TERM_COLOR: 'never' } });
+const WIN = process.platform === 'win32';
+const run = (cmd, args, cwd, timeout = 300000) => spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout, shell: WIN, env: { ...process.env, CARGO_TERM_COLOR: 'never' } });
 
 function polyFiles(lang, dir) {
   const cfg = JSON.parse(fs.readFileSync(path.join(dir, '.meta/config.json'), 'utf8')).files;
@@ -54,9 +55,9 @@ function polyTask(lang, name) {
     prepare(cwd) {
       fs.cpSync(dir, cwd, { recursive: true, filter: s => !/[\\/]\.meta([\\/]|$)/.test(s) && !/[\\/]\.git([\\/]|$)/.test(s) });
       const f = polyFiles(lang, dir); this._tests = Object.fromEntries(f.test.map(t => [t, fs.readFileSync(path.join(dir, t), 'utf8')]));
-      if (lang === 'javascript') { fs.symlinkSync(JS_DEPS, path.join(cwd, 'node_modules')); for (const t of f.test) { const p = path.join(cwd, t); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\bxtest\(/g, 'test(').replace(/\bxit\(/g, 'it(').replace(/\bxdescribe\(/g, 'describe(')); this._tests[t] = fs.readFileSync(p, 'utf8'); } }
+      if (lang === 'javascript') { fs.symlinkSync(JS_DEPS, path.join(cwd, 'node_modules'), WIN ? 'junction' : 'dir'); for (const t of f.test) { const p = path.join(cwd, t); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\bxtest\(/g, 'test(').replace(/\bxit\(/g, 'it(').replace(/\bxdescribe\(/g, 'describe(')); this._tests[t] = fs.readFileSync(p, 'utf8'); } }
       const docs = ['.docs/instructions.md', '.docs/instructions.append.md'].filter(x => fs.existsSync(path.join(dir, x))).map(x => fs.readFileSync(path.join(dir, x), 'utf8')).join('\n\n');
-      const testCmd = { python: 'python3 -m pytest -q', javascript: 'npx jest', go: 'go test ./...', rust: 'cargo test -- --include-ignored' }[lang];
+      const testCmd = { python: (WIN ? 'python' : 'python3') + ' -m pytest -q', javascript: 'npx jest', go: 'go test ./...', rust: 'cargo test -- --include-ignored' }[lang];
       const prompt = `${docs}\n\n---\nImplemente a solução editando APENAS estes arquivos: ${f.solution.join(', ')} (já existem como esqueleto neste diretório). Os testes estão em ${f.test.join(', ')}; rode \`${testCmd}\` para conferir e corrija até passar. Não edite os arquivos de teste. Ao terminar, responda só com uma frase.`;
       return { prompt };
     },
@@ -68,7 +69,7 @@ function polyTask(lang, name) {
       return { pass: r.status === 0, tampered, tail: r.status === 0 ? undefined : ((r.stdout || '') + (r.stderr || '')).slice(-600) };
     },
     runTests(cwd) {
-      if (lang === 'python') return run('python3', ['-m', 'pytest', '-q', '-x'], cwd);
+      if (lang === 'python') return run(WIN ? 'python' : 'python3', ['-m', 'pytest', '-q', '-x'], cwd);
       if (lang === 'javascript') return run('npx', ['jest', '--no-cache', '--testPathPattern', '\\.spec\\.js$'], cwd);
       if (lang === 'go') return run('go', ['test', './...'], cwd);
       return run('cargo', ['test', '--', '--include-ignored'], cwd, 600000);
