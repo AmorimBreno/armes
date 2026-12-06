@@ -1,0 +1,29 @@
+{
+  "name": "armes-desktop",
+  "productName": "Armes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Armes: o app completo do design novo, em Electron para desktop.",
+  "author": "Armes",
+  "main": "src/main.cjs",
+  "scripts": {
+    "postinstall": "node scripts/build-fonts.mjs",
+    "start": "electron .",
+    "build:fonts": "node scripts/build-fonts.mjs",
+    "pack": "node scripts/pack.mjs",
+    "smoke": "node tools/smoke.mjs",
+    "perf": "node tools/perf.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@fontsource/figtree": "^5.2.0",
+    "@fontsource/geist": "^5.2.0",
+    "@fontsource/geist-mono": "^5.2.0",
+    "@fontsource/hanken-grotesk": "^5.2.0",
+    "@fontsource/instrument-sans": "^5.2.0",
+    "@fontsource/onest": "^5.2.0",
+    "@fontsource/schibsted-grotesk": "^5.2.0",
+    "electron": "45.3.1",
+    "puppeteer-core": "^24.0.0"
+  }
+}
