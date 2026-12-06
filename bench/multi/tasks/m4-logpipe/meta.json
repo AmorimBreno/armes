@@ -1,0 +1,1 @@
+{"id":"m4-logpipe","title":"Pipeline de logs: ingestão → transformação → relatório com interfaces fixadas","family":"camadas","forbid":"\\bfrom\\s+['\"](?!\\.{1,2}/|node:)[^'\"]+['\"]|\\brequire\\s*\\("}
