@@ -18,7 +18,7 @@ export function renderTools(ctx: Context): string {
   return `\n\n# Ferramentas\nPara agir, responda com um ou mais blocos exatamente neste formato (JSON válido em uma única linha cada):\n<tool_call>{"name":"NOME","arguments":{...}}</tool_call>\nVocê pode escrever uma frase curta antes dos blocos. Depois de chamar ferramentas, PARE e espere os resultados (eles chegam como <tool_result>). Quando terminar a tarefa, responda só com texto, SEM nenhum bloco <tool_call>.\nFerramentas disponíveis:\n${tools}`;
 }
 
-export function renderMessages(msgs: Message[]): string {
+export function renderBlocks(msgs: Message[]): string[] {
   const out: string[] = [];
   for (const m of msgs) {
     if (m.role === "user") out.push(`[usuário]\n${typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("")}`);
@@ -28,8 +28,9 @@ export function renderMessages(msgs: Message[]): string {
       out.push(`<tool_result name="${m.toolName}" id="${m.toolCallId}">\n${m.content.map((c) => (c.type === "text" ? c.text : "")).join("")}\n</tool_result>`);
     }
   }
-  return out.join("\n\n");
+  return out;
 }
+export const renderMessages = (msgs: Message[]): string => renderBlocks(msgs).join("\n\n");
 
 export function parseReply(text: string): { text: string; calls: { name: string; arguments: Record<string, unknown> }[]; bad: number } {
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
@@ -47,12 +48,12 @@ export function claudeCliStreamer(o: ClaudeCliOptions = {}): Streamer {
     streamSimple(model: Model<any>, ctx: Context) {
       const run = new Promise<AssistantMessage>((resolve) => {
         const alias = ALIAS[model.id] ?? model.id;
-        const args = ["-p", "--model", alias, "--output-format", "json", "--tools", "", "--system-prompt", (ctx.systemPrompt ?? "") + renderTools(ctx),
+        const args = ["-p", "--model", alias, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "", "--system-prompt", (ctx.systemPrompt ?? "") + renderTools(ctx),
           "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "", ...(o.extraArgs ?? [])];
-        const p = spawn(o.bin ?? "claude", args, { env: o.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+        const p = spawn(o.bin ?? "claude", args, { env: o.env ?? { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, stdio: ["pipe", "pipe", "pipe"] });
         let so = "", se = "";
         p.stdout.on("data", (d) => (so += d)); p.stderr.on("data", (d) => (se += d));
-        const kill = setTimeout(() => p.kill("SIGKILL"), o.timeoutMs ?? 600000);
+        const kill = setTimeout(() => p.kill("SIGKILL"), o.timeoutMs ?? 900000);
         const fail = (msg: string) => resolve(mk([], 0, 0, 0, 0, 0, "error", msg));
         const mk = (content: AssistantMessage["content"], input: number, output: number, cr: number, cw: number, cost: number, stop: AssistantMessage["stopReason"], err?: string): AssistantMessage => ({
           role: "assistant", content, api: "claude-cli" as never, provider: "claude-cli" as never, model: model.id, timestamp: Date.now(),
@@ -60,7 +61,8 @@ export function claudeCliStreamer(o: ClaudeCliOptions = {}): Streamer {
         });
         p.on("close", () => {
           clearTimeout(kill);
-          let j: any; try { j = JSON.parse(so); } catch { return fail(`saída inválida da CLI: ${(so || se).slice(0, 200)}`); }
+          let j: any; for (const l of so.split("\n")) { if (l.includes('"total_cost_usd"')) { try { const x = JSON.parse(l); if (x.type === "result") j = x; } catch { /* ignora */ } } }
+          if (!j) return fail(`saída inválida da CLI: ${(so || se).slice(-200)}`);
           if (j.is_error) return fail(String(j.result ?? "erro da CLI").slice(0, 200));
           const u = j.usage ?? {};
           const r = parseReply(String(j.result ?? ""));
@@ -69,7 +71,9 @@ export function claudeCliStreamer(o: ClaudeCliOptions = {}): Streamer {
           r.calls.forEach((c, i) => content.push({ type: "toolCall", id: `cli_${Date.now()}_${i}`, name: c.name, arguments: c.arguments } as ToolCall));
           resolve(mk(content, u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0, j.total_cost_usd ?? 0, r.calls.length ? "toolUse" : "stop"));
         });
-        p.stdin.end(renderMessages(ctx.messages as Message[]));
+        // um bloco de texto por mensagem: o cache da API só reaproveita prefixos que terminam em limite de bloco
+        const content = renderBlocks(ctx.messages as Message[]).map((text) => ({ type: "text", text }));
+        p.stdin.end(JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n");
       });
       return { async *[Symbol.asyncIterator]() { /* sem streaming parcial */ }, result: () => run } as never;
     },

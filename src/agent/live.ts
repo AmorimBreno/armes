@@ -23,6 +23,8 @@ export interface LiveOptions {
   /** coloca o bloco dinâmico no fim (estável para cache) em vez de no início do sistema */
   stablePrefix: boolean;
   reasoning?: "minimal" | "low" | "medium" | "high";
+  /** ver AgentLoopOptions.verifyBeforeStop */
+  verifyBeforeStop?: number;
 }
 
 export const TOOLS: Tool[] = [
@@ -61,7 +63,7 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
     streamerDriver(models, model, o.reasoning),
     {
       system: o.system, prompt: `Tarefa: ${o.task}`, tools: TOOLS, maxTurns: o.maxTurns, maxUsd: o.maxUsd, repeatWindow: o.repeatWindow,
-      truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock,
+      truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock, verifyBeforeStop: o.verifyBeforeStop,
     },
     { exec: async (c) => ws.exec(c.name, c.arguments as Record<string, unknown>) },
   );

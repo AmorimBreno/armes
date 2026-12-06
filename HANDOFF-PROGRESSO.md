@@ -96,3 +96,6 @@ Uma linha por pedido. Quem responde só muda o estado e acrescenta a forma final
 
 ## Perguntas para o Breno (qualquer conta acrescenta; ele responde na thread do projeto ou na entrevista)
 Ver a seção 8 do `HANDOFF.md` (10 decisões abertas). A conta B fecha as decisões 4, 5, 8 e 12 na entrevista (T19). Acrescente novas abaixo, uma linha cada.
+
+## Fase B (conta B, T18/T22 em andamento)
+Runner `bench/vs-claude-code/` (CC e Armes via CLI), polyglot-30 em `bench/industria/`. Até 2026-12-06: Armes ainda abaixo do CC (polyglot 75–94% contra 100%; nas difíceis acerta mas custa 5–10x mais). US$ 27,95 de US$ 40 gastos. Causas e rodadas em `bench/vs-claude-code/RODADAS.md`. A regra `verifyBeforeStop` foi portada para `src/agent/loop.ts`. Pendente: Pi e multi, réplicas, famílias B e C.

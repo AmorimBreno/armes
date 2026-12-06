@@ -43,7 +43,7 @@ async function runCC(kind, model, mode, cwd, prompt) {
   const args = ['-p', '--model', ALIASES[model], '--output-format', 'json', '--tools', tools, '--allowedTools', tools.split(',').join(' '),
     '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--setting-sources', '', '--max-budget-usd', runBudget];
   if (kind === 'cc-lean') args.push('--system-prompt', LEAN);
-  const r = await spawnP('claude', args, cwd, prompt);
+  const r = await spawnP('claude', args, cwd, prompt, { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   let j = null; try { j = JSON.parse(r.so); } catch {}
   if (!j) return { ...r, err: (r.se || r.so).slice(0, 200) };
   const u = j.usage || {};
