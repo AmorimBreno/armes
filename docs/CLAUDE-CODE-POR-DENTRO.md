@@ -30,7 +30,7 @@ Padrões comuns:
 - **Narra um texto curto entre chamadas** dizendo o que vai checar a seguir ("Next I'll check…"), o que ancora o plano.
 - **Raciocínio é a maior parte da saída**: 65% a 77% dos tokens de saída são thinking, e o gasto de saída domina o custo. Sem TodoWrite e sem subagentes nestas tarefas (ferramentas nem foram oferecidas; ver adiante).
 - Aprendeu com falhas do ambiente na hora (`node --test test/` falha no Node 22; trocou pelo arquivo).
-- **h6 mostra o limite**: mesmo com fuzz e checagem de desempenho, entregou resolvido por backtracking com tempo ruim no teste oculto. Verificar mais não substitui o enunciado dizer "CDCL / tempo limite": o CC acertou a h6 nas rodadas anteriores (100% em n=9), então 1 falha aqui é variância, não regra.
+- **h6 mostra o limite**: mesmo com fuzz e checagem de desempenho, o solver não tem aprendizado de cláusulas (CDCL), que o enunciado sugere; falhou no teste oculto (motivo exato da falha não confirmado: o rerun do oculto passou de 2 min). Verificar mais não substitui o enunciado dizer "CDCL / tempo limite": o CC acertou a h6 nas rodadas anteriores (100% em n=9), então 1 falha aqui é variância, não regra.
 
 ## Diferenças em relação ao Armes (variante v5)
 | tema | Claude Code | Armes v5 |
