@@ -131,6 +131,7 @@
 .cv-agent small { display: flex; align-items: center; gap: var(--s-1); color: var(--ink-3); font-size: var(--fs-12); margin-top: 2px; }
 .cv-note { margin: var(--s-3) 0 0; color: var(--ink-3); font-size: var(--fs-12); }
 .cv-code { margin: 0; padding: var(--s-5) var(--s-6); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); font: 400 var(--fs-13, 13px)/1.6 var(--font-mono); color: var(--ink); overflow: auto; tab-size: 2; white-space: pre; }
+.cv-code--wrap { white-space: pre-wrap; overflow-wrap: anywhere; } /* texto corrido (.md, .txt): quebra a linha em vez de rolar para o lado */
 
 /* aba de arquivo: o cabeçalho fica fixo e só o conteúdo rola (texto nos dois eixos, sem quebrar linha; imagem na vertical) */
 .cv-panel--file { display: flex; flex-direction: column; overflow: hidden; }

@@ -132,7 +132,18 @@
     el.dataset.id = it.id;
     return el;
   }
-  const stackItem = (it) => ({ titulo: it.title, tipo: it.kind === 'photo' ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: it.kind === 'photo' && it.spec.kind ? ARTE[it.spec.kind] : undefined });
+  /* nome curto da foto para a legenda do leque, tirado do nome do arquivo ("01-blob-toolbar.png" vira "Blob toolbar"); sem nome útil (blob:, data:), a legenda é o título */
+  function fileCaption(src) {
+    if (/^(blob|data):/i.test(src)) return undefined;
+    let nm = src.split(/[?#]/)[0].split('/').pop() || ''; try { nm = decodeURIComponent(nm); } catch (err) { /* mantém */ }
+    nm = nm.replace(/\.[a-z0-9]+$/i, '').replace(/^\d+[-_ ]+/, '').replace(/[-_]+/g, ' ').trim();
+    return nm ? nm.charAt(0).toUpperCase() + nm.slice(1) : undefined;
+  }
+  /* foto com src: o leque e a face da pasta mostram a imagem de verdade (src, alt e legenda seguem junto); sem src, a arte gerada de sempre */
+  const stackItem = (it) => {
+    const photo = it.kind === 'photo', src = photo && typeof it.spec.src === 'string' ? it.spec.src : '';
+    return { titulo: it.title, tipo: photo ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: photo && it.spec.kind ? ARTE[it.spec.kind] : undefined, src: src || undefined, alt: src ? (it.spec.alt || '') : undefined, legenda: src && !it.spec.title ? fileCaption(src) : undefined };
+  };
   const hit = (ax, ay, aw, ah, bx, by, bw, bh, g) => ax < bx + bw + g && bx < ax + aw + g && ay < by + bh + g && by < ay + ah + g;
 
   /* edição de texto: seletores dos nós editáveis por tipo e leitura do texto com marca-texto */
@@ -213,12 +224,14 @@
       s.objs.forEach((o) => { const k = objBox(o); l = Math.min(l, k.x + o.dx); t = Math.min(t, k.y + o.dy); r = Math.max(r, k.x + k.width + o.dx); b = Math.max(b, k.y + k.height + o.dy); });
       return l > r ? null : { l, t, r, b };
     };
-    s.fit = () => {
-      const bb = s.bounds(), cw = s.vp.clientWidth, ch = s.vp.clientHeight;
-      if (!bb) { s.setView(0, 0, 1, true); return; }
+    /* faixa da esquerda tomada pelo chat flutuante aberto (px da vista): o enquadramento automático usa só a área livre ao lado dele */
+    const inset = () => (cfg.inset ? cfg.inset() : 0);
+    s.fit = (instant) => {
+      const bb = s.bounds(), cw = s.vp.clientWidth, ch = s.vp.clientHeight, L = inset(), fw = cw - L;
+      if (!bb) { s.setView(0, 0, 1, !instant); return; }
       const bw = Math.max(40, bb.r - bb.l), bh = Math.max(40, bb.b - bb.t), pad = s.root ? { x: 120, t: 80, b: 130 } : { x: 60, t: 60, b: 60 };
-      const z = clamp(Math.min((cw - pad.x) / bw, (ch - pad.t - pad.b) / bh, 1.5), 0.2, 4);
-      s.setView((bb.l + bb.r) / 2 - cw / 2 / z, (bb.t + bb.b) / 2 - (pad.t + (ch - pad.t - pad.b) / 2) / z, z, true);
+      const z = clamp(Math.min((fw - pad.x) / bw, (ch - pad.t - pad.b) / bh, 1.5), 0.2, 4);
+      s.setView((bb.l + bb.r) / 2 - (L + fw / 2) / z, (bb.t + bb.b) / 2 - (pad.t + (ch - pad.t - pad.b) / 2) / z, z, !instant);
     };
     s.selected = () => s.items.filter((i) => i.el && i.el.classList.contains('is-selected'));
     s.selFolders = () => s.folders.filter((f) => f.el && f.el.classList.contains('is-selected'));
@@ -231,6 +244,7 @@
     s.count = () => s.items.length + s.folders.length;
     s.spawnPos = (w, h) => {
       const z = s.z, cw = s.vp.clientWidth, ch = s.vp.clientHeight, m = s.root ? { l: 48, r: 48, t: 72, b: 150 } : { l: 24, r: 24, t: 24, b: 24 };
+      m.l = Math.max(m.l, inset());   /* itens novos nascem na área livre, não debaixo do chat aberto */
       const aw = Math.max(0, cw - m.l - m.r - w * z), ah = Math.max(0, ch - m.t - m.b - h * z);
       const free = (x, y) => !s.items.some((o) => o.el && hit(x, y, w, h, o.x, o.y, o.w, o.h, 10)) &&
         !s.folders.some((f) => f.el && hit(x, y, w, h, f.bx + f.ox, f.by + f.oy, f.sw, f.sw * 20 / 17, 10));
@@ -453,7 +467,7 @@
 
     let state = 'vazio', last = '', scope = 'raiz', curFolder = null, pendingLeave = null, fanOpen = false, drag = null, layer = null;
     let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null, chatEl = null;
-    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
+    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, inset: () => leftInset(), space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
       onPan: () => { schedBar(); updateHint(); viewUI(); schedMap(); }, onObj: (sc, o) => selectObj(sc, o),
       onDragStart: (sc, it, e) => dragStart(sc, it, e), onDragMove: (sc, it, e) => dragMove(sc, it, e), onDrop: (sc, it, e) => dragEnd(sc, it, e) });
     const R = createScene(sceneCfg(true, vp, world, $('[data-id="draw"]'), hint));
@@ -721,6 +735,20 @@
       const l = o.left - wr.left + chatEl.offsetLeft, t = o.top - wr.top + chatEl.offsetTop;
       return { l, t, r: l + chatEl.offsetWidth, b: t + chatEl.offsetHeight };
     }
+    /* faixa da esquerda que o chat aberto ocupa (com respiro), em px da vista; nunca deixa menos de 280 px livres */
+    function leftInset() { const cb = chatBox(); return cb ? Math.max(0, Math.min(cb.r + 16, win.clientWidth - 280)) : 0; }
+    /* quadro recém-criado ou semeado e ainda intocado: o 1º enquadramento automático espera o chat ser conhecido e usa só a área livre ao lado dele */
+    let fresh = false;
+    function frameFresh() { if (!fresh || dead || scope !== 'raiz') return; fresh = false; R.fit(true); }
+    /* área livre para o leque da pasta, em coordenadas da janela: abaixo da barra do topo, acima do dock e à direita do chat aberto */
+    function fanArea() {
+      const wr = win.getBoundingClientRect(), top = document.querySelector('.top'), dk = $('[data-id="bt-dock"]'), cb = chatBox();
+      let l = wr.left + 16, t = wr.top + 16, r = wr.right - 16, b = wr.bottom - 16;
+      if (top) t = Math.max(t, top.getBoundingClientRect().bottom + 12);
+      if (dk) { const d = dk.getBoundingClientRect(); if (d.width) b = Math.min(b, d.top - 12); }
+      if (cb) l = Math.max(l, wr.left + cb.r + 16);
+      return { l, t, r, b };
+    }
     function layoutDock(instant) {
       if (dead || !win.clientWidth) return;
       const dock = $('[data-id="bt-dock"]'), W = win.clientWidth;
@@ -754,7 +782,7 @@
     /* o chat flutuante abre e fecha por classe: observa só ele (sem laço de tempo) e reacomoda a barra junto com a animação dele */
     {
       let chatWas = false, chatMo = null, hostMo = null;
-      const chatCheck = (instant) => { const o = chatOpen(); if (o !== chatWas) { chatWas = o; if (openState) closeMenu(); layoutDock(instant === true); } };
+      const chatCheck = (instant) => { const o = chatOpen(); if (o !== chatWas) { chatWas = o; if (openState) closeMenu(); layoutDock(instant === true); if (o && instant === true) frameFresh(); } };
       const hostEl = () => rootEl.closest('.pbody') || rootEl.parentElement;
       const findChat = () => {
         const h = hostEl(), el = h && h.querySelector('.gchat--floating'); if (!el) return false;
@@ -1290,7 +1318,7 @@
     }
     /* pastas */
     function stackFor(f) {
-      const st = WStacks.stack({ titulo: f.titulo, subtitulo: f.items.length ? plural(f.items.length, 'item', 'itens') : 'vazia', codigo: f.codigo, itens: f.items.map(stackItem), arrastavel: true, id: f.id, capa: f.capa, escala: () => R.z });
+      const st = WStacks.stack({ titulo: f.titulo, subtitulo: f.items.length ? plural(f.items.length, 'item', 'itens') : 'vazia', codigo: f.codigo, itens: f.items.map(stackItem), arrastavel: true, id: f.id, capa: f.capa, escala: () => R.z, area: fanArea });
       st.style.setProperty('--ws-w', f.sw + 'px'); st.style.left = f.bx + 'px'; st.style.top = f.by + 'px';
       if (f.tint) { st.dataset.tint = f.tint; st.style.setProperty('--ws-tint', cv(f.tint)); }
       return st;
@@ -2019,8 +2047,8 @@
       const it = f.it; if (!it || !it.el) return null;
       R.clear(); WCards.select(it.el, true); sync();
       it.el.focus({ preventScroll: true });
-      const v = R.vpSize();
-      R.setPan(it.x + it.w / 2 - v.w / 2, it.y + it.h / 2 - v.h / 2, true);
+      const v = R.vpSize(), L = leftInset() / R.z;   /* centra na área livre ao lado do chat aberto */
+      R.setPan(it.x + it.w / 2 - (L + (v.w - L) / 2), it.y + it.h / 2 - v.h / 2, true);
       it.el.classList.remove('is-pulse'); void it.el.offsetWidth; it.el.classList.add('is-pulse');
       const el = it.el; later(() => el.classList.remove('is-pulse'), 500);
       return it;
@@ -2081,6 +2109,9 @@
     if (prev && prev.board && prev.board.v === 1) restore(prev.board); else if (prev && projectId === 'loja') { seed(); seeded = true; }
     if (AD && projectId) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true, auto: true }));
     if (seeded) { R.fit(); R.world.classList.remove('is-fly'); }
+    /* quadro novo (semeado, ou só com as peças de diagrama do projeto) e ainda sem mão do usuário: o chat, quando aberto, reenquadra uma vez na área livre */
+    fresh = seeded || (!(prev && prev.board && prev.board.v === 1) && R.items.some((q) => q.kind === 'diagram'));
+    if (fresh) { const touch = () => { fresh = false; }; ['pointerdown', 'wheel', 'keydown'].forEach((t) => win.addEventListener(t, touch, { capture: true, passive: true })); offs.push(() => ['pointerdown', 'wheel', 'keydown'].forEach((t) => win.removeEventListener(t, touch, { capture: true }))); }
     updateHint(); schedMap(); recompute('início');
     if (prev) { prev.board = serialize(); }
 

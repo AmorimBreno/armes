@@ -1,7 +1,7 @@
 /* Armes · board-stacks.js: pilhas/pastas que espiam, abrem em leque e (opcional) arrastam.
    API: window.WStacks
-     stack({ titulo, subtitulo, codigo, contagem, capa, itens:[{titulo,tipo:'imagem'|'nota'|'doc',arte:0..5}],
-             arrastavel, canto, id, escala }) → elemento DOM (.ws-stack) com .wsOpen(), .wsClose(), .wsData,
+     stack({ titulo, subtitulo, codigo, contagem, capa, itens:[{titulo,tipo:'imagem'|'nota'|'doc',arte:0..5, src?, alt?, legenda?}],
+             arrastavel, canto, id, escala, area?:()=>({l,t,r,b}) }) → elemento DOM (.ws-stack) com .wsOpen(), .wsClose(), .wsData,
              .wsUpdate({itens,contagem,subtitulo}) (contagem sobe com pulso) e .wsDrop(on, n) (alvo de soltar: abre, realça, aviso)
      fan(itens, { dir:-1|1, raio, estatico }) → elemento .ws-fan (para compor em páginas de estudo)
      art(n) → elemento de arte gerada · closeAll()
@@ -17,6 +17,15 @@
 
   function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function art(n) { return h('div', 'ws-art ws-art--' + ((((n | 0) % 6) + 6) % 6)); }
+  /* foto do item: com src vira <img> que cobre a área (carrega e decodifica sem travar); sem src, ou se a imagem falhar, fica a arte gerada */
+  function pic(it, n) {
+    if (!it || !it.src) return art(n);
+    const i = document.createElement('img');
+    i.className = 'ws-img'; i.alt = it.alt || ''; i.loading = 'lazy'; i.decoding = 'async'; i.draggable = false;
+    i.addEventListener('error', () => { if (i.parentNode) i.replaceWith(art(n)); }, { once: true });
+    i.src = it.src;
+    return i;
+  }
   const plural = (n) => n + (n === 1 ? ' item' : ' itens');
 
   /* ── item do leque ── */
@@ -25,9 +34,9 @@
     const b = h('button', 'ws-fanitem ws-fanitem--' + tipo); b.type = 'button';
     b.setAttribute('aria-label', (it.titulo || 'Item ' + (i + 1)));
     const a = h('div', 'ws-fanitem__art');
-    if (tipo === 'imagem') a.appendChild(art(it.arte != null ? it.arte : i));
+    if (tipo === 'imagem') a.appendChild(pic(it, it.arte != null ? it.arte : i));
     if (tipo === 'nota') { a.appendChild(h('span', 'ws-line')); a.appendChild(h('span', 'ws-line')); a.appendChild(h('span', 'ws-line')); }
-    b.appendChild(a); b.appendChild(h('span', 'ws-fanitem__cap', it.titulo || ''));
+    b.appendChild(a); b.appendChild(h('span', 'ws-fanitem__cap', it.legenda || it.titulo || ''));
     b.addEventListener('click', (e) => { e.stopPropagation(); b.dispatchEvent(new CustomEvent('ws-item', { bubbles: true, detail: { item: it, index: i } })); });
     return b;
   }
@@ -51,13 +60,63 @@
     o = Object.assign({ dir: -1, raio: 190, estatico: false }, o || {});
     const el = h('div', 'ws-fan' + (o.estatico ? ' ws-fan--static is-in' : ''));
     const pos = layout(itens.length, o.dir, o.raio), mid = (itens.length - 1) / 2;
+    const step = Math.min(40, 240 / Math.max(1, mid));   /* até ~13 itens: 40 ms entre um e outro; com mais, a onda toda cabe em ~240 ms */
+    el.wsMaxD = Math.round(mid * step);
     itens.forEach((it, i) => {
       const b = itemEl(it, i);
       b.style.setProperty('--tx', pos[i].x.toFixed(1) + 'px'); b.style.setProperty('--ty', pos[i].y.toFixed(1) + 'px');
-      b.style.setProperty('--rot', pos[i].r.toFixed(1) + 'deg'); b.style.setProperty('--d', Math.round(Math.abs(i - mid) * 40) + 'ms'); b.style.setProperty('--dc', Math.round((mid - Math.abs(i - mid)) * 40) + 'ms');   /* abrir: do centro para fora; fechar: o mesmo caminho de volta */
+      b.style.setProperty('--rot', pos[i].r.toFixed(1) + 'deg'); b.style.setProperty('--d', Math.round(Math.abs(i - mid) * step) + 'ms'); b.style.setProperty('--dc', Math.round((mid - Math.abs(i - mid)) * step) + 'ms');   /* abrir: do centro para fora; fechar: o mesmo caminho de volta */
       el.appendChild(b);
     });
     return el;
+  }
+
+  /* ── leiaute dentro da área livre ──
+     Até 8 itens ficam em arco, como sempre, presos à área livre (janela menos barra do topo, dock e chat aberto).
+     Com mais itens, ou se o arco se amontoa nas bordas, vira grade: o maior cartão (até 168 px) cujas fileiras cabem na área;
+     se nem assim couber, colunas confortáveis e a grade rola. Legenda de até 2 linhas, sem sobrepor cartões. */
+  const CW = 116, CH = 148, GAP = 12, PAD = 12, RES = 62;   /* RES: faixa do botão "Abrir como whiteboard" abaixo da grade */
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  function gridGeo(n, W, H) {
+    const MAXW = 168, MINW = 104, ch = (w) => Math.round(w * 0.82) + 48;
+    let best = null;
+    for (let c = 2; c <= n; c++) {
+      const w = Math.min(MAXW, Math.floor((W - (c - 1) * GAP) / c)); if (w < MINW) break;
+      const r = Math.ceil(n / c), hh = r * ch(w) + (r - 1) * GAP; if (hh > H) continue;
+      if (!best || w > best.w || (w === best.w && (r < best.r || (r === best.r && c * r < best.c * best.r)))) best = { c, r, w, h: ch(w), H: hh, scroll: false };
+    }
+    if (best) return best;
+    const c = Math.max(2, Math.min(n, Math.floor((W + GAP) / (112 + GAP)))), w = clampN(Math.floor((W - (c - 1) * GAP) / c), 72, MAXW), r = Math.ceil(n / c), hh = r * ch(w) + (r - 1) * GAP;
+    return { c, r, w, h: ch(w), H: hh, scroll: hh > H };
+  }
+  function toGrid(f, items, cx, cy, area) {
+    const AW = Math.max(120, area.r - area.l - 2 * PAD), AH = Math.max(150, area.b - area.t - RES - 2 * PAD);
+    const geo = gridGeo(items.length, AW, AH);
+    const gw = geo.c * geo.w + (geo.c - 1) * GAP + 2 * PAD + (geo.scroll ? 12 : 0), gh = (geo.scroll ? AH : geo.H) + 2 * PAD;
+    const gx = area.l + (area.r - area.l - gw) / 2, gy = Math.max(area.t, area.t + (area.b - area.t - RES - gh) / 2);
+    const grid = h('div', 'ws-grid' + (geo.scroll ? ' is-scroll' : ''));
+    grid.style.left = (gx - cx).toFixed(1) + 'px'; grid.style.top = (gy - cy).toFixed(1) + 'px'; grid.style.width = gw + 'px'; grid.style.height = gh + 'px';
+    grid.style.setProperty('--gw', geo.w + 'px'); grid.style.setProperty('--gh', geo.h + 'px');
+    items.forEach((b) => grid.appendChild(b));
+    f.appendChild(grid); f.classList.add('ws-fan--grid');
+    /* de onde cada cartão sai (e para onde volta): o centro da pilha, medido pela posição de layout (ignora a animação e conta a rolagem) */
+    f.wsFlip = () => {
+      const gr = grid.getBoundingClientRect();
+      const pts = items.map((b) => [gr.left + b.offsetLeft - grid.scrollLeft + b.offsetWidth / 2, gr.top + b.offsetTop - grid.scrollTop + b.offsetHeight / 2]);
+      items.forEach((b, i) => { b.style.setProperty('--fx', (cx - pts[i][0]).toFixed(1) + 'px'); b.style.setProperty('--fy', (cy - pts[i][1]).toFixed(1) + 'px'); });
+    };
+    return { el: grid, x: gx, y: gy, w: gw, h: gh, scroll: geo.scroll };
+  }
+  function arrange(f, cx, cy, area) {
+    const items = Array.from(f.children), n = items.length;
+    let crowded = n > 8, p = null;
+    if (!crowded) {
+      p = items.map((b) => ({ x: clampN(parseFloat(b.style.getPropertyValue('--tx')), area.l + CW / 2 - cx, area.r - CW / 2 - cx), y: clampN(parseFloat(b.style.getPropertyValue('--ty')), area.t + CH / 2 - cy, area.b - CH / 2 - cy) }));
+      for (let i = 0; i < n && !crowded; i++) for (let j = i + 1; j < n; j++) if (Math.abs(p[i].x - p[j].x) < CW * 0.5 && Math.abs(p[i].y - p[j].y) < CH * 0.5) { crowded = true; break; }
+    }
+    if (crowded) return toGrid(f, items, cx, cy, area);
+    items.forEach((b, i) => { b.style.setProperty('--tx', p[i].x.toFixed(1) + 'px'); b.style.setProperty('--ty', p[i].y.toFixed(1) + 'px'); });
+    return null;
   }
 
   /* ── pilha ── */
@@ -76,7 +135,7 @@
       peeks.textContent = '';
       for (let i = 2; i >= 0; i--) {
         const p = h('div', 'ws-peek' + (i < n ? '' : ' ws-peek--empty')); p.style.setProperty('--i', i);
-        if (i < n) p.appendChild(art(itens[i] && itens[i].arte != null ? itens[i].arte : (o.capa | 0) + i));
+        if (i < n) p.appendChild(pic(itens[i], itens[i] && itens[i].arte != null ? itens[i].arte : (o.capa | 0) + i));
         peeks.appendChild(p);
       }
     }
@@ -131,13 +190,9 @@
 
       const f = fan(itens, { dir, raio: Math.max(150, Math.min(220, innerHeight * 0.26)) });
       f.style.left = cx + 'px'; f.style.top = cy + 'px'; layer.appendChild(f);
-      /* mantém cada item dentro da tela */
-      Array.prototype.forEach.call(f.children, (b) => {
-        const w = 116 / 2 + 16, hh = 148 / 2 + 16;
-        const tx = parseFloat(b.style.getPropertyValue('--tx')), ty = parseFloat(b.style.getPropertyValue('--ty'));
-        b.style.setProperty('--tx', Math.max(w - cx, Math.min(innerWidth - w - cx, tx)) + 'px');
-        b.style.setProperty('--ty', Math.max(hh - cy, Math.min(innerHeight - hh - cy, ty)) + 'px');
-      });
+      /* mantém os itens dentro da área livre (sem barra do topo, dock e chat aberto); muitos itens viram grade */
+      const area = (typeof o.area === 'function' && o.area()) || { l: 16, t: 16, r: innerWidth - 16, b: innerHeight - 16 };
+      const grid = arrange(f, cx, cy, area);
 
       const ghost = el.cloneNode(true); ghost.removeAttribute('role'); ghost.removeAttribute('tabindex'); ghost.removeAttribute('aria-label');
       ghost.setAttribute('aria-hidden', 'true'); ghost.classList.add('ws-ghost', 'is-open'); ghost.style.translate = 'none';
@@ -158,8 +213,16 @@
       const aw = acts.offsetWidth, ah = acts.offsetHeight;
       let ax = cx - aw / 2, ay = up ? r.bottom + 14 : r.top - ah - 14;
       if (ay < 16 || ay + ah > innerHeight - 16) { ax = r.right + 14; ay = cy - ah / 2; if (ax + aw > innerWidth - 16) ax = r.left - aw - 14; }
+      if (grid) { ax = grid.x + grid.w / 2 - aw / 2; ay = grid.y + grid.h + 14; }   /* o botão fica logo abaixo da grade, fora dos cartões */
       acts.style.left = Math.max(16, Math.min(innerWidth - aw - 16, ax)) + 'px';
       acts.style.top = Math.max(16, Math.min(innerHeight - ah - 16, ay)) + 'px';
+      if (grid) {
+        f.wsFlip();
+        if (grid.scroll) {   /* rola: clicar no vazio fecha e o foco por teclado traz o cartão para a vista */
+          grid.el.addEventListener('click', (e) => { if (e.target === grid.el) close(); });
+          grid.el.addEventListener('focusin', (e) => { if (e.target.scrollIntoView) e.target.scrollIntoView({ block: 'nearest' }); });
+        }
+      }
 
       el.classList.add('is-hidden', 'is-open'); el.setAttribute('aria-expanded', 'true'); current = el;
       void layer.offsetWidth;
@@ -190,10 +253,10 @@
       if (!layer) return; const L = layer; layer = null; current = null;
       document.removeEventListener('keydown', onKey, true);
       L.classList.add('is-out');   /* durante a saída ninguém clica em item que já está indo embora (o véu continua engolindo o clique) */
-      L.classList.remove('is-in'); L.querySelector('.ws-fan').classList.remove('is-in');
+      const FN = L.querySelector('.ws-fan'); if (FN.wsFlip && quick !== true) FN.wsFlip();   /* grade rolada: cada cartão volta ao centro da pilha de onde está agora */
+      L.classList.remove('is-in'); FN.classList.remove('is-in');
       const done = () => { L.remove(); el.classList.remove('is-hidden', 'is-open'); el.setAttribute('aria-expanded', 'false'); if (quick !== true) el.focus({ preventScroll: true }); el.dispatchEvent(new CustomEvent('ws-close', { bubbles: true, detail: { id: o.id, el } })); };
-      const fanN = L.querySelectorAll('.ws-fanitem').length;
-      if (reduce() || quick === true) done(); else setTimeout(done, DUR + Math.max(0, ((fanN - 1) / 2) * 40));
+      if (reduce() || quick === true) done(); else setTimeout(done, DUR + Math.max(0, FN.wsMaxD || 0));
     }
     el.wsOpen = open; el.wsClose = close;
 

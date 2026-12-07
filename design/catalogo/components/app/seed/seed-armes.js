@@ -23,7 +23,10 @@
   const ref = (name) => "../../assets/armes/referencias/" + name;
   const IMG = A.images || {};
   const imgAlt = (name) => (IMG["referencias/" + name] && IMG["referencias/" + name].alt) || name;
-  const photo = (name, x, y, w) => item("photo", { src: ref(name), alt: imgAlt(name) }, x, y, w || 170);
+  /* legenda curta e acentuada de cada referência (a que aparece no leque da pasta); sem mapa, usa a primeira oração da descrição */
+  const TITULOS = { "01": "Barra com aba que cresce", "02": "Pasta de vidro com fotos", "03": "Hero de estúdio de design", "04": "Pastas de diário de viagem", "05": "Whiteboard com imagens", "06": "Whiteboard numa janela macOS", "07": "Canvas com a pasta aberta", "08": "Arquitetura em cubos", "09": "Fluxo de agentes", "10": "Wireframe do fluxo de UX", "11": "Grafo de automação", "12": "Criatura pixelada em poses", "13": "Blobs com olhos", "14": "Mascote robô laranja", "15": "Mesma forma, nove olhares", "16": "Overlay flutuante com blur", "17": "Barra de ferramentas escura", "18": "Pills de estado", "19": "Cartão de ícones preenchidos", "20": "Ilustrações minimalistas", "21": "Ícones de gestos", "22": "Print da arquitetura" };
+  const shortTitle = (name) => TITULOS[name.slice(0, 2)] || imgAlt(name).split(/[,.;:(]/)[0].trim().slice(0, 40);
+  const photo = (name, x, y, w, titled) => item("photo", Object.assign({ src: ref(name), alt: imgAlt(name) }, titled ? { title: shortTitle(name) } : {}), x, y, w || 170);
   const refNames = Object.keys(IMG).map((p) => p.replace(/^referencias\//, "")).sort();
 
   function board() {
@@ -56,7 +59,7 @@
     /* pasta com todas as referências */
     const folders = [];
     if (refNames.length) {
-      folders.push({ id: "pst-01", codigo: "PST-01", titulo: "Referências visuais", sw: 176, bx: 1680, by: 470, ox: 0, oy: 0, capa: 2, tint: "blue", items: refNames.map((nm) => photo(nm, 0, 0, 170)) });
+      folders.push({ id: "pst-01", codigo: "PST-01", titulo: "Referências visuais", sw: 176, bx: 1680, by: 470, ox: 0, oy: 0, capa: 2, tint: "blue", items: refNames.map((nm) => photo(nm, 0, 0, 170, true)) });
     }
     /* enquadramento inicial: pan é o ponto do mundo no canto da tela, então a origem fica a 440 px da esquerda e 72 px do topo,
        abaixo da barra e à direita do chat flutuante, que abre junto com o whiteboard; os títulos da fileira dos estudos

@@ -133,7 +133,10 @@
   background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
 .ws-layer.is-in .ws-scrim { opacity: 1; }
-.ws-ghost { position: fixed; margin: 0; }
+/* foto real do item (quando tem src): cobre a área da arte sem mudar a caixa (sem salto de layout); o fundo aparece enquanto decodifica */
+.ws-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: var(--surface-3); }
+.ws-ghost { position: fixed; margin: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.ws-layer.is-in .ws-fan--grid ~ .ws-ghost { opacity: 0; }   /* na grade os cartões ocupam o lugar da pilha: ela esmaece para não ficar por cima de um cartão */
 .ws-fan { position: fixed; width: 0; height: 0; pointer-events: none; }
 .ws-fan--static { position: absolute; }
 .ws-fanitem {
@@ -173,7 +176,15 @@
 .ws-hint { display: inline-flex; align-items: center; height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); color: var(--ink-2); font-size: var(--fs-14); box-shadow: var(--e1); }
 .ws-actions .btn svg { width: 18px; height: 18px; }
 
+/* ── grade (muitos itens): cartões em fileiras dentro da área livre, legenda de até 2 linhas; rola só se não couber ──
+   Os cartões saem do centro da pilha e voltam para lá (--fx/--fy medidos em JS), no mesmo ritmo do arco. */
+.ws-grid { position: absolute; box-sizing: border-box; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: var(--s-3); padding: var(--s-3); pointer-events: none; overscroll-behavior: contain; }
+.ws-grid.is-scroll { overflow-x: hidden; overflow-y: auto; pointer-events: auto; }
+.ws-grid .ws-fanitem { position: relative; flex: none; --w: var(--gw); --h: var(--gh); transform: translate(var(--fx, 0px), var(--fy, 0px)) scale(.6); }
+.ws-fan.is-in .ws-grid .ws-fanitem { transform: none; }
+.ws-grid .ws-fanitem__cap { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; height: 2.6em; margin: var(--s-2) 0; padding: 0 var(--s-3); }   /* margem em vez de padding vertical: senão a 3ª linha aparece no respiro */
+
 @media (prefers-reduced-motion: reduce) {
-  .ws-peek, .ws-face, .ws-curl, .ws-fanitem, .ws-scrim, .ws-actions { transition-duration: 1ms !important; transition-delay: 0ms !important; }
+  .ws-peek, .ws-face, .ws-curl, .ws-fanitem, .ws-scrim, .ws-actions, .ws-ghost { transition-duration: 1ms !important; transition-delay: 0ms !important; }
   .ws-drop, .ws-tab.is-bump { animation: none; }
 }

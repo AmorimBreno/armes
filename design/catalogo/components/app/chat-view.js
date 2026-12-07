@@ -212,7 +212,7 @@
         img.addEventListener("error", () => { const f = img.closest(".cv-imgwrap"); if (f) f.innerHTML = '<p class="cv-empty">Não consegui carregar esta imagem.</p>'; }, { once: true });
       } else if (typeof txt === "string") {
         const n = nlines(txt);
-        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} · ${n} ${n === 1 ? "linha" : "linhas"}`) + `<pre class="cv-code" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
+        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} · ${n} ${n === 1 ? "linha" : "linhas"}`) + `<pre class="cv-code${/\.(md|markdown|txt)$/i.test(name) ? " cv-code--wrap" : ""}" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
         t.panel.querySelector("pre").textContent = txt;
       } else if (A) {
         t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<p class="cv-empty cv-bin">Arquivo binário: sem pré-visualização</p>`;

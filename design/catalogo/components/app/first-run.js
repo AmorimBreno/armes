@@ -48,6 +48,9 @@
 
     const say = (kind, text) => {
       msg.className = "fr__msg" + (kind ? " is-" + kind : "");
+      /* erro: o campo fica inválido e a mensagem é anunciada na hora (alert); o resto é só estado (status) */
+      if (kind === "err") inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid");
+      msg.setAttribute("role", kind === "err" ? "alert" : "status");
       const icon = kind === "err" ? ico("warning", 16) : kind === "ok" ? ico("check", 16) : kind === "busy" ? '<span class="fr__ring" aria-hidden="true"></span>' : "";
       msg.innerHTML = icon ? icon + "<span></span>" : "";
       if (icon) msg.lastChild.textContent = text; else msg.textContent = text || "";
@@ -71,6 +74,8 @@
       else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
     }
     document.addEventListener("keydown", onKey, true);
+    /* clicar no fundo não tira o foco do modal: sem isso o foco vai para o <body> e o Tab seguinte começa de fora */
+    root.addEventListener("mousedown", (e) => { if (!card.contains(e.target)) { e.preventDefault(); if (document.activeElement !== inp && !busy) inp.focus({ preventScroll: true }); } });
 
     eye.addEventListener("click", () => {
       const show = inp.type === "password";
