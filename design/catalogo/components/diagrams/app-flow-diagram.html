@@ -101,7 +101,7 @@
 
   let spec = D.normalize(SAMPLE, "app-flow").spec, chat;
   const viewer = new D.Viewer(document.getElementById("flow"), {
-    kind: "app-flow", pan: true, zoom: true, focusOnClick: true, minFit: 0.7, align: "left", maxFit: 1.35,
+    kind: "app-flow", pan: true, zoom: true, focusOnClick: true, minFit: 0.7, align: "left", maxFit: 1.35, wrap: false,
     label: "Flow do aplicativo",
     onAsk: (ids) => chat.addRefs(ids)
   });

@@ -45,6 +45,13 @@ const paths = await packager({
 
 const exe = join(paths[0] || target, "Armes.exe");
 if (!existsSync(exe)) { console.error("O empacotamento terminou mas Armes.exe não apareceu em " + target); process.exit(1); }
+// O Electron traz 55 idiomas do Chromium (~48 MB). O app é em português: ficam pt-BR e en-US (o Chromium exige o en-US).
+const locales = join(dirname(exe), "locales");
+if (existsSync(locales)) {
+  let removed = 0;
+  for (const f of readdirSync(locales)) if (f.endsWith(".pak") && !["pt-BR.pak", "en-US.pak"].includes(f)) { rmSync(join(locales, f), { force: true }); removed++; }
+  console.log(`Idiomas do Chromium: removidos ${removed}, mantidos pt-BR e en-US.`);
+}
 writeFileSync(join(out, ".packed.json"), JSON.stringify({ at: Date.now(), exe }));
 const mb = (function size(d) { let n = 0; for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); n += e.isDirectory() ? size(p) : statSync(p).size; } return n; })(dirname(exe)) / 1048576;
 console.log(`Pronto: ${exe} (${Math.round(mb)} MB)`);

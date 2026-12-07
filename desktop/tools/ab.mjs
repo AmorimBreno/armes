@@ -79,6 +79,10 @@ try {
   for (const theme of themes) {
     const app = await launch({ size, theme, label: "ab-" + theme });
     const ref = await edge.newPage();
+    // A janela do Electron é limitada à tela e a área da página pode ser menor que o tamanho pedido (ex.: 1904x1041 num monitor 1920x1080).
+    // O Edge precisa ter exatamente a mesma área, senão todo o diff é efeito do tamanho.
+    const inner = await app.page.evaluate(() => [innerWidth, innerHeight]);
+    await ref.setViewport({ width: inner[0], height: inner[1], deviceScaleFactor: 1 });
     await ref.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
     try {
       for (const [name, route] of ROUTES) {

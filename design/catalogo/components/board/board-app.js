@@ -62,6 +62,7 @@
   }
 
   let MOUNTS = 0;
+  const BLOBS = new Map();   /* endereços blob: das imagens importadas (endereço -> projeto): revogados quando nenhuma peça os usa mais */
   let CLIP = null;   /* área de transferência do quadro (Ctrl+C / Ctrl+X): vale entre quadros e projetos */
   function ensureSprite() {
     if (document.getElementById('ba-sprite')) return;
@@ -405,17 +406,19 @@
     const j = embQ.splice(k, 1)[0];
     if (j.el.isConnected && !j.el.__embed) {
       try { j.el.__embed = DiagramEmbed.mount(j.view, diagOf(j.it), { interactive: false, fit: true }); } catch (err) { console.error(err); }
-      if (dgOff && j.el.__embed) later(() => { const v = j.el.__embed && j.el.__embed.viewer; if (v) v.setPaused(true); }, 120);
+      if (dgKey && j.el.__embed) later(() => { const v = j.el.__embed && j.el.__embed.viewer; if (v && dgWants(j.el)) v.setPaused(true); }, 120);
     }
     if (embQ.length) embT = later(runEmbed, 40);
   }
   function killEl(n) { if (n && n.__embed) { try { n.__embed.destroy(); } catch (err) { /* ignora */ } n.__embed = null; } }
   /* As prévias andam por Web Animations (os pontos do tráfego), que o CSS não alcança. Param enquanto o quadro se mexe
      (pan, zoom, baralho) e com a janela sem foco; ao voltar, continuam de onde estavam. */
-  const dgf = { mv: 0, deck: 0, bg: 0, far: 0 }; let dgOff = false;
+  /* cov: algo cobre o quadro (leque, anotação, ver de perto, modal do diagrama); sub: uma pasta está aberta (as peças da raiz ficam atrás dela) */
+  const dgf = { mv: 0, deck: 0, bg: 0, far: 0, cov: 0, sub: 0 }; let dgKey = 0;
+  const dgWants = (c) => !!(dgf.mv || dgf.deck || dgf.bg || dgf.far || dgf.cov || (dgf.sub && !c.closest('.bf-sub')));
   function dgSync() {
-    const off = !!(dgf.mv || dgf.deck || dgf.bg || dgf.far); if (off === dgOff) return; dgOff = off;
-    win.querySelectorAll('.wc-diagram').forEach((c) => { const v = c.__embed && c.__embed.viewer; if (v) { try { v.setPaused(off); } catch (err) { /* ignora */ } } });
+    const k = (dgf.mv || dgf.deck || dgf.bg || dgf.far ? 1 : 0) | (dgf.cov ? 2 : 0) | (dgf.sub ? 4 : 0); if (k === dgKey) return; dgKey = k;
+    win.querySelectorAll('.wc-diagram').forEach((c) => { const v = c.__embed && c.__embed.viewer; if (v) { try { v.setPaused(dgWants(c)); } catch (err) { /* ignora */ } } });
   }
 
   function main() {
@@ -449,7 +452,7 @@
     const bar = $('[data-id="bar"]'), toast = $('[data-id="toast"]'), crumbs = $('[data-id="crumbs"]'), crBack = $('.bf-back', crumbs), handle = $('[data-id="handle"]'), map = $('[data-id="map"]'), viewEl = $('[data-id="view"]');
 
     let state = 'vazio', last = '', scope = 'raiz', curFolder = null, pendingLeave = null, fanOpen = false, drag = null, layer = null;
-    let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null;
+    let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null, chatEl = null;
     const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
       onPan: () => { schedBar(); updateHint(); viewUI(); schedMap(); }, onObj: (sc, o) => selectObj(sc, o),
       onDragStart: (sc, it, e) => dragStart(sc, it, e), onDragMove: (sc, it, e) => dragMove(sc, it, e), onDrop: (sc, it, e) => dragEnd(sc, it, e) });
@@ -459,6 +462,10 @@
     const sceneOf = (it) => (R.items.indexOf(it) > -1 ? R : S);
     [R, S].forEach((c) => { c.selbox = document.createElementNS(NS, 'rect'); c.selbox.setAttribute('class', 'bt-selbox'); c.selbox.style.display = 'none'; c.draw.appendChild(c.selbox); });
 
+    /* corpo do projeto que contém o quadro (#main): os modais (anotação, ver de perto, fotos) montam nele, no mesmo nível do chat flutuante,
+       para ficarem por cima dele (dentro do quadro o chat, que tem z-index maior, ficaria sobre o modal) */
+    const hostBody = () => rootEl.closest('.pbody');
+    const modalHost = () => hostBody() || win;
     /* estado em palavras (derivado) */
     const NAME = { vazio: 'vazio', livre: 'livre', selecao: 'seleção', arrastando: 'arrastando', alvo: 'sobre a pasta', leque: 'leque', editando: 'editando' };
     function recompute(evt) {
@@ -466,6 +473,13 @@
       const next = fanOpen ? 'leque' : editing || fedit || pageEd ? 'editando' : drag && drag.moved ? (drag.target ? 'alvo' : 'arrastando') : sel ? 'selecao' : c.count() || c.objs.length ? 'livre' : 'vazio';
       if (next !== state) { last = NAME[state] + ' → ' + NAME[next] + ' por ' + evt; state = next; } else if (evt && evt !== 'sync') last = evt + ' (mantém)';
       if (opts.onState) opts.onState({ state: NAME[state], scope: scope === 'raiz' ? 'raiz' : 'pasta ' + (curFolder ? curFolder.codigo : ''), last: last || 'nenhuma transição ainda' });
+      coverSync();
+    }
+    /* o que está coberto (leque, anotação, ver de perto, modal do diagrama, pasta aberta) não anima: pausa as prévias dos diagramas e deixa o chat flutuante inerte sob os modais */
+    function coverSync() {
+      dgf.cov = fanOpen || pageEd || fx || modalH ? 1 : 0; dgf.sub = scope === 'pasta' ? 1 : 0; dgSync();
+      const fl = chatEl && chatEl.closest('.fl'), m = !!(pageEd || fx);
+      if (fl && fl.inert !== m) fl.inert = m;
     }
     function say(text, tag) { if (opts.onEvent) opts.onEvent(text, tag === 'prop' ? 'prop' : 'mock'); }
     let toastT = 0;
@@ -484,6 +498,8 @@
 
     /* operações de cena usadas pelo histórico */
     function addNow(sc, it) { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); sc.mount(it, { keep: true }); sc.touch(); }
+    /* vários de uma vez (desfazer de apagar muitos): cria tudo e mede depois, uma leitura de layout só, em vez de uma por peça */
+    function addMany(sc, list) { if (list.length < 2) { list.forEach((it) => addNow(sc, it)); return; } list.forEach((it) => { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); }); sc.mountAll(list, {}); sc.touch(); }
     function dropNow(sc, list) { list.forEach((it) => { if (it.el) { killEl(it.el); it.el.remove(); } it.el = null; const k = sc.items.indexOf(it); if (k > -1) sc.items.splice(k, 1); }); sc.touch(); }
     function addFolderNow(f) { world.appendChild(f.el); if (R.folders.indexOf(f) < 0) R.folders.push(f); R.touch(); }
     function dropFolderNow(f) { f.el.remove(); const k = R.folders.indexOf(f); if (k > -1) R.folders.splice(k, 1); R.touch(); }
@@ -690,45 +706,71 @@
       menu.style.pointerEvents = openState && h > curH * 0.7 ? 'auto' : 'none';
     }
     /* posição da barra central: as propriedades abrem à direita dela; o painel de vista e o minimapa ficam no canto inferior direito.
-       Sem espaço, a barra central desloca-se para a esquerda (sem cobrir o chat aberto); ainda sem espaço, as propriedades sobem para cima dela. */
-    let dockL = 8;
-    function layoutDock() {
+       A barra nunca cobre o chat aberto (à esquerda) nem passa por cima do painel de vista e do minimapa (à direita):
+       1) sem espaço ao lado do painel de vista, ele fica compacto (sem a porcentagem);
+       2) ainda sem espaço, painel e minimapa sobem para cima da barra e ela pode ir até a borda direita;
+       3) ainda sem espaço (janela muito estreita), os botões encolhem.
+       Sem espaço para as propriedades à direita da barra, elas sobem para cima dela.
+       O chat é medido pelo DESTINO (offsetLeft + offsetWidth, que ignora o transform da animação): a barra sai da frente junto com a abertura do chat. */
+    let dockL = 8, dockSeen = false;
+    const chatOpen = () => !!(chatEl && chatEl.isConnected && chatEl.classList.contains('is-open'));
+    /* caixa do chat aberto em coordenadas do quadro, pelo DESTINO (offsets ignoram o transform da animação de entrada e saída) */
+    function chatBox() {
+      if (!chatOpen()) return null;
+      const wr = win.getBoundingClientRect(), op = chatEl.offsetParent, o = op ? op.getBoundingClientRect() : wr;
+      const l = o.left - wr.left + chatEl.offsetLeft, t = o.top - wr.top + chatEl.offsetTop;
+      return { l, t, r: l + chatEl.offsetWidth, b: t + chatEl.offsetHeight };
+    }
+    function layoutDock(instant) {
       if (dead || !win.clientWidth) return;
-      const dock = $('[data-id="bt-dock"]'), W = win.clientWidth, wr = win.getBoundingClientRect();
-      dock.style.setProperty('--dx', '0px');
-      const cw = dock.offsetWidth, nat = (W - cw) / 2, btn = ($('.bt-btn', central) || {}).offsetWidth || 48, pad = parseFloat(getComputedStyle(props).paddingLeft) || 0;
-      const need = cw + 14 + (5 * (btn + 4) - 4 + 2 * pad);
-      const ch = document.querySelector('.gchat--floating.is-open'), cr = ch && ch.getBoundingClientRect();
-      const L = cr && cr.right > wr.left && cr.left < wr.right ? Math.max(16, cr.right - wr.left + 16) : 16;
-      const rightEdge = () => W - 16 - Math.max(viewEl.offsetWidth, 168) - 16;
+      const dock = $('[data-id="bt-dock"]'), W = win.clientWidth;
+      dock.classList.remove('is-tight');
+      let cw = dock.offsetWidth;
+      const btn = ($('.bt-btn', central) || {}).offsetWidth || 48, pad = parseFloat(getComputedStyle(props).paddingLeft) || 0;
+      const propsW = 5 * (btn + 4) - 4 + 2 * pad;
+      let L = 16;
+      { const cb = chatBox(); if (cb) L = Math.max(16, cb.r + 16); }
+      const RF = W - 16, viewR = () => RF - Math.max(viewEl.offsetWidth, 168) - 16;
       dockL = L; viewEl.classList.remove('is-compact');
-      if (rightEdge() - L < cw) viewEl.classList.add('is-compact');
-      const R = rightEdge();
-      let x0 = nat, above = false;
-      if (x0 + need > R) { if (R - L >= need) x0 = R - need; else { above = true; x0 = clamp(nat, L, Math.max(L, R - cw)); } }
-      dock.style.setProperty('--dx', (x0 - nat).toFixed(1) + 'px');
+      let R = viewR(), raised = false;
+      if (R - L < cw) { viewEl.classList.add('is-compact'); R = viewR(); }
+      if (R - L < cw) { viewEl.classList.remove('is-compact'); raised = true; R = RF; }
+      if (R - L < cw) { dock.classList.add('is-tight'); cw = dock.offsetWidth; }
+      const need = cw + 14 + propsW, nat = (W - cw) / 2;
+      let x0 = Math.max(nat, L), above = false;
+      if (x0 + need > R) { if (R - L >= need) x0 = R - need; else { above = true; x0 = clamp(x0, L, Math.max(L, R - cw)); } }
+      /* sobe o painel de vista e o minimapa até logo acima da barra */
+      let lift = 0;
+      if (raised) { const dcs = getComputedStyle(dock), vcs = getComputedStyle(viewEl); lift = Math.round(dock.offsetHeight + (parseFloat(dcs.bottom) || 0) - (parseFloat(vcs.bottom) || 0) + 12); }
+      const dx = (x0 - nat).toFixed(1) + 'px';
+      /* a 1ª medida (e o redimensionar da janela) aplica sem transição: a barra nasce no lugar, sem deslizar */
+      const snap = instant === true || !dockSeen; dockSeen = true;
+      if (snap) win.classList.add('is-snap');
+      dock.style.setProperty('--dx', dx); win.style.setProperty('--bf-lift', lift + 'px');
+      if (snap) { void dock.offsetWidth; win.classList.remove('is-snap'); }
       props.classList.toggle('is-above', above);
       if (openState) drawBlob();
     }
-    /* o chat flutuante abre e fecha por classe: observa só ele (sem laço de tempo) e reacomoda a barra */
+    /* o chat flutuante abre e fecha por classe: observa só ele (sem laço de tempo) e reacomoda a barra junto com a animação dele */
     {
-      let chatEl = null, chatWas = false, chatMo = null, hostMo = null;
-      const chatCheck = () => { const o = !!(chatEl && chatEl.classList.contains('is-open')); if (o !== chatWas) { chatWas = o; if (openState) closeMenu(); layoutDock(); later(layoutDock, 360); } };
+      let chatWas = false, chatMo = null, hostMo = null;
+      const chatCheck = (instant) => { const o = chatOpen(); if (o !== chatWas) { chatWas = o; if (openState) closeMenu(); layoutDock(instant === true); } };
       const hostEl = () => rootEl.closest('.pbody') || rootEl.parentElement;
       const findChat = () => {
         const h = hostEl(), el = h && h.querySelector('.gchat--floating'); if (!el) return false;
-        chatEl = el; chatMo = new MutationObserver(chatCheck); chatMo.observe(el, { attributes: true, attributeFilter: ['class'] }); chatCheck(); return true;
+        chatEl = el; chatMo = new MutationObserver(() => chatCheck()); chatMo.observe(el, { attributes: true, attributeFilter: ['class'] }); chatCheck(true); return true;
       };
-      later(() => {   /* o hospedeiro monta o chat logo depois do quadro, na mesma tarefa */
-        if (findChat()) return; const h = hostEl(); if (!h) return;
+      const boot = () => {   /* o hospedeiro monta o chat logo depois do quadro, na mesma tarefa: acha antes do primeiro quadro pintado */
+        if (dead || findChat()) return; const h = hostEl(); if (!h) return;
         hostMo = new MutationObserver(() => { if (findChat()) { hostMo.disconnect(); hostMo = null; } }); hostMo.observe(h, { childList: true, subtree: true });
         later(() => { if (hostMo) { hostMo.disconnect(); hostMo = null; } }, 3000);
-      }, 0);
+      };
+      Promise.resolve().then(boot);
       offs.push(() => { if (chatMo) chatMo.disconnect(); if (hostMo) hostMo.disconnect(); });
     }
     const ro = new ResizeObserver(() => {
       if (openState && menuProp) { const c = cx(pbs[menuProp]); cb.jump(c); cm.jump(c); lastTarget = baseT = c; }
-      if (!dead) { layoutDock(); drawBlob(); } bar.classList.toggle('is-compact', win.clientWidth < 980); schedBar(); schedMap();
+      if (!dead) { layoutDock(true); drawBlob(); } bar.classList.toggle('is-compact', win.clientWidth < 980); schedBar(); schedMap();
     }); ro.observe(stage); offs.push(() => ro.disconnect());
 
     /* ferramentas */
@@ -889,6 +931,14 @@
       el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
     }
     bindBoard(R); bindBoard(S);
+    /* foco por teclado (Tab) numa peça que está sob o chat flutuante: a vista anda o mínimo para trazê-la à área livre */
+    [R, S].forEach((c) => c.vp.addEventListener('focusin', (e) => {
+      const el = e.target.closest && e.target.closest('.wc-card, .ws-stack'), cb = el && chatBox();
+      if (!cb || !el.matches(':focus-visible')) return;
+      const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), l = r.left - wr.left, t = r.top - wr.top;
+      if (!(l < cb.r && l + r.width > cb.l && t < cb.b && t + r.height > cb.t)) return;
+      c.setPan(c.pan.x - (cb.r + 16 - l) / c.z, c.pan.y, true);
+    }));
 
     /* laço de seleção em área vazia (ferramenta Selecionar): cartões e pastas */
     function lasso(c, e) {
@@ -1011,7 +1061,12 @@
     [R, S].forEach((c) => c.world.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.target.closest('[contenteditable]')) return;
       const card = e.target.closest && e.target.closest('.wc-card'), it = card && c.byEl(card);
-      if (!it || !card.classList.contains('is-selected')) return;
+      if (!it) return;
+      if (!card.classList.contains('is-selected')) {
+        /* diagrama e anotação dizem "Enter abre": abrem já no primeiro Enter, mesmo sem seleção (a peça vira a selecionada) */
+        if (it.kind !== 'diagram' && it.kind !== 'page') return;
+        c.clear(card); WCards.select(card, true); sync();
+      }
       const sel = c.selected();
       if (it.kind === 'diagram') openDiagram(it); else if (it.kind === 'page') openPage(it);
       else if (sel.length > 1 && isPhotos(sel)) openGrid(sel); else if (sel.length === 1) openFocus(it); else return;
@@ -1052,7 +1107,7 @@
       cl.type = 'button'; cl.setAttribute('aria-label', 'Fechar anotação'); cl.title = 'Fechar (Esc)'; cl.innerHTML = ico('close', 20);
       head.appendChild(ti); head.appendChild(cl);
       const body = mk('div', 'bf-pg__body'), host = mk('div', 'bf-pg__editor');
-      body.appendChild(host); dlg.appendChild(head); dlg.appendChild(body); back.appendChild(dlg); win.appendChild(back);
+      body.appendChild(host); dlg.appendChild(head); dlg.appendChild(body); back.appendChild(dlg); modalHost().appendChild(back);
       pageEd = { it, before, back, opener, ed: null, t: 0 };
       let ed = null;
       const flush = () => { if (!pageEd) return; it.title = titleOf(it); if (it.el) WCards.pageFill(it.el, it.spec); schedBar(); schedMap(); saveSoon(); emitSel(); };
@@ -1131,7 +1186,7 @@
       closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
       const card = it.el, sc0 = sceneOf(it), wr = win.getBoundingClientRect(), r = card.getBoundingClientRect();
       const ov = mk('div', 'bf-fx'); ov.tabIndex = -1; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Ver ' + KIND[it.kind][0].toLowerCase() + ' em destaque');
-      win.appendChild(ov);
+      modalHost().appendChild(ov);
       fx = { kind: 'one', it, ov, opener: card };
       WCards.select(card, true); sc0.items.forEach((q) => { if (q !== it && q.el) WCards.select(q.el, false); });
       const from = { x: r.left - wr.left + r.width / 2, y: r.top - wr.top + r.height / 2, z: sc0.z };
@@ -1196,7 +1251,7 @@
         const ph = WCards.photo(Object.assign({}, q.spec)); ['tabindex', 'role', 'aria-pressed', 'aria-label'].forEach((a) => ph.removeAttribute(a)); ph.style.setProperty('--wc-w', '100%'); ph.style.setProperty('--wc-rot', '0deg');
         b.appendChild(ph); b.addEventListener('click', () => show(i)); grid.appendChild(b); return b;
       });
-      ov.appendChild(grid); ov.appendChild(big); ov.appendChild(cl); win.appendChild(ov);
+      ov.appendChild(grid); ov.appendChild(big); ov.appendChild(cl); modalHost().appendChild(ov);
       fx = { kind: 'grid', ov, list, big: -1, opener };
       const show = (i) => {
         i = (i + n) % n; fx.big = i; big.hidden = false; stage.textContent = '';
@@ -1491,8 +1546,10 @@
       const c = i.c, cards = i.cards.slice(), fs = i.folders.slice(), ob = i.obj; closeMoveMenu();
       c.clear();
       let obAt = null;
-      const rm = () => { dropNow(c, cards); fs.forEach(dropFolderNow); if (ob) obAt = dropObjNow(c, ob); changed(); sync(); schedMap(); };
-      const add = () => { cards.forEach((it) => addNow(c, it)); fs.forEach(addFolderNow); if (ob) addObjNow(c, ob, obAt); changed(); sync(); schedMap(); };
+      /* diagramas apagados (soltos ou dentro de pastas apagadas) ficam registrados: o quadro não os recoloca ao ser aberto de novo */
+      const dgs = cards.concat.apply(cards, fs.map((f) => f.items)).filter((q) => q.kind === 'diagram').map((q) => q.spec.diagramId);
+      const rm = () => { dropNow(c, cards); fs.forEach(dropFolderNow); if (ob) obAt = dropObjNow(c, ob); dgs.forEach((id) => dismissed.add(id)); changed(); sync(); schedMap(); };
+      const add = () => { addMany(c, cards); fs.forEach(addFolderNow); if (ob) addObjNow(c, ob, obAt); dgs.forEach((id) => dismissed.delete(id)); changed(); sync(); schedMap(); };
       cards.forEach((it) => it.el.classList.add('is-leaving'));
       if (cards.length) wait(rm, 220); else rm();
       pushCmd({ undo: add, redo: rm });
@@ -1571,17 +1628,23 @@
       if (!its.length) return;
       if (editing) commitEdit();
       its.forEach((it, k) => { c.items.push(it); c.mount(it, { at: at ? { x: at.x + k * 26, y: at.y + k * 26 } : null, drop: true, delay: Math.min(k, 6) * 40 }); if (c === S) it.packed = true; });
-      pushCmd({ undo: () => { dropNow(c, its); changed(); sync(); }, redo: () => { its.forEach((it) => addNow(c, it)); changed(); sync(); } });
+      pushCmd({ undo: () => { dropNow(c, its); changed(); sync(); }, redo: () => { addMany(c, its); changed(); sync(); } });
       say('PUT /api/projects/:id/board · +' + plural(its.length, 'item', 'itens'), 'prop'); changed(); schedMap();
     }
-    function importFiles(files, at, only) {
-      const list = Array.from(files || []).filter((f) => f && (!only || only(f))).slice(0, 24); if (!list.length) return 0;
+    const blobUrl = (f) => { const u = URL.createObjectURL(f); BLOBS.set(u, projectId || ''); return u; };
+    const MAX_FILES = 24;
+    /* announce: diz quantos entraram (o aviso de limite sai sempre que sobrar arquivo) */
+    function importFiles(files, at, only, announce) {
+      const all = Array.from(files || []).filter((f) => f && (!only || only(f))), list = all.slice(0, MAX_FILES); if (!list.length) return 0;
       const its = list.map((f) => {
         const img = /^image\//.test(f.type) || IMG_RE.test(f.name), ext = (f.name.split('.').pop() || '').toUpperCase();
-        return img ? newItem('photo', { src: URL.createObjectURL(f), alt: f.name })
+        return img ? newItem('photo', { src: blobUrl(f), alt: f.name })
           : newItem('doc', { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) });
       });
-      createMany(cur(), its, at); return its.length;
+      createMany(cur(), its, at);
+      if (all.length > list.length) flash(list.length + ' de ' + all.length + ' adicionados (limite de ' + MAX_FILES + ' por vez)');
+      else if (announce) flash(plural(its.length, 'arquivo adicionado', 'arquivos adicionados') + ' ao quadro');
+      return its.length;
     }
     const isImgFile = (f) => /^image\//.test(f.type) || IMG_RE.test(f.name);
 
@@ -1758,9 +1821,13 @@
     onDoc('keydown', (e) => {
       if (!e.target.closest) return;
       if (!win.offsetParent && !win.getClientRects().length) return;
-      /* só age quando o foco está neste quadro (ou no corpo da página): chat e modais não disparam atalhos */
-      const own = win.contains(e.target) || e.target === document.body;
-      if (!own) return;
+      /* só age quando o foco está neste quadro, no corpo da página ou no corpo do projeto (#main, que recebe o foco ao abrir a tela): chat e modais não disparam atalhos.
+         Ctrl+A vale também com o foco numa peça do topo do app (botão de modo, voltar...): seleciona os itens do quadro, nunca o texto do app. */
+      const own = win.contains(e.target) || e.target === document.body || e.target === hostBody();
+      if (!own) {
+        if (!((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || '').toLowerCase() === 'a')) return;
+        if (isTyping(e.target) || e.target.closest('.fl, .gchat, [role="dialog"], [role="menu"], [aria-modal="true"], dialog') || document.querySelector('.dge-modal, .ws-layer')) return;
+      }
       if (fx || pageEd) { if (e.key === 'Escape' && fx && !pageEd) { e.preventDefault(); closeFx(); } return; }
       const tag = (e.target.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || e.target.isContentEditable;
       if (e.key === 'Escape') {
@@ -1796,7 +1863,7 @@
     /* Espaço (segurado) vira a mão; setas movem a seleção (Shift: passo maior) ou, sem seleção, a vista.
        Fase de captura: age antes de o item focado tratar Espaço e setas por conta própria (ele só moveria a si mesmo, sem histórico). */
     const isTyping = (t) => { const tag = (t.tagName || '').toLowerCase(); return tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable; };
-    const onSurface = (t) => t === document.body || t === vp || t === subvp || t === win || !!(t.closest && t.closest('.bf-world .wc-card, .bf-world .bt-obj'));
+    const onSurface = (t) => t === document.body || t === hostBody() || t === vp || t === subvp || t === win || !!(t.closest && t.closest('.bf-world .wc-card, .bf-world .bt-obj'));
     const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     let nudgeLast = null;
     function nudge(dx, dy) {
@@ -1820,7 +1887,7 @@
     onDoc('keydown', (e) => {
       if (!e.target.closest || fx || pageEd || editing || fedit || e.ctrlKey || e.metaKey || e.altKey) return;
       if (!win.offsetParent && !win.getClientRects().length) return;
-      const t = e.target; if (!(win.contains(t) || t === document.body) || isTyping(t) || !onSurface(t)) return;
+      const t = e.target; if (!(win.contains(t) || t === document.body || t === hostBody()) || isTyping(t) || !onSurface(t)) return;
       if (e.key === ' ') {
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat && !spaceDown) { spaceDown = true; spaceUsed = false; spaceTarget = t; vp.classList.add('is-space'); subvp.classList.add('is-space'); }
@@ -1877,8 +1944,7 @@
         if (!ok) { flash(win.contains(e.target) ? 'Feche a janela aberta para soltar arquivos no quadro.' : 'Solte os arquivos sobre o quadro para adicioná-los.'); return; }
         const c = cur(), files = Array.from(e.dataTransfer.files || []); if (!files.length) return;
         const p = wpt(e, c); c.clear(); sync();
-        const n = importFiles(files, { x: p[0], y: p[1] });
-        if (n) flash(plural(n, 'arquivo adicionado', 'arquivos adicionados') + ' ao quadro'); else flash('Nenhum arquivo pôde ser adicionado.');
+        if (!importFiles(files, { x: p[0], y: p[1] }, null, true)) flash('Nenhum arquivo pôde ser adicionado.');
       });
     }
     /* colar: imagem da área de transferência, endereço (vira link) ou o que foi copiado no quadro */
@@ -1907,6 +1973,7 @@
       get editing() { return editing; }, get modal() { return modalH; }, copySel, pasteClip, dupSel, deleteSel, importFiles, save, serialize, flushMusts };
     /* ════════ Diagramas, seleção, persistência e API ════════ */
     let selSig = '';
+    const dismissed = new Set();   /* peças de diagrama que a pessoa apagou do quadro: não voltam sozinhas na próxima montagem */
     function emitSel() {
       if (!AD || !projectId || dead) return;
       const c = cur(), items = c.selected().filter((q) => q.el).map((q) => ({ id: q.id, title: q.title })).concat(c.selFolders().map((f) => ({ id: f.id, title: f.titulo })));
@@ -1921,7 +1988,9 @@
     function addDiagramTile(d, o) {
       o = o || {};
       if (dead || !d || !d.id) return null;
+      if (o.auto && dismissed.has(d.id) && !findTile(d.id)) return null;
       const ex = findTile(d.id); if (ex) return ex.it;
+      dismissed.delete(d.id);
       let snap = null; try { snap = clone({ id: d.id, title: d.title, kind: d.kind, data: d.data }); } catch (err) { snap = { id: d.id, title: d.title, kind: d.kind }; }
       const it = newItem('diagram', { diagramId: d.id, title: d.title || 'Diagrama', kind: d.kind, benchId: d.benchId, diagram: snap }, { rot: 0 });
       R.items.push(it); R.mount(it, { drop: !o.quiet });
@@ -1935,7 +2004,7 @@
       if (!window.DiagramEmbed) { flash('O módulo de diagramas não está carregado.'); return; }
       closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
       say('abrir o diagrama ' + d.id + ' em modal interativo', 'mock');
-      modalH = DiagramEmbed.modal(d, { onClose: () => { modalH = null; if (!dead && it.el) it.el.focus({ preventScroll: true }); } });
+      modalH = DiagramEmbed.modal(d, { onClose: () => { modalH = null; if (dead) return; coverSync(); if (it.el) it.el.focus({ preventScroll: true }); } }); coverSync();
     }
     function focusDiagram(id, d) {
       if (dead) return null;
@@ -1961,11 +2030,19 @@
     const serItem = (q) => ({ id: q.id, kind: q.kind, spec: clone(q.spec), w: q.w, x: q.x, y: q.y, rot: q.rot, packed: !!q.packed, color: q.color, fmt: q.fmt, corner: q.corner });
     function serialize() {
       return {
-        v: 1, seeded: true, n: { idN, folderN, objN, cnt: Object.assign({}, cnt) }, pan: { x: R.pan.x, y: R.pan.y }, z: R.z,
+        v: 1, seeded: true, n: { idN, folderN, objN, cnt: Object.assign({}, cnt) }, pan: { x: R.pan.x, y: R.pan.y }, z: R.z, dismissedDiagrams: Array.from(dismissed),
         items: R.items.filter((q) => q.el).map(serItem),
         folders: R.folders.map((f) => ({ id: f.id, codigo: f.codigo, titulo: f.titulo, sw: f.sw, bx: f.bx, by: f.by, ox: f.ox, oy: f.oy, capa: f.capa, tint: f.tint, items: f.items.map(serItem) })),
         objs: R.objs.map((o) => ({ type: o.type, p: clone(o.p), g0: clone(o.g0), pts: o.pts ? clone(o.pts) : null, dx: o.dx, dy: o.dy })),
       };
+    }
+    /* imagens importadas: ao sair do quadro, revoga os blob: que nenhum quadro salvo nem a área de transferência usa mais (peças apagadas; o histórico some junto com a montagem) */
+    function sweepBlobs() {
+      if (!BLOBS.size) return;
+      const keep = new Set(), add = (q) => { if (q && q.spec && typeof q.spec.src === 'string') keep.add(q.spec.src); };
+      ((AD && AD.projects) || []).forEach((p) => { const b = p && p.board; if (b) { (b.items || []).forEach(add); (b.folders || []).forEach((f) => (f.items || []).forEach(add)); } });
+      if (CLIP) { CLIP.items.forEach(add); CLIP.folders.forEach((f) => f.items.forEach(add)); }
+      BLOBS.forEach((owner, u) => { if (!keep.has(u)) { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); } });
     }
     let saveT = 0;
     function save() { clearTimeout(saveT); saveT = 0; const p = proj(); if (p && !dead) p.board = serialize(); }
@@ -1973,6 +2050,7 @@
     const mkItem = (sv) => { const it = { id: sv.id, kind: sv.kind, spec: clone(sv.spec), w: sv.w, h: 0, x: sv.x, y: sv.y, rot: sv.rot, el: null, packed: sv.packed, color: sv.color || null, fmt: sv.fmt || null, corner: sv.corner || null }; it.title = titleOf(it); return it; };
     function restore(b) {
       idN = b.n.idN; folderN = b.n.folderN; objN = b.n.objN; Object.assign(cnt, b.n.cnt);
+      (b.dismissedDiagrams || []).forEach((id) => dismissed.add(id));
       const its = b.items.map(mkItem); its.forEach((it) => R.items.push(it)); R.mountAll(its);
       b.folders.forEach((sf) => {
         const f = { id: sf.id, codigo: sf.codigo, titulo: sf.titulo, items: sf.items.map(mkItem), sw: sf.sw, bx: sf.bx + (sf.ox || 0), by: sf.by + (sf.oy || 0), ox: 0, oy: 0, capa: sf.capa, el: null, tint: sf.tint || null };
@@ -2001,7 +2079,7 @@
     }
     const prev = proj(); let seeded = false;
     if (prev && prev.board && prev.board.v === 1) restore(prev.board); else if (prev && projectId === 'loja') { seed(); seeded = true; }
-    if (AD && projectId) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true }));
+    if (AD && projectId) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true, auto: true }));
     if (seeded) { R.fit(); R.world.classList.remove('is-fly'); }
     updateHint(); schedMap(); recompute('início');
     if (prev) { prev.board = serialize(); }
@@ -2013,8 +2091,9 @@
         if (editing) commitEdit(); if (fedit) commitFolderEdit(); if (pageEd) closePage(true); if (fx) closeFx(true);
         if (drag) { const d = drag; drag = null; if (d.target) d.target.el.wsDrop(false); }   /* o quadro de animação do baralho vê drag nulo e para sozinho */
         flushMusts();   /* o que estava no meio de uma animação termina agora: o estado salvo sai completo */
-        save();
+        save(); sweepBlobs();
         const had = selSig && selSig !== '[]'; dead = true;
+        { const fl = chatEl && chatEl.closest('.fl'); if (fl && fl.inert) fl.inert = false; }   /* o chat volta a ser clicável */
         offs.forEach((f) => { try { f(); } catch (err) { /* ignora */ } });
         timers.forEach(clearTimeout); timers.clear(); musts.clear(); clearTimeout(saveT);
         if (raf) cancelAnimationFrame(raf); if (mraf) cancelAnimationFrame(mraf); raf = mraf = 0;

@@ -4,3 +4,4 @@ fonts
 dist
 .scratch
 *.log
+dist-installer

@@ -42,7 +42,8 @@ const SAMPLER = `(() => {
 
 /** Roda no navegador: acha textos que se sobrepõem ou ficam cortados. Devolve a lista de suspeitos. */
 const AUDIT = `(() => {
-  const vis = (el) => { const cs = getComputedStyle(el); if (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity < 0.05) return false; const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  // Recorta cada retângulo de texto pelos ancestrais com overflow: o que rola para fora de uma lista/aba não está visível e não conta.
+  const clipOf = (el, r) => { let x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom; for (let e = el.parentElement; e && e !== document.documentElement; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const b = e.getBoundingClientRect(); if (cs.overflowX !== "visible") { x0 = Math.max(x0, b.left); x1 = Math.min(x1, b.right); } if (cs.overflowY !== "visible") { y0 = Math.max(y0, b.top); y1 = Math.min(y1, b.bottom); } } } return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
   const path = (el) => { const p = []; for (let e = el; e && e.nodeType === 1 && p.length < 4; e = e.parentElement) p.push(e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\\s+/)[0] : "")); return p.join("<"); };
   const hidden = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.display === "none" || cs.visibility === "hidden" || +cs.opacity < 0.05 || e.hidden || e.inert) return true; } return false; };
   const items = [];
@@ -51,7 +52,7 @@ const AUDIT = `(() => {
     const txt = n.nodeValue.trim(); if (!txt) continue; const el = n.parentElement; if (!el || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName) || hidden(el)) continue;
     if (el.closest(".hz-sr, [aria-hidden='true'], svg")) continue;
     const rg = document.createRange(); rg.selectNodeContents(n);
-    for (const r of rg.getClientRects()) { if (r.width < 2 || r.height < 2) continue; if (r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue; items.push({ el, txt: txt.slice(0, 40), x: r.left, y: r.top, w: r.width, h: r.height }); }
+    for (const r of rg.getClientRects()) { if (r.width < 2 || r.height < 2) continue; if (r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue; const c = clipOf(el, r); if (c.w < 2 || c.h < 2) continue; items.push({ el, txt: txt.slice(0, 40), x: c.x, y: c.y, w: c.w, h: c.h }); }
   }
   const out = [];
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {

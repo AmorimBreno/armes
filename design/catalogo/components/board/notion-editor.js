@@ -608,10 +608,22 @@
       el.addEventListener('pointerdown', (e) => e.preventDefault());
       if (cfg.trap) el.addEventListener('keydown', (e) => { if (m.key(e)) e.stopPropagation(); else if (e.key === 'Tab') { e.preventDefault(); closeMenu(); } });
       document.body.appendChild(el);
+      /* o menu fica na janela (nunca sai dela) e, dentro de um diálogo (a anotação do quadro), nunca passa da caixa dele:
+         assim não sobe por cima da barra do topo do app. Sem espaço dos dois lados, usa o maior e encurta (rolagem interna). */
+      const bounds = () => {
+        const d = root.closest && root.closest('[role="dialog"]'), r = d && d.getBoundingClientRect();
+        return { top: Math.max(8, r ? r.top + 8 : 8), bottom: Math.min(innerHeight - 8, r ? r.bottom - 8 : innerHeight - 8) };
+      };
       m.place = () => {
-        const rc = cfg.anchor(); const w = el.offsetWidth; const h = el.offsetHeight; const vw = innerWidth; const vh = innerHeight;
-        let left = clamp(rc.left, 8, Math.max(8, vw - w - 8)); let top = rc.bottom + 6;
-        if (top + h > vh - 8) { if (rc.top - h - 6 > 8) top = rc.top - h - 6; else top = Math.max(8, vh - h - 8); }
+        const rc = cfg.anchor(); el.style.maxHeight = ''; const w = el.offsetWidth; const h = el.offsetHeight; const vw = innerWidth; const bd = bounds();
+        const left = clamp(rc.left, 8, Math.max(8, vw - w - 8));
+        const below = bd.bottom - (rc.bottom + 6), above = rc.top - 6 - bd.top; let top, mh = h;
+        if (h <= below) top = rc.bottom + 6;
+        else if (h <= above) top = rc.top - 6 - h;
+        else if (below >= above) { mh = Math.max(96, below); top = rc.bottom + 6; }
+        else { mh = Math.max(96, above); top = rc.top - 6 - mh; }
+        if (mh < h) el.style.maxHeight = mh + 'px';
+        top = clamp(top, bd.top, Math.max(bd.top, innerHeight - 8 - Math.min(h, mh)));
         el.style.left = left + 'px'; el.style.top = top + 'px';
       };
       m.rp = () => { if (menu === m) m.place(); };

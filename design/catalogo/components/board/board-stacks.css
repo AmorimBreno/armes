@@ -168,6 +168,8 @@
 
 .ws-actions { position: fixed; z-index: 1; opacity: 0; transform: translateY(4px); transition: opacity var(--dur-2) var(--ease-out) var(--dur-2), transform var(--dur-2) var(--ease-out) var(--dur-2); display: flex; gap: var(--s-2); }
 .ws-layer.is-in .ws-actions { opacity: 1; transform: none; }
+/* fechar: o botão sai já (sem o atraso de entrada), senão fica sozinho depois que o leque some */
+.ws-layer.is-out .ws-actions { transition-delay: 0s; transition-duration: var(--dur-1); }
 .ws-hint { display: inline-flex; align-items: center; height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); color: var(--ink-2); font-size: var(--fs-14); box-shadow: var(--e1); }
 .ws-actions .btn svg { width: 18px; height: 18px; }
 

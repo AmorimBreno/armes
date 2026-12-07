@@ -6,6 +6,7 @@ const { app, BrowserWindow, protocol, net, shell, Menu, nativeTheme, ipcMain, se
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const keystore = require("./keystore.cjs");
 
 const TEST = process.env.ARMES_TEST === "1";
 const ROOT = path.join(__dirname, "..");
@@ -98,13 +99,14 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      additionalArguments: TEST ? ["--armes-test"] : [],
+      additionalArguments: TEST ? ["--armes-test", ...(process.env.ARMES_FIRST_RUN === "1" ? ["--armes-first-run"] : [])] : [],
     },
   });
   if (state.maximized && !process.env.ARMES_WINDOW_SIZE) win.maximize();
 
   // O zoom de página fica fixo: pinça e ctrl+roda são do whiteboard, não do navegador.
-  const lockZoom = () => { try { Promise.resolve(win.webContents.setVisualZoomLevelLimits(1, 1)).catch(() => {}); } catch { /* sem quadro ainda */ } };
+  // setZoomLevel(0) também desfaz um zoom que o Chromium tenha gravado por host em execuções anteriores.
+  const lockZoom = () => { try { win.webContents.setZoomLevel(0); Promise.resolve(win.webContents.setVisualZoomLevelLimits(1, 1)).catch(() => {}); } catch { /* sem quadro ainda */ } };
   win.webContents.on("did-finish-load", lockZoom);
 
   win.once("ready-to-show", () => { if (win.isDestroyed()) return; if (TEST) win.showInactive(); else win.show(); });
@@ -168,12 +170,11 @@ function buildMenu() {
     { label: "Exibir", submenu: [
       { label: "Recarregar", accelerator: "CmdOrCtrl+R", role: "reload" },
       { label: "Tela cheia", accelerator: "F11", role: "togglefullscreen" },
-      { type: "separator" },
-      { label: "Aumentar zoom", accelerator: "CmdOrCtrl+Plus", role: "zoomIn" },
-      { label: "Diminuir zoom", accelerator: "CmdOrCtrl+-", role: "zoomOut" },
-      { label: "Zoom padrão", accelerator: "CmdOrCtrl+0", role: "resetZoom" },
-      { type: "separator" },
-      { label: "Ferramentas de desenvolvedor", accelerator: "F12", role: "toggleDevTools" },
+      // O zoom da página é fixo (o quadro usa Ctrl+roda e +/- para o zoom dele): sem itens de zoom no menu.
+      // As ferramentas de desenvolvedor só existem fora do executável de entrega (ou com ARMES_DEVTOOLS=1).
+      ...(!app.isPackaged || process.env.ARMES_DEVTOOLS === "1"
+        ? [{ type: "separator" }, { label: "Ferramentas de desenvolvedor", accelerator: "F12", role: "toggleDevTools" }]
+        : []),
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
@@ -205,15 +206,20 @@ function registerProtocol() {
     if (file.endsWith(".html")) {
       try {
         const html = localFonts(await fs.promises.readFile(file, "utf8"));
-        return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...noCache } });
+        return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP, ...noCache } });
       } catch { return new Response("Not found", { status: 404 }); }
     }
-    const res = await net.fetch(pathToFileURL(file).toString());
-    if (app.isPackaged) return res;
-    const h = new Headers(res.headers); h.set("Cache-Control", "no-store");
-    return new Response(res.body, { status: res.status, headers: h });
+    try {
+      const res = await net.fetch(pathToFileURL(file).toString());
+      if (app.isPackaged) return res;
+      const h = new Headers(res.headers); h.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers: h });
+    } catch { return new Response("Not found", { status: 404 }); } // arquivo ausente ou pasta: 404 de verdade, não "Failed to fetch"
   });
 }
+
+/* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor). */
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 function setupSession() {
   const ses = session.defaultSession;
@@ -247,6 +253,9 @@ if (!TEST && !app.requestSingleInstanceLock()) {
   });
   app.setAppUserModelId("br.com.armes.desktop");
   app.whenReady().then(() => {
+    // Programas que o app abrir (o navegador, ao clicar num link) não devem herdar a pasta do executável: ela ficaria travada.
+    try { process.chdir(app.getPath("home")); } catch { /* segue na pasta atual */ }
+    keystore.register((e) => !!(e.senderFrame && typeof e.senderFrame.url === "string" && e.senderFrame.url.startsWith(ORIGIN + "/")));
     registerProtocol();
     setupSession();
     buildMenu();

@@ -99,6 +99,7 @@
       <li><strong>Linha.</strong> Cada nó quer a média das linhas dos pais; os nós da camada são ordenados por esse valor, separados por no mínimo 1 linha e centralizados em torno dele.</li>
       <li><strong>Caminho principal.</strong> Ligações com <code>main: true</code> formam a espinha. Na camada, o nó da espinha fica fixo na linha dele e os demais se acomodam em volta (no flow, a espinha fica na linha 0).</li>
       <li><strong>Coordenadas.</strong> Arquitetura: a camada anda <code>(0,866; -0,5) × 240</code> e a linha anda <code>(0,866; 0,5) × 240</code>, os dois eixos isométricos. Flow: coluna de <code>136 + 170</code>, linha de <code>248 + 118</code>. Grafo de execução: coluna de <code>296</code>, linha de <code>92</code>.</li>
+      <li><strong>Quebra em linhas.</strong> Flow ou grafo de mais de 7 nós e camadas demais para uma fila só (flow: mais de 6; grafo: mais de 7) quebra em serpentina quando isso o deixa pelo menos 20% maior numa tela de referência (700 × 400): as camadas se repartem em linhas de largura parecida, a de baixo corre ao contrário e a ligação que muda de linha é um traço curto na vertical. A quebra nunca corta um grupo. Com 7 nós ou menos nada muda; <code>wrap: false</code> desliga.</li>
       <li><strong>Portas.</strong> Ligação sai pela direita e entra pela esquerda. Várias ligações no mesmo lado se espalham 16 px entre si, ordenadas pela posição do outro nó, para não se sobreporem. Nos cubos as portas ficam na face; nas telas a ligação pode sair do elemento tocado (<code>fromHot</code>).</li>
       <li><strong>Rota.</strong> Arquitetura usa reta; flow usa cotovelo com cantos de raio 14; execução usa curva. Cada ligação pode pedir outra com <code>route</code>.</li>
       <li><strong>Grupo.</strong> Retângulo que cobre os membros, sem mover ninguém. Se um não membro cair dentro, o grupo é só visual: a IA deve agrupar nós vizinhos.</li>
@@ -233,7 +234,7 @@
     { id: "c", type: "route", label: "Decisão", status: "running" }, { id: "d", type: "task", label: "Passo D", status: "pending" }],
     edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "a", to: "d" }] });
   let raw = BASE(), k = 0;
-  const viewer = new D.Viewer(document.getElementById("lay"), { kind: "graph", cls: "dg--md", pan: true, zoom: true, legend: false, minFit: 0.6, align: "left", maxFit: 1, pad: { t: 30, r: 30, b: 70, l: 30 }, label: "Playground de auto-layout" });
+  const viewer = new D.Viewer(document.getElementById("lay"), { kind: "graph", cls: "dg--md", pan: true, zoom: true, legend: false, wrap: false, minFit: 0.6, align: "left", maxFit: 1, pad: { t: 30, r: 30, b: 70, l: 30 }, label: "Playground de auto-layout" });
   function draw(animate) {
     const s = D.normalize(raw, "graph").spec; viewer.setSpec(s, { animate: !!animate, fit: true });
     const L = D.autoLayout(s.nodes, s.edges, new Set()), by = {};

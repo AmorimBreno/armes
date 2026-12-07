@@ -52,7 +52,9 @@
   function initTheme() {
     let t = null;
     try { t = localStorage.getItem("armes-theme"); } catch (e) {}
-    if (t) document.documentElement.dataset.theme = t;
+    /* só "light" e "dark" valem; qualquer outra coisa (valor corrompido ou editado à mão) volta ao automático e a chave é apagada */
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    else if (t !== null) { delete document.documentElement.dataset.theme; try { localStorage.removeItem("armes-theme"); } catch (e) {} }
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-theme-toggle]");
       if (!b) return;

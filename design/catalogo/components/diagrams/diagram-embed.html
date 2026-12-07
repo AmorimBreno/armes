@@ -70,7 +70,7 @@
     <h2>O que dispara</h2>
     <dl class="fires">
       <dt>Mostrar um diagrama no whiteboard ou no chat <span class="tag tag--prop">proposto</span></dt>
-      <dd><code>DiagramEmbed.mount(el, diagram, {"{ interactive: false }"})</code>. O <code>diagram</code> vem do evento SSE <code>diagram</code> (<code>{"{ id, kind, title, data }"}</code>); sem <code>data</code> usa o exemplo.</dd>
+      <dd><code>DiagramEmbed.mount(el, diagram, {"{ interactive: false }"})</code>. O <code>diagram</code> vem do evento SSE <code>diagram</code> (<code>{"{ id, kind, title, data }"}</code>); sem <code>data</code> nenhuma usa o exemplo do tipo do projeto (<code>AppData.get(projectId).kind</code>: web, mobile, hardware) ou, sem projeto, o do Armes; com <code>data</code> sem lista de nós mostra “Este diagrama não tem dados para desenhar.”.</dd>
       <dt>Abrir o diagrama em tela grande <span class="tag tag--prop">proposto</span></dt>
       <dd><code>DiagramEmbed.modal(diagram, {"{ onClose, onAsk }"})</code>. <code>onAsk(ids)</code> recebe os nós selecionados quando a pessoa pede "Perguntar sobre isto"; sem ele a barra de pergunta não aparece.</dd>
       <dt>Selecionar, arrastar, zoom, JSON da IA <span class="tag">local</span></dt>

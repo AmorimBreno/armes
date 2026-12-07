@@ -160,7 +160,7 @@
   /* ───────── auto-layout em camadas ─────────
      1) arestas de retorno por DFS; 2) camada = caminho mais longo; 3) linha por baricentro com a
      "espinha" (caminho principal) fixa na linha 0; 4) cada tipo de diagrama converte (camada, linha) em x,y. */
-  function autoLayout(nodes, edges, spine) {
+  function autoLayout(nodes, edges, spine, wrap) {
     const ids = nodes.map((n) => n.id), out = new Map(ids.map((i) => [i, []])), inn = new Map(ids.map((i) => [i, []]));
     edges.forEach((e, i) => { out.get(e.from).push({ to: e.to, i }); inn.get(e.to).push({ from: e.from, i }); });
     const state = new Map(), back = new Set();
@@ -189,7 +189,43 @@
       list.forEach((id) => row.set(id, asg.get(id) + shift));
     });
     const minRow = Math.min(0, ...row.values());
-    return { layer, row, back, maxLayer: max, minRow };
+    let ser = null;
+    if (wrap && nodes.length > wrap.minNodes && max + 1 > wrap.minLayers) {
+      ser = serpentine(layer, row, max + 1, wrap);
+      /* só quebra se o desenho couber maior numa tela de referência: fluxo com muitos nós por camada fica alto demais quebrado e não ganha nada */
+      const est = (w, h) => Math.min(wrap.ref.w / w, wrap.ref.h / h), rs = [...row.values()], ys = [];
+      row.forEach((r, id) => ys.push(r + ser.lines[ser.line.get(id)].y0));
+      const s1 = est(max * wrap.px + wrap.nw, (Math.max(...rs) - Math.min(...rs)) * wrap.py + wrap.nh);
+      const s2 = est(Math.max(...ser.col.values()) * wrap.px + wrap.nw, (Math.max(...ys) - Math.min(...ys)) * wrap.py + wrap.nh);
+      if (s2 < s1 * wrap.gain) ser = null;
+    }
+    return Object.assign({ layer, row, back, maxLayer: max, minRow }, ser);
+  }
+
+  /** Quebra em linhas (serpentina) de um fluxo/grafo comprido: as camadas se repartem em `lines` linhas de largura parecida e a
+      linha de baixo corre ao contrário, de modo que o último nó de uma fica logo abaixo do primeiro da seguinte (a ligação que
+      muda de linha é um traço curto na vertical). A quebra nunca corta um grupo ao meio. Devolve, por nó, a linha e a coluna, e por
+      linha o deslocamento vertical (em unidades de linha do layout) já com a folga `gapRows` entre elas. */
+  function serpentine(layer, row, nLayers, wrap) {
+    const nl = Math.ceil(nLayers / wrap.per), groups = wrap.groups || [];
+    const cut = (b) => groups.some((g) => { const ls = g.map((id) => layer.get(id)).filter((v) => v != null); return ls.length > 1 && Math.min(...ls) < b && Math.max(...ls) >= b; });
+    const starts = [0];
+    for (let k = 1; k < nl; k++) {
+      let b = Math.ceil((nLayers * k) / nl); const lim = nLayers - (nl - k);
+      for (let t = b; t <= lim; t++) if (!cut(t)) { b = t; break; }
+      starts.push(Math.max(b, starts[k - 1] + 1));
+    }
+    const lines = starts.map((s, k) => ({ from: s, to: (k + 1 < nl ? starts[k + 1] : nLayers) - 1, rev: k % 2 === 1 }));
+    const W = Math.max(...lines.map((ln) => ln.to - ln.from + 1)), line = new Map(), col = new Map();
+    let prevEnd = 0, off = 0;
+    lines.forEach((ln, k) => {
+      const len = ln.to - ln.from + 1, rs = [];
+      const start = ln.rev ? Math.min(W - 1, Math.max(len - 1, prevEnd)) : Math.min(W - len, Math.max(0, prevEnd)), dir = ln.rev ? -1 : 1;
+      layer.forEach((l, id) => { if (l < ln.from || l > ln.to) return; line.set(id, k); col.set(id, start + dir * (l - ln.from)); rs.push(row.get(id)); });
+      const lo = rs.length ? Math.min(...rs) : 0, hi = rs.length ? Math.max(...rs) : 0;
+      ln.y0 = off - lo; off += hi - lo + 1 + wrap.gapRows; prevEnd = start + dir * (len - 1);
+    });
+    return { lines, line, col };
   }
 
   /* ───────── construtores de nó ───────── */
@@ -421,7 +457,7 @@
   function legendSvg(key) { return `<svg viewBox="0 0 28 20" aria-hidden="true">${SWATCH[key] || ""}</svg>`; }
 
   /* ───────── Viewer ───────── */
-  const DEFAULTS = { kind: "architecture", pan: false, zoom: false, askBar: true, focusOnClick: false, maxFit: 1.2, minFit: 0.5, align: "center", pad: { t: 112, r: 64, b: 132, l: 64 }, legend: true, hint: null, interactive: true, flowColor: null, route: null };
+  const DEFAULTS = { kind: "architecture", pan: false, zoom: false, askBar: true, focusOnClick: false, maxFit: 1.2, minFit: 0.5, align: "center", pad: { t: 112, r: 64, b: 132, l: 64 }, legend: true, hint: null, interactive: true, flowColor: null, route: null, wrap: true };
 
   function Viewer(root, opts) {
     const o = (this.o = Object.assign({}, DEFAULTS, opts));
@@ -539,7 +575,12 @@
     if (!spec.nodes.length) { if (this._st) this.setState(...this._st); else this.setState("empty"); this._renderLegend(); this._syncSel(); this._fxBuild(); return; }
     const kind = spec.kind, byId = new Map(spec.nodes.map((n) => [n.id, n]));
     const spine = new Set(); spec.edges.forEach((e) => { if (e.main) { spine.add(e.from); spine.add(e.to); } });
-    const lay = autoLayout(spec.nodes, spec.edges, spine);
+    /* fluxo ou grafo comprido (mais de 7 nós e camadas demais para uma fila só) quebra em linhas, em serpentina; o resto não muda */
+    const flow = kind === "app-flow", wr = o.wrap && kind !== "architecture" ? {
+      minNodes: 7, minLayers: flow ? 6 : 7, per: 6, gapRows: flow ? 90 / (SH + 118) : 70 / 124, groups: (spec.groups || []).map((g) => g.members || []),
+      px: flow ? SW + 262 : 296, py: flow ? SH + 118 : 124, nw: flow ? SW : 200, nh: flow ? SH : 80, ref: { w: 700, h: 400 }, gain: 1.2
+    } : null;
+    const lay = autoLayout(spec.nodes, spec.edges, spine, wr);
     // passo do caminho principal (ordem das telas pelo caminho principal)
     if (kind === "app-flow") {
       const order = spec.nodes.filter((n) => spine.has(n.id)).sort((a, b) => lay.layer.get(a.id) - lay.layer.get(b.id)); order.forEach((n, i) => (n._step = i + 1));
@@ -553,6 +594,7 @@
       const l = lay.layer.get(n.id), r = lay.row.get(n.id) - 0;
       let pos;
       if (kind === "architecture") pos = { x: l * U.x + r * V.x, y: l * U.y + r * V.y };
+      else if (lay.lines) pos = { x: lay.col.get(n.id) * wr.px, y: (r + lay.lines[lay.line.get(n.id)].y0) * wr.py };
       else if (kind === "app-flow") pos = { x: l * (SW + 262), y: r * (SH + 118) };
       else pos = { x: l * 296, y: r * 124 };
       const auto = pos, man = this.manual[n.id] || (Number.isFinite(n.x) && Number.isFinite(n.y) ? { x: n.x, y: n.y } : null);
@@ -626,24 +668,30 @@
     });
     // ligações: portas espalhadas, curvas que contornam nós, caixas e títulos; depois rótulos sem colisão
     const slots = {};
-    const side = (e, i) => (lay.back.has(i) || e.from === e.to ? ["b", "b"] : ["r", "l"]);
+    /* em fluxo quebrado em linhas: "v" = a ligação muda de linha (sai por baixo e chega por cima, ou o inverso no retorno);
+       "w" = corre para a esquerda numa linha de volta. Sem quebra o modo é sempre nulo e nada muda. */
+    const lines = lay.lines, lineOf = (id) => (lines ? lay.line.get(id) : 0);
+    const modeOf = (e, i) => { if (!lines || e.from === e.to) return null; const a = lineOf(e.from), b = lineOf(e.to); return a !== b ? "v" : !lay.back.has(i) && lines[a].rev ? "w" : null; };
+    const side = (e, i) => { const m = modeOf(e, i); return m === "v" ? (lineOf(e.to) > lineOf(e.from) ? ["b", "t"] : ["t", "b"]) : m === "w" ? ["l", "r"] : lay.back.has(i) || e.from === e.to ? ["b", "b"] : ["r", "l"]; };
     spec.edges.forEach((e, i) => { const [s1, s2] = side(e, i); (slots[e.from + s1] = slots[e.from + s1] || []).push({ i, end: "from" }); (slots[e.to + s2] = slots[e.to + s2] || []).push({ i, end: "to" }); });
     const off = {};
     Object.keys(slots).forEach((k) => { const arr = slots[k]; arr.sort((a, b) => { const ea = spec.edges[a.i], eb = spec.edges[b.i]; const oa = this.nodes.get(a.end === "from" ? ea.to : ea.from), ob = this.nodes.get(b.end === "from" ? eb.to : eb.from); return oa.pos.y - ob.pos.y || oa.pos.x - ob.pos.x; }); arr.forEach((s, j) => { off[s.i + s.end] = (j - (arr.length - 1) / 2) * 16; }); });
-    const ports = (e, i, s1, s2, A, B) => {
-      const a1 = A.anch(s1), a2 = B.anch(s2), oa = A.spread && s1 !== "t" ? off[i + "from"] || 0 : 0, ob = B.spread && s2 !== "t" ? off[i + "to"] || 0 : 0;
-      let p1 = { x: A.pos.x + a1.x + (s1 === "b" ? oa : 0), y: A.pos.y + a1.y + (s1 === "b" ? 0 : oa) };
-      const p2 = { x: B.pos.x + a2.x + (s2 === "b" ? ob : 0), y: B.pos.y + a2.y + (s2 === "b" ? 0 : ob) };
-      if (e.fromHot && A.hot && A.hot[e.fromHot]) p1 = { x: A.pos.x + A.hot[e.fromHot].x, y: A.pos.y + A.hot[e.fromHot].y };
+    const ports = (e, i, s1, s2, A, B, vert, alt) => {
+      const a1 = A.anch(s1), a2 = B.anch(s2), oa = A.spread && !alt && (s1 !== "t" || vert) ? off[i + "from"] || 0 : 0, ob = B.spread && (s2 !== "t" || vert) ? off[i + "to"] || 0 : 0;
+      const hz = (s) => s === "b" || (vert && s === "t");
+      let p1 = { x: A.pos.x + a1.x + (hz(s1) ? oa : 0), y: A.pos.y + a1.y + (hz(s1) ? 0 : oa) };
+      const p2 = { x: B.pos.x + a2.x + (hz(s2) ? ob : 0), y: B.pos.y + a2.y + (hz(s2) ? 0 : ob) };
+      if (e.fromHot && A.hot && A.hot[e.fromHot] && !(vert && s1 === "t")) p1 = { x: A.pos.x + A.hot[e.fromHot].x, y: A.pos.y + A.hot[e.fromHot].y };
       return { p1, p2, a2 };
     };
     const geo = spec.edges.map((e, i) => {
       const A = this.nodes.get(e.from), B = this.nodes.get(e.to), back = lay.back.has(i) || e.from === e.to;
       // ligação de retorno: por baixo; se o desenho não for de cubos e algo atrapalhar, tenta por cima
-      const sides = back ? (A.kind !== "cube" && B.kind !== "cube" && e.from !== e.to ? [["b", "b"], ["t", "t"]] : [["b", "b"]]) : [["r", "l"]];
+      // mudando de linha: de preferência reto na vertical; se houver nó no caminho, sai pelo lado e contorna
+      const m = modeOf(e, i), sd = m ? side(e, i) : null, sides = m === "v" ? [sd, ["r", sd[1]], ["l", sd[1]]] : m ? [sd] : back ? (A.kind !== "cube" && B.kind !== "cube" && e.from !== e.to ? [["b", "b"], ["t", "t"]] : [["b", "b"]]) : [["r", "l"]];
       let best = null;
-      sides.forEach(([s1, s2]) => {
-        const pp = ports(e, i, s1, s2, A, B), rt = this._route(pp.p1, pp.p2, back, e, s1 === "t" ? -1 : 1);
+      sides.forEach(([s1, s2], k) => {
+        const pp = ports(e, i, s1, s2, A, B, m === "v", m === "v" && k > 0), rt = this._route(pp.p1, pp.p2, back, e, s1 === "t" ? -1 : 1, m, s1);
         if (!best || rt.score < best.rt.score) best = Object.assign(pp, { rt, back });
       });
       return best;
@@ -699,8 +747,9 @@
   /** Curva suave entre duas portas. Gera candidatas (arcos maiores, para cima e para baixo), mede quantos pontos
       caem em cima de outros nós, títulos de cubos e caixas de código, e fica com a primeira que não bate em nada
       (ou com a que bate menos). */
-  VP._route = function (p1, p2, back, e, dir) {
-    const dx = p2.x - p1.x, dy = p2.y - p1.y, P = (x, y) => ({ x, y });
+  VP._route = function (p1, p2, back, e, dir, mode, s1) {
+    /* mode "w": linha que corre para a esquerda (quebra em serpentina), a mesma curva espelhada; mode "v": muda de linha, na vertical */
+    const sx = mode === "w" ? -1 : 1, dx = (p2.x - p1.x) * sx, dy = p2.y - p1.y, P = (x, y) => ({ x, y });
     const meas = (segs) => {
       const c = mkCurve(p1, segs), len = c.len, N = Math.max(24, Math.min(110, Math.ceil(len / 7))), pts = [];
       for (let i = 0; i <= N; i++) pts.push(c.at((len * i) / N));
@@ -720,21 +769,28 @@
       return n;
     };
     const pick = (list) => { let best = null; for (const segs of list) { const r = meas(segs); r.score = score(r.pts); if (!best || r.score < best.score) best = r; if (!r.score) break; } return best; };
+    if (mode === "v") {
+      // sai de um lado e chega ao outro na vertical; se algo atrapalhar, arqueia para os lados
+      const sy = Math.sign(dy) || 1, kv = Math.max(36, Math.abs(dy) * 0.45), list = [];
+      if (s1 === "r" || s1 === "l") for (const k of [70, 130, 200]) list.push([[P(p1.x + (s1 === "r" ? k : -k), p1.y), P(p2.x, p2.y - sy * kv), p2]]);
+      else for (const bow of [0, 60, -60, 120, -120, 190, -190]) list.push([[P(p1.x + bow, p1.y + sy * kv), P(p2.x + bow, p2.y - sy * kv), p2]]);
+      return pick(list);
+    }
     if (back) {
       const up = dir < 0, ys = [64, 120, 190, 280].map((v) => (up ? Math.min(p1.y, p2.y) - v : Math.max(p1.y, p2.y) + v));
       return pick(ys.map((yb) => [[P(p1.x, yb), P(p2.x, yb), p2]]));
     }
     const k0 = Math.max(40, Math.min(220, Math.abs(dx) * 0.45));
     const mk = (bow, k) => {
-      if (dx < 48) { const kv = Math.max(40, Math.abs(dy) * 0.5) * (Math.sign(dy) || 1), o = 50 + bow + (k - k0) / 2; return [[P(p1.x + o, p1.y + kv), P(p2.x - o, p2.y - kv), p2]]; }
-      if (!bow) return [[P(p1.x + k, p1.y), P(p2.x - k, p2.y), p2]];
+      if (dx < 48) { const kv = Math.max(40, Math.abs(dy) * 0.5) * (Math.sign(dy) || 1), o = 50 + bow + (k - k0) / 2; return [[P(p1.x + sx * o, p1.y + kv), P(p2.x - sx * o, p2.y - kv), p2]]; }
+      if (!bow) return [[P(p1.x + sx * k, p1.y), P(p2.x - sx * k, p2.y), p2]];
       const m = P((p1.x + p2.x) / 2, (p1.y + p2.y) / 2 + bow), k2 = Math.max(30, Math.abs(dx) * 0.28);
-      return [[P(p1.x + k, p1.y), P(m.x - k2, m.y), m], [P(m.x + k2, m.y), P(p2.x - k, p2.y), p2]];
+      return [[P(p1.x + sx * k, p1.y), P(m.x - sx * k2, m.y), m], [P(m.x + sx * k2, m.y), P(p2.x - sx * k, p2.y), p2]];
     };
     const list = [];
     // alvo quase na vertical da origem: primeiro tenta "S" que sai longe e chega curto, subindo rente ao lado do título
     // (sem dar a volta por cima dele nem cruzá-lo)
-    if (dx >= 8 && dx < 90 && Math.abs(dy) > 70) for (const ko of [dx + 12, dx + 26, 52, 68]) for (const ki of [8, 16]) list.push([[P(p1.x + ko, p1.y), P(p2.x - ki, p2.y), p2]]);
+    if (dx >= 8 && dx < 90 && Math.abs(dy) > 70) for (const ko of [dx + 12, dx + 26, 52, 68]) for (const ki of [8, 16]) list.push([[P(p1.x + sx * ko, p1.y), P(p2.x - sx * ki, p2.y), p2]]);
     for (const k of [k0, Math.min(340, k0 * 1.9 + 30)]) for (const bow of [0, 56, -56, 110, -110, 170, -170]) list.push(mk(bow, k));
     return pick(list);
   };

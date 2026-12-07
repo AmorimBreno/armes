@@ -15,7 +15,9 @@
   position: relative; isolation: isolate; overflow: hidden; width: 100%; height: 100%; min-height: 360px;
   background: var(--surface-2);
   font-family: var(--font-ui); color: var(--ink);
+  user-select: none; -webkit-user-select: none;   /* o quadro é uma superfície, não um texto: Ctrl+A e o arrasto não selecionam letras do app */
 }
+.bf-win :is(input, textarea, [contenteditable="true"]), .bf-pg { user-select: text; -webkit-user-select: text; }
 .bf-vp { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity var(--dur-3) var(--ease-out), scale var(--dur-3) var(--ease-out); }
 .bf-vp.is-behind { opacity: .3; scale: .97; pointer-events: none; }
 .bf-world { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transform-origin: 0 0; }
@@ -62,6 +64,9 @@
 /* ═════ Barra de ferramentas (cópia de toolbar-blob-menu.html, prefixo bt-) ═════ */
 .bt-i { width: 24px; height: 24px; flex: none; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
 .bt-dock { position: absolute; z-index: 6; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); transition: transform var(--dur-3) var(--ease-out); }
+.bt-dock.is-tight { --bt-btn: 40px; }
+/* a 1ª medida e o redimensionar da janela posicionam sem animar */
+.bf-win.is-snap :is(.bt-dock, .bf-view, .bf-map) { transition: none; }
 .bt-pill { display: flex; align-items: center; gap: 4px; padding: var(--bt-pad); background: var(--tool-bg); border-radius: var(--r-chip); box-shadow: var(--e3); }
 .bt-props { position: absolute; left: calc(100% + 14px); top: 0; transform-origin: left center; transform: scale(calc(.9 + .1 * var(--pv, 0))); opacity: var(--pv, 0); gap: 0; }
 .bt-props.is-above { left: 0; top: auto; bottom: calc(100% + 14px); transform-origin: left bottom; }
@@ -172,7 +177,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
   .bf-crumbs { max-width: calc(100% - 300px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bf-vp, .bf-sub, .bf-toast, .bf-world.is-fly, .bf-world > .wc-card, .bf-sa, .bt-lf, .bt-pane, .bt-dock, .bf-win::after { transition-duration: 1ms !important; }
+  .bf-vp, .bf-sub, .bf-toast, .bf-world.is-fly, .bf-world > .wc-card, .bf-sa, .bt-lf, .bt-pane, .bt-dock, .bf-view, .bf-map, .bf-win::after { transition-duration: 1ms !important; }
   .bf-vp.is-behind, .bf-sub { scale: 1; }
   .bf-toast, .bf-toast.is-on { translate: -50% 0; }
   .wc-card.is-drop, .ws-stack.is-pop, .bf-sa__menu.is-on { animation: none; }
@@ -180,7 +185,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 }
 
 /* ═════ Vista: zoom, histórico, minimapa, alça de tamanho, seleção de traços ═════ */
-.bf-view { position: absolute; right: var(--s-4); bottom: var(--s-4); z-index: 6; display: flex; align-items: center; gap: 2px; padding: var(--s-1); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); }
+.bf-view { position: absolute; right: var(--s-4); bottom: var(--s-4); z-index: 6; display: flex; align-items: center; gap: 2px; padding: var(--s-1); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); translate: 0 calc(-1 * var(--bf-lift, 0px)); transition: translate var(--dur-3) var(--ease-out); }
 .bf-zbtn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-chip); color: var(--ink); transition: background var(--dur-1) var(--ease-out); }
 .bf-zbtn:hover { background: var(--surface-2); } .bf-zbtn:active { background: var(--surface-3); }
 .bf-zbtn[disabled] { opacity: .35; pointer-events: none; }
@@ -188,7 +193,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-zpct:hover { background: var(--surface-2); color: var(--ink); }
 .bf-view.is-compact :is(.bf-zpct, .bf-zsep) { display: none; }
 .bf-zsep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
-.bf-map { position: absolute; right: var(--s-4); bottom: calc(var(--s-4) + 44px + var(--s-3)); z-index: 6; width: 168px; height: 104px; border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2); overflow: hidden; cursor: pointer; }
+.bf-map { position: absolute; right: var(--s-4); bottom: calc(var(--s-4) + 44px + var(--s-3)); z-index: 6; width: 168px; height: 104px; border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2); overflow: hidden; cursor: pointer; translate: 0 calc(-1 * var(--bf-lift, 0px)); transition: translate var(--dur-3) var(--ease-out); }
 .bf-map[hidden] { display: none; }
 .bf-map__c { position: absolute; left: 0; top: 0; width: 168px; height: 104px; color: var(--ink-3); pointer-events: none; }
 .bf-map i { position: absolute; left: 0; top: 0; border-radius: 2px; background: var(--ink-3); opacity: .7; will-change: transform; pointer-events: none; }
@@ -196,6 +201,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-map.is-drag { cursor: grabbing; }
 .bf-handle { position: absolute; left: 0; top: 0; z-index: 8; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: nwse-resize; touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out); display: grid; place-items: center; color: var(--a-blue); }
 .bf-handle::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.bf-handle::before { content: ""; position: absolute; inset: -2px; }   /* área de toque de 26 px sem mudar o visual */
 .bf-handle.is-on { opacity: 1; visibility: visible; }
 .bt-draw .bt-hit { stroke: transparent; fill: none; pointer-events: none; }
 .bf-vp[data-tool="select"] .bt-draw .bt-hit { pointer-events: stroke; cursor: grab; }
@@ -229,7 +235,8 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-win.is-filedrop .bf-vp { background: color-mix(in srgb, var(--a-blue) 7%, transparent); }
 
 /* ── Anotação: painel de edição centrado (NotionEditor) ── */
-.bf-pg { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--s-5); background: color-mix(in srgb, var(--bg) 72%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+/* os modais (anotação, ver de perto, fotos) montam no corpo do projeto (#main), no mesmo nível do chat flutuante (z-index 20): ficam por cima dele e abaixo do topo do app (z-index 30) */
+.bf-pg { position: absolute; inset: 0; z-index: 25; font-family: var(--font-ui); color: var(--ink); display: grid; place-items: center; padding: var(--s-5); background: color-mix(in srgb, var(--bg) 72%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
 .bf-pg.is-on { opacity: 1; }
 .bf-pg__panel { width: min(720px, 100%); max-height: min(86%, 900px); height: 100%; display: flex; flex-direction: column; border-radius: var(--r-sheet); background: var(--surface); color: var(--ink); box-shadow: var(--e3); overflow: hidden; scale: .97; transition: scale var(--dur-2) var(--ease-out); }
 .bf-pg.is-on .bf-pg__panel { scale: 1; }
@@ -246,11 +253,11 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 @media (prefers-reduced-motion: reduce) { .bf-pg, .bf-pg__panel { transition-duration: 1ms !important; } }
 
 /* ── Ver de perto (item em destaque) e grade de fotos ── */
-.bf-fx { position: absolute; inset: 0; z-index: 3; background: color-mix(in srgb, var(--bg) 78%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); outline: none; overflow: hidden; }
+.bf-fx { position: absolute; inset: 0; z-index: 25; font-family: var(--font-ui); background: color-mix(in srgb, var(--bg) 78%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); outline: none; overflow: hidden; }
 .bf-fx.is-on { opacity: 1; }
 .bf-fx > .wc-card { position: absolute; left: 0; top: 0; transition: translate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out), rotate var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); --wc-shadow: var(--e3); cursor: default; }
 .bf-fx > .wc-card.is-selected, .bf-fx > .wc-card:focus-visible { outline: none; }
-.bf-fx--grid { z-index: 7; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+.bf-fx--grid { background: color-mix(in srgb, var(--bg) 88%, transparent); }
 .bf-fx__grid { position: absolute; inset: 84px var(--s-6) var(--s-6); overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-4); align-content: start; padding: var(--s-2); }
 .bf-fx__cell { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: var(--r-card); cursor: zoom-in; transition: scale var(--dur-2) var(--ease-out); }
 .bf-fx__cell:hover { scale: 1.03; }

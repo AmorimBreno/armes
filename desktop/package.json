@@ -12,7 +12,8 @@
     "build:fonts": "node scripts/build-fonts.mjs",
     "pack": "node scripts/pack.mjs",
     "smoke": "node tools/smoke.mjs",
-    "perf": "node tools/perf.mjs"
+    "perf": "node tools/perf.mjs",
+    "installer": "node scripts/make-installer.mjs"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
@@ -20,8 +21,40 @@
     "@fontsource/geist-mono": "^5.2.0",
     "@fontsource/instrument-sans": "^5.2.0",
     "electron": "45.3.1",
+    "electron-builder": "^26.18.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "puppeteer-core": "^24.0.0"
+  },
+  "build": {
+    "appId": "br.com.armes.desktop",
+    "productName": "Armes",
+    "copyright": "Armes",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/armes.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Armes",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Armes-Setup-${version}.exe"
+    }
   }
 }

@@ -1,0 +1,38 @@
+/* Armes · primeira abertura: modal da chave do OpenRouter.
+   Só tokens de shared/tokens.css. Abre e fecha pela mesma transição (opacity + transform), sem overshoot. */
+.fr { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: var(--s-5);
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  backdrop-filter: blur(16px) saturate(1.05); -webkit-backdrop-filter: blur(16px) saturate(1.05);
+  opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.fr.is-in { opacity: 1; }
+.fr__card { width: min(100%, 520px); display: grid; gap: var(--s-4); padding: var(--s-6); border-radius: var(--r-sheet); background: var(--surface); color: var(--ink); box-shadow: var(--e3);
+  opacity: 0; transform: translateY(8px); transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out); outline: none; }
+.fr.is-in .fr__card { opacity: 1; transform: none; }
+.fr__mark { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
+.fr h2 { margin: 0; font: 600 var(--fs-20)/var(--lh-tight) var(--font-display); letter-spacing: var(--track-display); }
+.fr__lead { margin: 0; color: var(--ink-2); font-size: var(--fs-14); line-height: var(--lh-body); }
+.fr__field { display: grid; gap: var(--s-2); font-size: var(--fs-14); font-weight: 500; }
+.fr__in { display: flex; align-items: center; gap: var(--s-2); border-radius: var(--r-control); background: var(--surface-2); padding: 0 var(--s-2) 0 var(--s-4); }
+.fr__in:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fr__in input { flex: 1 1 auto; min-width: 0; height: 48px; border: 0; background: transparent; color: var(--ink); font: 400 var(--fs-14) var(--font-mono); outline: none; }
+.fr__in input::selection { background: var(--surface-3); color: var(--ink); }
+.fr__in input::placeholder { color: var(--ink-3); font-family: var(--font-ui); }
+.fr__eye { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); cursor: pointer; transition: background var(--dur-1) var(--ease-out); }
+.fr__eye:hover { background: var(--surface-3); }
+.fr__eye:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fr__help { display: flex; align-items: center; gap: var(--s-2); margin: 0; color: var(--ink-3); font-size: var(--fs-12); line-height: var(--lh-body); }
+.fr__help a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.fr__help a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--s-1); }
+.fr__msg { min-height: 20px; margin: 0; display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--fs-14); line-height: var(--lh-body); color: var(--ink-2); }
+.fr__msg svg { flex: none; margin-top: 2px; }
+.fr__msg.is-err { color: var(--st-error-fg); }
+.fr__msg.is-ok { color: var(--st-done-fg); }
+.fr__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; }
+.fr__acts .btn { height: 44px; padding: 0 var(--s-5); }
+/* indicador de "verificando": anel que gira só enquanto espera a rede (o texto ao lado diz o estado) */
+.fr__ring { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--ink); animation: fr-spin 900ms linear infinite; }
+@keyframes fr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fr, .fr__card { transition: none; transform: none; }
+  .fr__ring { animation: none; border-top-color: var(--surface-3); }
+}

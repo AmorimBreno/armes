@@ -173,6 +173,8 @@
       body.innerHTML = global.NotionEditor.preview({ blocks: rest }, 6);
       if (global.NotionFormat && body.querySelector('[data-formula]')) global.NotionFormat.renderFormulas(body);
     } else rest.slice(0, 6).forEach((b) => { const p = plainOf(b.html); if (p) body.appendChild(el('p', 'wc-page__p', p)); });
+    /* a miniatura só mostra: os links dela não entram no Tab, não recebem clique nem rolam a prévia ao ganhar foco */
+    body.inert = true; body.querySelectorAll('a[href]').forEach((n) => { n.tabIndex = -1; });
     c.appendChild(body);
     c.setAttribute('aria-label', 'Anotação: ' + (t || 'sem título') + '. Duplo clique ou Enter abre o editor.');
     return c;

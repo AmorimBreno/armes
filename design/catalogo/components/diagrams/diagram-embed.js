@@ -5,7 +5,8 @@
    API: DiagramEmbed.mount(el, diagram, opts) -> { el, viewer, destroy(), setPaused(p), fit() }
         DiagramEmbed.modal(diagram, { onClose, onAsk, onSelect }) -> { close(), el }
         DiagramEmbed.sample(kind) | .kinds | .ready
-   diagram = { id, title, kind: 'architecture'|'flow'|'graph', data? } (data = JSON da IA; sem data usa o exemplo).
+   diagram = { id, title, kind: 'architecture'|'flow'|'graph', data? } (data = JSON da IA). Sem data nenhuma: exemplo pequeno do TIPO do projeto
+   (AppData.get(projectId).kind: web, mobile, hardware) ou, sem projeto, o exemplo do Armes. Com data inválida (sem lista de nós): aviso "não tem dados".
    Custo: a prévia anda só com transform/opacity (pontos no compositor); some do relógio quando sai da tela ou a janela some. */
 (function (global) {
   "use strict";
@@ -145,30 +146,213 @@
     docs: { name: "Redator", role: "docs", cost: 0.006, out: "Dispensado: nenhum contrato mudou, então não há o que documentar." },
     fix: { name: "Corretor", role: "fix", cost: 0.028, out: "Ajustou o estado vazio da lista e rodou os testes de novo." }
   };
+  /* papéis da simulação: no exemplo do Armes o papel é o próprio id; nos exemplos por tipo de projeto cada papel tem um id próprio */
   const SIM_IDS = ["plan", "approve", "par", "api", "ui", "docs", "join", "check", "fix", "end"];
+  const IDENT = SIM_IDS.reduce((m, r) => { m[r] = r; return m; }, {});
+  const stepsFor = (map) => STEPS.map((s) => s.map(([r, st]) => [(map && map[r]) || r, st]));
 
   function sample(kind) { const k = KINDS[kind] ? kind : kind === "app-flow" ? "flow" : "architecture"; return clone(SAMPLES[k]); }
 
-  /* o JSON que o kit entende: data > o próprio diagrama (se já traz nós) > exemplo */
-  function rawOf(diagram) {
-    const k = kindOf(diagram);
-    let r = diagram && diagram.data && diagram.data.nodes ? diagram.data : diagram && diagram.nodes ? diagram : null;
-    r = r ? clone(r) : sample(k);
-    r.kind = KINDS[k].internal;
+  /* ───────── exemplos por tipo de projeto ─────────
+     Quando o diagrama NÃO traz `data`, o exemplo fala do tipo do projeto (web, mobile, hardware) em vez do próprio Armes:
+     pequeno (5 a 8 nós), nomes em português e o nome do projeto no título. O grafo usa os mesmos papéis do exemplo do Armes
+     (plan, approve, par, api, ui, docs, join, check, fix, end), cada um com o seu id, para a simulação continuar valendo. */
+  const nd = (id, type, label, sub, desc, extra) => Object.assign({ id, type, label, sub, desc }, extra || {});
+  const ed = (from, to, label, extra) => Object.assign({ from, to, label }, extra || {});
+  const sc = (id, label, sub, desc, blocks) => ({ id, label, sub, desc, screen: { blocks } });
+  const PLAN_EDGES = [["plan", "approve"], ["approve", "par"], ["par", "api"], ["par", "ui"], ["par", "docs"], ["api", "join"], ["ui", "join"], ["docs", "join"], ["join", "check"], ["check", "fix", "não"], ["fix", "check", "de novo"], ["check", "end", "sim"]];
+  function planOf(key, name, P) {
+    const id = (r) => (P.ids && P.ids[r]) || r, map = SIM_IDS.reduce((m, r) => { m[r] = id(r); return m; }, {});
+    const t = (r, type, tier) => Object.assign({ id: id(r), type, label: P.labels[r], status: "pending" }, tier ? { tier, agentId: "ag-" + id(r) } : {});
+    return {
+      ids: map, agents: P.agents,
+      data: {
+        id: "graph-" + key, kind: "graph", title: "Plano de execução de " + name, runId: "run-demo-1",
+        nodes: [t("plan", "task", "heavy"), t("approve", "approval"), t("par", "parallel"), t("api", "task", "medium"), t("ui", "task", "medium"), t("docs", "task", "light"), t("join", "join"), t("check", "route"), t("fix", "loop", "medium"), t("end", "end")],
+        edges: PLAN_EDGES.map(([a, b, l]) => (l ? { from: id(a), to: id(b), label: l } : { from: id(a), to: id(b) }))
+      }
+    };
+  }
+  const SHARED_LABELS = { approve: "Aprovar o plano", par: "Dividir o trabalho", join: "Reunir resultados", fix: "Corrigir (até 3x)", end: "Concluir" };
+  const PROJECT_SAMPLES = {
+    web: {
+      architecture: (name) => ({ data: {
+        id: "arch-web", kind: "architecture", title: "Arquitetura de " + name,
+        nodes: [
+          nd("browser", "client", "Navegador", "front-end", "O que a pessoa vê e usa: páginas, formulários e botões. Só fala com a API, nunca direto com o banco."),
+          nd("api", "api", "API", "regras do negócio", "Recebe os pedidos do navegador, aplica as regras e responde. É o nó que todo fluxo atravessa.",
+            { accent: "violet", detail: { title: "POST /api/pedidos", lines: ["{ \"itens\": [ … ],", "  \"entrega\": \"retirada\" }"], side: "br" } }),
+          nd("auth", "service", "Autenticação", "login e sessão", "Confere quem está entrando e guarda a sessão. A API só atende quem passou por aqui."),
+          nd("db", "db", "Banco de dados", "dados do projeto", "Guarda o que precisa durar: contas, itens e pedidos. Só a API lê e grava aqui."),
+          nd("pay", "external", "Pagamento", "serviço externo", "Serviço que cobra e confirma o pagamento. A API pede a cobrança e espera o aviso de volta."),
+          nd("mail", "queue", "Fila de avisos", "e-mail e notificações", "Segura os avisos que saem do site, para um e-mail lento não atrasar a resposta da página.")
+        ],
+        edges: [ed("browser", "api", "requisição HTTPS", { flow: true }), ed("api", "auth", "confere o login"), ed("api", "db", "lê e grava", { flow: true }), ed("api", "pay", "cobra", { flow: true }), ed("api", "mail", "enfileira avisos")]
+      } }),
+      flow: (name) => ({ data: {
+        id: "flow-web", kind: "flow", title: "Fluxo de telas de " + name,
+        nodes: [
+          sc("home", "Início", "/", "A primeira tela: apresenta o site e leva para o que a pessoa veio fazer.", [{ k: "title" }, { k: "hero" }, { k: "chips", n: 3 }, { k: "button", id: "btn-start" }]),
+          sc("list", "Lista de itens", "/itens", "Os itens em grade, com filtros no topo. Tocar num item abre o detalhe.", [{ k: "title" }, { k: "chips", n: 3 }, { k: "tiles", n: 4, id: "tiles" }]),
+          sc("detail", "Detalhe do item", "/itens/:id", "Foto grande, descrição e o botão de adicionar ao carrinho.", [{ k: "hero" }, { k: "title" }, { k: "text" }, { k: "button", id: "btn-add" }]),
+          sc("cart", "Carrinho", "/carrinho", "O que a pessoa escolheu até agora, com o total e o botão de finalizar.", [{ k: "title" }, { k: "list", n: 3 }, { k: "progress" }, { k: "button", id: "btn-pay" }]),
+          sc("pay", "Pagamento", "/pagamento", "Escolha da forma de pagar e confirmação dos dados.", [{ k: "title" }, { k: "cards", n: 2 }, { k: "text" }, { k: "button", id: "btn-confirm" }]),
+          sc("done", "Confirmação", "/pedido", "Mostra que deu certo e para onde ir em seguida.", [{ k: "title" }, { k: "text" }, { k: "list", n: 2 }, { k: "button", soft: true, id: "btn-back" }])
+        ],
+        edges: [
+          ed("home", "list", "Ver os itens", { gesture: "tap", fromHot: "btn-start", main: true }), ed("list", "detail", "Abrir um item", { gesture: "tap", fromHot: "tiles", main: true }),
+          ed("detail", "cart", "Adicionar", { gesture: "tap", fromHot: "btn-add", main: true }), ed("cart", "pay", "Finalizar", { gesture: "tap", fromHot: "btn-pay", main: true }),
+          ed("pay", "done", "Confirmar", { gesture: "hold", fromHot: "btn-confirm", main: true }), ed("cart", "list", "Continuar vendo", { gesture: "swipe-right" })
+        ],
+        groups: [{ id: "compra", label: "Compra", members: ["detail", "cart", "pay"] }]
+      } }),
+      graph: (name) => planOf("web", name, {
+        ids: { ui: "front" },
+        labels: Object.assign({ plan: "Planejar", api: "Construir a API", ui: "Construir as telas", docs: "Atualizar os docs", check: "Testes passam?" }, SHARED_LABELS),
+        agents: {
+          plan: { name: "Planejador", role: "plan", cost: 0.082, out: "Plano em 3 frentes: telas, API e documentação. As telas dependem da API; a documentação só muda se o contrato mudar." },
+          api: { name: "Construtor de API", role: "implement", cost: 0.041, out: "Criou as rotas e os tipos das respostas. Sem mudança em contratos que já existiam." },
+          ui: { name: "Construtor de telas", role: "implement", cost: 0.036, out: "Montou as telas com lista e formulário, e os estados vazio e erro." },
+          docs: { name: "Redator", role: "docs", cost: 0.006, out: "Dispensado: nenhum contrato mudou, então não há o que documentar." },
+          fix: { name: "Corretor", role: "fix", cost: 0.028, out: "Ajustou o estado vazio da lista e rodou os testes de novo." }
+        }
+      })
+    },
+    mobile: {
+      architecture: (name) => ({ data: {
+        id: "arch-mobile", kind: "architecture", title: "Arquitetura de " + name,
+        nodes: [
+          nd("store", "external", "Loja de apps", "Google Play e App Store", "Onde o app é publicado e atualizado. Não participa do uso diário, só da entrega."),
+          nd("app", "client", "Aplicativo", "no celular", "O app instalado no aparelho. Guarda tudo no próprio celular e só sincroniza quando há rede."),
+          nd("local", "db", "Armazenamento local", "no aparelho", "Guarda os registros no celular, para o app funcionar sem internet. O que mudou é enviado à API quando a rede volta."),
+          nd("api", "api", "API", "sincronização", "Recebe o que mudou no aparelho, confere e devolve o que mudou nos outros.",
+            { accent: "violet", detail: { title: "POST /api/sincronizar", lines: ["{ \"desde\": \"2026-12-01\",", "  \"registros\": [ … ] }"], side: "br" } }),
+          nd("db", "db", "Banco de dados", "na nuvem", "A cópia de referência dos dados. Quem troca de celular recupera tudo daqui."),
+          nd("push", "queue", "Notificações", "push", "Avisa o aparelho de algo novo, mesmo com o app fechado. Passa pelos serviços do Android e do iOS.")
+        ],
+        edges: [ed("store", "app", "instala e atualiza"), ed("app", "local", "grava no aparelho", { flow: true }), ed("app", "api", "sincroniza", { flow: true }), ed("api", "db", "grava", { flow: true }), ed("api", "push", "dispara o aviso")]
+      } }),
+      flow: (name) => ({ data: {
+        id: "flow-mobile", kind: "flow", title: "Fluxo de telas de " + name,
+        nodes: [
+          sc("splash", "Abertura", "/abertura", "A primeira tela do app: logo e uma frase curta. Um toque leva para a entrada.", [{ k: "hero" }, { k: "title" }, { k: "text" }, { k: "button", id: "btn-go" }]),
+          sc("login", "Entrar", "/entrar", "Entrar com e-mail ou criar a conta. Dá para pular e usar sem conta.", [{ k: "title" }, { k: "cards", n: 2 }, { k: "text" }, { k: "button", id: "btn-login" }]),
+          sc("home", "Início", "/inicio", "O resumo do dia e os últimos registros. O botão grande cria um registro novo.", [{ k: "title" }, { k: "tiles", n: 2, id: "tiles" }, { k: "list", n: 2 }, { k: "button", id: "btn-new" }]),
+          sc("new", "Novo registro", "/registro/novo", "Formulário curto, pensado para preencher com uma mão só.", [{ k: "title" }, { k: "cards", n: 2 }, { k: "chips", n: 3 }, { k: "button", id: "btn-save" }]),
+          sc("history", "Histórico", "/historico", "Todos os registros em lista, do mais novo para o mais antigo.", [{ k: "title" }, { k: "tabs" }, { k: "list", n: 4 }]),
+          sc("settings", "Ajustes", "/ajustes", "Conta, lembretes e tema do app.", [{ k: "title" }, { k: "list", n: 3 }, { k: "button", soft: true, id: "btn-out" }])
+        ],
+        edges: [
+          ed("splash", "login", "Começar", { gesture: "tap", fromHot: "btn-go", main: true }), ed("login", "home", "Entrar", { gesture: "tap", fromHot: "btn-login", main: true }),
+          ed("home", "new", "Novo registro", { gesture: "tap", fromHot: "btn-new", main: true }), ed("new", "history", "Salvar", { gesture: "tap", fromHot: "btn-save", main: true }),
+          ed("home", "settings", "Abrir ajustes", { gesture: "swipe-left" }), ed("history", "home", "Voltar", { gesture: "swipe-right" })
+        ]
+      } }),
+      graph: (name) => planOf("mobile", name, {
+        ids: { ui: "app", docs: "store" },
+        labels: Object.assign({ plan: "Planejar", api: "Construir a API", ui: "Construir o app", docs: "Preparar a loja", check: "Testes passam?" }, SHARED_LABELS),
+        agents: {
+          plan: { name: "Planejador", role: "plan", cost: 0.079, out: "Plano em 3 frentes: telas do app, API e publicação. O app só chama a API quando há rede; o resto funciona sem conexão." },
+          api: { name: "Construtor de API", role: "implement", cost: 0.039, out: "Criou as rotas de sincronização e o tipo de cada registro." },
+          ui: { name: "Construtor de telas", role: "implement", cost: 0.044, out: "Montou as telas de entrada, início e histórico, com os estados vazio e sem conexão." },
+          docs: { name: "Redator", role: "docs", cost: 0.007, out: "Dispensado por enquanto: textos e capturas da loja de apps só entram na entrega." },
+          fix: { name: "Corretor", role: "fix", cost: 0.026, out: "Ajustou o estado sem conexão e rodou os testes no emulador de novo." }
+        }
+      })
+    },
+    hardware: {
+      architecture: (name) => ({ data: {
+        id: "arch-hardware", kind: "architecture", title: "Arquitetura de " + name,
+        nodes: [
+          nd("power", "service", "Alimentação", "bateria e regulador", "Entrega a tensão certa para a placa. Se ela cai, o microcontrolador reinicia antes de enviar a leitura."),
+          nd("sensor", "service", "Sensor", "temperatura e umidade", "Mede o ambiente e entrega o valor ao microcontrolador. Só mede quando o microcontrolador pede.", { icon: "eye" }),
+          nd("mcu", "service", "Microcontrolador", "firmware", "Roda o firmware: lê o sensor, decide se passou do limite e manda o resultado pelo rádio. Dorme entre as medições para poupar bateria.",
+            { icon: "code", accent: "violet", detail: { title: "Leitura enviada", lines: ["{ \"temp\": 24.5,", "  \"umid\": 61 }"], side: "br" } }),
+          nd("radio", "service", "Rádio Wi-Fi", "envio das leituras", "Leva a leitura até a internet. É o que mais gasta bateria, então só liga na hora de enviar.", { icon: "link" }),
+          nd("cloud", "external", "Servidor", "recebe e guarda", "Recebe as leituras, guarda o histórico e dispara o aviso quando passa do limite."),
+          nd("app", "client", "Aplicativo", "no celular", "Mostra as leituras e os alertas, e deixa mudar o limite sem mexer na placa.")
+        ],
+        edges: [ed("power", "mcu", "alimenta"), ed("sensor", "mcu", "leitura", { flow: true }), ed("mcu", "radio", "envia", { flow: true }), ed("radio", "cloud", "Wi-Fi", { flow: true }), ed("cloud", "app", "avisa", { flow: true })]
+      } }),
+      flow: (name) => ({ data: {
+        id: "flow-hardware", kind: "flow", title: "Fluxo do aplicativo de " + name,
+        nodes: [
+          sc("pair", "Parear a placa", "/parear", "Liga o app à placa pela primeira vez, lendo o código que ela mostra.", [{ k: "hero" }, { k: "title" }, { k: "text" }, { k: "button", id: "btn-pair" }]),
+          sc("panel", "Painel de leituras", "/painel", "As medidas de agora, com o nível da bateria e a força do sinal.", [{ k: "title" }, { k: "tiles", n: 2, id: "tiles" }, { k: "progress" }, { k: "button", soft: true, id: "btn-hist" }]),
+          sc("history", "Histórico", "/historico", "Como as medidas variaram ao longo das horas e dos dias.", [{ k: "title" }, { k: "graph" }, { k: "list", n: 3 }]),
+          sc("alerts", "Alertas", "/alertas", "Os avisos enviados quando uma medida passou do limite.", [{ k: "title" }, { k: "list", n: 4 }, { k: "button", id: "btn-limit" }]),
+          sc("limits", "Limites", "/limites", "Onde se escolhe a partir de qual valor o app deve avisar.", [{ k: "title" }, { k: "cards", n: 2 }, { k: "text" }, { k: "button", id: "btn-save" }])
+        ],
+        edges: [
+          ed("pair", "panel", "Parear", { gesture: "tap", fromHot: "btn-pair", main: true }), ed("panel", "history", "Ver o histórico", { gesture: "tap", fromHot: "btn-hist", main: true }),
+          ed("history", "alerts", "Abrir os alertas", { gesture: "swipe-left", main: true }), ed("alerts", "limits", "Mudar o limite", { gesture: "tap", fromHot: "btn-limit", main: true }),
+          ed("limits", "panel", "Salvar", { gesture: "tap", fromHot: "btn-save" })
+        ]
+      } }),
+      graph: (name) => planOf("hardware", name, {
+        ids: { api: "schem", ui: "firmware" },
+        labels: Object.assign({ plan: "Planejar a placa", api: "Desenhar a placa", ui: "Escrever firmware", docs: "Guia de montagem", check: "Medidas conferem?" }, SHARED_LABELS),
+        agents: {
+          plan: { name: "Planejador", role: "plan", cost: 0.085, out: "Plano em 3 frentes: esquemático, firmware e documentação de montagem. O firmware depende dos pinos que o esquemático escolher." },
+          api: { name: "Projetista da placa", role: "implement", cost: 0.052, out: "Ligou o sensor, o microcontrolador e a alimentação, e conferiu os níveis de tensão." },
+          ui: { name: "Construtor de firmware", role: "implement", cost: 0.047, out: "Escreveu a leitura do sensor e o envio pelo Wi-Fi, dormindo entre as medições." },
+          docs: { name: "Redator", role: "docs", cost: 0.006, out: "Dispensado: a lista de peças não mudou, então não há o que atualizar." },
+          fix: { name: "Corretor", role: "fix", cost: 0.031, out: "Ajustou o intervalo de leitura e rodou os testes na bancada de novo." }
+        }
+      })
+    }
+  };
+
+  /* ───────── o que o kit pode desenhar ─────────
+     Higiene do JSON antes do kit: `nodes` só com objetos de id (texto) único, `edges` só com `from` e `to` que existem,
+     grupos só com membros que existem. O resto (rótulo, tipo, status…) o próprio kit já tolera. */
+  const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+  const sid = (v) => (typeof v === "string" && v ? v : typeof v === "number" && isFinite(v) ? String(v) : null);
+  function tidy(r) {
+    const seen = new Set(), nodes = [];
+    (Array.isArray(r.nodes) ? r.nodes : []).forEach((n) => { const id = isObj(n) ? sid(n.id) : null; if (id == null || seen.has(id)) return; seen.add(id); nodes.push(n.id === id ? n : Object.assign({}, n, { id })); });
+    const edges = [];
+    (Array.isArray(r.edges) ? r.edges : []).forEach((e) => { if (!isObj(e)) return; const a = sid(e.from), b = sid(e.to); if (a != null && b != null && seen.has(a) && seen.has(b)) edges.push(e.from === a && e.to === b ? e : Object.assign({}, e, { from: a, to: b })); });
+    r.nodes = nodes; r.edges = edges;
+    r.groups = (Array.isArray(r.groups) ? r.groups : []).filter(isObj).map((g) => Object.assign({}, g, { members: (Array.isArray(g.members) ? g.members : []).filter((m) => seen.has(m)) })).filter((g) => g.members.length);
     return r;
   }
+  const validKind = (k) => !!KINDS[k] || k === "app-flow";
+  const EMPTY_MSG = "Este diagrama não tem dados para desenhar.";
 
   /* projeto de quem está olhando: a rota é a fonte de verdade; depois o que o app declarou */
   function projectIdOf(diagram, opts) {
     const m = /#\/p\/([^/?#]+)/.exec(location.hash || "");
     return (opts && opts.projectId) || (diagram && diagram.projectId) || (m && decodeURIComponent(m[1])) || (global.AppData && global.AppData.current) || null;
   }
+  function projectSample(k, diagram, opts) {
+    if (opts && opts.generic) return null;
+    const AD = global.AppData; let p = null;
+    try { const pid = projectIdOf(diagram, opts); p = AD && pid && AD.get ? AD.get(pid) : null; } catch (e) { p = null; }
+    const make = p && PROJECT_SAMPLES[p.kind] && PROJECT_SAMPLES[p.kind][k];
+    return make ? make(String(p.name || "o projeto").replace(/\s+/g, " ").trim()) : null;
+  }
+
+  /* o JSON que o kit entende: `data` > o próprio diagrama (se já traz nós) > exemplo do tipo do projeto (só sem `data` nenhuma).
+     `data` presente mas sem uma lista `nodes` (nula, vazia, texto…) NÃO vira exemplo: devolve { empty: true } e quem chama mostra o aviso.
+     Devolve { raw, ids, agents }: ids = papel da simulação -> id do nó; agents = agentes de mentira do grafo. */
+  function resolve(diagram, opts) {
+    const k = kindOf(diagram), d = isObj(diagram) ? diagram : null;
+    let r = null, ex = null;
+    if (d && d.data !== undefined) r = isObj(d.data) && Array.isArray(d.data.nodes) ? d.data : null;
+    else if (d && Array.isArray(d.nodes)) r = d;
+    else if (d && validKind(d.kind)) { ex = projectSample(k, d, opts); r = ex ? ex.data : sample(k); }
+    if (!r) return { empty: true };
+    try { r = tidy(clone(r)); } catch (e) { return { empty: true }; }
+    r.kind = KINDS[k].internal;
+    return { raw: r, ids: ex && ex.ids || IDENT, agents: ex && ex.agents || AGENTS };
+  }
 
   /* ───────── mount ───────── */
   function mount(host, diagram, opts) {
     opts = Object.assign({ interactive: false, fit: true }, opts || {});
-    diagram = diagram || { kind: "architecture" };
-    const kind = kindOf(diagram), title = diagram.title || KINDS[kind].label;
+    diagram = isObj(diagram) ? diagram : {};
+    const kind = kindOf(diagram), title = typeof diagram.title === "string" && diagram.title ? diagram.title : KINDS[kind].label;
     const el = document.createElement("div");
     el.className = "dge dge--" + (opts.interactive ? "live" : "preview") + " dge--" + kind;
     if (!opts.interactive) {
@@ -195,8 +379,12 @@
     ready().then(() => {
       if (dead) return;
       wait.remove();
-      try { opts.interactive ? live(inst, stage, diagram, kind, opts, cleanups) : preview(inst, stage, diagram, kind, opts, cleanups); }
-      catch (err) { console.error("[DiagramEmbed]", err); wait.textContent = "Não foi possível desenhar este diagrama."; el.appendChild(wait); }
+      try {
+        const src = resolve(diagram, opts);
+        if (src.empty || (!opts.interactive && !src.raw.nodes.length)) { inst.empty = true; wait.textContent = EMPTY_MSG; el.appendChild(wait); return; }   /* sem dados: aviso claro, nunca o exemplo de outro projeto */
+        opts.interactive ? live(inst, stage, diagram, kind, opts, cleanups, src) : preview(inst, stage, diagram, kind, opts, cleanups, src);
+      }
+      catch (err) { console.error("[DiagramEmbed]", err); while (cleanups.length) { try { cleanups.pop()(); } catch (e) { /* ok */ } } if (inst.viewer) { try { inst.viewer.destroy(); } catch (e) { /* ok */ } inst.viewer = null; } stage.textContent = ""; wait.textContent = "Não foi possível desenhar este diagrama."; el.appendChild(wait); }
     }, () => { if (!dead) wait.textContent = "Não foi possível carregar o diagrama."; });
     return inst;
   }
@@ -215,9 +403,9 @@
   /* prévia: o mesmo desenho, sem interação, com movimento leve contínuo.
      Arquitetura e fluxo: pontos de tráfego correndo pelas ligações (compositor, quase sem CPU).
      Execução: os estados avançam passo a passo e a ligação ativa ganha pontos. */
-  function preview(inst, stage, diagram, kind, opts, cleanups) {
+  function preview(inst, stage, diagram, kind, opts, cleanups, src) {
     const D = global.ArmesDiagram, still = reduce();
-    const raw = rawOf(diagram);
+    const raw = src.raw, steps = stepsFor(src.ids);
     if (kind !== "graph") raw.edges.forEach((e) => { e.flow = true; });   /* o fluxo corre em todas as ligações: é o "vídeo" */
     const v = new D.Viewer(stage, {
       kind: KINDS[kind].internal, interactive: false, legend: false, askBar: false, align: "center", flowTail: false,
@@ -238,8 +426,8 @@
     const reset = () => { raw.nodes.forEach((n) => { n.status = "pending"; }); v.patchStatus(D.normalize(raw, "graph").spec); };
     if (kind === "graph" && !raw.nodes.some((n) => n.status && n.status !== "pending")) {
       reset();
-      if (still) { for (let s = 0; s < 6; s++) apply(STEPS[s]); }
-      else tick = () => { if (i >= STEPS.length + 2) { i = 0; reset(); } else if (i < STEPS.length) apply(STEPS[i]); i++; };
+      if (still) { for (let s = 0; s < 6; s++) apply(steps[s]); }
+      else tick = () => { if (i >= steps.length + 2) { i = 0; reset(); } else if (i < steps.length) apply(steps[i]); i++; };
     }
 
     /* só anda enquanto visível na tela e na aba; fora disso para tudo (pontos e passos) */
@@ -258,9 +446,11 @@
   }
 
   /* completo: seleção (vira referência no chat), arrastar, painéis (JSON da IA, detalhes do nó) e, na execução, o resumo e a gaveta do agente */
-  function live(inst, stage, diagram, kind, opts, cleanups) {
+  function live(inst, stage, diagram, kind, opts, cleanups, src) {
     const D = global.ArmesDiagram, AD = global.AppData, h = D.h;
-    const raw = rawOf(diagram), internal = KINDS[kind].internal, dId = diagram.id || kind;
+    const raw = src.raw, internal = KINDS[kind].internal, dId = diagram.id || kind;
+    const map = src.ids, steps = stepsFor(map), agents = src.agents, roleOf = (id) => SIM_IDS.find((r) => map[r] === id);
+    const simOk = (r) => SIM_IDS.every((role) => r.nodes.some((n) => n.id === map[role]));
     const pid = projectIdOf(diagram, opts), source = "diagram:" + dId;
     const baseRaw = clone(raw);
     const hasStatus = kind === "graph" && raw.nodes.some((n) => n.status && n.status !== "pending");
@@ -285,8 +475,10 @@
     };
     const onAsk = (ids) => {
       emitSel(ids); keepSel = true;
-      if (AD && pid) AD.emit("ask-chat", { projectId: pid, items: ids.map(refOf), source });
-      if (opts.onAsk) opts.onAsk(ids, ids.map(refOf)); else focusComposer();
+      /* pedido ao chat: quem escuta (a casca) abre o chat se estiver fechado e põe os itens como contexto; sem ouvinte nada acontece */
+      const items = ids.map(refOf);
+      if (AD && pid && AD.emit) AD.emit("ask-chat", { projectId: pid, items, source, diagramId: diagram.id || null, diagramTitle: diagram.title || KINDS[kind].label });
+      if (opts.onAsk) opts.onAsk(ids, items); else focusComposer();
     };
 
     const base = {
@@ -329,7 +521,7 @@
     }
     const drawer = h("aside", { class: "dgdrawer", "aria-label": "Detalhes do nó" });
     const fmt = (c, est) => (est ? "~" : "") + "$" + c.toFixed(3).replace(".", ",");
-    const agentOf = (n) => AGENTS[n.id] || (n.agentId ? { name: "Agente de " + n.label.toLowerCase(), role: n.type, cost: 0.03, out: "Trabalho de “" + n.label + "” registrado pelo agente." } : null);
+    const agentOf = (n) => agents[roleOf(n.id)] || (n.agentId ? { name: "Agente de " + n.label.toLowerCase(), role: n.type, cost: 0.03, out: "Trabalho de “" + n.label + "” registrado pelo agente." } : null);
     function renderDrawer() {
       if (!openId) return; const n = spec.nodes.find((x) => x.id === openId); if (!n) { ov.close(); return; }
       const a = agentOf(n), st = n.status || "pending";
@@ -365,7 +557,7 @@
       const roS = new ResizeObserver(() => { const b = Math.ceil(sumEl.offsetHeight + 44); if (Math.abs(b - v.o.pad.b) > 2) { v.o.pad = Object.assign({}, v.o.pad, { b }); if (!v.touched) v.fit(false); } });
       roS.observe(sumEl); cleanups.push(() => roS.disconnect());
 
-      let startRaw = clone(baseRaw), r = startRaw, step = 0, playing = false, timer = null, stopped = null, canSim = !hasStatus && SIM_IDS.every((id) => raw.nodes.some((n) => n.id === id)), paused = false;
+      let startRaw = clone(baseRaw), r = startRaw, step = 0, playing = false, timer = null, stopped = null, canSim = !hasStatus && simOk(raw), paused = false;
       const nodeOf = (id) => r.nodes.find((n) => n.id === id);
       const setStatus = (id, s) => { const n = nodeOf(id); if (n && n.status !== s) n.status = s; };
       const waiting = () => r.nodes.find((n) => n.status === "waiting");
@@ -381,8 +573,8 @@
         else if (w) { hint.hidden = false; hint.innerHTML = D.iconSvg("user"); hint.appendChild(document.createTextNode("A execução está parada à espera da sua decisão em “" + w.label + "”. Clique no nó para decidir.")); }
         else hint.hidden = true;
         if (canSim) {
-          bStep.disabled = !!w || !!stopped || step >= STEPS.length; bPlay.disabled = !!w || !!stopped || step >= STEPS.length;
-          bPlay.innerHTML = D.iconSvg(playing ? "pause" : "play") + "<span>" + (playing ? "Pausar" : "Play") + "</span>"; bStep.innerHTML = D.iconSvg("step") + "<span>Passo</span>"; bReset.innerHTML = D.iconSvg("reset") + "<span>Reiniciar</span>";
+          bStep.disabled = !!w || !!stopped || step >= steps.length; bPlay.disabled = !!w || !!stopped || step >= steps.length;
+          bPlay.innerHTML = D.iconSvg(playing ? "pause" : "play") + "<span>" + (playing ? "Pausar" : "Reproduzir") + "</span>"; bStep.innerHTML = D.iconSvg("step") + "<span>Passo</span>"; bReset.innerHTML = D.iconSvg("reset") + "<span>Reiniciar</span>";
           bPlay.setAttribute("aria-label", playing ? "Pausar simulação" : "Rodar simulação");
         }
         act.hidden = !canSim;
@@ -393,10 +585,10 @@
       }
       const halt = () => { playing = false; clearInterval(timer); timer = null; renderSummary(); };
       function advance(force) {
-        if (stopped || step >= STEPS.length) return halt();
+        if (stopped || step >= steps.length) return halt();
         if (force !== true && waiting()) return;
-        STEPS[step].forEach(([id, s]) => setStatus(id, s)); step++;
-        if (step >= STEPS.length) halt();
+        steps[step].forEach(([id, s]) => setStatus(id, s)); step++;
+        if (step >= steps.length) halt();
         refresh();
       }
       const go = () => { if (timer || paused) return; playing = true; timer = setInterval(() => advance(), 1100); renderSummary(); };
@@ -405,23 +597,23 @@
           const w = waiting(); if (!w) return;
           if (kindOf === "approve") { advance(true); go(); }
           else if (kindOf === "reject") { setStatus(w.id, "error"); stopped = "Plano rejeitado (POST /api/decision reject, simulado). A execução parou."; halt(); refresh(); }
-          else { setStatus(w.id, "pending"); setStatus("plan", "running"); step = 1; refresh(); }
+          else { setStatus(w.id, "pending"); setStatus(map.plan, "running"); step = 1; refresh(); }
         },
         stop() { const n = r.nodes.find((x) => x.status === "running"); if (!n) return; stopped = "Parado por você (POST /api/stop, simulado)."; setStatus(n.id, "error"); halt(); refresh(); },
         /* JSON editado na aba da IA: vira o novo ponto de partida */
-        adopt(newRaw) { startRaw = clone(newRaw); canSim = !startRaw.nodes.some((n) => n.status && n.status !== "pending") && SIM_IDS.every((id) => startRaw.nodes.some((n) => n.id === id)); begin(false); },
+        adopt(newRaw) { startRaw = clone(newRaw); canSim = !startRaw.nodes.some((n) => n.status && n.status !== "pending") && simOk(startRaw); begin(false); },
         pause(p) { paused = p; if (p) { clearInterval(timer); timer = null; } else if (playing && !timer) { timer = setInterval(() => advance(), 1100); } }
       };
       /* começa no ponto em que o harness pede a sua decisão: dá para ver o nó esperando, abrir a gaveta e aprovar */
       function begin(animate) {
         halt(); stopped = null; step = 0; r = clone(startRaw);
-        if (canSim) { STEPS[0].concat(STEPS[1]).forEach(([id, s]) => setStatus(id, s)); step = 2; }
+        if (canSim) { steps[0].concat(steps[1]).forEach(([id, s]) => setStatus(id, s)); step = 2; }
         spec = D.normalize(r, "graph").spec; redraw(spec, animate); v.touched = false; v.fit(false); panel.update(r); renderSummary(); renderDrawer();
       }
       bPlay.addEventListener("click", () => (playing ? halt() : go())); bStep.addEventListener("click", () => { halt(); advance(); }); bReset.addEventListener("click", () => begin(true));
       act.append(bPlay, bStep, bReset);
       r = clone(startRaw);
-      if (canSim) { STEPS[0].concat(STEPS[1]).forEach(([id, s]) => setStatus(id, s)); step = 2; }
+      if (canSim) { steps[0].concat(steps[1]).forEach(([id, s]) => setStatus(id, s)); step = 2; }
       spec = D.normalize(r, "graph").spec; panel.update(r);
       cleanups.push(() => { clearInterval(timer); timer = null; });
       renderSummary();
@@ -445,8 +637,8 @@
   /* Abre e fecha com a mesma transição (opacity e transform, no compositor); dá para interromper nos dois sentidos:
      fechar no meio da abertura volta de onde estava, sem salto. O desenho monta depois do primeiro quadro, para a entrada não esperar o layout. */
   function modal(diagram, opts) {
-    opts = opts || {}; diagram = diagram || { kind: "architecture" };
-    const kind = kindOf(diagram), title = diagram.title || KINDS[kind].label, id = "dge-m" + ++MID;
+    opts = opts || {}; diagram = isObj(diagram) ? diagram : {};
+    const kind = kindOf(diagram), title = typeof diagram.title === "string" && diagram.title ? diagram.title : KINDS[kind].label, id = "dge-m" + ++MID;
     const prev = document.activeElement;
     const root = document.createElement("div"); root.className = "dge-modal";
     root.innerHTML = '<div class="dge-modal__card" role="dialog" aria-modal="true" aria-labelledby="' + id + '-t" tabindex="-1">' +
@@ -517,7 +709,7 @@
     (async () => {
       for (const k of ["architecture", "flow", "graph"]) {
         const box = document.createElement("div"); box.style.cssText = "width:100%;height:100%"; host.appendChild(box);
-        const inst = mount(box, { id: "dge-warm-" + k, kind: k, title: "" }, { interactive: false, fit: true });
+        const inst = mount(box, { id: "dge-warm-" + k, kind: k, title: "" }, { interactive: false, fit: true, generic: true });
         for (let i = 0; i < 40 && !inst.viewer; i++) await frame();
         await frame(); await frame(); await new Promise((r) => setTimeout(r, 120));
         inst.destroy(); box.remove();
@@ -525,7 +717,7 @@
       /* a aba interativa é grande (cerca de 950 x 800): a primeira pintura nesse tamanho é a mais cara (100 ms), então ela entra também */
       host.style.width = "951px"; host.style.height = "640px";
       const big = document.createElement("div"); big.style.cssText = "width:100%;height:100%"; host.appendChild(big);
-      const live = mount(big, { id: "dge-warm-live", kind: "architecture", title: "" }, { interactive: true, fit: true });
+      const live = mount(big, { id: "dge-warm-live", kind: "architecture", title: "" }, { interactive: true, fit: true, generic: true });
       for (let i = 0; i < 40 && !live.viewer; i++) await frame();
       await frame(); await frame(); await new Promise((r) => setTimeout(r, 150));
       live.destroy(); big.remove();

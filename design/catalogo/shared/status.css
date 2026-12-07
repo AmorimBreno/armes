@@ -18,7 +18,7 @@
   --st-draft-bg: #f1f3f6; --st-draft-fg: #374151; --st-run-bg: #feecd8; --st-run-fg: #ee7d1c;
   --st-review-bg: #ecf2fe; --st-review-fg: #1c5de2; --st-done-bg: #e7f8ee; --st-done-fg: #108a4b;
   --st-error-bg: #fdecec; --st-error-fg: #d1383d; --st-paused-bg: #eceef1; --st-paused-fg: #5b6470;
-  --icon-btn-bg: #ececec; --icon-btn-fg: #8a8a90;
+  --icon-btn-bg: #ececec; --icon-btn-fg: #76767c;
 }
 [data-scope="dark"] {
   color-scheme: dark; color: var(--ink);
@@ -70,6 +70,8 @@
 /* Atividade real: o meio círculo gira devagar; pausa quando [data-paused="true"] ou reduced-motion */
 .st[data-live="true"] > .st__spin, .st[data-live="true"] .st__spin { animation: st-spin 2.4s linear infinite; transform-origin: 50% 50%; }
 [data-paused="true"] .st__spin { animation-play-state: paused; }
+/* movimento reduzido: o ícone fica parado (o rótulo "Executando" já diz o estado); em 1 ms por volta ele só piscaria */
+@media (prefers-reduced-motion: reduce) { .st[data-live="true"] > .st__spin, .st[data-live="true"] .st__spin { animation: none; } }
 @keyframes st-spin { to { transform: rotate(360deg); } }
 
 /* Menu de troca de estado */

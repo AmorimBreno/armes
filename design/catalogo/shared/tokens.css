@@ -33,6 +33,9 @@
   --a-red: #e5484d;
   --a-violet: #6e56cf;
   --a-yellow: #f5c518;
+  /* Texto e ícone SOBRE um acento (--a-*, --pa-accent): quase preto, o único que passa de 3:1 em todos eles (branco falha em verde, laranja e amarelo).
+     Os acentos não mudam com o tema, então este também não. Sobre --ink use --ink-inverse (que troca com o tema). */
+  --on-accent: #0b0b0c;
 
   /* Cores dos agentes (blobs); uma por agente, nunca decorativas */
   --agent-gray: #7b7b7e;
@@ -107,7 +110,7 @@
   /* Barra de ferramentas escura (ref 17): preta, item ativo em círculo claro */
   --tool-bg: #1a1a1b; --tool-fg: #f2f2f3; --tool-fg-dim: #c9c9cc; --tool-active-bg: #f6f6f7; --tool-active-fg: #1a1a1b;
   /* Botões-ícone em squircle cinza (ref 19) */
-  --icon-btn-bg: #ececec; --icon-btn-fg: #8a8a90;
+  --icon-btn-bg: #ececec; --icon-btn-fg: #76767c;   /* 3,8:1 sobre o cinza (o #8a8a90 antigo dava 2,9:1); no escuro 5,4:1 */
 }
 :root[data-theme="dark"] {
   --st-draft-bg: #25272b;  --st-draft-fg: #c8ccd3;

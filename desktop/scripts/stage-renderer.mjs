@@ -2,7 +2,7 @@
 // Só para empacotar: copia para desktop/renderer APENAS o que o app final (components/app/app.html) usa:
 // as folhas de estilo e os scripts que ele carrega (e os @import do CSS). O catálogo, as páginas de estudo
 // e os fundamentos não entram no executável. Em desenvolvimento o app lê design/catalogo direto.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,4 +37,12 @@ for (const f of files) {
   mkdirSync(dirname(to), { recursive: true });
   cpSync(f, to);
 }
-console.log(`renderer/ pronto para empacotar: ${files.size} arquivos do app (sem catálogo nem páginas de estudo).`);
+// Imagens que os dados do app referenciam por JS (ex.: as referências do projeto Armes): não aparecem no HTML, então copia a pasta inteira.
+const ASSETS = join(SRC, "assets");
+let assetCount = 0;
+if (existsSync(ASSETS)) {
+  cpSync(ASSETS, join(OUT, "assets"), { recursive: true });
+  const count = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? count(join(d, e.name)) : 1), 0);
+  assetCount = count(join(OUT, "assets"));
+}
+console.log(`renderer/ pronto para empacotar: ${files.size} arquivos do app + ${assetCount} imagens (sem catálogo nem páginas de estudo).`);

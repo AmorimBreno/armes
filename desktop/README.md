@@ -9,8 +9,14 @@ O app final do Armes (a tela do harness em `design/catalogo/components/app/`) co
 
 O atalho chama `Armes.vbs`, que usa `scripts/launch.mjs`: instala (`npm install` em `desktop/`), empacota em `desktop/dist/Armes-win32-x64/Armes.exe` quando o design ou o código mudou, e abre o executável. Requisito: Node 22.13 ou mais novo. Erros ficam em `.armes/electron.log`.
 
+## Para quem só quer usar: instalador
+`npm run installer` gera `desktop/dist-installer/Armes-Setup-<versão>.exe`: um arquivo, dois cliques, sem administrador, com atalho na Área de Trabalho e no Menu Iniciar. Na primeira abertura o app pede a chave do OpenRouter numa janela e guarda tudo sozinho (a chave fica criptografada pelo Windows, só neste computador). Como publicar o instalador para outras pessoas baixarem, o aviso do SmartScreen e onde ficam os dados estão em **[DISTRIBUICAO.md](DISTRIBUICAO.md)**.
+
+## Projeto "Armes" dentro do app
+O app já abre com um projeto de exemplo real: o próprio Armes (bancadas, etapas, diagramas, estudos de desempenho, referências visuais e o quadro montado). Os dados vêm de `design/catalogo/components/app/seed/` (`armes-estrutura.js`, `armes-arquivos.js`, `armes-estudos.js`, `armes-diagramas.js`, montados por `seed-armes.js`). As imagens ficam em `design/catalogo/assets/armes/referencias/` e entram no executável.
+
 ## Atalhos dentro do app
-`Ctrl+N` novo projeto · `Ctrl+,` configurações · `Ctrl+Shift+H` todos os projetos · `F11` tela cheia · `Ctrl+R` recarregar · `Ctrl+0/+/-` zoom · `F12` ferramentas de desenvolvedor. A barra de menus aparece com `Alt`.
+`Ctrl+N` novo projeto · `Ctrl+,` configurações · `Ctrl+Shift+H` todos os projetos · `F11` tela cheia · `Ctrl+R` recarregar. O zoom da página é fixo (o app já se adapta à janela). `F12` (ferramentas de desenvolvedor) só existe ao rodar do código-fonte. A barra de menus aparece com `Alt`.
 
 ## Como funciona
 - `src/main.cjs` serve o design pelo protocolo `armes://app/`. Em desenvolvimento lê `design/catalogo/` ao vivo (editou, recarregou, viu); empacotado, lê a cópia em `renderer/`.
