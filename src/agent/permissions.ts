@@ -66,7 +66,7 @@ export const DEFAULT_POLICY: PermissionPolicy = {
     ask: ["rm", "mv", "cp", "git", "npm", "npx", "pnpm", "yarn", "pip", "pip3"],
     deny: [...PRIVILEGE, ...DESTRUCTIVE, ...SECRETS, ...SHELLS],
     network: false,
-    timeoutMs: 25_000,
+    timeoutMs: 120_000,
     maxOutputBytes: 1_000_000,
     scrubEnv: ["OPENROUTER_API_KEY", "TAVILY_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "NODE_TEST_CONTEXT"],
   },

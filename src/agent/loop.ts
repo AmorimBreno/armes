@@ -53,6 +53,8 @@ export interface AgentLoopOptions {
   dynamic?: (turn: number) => string;
   /** regra de parada: ao tentar encerrar com arquivo alterado e não testado, último bash falho ou sem nenhuma ferramenta usada, devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   verifyBeforeStop?: number;
+  /** muda o critério de verifyBeforeStop: só vale como verificado o último comando de teste, rodado depois da última edição, que passou (recusa e tempo esgotado são falha) */
+  verifyResult?: boolean;
   /** ao tentar encerrar sem ter escrito nenhuma verificação própria (script fora de src/ e test/, ou bash com script embutido), devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   requireOwnCheck?: number;
   /** injeta a cada turno uma mensagem curta com o orçamento (US$ e turnos) restante, como o Claude Code */
@@ -68,6 +70,10 @@ export interface AgentLoopHooks {
   /** depois de cada turno pago; pode devolver um motivo para parar (ex.: saídas repetidas) */
   onTurn?(t: { turn: number; message: AssistantMessage; usage: TurnUsage }): string | null | void;
   onDelta?(text: string): void;
+  /** grava a saída completa de um bash truncado e devolve o caminho */
+  spill?(output: string): string;
+  /** chamado quando o agente vai encerrar; um texto devolve o turno ao agente */
+  review?(): Promise<string | null>;
   onToolStart?(call: ToolCall): void;
   onToolEnd?(call: ToolCall, output: string, ms: number): void;
 }
@@ -93,6 +99,17 @@ export interface AgentLoopResult {
   truncatedResults: number;
 }
 
+const SCRATCH = /(^|\/)\.scratch\//;
+const TEST_CMD = /(^|[\s;&|(])(node(?!\s+(-v\b|--version))(\.exe)?\s|tsx\s|npm\s+(test|t|run)\b|npx\s+(jest|vitest|tsx)|pytest\b|python3?\s|go\s+test|cargo\s+test)/;
+const EDIT_CMD = /(>\s*|\btee\s+(-a\s+)?|\bsed\s+-i\b[^|;&]*\s)["']?(\.\/)?(src|test)\//;
+/** Tira o corpo dos here-docs, que não é comando. */
+const noHeredoc = (c: string) => c.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");
+
+/** Resultado de um bash de teste: recusa, tempo esgotado, saída diferente de 0 ou falha impressa contam como falha. */
+export const testPassed = (out: string) =>
+  !/^erro:/.test(out) && !/\[tempo esgotado\]|\[interrompido\]|\[exit (?!0\])/.test(out) &&
+  !/\b(\d*[1-9]\d* failed|FAILED|FAIL\b|Traceback|AssertionError|panic:)|(#|ℹ) fail [1-9]/.test(out);
+
 const textOf = (m: AssistantMessage) => m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
 
 export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {
@@ -105,6 +122,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   const t0 = Date.now();
   const age = new Map<number, number>();
   let dirty = false, lastBashFailed = false, nudges = 0, wrote = false, ownCheck = false, ownNudges = 0;
+  let lastTest: boolean | null = null;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
   for (let turn = 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
@@ -135,17 +153,24 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     msgs.push(a);
     const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
     if (!calls.length) {
-      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (dirty || lastBashFailed || !wrote)) {
+      const pending = o.verifyResult ? lastTest === null : dirty;
+      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || !wrote)) {
         nudges++;
         msgs.push({ role: "user", content: !wrote
           ? "Você ainda não gravou nenhum arquivo, então nada foi implementado no diretório. Use as ferramentas para gravar a solução (write_file ou edit_file) e rodar os testes."
-          : dirty ? "Você alterou arquivos depois do último comando. Antes de encerrar, rode os testes (ou o comando de verificação do projeto) e confirme o resultado; se falhar, corrija e rode de novo."
+          : pending ? "Você alterou arquivos depois do último comando. Antes de encerrar, rode os testes (ou o comando de verificação do projeto) e confirme o resultado; se falhar, corrija e rode de novo."
           : "O último comando terminou com erro. Não encerre ainda: leia a saída, corrija a causa e rode de novo até passar.", timestamp: Date.now() });
         continue;
       }
       if (o.requireOwnCheck && ownNudges < o.requireOwnCheck && !ownCheck) {
         ownNudges++;
         msgs.push({ role: "user", content: "Antes de encerrar, verifique por conta própria: o teste visível não cobre tudo. Escreva um script de verificação seu (fora de src/ e de test/, por exemplo em /tmp), com um oráculo local quando existir (o comportamento nativo do Node/JS, node:sqlite, uma versão por força bruta) e comparações em muitos casos, inclusive de borda e aleatórios, rode e corrija as divergências. Só então encerre.", timestamp: Date.now() });
+        continue;
+      }
+      const feedback = await h.review?.();
+      if (feedback) {
+        lastTest = null; dirty = true; nudges = 0;
+        msgs.push({ role: "user", content: feedback, timestamp: Date.now() });
         continue;
       }
       stop("done", "concluiu"); break;
@@ -159,13 +184,23 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const ts = Date.now();
       let out = await h.exec(c, o.signal);
       h.onToolEnd?.(c, out, Date.now() - ts);
-      if (c.name === "write_file" || c.name === "edit_file") { dirty = true; wrote = true; if (!/^(\.\/)?(src|test)\//.test(String((c.arguments as { path?: string }).path ?? "").split("\\").join("/"))) ownCheck = true; }
+      if (o.verifyResult) {
+        const { path = "", command = "" } = c.arguments as { path?: string; command?: string };
+        if ((c.name === "write_file" || c.name === "edit_file") && out.startsWith("ok:") && !SCRATCH.test(String(path).split("\\").join("/"))) { lastTest = null; wrote = true; }
+        if (c.name === "bash") {
+          const cmd = noHeredoc(String(command));
+          if (EDIT_CMD.test(cmd)) { lastTest = null; wrote = true; }
+          if (TEST_CMD.test(cmd)) lastTest = testPassed(out);
+        }
+      }
+      if (c.name === "write_file" || c.name === "edit_file") { dirty = true; if (!o.verifyResult) wrote = true; if (!/^(\.\/)?(src|test)\//.test(String((c.arguments as { path?: string }).path ?? "").split("\\").join("/"))) ownCheck = true; }
       if (c.name === "bash" && /<<|node\s+-e|python3?\s+-c|\/tmp\//.test(String((c.arguments as { command?: string }).command ?? ""))) ownCheck = true;
       if (c.name === "bash") { dirty = false; lastBashFailed = /\[exit [1-9]/.test(out) || /\b(\d+ failed|FAILED|FAIL\b|# fail [1-9]|Tests:\s+\d+ failed|error(\[E\d+\])?:|Traceback|AssertionError|panic:)/.test(out); }
       if (c.name === "bash") failedSig = /\[exit [1-9]/.test(out) ? out.slice(-300).replace(/\d+\.\d+/g, "N") : "";
       if (o.truncateChars && c.name === "bash" && out.length > o.truncateChars) {
         const k = Math.floor(o.truncateChars * 0.45);
-        out = `${out.slice(0, k)}\n... [${out.length - 2 * k} caracteres omitidos] ...\n${out.slice(-k)}`;
+        const file = h.spill?.(out);
+        out = `${out.slice(0, k)}\n... [${out.length - 2 * k} caracteres omitidos${file ? `; saída completa em ${file}` : ""}] ...\n${out.slice(-k)}`;
         r.truncatedResults++;
       }
       msgs.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: out }], isError: false, timestamp: Date.now() });

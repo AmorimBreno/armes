@@ -30,7 +30,11 @@ if (val("provider", "claude-cli") === "openrouter") {
 }
 if (TDIR) { const inner = streamer as unknown as { streamSimple: (...x: unknown[]) => unknown }; streamer = { streamSimple: (m: unknown, c: { messages: unknown[] }, o: unknown) => { lastCtx = c; return inner.streamSimple(m, c, o); } } as never; }
 try {
-  const r = await runLive(streamer, model, new Workspace(cwd, { policy: AUTONOMOUS_POLICY }), opts);
+  const r = await runLive(streamer, model, new Workspace(cwd, {
+    // até a v16 o ambiente era outro (bash de 25 s e edit_file antigo): mantido para as variantes continuarem comparáveis
+    policy: opts.parity ? AUTONOMOUS_POLICY : { ...AUTONOMOUS_POLICY, bash: { ...AUTONOMOUS_POLICY.bash, timeoutMs: 25_000 } },
+    legacyEdit: !opts.parity,
+  }), opts);
   if (TDIR && lastCtx) { const { mkdirSync, writeFileSync } = await import("node:fs"); mkdirSync(TDIR, { recursive: true }); writeFileSync(`${TDIR}/${cwd.split(/[\\/]/).pop()}.json`, JSON.stringify(lastCtx.messages, null, 1)); }
   console.log(JSON.stringify({ ok: true, ...r }));
 } catch (e) {

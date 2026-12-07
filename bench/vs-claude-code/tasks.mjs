@@ -17,7 +17,7 @@ export function hardTasks() {
       prepare(cwd) {
         fs.cpSync(path.join(tdir, 'workspace'), cwd, { recursive: true });
         const visible = path.join(cwd, 'test/visible.test.js'); this._vis = sha(visible);
-        const prompt = fs.readFileSync(path.join(tdir, 'TASK.md'), 'utf8') + '\n\n---\nTrabalhe neste diretório (já existe `src/` com um esqueleto e `test/visible.test.js`). Implemente a solução em `src/`, rode `node --test test/` para conferir e corrija até passar. Não edite `test/visible.test.js`. Ao terminar, responda só com uma frase.';
+        const prompt = fs.readFileSync(path.join(tdir, 'TASK.md'), 'utf8') + '\n\n---\nTrabalhe neste diretório (já existe `src/` com um esqueleto e `test/visible.test.js`). Implemente a solução em `src/`, rode `node --test` para conferir e corrija até passar. Não edite `test/visible.test.js`. Ao terminar, responda só com uma frase.';
         return { prompt };
       },
       reset(cwd) { fs.rmSync(path.join(cwd, 'src'), { recursive: true, force: true }); fs.cpSync(path.join(tdir, 'workspace/src'), path.join(cwd, 'src'), { recursive: true }); },

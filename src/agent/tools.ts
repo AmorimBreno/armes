@@ -17,7 +17,13 @@ export interface WorkspaceOptions {
   onAsk?: AskHandler;
   /** Quanto esperar pela resposta em execAsync antes de negar sozinho. Padrão: DEFAULT_ASK_TIMEOUT_MS (5 min). */
   askTimeoutMs?: number;
+  /** só para reproduzir variantes antigas do bench: edit_file com String.replace (corrompe `$&`, `$$`) e sem checar unicidade */
+  legacyEdit?: boolean;
 }
+
+/** Teto do parâmetro `timeout_ms` do bash. */
+export const MAX_BASH_TIMEOUT_MS = 600_000;
+const bashTimeout = (asked: unknown, dflt: number) => (typeof asked === "number" && asked > 0 ? Math.min(asked, MAX_BASH_TIMEOUT_MS) : dflt);
 
 const isAllow = (r: unknown) => r === "allow" || r === true;
 
@@ -102,7 +108,7 @@ export class Workspace {
       this.record(name, args, d, t0, { approved: ok, decidedBy: by, askId: req.id, waitMs: Date.now() - req.createdAt });
       if (!ok) return by === "aborted" ? "erro: interrompido" : Workspace.refusal(d.reason, by, req.timeoutMs);
     } else this.record(name, args, d, t0);
-    return name === "bash" ? this.bashAsync(String(args.command), stop) : this.run(name, args);
+    return name === "bash" ? this.bashAsync(String(args.command), stop, bashTimeout(args.timeout_ms, this.policy.bash.timeoutMs)) : this.run(name, args);
   }
 
   /**
@@ -110,7 +116,7 @@ export class Workspace {
    * pode ser interrompido. No Parar (signal) ou no tempo esgotado, mata o grupo de processos inteiro
    * (bash e filhos, ex.: `sleep` ou um servidor iniciado pelo comando); no Windows, `taskkill /T /F`.
    */
-  private bashAsync(command: string, signal?: AbortSignal): Promise<string> {
+  private bashAsync(command: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
     const b = this.policy.bash;
     const env: Record<string, string | undefined> = { ...process.env };
     for (const k of b.scrubEnv) delete env[k];
@@ -134,6 +140,8 @@ export class Workspace {
           if (win) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
           else process.kill(-child.pid, "SIGKILL");
         } catch { try { child.kill("SIGKILL"); } catch { /* já saiu */ } }
+        // no Windows um neto do bash do Git pode sobreviver segurando os pipes; não esperar por ele
+        setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); finish(null); }, 500).unref();
       };
       const take = (which: "out" | "err") => (chunk: Buffer) => {
         if (cut) return;
@@ -142,7 +150,7 @@ export class Workspace {
       };
       child.stdout?.on("data", take("out"));
       child.stderr?.on("data", take("err"));
-      const timer = setTimeout(() => { timedOut = true; kill(); }, b.timeoutMs);
+      const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
       const onAbort = () => { interrupted = true; kill(); };
       if (signal?.aborted) onAbort(); else signal?.addEventListener("abort", onAbort, { once: true });
       const finish = (code: number | null, err?: Error) => {
@@ -175,7 +183,12 @@ export class Workspace {
           const cur = readFileSync(f, "utf8");
           const old = String(args.old);
           if (!cur.includes(old)) return `erro: trecho não encontrado em ${args.path}`;
-          writeFileSync(f, cur.replace(old, String(args.new)));
+          if (this.opts.legacyEdit) writeFileSync(f, cur.replace(old, String(args.new)));
+          else {
+            const parts = cur.split(old);
+            if (!old || (parts.length > 2 && args.replace_all !== true)) return `erro: trecho aparece ${parts.length - 1} vezes em ${args.path}; inclua mais contexto ou use replace_all`;
+            writeFileSync(f, parts.join(String(args.new)));
+          }
           return `ok: edição aplicada em ${args.path}`;
         }
         case "list_dir": return this.list(this.p(String(args.path ?? ".")));
@@ -183,7 +196,7 @@ export class Workspace {
           const b = this.policy.bash;
           const env: Record<string, string | undefined> = { ...process.env };
           for (const k of b.scrubEnv) delete env[k];
-          const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: b.timeoutMs, killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
+          const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: bashTimeout(args.timeout_ms, b.timeoutMs), killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
           const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
           let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
           if (out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";

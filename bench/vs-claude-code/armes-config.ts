@@ -42,6 +42,12 @@ export function armesOptions(variant: string): LiveOptions {
     case "v15": { const b = armesOptions("v12"); return { ...b, system: b.system + REQ }; }
     // v16: v14 (raciocínio high) + oráculo/fuzz próprios (v13)
     case "v16": { const b = armesOptions("v14"); return { ...b, system: b.system + ORACLE, requireOwnCheck: 1 }; }
+    // v17: v12 com o ambiente em paridade (nenhuma frase nova de prompt)
+    case "v17": return { ...armesOptions("v12"), parity: true, truncateChars: 30000 };
+    // v18: v17 + parada pelo resultado do último teste
+    case "v18": return { ...armesOptions("v17"), verifyResult: true };
+    // v19: v18 + verificador independente no fim
+    case "v19": return { ...armesOptions("v18"), verifier: true };
     default: throw new Error(`variante desconhecida: ${variant}`);
   }
 }

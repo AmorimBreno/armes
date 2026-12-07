@@ -68,7 +68,7 @@ async function runArmes(model, variant, mode, cwd, prompt, provider = 'claude-cl
   fs.rmSync(pf, { force: true });
   let j = null; try { j = JSON.parse(r.so.trim().split('\n').filter(l => l.startsWith('{')).pop()); } catch {}
   if (!j || !j.ok) return { ...r, err: (j?.error || r.se || r.so).slice(0, 200) };
-  return { ...r, err: null, cost: j.costUsd, durationMs: j.wallMs, turns: j.turns, inTok: j.input, outTok: j.output, cacheRead: j.cacheRead, cacheWrite: j.cacheWrite, stop: j.stopReason, toolCalls: j.toolCalls };
+  return { ...r, err: null, cost: j.costUsd, durationMs: j.wallMs, turns: j.turns, inTok: j.input, outTok: j.output, cacheRead: j.cacheRead, cacheWrite: j.cacheWrite, stop: j.stopReason, toolCalls: j.toolCalls, verifierTurns: j.verifierTurns, verifierFound: j.verifierFound };
 }
 async function runPi(model, cwd, prompt, thinking = 'off') {
   const pf = path.join(os.tmpdir(), `pi-prompt-${process.pid}-${Math.random().toString(36).slice(2)}.txt`); fs.writeFileSync(pf, prompt);
@@ -96,10 +96,10 @@ async function one({ t, arm, mode, rep }) {
   const g = t.grade(cwd);
   const rec = { arm, kind, model, variant: variant ?? null, mode, task: t.id, source: t.source, rep, cost: r.cost, durationMs: r.durationMs, wallMs: r.wall, turns: r.turns, toolCalls: r.toolCalls ?? null,
     inTok: r.inTok, outTok: r.outTok, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, stop: r.stop, subagents: r.subagents ?? null,
-    pass: g.pass, visiblePass: g.visiblePass ?? null, tampered: g.tampered, forbidden: g.forbidden ?? false, loc: g.loc ?? null, userTurns: 1, userCorrections: 0, at: new Date().toISOString() };
+    pass: g.pass, visiblePass: g.visiblePass ?? null, tampered: g.tampered, forbidden: g.forbidden ?? false, loc: g.loc ?? null, userTurns: 1, userCorrections: 0, verifierTurns: r.verifierTurns, verifierFound: r.verifierFound, at: new Date().toISOString() };
   if (!g.pass) rec.tail = g.tail;
   fs.appendFileSync(out, JSON.stringify(rec) + '\n');
-  try { const dest = path.join(path.dirname(out), 'solutions', `${t.id}-${arm.replace(/:/g, '_')}-${mode}-${rep}`); fs.cpSync(cwd, dest, { recursive: true, filter: s => !/node_modules|target|__pycache__|\.pytest_cache/.test(s) }); } catch {}
+  try { const dest = path.join(path.dirname(out), 'solutions', `${t.id}-${arm.replace(/:/g, '_')}-${mode}-${rep}`); fs.cpSync(cwd, dest, { recursive: true, filter: s => !/node_modules|target|__pycache__|\.pytest_cache|\.scratch/.test(s) }); } catch {}
   try { fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }); } catch {};
   console.log(`${t.id} ${arm}/${mode}#${rep}: ${g.pass ? 'PASSA' : 'falha'} US$${(r.cost ?? 0).toFixed(3)} ${((r.durationMs ?? 0) / 1000).toFixed(0)}s turnos=${r.turns} acumulado=US$${spent.toFixed(2)}`);
 }

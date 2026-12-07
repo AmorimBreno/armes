@@ -1,4 +1,6 @@
 import { type AssistantMessage, type Context, type Model, type Tool } from "@earendil-works/pi-ai";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { runAgentLoop, type TurnDriver } from "./loop.js";
 import { dynamicBlock } from "./prefix.js";
 import { Workspace } from "./tools.js";
@@ -31,6 +33,12 @@ export interface LiveOptions {
   showBudget?: boolean;
   /** descrições de ferramenta com regras de uso (como o Claude Code) */
   richTools?: boolean;
+  /** v17, paridade de ambiente: sem `<estado>`, cwd no sistema, pasta .scratch/, timeout_ms, replace_all, saída completa em arquivo, x-session-id */
+  parity?: boolean;
+  /** v18, ver AgentLoopOptions.verifyResult */
+  verifyResult?: boolean;
+  /** v19: antes de encerrar, um verificador de contexto limpo testa o código e devolve divergências ao agente (uma vez) */
+  verifier?: boolean;
 }
 
 export const TOOLS: Tool[] = [
@@ -50,9 +58,22 @@ const RICH: Record<string, string> = {
 };
 export const RICH_TOOLS: Tool[] = TOOLS.map((t) => ({ ...t, description: RICH[t.name] ?? t.description }));
 
+const EXTRA_PARAMS: Record<string, Record<string, unknown>> = {
+  bash: { timeout_ms: { type: "number", description: "Tempo limite em ms (padrão 120000, máximo 600000)." } },
+  edit_file: { replace_all: { type: "boolean", description: "Troca todas as ocorrências." } },
+};
+/** As mesmas ferramentas com os parâmetros novos e a pasta de rascunho no lugar de /tmp. */
+const parityTools = (tools: Tool[]): Tool[] => tools.map((t) => {
+  const p = t.parameters as unknown as { properties: Record<string, unknown> };
+  return { ...t, description: t.description.replace("em /tmp", "em .scratch/"), parameters: { ...p, properties: { ...p.properties, ...EXTRA_PARAMS[t.name] } } as unknown as Tool["parameters"] };
+});
+
+const VERIFIER_SYSTEM = "Você é um verificador independente. Outra pessoa já implementou o enunciado no diretório atual. Não altere src/ nem test/. Escreva em .scratch/ testes próprios (casos de borda, propriedades e fuzz, comparando com um oráculo local ou uma versão por força bruta quando fizer sentido, e medindo o tempo em entradas grandes quando o enunciado citar limites) e rode. Não faça perguntas. Termine com `SEM DIVERGÊNCIAS` ou com `DIVERGÊNCIAS:` seguido de cada caso mínimo que reproduz o problema, o que o enunciado exige e o que o código fez.";
+
 export interface LiveResult {
   turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number;
   stopReason: string; wallMs: number; prunedResults: number; truncatedResults: number;
+  verifierTurns?: number; verifierFound?: boolean | null;
 }
 
 export interface Streamer {
@@ -60,11 +81,11 @@ export interface Streamer {
 }
 
 /** Adapta um `Streamer` do pi-ai (ou o falso dos testes) ao `TurnDriver` do loop. */
-export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: LiveOptions["reasoning"]): TurnDriver {
+export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: LiveOptions["reasoning"], sessionId?: string): TurnDriver {
   return {
     model: model?.id ?? "?",
     async turn(ctx, t) {
-      const stream = models.streamSimple(model, ctx, { reasoning, cacheRetention: "short", ...(t.signal ? { signal: t.signal } : {}) });
+      const stream = models.streamSimple(model, ctx, { reasoning, cacheRetention: "short", ...(sessionId ? { sessionId } : {}), ...(t.signal ? { signal: t.signal } : {}) });
       for await (const ev of stream) if (t.onDelta && (ev as { type?: string }).type === "text_delta") t.onDelta((ev as { delta: string }).delta);
       const a = await stream.result();
       return { message: a, usage: { input: a.usage.input, output: a.usage.output, cacheRead: a.usage.cacheRead, cacheWrite: a.usage.cacheWrite, costUsd: a.usage.cost.total } };
@@ -72,18 +93,52 @@ export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: 
   };
 }
 
-/** Loop do bench: o mesmo `runAgentLoop` do app, com as ferramentas síncronas do Workspace e o bloco dinâmico sintético. */
+/** Loop do bench: o mesmo `runAgentLoop` do app, com as ferramentas do Workspace. */
 export async function runLive(models: Streamer, model: Model<any>, ws: Workspace, o: LiveOptions): Promise<LiveResult> {
+  const base = o.richTools ? RICH_TOOLS : TOOLS;
+  const tools = o.parity ? parityTools(base) : base;
+  const env = o.parity ? `\n<ambiente>\ndiretório atual: ${ws.root.split("\\").join("/")}\nsistema: ${process.platform} (bash)\ndata: ${new Date().toISOString().slice(0, 10)}\n</ambiente>` : "";
+  if (o.parity) mkdirSync(`${ws.root}/.scratch`, { recursive: true });
+  let saved = 0;
+  const spill = o.parity ? (out: string) => { const f = `.scratch/saida-${++saved}.txt`; writeFileSync(`${ws.root}/${f}`, out); return f; } : undefined;
+  const exec = (c: { name: string; arguments: unknown }) => ws.execAsync(c.name, c.arguments as Record<string, unknown>);
+  const common = {
+    tools, repeatWindow: o.repeatWindow, truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens,
+    stablePrefix: o.stablePrefix, dynamic: o.parity ? undefined : dynamicBlock,
+  };
+  let verifier: { turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number } | null = null;
+  let verifierFound: boolean | null = null;
+  const review = async () => {
+    if (verifier) return null;
+    const v = await runAgentLoop(
+      streamerDriver(models, model, o.reasoning, o.parity ? randomUUID() : undefined),
+      { ...common, system: VERIFIER_SYSTEM + env, prompt: `Enunciado:\n${o.task}`, maxTurns: 30, maxUsd: o.maxUsd },
+      {
+        spill,
+        exec: async (c) => {
+          const path = String((c.arguments as { path?: string }).path ?? "");
+          if ((c.name === "write_file" || c.name === "edit_file") && !/(^|\/)\.scratch\//.test(path.split("\\").join("/"))) return "erro: o verificador só grava em .scratch/";
+          return exec(c);
+        },
+      },
+    );
+    verifier = v;
+    verifierFound = /DIVERGÊNCIAS:/.test(v.text);
+    return verifierFound ? `Um verificador independente testou o código e encontrou o seguinte. Confira cada caso contra o enunciado, corrija o que proceder e rode os testes de novo.\n\n${v.text.slice(v.text.indexOf("DIVERGÊNCIAS:"), v.text.indexOf("DIVERGÊNCIAS:") + 6000)}` : null;
+  };
   const r = await runAgentLoop(
-    streamerDriver(models, model, o.reasoning),
+    streamerDriver(models, model, o.reasoning, o.parity ? randomUUID() : undefined),
     {
-      system: o.system, prompt: `Tarefa: ${o.task}`, tools: o.richTools ? RICH_TOOLS : TOOLS, maxTurns: o.maxTurns, maxUsd: o.maxUsd, repeatWindow: o.repeatWindow,
-      truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock, verifyBeforeStop: o.verifyBeforeStop, requireOwnCheck: o.requireOwnCheck, showBudget: o.showBudget,
+      ...common, system: o.system + env, prompt: `Tarefa: ${o.task}`, maxTurns: o.maxTurns, maxUsd: o.maxUsd,
+      verifyBeforeStop: o.verifyBeforeStop, verifyResult: o.verifyResult, requireOwnCheck: o.requireOwnCheck, showBudget: o.showBudget,
     },
-    { exec: async (c) => ws.exec(c.name, c.arguments as Record<string, unknown>) },
+    { exec, spill, ...(o.verifier ? { review } : {}) },
   );
+  const v = verifier as null | LiveResult;
+  const sum = (k: "turns" | "toolCalls" | "input" | "output" | "cacheRead" | "cacheWrite" | "costUsd") => r[k] + (v?.[k] ?? 0);
   return {
-    turns: r.turns, toolCalls: r.toolCalls, input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, costUsd: r.costUsd,
+    turns: sum("turns"), toolCalls: sum("toolCalls"), input: sum("input"), output: sum("output"), cacheRead: sum("cacheRead"), cacheWrite: sum("cacheWrite"), costUsd: sum("costUsd"),
     stopReason: r.stopReason, wallMs: r.wallMs, prunedResults: r.prunedResults, truncatedResults: r.truncatedResults,
+    ...(o.verifier ? { verifierTurns: v?.turns ?? 0, verifierFound } : {}),
   };
 }
