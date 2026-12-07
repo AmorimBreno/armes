@@ -100,7 +100,7 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
   const env = o.parity ? `\n<ambiente>\ndiretório atual: ${ws.root.split("\\").join("/")}\nsistema: ${process.platform} (bash)\ndata: ${new Date().toISOString().slice(0, 10)}\n</ambiente>` : "";
   if (o.parity) mkdirSync(`${ws.root}/.scratch`, { recursive: true });
   let saved = 0;
-  const spill = o.parity ? (out: string) => { const f = `.scratch/saida-${++saved}.txt`; writeFileSync(`${ws.root}/${f}`, out); return f; } : undefined;
+  const spill = o.parity ? (out: string) => { const f = `.scratch/saida-${++saved}.txt`; mkdirSync(`${ws.root}/.scratch`, { recursive: true }); writeFileSync(`${ws.root}/${f}`, out); return f; } : undefined;
   const exec = (c: { name: string; arguments: unknown }) => ws.execAsync(c.name, c.arguments as Record<string, unknown>);
   const common = {
     tools, repeatWindow: o.repeatWindow, truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens,
