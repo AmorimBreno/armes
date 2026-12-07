@@ -37,6 +37,9 @@ gh release create v1.0.0 dist-installer\Armes-Setup-1.0.0.exe --repo AmorimBreno
 
 O link que você manda para as pessoas é a página do release (`https://github.com/AmorimBreno/armes/releases/latest`). O arquivo tem uns 110 MB; o limite do GitHub é 2 GB por arquivo.
 
+## Já testado
+Instalação e desinstalação silenciosas (`/S`) pelo usuário, atalhos criados e removidos, abertura do app instalado como pessoa nova (modal da chave com foco no campo, "Agora não" abre o app). Não foi testado salvar uma chave real nem a conferência no OpenRouter, que exigem rede e uma chave.
+
 ## Aviso de segurança do Windows (esperado)
 O instalador **não é assinado** (certificado de assinatura é pago e fica para quando houver distribuição ampla). Por isso:
 - O SmartScreen mostra "O Windows protegeu seu PC". Clique em **Mais informações → Executar assim mesmo**.
