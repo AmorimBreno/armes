@@ -6,6 +6,8 @@ const BASE_SYSTEM = "Você é um engenheiro de software experiente trabalhando d
 const CTX = " Quando tiver informação suficiente para agir, aja. Se suspeitar que um passo vai falhar, tente antes de reportar a falha. Termine tudo que não depende da parte travada. Só encerre quando o pedido estiver realmente feito, não quando o primeiro teste passar. Entre uma chamada e outra, escreva uma frase curta dizendo o que vai checar a seguir.";
 const ORACLE = " Para reimplementar um comportamento que já existe (RegExp, SQLite, semver, algoritmos conhecidos), ache um oráculo local e faça fuzz diferencial em um script seu fora de src/ e de test/ (por exemplo em /tmp) antes de encerrar. Os testes visíveis são só uma amostra: há testes ocultos mais rigorosos, com casos de borda. Não edite os testes visíveis.";
 
+const REQ = " Antes de implementar, releia o enunciado e liste cada requisito (inclusive casos de borda, erros e desempenho). Ao final, confira cada requisito da lista com um teste seu e só então encerre.";
+
 export function armesOptions(variant: string): LiveOptions {
   const base: LiveOptions = { system: BASE_SYSTEM, task: "", maxTurns: 80, maxUsd: 4, repeatWindow: 3, truncateChars: 3000, pruneKeep: 4, pruneAboveTokens: 30000, stablePrefix: true };
   switch (variant) {
@@ -32,6 +34,14 @@ export function armesOptions(variant: string): LiveOptions {
     case "v11": return { ...armesOptions("v5"), richTools: true };
     // v12: PADRÃO do Armes via OpenRouter (81% nas 9 difíceis, Haiku, n=27). O que melhorou isolado (v6 raciocínio medium + v11 descrições de ferramenta com regras)
     case "v12": return { ...armesOptions("v5"), reasoning: "medium", richTools: true };
+    // v13: v12 + oráculo/fuzz próprios (prompt + regra de parada)
+    case "v13": { const b = armesOptions("v12"); return { ...b, system: b.system + ORACLE, requireOwnCheck: 1 }; }
+    // v14: v12 com raciocínio high
+    case "v14": return { ...armesOptions("v12"), reasoning: "high" };
+    // v15: v12 + reler o enunciado, listar requisitos e conferir cada um
+    case "v15": { const b = armesOptions("v12"); return { ...b, system: b.system + REQ }; }
+    // v16: v14 (raciocínio high) + oráculo/fuzz próprios (v13)
+    case "v16": { const b = armesOptions("v14"); return { ...b, system: b.system + ORACLE, requireOwnCheck: 1 }; }
     default: throw new Error(`variante desconhecida: ${variant}`);
   }
 }

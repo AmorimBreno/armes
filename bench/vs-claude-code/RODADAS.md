@@ -91,3 +91,24 @@ Leitura honesta:
 - h6-depsolve (0/21 em todas as variantes) e h9-sql (0 ou 1 em 3) continuam falhando; h2-regex só passa com raciocínio (v6 2/3).
 - **v12 (v6 + v11) completo após recarga da chave: 81% (22/27)**, acima do v6 (74%), do Pi (76%, n=54) e do v5 (57%); US$ 0,015 por execução. Passa h2, h3, h4, h5, h7, h8 em 3/3, h1 3/3, h6 1/3; h9-sql 0/3. Ainda abaixo do Claude Code (100%, n=9). Virou o padrão do braço `armesor` do runner. (Na primeira tentativa a chave ficou sem créditos, erro 402; as 11 execuções válidas foram aproveitadas e as 16 restantes rodadas depois.)
 - Ameaças à validade: n=27 por variante; só Haiku; o CC usa raciocínio adaptativo (effort medium) e o Pi rodou com `--thinking off`, então a comparação com o Pi continua sem raciocínio dos dois lados; erro 402 repetido pelo runner não conta como resultado.
+
+## Rodada 9 (PC): tentando chegar a 90% nas 9 difíceis (Haiku 5.5, 3 réplicas, n=27 por variante)
+Falhas do v12 (81%): **h6-depsolve** estoura o tempo no teste oculto (busca exponencial); **h9-sql** passa 2 de 3 testes ocultos e falha no fuzz diferencial contra o SQLite (ex.: `-0.5 % x.id`, módulo com decimal). Mais turnos/orçamento não é o gargalo: o Armes usa 8 a 11 dos 80 turnos e encerra sozinho. Dados: `data/pc-variants.jsonl`, `data/pc-pi.jsonl`.
+
+| variante | o que muda sobre o v12 | acerto | US$/run | h6 | h9 |
+|---|---|---|---|---|---|
+| v12 | (base: raciocínio medium + descrições de ferramenta) | 81% (22/27) | 0,015 | 1/3 | 0/3 |
+| v13 | + oráculo/fuzz próprios (prompt + `requireOwnCheck`) | 81% (22/27) | 0,020 | 1/3 | **3/3** (h2 cai para 1/3) |
+| **v14** | raciocínio **high** | **85%** (23/27) | 0,029 | **2/3** | 0/3 |
+| v15 | + reler o enunciado e listar requisitos | 81% (22/27) | 0,018 | 1/3 | 1/3 |
+| v16 | v14 + v13 (high + oráculo/fuzz) | 78% (21/27) | 0,041 | 1/3 | 1/3 (h2 1/3) |
+| Pi, `--thinking medium` | | **85%** (23/27) | 0,032 | 1/3 | 1/3 |
+
+Leitura honesta:
+- **Nenhuma variante chegou a 90% (24/27).** O melhor, v14 (high), tem 85%, a um acerto de diferença do v12 (ruído em n=27) e com o dobro do custo; **o padrão continua v12**.
+- Os ganhos não se somam: o oráculo/fuzz resolveu o h9 isoladamente (3/3) mas derrubou o h2 (1/3), e combinado com high (v16) piorou (78%). Hipótese: o aviso de "verifique por conta própria" desvia o modelo quando o raciocínio já consome o orçamento de atenção; não testada.
+- **Pi com medium: 85%, a US$ 0,032 por execução, empata com o melhor Armes (85%) e é ~2x mais caro que o v12.** O Armes v12 (81%, US$ 0,015) é o melhor acerto por dólar.
+- **Correção de uma afirmação anterior:** o Pi da rodada 7 foi rodado com `--thinking off`, mas o raciocínio **não desligou**: nas 30 transcrições todos os 211 turnos mostram `providerThinkingLevel: low` e há blocos de thinking. O Pi de 76% já tinha raciocínio baixo; a comparação "sem raciocínio" da rodada 7 estava errada. O nível agora vai no nome do braço (`pi:haiku:medium`).
+- h6-depsolve (CDCL/aprendizado de cláusulas) e h9-sql continuam sendo o que falta; o Claude Code (100%, n=9, nuvem, effort medium) segue acima, mas com n pequeno e ambiente diferente.
+- Não medido (teto de gasto): cascata Haiku para Sonnet só nas falhas; reps adicionais para separar 81% de 85%.
+- Gasto: rodada 9 ~US$ 2,7 no OpenRouter do Armes (teto 3) mais US$ 0,86 do Pi medium (teto 1).

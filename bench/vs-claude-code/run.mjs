@@ -70,9 +70,9 @@ async function runArmes(model, variant, mode, cwd, prompt, provider = 'claude-cl
   if (!j || !j.ok) return { ...r, err: (j?.error || r.se || r.so).slice(0, 200) };
   return { ...r, err: null, cost: j.costUsd, durationMs: j.wallMs, turns: j.turns, inTok: j.input, outTok: j.output, cacheRead: j.cacheRead, cacheWrite: j.cacheWrite, stop: j.stopReason, toolCalls: j.toolCalls };
 }
-async function runPi(model, cwd, prompt) {
+async function runPi(model, cwd, prompt, thinking = 'off') {
   const pf = path.join(os.tmpdir(), `pi-prompt-${process.pid}-${Math.random().toString(36).slice(2)}.txt`); fs.writeFileSync(pf, prompt);
-  const r = await spawnP(process.execPath, [path.join(here, 'pi-agent.mjs'), '--cwd', cwd, '--model', model, '--prompt-file', pf], cwd, '', orEnv());
+  const r = await spawnP(process.execPath, [path.join(here, 'pi-agent.mjs'), '--cwd', cwd, '--model', model, '--prompt-file', pf, '--thinking', thinking], cwd, '', orEnv());
   fs.rmSync(pf, { force: true });
   let j = null; try { j = JSON.parse(r.so.trim().split('\n').filter(l => l.startsWith('{')).pop()); } catch {}
   if (!j || !j.ok) return { ...r, err: (j?.error || r.se || r.so || 'sem saída').slice(0, 200) };
@@ -86,13 +86,13 @@ async function one({ t, arm, mode, rep }) {
   let r;
   for (let attempt = 0; attempt < 4; attempt++) { // erro de API (limite, sobrecarga, saída inválida) não conta como resultado: repete
     if (attempt) t.reset(cwd);
-    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v12', mode, cwd, prompt, 'openrouter') : kind === 'pi' ? await runPi(model, cwd, prompt) : await runCC(kind, model, mode, cwd, prompt);
+    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v12', mode, cwd, prompt, 'openrouter') : kind === 'pi' ? await runPi(model, cwd, prompt, variant ?? 'off') : await runCC(kind, model, mode, cwd, prompt);
     spent += r.cost ?? 0;
     if (!r.err) break;
     console.log(`erro de API em ${t.id} ${arm}#${rep} (tentativa ${attempt + 1}): ${r.err.slice(0, 120)}`);
     await new Promise(res => setTimeout(res, 15000 * (attempt + 1)));
   }
-  if (r.err) { console.log(`DESCARTADA ${t.id} ${arm}#${rep}`); fs.rmSync(cwd, { recursive: true, force: true }); return; }
+  if (r.err) { console.log(`DESCARTADA ${t.id} ${arm}#${rep}`); try { fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }); } catch {}; return; }
   const g = t.grade(cwd);
   const rec = { arm, kind, model, variant: variant ?? null, mode, task: t.id, source: t.source, rep, cost: r.cost, durationMs: r.durationMs, wallMs: r.wall, turns: r.turns, toolCalls: r.toolCalls ?? null,
     inTok: r.inTok, outTok: r.outTok, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, stop: r.stop, subagents: r.subagents ?? null,
@@ -100,7 +100,7 @@ async function one({ t, arm, mode, rep }) {
   if (!g.pass) rec.tail = g.tail;
   fs.appendFileSync(out, JSON.stringify(rec) + '\n');
   try { const dest = path.join(path.dirname(out), 'solutions', `${t.id}-${arm.replace(/:/g, '_')}-${mode}-${rep}`); fs.cpSync(cwd, dest, { recursive: true, filter: s => !/node_modules|target|__pycache__|\.pytest_cache/.test(s) }); } catch {}
-  fs.rmSync(cwd, { recursive: true, force: true });
+  try { fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }); } catch {};
   console.log(`${t.id} ${arm}/${mode}#${rep}: ${g.pass ? 'PASSA' : 'falha'} US$${(r.cost ?? 0).toFixed(3)} ${((r.durationMs ?? 0) / 1000).toFixed(0)}s turnos=${r.turns} acumulado=US$${spent.toFixed(2)}`);
 }
 console.log(`${jobs.length} execuções; gasto anterior US$ ${spent0.toFixed(2)}; teto US$ ${budget}`);
