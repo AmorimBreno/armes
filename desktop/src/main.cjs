@@ -16,7 +16,6 @@ const RENDERER = process.env.ARMES_DESIGN_ROOT
 const FONTS = path.join(ROOT, "fonts");
 const ORIGIN = "armes://app";
 const APP_URL = ORIGIN + "/components/app/app.html#/";
-const CATALOG_URL = ORIGIN + "/index.html";
 const BG = { light: "#f7f7f7", dark: "#0c0c0d" }; // --bg de shared/tokens.css
 
 /* ── Opções de teste (usadas só pelas ferramentas em tools/) ── */
@@ -153,7 +152,6 @@ function createWindow() {
 }
 
 function buildMenu() {
-  const go = (url) => () => { if (win && !win.isDestroyed()) win.loadURL(url); };
   const hash = (h) => () => {
     if (!win || win.isDestroyed()) return;
     if (!win.webContents.getURL().includes("/components/app/app.html")) win.loadURL(APP_URL.replace(/#.*$/, "") + "#" + h);
@@ -176,10 +174,6 @@ function buildMenu() {
       { label: "Zoom padrão", accelerator: "CmdOrCtrl+0", role: "resetZoom" },
       { type: "separator" },
       { label: "Ferramentas de desenvolvedor", accelerator: "F12", role: "toggleDevTools" },
-    ] },
-    { label: "Design", submenu: [
-      { label: "Voltar ao app", accelerator: "CmdOrCtrl+Shift+A", click: go(APP_URL) },
-      { label: "Catálogo de componentes", accelerator: "CmdOrCtrl+Shift+K", click: go(CATALOG_URL) },
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));

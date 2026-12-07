@@ -54,7 +54,7 @@
     itens.forEach((it, i) => {
       const b = itemEl(it, i);
       b.style.setProperty('--tx', pos[i].x.toFixed(1) + 'px'); b.style.setProperty('--ty', pos[i].y.toFixed(1) + 'px');
-      b.style.setProperty('--rot', pos[i].r.toFixed(1) + 'deg'); b.style.setProperty('--d', Math.round(Math.abs(i - mid) * 40) + 'ms');
+      b.style.setProperty('--rot', pos[i].r.toFixed(1) + 'deg'); b.style.setProperty('--d', Math.round(Math.abs(i - mid) * 40) + 'ms'); b.style.setProperty('--dc', Math.round((mid - Math.abs(i - mid)) * 40) + 'ms');   /* abrir: do centro para fora; fechar: o mesmo caminho de volta */
       el.appendChild(b);
     });
     return el;
@@ -141,7 +141,9 @@
 
       const ghost = el.cloneNode(true); ghost.removeAttribute('role'); ghost.removeAttribute('tabindex'); ghost.removeAttribute('aria-label');
       ghost.setAttribute('aria-hidden', 'true'); ghost.classList.add('ws-ghost', 'is-open'); ghost.style.translate = 'none';
-      ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px'; ghost.style.width = r.width + 'px'; ghost.style.pointerEvents = 'none';
+      /* a pilha do quadro vive dentro do mundo com zoom: o fantasma usa o tamanho de origem e a mesma escala (senão o texto "pula" de tamanho ao abrir) */
+      const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+      ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px'; ghost.style.width = (el.offsetWidth || r.width) + 'px'; ghost.style.transformOrigin = '0 0'; ghost.style.scale = k === 1 ? 'none' : String(k); ghost.style.pointerEvents = 'none';
       layer.appendChild(ghost);
 
       const acts = h('div', 'ws-actions');
@@ -168,19 +170,30 @@
       el.dispatchEvent(new CustomEvent('ws-open', { bubbles: true, detail: detail({ modo: 'leque' }) }));
     }
     function trap(e) {
-      if (e.key !== 'Tab') return;
-      const fs = layer.querySelectorAll('button'); if (!fs.length) { e.preventDefault(); return; }
+      const nav = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (e.key !== 'Tab' && !(e.key in nav) && e.key !== 'Home' && e.key !== 'End') return;
+      const fs = Array.from(layer.querySelectorAll('button')); if (!fs.length) { e.preventDefault(); return; }
       const a = fs[0], z = fs[fs.length - 1];
-      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
-      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      if (e.key === 'Tab') {
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+        return;
+      }
+      /* setas percorrem os itens do leque (e o botão de abrir), Home/End vão às pontas */
+      e.preventDefault();
+      const i = fs.indexOf(document.activeElement);
+      const j = e.key === 'Home' ? 0 : e.key === 'End' ? fs.length - 1 : (i + nav[e.key] + fs.length) % fs.length;
+      fs[j].focus({ preventScroll: true });
     }
     function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
     function close(quick) {
       if (!layer) return; const L = layer; layer = null; current = null;
       document.removeEventListener('keydown', onKey, true);
+      L.classList.add('is-out');   /* durante a saída ninguém clica em item que já está indo embora (o véu continua engolindo o clique) */
       L.classList.remove('is-in'); L.querySelector('.ws-fan').classList.remove('is-in');
       const done = () => { L.remove(); el.classList.remove('is-hidden', 'is-open'); el.setAttribute('aria-expanded', 'false'); if (quick !== true) el.focus({ preventScroll: true }); el.dispatchEvent(new CustomEvent('ws-close', { bubbles: true, detail: { id: o.id, el } })); };
-      if (reduce() || quick === true) done(); else setTimeout(done, DUR);
+      const fanN = L.querySelectorAll('.ws-fanitem').length;
+      if (reduce() || quick === true) done(); else setTimeout(done, DUR + Math.max(0, ((fanN - 1) / 2) * 40));
     }
     el.wsOpen = open; el.wsClose = close;
 

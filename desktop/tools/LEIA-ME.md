@@ -2,7 +2,7 @@
 
 O app de desktop (Electron) mostra o design de `design/catalogo/` **exatamente como o artefato**: a mesma tela, o mesmo comportamento, as mesmas animações.
 O app inteiro é `armes://app/components/app/app.html#/` (rotas por hash: `#/`, `#/new`, `#/p/<id>/chat`, `#/p/<id>/board`, `#/settings`).
-O catálogo é `armes://app/index.html` (menu Design, ou Ctrl+Shift+K).
+**Escopo: só o app final (o harness).** O catálogo de componentes, as páginas de estudo e os fundamentos NÃO fazem parte do app de desktop: não os teste, não os corrija, não os empacote. O que importa é o que `app.html` carrega e mostra: telas Projetos, Novo projeto, Configurações, projeto em Chat e em Whiteboard, chat global, diagramas, agentes (blobs), itens do quadro e editor de documentos.
 
 ## Onde está o quê
 - `design/catalogo/` — o design (HTML/CSS/JS sem build). **É o único lugar onde se corrige o design.** O app lê esses arquivos ao vivo: editou → recarregue a página (`await app.page.reload()`) → viu. Não há cópia nem build.

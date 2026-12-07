@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Empacota o Armes num executável do Windows: desktop/dist/Armes-win32-x64/Armes.exe
+// Passos: fontes locais → copia o design para renderer/ → @electron/packager.
+//   node scripts/pack.mjs
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const run = (script) => {
+  const r = spawnSync(process.execPath, [join(desktop, "scripts", script)], { cwd: desktop, stdio: "inherit" });
+  if (r.status !== 0) { console.error(`Falhou: ${script}`); process.exit(r.status || 1); }
+};
+
+if (!existsSync(join(desktop, "fonts", "fonts.css"))) run("build-fonts.mjs");
+run("stage-renderer.mjs");
+
+const mod = await import("@electron/packager");
+const packager = mod.packager || mod.default;
+const electronVersion = JSON.parse(readFileSync(join(desktop, "node_modules", "electron", "package.json"), "utf8")).version;
+const out = join(desktop, "dist");
+const target = join(out, "Armes-win32-x64");
+rmSync(target, { recursive: true, force: true });
+
+console.log(`Empacotando Armes (Electron ${electronVersion})…`);
+const paths = await packager({
+  dir: desktop,
+  out,
+  name: "Armes",
+  executableName: "Armes",
+  platform: "win32",
+  arch: "x64",
+  electronVersion,
+  overwrite: true,
+  asar: false, // o app é pequeno; sem asar o protocolo lê os arquivos direto e abre mais rápido
+  prune: false,
+  icon: join(desktop, "build", "armes.ico"),
+  appCopyright: "Armes",
+  win32metadata: { CompanyName: "Armes", FileDescription: "Armes", ProductName: "Armes", InternalName: "Armes", OriginalFilename: "Armes.exe" },
+  // O app não tem dependências em tempo de execução: só entram src, fonts, renderer, build e package.json.
+  ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/],
+  quiet: true,
+});
+
+const exe = join(paths[0] || target, "Armes.exe");
+if (!existsSync(exe)) { console.error("O empacotamento terminou mas Armes.exe não apareceu em " + target); process.exit(1); }
+writeFileSync(join(out, ".packed.json"), JSON.stringify({ at: Date.now(), exe }));
+const mb = (function size(d) { let n = 0; for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); n += e.isDirectory() ? size(p) : statSync(p).size; } return n; })(dirname(exe)) / 1048576;
+console.log(`Pronto: ${exe} (${Math.round(mb)} MB)`);

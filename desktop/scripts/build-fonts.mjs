@@ -12,11 +12,6 @@ const FONTS = [
   ["Geist", "geist", [400, 500, 600]],
   ["Geist Mono", "geist-mono", [400, 500]],
   ["Instrument Sans", "instrument-sans", [500, 600, 700]],
-  // só a página de tipografia do catálogo usa as próximas quatro
-  ["Schibsted Grotesk", "schibsted-grotesk", [500, 600, 700]],
-  ["Hanken Grotesk", "hanken-grotesk", [400, 500, 600]],
-  ["Onest", "onest", [500, 600, 700]],
-  ["Figtree", "figtree", [400, 500, 600]],
 ];
 
 const missing = FONTS.filter(([, pkg]) => !existsSync(join(desktop, "node_modules", "@fontsource", pkg)));

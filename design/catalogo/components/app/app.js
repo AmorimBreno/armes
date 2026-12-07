@@ -33,13 +33,15 @@
 
   /* ───────── roteador ───────── */
   function parse() {
-    const h = decodeURIComponent(location.hash.replace(/^#/, "") || "/").replace(/\/+$/, "") || "/";
+    let h;
+    try { h = decodeURIComponent(location.hash.replace(/^#/, "") || "/"); } catch (e) { return { name: "error", kind: "route" }; } // endereço malformado (%E0%A4%A)
+    h = h.replace(/\?.*$/, "").replace(/\/+$/, "") || "/";
     let m;
     if (h === "/") return { name: "home" };
     if (h === "/new") return { name: "new" };
     if (h === "/settings") return { name: "settings" };
     if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
-    if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + m[1] + "/chat" };
+    if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
     return { name: "error", kind: "route" };
   }
   function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
@@ -50,15 +52,19 @@
     closePops(); teardown(); proj = null;
     $("#app").dataset.route = r.name;
     screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
-    ({ home: homeScreen, new: newScreen, settings: settingsScreen, project: projectScreen, error: errorScreen }[r.name])(r);
+    try { ({ home: homeScreen, new: newScreen, settings: settingsScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
+    catch (e) { // uma tela que quebra não pode deixar a janela em branco: limpa o que ela montou e mostra o aviso
+      console.error(e); try { teardown(); } catch (e2) { console.error(e2); } proj = null; screen.innerHTML = ""; errorScreen({ kind: "crash" });
+    }
   }
   window.addEventListener("hashchange", render);
 
   /* ───────── tela de erro ───────── */
   function errorScreen(r) {
-    const proj404 = r.kind === "project";
-    setTitle(proj404 ? "Projeto não encontrado" : "Página não encontrada");
-    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : "Essa página não existe"}</h1><p>${proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : "O endereço não corresponde a nenhuma tela do app."}</p><a class="fpill" href="#/" style="background:var(--ink);color:var(--ink-inverse)">${ico("chevron-left", 18)} Voltar aos projetos</a></main>`;
+    const k = r.kind, proj404 = k === "project", crash = k === "crash";
+    setTitle(proj404 ? "Projeto não encontrado" : crash ? "Algo deu errado" : "Página não encontrada");
+    $("#app").dataset.route = "error";
+    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : crash ? "Não consegui abrir esta tela" : "Essa página não existe"}</h1><p>${proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : crash ? "Aconteceu um erro ao montar a tela. Volte aos projetos e tente de novo." : "O endereço não corresponde a nenhuma tela do app."}</p><a class="fpill fpill--ink" href="#/">${ico("chevron-left", 18)} Voltar aos projetos</a></main>`;
     $("#main").focus({ preventScroll: true });
   }
 
@@ -72,21 +78,22 @@
   }
   function homeScreen() {
     setTitle("Projetos");
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill" id="new" href="#/new" style="background:var(--ink);color:var(--ink-inverse)">${ico("plus", 18)} Novo projeto</a></div>
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill fpill--ink" id="new" href="#/new">${ico("plus", 18)} Novo projeto</a></div>
       <label class="search">${ico("search", 18)}<span class="hz-sr">Buscar projetos</span><input id="q" type="search" placeholder="Buscar projetos" autocomplete="off" aria-controls="grid"><kbd aria-hidden="true">/</kbd></label>
       <div class="top__r">${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn}</div></div>
-      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count"></p></div><div id="grid" class="pgrid" aria-live="polite"></div></div></main>`;
+      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count" role="status"></p></div><div id="grid" class="pgrid"></div></div></main>`;
     const grid = $("#grid"), q = $("#q");
     $("#cfg").onclick = () => go("#/settings");
     const live_ = () => D.projects.filter((p) => !p.archived);
     function draw() {
       const all = live_(), t = q.value.trim().toLowerCase(), list = t ? all.filter((p) => (p.name + " " + (TYPES[p.kind] || "")).toLowerCase().includes(t)) : all;
-      $("#count").textContent = all.length === 1 ? "1 projeto" : all.length + " projetos";
+      const noun = (n) => (n === 1 ? "projeto" : "projetos");
+      $("#count").textContent = t && all.length ? `${list.length} de ${all.length} ${noun(all.length)}` : `${all.length} ${noun(all.length)}`;
       if (!all.length) {
-        grid.className = ""; grid.innerHTML = `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((k) => ProjectArt.svg(k, { scale: 0.7 })).join("")}</div><h2>Nenhum projeto ainda</h2><p>Comece um projeto de site, celular ou placa. O chat te faz a primeira pergunta.</p><a class="fpill" href="#/new" style="background:var(--ink);color:var(--ink-inverse)">${ico("plus", 18)} Novo projeto</a></div>`; return;
+        grid.className = ""; grid.innerHTML = `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((k) => ProjectArt.svg(k, { scale: 0.7 })).join("")}</div><h2>Nenhum projeto ainda</h2><p>Comece um projeto de site, celular ou placa. O chat te faz a primeira pergunta.</p><a class="fpill fpill--ink" href="#/new">${ico("plus", 18)} Novo projeto</a></div>`; return;
       }
       grid.className = "pgrid";
-      grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<p class="sub" style="grid-column:1/-1;text-align:center;color:var(--ink-3)">Nada encontrado para "${esc(q.value.trim())}".</p>`;
+      grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<div class="nores"><p>Nada encontrado para "${esc(q.value.trim())}".</p><p>Tente o nome do projeto ou o tipo: Web, Mobile ou Hardware.</p></div>`;
     }
     if (!loadedOnce && live_().length) {
       loadedOnce = true; $("#count").textContent = "";
@@ -109,7 +116,7 @@
       <main class="nw" id="main" tabindex="-1" aria-label="Novo projeto"><div class="flowcard" id="flow">
         <section class="nstep is-on" data-step="1" aria-labelledby="s1"><div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div><h2 id="s1">Que tipo de projeto vai ser?</h2><p class="nstep__sub">Clique no tipo para seguir. Você pode mudar as bancadas depois.</p><fieldset class="presets" id="presets"><legend class="hz-sr">Tipo de projeto</legend>${["web", "mobile", "hardware"].map(ptype).join("")}</fieldset></section>
         <section class="nstep" data-step="2" aria-labelledby="s2"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div><h2 id="s2">Qual é o nome do projeto?</h2><p class="nstep__sub">Algo curto que você reconheça de relance.</p>
-          <form class="formcol" id="nameform" novalidate><label for="pname">Nome do projeto</label><input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp"><div id="nhelp" aria-live="polite"><p class="count" id="ncount">0 de 60</p></div><div class="actions"><button class="btn btn--ghost" id="b1" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div></form></section>
+          <form class="formcol" id="nameform" novalidate><label for="pname">Nome do projeto</label><input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp"><div id="nhelp"><p class="count" id="ncount">0 de 60</p></div><div class="actions"><button class="btn btn--ghost" id="b1" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div></form></section>
         <section class="nstep" data-step="3" aria-labelledby="s3"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div><h2 id="s3">Tudo certo para criar?</h2>
           <div class="sum"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
             <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div>
@@ -120,15 +127,25 @@
         <section class="nstep" data-step="4" aria-labelledby="s4"><div class="born"><div class="born__stage" id="born-stage"></div><h2 id="s4">Projeto criado</h2><p id="born-p">Abrindo o chat com a primeira pergunta.</p><button class="btn btn--primary" id="born-go" type="button">Abrir agora</button></div></section>
       </div></main>`;
     const st = { type: null, name: "", step: 1 };
-    const steps = () => $$(".nstep");
-    let timer = 0; cleanup.push(() => clearTimeout(timer));
+    let timer = 0, swapT = 0, pickT = 0, dead = false;     // auto-abrir, troca de passo, escolha do tipo; dead = a tela já foi desmontada
+    cleanup.push(() => { dead = true; clearTimeout(timer); clearTimeout(swapT); clearTimeout(pickT); });
+    /* Troca de passo: o atual sai (200 ms) e só então o próximo entra, então nunca há dois textos na tela.
+       Uma troca em andamento é interrompida limpando o estado dos outros passos. */
     function step(n) {
-      const cur = $(".nstep.is-on"), next = $(`.nstep[data-step="${n}"]`); if (cur === next) return;
-      if (cur) { cur.classList.remove("is-on"); if (!reduce()) { cur.classList.add("is-out"); setTimeout(() => cur.classList.remove("is-out"), 200); } }
-      setTimeout(() => { next.classList.add("is-on"); const f = next.querySelector("input:checked, input.field, .btn--primary:not([disabled])"); if (f && n < 4) f.focus({ preventScroll: true }); }, reduce() ? 0 : 200);
+      const next = $(`.nstep[data-step="${n}"]`); if (!next || n === st.step) return;
+      clearTimeout(swapT);
+      const cur = $(`.nstep[data-step="${st.step}"]`);
+      $$(".nstep").forEach((s) => { if (s !== cur) s.classList.remove("is-on", "is-out"); });
+      if (cur) { const shown = cur.classList.contains("is-on"); cur.classList.remove("is-on"); if (shown && !reduce()) cur.classList.add("is-out"); }
       st.step = n;
+      swapT = setTimeout(() => {
+        $$(".nstep.is-out").forEach((s) => s.classList.remove("is-out"));
+        next.classList.add("is-on");
+        const f = n === 4 ? $("#born-go") : next.querySelector("input:checked, input.field, .btn--primary:not([disabled])");
+        if (f) f.focus({ preventScroll: true });
+      }, reduce() ? 0 : 200);
     }
-    function pick(k) { st.type = k; clearTimeout(pick.t); pick.t = setTimeout(() => { if (st.step === 1) step(2); }, reduce() ? 0 : 280); }
+    function pick(k) { st.type = k; clearTimeout(pickT); pickT = setTimeout(() => { if (st.step === 1) step(2); }, reduce() ? 0 : 280); }
     $("#presets").addEventListener("click", (e) => { const i = e.target.closest("input"); if (i && e.detail > 0) pick(i.value); });
     $("#presets").addEventListener("change", (e) => { st.type = e.target.value; });
     $("#presets").addEventListener("keydown", (e) => { const i = e.target.closest("input"); if (i && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); i.checked = true; pick(i.value); } });
@@ -147,12 +164,15 @@
     });
     function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
     $("#create").onclick = async () => {
-      const btn = $("#create"); $("#err").hidden = true; btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
+      const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
       await new Promise((r) => setTimeout(r, reduce() ? 0 : 700));
-      if (!$("#create")) return;
+      if (dead) return;                       // saiu da tela (Esc, Cancelar) durante a criação: nada é criado
       let p;
       try { p = D.create({ name: st.name, kind: st.type, summary: $("#psum").value.trim() }); }
-      catch (e) { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto"; $("#err-t").textContent = "Não foi possível criar o projeto. Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; return; }
+      catch (e) {
+        console.error(e); btn.disabled = false; back.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto";
+        $("#err-t").textContent = "Não foi possível criar o projeto. Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; btn.focus({ preventScroll: true }); return;
+      }
       $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [] })}</div>`;
       $("#born-go").onclick = () => { clearTimeout(timer); open(p.id); };
       setTitle("Projeto criado"); step(4);
@@ -173,28 +193,55 @@
   }
   function settingsScreen() {
     setTitle("Configurações");
-    const rows = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${p.ctx}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("");
-    const total = D.projects.reduce((a, p) => a + p.cost.total, 0);
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${themeBtn}</div></div>
       <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1>
       <section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
       <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat. Na visão de chat, foca a mensagem</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
       <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Contas e uso <span class="tag tag--mock">mock</span></h2><div class="row"><div><strong>Conta pessoal</strong><small>Plano de protótipo · sem cobrança</small></div></div>
-        <table class="tbl"><thead><tr><th>Projeto</th><th>Tipo</th><th class="num">Contexto</th><th class="num">Custo</th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="color:var(--ink-3)">Sem projetos.</td></tr>'}</tbody><tfoot><tr><td colspan="3">Total</td><td class="num">${usd(total)}</td></tr></tfoot></table></section>
-      <section class="sec" aria-labelledby="h-da"><h2 id="h-da">Dados <span class="tag tag--mock">mock</span></h2><div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. Nada fica salvo fora do navegador.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div><div class="row" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
-        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os três projetos originais.</small></div><div class="acts"><button type="button" id="rst">Restaurar</button></div></div></section></div></main>`;
+        <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
+      <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir.</p><ul class="rows" id="arch-l"></ul></section>
+      <section class="sec" aria-labelledby="h-da"><h2 id="h-da">Dados <span class="tag tag--mock">mock</span></h2>
+        <div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. Nada fica salvo fora do navegador.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div>
+        <div class="row row--ask" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
+        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os três projetos originais. Projetos criados por você se perdem.</small></div><div class="acts"><button type="button" id="rst">Restaurar…</button></div></div>
+        <div class="row row--ask" id="rst-c" hidden><span>Voltar aos três projetos originais? O que você criou nesta sessão será descartado.</span><div class="acts"><button type="button" class="is-primary" id="rst-y">Restaurar</button><button type="button" id="rst-n">Cancelar</button></div></div></section></div></main>`;
+    const paintUse = () => {
+      $("#tb").innerHTML = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${p.ctx}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
+      $("#tf").textContent = usd(D.projects.reduce((a, p) => a + p.cost.total, 0));
+    };
+    const paintArch = () => {
+      const l = D.projects.filter((p) => p.archived);
+      $("#arch").hidden = !l.length;
+      $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${TYPES[p.kind] || ""} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar o projeto ${esc(p.name)}">Restaurar</button></div></li>`).join("");
+    };
+    paintUse(); paintArch();
+    $("#arch-l").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-restore]"), p = b && D.get(b.dataset.restore); if (!p) return;
+      const li = b.closest("li"), near = li.nextElementSibling || li.previousElementSibling;
+      p.archived = false; D.emit("projects", p); paintUse(); paintArch(); toast("Projeto restaurado.");
+      const f = near && $("[data-restore]", near); (f || $("#clr")).focus({ preventScroll: true });
+    });
     const paint = () => { const t = getTheme(); $$("#seg button").forEach((b) => { b.setAttribute("aria-checked", b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; }); };
     paint();
     $("#seg").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { setTheme(b.dataset.t); paint(); } });
     $("#seg").addEventListener("keydown", (e) => {
-      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1 }[e.key]; if (to == null || i < 0) return;
+      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (to == null || i < 0) return;
       e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
     });
     const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); cleanup.push(() => mo.disconnect());
-    $("#clr").onclick = () => { $("#clr-c").hidden = false; $("#clr-y").focus(); };
-    $("#clr-n").onclick = () => { $("#clr-c").hidden = true; $("#clr").focus(); };
-    $("#clr-y").onclick = () => { D.projects.length = 0; D.emit("projects", null); toast("Dados de exemplo removidos."); settingsScreen(); $("#clr").focus(); };
-    $("#rst").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
+    /* confirmações em linha: abrir leva o foco para a ação; cancelar (botão ou Esc) devolve o foco ao gatilho */
+    const ask = (open, row, yes, no) => {
+      const show = (v, refocus) => { $(row).hidden = !v; if (v) $(yes).focus(); else if (refocus) $(open).focus(); };
+      $(open).onclick = () => show(true); $(no).onclick = () => show(false, true);
+      return show;
+    };
+    const askClr = ask("#clr", "#clr-c", "#clr-y", "#clr-n"), askRst = ask("#rst", "#rst-c", "#rst-y", "#rst-n");
+    $("#clr-y").onclick = () => { D.projects.length = 0; D.emit("projects", null); paintUse(); paintArch(); askClr(false); toast("Dados de exemplo removidos."); $("#clr").focus(); };
+    $("#rst-y").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
+    $("#main").addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!$("#clr-c").hidden) { askClr(false, true); e.stopPropagation(); } else if (!$("#rst-c").hidden) { askRst(false, true); e.stopPropagation(); }
+    });
     $("#main").focus({ preventScroll: true });
   }
 
@@ -294,7 +341,7 @@
     const parts = p.cost.parts.map((c, i) => [c[0], c[1], BC[i % BC.length]]), tot = p.cost.parts.reduce((a, c) => a + c[1], 0) || 1, sk = seg(parts, tot, usd, "k");
     $("#b-cost").innerHTML = sk.bar; $("#l-cost").innerHTML = sk.leg; $("#u-cost").textContent = usd(p.cost.total); $("#u-cost2").textContent = usd(p.cost.total);
     $("#usage-btn").setAttribute("aria-label", `Contexto ${used}%, custo ${usd(p.cost.total)}. Ver detalhes`);
-    $("#compact").disabled = p._ctx[1] <= 3;
+    $("#compact").disabled = p._ctx[1] <= 3; $("#compact").title = p._ctx[1] <= 3 ? "A conversa ainda é curta para compactar" : "";
     $$("#usage-pop .bar, #u-mini").forEach((x) => x.setAttribute("aria-hidden", "true"));
   }
   function fillInfo() {
@@ -312,15 +359,20 @@
     $("#i-edit").onclick = () => { $("#i-name").value = p.name; $("#i-sum").value = p.summary || ""; mode(true); $("#i-name").focus(); };
     $("#i-cancel").onclick = () => { mode(false); $("#i-edit").focus(); };
     $("#i-name").addEventListener("input", () => { $("#i-name").removeAttribute("aria-invalid"); $("#i-err").hidden = true; });
+    const badName = (t) => { $("#i-name").setAttribute("aria-invalid", "true"); $("#i-err").textContent = t; $("#i-err").hidden = false; $("#i-name").focus(); };
     $("#i-save").onclick = () => {
       const n = $("#i-name").value.trim();
-      if (!n) { $("#i-name").setAttribute("aria-invalid", "true"); $("#i-err").textContent = "Dê um nome ao projeto."; $("#i-err").hidden = false; $("#i-name").focus(); return; }
+      if (!n) return badName("Dê um nome ao projeto.");
+      if (D.projects.some((x) => x !== p && x.name.toLowerCase() === n.toLowerCase())) return badName("Já existe um projeto com esse nome.");
       p.name = n; p.summary = $("#i-sum").value.trim(); fillInfo(); setTitle(p.name + " · " + (proj.view === "chat" ? "Chat" : "Whiteboard")); D.emit("projects", p); infoF(false, true); toast("Projeto salvo.");
     };
     $("#i-arch").onclick = () => { $("#i-conf").hidden = false; $("#i-yes").focus(); };
     $("#i-no").onclick = () => { $("#i-conf").hidden = true; $("#i-arch").focus(); };
     $("#i-yes").onclick = () => { p.archived = true; D.emit("projects", p); toast("Projeto arquivado."); go("#/"); };
-    $("#compact").onclick = () => { p._ctx[1] = Math.max(2, Math.round(p._ctx[1] * .25)); renderUsage(); toast("Conversa compactada."); };
+    $("#compact").onclick = () => {
+      p._ctx[1] = Math.max(2, Math.round(p._ctx[1] * .25)); renderUsage(); toast("Conversa compactada.");
+      if ($("#compact").disabled) { const li = $("#l-ctx li[data-k='c1']"); if (li) li.focus({ preventScroll: true }); }   // o botão desliga: o foco não pode se perder
+    };
     const hl = (k) => $$("#usage-pop .bar i").forEach((i) => i.classList.toggle("is-hl", !!k && i.dataset.k === k)), pop = $("#usage-pop");
     pop.addEventListener("mouseover", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
     pop.addEventListener("focusin", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
@@ -347,7 +399,12 @@
     else if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
   });
   /* conteúdo adicionado pelos módulos pode trazer <i data-icon>: mantém os ícones montados */
-  if (window.ArmesIcons) new MutationObserver(() => { if (screen.querySelector("i[data-icon]")) ArmesIcons.mount(screen); }).observe(screen, { childList: true, subtree: true });
+  if (window.ArmesIcons) new MutationObserver((recs) => {
+    /* olha só o que entrou (não a tela inteira a cada lote de mudanças: o whiteboard tem milhares de nós) */
+    const hosts = new Set();
+    for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches("i[data-icon]") || n.querySelector("i[data-icon]"))) hosts.add(n.matches("i[data-icon]") ? n.parentNode : n);
+    hosts.forEach((h) => { if (h && h.isConnected) ArmesIcons.mount(h); });
+  }).observe(screen, { childList: true, subtree: true });
 
   render();
 })();

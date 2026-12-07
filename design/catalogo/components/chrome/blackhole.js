@@ -258,8 +258,11 @@
     input.addEventListener("input", sync);
     const submit = () => { const u = parseLink(input.value); if (u && opts.onSubmit) { opts.onSubmit(u.href, u.hostname); input.value = ""; sync(); } };
     add.addEventListener("click", submit);
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-    return { bh, input, parse: parseLink, reset() { input.value = ""; sync(); } };
+    const onKey = (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } };
+    input.addEventListener("keydown", onKey);
+    /* destroy(): tira os ouvintes e para a animação (o dono do campo vai embora da tela) */
+    return { bh, input, parse: parseLink, reset() { input.value = ""; sync(); },
+      destroy() { input.removeEventListener("input", sync); add.removeEventListener("click", submit); input.removeEventListener("keydown", onKey); bh.destroy(); } };
   }
 
   global.ArmesBlackhole = { create, linkField, parseLink };

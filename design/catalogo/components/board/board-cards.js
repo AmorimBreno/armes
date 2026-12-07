@@ -41,7 +41,7 @@
     o = o || {};
     const c = base('wc-sheet wc-doc' + (o.small ? ' wc-doc--label' : ''), Object.assign({ label: 'Documento: ' + (o.title || 'sem título') }, o));
     if (o.title != null) { const t = el('h3', 'wc-doc__title'); rich(t, o.title); c.appendChild(t); }
-    if (o.sub) c.appendChild(el('p', 'wc-doc__sub', o.sub));
+    if (o.sub) c.appendChild(rich(el('p', 'wc-doc__sub'), o.sub));
     if (o.lines && o.lines.length) {
       const b = el('div', 'wc-doc__body');
       o.lines.forEach((l) => b.appendChild(rich(el('p'), l)));
@@ -63,7 +63,7 @@
     const color = std ? o.color : acc ? 'custom' : 'yellow';
     const c = base('wc-sheet wc-note wc-note--' + color, Object.assign({ label: 'Post-it: ' + (o.title || 'sem título') }, o));
     if (acc) c.style.setProperty('--wc-n', o.color === 'ink' ? 'var(--ink)' : 'var(--a-' + o.color + ')');
-    if (o.title) c.appendChild(el('h3', 'wc-note__title', o.title));
+    if (o.title) c.appendChild(rich(el('h3', 'wc-note__title'), o.title));
     const ul = el('ul', 'wc-note__list');
     (o.lines || []).forEach((l) => {
       const li = el('li', l && l.done ? 'is-done' : '');
@@ -101,7 +101,18 @@
   function photo(o) {
     o = o || {};
     const c = base('wc-photo' + (o.wide ? ' wc-photo--wide' : ''), Object.assign({ label: 'Foto: ' + (o.alt || o.kind || 'imagem') }, o));
-    if (o.src) { const i = el('img'); i.src = o.src; i.alt = o.alt || ''; i.draggable = false; c.appendChild(i); }
+    if (o.src) {
+      const i = el('img'); i.alt = o.alt || ''; i.draggable = false;
+      /* imagem que não carrega: no lugar do ícone quebrado do navegador, um aviso na própria foto */
+      i.addEventListener('error', () => {
+        if (!i.isConnected) return;
+        const off = el('div', 'wc-photo__off'); off.setAttribute('role', 'img'); off.setAttribute('aria-label', 'Imagem indisponível' + (o.alt ? ': ' + o.alt : ''));
+        const ic = el('span'); ic.style.display = 'contents'; if (global.ArmesIcons) ic.innerHTML = global.ArmesIcons.svg('image', { size: 20 }); off.appendChild(ic);
+        off.appendChild(el('span', '', 'Imagem indisponível'));
+        c.classList.add('is-broken'); i.replaceWith(off);
+      }, { once: true });
+      i.src = o.src; c.appendChild(i);
+    }
     else if (o.gradient) c.style.background = o.gradient;
     else c.appendChild(art(o.kind || 'helmet'));
     return c;
@@ -132,8 +143,8 @@
     const p = el('div', 'wc-copy__paper');
     const ic = el('span', 'wc-copy__ic'); ic.setAttribute('aria-hidden', 'true'); ic.appendChild(icon('copy'));
     p.appendChild(ic);
-    p.appendChild(el('h3', 'wc-copy__label', o.label || 'A Copy'));
-    if (o.sub) p.appendChild(el('p', 'wc-copy__sub', o.sub));
+    p.appendChild(rich(el('h3', 'wc-copy__label'), o.label || 'A Copy'));
+    if (o.sub) p.appendChild(rich(el('p', 'wc-copy__sub'), o.sub));
     c.appendChild(p); c.appendChild(el('i', 'wc-copy__curl'));
     return c;
   }
@@ -158,8 +169,10 @@
     c.appendChild(h);
     const blocks = (o.doc && o.doc.blocks) || [], rest = own ? blocks : blocks.slice(1);
     const body = el('div', 'wc-page__body'); body.setAttribute('aria-hidden', 'true');
-    if (global.NotionEditor && global.NotionEditor.preview) body.innerHTML = global.NotionEditor.preview({ blocks: rest }, 6);
-    else rest.slice(0, 6).forEach((b) => { const p = plainOf(b.html); if (p) body.appendChild(el('p', 'wc-page__p', p)); });
+    if (global.NotionEditor && global.NotionEditor.preview) {
+      body.innerHTML = global.NotionEditor.preview({ blocks: rest }, 6);
+      if (global.NotionFormat && body.querySelector('[data-formula]')) global.NotionFormat.renderFormulas(body);
+    } else rest.slice(0, 6).forEach((b) => { const p = plainOf(b.html); if (p) body.appendChild(el('p', 'wc-page__p', p)); });
     c.appendChild(body);
     c.setAttribute('aria-label', 'Anotação: ' + (t || 'sem título') + '. Duplo clique ou Enter abre o editor.');
     return c;

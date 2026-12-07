@@ -21,6 +21,11 @@
   :root:not([data-theme="light"]) .ab[data-role="chefe"] .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
 }
 
+/* botão do chat da casca (.pj-cbtn) pressionado: o fundo vira --ink e a esfera preta sumiria. Inverte esfera e olhos,
+   nos dois temas, só com tokens (fundo = --ink, esfera = --surface, olhos = --ink). */
+.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"] { --blob: var(--surface) !important; --c-eye: var(--ink); }
+.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"] .fill { stroke: none; }
+
 /* adereços */
 .ab .kb-base { fill: var(--ink); }
 .ab .kb-key { fill: var(--ink-inverse); opacity: .35; }

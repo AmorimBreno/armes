@@ -29,6 +29,9 @@
 .bf-vp[data-tool="note"], .bf-vp[data-tool="text"] { cursor: cell; }
 .bf-vp[data-tool="eraser"] { cursor: not-allowed; }
 .bf-vp[data-tool="hand"] { cursor: grab; } .bf-vp[data-tool="hand"].is-pan { cursor: grabbing; }
+/* Espaço segurado vale como a mão em qualquer ferramenta e por cima dos itens */
+.bf-vp.is-space, .bf-vp.is-space .bf-world > .wc-card, .bf-vp.is-space .bf-world > .ws-stack { cursor: grab; }
+.bf-vp.is-pan, .bf-vp.is-pan .bf-world > .wc-card, .bf-vp.is-pan .bf-world > .ws-stack { cursor: grabbing; }
 /* fora da ferramenta Selecionar, os itens deixam o ponteiro passar para o quadro */
 .bf-vp:not([data-tool="select"]) .bf-world > .wc-card, .bf-vp:not([data-tool="select"]) .bf-world > .ws-stack { pointer-events: none; }
 .bf-vp[data-tool="eraser"] .bt-draw * { pointer-events: all; }
@@ -54,11 +57,11 @@
 .bf-hint p { max-width: 36ch; }
 
 /* Laço de seleção */
-.bf-lasso { position: absolute; z-index: 3; border-radius: var(--r-control); background: color-mix(in srgb, var(--a-blue) 10%, transparent); outline: 1.5px solid var(--a-blue); pointer-events: none; }
+.bf-lasso { position: absolute; left: 0; top: 0; z-index: 3; border-radius: var(--r-control); background: color-mix(in srgb, var(--a-blue) 10%, transparent); outline: 1.5px solid var(--a-blue); pointer-events: none; }
 
 /* ═════ Barra de ferramentas (cópia de toolbar-blob-menu.html, prefixo bt-) ═════ */
 .bt-i { width: 24px; height: 24px; flex: none; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
-.bt-dock { position: absolute; z-index: 6; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); }
+.bt-dock { position: absolute; z-index: 6; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); transition: transform var(--dur-3) var(--ease-out); }
 .bt-pill { display: flex; align-items: center; gap: 4px; padding: var(--bt-pad); background: var(--tool-bg); border-radius: var(--r-chip); box-shadow: var(--e3); }
 .bt-props { position: absolute; left: calc(100% + 14px); top: 0; transform-origin: left center; transform: scale(calc(.9 + .1 * var(--pv, 0))); opacity: var(--pv, 0); gap: 0; }
 .bt-props.is-above { left: 0; top: auto; bottom: calc(100% + 14px); transform-origin: left bottom; }
@@ -124,7 +127,7 @@
 .bf-sa__b--danger:hover { background: color-mix(in srgb, var(--a-red) 14%, var(--surface)); }
 .bf-sa__b[aria-expanded="true"]:not(.bf-sa__b--primary) { background: var(--surface-2); }
 .bf-sa__sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; flex: none; }
-.bf-sa.is-compact .bf-sa__b:not(.bf-sa__b--primary) .lbl { display: none; } .bf-sa.is-compact .bf-sa__b:not(.bf-sa__b--primary) { padding: 0 var(--s-3); }
+.bf-sa.is-compact .bf-sa__b:not(.bf-sa__b--primary) .bf-sa__l { display: none; } .bf-sa.is-compact .bf-sa__b:not(.bf-sa__b--primary) { padding: 0 var(--s-3); }
 .bf-sa.is-compact .bf-sa__count { display: none; }
 .bf-sa__mw { position: relative; display: inline-flex; }
 .bf-sa__menu { position: absolute; left: 0; bottom: calc(100% + 10px); min-width: 240px; padding: var(--s-2); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); display: none; z-index: 2; }
@@ -169,7 +172,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
   .bf-crumbs { max-width: calc(100% - 300px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bf-vp, .bf-sub, .bf-toast, .bf-world.is-fly, .bf-world > .wc-card, .bf-sa, .bt-lf, .bt-pane { transition-duration: 1ms !important; }
+  .bf-vp, .bf-sub, .bf-toast, .bf-world.is-fly, .bf-world > .wc-card, .bf-sa, .bt-lf, .bt-pane, .bt-dock, .bf-win::after { transition-duration: 1ms !important; }
   .bf-vp.is-behind, .bf-sub { scale: 1; }
   .bf-toast, .bf-toast.is-on { translate: -50% 0; }
   .wc-card.is-drop, .ws-stack.is-pop, .bf-sa__menu.is-on { animation: none; }
@@ -187,8 +190,10 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-zsep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
 .bf-map { position: absolute; right: var(--s-4); bottom: calc(var(--s-4) + 44px + var(--s-3)); z-index: 6; width: 168px; height: 104px; border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2); overflow: hidden; cursor: pointer; }
 .bf-map[hidden] { display: none; }
-.bf-map i { position: absolute; border-radius: 2px; background: var(--ink-3); opacity: .7; }
+.bf-map__c { position: absolute; left: 0; top: 0; width: 168px; height: 104px; color: var(--ink-3); pointer-events: none; }
+.bf-map i { position: absolute; left: 0; top: 0; border-radius: 2px; background: var(--ink-3); opacity: .7; will-change: transform; pointer-events: none; }
 .bf-map i.is-view { background: color-mix(in srgb, var(--a-blue) 16%, transparent); outline: 1.5px solid var(--a-blue); opacity: 1; border-radius: 3px; }
+.bf-map.is-drag { cursor: grabbing; }
 .bf-handle { position: absolute; left: 0; top: 0; z-index: 8; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: nwse-resize; touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out); display: grid; place-items: center; color: var(--a-blue); }
 .bf-handle::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .bf-handle.is-on { opacity: 1; visibility: visible; }
@@ -214,6 +219,14 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 @keyframes ba-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--a-blue) 55%, transparent); } 100% { box-shadow: 0 0 0 28px color-mix(in srgb, var(--a-blue) 0%, transparent); } }
 .wc-card.is-pulse { animation: ba-pulse var(--dur-3) var(--ease-out) 1; }
 @media (prefers-reduced-motion: reduce) { .wc-card.is-pulse { animation: none; } }
+/* a prévia é um "gif": o fluxo anda em passos (uns 11 quadros por segundo, uma fração do custo de repintura) e congela enquanto o quadro se move ou o item está sendo arrastado */
+.wc-diagram .dge--preview .dge__flow { animation-timing-function: steps(11, end); }
+.bf-vp.is-moving .wc-diagram .dge--preview *, .bf-vp.is-decking .wc-diagram .dge--preview *, .wc-diagram.is-dragging .dge--preview *, .bf-win.is-bg .wc-diagram .dge--preview * { animation-play-state: paused; }
+
+/* arquivo sendo arrastado sobre o quadro */
+.bf-win::after { content: "Solte para adicionar ao quadro"; position: absolute; left: 50%; top: 50%; z-index: 40; translate: -50% -50%; padding: var(--s-3) var(--s-5); border-radius: var(--r-chip); background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); font-weight: 500; box-shadow: var(--e3); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+.bf-win.is-filedrop::after { opacity: 1; visibility: visible; transition-delay: 0s; }
+.bf-win.is-filedrop .bf-vp { background: color-mix(in srgb, var(--a-blue) 7%, transparent); }
 
 /* ── Anotação: painel de edição centrado (NotionEditor) ── */
 .bf-pg { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--s-5); background: color-mix(in srgb, var(--bg) 72%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }

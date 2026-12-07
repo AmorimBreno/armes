@@ -222,20 +222,23 @@
     if (o.sides.l) ports.push(el("ellipse", { class: "cube__port", cx: 0, cy: 0, rx: 4.4, ry: 4.4, transform: `matrix(.866 .5 0 1 ${-HW + 9} 5)` }));
     if (o.sides.r) ports.push(el("ellipse", { class: "cube__port", cx: 0, cy: 0, rx: 5, ry: 5, transform: `matrix(.866 -.5 0 1 ${HW - 9} 5)` }));
     body.append(...ports);
-    const sub = n.sub ? fit(n.sub, 140, 11, 400) : "";
-    const lbl = fit(n.label, 160, 13, 600);
+    /* as medidas usam o mesmo tamanho do CSS (.t-label 14px/600, .t-sub 12px): senão o limite do rótulo fica menor que o texto */
+    const sub = n.sub ? fit(n.sub, 150, 12, 400) : "";
+    const lbl = fit(n.label, 170, 14, 600);
     g.appendChild(el("ellipse", { class: "cube__ground", cx: 0, cy: E / 2 + HH + 2, rx: HW * 1.05, ry: HH * 0.85 }));
     g.appendChild(body);
     g.appendChild(el("line", { x1: 0, y1: -E / 2 - HH - 5, x2: 0, y2: -E / 2 - HH - 15, stroke: "var(--ink-3)", "stroke-width": 1, "stroke-linecap": "round", opacity: ".7" }));
     if (sub) g.appendChild(el("text", { class: "t-sub", x: 0, y: -E / 2 - HH - 21, "text-anchor": "middle", text: sub }));
-    g.appendChild(el("text", { class: "t-label", x: 0, y: -E / 2 - HH - (sub ? 36 : 22), "text-anchor": "middle", text: lbl }));
-    const lw = Math.max(measure(lbl, 13, 600), sub ? measure(sub, 11, 400) : 0);
-    const bbox = { x0: -Math.max(HW + 8, lw / 2 + 6), x1: Math.max(HW + 8, lw / 2 + 6), y0: -E / 2 - HH - (sub ? 50 : 38), y1: E / 2 + HH + 12 };
+    g.appendChild(el("text", { class: "t-label", x: 0, y: -E / 2 - HH - (sub ? 39 : 22), "text-anchor": "middle", text: lbl }));
+    const lw = Math.max(measure(lbl, 14, 600), sub ? measure(sub, 12, 400) : 0);
+    const bbox = { x0: -Math.max(HW + 8, lw / 2 + 6), x1: Math.max(HW + 8, lw / 2 + 6), y0: -E / 2 - HH - (sub ? 54 : 38), y1: E / 2 + HH + 12 };
     const ringHex = P([[0, -E / 2 - HH - 9], [HW + 9, -E / 2 - 4.5], [HW + 9, E / 2 + 4.5], [0, E / 2 + HH + 9], [-HW - 9, E / 2 + 4.5], [-HW - 9, -E / 2 - 4.5]]);
     const ring = el("path", { class: "dgn__ring", d: roundedPoly(ringHex, 14) });
     const node = shell(n, [g], bbox);
     node.appendChild(ring);
-    return { g: node, bbox, kind: "cube", anch: (side) => ({ l: { x: -HW + 9, y: 5, gap: 5 }, r: { x: HW - 9, y: 5, gap: 5 }, t: { x: 0, y: -E / 2 - HH - 20, gap: 0 }, b: { x: 0, y: E / 2 + HH, gap: 2 } }[side]), cornerTL: { x: -HW, y: -E / 2 }, cornerBR: { x: HW, y: E / 2 }, spread: false };
+    /* lbl: faixa do título e do subtítulo, acima do cubo; nenhuma ligação nem linha-guia pode passar por ela */
+    const lbl0 = { x0: -Math.max(HW + 8, lw / 2 + 6), x1: Math.max(HW + 8, lw / 2 + 6), y0: bbox.y0, y1: -E / 2 - HH - 8 };
+    return { g: node, bbox, lbl: lbl0, kind: "cube", anch: (side) => ({ l: { x: -HW + 9, y: 5, gap: 5 }, r: { x: HW - 9, y: 5, gap: 5 }, t: { x: 0, y: -E / 2 - HH - 20, gap: 0 }, b: { x: 0, y: E / 2 + HH, gap: 2 } }[side]), cornerTL: { x: -HW, y: -E / 2 }, cornerBR: { x: HW, y: E / 2 }, spread: false };
   }
 
   /* selo de estado: pill .st (ref 18) dentro de foreignObject, ancorada pelo centro-direita */
@@ -344,7 +347,7 @@
       if (b.id) hot[b.id] = { x: -SW / 2 + 12 + cw - 14, y: y + hh / 2 };
       y += hh + 10;
     });
-    const lbl = fit(n.label, 150, 14, 600), sub = n.sub ? fit(n.sub, 150, 12, 400) : "";
+    const lbl = fit(n.label, 150, 14, 600), sub = n.sub ? fit(n.sub, 150, 11, 400, true) : "";
     const hasStep = n._step != null, tx = hasStep ? 26 : 0;
     inner.push(el("text", { class: "t-label", x: -SW / 2 + tx, y: -SH / 2 - 28 + (sub ? 0 : 12), text: lbl }));
     if (sub) inner.push(el("text", { class: "t-sub mono", x: -SW / 2 + tx, y: -SH / 2 - 12, style: "font-size:11px", text: sub }));
@@ -426,9 +429,19 @@
     root.classList.add("dg", "dgscope"); if (o.pan) root.classList.add("is-pan"); if (o.dragNodes) root.classList.add("dg--drag"); if (o.cls) root.classList.add(...o.cls.split(" "));
     root.innerHTML = "";
     this.svg = el("svg", { class: "dg__svg", role: "group", "aria-label": o.label || "Diagrama" });
+    /* vista que o usuário move (zoom/pan): o SVG vira uma camada própria; durante o gesto a GPU só escala/translada o desenho já pronto
+       (ver _apply). A prévia muda não ganha camada: não tem gesto. */
+    this._fast = !!(o.interactive && (o.zoom || o.pan)); if (this._fast) { this.svg.style.willChange = "transform"; this.svg.style.transformOrigin = "0 0"; }
     this.world = el("g", { class: "dg__world" });
     this.L = {}; ["groups", "edges", "details", "nodes", "top"].forEach((k) => { this.L[k] = el("g", { class: "dgL-" + k }); this.world.appendChild(this.L[k]); });
     this.svg.appendChild(this.world); root.appendChild(this.svg);
+    /* tráfego das ligações: pontos HTML animados só com transform/opacity (compositor, sem repintar o SVG), entre o desenho e os controles */
+    this.fx = h("div", { class: "dg__fx", "aria-hidden": "true" }); root.appendChild(this.fx); if (o.flowColor) this.fx.style.setProperty("--c-flow", o.flowColor);
+    this._timers = new Set(); this._fxMap = new Map(); this._pz = { user: false, auto: false };
+    if (o.interactive && (o.zoom || o.pan)) {
+      root.tabIndex = 0; root.setAttribute("role", "group");
+      root.setAttribute("aria-label", (o.label || "Diagrama") + ". Setas movem a vista, mais e menos dão zoom, zero ajusta à tela.");
+    }
     this.legendEl = h("div", { class: "dg__legend", "aria-label": "Legenda" }); this.ctl = h("div", { class: "dg__ctl" });
     this.bar = h("div", { class: "dgbar", hidden: true, role: "toolbar", "aria-label": "Seleção" });
     this.marq = h("div", { class: "dg__marq", hidden: true }); this.stateEl = h("div", { class: "dg__state", hidden: true, role: "status" });
@@ -437,20 +450,72 @@
     this._buildControls(); this._bind();
     this.ro = new ResizeObserver(() => { if (!this.spec) return; if (!this.touched) this.fit(false); this._placeBar(); });
     this.ro.observe(root);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (this.spec && !this._gone) this.setSpec(this.spec, { animate: false }); });
+    /* movimento reduzido ligado/desligado com o app aberto: troca pontos animados por traços fixos */
+    this._mq = matchMedia("(prefers-reduced-motion: reduce)"); this._onMq = () => { if (this.spec && !this._gone) { this._draw(); this._reforce(); this._syncSel(); } };
+    if (this._mq.addEventListener) this._mq.addEventListener("change", this._onMq);
   }
   const VP = Viewer.prototype;
+
+  /** setTimeout que morre junto com o Viewer. */
+  VP._later = function (fn, ms) { const id = setTimeout(() => { this._timers.delete(id); if (!this._gone) fn(); }, ms); this._timers.add(id); return id; };
+  VP._dots = function () { return this.o.flowDots !== false && !(global.ArmesMotion && global.ArmesMotion.reduce()); };
+
+  /* ── tráfego das ligações (pontos HTML no compositor) ──
+     Cada ligação com tráfego ganha poucos pontos que percorrem a curva (keyframes de transform amostrados do próprio caminho).
+     Somem sob o rótulo da ligação e perto das pontas. Custo de CPU ≈ zero, porque nada é repintado. */
+  VP._fxDirty = function () {
+    if (this._gone) return;
+    if (this._dragging || this._reorg) { this.fx.classList.add("is-stale"); clearTimeout(this._fxT); this._fxT = setTimeout(() => this._fxDirty(), 120); return; }
+    clearTimeout(this._fxT); this._fxT = 0; this._fxBuild();
+  };
+  VP._fxClear = function (key) {
+    const m = this._fxMap, go = (k, r) => { r.anims.forEach((a) => { try { a.cancel(); } catch (e) { /* ok */ } }); r.els.forEach((x) => x.remove()); m.delete(k); };
+    if (key) { const r = m.get(key); if (r) go(key, r); } else [...m].forEach(([k, r]) => go(k, r));
+  };
+  VP._fxBuild = function () {
+    const fx = this.fx, want = new Map();
+    if (this._dots()) this.edgeEls.forEach((x) => { if (x.flowOn) want.set(x.key, x); });
+    [...this._fxMap.keys()].forEach((k) => { const w = want.get(k), r = this._fxMap.get(k); if (!w || r.sig !== this._fxSig(w)) this._fxClear(k); });
+    want.forEach((x, k) => { if (!this._fxMap.has(k)) this._fxEdge(x); });
+    fx.classList.remove("is-stale"); this._applyPause();
+  };
+  VP._fxSig = function (x) { return x.d + "|" + x.st + "|" + (x.lrect ? Math.round(x.lrect.x0) + "," + Math.round(x.lrect.y0) : ""); };
+  VP._fxEdge = function (x) {
+    const len = x.len; if (!(len > 60)) return;
+    const N = Math.max(10, Math.ceil(len / 20)), P = [];
+    for (let i = 0; i <= N; i++) { const q = x.at((len * i) / N); P.push({ x: q.x, y: q.y, s: (len * i) / N }); }
+    const lr = x.lrect ? { x0: x.lrect.x0 - 2, y0: x.lrect.y0 - 2, x1: x.lrect.x1 + 2, y1: x.lrect.y1 + 2 } : null;
+    const vis = P.map((p) => (p.s < 16 || p.s > len - 18 || (lr && inR(p, lr, 0)) ? 0 : 1));
+    const speed = 44, T = Math.max(5, Math.min(16, len / speed)) * 1000, packets = Math.max(1, Math.min(3, Math.round(len / 240))), gap = 12;
+    const rec = { sig: this._fxSig(x), els: [], anims: [] }, active = x.st === "active";
+    for (let j = 0; j < packets; j++) for (let d = 0; d < (this.o.flowTail === false ? 1 : 2); d++) {
+      const dot = h("i", { class: "dg__dot" + (active ? " is-active" : "") + (d ? " is-tail" : "") });
+      const frames = P.map((p, i) => ({ offset: i / N, transform: `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`, opacity: vis[i] ? (d ? 0.55 : 1) : 0 }));
+      this.fx.appendChild(dot);
+      const ph = (j / packets) - (d * gap) / len, a = dot.animate(frames, { duration: T, iterations: Infinity, easing: "linear", delay: -(((ph % 1) + 1) % 1) * T });
+      rec.els.push(dot); rec.anims.push(a);
+    }
+    this._fxMap.set(x.key, rec);
+  };
+  /** pausa de quem usa (botão Pausar) e pausa automática (fora da tela ou janela oculta) */
+  VP.setPaused = function (p) { this._pz.user = !!p; this._applyPause(); };
+  VP.setAutoPause = function (p) { this._pz.auto = !!p; this._applyPause(); };
+  VP._applyPause = function () {
+    const p = this._pz.user || this._pz.auto; this.root.classList.toggle("is-paused", p);
+    this._fxMap.forEach((r) => r.anims.forEach((a) => { try { p ? a.pause() : a.play(); } catch (e) { /* ok */ } }));
+  };
 
   VP._buildControls = function () {
     const o = this.o, mk = (ic, label, fn, txt) => { const b = h("button", { type: "button", class: txt ? "" : "ico-btn", "aria-label": label, title: label, html: iconSvg(ic) + (txt ? `<span>${txt}</span>` : "") }); b.addEventListener("click", fn); return b; };
     if (o.zoom) {
       this.ctl.append(mk("minus", "Diminuir zoom", () => this.zoomBy(1 / 1.25)), mk("plus", "Aumentar zoom", () => this.zoomBy(1.25)), mk("fit", "Ajustar à tela", () => { this.touched = false; this.fit(true); }, "Ajustar"));
+      [["Diminuir zoom", "Diminuir zoom (−)"], ["Aumentar zoom", "Aumentar zoom (+)"], ["Ajustar à tela", "Ajustar à tela (0)"]].forEach(([a, t], i) => { this.ctl.children[i].title = t; });
     }
     if (o.dragNodes) { const b = mk("layout", "Reorganizar: volta ao auto-layout", () => this.reorganize(), "Reorganizar"); b.disabled = true; this._reorgBtn = b; this.ctl.append(b); }
     if (o.finish) this.ctl.append(mk("sparkle", "Rever a chegada", () => this.celebrate(), "Chegada"));
     if (o.replay) this.ctl.append(mk("replay", "Reproduzir a entrada de novo", () => this.setSpec(this.spec, { animate: true }), "Reproduzir"));
     if (o.pause) {
-      const b = mk("pause", "Pausar animações", () => { const p = this.root.classList.toggle("is-paused"); b.setAttribute("aria-pressed", p); b.title = p ? "Retomar animações" : "Pausar animações"; b.querySelector("span").textContent = p ? "Retomar" : "Pausar"; }, "Pausar");
+      const b = mk("pause", "Pausar animações", () => { const p = !this._pz.user; this.setPaused(p); b.setAttribute("aria-pressed", p); b.title = p ? "Retomar animações" : "Pausar animações"; b.setAttribute("aria-label", b.title); b.querySelector("span").textContent = p ? "Retomar" : "Pausar"; }, "Pausar");
       b.setAttribute("aria-pressed", "false"); this.ctl.append(b);
     }
     if (!this.ctl.children.length) this.ctl.hidden = true;
@@ -467,10 +532,11 @@
 
   /** Desenha (ou redesenha) o spec já validado. */
   VP.setSpec = function (spec, opt) {
+    if (this._gone) return;   /* viewer já desmontado (troca de rota, JSON ou fonte chegando depois): nada a desenhar */
     opt = opt || {}; const o = this.o; this.spec = spec;
     ["groups", "edges", "details", "nodes", "top"].forEach((k) => (this.L[k].textContent = ""));
     this.nodes.clear(); this.edgeEls = []; this.stateEl.hidden = true;
-    if (!spec.nodes.length) { if (this._st) this.setState(...this._st); else this.setState("empty"); this._renderLegend(); this._syncSel(); return; }
+    if (!spec.nodes.length) { if (this._st) this.setState(...this._st); else this.setState("empty"); this._renderLegend(); this._syncSel(); this._fxBuild(); return; }
     const kind = spec.kind, byId = new Map(spec.nodes.map((n) => [n.id, n]));
     const spine = new Set(); spec.edges.forEach((e) => { if (e.main) { spine.add(e.from); spine.add(e.to); } });
     const lay = autoLayout(spec.nodes, spec.edges, spine);
@@ -513,6 +579,8 @@
     if (this._st) this.setState(...this._st);
     if (this._reorgBtn) this._reorgBtn.disabled = !this.hasManual();
     this._syncSel(); this._reforce();
+    /* fonte ainda carregando: redesenha uma vez quando terminar (medidas de texto mudam). Com a fonte já pronta não há segundo desenho. */
+    if (!this._fc) { this._fc = 1; this._later(() => { const f = document.fonts; if (f && f.status === "loading") f.ready.then(() => { if (this.spec && !this._gone) this.setSpec(this.spec, { animate: false }); }); }, 0); }
   };
 
   /** Ordem de profundidade isométrica: quem está mais abaixo (y maior) é desenhado por cima. */
@@ -522,19 +590,30 @@
 
   /** Redesenha o que depende da posição dos nós: detalhes, grupos, ligações, rótulos. */
   VP._draw = function () {
+    if (this._gone || !this.spec || !this._lay) return;
     const spec = this.spec, o = this.o, kind = spec.kind, lay = this._lay, byId = this._byId;
     ["groups", "edges", "details", "top"].forEach((k) => (this.L[k].textContent = ""));
     this.details = []; this.groups = []; this.edgeEls = [];
-    this.nodes.forEach((b) => { b.wrap.setAttribute("transform", `translate(${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)})`); b.world = { x0: b.pos.x + b.bbox.x0, y0: b.pos.y + b.bbox.y0, x1: b.pos.x + b.bbox.x1, y1: b.pos.y + b.bbox.y1 }; });
-    if (!this._mp || !this._mp.isConnected) { this._mp = el("path", { d: "M0 0", fill: "none", stroke: "none", visibility: "hidden" }); this.world.appendChild(this._mp); }
-    // detalhes (caixas de código) para arquitetura
+    this.nodes.forEach((b) => {
+      b.wrap.setAttribute("transform", `translate(${b.pos.x.toFixed(1)} ${b.pos.y.toFixed(1)})`);
+      b.world = { x0: b.pos.x + b.bbox.x0, y0: b.pos.y + b.bbox.y0, x1: b.pos.x + b.bbox.x1, y1: b.pos.y + b.bbox.y1 };
+      b.lblW = b.lbl ? { x0: b.pos.x + b.lbl.x0, y0: b.pos.y + b.lbl.y0, x1: b.pos.x + b.lbl.x1, y1: b.pos.y + b.lbl.y1 } : null;
+    });
+    // detalhes (caixas de código) para arquitetura: a linha-guia nunca atravessa o título do cubo
     if (kind === "architecture") spec.nodes.forEach((n) => {
       if (!n.detail) return; const b = this.nodes.get(n.id), box = buildCodeBox(n.detail), side = n.detail.side === "tl" ? "tl" : "br";
       const cx = b.pos.x, cy = b.pos.y, A = side === "tl" ? { x: cx + b.cornerTL.x, y: cy + b.cornerTL.y } : { x: cx + b.cornerBR.x, y: cy + b.cornerBR.y };
-      const bx = side === "tl" ? A.x - 52 - box.w : A.x + 44, by = side === "tl" ? A.y - 50 - box.h / 2 : A.y + 44 - box.h / 2;
-      const midY = by + Math.min(26, box.h / 2), tx = side === "tl" ? bx + box.w : bx;
-      const r = 12;
-      const path = side === "tl" ? `M${A.x},${A.y} L${A.x},${midY + r} Q${A.x},${midY} ${A.x - r},${midY} L${tx},${midY}` : `M${A.x},${A.y} L${A.x},${midY - r} Q${A.x},${midY} ${A.x + r},${midY} L${tx},${midY}`;
+      const r = 12; let bx, by, path;
+      if (side === "tl") {
+        const vx = Math.min(A.x - 18, b.lblW ? b.lblW.x0 - 14 : A.x - 18), tx = vx - 28;
+        bx = tx - box.w; by = A.y - 50 - box.h / 2;
+        const midY = by + Math.min(26, box.h / 2);
+        path = `M${A.x},${A.y} L${vx + r},${A.y} Q${vx},${A.y} ${vx},${A.y - r} L${vx},${midY + r} Q${vx},${midY} ${vx - r},${midY} L${tx},${midY}`;
+      } else {
+        bx = A.x + 44; by = A.y + 44 - box.h / 2;
+        const midY = by + Math.min(26, box.h / 2);
+        path = `M${A.x},${A.y} L${A.x},${midY - r} Q${A.x},${midY} ${A.x + r},${midY} L${bx},${midY}`;
+      }
       const g = el("g", { class: "dgd", "data-for": n.id, style: `--d:${Math.round(b.layer * 110 + 260)}ms` }, el("path", { class: "lead__line", d: path }), el("g", { transform: `translate(${bx} ${by})` }, box.g));
       this.L.details.appendChild(g); this.details.push({ id: n.id, g, x0: bx, y0: by, x1: bx + box.w, y1: by + box.h });
     });
@@ -545,80 +624,151 @@
       const g = el("g", { class: "grp", style: "--d:0ms" }, el("rect", { class: "grp__box", x: x0, y: y0, width: x1 - x0, height: y1 - y0 }), el("text", { class: "grp__lbl", x: x0 + 24, y: y0 + 26, text: gr.label || "" }));
       this.L.groups.appendChild(g); this.groups.push({ x0, y0, x1, y1 });
     });
-    // ligações: portas espalhadas, curvas que contornam nós, rótulos sem colisão
+    // ligações: portas espalhadas, curvas que contornam nós, caixas e títulos; depois rótulos sem colisão
     const slots = {};
-    const side = (e, i) => (lay.back.has(i) ? ["b", "b"] : ["r", "l"]);
+    const side = (e, i) => (lay.back.has(i) || e.from === e.to ? ["b", "b"] : ["r", "l"]);
     spec.edges.forEach((e, i) => { const [s1, s2] = side(e, i); (slots[e.from + s1] = slots[e.from + s1] || []).push({ i, end: "from" }); (slots[e.to + s2] = slots[e.to + s2] || []).push({ i, end: "to" }); });
     const off = {};
     Object.keys(slots).forEach((k) => { const arr = slots[k]; arr.sort((a, b) => { const ea = spec.edges[a.i], eb = spec.edges[b.i]; const oa = this.nodes.get(a.end === "from" ? ea.to : ea.from), ob = this.nodes.get(b.end === "from" ? eb.to : eb.from); return oa.pos.y - ob.pos.y || oa.pos.x - ob.pos.x; }); arr.forEach((s, j) => { off[s.i + s.end] = (j - (arr.length - 1) / 2) * 16; }); });
-    const placed = [];
-    spec.edges.forEach((e, i) => {
-      const A = this.nodes.get(e.from), B = this.nodes.get(e.to), back = lay.back.has(i) || e.from === e.to, [s1, s2] = side(e, i);
-      const a1 = A.anch(s1), a2 = B.anch(s2);
-      const oa = A.spread ? off[i + "from"] || 0 : 0, ob = B.spread ? off[i + "to"] || 0 : 0;
+    const ports = (e, i, s1, s2, A, B) => {
+      const a1 = A.anch(s1), a2 = B.anch(s2), oa = A.spread && s1 !== "t" ? off[i + "from"] || 0 : 0, ob = B.spread && s2 !== "t" ? off[i + "to"] || 0 : 0;
       let p1 = { x: A.pos.x + a1.x + (s1 === "b" ? oa : 0), y: A.pos.y + a1.y + (s1 === "b" ? 0 : oa) };
       const p2 = { x: B.pos.x + a2.x + (s2 === "b" ? ob : 0), y: B.pos.y + a2.y + (s2 === "b" ? 0 : ob) };
       if (e.fromHot && A.hot && A.hot[e.fromHot]) p1 = { x: A.pos.x + A.hot[e.fromHot].x, y: A.pos.y + A.hot[e.fromHot].y };
-      const rt = this._route(p1, p2, back, e);
+      return { p1, p2, a2 };
+    };
+    const geo = spec.edges.map((e, i) => {
+      const A = this.nodes.get(e.from), B = this.nodes.get(e.to), back = lay.back.has(i) || e.from === e.to;
+      // ligação de retorno: por baixo; se o desenho não for de cubos e algo atrapalhar, tenta por cima
+      const sides = back ? (A.kind !== "cube" && B.kind !== "cube" && e.from !== e.to ? [["b", "b"], ["t", "t"]] : [["b", "b"]]) : [["r", "l"]];
+      let best = null;
+      sides.forEach(([s1, s2]) => {
+        const pp = ports(e, i, s1, s2, A, B), rt = this._route(pp.p1, pp.p2, back, e, s1 === "t" ? -1 : 1);
+        if (!best || rt.score < best.rt.score) best = Object.assign(pp, { rt, back });
+      });
+      return best;
+    });
+    this._edgeKeys = {}; const placed = [];
+    spec.edges.forEach((e, i) => {
+      const g0 = geo[i], rt = g0.rt, p2 = g0.p2, a2 = g0.a2, p1 = g0.p1, A = this.nodes.get(e.from), back = g0.back;
       const st = kind === "graph" ? this._edgeState(e, byId) : null;
       const cls = (st ? " e-" + st : "") + (e.dashed || (kind === "app-flow" && back) ? " is-dashed" : "") + (e.main ? " is-main" : "");
-      const flowOn = kind === "graph" ? st === "active" : !!e.flow;
+      const flowOn = kind === "graph" ? st === "active" : !!e.flow, dots = flowOn && this._dots();
       const dly = Math.round(A.layer * 110 + 150) + "ms";
-      const line = el("g", { class: "dge" + cls, "data-i": i, style: `--d:${dly}` + (o.flowColor ? ";--c-flow:" + o.flowColor : "") }, el("path", { class: "dge__line", d: rt.d, pathLength: 1 }), flowOn ? el("path", { class: "dge__flow", d: rt.d }) : null);
+      let key = "e:" + e.from + ">" + e.to; if (this._edgeKeys[key]) key += "#" + (this._edgeKeys[key] + 1); this._edgeKeys[key] = (this._edgeKeys[key] || 0) + 1;
+      const line = el("g", { class: "dge" + cls, "data-i": i, "data-key": key, style: `--d:${dly}` + (o.flowColor ? ";--c-flow:" + o.flowColor : "") }, el("path", { class: "dge__line", d: rt.d, pathLength: 1 }), flowOn && !dots ? el("path", { class: "dge__flow", d: rt.d }) : null);
+      if (o.interactive && o.selectEdges) {
+        const len = rt.len, hit = el("path", { class: "dge__hit", d: rt.d, "stroke-dasharray": Math.max(1, len - 56).toFixed(1) + " " + (len + 10).toFixed(1), "stroke-dashoffset": -28 });
+        line.appendChild(hit); this._wireEdge(hit, i, key);
+      }
       this.L.edges.appendChild(line);
       const top = el("g", { class: "dge-top" + cls, "data-i": i, style: `--d:${dly}` });
+      if (this.sel.has(key)) { line.classList.add("is-sel"); top.classList.add("is-sel"); }
       const gap = a2.gap || 0, rad = (rt.ang * Math.PI) / 180, tip = { x: p2.x - Math.cos(rad) * gap, y: p2.y - Math.sin(rad) * gap };
       if (kind === "architecture") top.appendChild(el("circle", { class: "dge__term", cx: p1.x.toFixed(1), cy: p1.y.toFixed(1), r: 3.2 }));
       top.appendChild(el("path", { class: "dge__arrow", d: "M0,0 L-9,-4.6 L-6.5,0 L-9,4.6Z", transform: `translate(${tip.x.toFixed(1)} ${tip.y.toFixed(1)}) rotate(${rt.ang})` }));
-      let mid = rt.mid;
-      if (e.label || e.gesture) { const lb = this._label(e); mid = this._placeLabel(rt, lb, e, placed); lb.g.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`); top.appendChild(lb.g); }
+      let mid = rt.mid, lrect = null;
+      if (e.label || e.gesture) { const lb = this._label(e); const pk = this._placeLabel(rt, lb, e, placed, geo, i); mid = pk; lrect = pk.rect; lb.g.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`); top.appendChild(lb.g); if (o.interactive && o.selectEdges) { lb.g.classList.add("is-hit"); this._wireEdge(lb.g, i, key); } }
       this.L.top.appendChild(top);
-      this.edgeEls.push({ e, line, top, from: e.from, to: e.to, st, flowOn, d: rt.d, mid });
+      this.edgeEls.push({ e, line, top, from: e.from, to: e.to, st, flowOn, d: rt.d, mid, key, len: rt.len, at: rt.at, pts: rt.pts, lrect, ang: rt.ang });
     });
+    this._fxDirty();
   };
 
-  /** Curva suave entre duas portas; testa colisão com os demais nós e abre um arco quando preciso. */
-  VP._route = function (p1, p2, back, e) {
-    const mp = this._mp, dx = p2.x - p1.x, dy = p2.y - p1.y;
-    const meas = (d) => {
-      mp.setAttribute("d", d); const len = mp.getTotalLength(), a = mp.getPointAtLength(Math.max(0, len - 7)), b = mp.getPointAtLength(len), q = mp.getPointAtLength(len / 2), pts = [];
-      for (let i = 0; i <= 160; i++) pts.push(mp.getPointAtLength((len * i) / 160));
-      return { d, len, pts, ang: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI, mid: { x: q.x, y: q.y } };
+  const inR = (p, r, m) => p.x > r.x0 - m && p.x < r.x1 + m && p.y > r.y0 - m && p.y < r.y1 + m;
+  const ovR = (a, b) => a.x1 > b.x0 && a.x0 < b.x1 && a.y1 > b.y0 && a.y0 < b.y1;
+
+  /** Curva feita de segmentos cúbicos e medida por comprimento de arco em JS puro. Nada de getPointAtLength/getTotalLength:
+      cada chamada atravessa o layout do SVG e era o maior custo de montar um diagrama (centenas por ligação). */
+  function mkCurve(p1, segs) {
+    const S = []; let a = p1; segs.forEach((s) => { S.push([a, s[0], s[1], s[2]]); a = s[2]; });
+    const bz = (s, t) => { const u = 1 - t, w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t; return { x: w0 * s[0].x + w1 * s[1].x + w2 * s[2].x + w3 * s[3].x, y: w0 * s[0].y + w1 * s[1].y + w2 * s[2].y + w3 * s[3].y }; };
+    const STEP = 32, tab = [{ x: p1.x, y: p1.y, s: 0 }]; let acc = 0, prev = tab[0];
+    S.forEach((s) => { for (let i = 1; i <= STEP; i++) { const q = bz(s, i / STEP); acc += Math.hypot(q.x - prev.x, q.y - prev.y); prev = { x: q.x, y: q.y, s: acc }; tab.push(prev); } });
+    const len = acc, last = tab[tab.length - 1], f2 = (v) => +v.toFixed(2);
+    const at = (L) => {
+      if (L <= 0) return { x: p1.x, y: p1.y };
+      if (L >= len) return { x: last.x, y: last.y };
+      let lo = 0, hi = tab.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m].s < L) lo = m; else hi = m; }
+      const A = tab[lo], B = tab[hi], f = (L - A.s) / ((B.s - A.s) || 1); return { x: A.x + (B.x - A.x) * f, y: A.y + (B.y - A.y) * f };
     };
+    const d = "M" + f2(p1.x) + "," + f2(p1.y) + segs.map((s) => " C" + f2(s[0].x) + "," + f2(s[0].y) + " " + f2(s[1].x) + "," + f2(s[1].y) + " " + f2(s[2].x) + "," + f2(s[2].y)).join("");
+    return { d, len, at };
+  }
+
+  /** Curva suave entre duas portas. Gera candidatas (arcos maiores, para cima e para baixo), mede quantos pontos
+      caem em cima de outros nós, títulos de cubos e caixas de código, e fica com a primeira que não bate em nada
+      (ou com a que bate menos). */
+  VP._route = function (p1, p2, back, e, dir) {
+    const dx = p2.x - p1.x, dy = p2.y - p1.y, P = (x, y) => ({ x, y });
+    const meas = (segs) => {
+      const c = mkCurve(p1, segs), len = c.len, N = Math.max(24, Math.min(110, Math.ceil(len / 7))), pts = [];
+      for (let i = 0; i <= N; i++) pts.push(c.at((len * i) / N));
+      const a = c.at(Math.max(0, len - 7)), b = c.at(len);
+      return { d: c.d, len, at: c.at, pts, ang: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI, mid: c.at(len / 2), score: 0 };
+    };
+    const score = (pts) => {
+      let n = 0; const skip = Math.max(1, Math.round(pts.length * 0.03));
+      for (let i = skip; i < pts.length - skip; i++) {
+        const p = pts[i];
+        for (const [id, b] of this.nodes) {
+          if (id === e.from || id === e.to) { if (b.lblW && inR(p, b.lblW, 5)) n += 2; continue; }
+          if (inR(p, b.world, 6)) n++;
+        }
+        for (const d of this.details || []) if (inR(p, d, 6)) n++;
+      }
+      return n;
+    };
+    const pick = (list) => { let best = null; for (const segs of list) { const r = meas(segs); r.score = score(r.pts); if (!best || r.score < best.score) best = r; if (!r.score) break; } return best; };
     if (back) {
-      const yb = Math.max(p1.y, p2.y) + 64;
-      return meas(`M${p1.x},${p1.y} C${p1.x},${yb} ${p2.x},${yb} ${p2.x},${p2.y}`);
+      const up = dir < 0, ys = [64, 120, 190, 280].map((v) => (up ? Math.min(p1.y, p2.y) - v : Math.max(p1.y, p2.y) + v));
+      return pick(ys.map((yb) => [[P(p1.x, yb), P(p2.x, yb), p2]]));
     }
-    const hit = (pts) => {
-      for (let i = 8; i < pts.length - 8; i++) { const p = pts[i]; for (const [id, b] of this.nodes) { if (id === e.from || id === e.to) continue; const w = b.world; if (p.x > w.x0 - 6 && p.x < w.x1 + 6 && p.y > w.y0 - 6 && p.y < w.y1 + 6) return true; } }
-      return false;
+    const k0 = Math.max(40, Math.min(220, Math.abs(dx) * 0.45));
+    const mk = (bow, k) => {
+      if (dx < 48) { const kv = Math.max(40, Math.abs(dy) * 0.5) * (Math.sign(dy) || 1), o = 50 + bow + (k - k0) / 2; return [[P(p1.x + o, p1.y + kv), P(p2.x - o, p2.y - kv), p2]]; }
+      if (!bow) return [[P(p1.x + k, p1.y), P(p2.x - k, p2.y), p2]];
+      const m = P((p1.x + p2.x) / 2, (p1.y + p2.y) / 2 + bow), k2 = Math.max(30, Math.abs(dx) * 0.28);
+      return [[P(p1.x + k, p1.y), P(m.x - k2, m.y), m], [P(m.x + k2, m.y), P(p2.x - k, p2.y), p2]];
     };
-    const k = Math.max(40, Math.min(220, Math.abs(dx) * 0.45));
-    const mk = (bow) => {
-      if (dx < 48) { const kv = Math.max(40, Math.abs(dy) * 0.5) * (Math.sign(dy) || 1); return `M${p1.x},${p1.y} C${p1.x + 50 + bow},${p1.y + kv} ${p2.x - 50 - bow},${p2.y - kv} ${p2.x},${p2.y}`; }
-      if (!bow) return `M${p1.x},${p1.y} C${p1.x + k},${p1.y} ${p2.x - k},${p2.y} ${p2.x},${p2.y}`;
-      const m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 + bow }, k2 = Math.max(30, Math.abs(dx) * 0.28);
-      return `M${p1.x},${p1.y} C${p1.x + k},${p1.y} ${m.x - k2},${m.y} ${m.x},${m.y} S${p2.x - k},${p2.y} ${p2.x},${p2.y}`;
+    const list = [];
+    // alvo quase na vertical da origem: primeiro tenta "S" que sai longe e chega curto, subindo rente ao lado do título
+    // (sem dar a volta por cima dele nem cruzá-lo)
+    if (dx >= 8 && dx < 90 && Math.abs(dy) > 70) for (const ko of [dx + 12, dx + 26, 52, 68]) for (const ki of [8, 16]) list.push([[P(p1.x + ko, p1.y), P(p2.x - ki, p2.y), p2]]);
+    for (const k of [k0, Math.min(340, k0 * 1.9 + 30)]) for (const bow of [0, 56, -56, 110, -110, 170, -170]) list.push(mk(bow, k));
+    return pick(list);
+  };
+
+  /** Escolhe o ponto da curva onde o rótulo não cobre nós, títulos, caixas de código, outros rótulos nem outras ligações. */
+  VP._placeLabel = function (rt, lb, e, placed, geo, self) {
+    const len = rt.len, at = (t) => rt.at(len * t);
+    const pref = e.labelAt != null ? e.labelAt : 0.5, cand = [pref];
+    for (let s = 0.03; s < 0.46; s += 0.03) { cand.push(+(pref + s).toFixed(3), +(pref - s).toFixed(3)); }
+    const hw = lb.w / 2 + 6, hh = lb.h / 2 + 6;
+    const ovA = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    const cost = (p) => {
+      const r = { x0: p.x - hw, y0: p.y - hh, x1: p.x + hw, y1: p.y + hh }; let n = 0;
+      // sobreposição pesa pela área (o que cobre menos ganha); linhas de outras ligações pesam por ponto
+      for (const b of this.nodes.values()) { if (ovR(r, b.world)) n += 6 + ovA(r, b.world) / 40; if (b.lblW && ovR(r, b.lblW)) n += 6 + ovA(r, b.lblW) / 40; }
+      for (const q of placed) if (ovR(r, q)) n += 6 + ovA(r, q) / 40;
+      for (const d of this.details || []) if (ovR(r, d)) n += 6 + ovA(r, d) / 40;
+      (geo || []).forEach((g2, j) => { if (j === self) return; const ps = g2.rt.pts; for (let k = 0; k < ps.length; k++) { const q = ps[k]; if (q.x > r.x0 && q.x < r.x1 && q.y > r.y0 && q.y < r.y1) n++; } });
+      return n;
     };
     let best = null;
-    for (const bow of [0, 56, -56, 110, -110, 170, -170]) { const r = meas(mk(bow)); if (!best) best = r; if (!hit(r.pts)) { best = r; break; } }
-    return meas(best.d);
-  };
-
-  /** Escolhe o ponto da curva onde o rótulo não cobre títulos nem outros rótulos. */
-  VP._placeLabel = function (rt, lb, e, placed) {
-    const mp = this._mp; mp.setAttribute("d", rt.d); const len = mp.getTotalLength();
-    const pref = e.labelAt != null ? e.labelAt : 0.5, cand = [pref, 0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82].filter((v, i, a) => a.indexOf(v) === i);
-    const ok = (p) => {
-      const r = { x0: p.x - lb.w / 2 - 6, y0: p.y - lb.h / 2 - 6, x1: p.x + lb.w / 2 + 6, y1: p.y + lb.h / 2 + 6 };
-      for (const b of this.nodes.values()) { const w = b.world; if (r.x1 > w.x0 && r.x0 < w.x1 && r.y1 > w.y0 && r.y0 < w.y1) return false; }
-      for (const q of placed) if (r.x1 > q.x0 && r.x0 < q.x1 && r.y1 > q.y0 && r.y0 < q.y1) return false;
-      return true;
-    };
-    let pick = null; for (const t of cand) { const p = mp.getPointAtLength(len * t); if (ok(p)) { pick = p; break; } }
-    if (!pick) pick = mp.getPointAtLength(len * pref);
-    placed.push({ x0: pick.x - lb.w / 2, y0: pick.y - lb.h / 2, x1: pick.x + lb.w / 2, y1: pick.y + lb.h / 2 });
-    return { x: pick.x, y: pick.y };
+    const consider = (p, t, ox, oy) => { const q = { x: p.x + ox, y: p.y + oy }, c = cost(q) + Math.abs(t - pref) * 3 + (ox || oy ? 2.5 : 0); if (!best || c < best.c) best = { p: q, c }; return c; };
+    const ts = cand.filter((t) => t >= 0.08 && t <= 0.92);
+    for (const t of ts) if (consider(at(t), t, 0, 0) < 0.4) break;
+    // nenhum ponto livre em cima da linha (corredor estreito entre cubos): o rótulo vai encostado ao lado dela
+    if (best.c >= 3) for (const t of ts) {
+      const p = at(t), a = at(t - 0.01), b = at(t + 0.01);
+      const steep = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+      (steep ? [[hw - 3, 0], [-(hw - 3), 0]] : [[0, hh - 3], [0, -(hh - 3)]]).forEach(([ox, oy]) => consider(p, t, ox, oy));
+      if (best.c < 3) break;
+    }
+    const pick = best.p, rect = { x0: pick.x - hw, y0: pick.y - hh, x1: pick.x + hw, y1: pick.y + hh };
+    placed.push(rect);
+    return { x: pick.x, y: pick.y, rect };
   };
 
   /** Rótulo da ligação. Com gesto: círculo com a mão + retângulo branco de mesma altura com a descrição. */
@@ -652,15 +802,17 @@
   VP.reorganize = function () {
     this.manual = {}; if (this.spec) this.spec.nodes.forEach((n) => { delete n.x; delete n.y; }); this._saveManual();
     const from = new Map([...this.nodes].map(([id, b]) => [id, { x: b.pos.x, y: b.pos.y }]));
-    const done = () => { this.nodes.forEach((b) => (b.pos = { x: b.auto.x, y: b.auto.y })); this._draw(); this._sortNodes(); this._reforce(); if (!this.touched) this.fit(true); };
+    const done = () => { this._reorg = false; this.nodes.forEach((b) => (b.pos = { x: b.auto.x, y: b.auto.y })); this._draw(); this._sortNodes(); this._reforce(); this._syncSel(); if (!this.touched) this.fit(true); };
+    cancelAnimationFrame(this._rafR);
     if (global.ArmesMotion && global.ArmesMotion.reduce()) { done(); return; }
-    const t0 = performance.now(), dur = 300;
+    const t0 = performance.now(), dur = 300; this._reorg = true;
     const step = (now) => {
+      if (this._gone) return;
       const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
       this.nodes.forEach((b, id) => { const f = from.get(id); b.pos = { x: f.x + (b.auto.x - f.x) * e, y: f.y + (b.auto.y - f.y) * e }; });
-      this._draw(); if (p < 1) requestAnimationFrame(step); else done();
+      this._draw(); if (p < 1) this._rafR = requestAnimationFrame(step); else done();
     };
-    requestAnimationFrame(step);
+    this._rafR = requestAnimationFrame(step);
   };
   VP._wireDrag = function (b, id) {
     const g = b.g; let st = null;
@@ -676,17 +828,19 @@
     });
     const end = (e) => {
       if (!st || e.pointerId !== st.id) return; const s = st; st = null;
-      if (!s.moved) return; this.root.classList.remove("is-dragging"); this._dragging = null;
-      this._suppressClick = true; setTimeout(() => (this._suppressClick = false), 0);
+      if (!s.moved) return; this.root.classList.remove("is-dragging");
+      const cancelled = !this._dragging; this._dragging = null;   // Esc durante o arrasto já restaurou as posições
+      this._suppressClick = true; this._later(() => (this._suppressClick = false), 0);
       cancelAnimationFrame(this._drawQ); this._drawQ = 0;
+      if (cancelled) { this._fxDirty(); return; }
       if (e.type === "pointercancel") { this._restore(s); return; }
       this.manual[id] = { x: Math.round(b.pos.x), y: Math.round(b.pos.y) }; b.pos = { x: this.manual[id].x, y: this.manual[id].y };
-      this._draw(); this._sortNodes(); this._saveManual(); this._reforce();
+      this._draw(); this._sortNodes(); this._saveManual(); this._reforce(); this._syncSel();
     };
     g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
     this._dragEsc = this._dragEsc || ((ev) => { if (ev.key === "Escape" && this._dragging) { const d = this._dragging; this._dragging = null; this.root.classList.remove("is-dragging"); this._restore(d.st); } });
   };
-  VP._restore = function (s) { s.all.forEach((p, k) => { const n = this.nodes.get(k); if (n) n.pos = { x: p.x, y: p.y }; }); this._draw(); this._sortNodes(); };
+  VP._restore = function (s) { s.all.forEach((p, k) => { const n = this.nodes.get(k); if (n) n.pos = { x: p.x, y: p.y }; }); this._draw(); this._sortNodes(); this._reforce(); this._syncSel(); };
 
   /* ── chegada: bandeira + fogos de artifício (cores dos tokens, curto, uma vez) ── */
   VP.celebrate = function (id) {
@@ -703,8 +857,9 @@
       }
       g.appendChild(burst);
     });
+    this.L.top.querySelectorAll(".fw").forEach((x) => x.remove());
     this.L.top.appendChild(g); b.g.classList.remove("is-arrive"); void b.g.getBoundingClientRect(); b.g.classList.add("is-arrive");
-    setTimeout(() => { g.remove(); b.g.classList.remove("is-arrive"); }, 1900);
+    this._later(() => { g.remove(); b.g.classList.remove("is-arrive"); }, 1900);
   };
 
   /* ── aprovação pendente: ondas concêntricas no clique, depois segue (gaveta) ── */
@@ -713,7 +868,7 @@
     if (reduce) { then(); return; }
     const g = el("g", { class: "pls", transform: `translate(${b.pos.x + b.w / 2 - 12} ${b.pos.y + b.h / 2 - 8})` });
     for (let i = 0; i < 3; i++) g.appendChild(el("circle", { class: "pls__c", r: 8, style: `animation-delay:${i * 130}ms` }));
-    this.L.top.appendChild(g); setTimeout(then, 420); setTimeout(() => g.remove(), 1100);
+    this.L.top.appendChild(g); this._later(then, 420); this._later(() => g.remove(), 1100);
   };
 
   VP._edgeState = function (e, byId) {
@@ -735,7 +890,7 @@
 
   VP._enter = function () {
     const r = this.root; r.classList.remove("dg--enter"); void r.getBoundingClientRect(); r.classList.add("dg--enter");
-    clearTimeout(this._et); this._et = setTimeout(() => r.classList.remove("dg--enter"), 2400);
+    clearTimeout(this._et); this._et = this._later(() => r.classList.remove("dg--enter"), 2400);
   };
 
   /* hover, foco, clique */
@@ -744,7 +899,7 @@
     if (!this.o.interactive) { g.removeAttribute("tabindex"); g.removeAttribute("role"); g.style.pointerEvents = "none"; return; }
     const on = () => this._hl(id), off = () => this._hl(null);
     g.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") on(); }); g.addEventListener("pointerleave", off);
-    g.addEventListener("focus", on); g.addEventListener("blur", off);
+    g.addEventListener("focus", () => { on(); if (g.matches(":focus-visible")) this._reveal(id); }); g.addEventListener("blur", off);
     if (this.o.dragNodes) this._wireDrag(b, id);
     g.addEventListener("click", (e) => {
       e.stopPropagation(); if (this._suppressClick) return; const add = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -768,14 +923,32 @@
     this.L.details.querySelectorAll(".dgd").forEach((d) => { if (keep.has(d.getAttribute("data-for"))) d.classList.add("is-hl"); });
   };
 
+  /* ligações selecionáveis (opção selectEdges): clique na curva escolhe a ligação; passar o mouse destaca os dois nós */
+  VP._hlEdge = function (i) {
+    const x = this.edgeEls[i]; this._hl(null); if (!x) return;
+    const r = this.root; r.classList.add("has-hl"); x.line.classList.add("is-hl"); x.top.classList.add("is-hl");
+    [x.from, x.to].forEach((k) => { const n = this.nodes.get(k); if (n) n.g.classList.add("is-hl"); });
+    this.L.details.querySelectorAll(".dgd").forEach((d) => { const f = d.getAttribute("data-for"); if (f === x.from || f === x.to) d.classList.add("is-hl"); });
+  };
+  VP._wireEdge = function (hit, i, key) {
+    hit.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch" && !this._dragging) this._hlEdge(i); }); hit.addEventListener("pointerleave", () => this._hl(null));
+    hit.addEventListener("click", (e) => {
+      e.stopPropagation(); const add = e.shiftKey || e.ctrlKey || e.metaKey;
+      if (add) { this.sel.has(key) ? this.sel.delete(key) : this.sel.add(key); }
+      else if (this.sel.size === 1 && this.sel.has(key)) this.sel.clear(); else { this.sel.clear(); this.sel.add(key); }
+      this._syncSel(true);
+    });
+  };
   VP.select = function (ids) { this.sel = new Set(ids); this._syncSel(true); };
-  VP.clearSelection = function () { this.sel.clear(); this._syncSel(true); };
+  VP.clearSelection = function () { if (!this.sel.size) return; this.sel.clear(); this._syncSel(true); };
   VP.forceClass = function (id, cls) { (this._forced = this._forced || []).push([id, cls]); this._reforce(); };
   VP.forceHover = function (id) { this._fh = id; this._reforce(); };
   VP._reforce = function () { (this._forced || []).forEach(([id, c]) => { const n = this.nodes.get(id); if (n) n.g.classList.add(c); }); if (this._fh) this._hl(this._fh); };
   VP._syncSel = function (notify) {
-    this.sel.forEach((id) => { if (!this.nodes.has(id)) this.sel.delete(id); });
+    const keys = new Set(this.edgeEls.map((x) => x.key));
+    this.sel.forEach((id) => { if (!this.nodes.has(id) && !keys.has(id)) this.sel.delete(id); });
     this.nodes.forEach((b, id) => { const s = this.sel.has(id); b.g.classList.toggle("is-sel", s); b.g.setAttribute("aria-pressed", s ? "true" : "false"); });
+    this.edgeEls.forEach((x) => { const s = this.sel.has(x.key); x.line.classList.toggle("is-sel", s); x.top.classList.toggle("is-sel", s); });
     this._renderBar();
     if (notify && this.o.onSelect) this.o.onSelect([...this.sel]);
   };
@@ -783,7 +956,7 @@
     const n = this.sel.size, b = this.bar; if (!this.o.askBar || !n) { b.hidden = true; return; }
     b.innerHTML = ""; b.hidden = false;
     const ask = h("button", { type: "button", class: "ask", html: iconSvg("chat") + "<span>Perguntar sobre isto</span>" });
-    ask.addEventListener("click", () => { const ids = [...this.sel]; this.sel.clear(); this._syncSel(true); if (this.o.onAsk) this.o.onAsk(ids); });
+    ask.addEventListener("click", () => { const ids = [...this.sel]; if (!this.o.keepOnAsk) { this.sel.clear(); this._syncSel(true); } if (this.o.onAsk) this.o.onAsk(ids); });
     const x = h("button", { type: "button", class: "x", "aria-label": "Limpar seleção", html: iconSvg("x") }); x.addEventListener("click", () => this.clearSelection());
     b.append(h("span", { class: "dgbar__count", text: n === 1 ? "1 selecionado" : n + " selecionados" }), ask, x);
     this._placeBar();
@@ -791,7 +964,11 @@
   VP._placeBar = function () {
     if (this.bar.hidden) return; const ids = [...this.sel], rc = this.root.getBoundingClientRect(), v = this.view;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    ids.forEach((id) => { const b = this.nodes.get(id); if (!b) return; x0 = Math.min(x0, b.world.x0); y0 = Math.min(y0, b.world.y0); x1 = Math.max(x1, b.world.x1); y1 = Math.max(y1, b.world.y1); });
+    ids.forEach((id) => {
+      const b = this.nodes.get(id), ed = b ? null : this.edgeEls.find((x) => x.key === id), r = b ? b.world : ed ? { x0: ed.mid.x - 14, y0: ed.mid.y - 14, x1: ed.mid.x + 14, y1: ed.mid.y + 14 } : null; if (!r) return;
+      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+    });
+    if (x0 > x1) return;
     const bw = this.bar.offsetWidth, bh = this.bar.offsetHeight, cx = v.tx + ((x0 + x1) / 2) * v.k;
     let top = v.ty + y0 * v.k - bh - 10; if (top < 8) top = Math.min(v.ty + y1 * v.k + 10, rc.height - bh - 8);
     this.bar.style.left = Math.max(8, Math.min(rc.width - bw - 8, cx - bw / 2)) + "px"; this.bar.style.top = top + "px";
@@ -812,17 +989,49 @@
     const tx = left ? p.l - bd.x0 * k : p.l + (aw - cw * k) / 2 - bd.x0 * k, ty = p.t + (ah - ch * k) / 2 - bd.y0 * k;
     this._to({ k, tx, ty }, animate);
   };
-  VP._apply = function () { const v = this.view; this.world.setAttribute("transform", `translate(${v.tx.toFixed(2)} ${v.ty.toFixed(2)}) scale(${v.k.toFixed(4)})`); this._placeBar(); };
+  /** Aplica this.view. `fast` = gesto em curso (roda, arrasto, passo de animação): o SVG não é refeito; a camada dele recebe um
+      transform CSS (translate + scale em relação ao que já foi desenhado) e a GPU só move o bitmap. Refazer o SVG a cada passo custava
+      de 20 a 140 ms por quadro (cerca de 30 sombras de filtro); agora é uma vez, 150 ms depois do último passo, e o resto vem nítido. */
+  VP._apply = function (fast) {
+    const v = this.view;
+    this.fx.style.transform = `translate(${v.tx.toFixed(2)}px, ${v.ty.toFixed(2)}px) scale(${v.k.toFixed(4)})`;
+    /* afastado, o ponto não pode sumir: o tamanho na tela nunca fica abaixo de ~2,6 px */
+    const ds = Math.min(4, Math.max(1, 2.6 / (3.8 * v.k))).toFixed(2); if (ds !== this._ds) { this._ds = ds; this.fx.style.setProperty("--ds", ds); }
+    this._placeBar();
+    const w = this._wv;
+    if (!fast || !w || !this._fast) { this._commit(); return; }
+    const s = v.k / w.k, dx = v.tx - s * w.tx, dy = v.ty - s * w.ty;
+    this.svg.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${s.toFixed(5)})`;
+    clearTimeout(this._ct); this._ct = setTimeout(() => { this._ct = 0; if (!this._gone) this._commit(); }, 150);
+  };
+  /** Desenha o SVG na vista atual (nítido) e zera o transform provisório da camada. */
+  VP._commit = function () {
+    clearTimeout(this._ct); this._ct = 0; const v = this.view;
+    this.world.setAttribute("transform", `translate(${v.tx.toFixed(2)} ${v.ty.toFixed(2)}) scale(${v.k.toFixed(4)})`);
+    if (this.svg.style.transform) this.svg.style.transform = "";
+    this._wv = { k: v.k, tx: v.tx, ty: v.ty };
+  };
   VP._to = function (t, animate) {
     cancelAnimationFrame(this._raf);
     if (!animate || (global.ArmesMotion && global.ArmesMotion.reduce())) { this.view = t; this._apply(); return; }
     const f = Object.assign({}, this.view), t0 = performance.now(), dur = 300;
-    const step = (now) => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); this.view = { k: f.k + (t.k - f.k) * e, tx: f.tx + (t.tx - f.tx) * e, ty: f.ty + (t.ty - f.ty) * e }; this._apply(); if (p < 1) this._raf = requestAnimationFrame(step); };
+    const step = (now) => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); this.view = { k: f.k + (t.k - f.k) * e, tx: f.tx + (t.tx - f.tx) * e, ty: f.ty + (t.ty - f.ty) * e }; this._apply(p < 1); if (p < 1) this._raf = requestAnimationFrame(step); };
     this._raf = requestAnimationFrame(step);
   };
   VP.zoomAt = function (cx, cy, f) {
-    const v = this.view, k = Math.max(0.25, Math.min(2.5, v.k * f)), r = k / v.k; this.touched = true; cancelAnimationFrame(this._raf);
-    this.view = { k, tx: cx - (cx - v.tx) * r, ty: cy - (cy - v.ty) * r }; this._apply();
+    /* o piso é o menor entre 0,25, o ajuste mínimo e o zoom de agora: "diminuir" nunca vira "aumentar" */
+    const v = this.view, k = Math.max(Math.min(0.25, this.o.minFit, v.k), Math.min(2.5, v.k * f)), r = k / v.k; this.touched = true; cancelAnimationFrame(this._raf);
+    this.view = { k, tx: cx - (cx - v.tx) * r, ty: cy - (cy - v.ty) * r }; this._apply(true);
+  };
+  /** Move a vista em px de tela (teclado). */
+  VP._panBy = function (dx, dy) { const v = this.view; this.touched = true; cancelAnimationFrame(this._raf); this.view = { k: v.k, tx: v.tx + dx, ty: v.ty + dy }; this._apply(true); };
+  /** Traz um nó focado por teclado para dentro da vista, com folga para os controles. */
+  VP._reveal = function (id) {
+    const b = this.nodes.get(id); if (!b) return; const v = this.view, W = this.root.clientWidth, H = this.root.clientHeight, m = 96;
+    const x0 = v.tx + b.world.x0 * v.k, x1 = v.tx + b.world.x1 * v.k, y0 = v.ty + b.world.y0 * v.k, y1 = v.ty + b.world.y1 * v.k; let dx = 0, dy = 0;
+    if (x1 - x0 > W - 2 * m) dx = W / 2 - (x0 + x1) / 2; else if (x0 < m) dx = m - x0; else if (x1 > W - m) dx = W - m - x1;
+    if (y1 - y0 > H - 2 * m) dy = H / 2 - (y0 + y1) / 2; else if (y0 < m) dy = m - y0; else if (y1 > H - m) dy = H - m - y1;
+    if (dx || dy) { this.touched = true; this._to({ k: v.k, tx: v.tx + dx, ty: v.ty + dy }, true); }
   };
   VP.zoomBy = function (f) { this.zoomAt(this.root.clientWidth / 2, this.root.clientHeight / 2, f); };
   VP.focusNode = function (id, k) {
@@ -842,7 +1051,7 @@
     const rel = (e) => { const r = this.root.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     svg.addEventListener("pointerdown", (e) => {
       if (!o.interactive || (e.pointerType === "mouse" && e.button !== 0)) return;
-      if (e.target.closest(".dgn")) return;
+      if (e.target.closest(".dgn, .dge__hit, .elbl.is-hit")) return;
       ptr.set(e.pointerId, rel(e)); svg.setPointerCapture(e.pointerId);
       if (ptr.size === 2 && (o.zoom || o.pan)) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return; }
       const touch = e.pointerType === "touch", pan = (o.pan || touch) && !e.shiftKey;
@@ -853,7 +1062,7 @@
       if (pinch && ptr.size >= 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (o.zoom) this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d); pinch.d = d; return; }
       if (!drag) return; const p = rel(e), dx = p.x - drag.s.x, dy = p.y - drag.s.y;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return; drag.moved = true;
-      if (drag.mode === "pan") { this.touched = true; this._userPan = true; cancelAnimationFrame(this._raf); this.root.classList.add("is-panning"); this.view = { k: drag.v.k, tx: drag.v.tx + dx, ty: drag.v.ty + dy }; this._apply(); }
+      if (drag.mode === "pan") { this.touched = true; this._userPan = true; cancelAnimationFrame(this._raf); this.root.classList.add("is-panning"); this.view = { k: drag.v.k, tx: drag.v.tx + dx, ty: drag.v.ty + dy }; this._apply(true); }
       else { const m = this.marq; m.hidden = false; m.style.left = Math.min(p.x, drag.s.x) + "px"; m.style.top = Math.min(p.y, drag.s.y) + "px"; m.style.width = Math.abs(dx) + "px"; m.style.height = Math.abs(dy) + "px"; }
     });
     const end = (e) => {
@@ -868,17 +1077,33 @@
       } else if (!d.moved) this.clearSelection();
     };
     svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
-    svg.addEventListener("wheel", (e) => { if (!o.zoom || !o.interactive) return; e.preventDefault(); const p = rel(e); this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))); }, { passive: false });
+    /* no meio de um gesto o SVG pode estar menor que o palco (transform provisório): a roda sobre a faixa descoberta cai no próprio palco */
+    const wheel = (e) => { if (!o.zoom || !o.interactive) return; e.preventDefault(); const p = rel(e); this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))); };
+    svg.addEventListener("wheel", wheel, { passive: false });
+    this.root.addEventListener("wheel", (e) => { if (e.target === this.root) wheel(e); }, { passive: false });
     this.root.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      if (this._dragging) { const d = this._dragging; this._dragging = null; this.root.classList.remove("is-dragging"); this._restore(d.st); return; }
-      if (this.sel.size) this.clearSelection(); else if (o.dragNodes && this.hasManual()) this.reorganize();
+      const t = e.target; if (t && t.closest && t.closest("input, textarea, select, .dgover")) return;
+      if (e.key === "Escape") {
+        if (this._dragging) { const d = this._dragging; this._dragging = null; this.root.classList.remove("is-dragging"); this._restore(d.st); return; }
+        if (this.sel.size) this.clearSelection(); else if (o.dragNodes && this.hasManual()) this.reorganize();
+        return;
+      }
+      if (!o.interactive || e.ctrlKey || e.metaKey || e.altKey) return;
+      /* teclado da vista: + e − dão zoom, 0 ajusta, setas movem (Shift move mais) */
+      const k = e.key, step = e.shiftKey ? 280 : 90;
+      if (o.zoom && (k === "+" || k === "=")) { e.preventDefault(); this.zoomBy(1.25); }
+      else if (o.zoom && (k === "-" || k === "_")) { e.preventDefault(); this.zoomBy(1 / 1.25); }
+      else if (o.zoom && k === "0") { e.preventDefault(); this.touched = false; this.fit(true); }
+      else if (o.pan && k.startsWith("Arrow")) { e.preventDefault(); this._panBy(k === "ArrowLeft" ? step : k === "ArrowRight" ? -step : 0, k === "ArrowUp" ? step : k === "ArrowDown" ? -step : 0); }
     });
     this.root.addEventListener("pointerdown", () => { this._userPan = false; }, true);
+    /* o foco nunca pode rolar o palco (o desenho se move pela vista, não pelo scroll) */
+    this.root.addEventListener("scroll", () => { this.root.scrollLeft = 0; this.root.scrollTop = 0; });
   };
 
   /** Atualiza só os estados (execução): troca os nós alterados e recalcula as ligações sem refazer o layout. */
   VP.patchStatus = function (spec) {
+    if (this._gone) return;
     this.spec = spec; if (!this.nodes.size) return; const byId = new Map(spec.nodes.map((n) => [n.id, n]));
     spec.nodes.forEach((n) => {
       const b = this.nodes.get(n.id); if (!b || b.n.status === n.status) { if (b) b.n = n; return; }
@@ -886,19 +1111,28 @@
       nb.pos = b.pos; nb.n = n; nb.layer = b.layer; nb.idx = b.idx; nb.world = b.world; nb.wrap = b.wrap;
       if (this.sel.has(n.id)) nb.g.classList.add("is-sel");
       nb.auto = b.auto; nb.world = b.world; b.wrap.replaceChild(nb.g, b.g); this.nodes.set(n.id, nb); this._wireNode(nb, n.id);
-      if (n.type === "end" && n.status === "done" && b.n.status !== "done") setTimeout(() => this.celebrate(n.id), 180);
+      if (n.type === "end" && n.status === "done" && b.n.status !== "done") this._later(() => this.celebrate(n.id), 180);
     });
+    let flowChanged = false;
     this.edgeEls.forEach((x) => {
-      const st = this._edgeState(x.e, byId); if (st === x.st) return; x.st = st;
-      const cls = " e-" + st + (x.e.main ? " is-main" : "");
+      const st = this._edgeState(x.e, byId); if (st === x.st) return; x.st = st; x.flowOn = st === "active"; flowChanged = true;
+      const cls = " e-" + st + (x.e.main ? " is-main" : "") + (this.sel.has(x.key) ? " is-sel" : "");
       x.line.setAttribute("class", "dge" + cls); x.top.setAttribute("class", "dge-top" + cls);
       const fl = x.line.querySelector(".dge__flow");
-      if (st === "active" && !fl) x.line.appendChild(el("path", { class: "dge__flow", d: x.d })); else if (st !== "active" && fl) fl.remove();
+      if (st === "active" && !fl && !this._dots()) x.line.insertBefore(el("path", { class: "dge__flow", d: x.d }), x.line.querySelector(".dge__hit")); else if (st !== "active" && fl) fl.remove();
     });
+    if (flowChanged) this._fxDirty();
     this._syncSel();
   };
 
-  VP.destroy = function () { this._gone = true; this.ro.disconnect(); };
+  /** Desmonta de verdade: nenhum rAF, timeout, observador nem animação fica vivo. */
+  VP.destroy = function () {
+    if (this._gone) return; this._gone = true;
+    try { this.ro.disconnect(); } catch (e) { /* ok */ }
+    [this._raf, this._rafR, this._drawQ].forEach((id) => cancelAnimationFrame(id)); clearTimeout(this._fxT); clearTimeout(this._ct);
+    this._timers.forEach((id) => clearTimeout(id)); this._timers.clear();
+    this._fxClear(); if (this._mq && this._mq.removeEventListener) this._mq.removeEventListener("change", this._onMq);
+  };
 
   /* ───────── painel JSON da IA (abas) ───────── */
   function JsonPanel(root, o) {

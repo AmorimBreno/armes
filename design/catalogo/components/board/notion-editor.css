@@ -4,10 +4,15 @@
 .ne.is-dragging, .ne.is-dragging * { cursor: grabbing; }
 .ne-blocks { display: flex; flex-direction: column; }
 .ne-tail { flex: 1; min-height: var(--s-8); cursor: text; }
+/* o app desenha anel em todo :focus-visible (.app :focus-visible): o texto do editor não leva anel, o cursor já mostra o foco */
+.ne .ne-t:focus-visible, .ne .ne-t:focus { outline: none; }
+.ne .ne-input:focus-visible, .ne .ne-lang:focus-visible { outline: none; }
 .ne.is-ro .ne-tail { min-height: 0; cursor: default; }
 
 /* bloco */
-.ne-block { position: relative; padding-left: calc(var(--ind, 0) * var(--ne-ind)); }
+/* documentos de 200+ blocos: o navegador só faz layout/pintura dos blocos perto da tela (Enter/Backspace deixam de refazer o layout inteiro).
+   overflow-clip-margin devolve a área da alça/“+” (à esquerda) e do fundo da linha, que a contenção de pintura cortaria. */
+.ne-block { position: relative; padding-left: calc(var(--ind, 0) * var(--ne-ind)); content-visibility: auto; contain-intrinsic-size: auto 36px; overflow-clip-margin: 64px; }
 .ne-block[hidden] { display: none; }
 .ne-block.is-drag { opacity: .35; }
 .ne-row { position: relative; display: flex; align-items: flex-start; gap: var(--s-2); padding: 3px var(--s-2); margin: 0 calc(var(--s-2) * -1); border-radius: var(--r-control); background: var(--bgc, transparent); }
@@ -113,7 +118,7 @@ span[data-c^="bg-"] { background: var(--bgc); padding: 0 .15em; border-radius: v
 .ne-ghost { position: fixed; z-index: 1100; max-width: 280px; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface); color: var(--ink); box-shadow: var(--e2); font: 400 var(--fs-14)/1.3 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
 /* menus */
-.ne-menu { position: fixed; z-index: 1000; left: 0; top: 0; width: 280px; max-height: min(380px, 60vh); overflow: auto; padding: var(--s-2); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--e3); font: 400 var(--fs-14)/1.3 var(--font-ui); outline: none; animation: ne-pop var(--dur-2) var(--ease-out); scrollbar-width: thin; }
+.ne-menu { position: fixed; z-index: 1000; left: 0; top: 0; width: 280px; max-height: min(380px, 60vh); overflow: auto; padding: var(--s-2); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--e3); font: 400 var(--fs-14)/1.3 var(--font-ui); outline: none; animation: ne-pop var(--dur-2) var(--ease-out); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .ne-mh { padding: var(--s-3) var(--s-3) var(--s-1); color: var(--ink-3); font-size: var(--fs-12); font-weight: 500; }
 .ne-mi { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); text-align: left; color: var(--ink); }
 .ne-mi.is-act { background: var(--surface-2); }

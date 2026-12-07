@@ -16,7 +16,6 @@
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
-  const wait = (fn, ms) => (reduce() ? (fn(), 0) : setTimeout(fn, ms));
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const NS = 'http://www.w3.org/2000/svg';
 
@@ -63,6 +62,7 @@
   }
 
   let MOUNTS = 0;
+  let CLIP = null;   /* área de transferência do quadro (Ctrl+C / Ctrl+X): vale entre quadros e projetos */
   function ensureSprite() {
     if (document.getElementById('ba-sprite')) return;
     const d = document.createElement('div'); d.id = 'ba-sprite'; d.setAttribute('aria-hidden', 'true'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
@@ -89,6 +89,13 @@
     let dead = false; const offs = [], timers = new Set();
     const onDoc = (t, fn, o) => { document.addEventListener(t, fn, o); offs.push(() => document.removeEventListener(t, fn, o)); };
     const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); if (!dead) fn(); }, ms); timers.add(t); return t; };
+    const unlater = (t) => { if (t) { clearTimeout(t); timers.delete(t); } };
+    /* adiar algo que muda o quadro (o fim de uma animação): se a tela sair antes, o destroy() executa o que faltava e o estado salvo fica completo */
+    const musts = new Set();
+    const laterMust = (fn, ms) => { const m = { fn, t: 0 }; m.t = setTimeout(() => { musts.delete(m); timers.delete(m.t); if (!dead) fn(); }, ms); timers.add(m.t); musts.add(m); return m.t; };
+    const wait = (fn, ms) => (reduce() ? (fn(), 0) : laterMust(fn, ms));
+    /* termina já o que está pendente (fim de animação): desfazer, refazer e destroy() começam sempre de um estado assentado */
+    const flushMusts = () => { for (let n = 0; musts.size && n < 50; n++) Array.from(musts).forEach((m) => { clearTimeout(m.t); timers.delete(m.t); musts.delete(m); if (!dead) { try { m.fn(); } catch (err) { console.error(err); } } }); };
   /* dados de exemplo (mock) para os botões de teste e as janelas de estado */
   const POOL = {
     doc: [{ title: 'Brief do lançamento', sub: 'Resumo para o time', lines: ['Meta: [[publicar a primeira versão]] até sexta.', 'Quem usa: equipes pequenas, sem designer.'], footer: 'Brief', tag: '2 págs' }],
@@ -147,20 +154,49 @@
     return s;
   }
 
+  /* caixa de um traço/forma sem o deslocamento (guardada; renderObj e o lápis a invalidam): getBBox força geometria, então não repete a cada quadro */
+  const objBox = (o) => o.bb || (o.bb = o.vis.getBBox());
+
   /* ── Cena: um canvas com itens, traços, pastas, pan e zoom (raiz ou dentro de uma pasta) ── */
   const SLOTS = [[.5, .4], [.06, .06], [.34, .02], [.62, .08], [.9, .04], [.1, .52], [.38, .46], [.66, .5], [.94, .44], [.22, .26], [.5, .24], [.78, .27], [.02, .3]]
     /* os itens novos nascem primeiro no centro da vista (o chat flutuante cobre a esquerda e o topo fica sob o menu) */
     .sort((p, q) => Math.hypot(p[0] - .5, p[1] - .4) - Math.hypot(q[0] - .5, q[1] - .4));
   function createScene(cfg) {
     const s = { root: !!cfg.root, vp: cfg.vp, world: cfg.world, draw: cfg.draw, items: [], folders: [], objs: [], selObj: null, pan: { x: 0, y: 0 }, z: 1 };
-    let down = null, flyT = 0;
+    let down = null, flyT = 0, crispT = 0, moveT = 0, rasterZ = 1, bbVer = 0, bbAt = -1, bbCache = null, moving = false;
     const byEl = (c) => s.items.find((i) => i.el === c);
     s.byEl = byEl;
     s.vpSize = () => ({ w: s.vp.clientWidth / s.z, h: s.vp.clientHeight / s.z });
+    /* limites do canvas: o centro da vista fica na caixa do conteúdo alargada de meia tela (sobra uma faixa do conteúdo à vista); sem conteúdo, ±6000 */
+    s.touch = () => { bbVer++; };
+    s.cbounds = () => { if (bbAt !== bbVer) { bbCache = s.bounds(); bbAt = bbVer; } return bbCache; };
+    s.clampPan = (x, y, z) => {
+      const vw = s.vp.clientWidth / z, vh = s.vp.clientHeight / z, bb = s.cbounds();
+      const l = bb ? bb.l : -6000, t = bb ? bb.t : -6000, r = bb ? bb.r : 6000, b = bb ? bb.b : 6000;
+      const mx = Math.max(0, vw / 2 - 100 / z), my = Math.max(0, vh / 2 - 100 / z);
+      const cx = clamp(x + vw / 2, l - mx, r + mx), cy = clamp(y + vh / 2, t - my, b + my);
+      return [cx - vw / 2, cy - vh / 2];
+    };
+    /* o mundo é uma camada própria (will-change) para o pan não repintar; depois de mudar a escala ela é re-rasterizada
+       na escala final, senão o texto fica borrado para sempre */
+    const crisp = () => {
+      crispT = 0; if (rasterZ === s.z) return;
+      rasterZ = s.z; s.world.style.willChange = 'auto';
+      cfg.later(() => cfg.later(() => { s.world.style.willChange = ''; }, 32), 0);
+    };
+    const motion = () => {
+      if (!moving) { moving = true; s.vp.classList.add('is-moving'); if (cfg.onMotion) cfg.onMotion(1); }
+      cfg.unlater(moveT); moveT = cfg.later(() => { moving = false; s.vp.classList.remove('is-moving'); if (cfg.onMotion) cfg.onMotion(-1); }, 220);
+    };
     s.setView = (x, y, z, fly) => {
-      s.pan = { x, y }; s.z = z; clearTimeout(flyT);
-      if (fly && !reduce()) { s.world.classList.add('is-fly'); flyT = setTimeout(() => s.world.classList.remove('is-fly'), 340); } else s.world.classList.remove('is-fly');
+      z = clamp(z, 0.2, 4); const c = s.clampPan(x, y, z); x = c[0]; y = c[1];
+      if (x === s.pan.x && y === s.pan.y && z === s.z && !fly) return;
+      const zoomed = z !== s.z;
+      s.pan = { x, y }; s.z = z; cfg.unlater(flyT); flyT = 0;
+      if (fly && !reduce()) { s.world.classList.add('is-fly'); flyT = cfg.later(() => { s.world.classList.remove('is-fly'); if (cfg.onPan) cfg.onPan(s); }, 340); } else s.world.classList.remove('is-fly');
       s.world.style.transform = 'scale(' + z + ') translate(' + (-x) + 'px,' + (-y) + 'px)';
+      if (zoomed || rasterZ !== z) { cfg.unlater(crispT); crispT = cfg.later(crisp, fly && !reduce() ? 400 : 170); }
+      motion();
       if (cfg.onPan) cfg.onPan(s);
     };
     s.setPan = (x, y, fly) => s.setView(x, y, s.z, fly);
@@ -173,7 +209,7 @@
       let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
       s.items.forEach((i) => { if (!i.el) return; l = Math.min(l, i.x); t = Math.min(t, i.y); r = Math.max(r, i.x + i.w); b = Math.max(b, i.y + i.h); });
       s.folders.forEach((f) => { const x = f.bx + f.ox, y = f.by + f.oy; l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + f.sw); b = Math.max(b, y + f.sw * 20 / 17); });
-      s.objs.forEach((o) => { const k = o.vis.getBBox(); l = Math.min(l, k.x + o.dx); t = Math.min(t, k.y + o.dy); r = Math.max(r, k.x + k.width + o.dx); b = Math.max(b, k.y + k.height + o.dy); });
+      s.objs.forEach((o) => { const k = objBox(o); l = Math.min(l, k.x + o.dx); t = Math.min(t, k.y + o.dy); r = Math.max(r, k.x + k.width + o.dx); b = Math.max(b, k.y + k.height + o.dy); });
       return l > r ? null : { l, t, r, b };
     };
     s.fit = () => {
@@ -190,7 +226,7 @@
       s.folders.forEach((f) => f.el && f.el.classList.remove('is-selected'));
       if (s.selObj) cfg.onObj(s, null);
     };
-    s.selectAll = () => { s.items.forEach((i) => i.el && WCards.select(i.el, true)); cfg.onSel(); };
+    s.selectAll = () => { if (s.selObj) cfg.onObj(s, null); s.items.forEach((i) => i.el && !i.el.classList.contains('is-selected') && WCards.select(i.el, true)); s.folders.forEach((f) => f.el && f.el.classList.add('is-selected')); cfg.onSel(); };
     s.count = () => s.items.length + s.folders.length;
     s.spawnPos = (w, h) => {
       const z = s.z, cw = s.vp.clientWidth, ch = s.vp.clientHeight, m = s.root ? { l: 48, r: 48, t: 72, b: 150 } : { l: 24, r: 24, t: 24, b: 24 };
@@ -222,16 +258,26 @@
         it.x = x0 + c * colW + (colW - it.w) / 2; it.y = hs[c]; it.packed = true; hs[c] += it.h + 28;
         it.el.style.left = it.x + 'px'; it.el.style.top = it.y + 'px';
       });
+      bbVer++;
     };
-    const readPos = (it) => { it.x = parseFloat(it.el.style.left) || 0; it.y = parseFloat(it.el.style.top) || 0; };
-    s.mount = (it, o) => {
-      o = o || {};
+    const readPos = (it) => { it.x = parseFloat(it.el.style.left) || 0; it.y = parseFloat(it.el.style.top) || 0; bbVer++; };
+    /* montar em duas fases: criar e inserir tudo (escritas) e só depois medir (uma leitura de layout), para o navegador
+       não refazer o layout a cada item. s.mount faz um item; s.mountAll faz uma lista de itens com posição já conhecida. */
+    const mountEl = (it) => {
       const el = build(it); it.el = null; s.world.appendChild(el);
       attachEmbed(it, el);
-      it.w = el.offsetWidth; it.h = el.offsetHeight;
+      return el;
+    };
+    s.mountAll = (list, o) => {
+      const els = list.map((it) => { const el = mountEl(it); el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; return el; });
+      list.forEach((it, i) => { it.w = els[i].offsetWidth; it.h = els[i].offsetHeight; });
+      list.forEach((it, i) => finishMount(it, els[i], Object.assign({ keep: true }, o)));
+    };
+    s.mount = (it, o) => { o = o || {}; const el = mountEl(it); it.w = el.offsetWidth; it.h = el.offsetHeight; return finishMount(it, el, o); };
+    const finishMount = (it, el, o) => {
       if (o.at) { it.x = o.at.x - it.w / 2; it.y = o.at.y - it.h / 2; }
       else if (!o.keep) { const p = s.spawnPos(it.w, it.h); it.x = p.x; it.y = p.y; }
-      it.el = el;
+      it.el = el; bbVer++;
       it.el.style.left = it.x + 'px'; it.el.style.top = it.y + 'px';
       if (o.drop) {
         it.el.style.setProperty('--bf-delay', (o.delay || 0) + 'ms'); it.el.classList.add('is-drop');
@@ -269,17 +315,24 @@
       e.stopPropagation(); e.preventDefault(); st.classList.toggle('is-selected'); cfg.onSel();
     }, true);
 
-    /* roda: Ctrl (ou pinça) dá zoom no cursor; sem Ctrl move o canvas, mas só depois de clicar nele (não sequestra a rolagem da página) */
+    /* roda: Ctrl (ou pinça do trackpad) dá zoom no cursor; sem Ctrl a roda e o trackpad movem o canvas (o quadro ocupa a tela toda) */
     s.vp.addEventListener('wheel', (e) => {
-      if (e.ctrlKey) { e.preventDefault(); const r = s.vp.getBoundingClientRect(); s.zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX - r.left, e.clientY - r.top); return; }
-      if (!win.contains(document.activeElement)) return;
       e.preventDefault();
-      s.setPan(s.pan.x + (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) / s.z, s.pan.y + (e.shiftKey ? 0 : e.deltaY) / s.z);
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? s.vp.clientHeight : 1, dx = e.deltaX * k, dy = e.deltaY * k;
+      if (e.ctrlKey) { const r = s.vp.getBoundingClientRect(); s.zoomAt(Math.exp(-dy * 0.0022), e.clientX - r.left, e.clientY - r.top); return; }
+      s.setPan(s.pan.x + (e.shiftKey && !dx ? dy : dx) / s.z, s.pan.y + (e.shiftKey ? 0 : dy) / s.z);
     }, { passive: false });
-    s.vp.addEventListener('keydown', (e) => {
-      if (e.target.closest('input,textarea') || e.target.isContentEditable) return;
-      if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); s.selectAll(); }
-    });
+    /* mover o canvas com Espaço + arrasto ou com o botão do meio (vale em cima de itens também) */
+    s.vp.addEventListener('pointerdown', (e) => {
+      if (!(e.button === 1 || (e.button === 0 && cfg.space()))) return;
+      e.preventDefault(); e.stopImmediatePropagation(); cfg.spaceUsed();
+      const sx = e.clientX, sy = e.clientY, ox = s.pan.x, oy = s.pan.y, id = e.pointerId;
+      s.vp.classList.add('is-pan'); try { s.vp.setPointerCapture(id); } catch (x) { /* ignora */ }
+      const mv = (m) => { if (m.pointerId === id) s.setPan(ox - (m.clientX - sx) / s.z, oy - (m.clientY - sy) / s.z); };
+      const up = (m) => { if (m.pointerId !== id) return; s.vp.classList.remove('is-pan'); s.vp.removeEventListener('pointermove', mv); s.vp.removeEventListener('pointerup', up); s.vp.removeEventListener('pointercancel', up); };
+      s.vp.addEventListener('pointermove', mv); s.vp.addEventListener('pointerup', up); s.vp.addEventListener('pointercancel', up);
+    }, true);
+    s.dispose = () => { cfg.unlater(flyT); cfg.unlater(crispT); cfg.unlater(moveT); };
     return s;
   }
 
@@ -299,7 +352,7 @@
   }
   /* c: { label, edit, rename, editing, lines, cards, dup } */
   function barHTML(c) {
-    const b = (a, ic, l, x) => { x = x || {}; return '<button class="bf-sa__b' + (x.cls || '') + '" data-a="' + a + '" type="button" aria-label="' + (x.aria || l) + '"' + (x.title ? ' title="' + x.title + '"' : '') + (x.attrs || '') + '>' + ico(ic, 18) + '<span class="lbl">' + l + '</span></button>'; };
+    const b = (a, ic, l, x) => { x = x || {}; return '<button class="bf-sa__b' + (x.cls || '') + '" data-a="' + a + '" type="button" aria-label="' + (x.aria || l) + '"' + (x.title ? ' title="' + x.title + '"' : '') + (x.attrs || '') + '>' + ico(ic, 18) + '<span class="bf-sa__l">' + l + '</span></button>'; };
     let g1 = '', g2 = '', g3 = '';
     if (c.open) g1 += b('open', 'expand', 'Abrir', { title: 'Abrir o diagrama (Enter)' });
     if (c.view) g1 += b('view', 'expand', 'Ver', { aria: 'Ver em tamanho grande', title: 'Ver em tamanho grande (Enter)' });
@@ -309,7 +362,7 @@
     if (c.editing && c.lines) g1 += b('addline', 'plus', 'Linha +', { aria: 'Adicionar linha' }) + b('rmline', 'minus', 'Linha −', { aria: 'Remover linha' });
     if (c.editing && c.edit) g1 += b('hl', 'brush', 'Destaque', { aria: 'Marca-texto na seleção', title: 'Marca-texto na seleção' });
     if (c.cards) g2 += b('folder', 'folder', 'Pasta', { aria: 'Pasta: guardar a seleção numa pasta nova', title: 'Guardar a seleção numa pasta nova' }) +
-      '<span class="bf-sa__mw"><button class="bf-sa__b" data-a="move" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mover para pasta" title="Mover para uma pasta existente">' + ico('arrow-up-right', 18) + '<span class="lbl">Mover para pasta…</span></button><div class="bf-sa__menu" role="menu" aria-label="Pastas"></div></span>';
+      '<span class="bf-sa__mw"><button class="bf-sa__b" data-a="move" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mover para pasta" title="Mover para uma pasta existente">' + ico('arrow-up-right', 18) + '<span class="bf-sa__l">Mover para pasta…</span></button><div class="bf-sa__menu" role="menu" aria-label="Pastas"></div></span>';
     if (c.dup) g3 += b('dup', 'copy', 'Duplicar', { title: 'Duplicar (Ctrl+D)' });
     g3 += b('del', 'trash', 'Apagar', { cls: ' bf-sa__b--danger', title: 'Apagar (Delete)' });
     return '<span class="bf-sa__count">' + esc(c.label || '') + '</span>' + [g1, g2, g3].filter(Boolean).join('<i class="bf-sa__sep"></i>');
@@ -333,13 +386,37 @@
     c.appendChild(head); c.appendChild(view);
     return c;
   }
+  /* Montar a prévia custa ~25 ms por peça (layout do grafo e trajetos dos pontos). Várias peças de uma vez formavam uma tarefa de 100 ms
+     ao entrar no quadro; agora cada peça monta na sua tarefa, as que estão à vista primeiro, e esperam enquanto o quadro se mexe. */
+  const embQ = []; let embT = 0;
   function attachEmbed(it, el) {
     if (it.kind !== 'diagram') return;
     const view = $('.ba-dg__view', el); if (!view) return;
-    if (window.DiagramEmbed) { try { el.__embed = DiagramEmbed.mount(view, diagOf(it), { interactive: false, fit: true }); } catch (err) { console.error(err); } }
-    else view.appendChild(mk('span', 'ba-dg__ph', 'Prévia indisponível'));
+    if (!window.DiagramEmbed) { view.appendChild(mk('span', 'ba-dg__ph', 'Prévia indisponível')); return; }
+    embQ.push({ it, el, view }); if (!embT) embT = later(runEmbed, 0);
+  }
+  function runEmbed() {
+    embT = 0; if (dead) return;
+    while (embQ.length && !embQ[0].el.isConnected) embQ.shift();
+    if (!embQ.length) return;
+    if (dgf.mv || dgf.deck) { embT = later(runEmbed, 160); return; }
+    const vr = $('[data-id="vp"]').getBoundingClientRect(); let k = 0;
+    for (let i = 0; i < embQ.length; i++) { const r = embQ[i].el.getBoundingClientRect(); if (embQ[i].el.isConnected && r.right > vr.left && r.left < vr.right && r.bottom > vr.top && r.top < vr.bottom) { k = i; break; } }
+    const j = embQ.splice(k, 1)[0];
+    if (j.el.isConnected && !j.el.__embed) {
+      try { j.el.__embed = DiagramEmbed.mount(j.view, diagOf(j.it), { interactive: false, fit: true }); } catch (err) { console.error(err); }
+      if (dgOff && j.el.__embed) later(() => { const v = j.el.__embed && j.el.__embed.viewer; if (v) v.setPaused(true); }, 120);
+    }
+    if (embQ.length) embT = later(runEmbed, 40);
   }
   function killEl(n) { if (n && n.__embed) { try { n.__embed.destroy(); } catch (err) { /* ignora */ } n.__embed = null; } }
+  /* As prévias andam por Web Animations (os pontos do tráfego), que o CSS não alcança. Param enquanto o quadro se mexe
+     (pan, zoom, baralho) e com a janela sem foco; ao voltar, continuam de onde estavam. */
+  const dgf = { mv: 0, deck: 0, bg: 0, far: 0 }; let dgOff = false;
+  function dgSync() {
+    const off = !!(dgf.mv || dgf.deck || dgf.bg || dgf.far); if (off === dgOff) return; dgOff = off;
+    win.querySelectorAll('.wc-diagram').forEach((c) => { const v = c.__embed && c.__embed.viewer; if (v) { try { v.setPaused(off); } catch (err) { /* ignora */ } } });
+  }
 
   function main() {
     win.innerHTML =
@@ -372,8 +449,8 @@
     const bar = $('[data-id="bar"]'), toast = $('[data-id="toast"]'), crumbs = $('[data-id="crumbs"]'), crBack = $('.bf-back', crumbs), handle = $('[data-id="handle"]'), map = $('[data-id="map"]'), viewEl = $('[data-id="view"]');
 
     let state = 'vazio', last = '', scope = 'raiz', curFolder = null, pendingLeave = null, fanOpen = false, drag = null, layer = null;
-    let editing = null, fedit = null, pageEd = null, fx = null;
-    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); },
+    let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null;
+    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
       onPan: () => { schedBar(); updateHint(); viewUI(); schedMap(); }, onObj: (sc, o) => selectObj(sc, o),
       onDragStart: (sc, it, e) => dragStart(sc, it, e), onDragMove: (sc, it, e) => dragMove(sc, it, e), onDrop: (sc, it, e) => dragEnd(sc, it, e) });
     const R = createScene(sceneCfg(true, vp, world, $('[data-id="draw"]'), hint));
@@ -392,29 +469,36 @@
     }
     function say(text, tag) { if (opts.onEvent) opts.onEvent(text, tag === 'prop' ? 'prop' : 'mock'); }
     let toastT = 0;
-    function flash(t) { toast.textContent = t; toast.classList.add('is-on'); clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('is-on'), 2600); $('[data-id="live"]').textContent = t; }
+    function flash(t) { toast.textContent = t; toast.classList.add('is-on'); unlater(toastT); toastT = later(() => toast.classList.remove('is-on'), 2600); $('[data-id="live"]').textContent = t; }
 
-    /* ════════ Histórico (desfazer / refazer) ════════ */
-    const hist = { u: [], r: [] };
+    /* ════════ Histórico (desfazer / refazer) ════════
+       Uma pilha por cena: o quadro e cada visita a uma pasta têm a sua; ao voltar da pasta a pilha do quadro continua de onde parou. */
+    const histRoot = { u: [], r: [] };
+    let hist = histRoot;
     function histUI() { $('[data-z="undo"]', viewEl).disabled = !hist.u.length; $('[data-z="redo"]', viewEl).disabled = !hist.r.length; }
     function pushCmd(c) { saveSoon(); hist.u.push(c); if (hist.u.length > 100) hist.u.shift(); hist.r.length = 0; histUI(); }
-    function histClear() { hist.u.length = 0; hist.r.length = 0; histUI(); }
-    function undo() { if (pageEd) return; if (fx) closeFx(true); if (editing) commitEdit(); const c = hist.u.pop(); if (!c) { flash('Nada para desfazer.'); return; } c.undo(); hist.r.push(c); histUI(); say('desfazer', 'prop'); afterHist(); }
-    function redo() { if (pageEd) return; if (fx) closeFx(true); if (editing) commitEdit(); const c = hist.r.pop(); if (!c) { flash('Nada para refazer.'); return; } c.redo(); hist.u.push(c); histUI(); say('refazer', 'prop'); afterHist(); }
+    function histUse(h) { hist = h; histUI(); }
+    function undo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.u.pop(); if (!c) { flash('Nada para desfazer.'); return; } try { c.undo(); } catch (err) { console.error(err); } hist.r.push(c); histUI(); say('desfazer', 'prop'); afterHist(); }
+    function redo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.r.pop(); if (!c) { flash('Nada para refazer.'); return; } try { c.redo(); } catch (err) { console.error(err); } hist.u.push(c); histUI(); say('refazer', 'prop'); afterHist(); }
     function afterHist() { changed(); sync(); schedMap(); }
 
     /* operações de cena usadas pelo histórico */
-    function addNow(sc, it) { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); sc.mount(it, { keep: true }); }
-    function dropNow(sc, list) { list.forEach((it) => { if (it.el) { killEl(it.el); it.el.remove(); } it.el = null; const k = sc.items.indexOf(it); if (k > -1) sc.items.splice(k, 1); }); }
-    function addFolderNow(f) { world.appendChild(f.el); if (R.folders.indexOf(f) < 0) R.folders.push(f); }
-    function dropFolderNow(f) { f.el.remove(); const k = R.folders.indexOf(f); if (k > -1) R.folders.splice(k, 1); }
-    function addObjNow(sc, o) { sc.draw.insertBefore(o.g, sc.selbox); if (sc.objs.indexOf(o) < 0) sc.objs.push(o); }
-    function dropObjNow(sc, o) { if (sc.selObj === o) selectObj(sc, null); o.g.remove(); const k = sc.objs.indexOf(o); if (k > -1) sc.objs.splice(k, 1); }
+    function addNow(sc, it) { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); sc.mount(it, { keep: true }); sc.touch(); }
+    function dropNow(sc, list) { list.forEach((it) => { if (it.el) { killEl(it.el); it.el.remove(); } it.el = null; const k = sc.items.indexOf(it); if (k > -1) sc.items.splice(k, 1); }); sc.touch(); }
+    function addFolderNow(f) { world.appendChild(f.el); if (R.folders.indexOf(f) < 0) R.folders.push(f); R.touch(); }
+    function dropFolderNow(f) { f.el.remove(); const k = R.folders.indexOf(f); if (k > -1) R.folders.splice(k, 1); R.touch(); }
+    /* devolve a posição de onde saiu; addObjNow(sc, o, posição) recoloca no mesmo lugar da ordem de desenho */
+    function addObjNow(sc, o, at) {
+      if (sc.objs.indexOf(o) > -1) return;
+      const ref = at != null && sc.objs[at] ? sc.objs[at].g : sc.selbox;
+      sc.draw.insertBefore(o.g, ref); sc.objs.splice(at != null ? Math.min(at, sc.objs.length) : sc.objs.length, 0, o); sc.touch();
+    }
+    function dropObjNow(sc, o) { if (sc.selObj === o) selectObj(sc, null); o.g.remove(); const k = sc.objs.indexOf(o); if (k > -1) sc.objs.splice(k, 1); sc.touch(); return k; }
     function rebuild(sc, it) {
       const old = it.el, sel = old && old.classList.contains('is-selected'); if (old) { killEl(old); old.remove(); } it.el = null;
       sc.mount(it, { keep: true }); if (sel) WCards.select(it.el, true); it.title = titleOf(it); fxAdopt(it); schedBar(); saveSoon(); emitSel();
     }
-    function setPos(list) { list.forEach(([q, x, y]) => { q.x = x; q.y = y; if (q.el) { q.el.style.left = x + 'px'; q.el.style.top = y + 'px'; } }); schedBar(); schedMap(); }
+    function setPos(list) { list.forEach(([q, x, y]) => { q.x = x; q.y = y; if (q.el) { q.el.style.left = x + 'px'; q.el.style.top = y + 'px'; } }); R.touch(); S.touch(); schedBar(); schedMap(); }
     function moveCmd(list, before) {
       const after = list.map((q) => [q, q.x, q.y]);
       if (before.every((b, i) => Math.abs(b[1] - after[i][1]) < 0.5 && Math.abs(b[2] - after[i][2]) < 0.5)) return;
@@ -494,13 +578,13 @@
     });
     const pv = M.springValue(0, { stiffness: 260, damping: 24 }, (v) => { props.style.setProperty('--pv', clamp(v, 0, 1)); props.dataset.empty = v < 0.02; if (openState) drawBlob(); });
     function refreshIcons() { ORDER.forEach((p) => { const v = val(p); if (v !== undefined) $('.bt-pb__i', pbs[p]).innerHTML = iconFor(p, v); }); }
-    let propSig = '';
+    let propSig = ''; const pt = {};
     function refreshProps(force) {
       const t = target(), list = propList();
       const sig = (t ? t.type + ':' + (t.it ? t.it.id : t.f ? t.f.id : t.o.id) : 'tool:' + ST.tool) + '|' + list.join();
       if (sig !== propSig) {
         propSig = sig; let i = 0;
-        ORDER.forEach((p) => { const on = list.includes(p); const d = on ? i++ * 35 : 0; setTimeout(() => vs[p].to(on ? 1 : 0), d); });
+        ORDER.forEach((p) => { const on = list.includes(p); const d = on ? i++ * 35 : 0; unlater(pt[p]); pt[p] = 0; if (d) pt[p] = later(() => vs[p].to(1), d); else vs[p].to(on ? 1 : 0); });
         pv.to(list.length ? 1 : 0);
         if (openState && !list.includes(menuProp)) closeMenu();
       } else if (!force) return;
@@ -626,10 +710,21 @@
       props.classList.toggle('is-above', above);
       if (openState) drawBlob();
     }
+    /* o chat flutuante abre e fecha por classe: observa só ele (sem laço de tempo) e reacomoda a barra */
     {
-      let chatWas = false;
-      const iv = setInterval(() => { const o = !!document.querySelector('.gchat--floating.is-open'); if (o !== chatWas) { chatWas = o; layoutDock(); setTimeout(layoutDock, 340); } }, 250);
-      offs.push(() => clearInterval(iv));
+      let chatEl = null, chatWas = false, chatMo = null, hostMo = null;
+      const chatCheck = () => { const o = !!(chatEl && chatEl.classList.contains('is-open')); if (o !== chatWas) { chatWas = o; if (openState) closeMenu(); layoutDock(); later(layoutDock, 360); } };
+      const hostEl = () => rootEl.closest('.pbody') || rootEl.parentElement;
+      const findChat = () => {
+        const h = hostEl(), el = h && h.querySelector('.gchat--floating'); if (!el) return false;
+        chatEl = el; chatMo = new MutationObserver(chatCheck); chatMo.observe(el, { attributes: true, attributeFilter: ['class'] }); chatCheck(); return true;
+      };
+      later(() => {   /* o hospedeiro monta o chat logo depois do quadro, na mesma tarefa */
+        if (findChat()) return; const h = hostEl(); if (!h) return;
+        hostMo = new MutationObserver(() => { if (findChat()) { hostMo.disconnect(); hostMo = null; } }); hostMo.observe(h, { childList: true, subtree: true });
+        later(() => { if (hostMo) { hostMo.disconnect(); hostMo = null; } }, 3000);
+      }, 0);
+      offs.push(() => { if (chatMo) chatMo.disconnect(); if (hostMo) hostMo.disconnect(); });
     }
     const ro = new ResizeObserver(() => {
       if (openState && menuProp) { const c = cx(pbs[menuProp]); cb.jump(c); cm.jump(c); lastTarget = baseT = c; }
@@ -654,13 +749,17 @@
     });
 
     /* ════════ Traços e formas desenhados (objetos selecionáveis) ════════ */
+    /* traço suave: curvas quadráticas pelos pontos médios; o texto do caminho cresce só com os pontos novos (O(1) por ponto) */
+    function pencilD(o) {
+      const p = o.pts;
+      if (!o.dc || o.dc.pts !== p || o.dc.n > p.length) o.dc = { pts: p, n: 1, d: 'M' + p[0][0] + ' ' + p[0][1] };
+      const c = o.dc;
+      for (; c.n < p.length - 1; c.n++) { const i = c.n, mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; c.d += 'Q' + p[i][0] + ' ' + p[i][1] + ' ' + (+mx.toFixed(2)) + ' ' + (+my.toFixed(2)); }
+      const l = p[p.length - 1]; return c.d + 'L' + l[0] + ' ' + l[1];
+    }
     function setGeom(el, o) {
       const g = o.g0;
-      if (o.type === 'pencil') {
-        const p = o.pts; let d = 'M' + p[0][0] + ' ' + p[0][1];
-        for (let i = 1; i < p.length - 1; i++) { const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; d += 'Q' + p[i][0] + ' ' + p[i][1] + ' ' + mx + ' ' + my; }
-        const l = p[p.length - 1]; el.setAttribute('d', d + 'L' + l[0] + ' ' + l[1]); return;
-      }
+      if (o.type === 'pencil') { el.setAttribute('d', pencilD(o)); return; }
       const l = Math.min(g.x0, g.x1), t = Math.min(g.y0, g.y1), w = Math.abs(g.x1 - g.x0), h = Math.abs(g.y1 - g.y0), k = o.p.shape;
       if (k === 'rect') { el.setAttribute('x', l); el.setAttribute('y', t); el.setAttribute('width', w); el.setAttribute('height', h); el.setAttribute('rx', Math.min(12, w / 4, h / 4)); }
       else if (k === 'ellipse') { el.setAttribute('cx', l + w / 2); el.setAttribute('cy', t + h / 2); el.setAttribute('rx', w / 2); el.setAttribute('ry', h / 2); }
@@ -685,16 +784,16 @@
         o.vis = document.createElementNS(NS, tag); o.hit = document.createElementNS(NS, tag); o.hit.setAttribute('class', 'bt-hit');
         o.g.appendChild(o.vis); o.g.appendChild(o.hit);
       }
-      setGeom(o.vis, o); setGeom(o.hit, o); styleObj(o.vis, o); o.hit.style.strokeWidth = Math.max(o.p.width, 14);
-      o.g.setAttribute('transform', 'translate(' + o.dx + ' ' + o.dy + ')');
+      o.bb = null; setGeom(o.vis, o); setGeom(o.hit, o); styleObj(o.vis, o); o.hit.style.strokeWidth = Math.max(o.p.width, 14);
+      o.g.setAttribute('transform', 'translate(' + o.dx + ' ' + o.dy + ')'); if (o.sc) o.sc.touch();
     }
     function makeObj(c, type, p, g) {
       const o = { id: 'ob-' + (++objN), type, p, pts: g.pts || null, g0: g, dx: 0, dy: 0, sc: c, g: document.createElementNS(NS, 'g') };
-      o.g.setAttribute('class', 'bt-obj'); renderObj(o); c.draw.insertBefore(o.g, c.selbox); c.objs.push(o); return o;
+      o.g.setAttribute('class', 'bt-obj'); renderObj(o); c.draw.insertBefore(o.g, c.selbox); c.objs.push(o); c.touch(); return o;
     }
     function updateSelbox(c) {
       const o = c.selObj; if (!o) { c.selbox.style.display = 'none'; return; }
-      const k = o.vis.getBBox(), pad = o.p.width / 2 + 6;
+      const k = objBox(o), pad = o.p.width / 2 + 6;
       c.selbox.setAttribute('x', k.x + o.dx - pad); c.selbox.setAttribute('y', k.y + o.dy - pad); c.selbox.setAttribute('width', k.width + pad * 2); c.selbox.setAttribute('height', k.height + pad * 2);
       c.selbox.setAttribute('rx', 8); c.selbox.style.display = '';
     }
@@ -707,10 +806,24 @@
     const wpt = (e, c) => { const r = c.vp.getBoundingClientRect(); return [(e.clientX - r.left) / c.z + c.pan.x, (e.clientY - r.top) / c.z + c.pan.y]; };
     function bindBoard(c) {
       const el = c.vp; let curD = null, panD = null, objD = null;
-      const erase = (e) => {
-        const t = document.elementFromPoint(e.clientX, e.clientY), og = t && t.closest && t.closest('.bt-obj');
+      /* borracha: apaga o que a ponta cruza (também entre dois eventos, para um arrasto rápido não pular traços); o gesto todo vira um só passo do histórico */
+      const eraseAt = (x, y) => {
+        const t = document.elementFromPoint(x, y), og = t && t.closest && t.closest('.bt-obj');
         const o = og && c.objs.find((q) => q.g === og); if (!o) return;
-        dropObjNow(c, o); pushCmd({ undo: () => addObjNow(c, o), redo: () => dropObjNow(c, o) }); say('PUT /api/projects/:id/board · borracha', 'prop'); updateHint(); schedMap();
+        curD.erased.push([o, dropObjNow(c, o)]);
+      };
+      const eraseTo = (x, y) => {
+        const a = curD.last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - a[0], y - a[1]) / 6)), had = curD.erased.length;
+        for (let i = 1; i <= n; i++) eraseAt(a[0] + (x - a[0]) * i / n, a[1] + (y - a[1]) * i / n);
+        curD.last = [x, y]; if (curD.erased.length !== had) { updateHint(); schedMap(); }
+      };
+      /* lápis: usa os eventos agrupados do navegador (mais pontos por quadro) e descarta pontos a menos de 1,4 px da tela */
+      const addPts = (e, o) => {
+        const r = el.getBoundingClientRect(), co = e.getCoalescedEvents ? e.getCoalescedEvents() : null, list = co && co.length ? co : [e], p = o.pts, min = 1.4 / c.z;
+        list.forEach((ev) => {
+          const x = (ev.clientX - r.left) / c.z + c.pan.x, y = (ev.clientY - r.top) / c.z + c.pan.y, l = p[p.length - 1];
+          if (Math.hypot(x - l[0], y - l[1]) >= min) p.push([+x.toFixed(1), +y.toFixed(1)]);
+        });
       };
       el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -729,10 +842,11 @@
         if (t === 'select') { lasso(c, e); return; }
         if (t === 'hand') { panD = { sx: e.clientX, sy: e.clientY, ox: c.pan.x, oy: c.pan.y }; el.classList.add('is-pan'); el.setPointerCapture(e.pointerId); return; }
         if (t === 'note') { e.preventDefault(); const k = ST.v.note.color; const it = newItem('note', { color: k, title: 'Nota', lines: [{ t: 'Toque duas vezes para editar' }] }); createAt(c, it, x, y, true); setTool('select', true); return; }
-        if (t === 'text') { e.preventDefault(); const it = newItem('text', { name: 'Texto novo', paragraphs: ['Texto novo'] }, { w: { 14: 170, 20: 220, 28: 290, 40: 370 }[ST.v.text.size], color: ST.v.text.color }); it.color = ST.v.text.color === 'ink' ? null : ST.v.text.color; createAt(c, it, x, y, true); setTimeout(() => setTool('select', true), 0); return; }
+        if (t === 'text') { e.preventDefault(); const it = newItem('text', { name: 'Texto novo', paragraphs: ['Texto novo'] }, { w: { 14: 170, 20: 220, 28: 290, 40: 370 }[ST.v.text.size], color: ST.v.text.color }); it.color = ST.v.text.color === 'ink' ? null : ST.v.text.color; createAt(c, it, x, y, true); later(() => setTool('select', true), 0); return; }
         el.setPointerCapture(e.pointerId);
-        if (t === 'eraser') { curD = { kind: 'erase' }; erase(e); return; }
-        if (t === 'pencil') { const o = makeObj(c, 'pencil', clone(ST.v.pencil), { pts: [[x, y]] }); o.pts.push([x, y]); renderObj(o); curD = { kind: 'obj', o }; }
+        if (t === 'eraser') { curD = { kind: 'erase', erased: [], last: null }; eraseTo(e.clientX, e.clientY); return; }
+        const px = +x.toFixed(1), py = +y.toFixed(1);
+        if (t === 'pencil') { const o = makeObj(c, 'pencil', clone(ST.v.pencil), { pts: [[px, py]] }); o.pts.push([px, py]); renderObj(o); curD = { kind: 'obj', o }; }
         else if (t === 'shape') { const o = makeObj(c, 'shape', clone(ST.v.shape), { x0: x, y0: y, x1: x, y1: y }); curD = { kind: 'obj', o, shape: true }; }
         updateHint();
       });
@@ -740,16 +854,16 @@
         if (objD) {
           const dx = (e.clientX - objD.sx) / c.z, dy = (e.clientY - objD.sy) / c.z;
           if (!objD.moved && Math.hypot(dx, dy) * c.z < 4) return; objD.moved = true;
-          objD.o.dx = objD.ox + dx; objD.o.dy = objD.oy + dy; objD.o.g.setAttribute('transform', 'translate(' + objD.o.dx + ' ' + objD.o.dy + ')'); updateSelbox(c); schedBar(); schedMap(); return;
+          objD.o.dx = objD.ox + dx; objD.o.dy = objD.oy + dy; objD.o.g.setAttribute('transform', 'translate(' + objD.o.dx + ' ' + objD.o.dy + ')'); c.touch(); updateSelbox(c); schedBar(); schedMap(); return;
         }
         if (panD) { c.setPan(panD.ox - (e.clientX - panD.sx) / c.z, panD.oy - (e.clientY - panD.sy) / c.z); return; }
         if (!curD) return;
-        if (curD.kind === 'erase') { erase(e); return; }
-        const [x, y] = wpt(e, c), o = curD.o;
-        if (o.type === 'pencil') o.pts.push([x, y]); else { o.g0.x1 = x; o.g0.y1 = y; }
-        renderObj(o);
+        if (curD.kind === 'erase') { (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).forEach((ev) => eraseTo(ev.clientX, ev.clientY)); return; }
+        const o = curD.o;
+        if (o.type === 'pencil') { addPts(e, o); o.bb = null; o.vis.setAttribute('d', pencilD(o)); }
+        else { const [x, y] = wpt(e, c); o.g0.x1 = x; o.g0.y1 = y; renderObj(o); }
       });
-      const end = () => {
+      const end = (e) => {
         if (objD) {
           const d = objD; objD = null;
           if (d.moved) { const o = d.o, a = [d.ox, d.oy], b = [o.dx, o.dy]; const mv = (v) => { o.dx = v[0]; o.dy = v[1]; renderObj(o); updateSelbox(c); schedBar(); schedMap(); }; pushCmd({ undo: () => mv(a), redo: () => mv(b) }); say('PUT /api/projects/:id/board · mover ' + o.id, 'prop'); }
@@ -757,12 +871,19 @@
         }
         if (panD) { panD = null; el.classList.remove('is-pan'); }
         if (curD) {
-          if (curD.kind === 'obj') {
-            const o = curD.o, g = o.g0, tiny = curD.shape && Math.abs(g.x1 - g.x0) < 4 && Math.abs(g.y1 - g.y0) < 4;
+          const d = curD; curD = null;
+          if (d.kind === 'erase') {
+            if (d.erased.length) {
+              const list = d.erased.slice(); pushCmd({ undo: () => list.slice().reverse().forEach(([o, i]) => addObjNow(c, o, i)), redo: () => list.forEach(([o]) => dropObjNow(c, o)) });
+              say('PUT /api/projects/:id/board · borracha (' + plural(list.length, 'traço', 'traços') + ')', 'prop');
+            }
+          } else {
+            const o = d.o, g = o.g0, tiny = d.shape && Math.abs(g.x1 - g.x0) < 4 && Math.abs(g.y1 - g.y0) < 4;
+            if (!tiny && o.type === 'pencil' && e && e.type === 'pointerup') addPts(e, o);
             if (tiny) dropObjNow(c, o);
-            else { pushCmd({ undo: () => dropObjNow(c, o), redo: () => addObjNow(c, o) }); say('PUT /api/projects/:id/board · ' + (o.type === 'pencil' ? 'traço' : 'forma'), 'prop'); }
+            else { renderObj(o); c.touch(); pushCmd({ undo: () => dropObjNow(c, o), redo: () => addObjNow(c, o) }); say('PUT /api/projects/:id/board · ' + (o.type === 'pencil' ? 'traço' : 'forma'), 'prop'); }
           }
-          curD = null; updateHint(); recompute('desenho'); schedMap();
+          updateHint(); recompute('desenho'); schedMap();
         }
       };
       el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
@@ -773,20 +894,24 @@
     function lasso(c, e) {
       const r = c.vp.getBoundingClientRect(), sx = e.clientX, sy = e.clientY; let box = null, moved = false;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
+      /* Shift soma à seleção que já existia; o teste de interseção usa a geometria do modelo (sem ler o DOM a cada movimento) */
+      const base = new Set(e.shiftKey ? c.selected().map((q) => q.el).concat(c.selFolders().map((f) => f.el)) : []);
+      const hitR = (x, y, w, h, l, t, rr, bb) => x < rr && x + w > l && y < bb && y + h > t;
       const mv = (m) => {
         const dx = m.clientX - sx, dy = m.clientY - sy;
         if (!moved && Math.hypot(dx, dy) < 4) return;
-        if (!moved) { moved = true; box = mk('div', 'bf-lasso'); c.vp.appendChild(box); try { c.vp.setPointerCapture(e.pointerId); } catch (x) {} if (c.selObj) selectObj(c, null); }
+        if (!moved) { moved = true; box = mk('div', 'bf-lasso'); c.vp.appendChild(box); try { c.vp.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ } if (c.selObj) selectObj(c, null); }
         const l = Math.min(sx, m.clientX), t = Math.min(sy, m.clientY), w = Math.abs(dx), h = Math.abs(dy);
-        box.style.left = (l - r.left) + 'px'; box.style.top = (t - r.top) + 'px'; box.style.width = w + 'px'; box.style.height = h + 'px';
-        const inter = (b) => b.left < l + w && b.right > l && b.top < t + h && b.bottom > t;
-        c.items.forEach((it) => { if (it.el) WCards.select(it.el, inter(it.el.getBoundingClientRect())); });
-        c.folders.forEach((f) => { if (f.el) f.el.classList.toggle('is-selected', inter(f.el.getBoundingClientRect())); });
+        box.style.transform = 'translate(' + (l - r.left) + 'px,' + (t - r.top) + 'px)'; box.style.width = w + 'px'; box.style.height = h + 'px';
+        /* retângulo do lasso no mundo */
+        const wl = (l - r.left) / c.z + c.pan.x, wt = (t - r.top) / c.z + c.pan.y, wr = wl + w / c.z, wb = wt + h / c.z;
+        c.items.forEach((it) => { if (!it.el) return; const on = base.has(it.el) || hitR(it.x, it.y, it.w, it.h, wl, wt, wr, wb); if (on !== it.el.classList.contains('is-selected')) WCards.select(it.el, on); });
+        c.folders.forEach((f) => { if (!f.el) return; const on = base.has(f.el) || hitR(f.bx + f.ox, f.by + f.oy, f.sw, f.sw * 20 / 17, wl, wt, wr, wb); f.el.classList.toggle('is-selected', on); });
         sync(true);
       };
       const up = () => {
         c.vp.removeEventListener('pointermove', mv); c.vp.removeEventListener('pointerup', up); c.vp.removeEventListener('pointercancel', up);
-        if (box) box.remove(); if (!moved) c.clear(); sync();
+        if (box) box.remove(); if (!moved && !e.shiftKey) c.clear(); sync();
       };
       c.vp.addEventListener('pointermove', mv); c.vp.addEventListener('pointerup', up); c.vp.addEventListener('pointercancel', up);
     }
@@ -803,9 +928,9 @@
       card.classList.add('is-editing');
       nodes.forEach((n) => { n.contentEditable = 'true'; n.spellcheck = false; n.setAttribute('role', 'textbox'); n.setAttribute('aria-label', 'Editar texto'); });
       const stopPd = (e) => { if (e.target.closest('[contenteditable],.wc-bullet,.wc-box')) e.stopPropagation(); };
-      const key = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); commitEdit(); card.focus({ preventScroll: true }); } };
+      const key = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); commitEdit(); (it.el || card).focus({ preventScroll: true }); } };
       const click = (e) => { const b = e.target.closest('.wc-bullet,.wc-box'); if (b) { e.stopPropagation(); b.closest('li').classList.toggle('is-done'); } };
-      const fout = () => setTimeout(() => { if (editing && editing.card === card && !card.contains(document.activeElement)) commitEdit(); }, 0);
+      const fout = () => later(() => { if (editing && editing.card === card && !card.contains(document.activeElement)) commitEdit(); }, 0);
       card.addEventListener('pointerdown', stopPd, true); card.addEventListener('keydown', key, true); card.addEventListener('click', click, true); card.addEventListener('focusout', fout);
       editing = { it, card, sc: sc0, nodes, before: clone(it.spec), off: () => { card.removeEventListener('pointerdown', stopPd, true); card.removeEventListener('keydown', key, true); card.removeEventListener('click', click, true); card.removeEventListener('focusout', fout); } };
       const f = focusEl && nodes.indexOf(focusEl) > -1 ? focusEl : nodes[0];
@@ -852,7 +977,7 @@
       nodes.forEach((n) => { n.contentEditable = 'true'; n.spellcheck = false; n.setAttribute('role', 'textbox'); n.setAttribute('aria-label', n === parts.title ? 'Nome da pasta' : 'Código da pasta'); });
       const stop = (e) => { if (e.target.closest('[contenteditable]')) e.stopPropagation(); };
       const key = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); commitFolderEdit(); st.focus({ preventScroll: true }); } };
-      const fout = () => setTimeout(() => { if (fedit && fedit.f === f && !st.contains(document.activeElement)) commitFolderEdit(); }, 0);
+      const fout = () => later(() => { if (fedit && fedit.f === f && !st.contains(document.activeElement)) commitFolderEdit(); }, 0);
       const noOpen = (e) => { e.stopPropagation(); };
       st.addEventListener('pointerdown', stop, true); st.addEventListener('keydown', key, true); st.addEventListener('click', noOpen, true); st.addEventListener('focusout', fout);
       fedit = { f, nodes, before: { titulo: f.titulo, codigo: f.codigo }, off: () => { st.removeEventListener('pointerdown', stop, true); st.removeEventListener('keydown', key, true); st.removeEventListener('click', noOpen, true); st.removeEventListener('focusout', fout); } };
@@ -871,6 +996,8 @@
     [R, S].forEach((c) => c.world.addEventListener('dblclick', (e) => {
       if (ST.tool !== 'select') return;
       const card = e.target.closest('.wc-card'), it = card && c.byEl(card);
+      /* os dois cliques do duplo clique alternam a seleção: quem abre deixa o item selecionado */
+      if (it && (it.kind === 'diagram' || it.kind === 'page') && !card.classList.contains('is-selected')) { c.clear(card); WCards.select(card, true); sync(); }
       if (it && it.kind === 'diagram') { openDiagram(it); return; }
       if (it && it.kind === 'page') { openPage(it); return; }
       if (it) {
@@ -897,7 +1024,7 @@
       pushCmd({ undo: () => { dropNow(c, [it]); changed(); sync(); }, redo: () => { addNow(c, it); changed(); } });
       say('PUT /api/projects/:id/board · +1 ' + KIND[it.kind][0].toLowerCase() + ' (' + it.id + ')', 'prop');
       changed(); schedMap();
-      if (edit && it.el) { WCards.select(it.el, false); setTimeout(() => enterEdit(it), 0); }
+      if (edit && it.el) { WCards.select(it.el, false); later(() => enterEdit(it), 0); }
       return it;
     }
 
@@ -929,7 +1056,7 @@
       pageEd = { it, before, back, opener, ed: null, t: 0 };
       let ed = null;
       const flush = () => { if (!pageEd) return; it.title = titleOf(it); if (it.el) WCards.pageFill(it.el, it.spec); schedBar(); schedMap(); saveSoon(); emitSel(); };
-      const soon = () => { if (!pageEd) return; clearTimeout(pageEd.t); pageEd.t = setTimeout(flush, 120); };
+      const soon = () => { if (!pageEd) return; unlater(pageEd.t); pageEd.t = later(flush, 120); };
       if (window.NotionEditor) {
         ed = NotionEditor.mount(host, { doc: clone(it.spec.doc), placeholder: 'Escreva aqui. Digite / para ver os blocos.', onChange: (d) => { it.spec.doc = clone(d); soon(); } });
         if (window.NotionFormat && NotionFormat.attach) { try { NotionFormat.attach(ed.el); } catch (err) { console.error(err); } }
@@ -957,7 +1084,7 @@
       say('abrir anotação ' + it.id + ' no editor', 'mock'); recompute('editar anotação');
     }
     function closePage(quiet) {
-      const g = pageEd; if (!g) return; pageEd = null; clearTimeout(g.t);
+      const g = pageEd; if (!g) return; pageEd = null; unlater(g.t);
       const it = g.it, ed = g.ed;
       if (ed) { try { it.spec.doc = clone(ed.getDoc()); } catch (err) { /* mantém o último doc */ } try { ed.destroy(); } catch (err) { /* ignora */ } }
       const after = clone(it.spec);
@@ -974,7 +1101,7 @@
         changed(); schedBar(); schedMap(); recompute('fechar anotação');
         if (!quiet) { const t = it.el || (g.opener && g.opener.isConnected ? g.opener : null); if (t) t.focus({ preventScroll: true }); }
       };
-      if (quiet || reduce()) finish(); else { g.back.classList.remove('is-on'); g.back.style.pointerEvents = 'none'; setTimeout(finish, 160); }
+      if (quiet || reduce()) finish(); else { g.back.classList.remove('is-on'); g.back.style.pointerEvents = 'none'; laterMust(finish, 160); }
     }
 
     /* ════════ Ver de perto: o item sobe para o centro (duplo clique / Enter / "Ver"); várias fotos abrem em grade ════════ */
@@ -1047,7 +1174,7 @@
       const h = homeOf(it), w = card.offsetWidth, hh = card.offsetHeight;
       g.ov.classList.remove('is-on'); g.ov.style.pointerEvents = 'none';
       card.style.translate = (h.x - w / 2) + 'px ' + (h.y - hh / 2) + 'px'; card.style.scale = String(h.z); card.style.setProperty('--wc-rot', (it.rot || 0) + 'deg');
-      setTimeout(() => { if (!dead) back(); }, FXMS);
+      laterMust(back, FXMS);
     }
 
     /* grade de fotos: toque amplia, setas navegam, Esc volta */
@@ -1104,7 +1231,7 @@
       const g = fx; if (!g || g.kind !== 'grid') return; fx = null;
       const done = () => { g.ov.remove(); const t = g.list.find((q) => q.el && q.el.classList.contains('is-selected')); const el = t && t.el; if (el) el.focus({ preventScroll: true }); else if (g.opener && g.opener.isConnected) g.opener.focus({ preventScroll: true }); schedBar(); recompute('fechar fotos'); };
       if (quiet || reduce()) { done(); return; }
-      g.ov.classList.remove('is-on'); g.ov.style.pointerEvents = 'none'; setTimeout(() => { if (!dead) done(); }, 180);
+      g.ov.classList.remove('is-on'); g.ov.style.pointerEvents = 'none'; later(done, 180);
     }
     /* pastas */
     function stackFor(f) {
@@ -1117,10 +1244,16 @@
       o = o || {};
       const n = ++folderN, sw = Math.round(176 * winZoom());
       const pos = o.at || R.spawnPos(sw, sw * 20 / 17);
-      const f = { id: 'pst-' + String(n).padStart(2, '0'), codigo: 'PST-' + String(n).padStart(2, '0'), titulo: 'Pasta ' + n, items: o.items || [], sw, bx: pos.x, by: pos.y, ox: 0, oy: 0, capa: n, el: null, tint: null };
+      const f = { id: 'pst-' + String(n).padStart(2, '0'), codigo: 'PST-' + String(n).padStart(2, '0'), titulo: o.titulo || 'Pasta ' + n, items: o.items || [], sw, bx: pos.x, by: pos.y, ox: 0, oy: 0, capa: n, el: null, tint: o.tint || null };
       f.el = stackFor(f); f.el.classList.add('is-pop'); f.el.addEventListener('animationend', () => f.el.classList.remove('is-pop'), { once: true });
-      world.appendChild(f.el); R.folders.push(f);
+      world.appendChild(f.el); R.folders.push(f); R.touch();
       say('PUT /api/projects/:id/board · pasta ' + f.codigo, 'prop'); changed(); schedMap();
+      return f;
+    }
+    /* pasta nova pela barra de ferramentas: um passo do histórico */
+    function newFolderCmd() {
+      const f = createFolder(); recompute('pasta');
+      pushCmd({ undo: () => dropFolderNow(f), redo: () => addFolderNow(f) });
       return f;
     }
     const folderById = (id) => R.folders.find((f) => f.id === id);
@@ -1144,6 +1277,8 @@
     }
     function place(rec, tilt) { rec.clone.style.transform = 'translate3d(' + (rec.x - rec.w / 2) + 'px,' + (rec.y - rec.h / 2) + 'px,0) rotate(' + (rec.rot + (tilt || 0)) + 'deg) scale(' + rec.s + ')'; }
 
+    const DECK_MAX = 8;   /* só as primeiras cartas do baralho são desenhadas; as demais acompanham escondidas */
+    let flying = 0;       /* voos para a pasta em andamento (desfazer espera acabar) */
     function dragStart(sc0, it, e) {
       if (!it) return false;
       closeMoveMenu(); closeTransient(); if (editing) commitEdit();
@@ -1153,11 +1288,11 @@
       if (sel.length > 1 && sel.indexOf(it) > -1) {
         const order = [it].concat(sel.filter((i) => i !== it)); drag.list = order; drag.before = order.map((q) => [q, q.x, q.y]);
         ensureLayer();
-        const cards = order.map((q, k) => { const rec = record(q), o = DECK[Math.min(k, DECK.length - 1)]; Object.assign(rec, { k, ox: o.x, oy: o.y, rr: o.r, tau: 30 + Math.min(k, 6) * 34 }); rec.clone.style.zIndex = order.length - k; return rec; });
+        const cards = order.slice(0, DECK_MAX).map((q, k) => { const rec = record(q), o = DECK[Math.min(k, DECK.length - 1)]; Object.assign(rec, { k, ox: o.x, oy: o.y, rr: o.r, tau: 30 + Math.min(k, 6) * 34 }); rec.clone.style.zIndex = order.length - k; return rec; });
         const badge = mk('span', 'bf-badge', String(order.length)); badge.setAttribute('aria-hidden', 'true'); layer.appendChild(badge);
         sel.forEach((q) => q.el.classList.add('is-deckout'));
         drag.deck = { cards, badge, last: performance.now(), raf: 0 };
-        vp.classList.add('is-decking'); subvp.classList.add('is-decking');
+        vp.classList.add('is-decking'); subvp.classList.add('is-decking'); dgf.deck = 1; dgSync();
         say('baralho: ' + plural(order.length, 'item', 'itens') + ' seguem o cursor', 'mock');
         deckFrame(performance.now());
         recompute('arrastar'); return true;
@@ -1198,75 +1333,82 @@
       const cancelled = e && e.type === 'pointercancel';
       if (d.target) d.target.el.wsDrop(false);
       if (d.deck) cancelAnimationFrame(d.deck.raf);
-      vp.classList.remove('is-decking'); subvp.classList.remove('is-decking');
-      if (d.target && !cancelled) { histClear(); intoFolder(sc0, d.target, d.list, d.deck ? d.deck.cards : null, d.deck && d.deck.badge, 'soltar'); }
+      vp.classList.remove('is-decking'); subvp.classList.remove('is-decking'); dgf.deck = 0; dgSync();
+      if (d.target && !cancelled) intoFolder(sc0, d.target, d.list, d.deck ? d.deck.cards : null, d.deck && d.deck.badge, 'soltar');
       else if (d.deck) spread(d, cancelled ? 0 : e.clientX - d.sx, cancelled ? 0 : e.clientY - d.sy);
       else { moveCmd(d.list, d.before); say('PUT /api/projects/:id/board · mover ' + d.it.id, 'prop'); recompute('soltar'); schedBar(); schedMap(); }
     }
     /* soltar em área vazia: o baralho se espalha em volta do ponto solto, mantendo as posições relativas */
     function spread(d, dx, dy) {
-      const items = d.list, n = items.length, z = d.sc.z;
+      const items = d.list, n = items.length, z = d.sc.z, cards = d.deck.cards, m = cards.length;
       const vr = d.sc.vp.getBoundingClientRect(); let L = 1e9, T = 1e9, Rr = -1e9, B = -1e9;
       items.forEach((q) => { const k = q.el.getBoundingClientRect(); L = Math.min(L, k.left); T = Math.min(T, k.top); Rr = Math.max(Rr, k.right); B = Math.max(B, k.bottom); });
       const bottomPad = scope === 'pasta' ? 16 : 150;
       dx = Math.max(vr.left + 16 - L, Math.min(vr.right - 16 - Rr, dx)) / z; dy = Math.max(vr.top + 16 - T, Math.min(vr.bottom - bottomPad - B, dy)) / z;
-      items.forEach((q) => { q.x += dx; q.y += dy; q.el.style.left = q.x + 'px'; q.el.style.top = q.y + 'px'; });
+      items.forEach((q) => { q.x += dx; q.y += dy; q.el.style.left = q.x + 'px'; q.el.style.top = q.y + 'px'; }); d.sc.touch();
       moveCmd(items, d.before);
       const wr = win.getBoundingClientRect(), rd = reduce();
       d.deck.badge.style.transition = 'opacity var(--dur-1) var(--ease-out)'; d.deck.badge.style.opacity = '0';
-      d.deck.cards.forEach((c, i) => {
-        const r = c.it.el.getBoundingClientRect(), tx = r.left - wr.left + r.width / 2, ty = r.top - wr.top + r.height / 2, dl = n > 1 ? Math.round(i * 60 / (n - 1)) : 0;
+      cards.forEach((c, i) => {
+        const r = c.it.el.getBoundingClientRect(), tx = r.left - wr.left + r.width / 2, ty = r.top - wr.top + r.height / 2, dl = m > 1 ? Math.round(i * 60 / (m - 1)) : 0;
         c.clone.style.transition = 'transform 200ms var(--ease-out) ' + dl + 'ms';
         c.x = tx; c.y = ty; c.s = z; c.rot = c.it.rot || 0; place(c);
       });
       const done = () => {
-        items.forEach((q) => { q.el.style.transition = 'none'; q.el.classList.remove('is-deckout'); void q.el.offsetWidth; q.el.style.transition = ''; });
+        items.forEach((q) => { if (!q.el) return; q.el.style.transition = 'none'; q.el.classList.remove('is-deckout'); void q.el.offsetWidth; q.el.style.transition = ''; });
         dropLayer(); schedBar(); schedMap();
       };
-      if (rd) done(); else setTimeout(done, 200 + 60 + 24);
+      if (rd) done(); else wait(done, 200 + 60 + 24);
       say('PUT /api/projects/:id/board · mover ' + plural(n, 'item', 'itens'), 'prop');
       recompute('soltar');
     }
-    /* os itens voam para dentro da pasta (≤ 300 ms, sem overshoot); a contagem sobe a cada chegada */
-    function intoFolder(sc0, f, items, recs, badge, how) {
+    /* os itens voam para dentro da pasta (≤ 300 ms, sem overshoot); a contagem sobe a cada chegada.
+       O modelo muda já (então salvar ou desfazer no meio do voo não perde nada); o voo é só a animação por cima. */
+    function intoFolder(sc0, f, items, recs, badge, how, created) {
       items = items.filter((q) => q.el);
       if (!items.length) return;
-      if (editing) commitEdit(); histClear();
-      const n = items.length, rd = reduce();
+      if (editing) commitEdit();
+      const n = items.length, rd = reduce(), before = items.map((q) => [q, q.x, q.y, !!q.packed]), els = items.map((q) => q.el);
       items.forEach((q) => WCards.select(q.el, false)); schedBar(); closeMoveMenu();
-      recs = recs || items.map((q) => record(q));
+      recs = recs || items.slice(0, DECK_MAX).map((q) => record(q));
       if (badge) { badge.style.transition = 'opacity var(--dur-1) var(--ease-out)'; badge.style.opacity = '0'; }
-      items.forEach((q) => { q.el.classList.add('is-deckout'); const k = sc0.items.indexOf(q); if (k > -1) sc0.items.splice(k, 1); });
+      els.forEach((el) => el.classList.add('is-deckout'));
+      const refreshF = () => f.el.wsUpdate({ itens: f.items.map(stackItem), subtitulo: subtitle(f) });
+      const inModel = () => items.forEach((q) => { const k = sc0.items.indexOf(q); if (k > -1) sc0.items.splice(k, 1); q.packed = false; q.x = 0; q.y = 0; if (f.items.indexOf(q) < 0) f.items.push(q); });
+      inModel(); sc0.touch();
+      pushCmd({
+        undo: () => { items.forEach((q) => { const k = f.items.indexOf(q); if (k > -1) f.items.splice(k, 1); }); before.forEach(([q, x, y, pk]) => { q.x = x; q.y = y; q.packed = pk; }); items.forEach((q) => addNow(sc0, q)); if (created) dropFolderNow(f); else refreshF(); },
+        redo: () => { if (created) addFolderNow(f); dropNow(sc0, items); inModel(); refreshF(); },
+      });
       const fr = f.el.getBoundingClientRect(), wr = win.getBoundingClientRect(), tx = fr.left - wr.left + fr.width * 0.5, ty = fr.top - wr.top + fr.height * 0.55;
       if (recs[0]) void recs[0].clone.offsetWidth;
-      let arrived = 0;
-      const arrive = (i) => {
-        const q = items[i];
-        recs[i].clone.remove(); if (q.el) { killEl(q.el); q.el.remove(); } q.el = null; q.packed = false; q.x = 0; q.y = 0;
-        f.items.push(q); arrived++;
-        f.el.wsUpdate({ itens: f.items.map(stackItem), subtitulo: subtitle(f) });
-        if (arrived === n) {
-          dropLayer(); schedBar(); changed(); sync(); schedMap();
-          flash(plural(n, 'item', 'itens') + ' na pasta ' + f.titulo);
-          say('PUT /api/projects/:id/board · ' + plural(n, 'item', 'itens') + ' → ' + f.codigo, 'prop'); recompute('entrar na pasta');
-        }
+      flying++;
+      const gone = (i) => { const q = items[i], el = els[i]; killEl(el); el.remove(); if (q.el === el) q.el = null; };
+      const finish = () => {
+        flying--; dropLayer(); schedBar(); changed(); sync(); schedMap();
+        flash(plural(n, 'item', 'itens') + ' na pasta ' + f.titulo);
+        say('PUT /api/projects/:id/board · ' + plural(n, 'item', 'itens') + ' → ' + f.codigo, 'prop'); recompute('entrar na pasta');
       };
+      const arrive = (i) => {
+        recs[i].clone.remove(); gone(i); refreshF();
+        if (i === recs.length - 1) { for (let k = recs.length; k < n; k++) gone(k); finish(); }
+      };
+      if (rd) { recs.forEach((r) => r.clone.remove()); items.forEach((q, i) => gone(i)); refreshF(); finish(); return; }
       recs.forEach((r, i) => {
-        const dl = n > 1 ? Math.round(i * 60 / (n - 1)) : 0;
-        if (rd) { arrive(i); return; }
+        const dl = recs.length > 1 ? Math.round(i * 60 / (recs.length - 1)) : 0;
         r.clone.style.transition = 'transform ' + FLY + 'ms var(--ease-out) ' + dl + 'ms, opacity 160ms var(--ease-out) ' + (dl + 60) + 'ms';
         r.x = tx; r.y = ty; r.s = 0.22; r.rot = 0; place(r); r.clone.style.opacity = '0';
-        setTimeout(() => arrive(i), dl + FLY + 10);
+        laterMust(() => arrive(i), dl + FLY + 10);
       });
       recompute('voar');
     }
     function folderFromSelection(sel) {
-      if (scope === 'pasta') { flash('Pastas dentro de pastas: proposto, ainda não existe.'); return; }
+      if (scope === 'pasta') return;
       sel = sel.filter((q) => q.el); if (!sel.length) return;
       const cx0 = sel.reduce((a, q) => a + q.x + q.w / 2, 0) / sel.length, cy0 = sel.reduce((a, q) => a + q.y + q.h / 2, 0) / sel.length, sw = Math.round(176 * winZoom());
       const f = createFolder({ at: { x: cx0 - sw / 2, y: Math.max(R.pan.y + 84 / R.z, cy0 - sw * 10 / 17) } });
       say('barra da seleção: Pasta com ' + plural(sel.length, 'item', 'itens'), 'mock');
-      intoFolder(R, f, sel, null, null, 'criar');
+      intoFolder(R, f, sel, null, null, 'criar', true);
     }
 
     /* ════════ Barra de ações da seleção (padrão de selection-actions.html) ════════ */
@@ -1279,7 +1421,7 @@
     function barCfg(i) {
       const one = i.n === 1, kind = one ? (i.cards[0] ? i.cards[0].kind : i.folders[0] ? 'folder' : i.obj.type) : null;
       const label = one ? ({ folder: 'Pasta', pencil: 'Traço', shape: 'Forma' }[kind] || KIND[kind][0]) : i.n + ' selecionados';
-      return { label, open: one && kind === 'diagram', edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && !!i.folders[0], editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0, dup: i.folders.length === 0 };
+      return { label, open: one && kind === 'diagram', edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && !!i.folders[0], editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0 && scope === 'raiz', dup: true };
     }
     function placeBar() {
       raf = 0; if (dead) return; const i = selInfo();
@@ -1303,9 +1445,9 @@
     let scopeSwitching = false;
     function closeMoveMenu() { const m = mm(); if (!m || !m.classList.contains('is-on')) return; m.classList.remove('is-on'); mb().setAttribute('aria-expanded', 'false'); }
     function openMoveMenu() {
-      const m = mm(), fs = scope === 'raiz' ? R.folders : [];
+      const m = mm(), fs = R.folders;
       m.innerHTML = fs.length ? '<div class="hd">Guardar em</div>' + fs.map((f) => '<button role="menuitem" type="button" data-f="' + f.id + '">' + esc(f.titulo) + '<small>' + plural(f.items.length, 'item', 'itens') + '</small></button>').join('')
-        : '<div class="hd">' + (scope === 'pasta' ? 'Pastas dentro de pastas: proposto.' : 'Nenhuma pasta ainda. Use Pasta para criar uma.') + '</div>';
+        : '<div class="hd">Nenhuma pasta ainda. Use Pasta para criar uma.</div>';
       const bt = bar.getBoundingClientRect(), wr = win.getBoundingClientRect();
       m.classList.toggle('is-down', bt.top - wr.top < 280);
       m.classList.add('is-on'); mb().setAttribute('aria-expanded', 'true'); const b = $('button', m); if (b) b.focus({ preventScroll: true });
@@ -1348,35 +1490,105 @@
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       const c = i.c, cards = i.cards.slice(), fs = i.folders.slice(), ob = i.obj; closeMoveMenu();
       c.clear();
-      const rm = () => { dropNow(c, cards); fs.forEach(dropFolderNow); if (ob) dropObjNow(c, ob); changed(); sync(); schedMap(); };
-      const add = () => { cards.forEach((it) => addNow(c, it)); fs.forEach(addFolderNow); if (ob) addObjNow(c, ob); changed(); sync(); schedMap(); };
+      let obAt = null;
+      const rm = () => { dropNow(c, cards); fs.forEach(dropFolderNow); if (ob) obAt = dropObjNow(c, ob); changed(); sync(); schedMap(); };
+      const add = () => { cards.forEach((it) => addNow(c, it)); fs.forEach(addFolderNow); if (ob) addObjNow(c, ob, obAt); changed(); sync(); schedMap(); };
       cards.forEach((it) => it.el.classList.add('is-leaving'));
       if (cards.length) wait(rm, 220); else rm();
       pushCmd({ undo: add, redo: rm });
       say('PUT /api/projects/:id/board · excluir ' + plural(i.n, 'item', 'itens'), 'prop'); recompute('apagar');
     }
+    /* copiar, colar e duplicar: a seleção vira dados puros (CLIP) e cada colagem cria cópias novas, num só passo do histórico */
+    const serQ = (q) => ({ kind: q.kind, spec: clone(q.spec), w: q.w, h: q.h || Math.round(q.w * 1.2), rot: q.rot, color: q.color, fmt: q.fmt, corner: q.corner, x: q.x, y: q.y, packed: !!q.packed });
+    function srcOf(i) {
+      return {
+        items: i.cards.map(serQ),
+        folders: i.folders.map((f) => ({ titulo: f.titulo, tint: f.tint, sw: f.sw, x: f.bx + f.ox, y: f.by + f.oy, items: f.items.map(serQ) })),
+        objs: i.obj ? [{ type: i.obj.type, p: clone(i.obj.p), g0: clone(i.obj.g0), pts: i.obj.pts ? clone(i.obj.pts) : null, dx: i.obj.dx, dy: i.obj.dy }] : [],
+      };
+    }
+    function srcBox(src) {
+      let l = 1e9, t = 1e9, r = -1e9, b = -1e9; const add = (x, y, w, h) => { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + w); b = Math.max(b, y + h); };
+      src.items.forEach((q) => add(q.x, q.y, q.w, q.h)); src.folders.forEach((f) => add(f.x, f.y, f.sw, f.sw * 20 / 17));
+      src.objs.forEach((o) => {
+        const g = o.g0, xs = o.pts ? o.pts.map((p) => p[0]) : [g.x0, g.x1], ys = o.pts ? o.pts.map((p) => p[1]) : [g.y0, g.y1];
+        add(Math.min.apply(null, xs) + o.dx, Math.min.apply(null, ys) + o.dy, Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.apply(null, ys) - Math.min.apply(null, ys));
+      });
+      return { l, t, r, b };
+    }
+    /* cria as cópias na cena c, deslocadas de off; seleciona o que nasceu */
+    function spawnCopies(c, src, off) {
+      if (editing) commitEdit();
+      const cards = [], folders = [], objs = [];
+      const mkCopy = (q) => { const k = newItem(q.kind, q.spec, { w: q.w / winZoom(), rot: q.rot, color: q.color, fmt: q.fmt, corner: q.corner }); k.w = q.w; k.x = q.x + off.x; k.y = q.y + off.y; k.packed = c === S ? true : q.packed; return k; };
+      c.clear();
+      src.items.forEach((q) => cards.push(mkCopy(q)));
+      cards.forEach((k) => { c.items.push(k); c.mount(k, { keep: true, drop: true }); WCards.select(k.el, true); });
+      if (c === R) src.folders.forEach((sf) => {
+        const f = createFolder({ titulo: sf.titulo + ' (cópia)', tint: sf.tint, items: sf.items.map((q) => { const k = mkCopy(q); k.x = 0; k.y = 0; k.packed = false; return k; }), at: { x: sf.x + off.x, y: sf.y + off.y } });
+        f.el.classList.add('is-selected'); folders.push(f);
+      });
+      src.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(c, so.type, clone(so.p), g); o.dx = so.dx + off.x; o.dy = so.dy + off.y; renderObj(o); objs.push(o); });
+      if (objs[0] && !cards.length && !folders.length) selectObj(c, objs[0]);
+      pushCmd({
+        undo: () => { dropNow(c, cards); folders.forEach(dropFolderNow); objs.forEach((o) => dropObjNow(c, o)); changed(); sync(); },
+        redo: () => { cards.forEach((k) => addNow(c, k)); folders.forEach(addFolderNow); objs.forEach((o) => addObjNow(c, o)); changed(); sync(); },
+      });
+      changed(); sync(); schedMap();
+      return cards.length + folders.length + objs.length;
+    }
     function dupSel() {
       if (fx) closeFx(true);
-      const i = selInfo(); if (!i.n || i.folders.length || pageEd) return;
-      if (editing) commitEdit();
-      const c = i.c, copies = [], objs = [];
-      c.clear();
-      i.cards.forEach((it) => {
-        const k = newItem(it.kind, it.spec, { w: it.w / winZoom(), rot: it.rot, color: it.color, fmt: it.fmt, corner: it.corner }); k.w = it.w; k.x = it.x + 28; k.y = it.y + 28; k.packed = it.packed; copies.push(k);
-      });
-      if (i.obj) {
-        const o = i.obj, k = makeObj(c, o.type, clone(o.p), clone(o.g0)); if (o.pts) { k.pts = clone(o.pts); k.g0.pts = k.pts; } k.dx = o.dx + 28; k.dy = o.dy + 28; renderObj(k); objs.push(k);
-      }
-      copies.forEach((k) => { c.items.push(k); c.mount(k, { keep: true, drop: true }); WCards.select(k.el, true); });
-      if (objs[0]) selectObj(c, objs[0]);
-      pushCmd({ undo: () => { dropNow(c, copies); objs.forEach((o) => dropObjNow(c, o)); changed(); sync(); }, redo: () => { copies.forEach((k) => addNow(c, k)); objs.forEach((o) => addObjNow(c, o)); changed(); sync(); } });
-      say('PUT /api/projects/:id/board · duplicar ' + plural(copies.length + objs.length, 'item', 'itens'), 'prop'); changed(); sync(); schedMap();
+      const i = selInfo(); if (!i.n || pageEd) return;
+      const n = spawnCopies(i.c, srcOf(i), { x: 28, y: 28 });
+      say('PUT /api/projects/:id/board · duplicar ' + plural(n, 'item', 'itens'), 'prop');
     }
+    function copySel(cut) {
+      if (fx || pageEd) return false;
+      const i = selInfo(); if (!i.n) return false;
+      if (editing) commitEdit();
+      CLIP = Object.assign(srcOf(selInfo()), { n: 0, from: gooId + (i.c === R ? 'R' : 'S') });
+      flash(plural(i.n, cut ? 'item recortado' : 'item copiado', cut ? 'itens recortados' : 'itens copiados'));
+      say((cut ? 'recortar ' : 'copiar ') + plural(i.n, 'item', 'itens'), 'mock');
+      if (cut) deleteSel();
+      return true;
+    }
+    function pasteClip() {
+      if (!CLIP || fx || pageEd) return false;
+      const c = cur(), v = c.vpSize(), bb = srcBox(CLIP), n = ++CLIP.n;
+      /* colar perto do original enquanto ele está à vista; senão, no centro da vista */
+      const near = CLIP.from === gooId + (c === R ? 'R' : 'S') && bb.r > c.pan.x && bb.l < c.pan.x + v.w && bb.b > c.pan.y && bb.t < c.pan.y + v.h;
+      const off = near ? { x: 28 * n, y: 28 * n } : { x: c.pan.x + v.w / 2 - (bb.l + bb.r) / 2 + 20 * (n - 1), y: c.pan.y + v.h / 2 - (bb.t + bb.b) / 2 + 20 * (n - 1) - (c.root ? 30 / c.z : 0) };
+      const k = spawnCopies(c, CLIP, off);
+      say('PUT /api/projects/:id/board · colar ' + plural(k, 'item', 'itens'), 'prop');
+      return true;
+    }
+
+    /* importar arquivos (botões Imagem e Arquivo, soltar no quadro, colar da área de transferência) */
+    const IMG_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+    const fmtSize = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB');
+    function createMany(c, its, at) {
+      if (!its.length) return;
+      if (editing) commitEdit();
+      its.forEach((it, k) => { c.items.push(it); c.mount(it, { at: at ? { x: at.x + k * 26, y: at.y + k * 26 } : null, drop: true, delay: Math.min(k, 6) * 40 }); if (c === S) it.packed = true; });
+      pushCmd({ undo: () => { dropNow(c, its); changed(); sync(); }, redo: () => { its.forEach((it) => addNow(c, it)); changed(); sync(); } });
+      say('PUT /api/projects/:id/board · +' + plural(its.length, 'item', 'itens'), 'prop'); changed(); schedMap();
+    }
+    function importFiles(files, at, only) {
+      const list = Array.from(files || []).filter((f) => f && (!only || only(f))).slice(0, 24); if (!list.length) return 0;
+      const its = list.map((f) => {
+        const img = /^image\//.test(f.type) || IMG_RE.test(f.name), ext = (f.name.split('.').pop() || '').toUpperCase();
+        return img ? newItem('photo', { src: URL.createObjectURL(f), alt: f.name })
+          : newItem('doc', { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) });
+      });
+      createMany(cur(), its, at); return its.length;
+    }
+    const isImgFile = (f) => /^image\//.test(f.type) || IMG_RE.test(f.name);
 
     /* alça de tamanho */
     (function () {
       let st = null;
-      const sizeTo = (it, w) => { it.w = Math.round(clamp(w, 60, 1200)); it.el.style.setProperty('--wc-w', it.w + 'px'); it.h = it.el.offsetHeight; schedBar(); schedMap(); };
+      const sizeTo = (it, w) => { it.w = Math.round(clamp(w, 60, 1200)); it.el.style.setProperty('--wc-w', it.w + 'px'); it.h = it.el.offsetHeight; sceneOf(it).touch(); schedBar(); schedMap(); };
       handle.addEventListener('pointerdown', (e) => {
         const i = selInfo(); if (i.n !== 1 || !i.cards[0]) return; e.preventDefault(); e.stopPropagation();
         st = { it: i.cards[0], sx: e.clientX, w0: i.cards[0].w, z: i.c.z }; handle.setPointerCapture(e.pointerId);
@@ -1396,31 +1608,61 @@
       const i = selInfo();
       if (editing && !(i.cards.length === 1 && i.cards[0] === editing.it)) commitEdit();
       if (fedit && !(i.folders.length === 1 && i.folders[0] === fedit.f)) commitFolderEdit();
-      schedBar(); refreshProps(); recompute('sync'); emitSel();
+      schedBar(); refreshProps(); recompute('sync'); if (!live) emitSel();
     }
     function updateHint() {
-      hint.hidden = R.count() > 0 || R.objs.length > 0;
-      subhint.hidden = !(scope === 'pasta' && S.items.length === 0 && S.objs.length === 0);
+      const hide1 = R.count() > 0 || R.objs.length > 0, hide2 = !(scope === 'pasta' && S.items.length === 0 && S.objs.length === 0);
+      if (hint.hidden !== hide1) hint.hidden = hide1;
+      if (subhint.hidden !== hide2) subhint.hidden = hide2;
     }
     function changed() { updateHint(); recompute('sync'); emitSel(); saveSoon(); }
-    let mraf = 0, mapT = null;
+    /* minimapa: uma tela (canvas) para os itens e um só elemento para a janela de vista; só redesenha quando o quadro ou a vista mudam */
+    let mraf = 0, mapT = null, mapDrag = false, mvW = '', mvH = '';
+    const MW = 168, MH = 104, mcv = mk('canvas', 'bf-map__c'), mview = mk('i', 'is-view'); mcv.setAttribute('aria-hidden', 'true'); map.appendChild(mcv); map.appendChild(mview);
+    const mg = mcv.getContext('2d');
+    /* o canvas não resolve 'currentColor' de forma confiável (saía preto no tema escuro): lê a cor do elemento e refaz quando o tema muda */
+    let mapInk = ''; const inkNow = () => mapInk || (mapInk = getComputedStyle(mcv).color || '#8f8f96');
+    { const re = () => { mapInk = ''; if (!dead) schedMap(); };
+      const mo = new MutationObserver(re); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null; if (mq && mq.addEventListener) mq.addEventListener('change', re);
+      offs.push(() => { mo.disconnect(); if (mq && mq.removeEventListener) mq.removeEventListener('change', re); }); }
     const schedMap = () => { saveSoon(); if (!mraf) mraf = requestAnimationFrame(renderMap); };
     function renderMap() {
-      mraf = 0; if (dead) return; const show = scope === 'raiz' && (R.count() || R.objs.length); map.hidden = !show; if (!show) return;
-      const v = R.vpSize(), bb = R.bounds() || { l: R.pan.x, t: R.pan.y, r: R.pan.x + v.w, b: R.pan.y + v.h };
-      const l = Math.min(bb.l, R.pan.x), t = Math.min(bb.t, R.pan.y), r = Math.max(bb.r, R.pan.x + v.w), b = Math.max(bb.b, R.pan.y + v.h);
-      const W = 168, H = 104, pad = 8, k = Math.min((W - pad * 2) / (r - l), (H - pad * 2) / (b - t)), ox = (W - (r - l) * k) / 2, oy = (H - (b - t) * k) / 2;
-      mapT = { l, t, k, ox, oy };
-      const box = (x, y, w, h, cls) => '<i' + (cls ? ' class="' + cls + '"' : '') + ' style="left:' + (ox + (x - l) * k).toFixed(1) + 'px;top:' + (oy + (y - t) * k).toFixed(1) + 'px;width:' + Math.max(2, w * k).toFixed(1) + 'px;height:' + Math.max(2, h * k).toFixed(1) + 'px"></i>';
-      map.innerHTML = R.items.filter((q) => q.el).map((q) => box(q.x, q.y, q.w, q.h)).join('') + R.folders.map((f) => box(f.bx + f.ox, f.by + f.oy, f.sw, f.sw * 20 / 17)).join('') +
-        R.objs.map((o) => { const g = o.vis.getBBox(); return box(g.x + o.dx, g.y + o.dy, g.width, g.height); }).join('') + box(R.pan.x, R.pan.y, v.w, v.h, 'is-view');
+      mraf = 0; if (dead) return;
+      const show = !!(scope === 'raiz' && (R.count() || R.objs.length)); if (map.hidden === show) map.hidden = !show; if (!show) return;
+      const v = R.vpSize();
+      if (!(mapDrag && mapT)) {   /* durante o arrasto no minimapa a escala fica congelada: o ponto sob o cursor não foge */
+        const bb = R.cbounds() || { l: R.pan.x, t: R.pan.y, r: R.pan.x + v.w, b: R.pan.y + v.h };
+        const l = Math.min(bb.l, R.pan.x), t = Math.min(bb.t, R.pan.y), r = Math.max(bb.r, R.pan.x + v.w), b = Math.max(bb.b, R.pan.y + v.h);
+        const pad = 8, k = Math.min((MW - pad * 2) / (r - l), (MH - pad * 2) / (b - t));
+        mapT = { l, t, k, ox: (MW - (r - l) * k) / 2, oy: (MH - (b - t) * k) / 2 };
+      }
+      const { l, t, k, ox, oy } = mapT, dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.round(MW * dpr);
+      if (mcv.width !== cw) { mcv.width = cw; mcv.height = Math.round(MH * dpr); }
+      mg.setTransform(dpr, 0, 0, dpr, 0, 0); mg.clearRect(0, 0, MW, MH); mg.fillStyle = inkNow(); mg.globalAlpha = 0.7;
+      const box = (x, y, w, h) => mg.fillRect(ox + (x - l) * k, oy + (y - t) * k, Math.max(2, w * k), Math.max(2, h * k));
+      R.items.forEach((q) => { if (q.el) box(q.x, q.y, q.w, q.h); });
+      R.folders.forEach((f) => box(f.bx + f.ox, f.by + f.oy, f.sw, f.sw * 20 / 17));
+      R.objs.forEach((o) => { const g = objBox(o); box(g.x + o.dx, g.y + o.dy, g.width, g.height); });
+      mview.style.transform = 'translate(' + (ox + (R.pan.x - l) * k).toFixed(1) + 'px,' + (oy + (R.pan.y - t) * k).toFixed(1) + 'px)';
+      const mw = Math.max(2, v.w * k).toFixed(1) + 'px', mh = Math.max(2, v.h * k).toFixed(1) + 'px';
+      if (mw !== mvW) { mvW = mw; mview.style.width = mw; } if (mh !== mvH) { mvH = mh; mview.style.height = mh; }   /* tamanho só muda com o zoom: no pan fica intacto (sem refazer layout) */
     }
-    map.addEventListener('pointerdown', (e) => {
+    /* clicar ou arrastar no minimapa centra a vista no ponto (sem voo: acompanha o cursor) */
+    const mapTo = (e) => {
       if (!mapT) return; const r = map.getBoundingClientRect(), v = R.vpSize();
-      const wx = (e.clientX - r.left - mapT.ox) / mapT.k + mapT.l, wy = (e.clientY - r.top - mapT.oy) / mapT.k + mapT.t;
-      R.setPan(wx - v.w / 2, wy - v.h / 2, true);
-    });
-    function viewUI() { const z = cur().z; $('[data-z="reset"]', viewEl).textContent = Math.round(z * 100) + '%'; }
+      R.setPan((e.clientX - r.left - mapT.ox) / mapT.k + mapT.l - v.w / 2, (e.clientY - r.top - mapT.oy) / mapT.k + mapT.t - v.h / 2);
+    };
+    const mapEnd = () => { if (!mapDrag) return; mapDrag = false; map.classList.remove('is-drag'); schedMap(); };
+    map.addEventListener('pointerdown', (e) => { if (e.button || !mapT || scope !== 'raiz') return; e.preventDefault(); mapDrag = true; map.classList.add('is-drag'); try { map.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ } mapTo(e); });
+    map.addEventListener('pointermove', (e) => { if (mapDrag) mapTo(e); });
+    map.addEventListener('pointerup', mapEnd); map.addEventListener('pointercancel', mapEnd); map.addEventListener('lostpointercapture', mapEnd);
+    let zTxt = '', zBtn = null;
+    function viewUI() {
+      const z = cur().z, t = Math.round(z * 100) + '%';
+      if (t !== zTxt) { zTxt = t; (zBtn || (zBtn = $('[data-z="reset"]', viewEl))).textContent = t; }   /* só escreve quando muda: não suja o layout a cada quadro do pan */
+      const far = z < 0.45 ? 1 : 0; if (far !== dgf.far) { dgf.far = far; dgSync(); }   /* tão longe que os pontos da prévia não se distinguem */
+    }
     viewEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]'); if (!b) return; const z = b.dataset.z, c = cur();
       if (z === 'undo') undo(); else if (z === 'redo') redo();
@@ -1431,10 +1673,18 @@
     /* eventos das pilhas (kit board-stacks) */
     world.addEventListener('ws-open', (e) => { fanOpen = true; schedBar(); say('ws-open · ' + e.detail.id); recompute('abrir leque'); });
     world.addEventListener('ws-close', () => { fanOpen = false; schedBar(); recompute('fechar leque'); });
+    /* a pilha guarda o deslocamento dela por dentro (translate); para mover por fora (desfazer, restaurar, setas) a peça é recriada já no
+       lugar, com a posição absoluta em bx/by e deslocamento zero: assim o próximo arrasto parte do ponto certo */
+    function putFolder(f, p) {
+      const old = f.el, sel = old.classList.contains('is-selected'), foc = document.activeElement === old;
+      f.bx = p[0]; f.by = p[1]; f.ox = 0; f.oy = 0;
+      const el = stackFor(f); if (sel) el.classList.add('is-selected');
+      world.replaceChild(el, old); f.el = el; R.touch(); schedBar(); schedMap();
+      if (foc) el.focus({ preventScroll: true });
+    }
     world.addEventListener('ws-move', (e) => {
-      const f = folderById(e.detail.id); if (!f) return; const a = [f.ox, f.oy], b = [e.detail.x, e.detail.y]; f.ox = b[0]; f.oy = b[1]; say('ws-move · ' + e.detail.id);
-      const mv = (v) => { f.ox = v[0]; f.oy = v[1]; f.el.style.translate = v[0] + 'px ' + v[1] + 'px'; schedBar(); schedMap(); };
-      if (a[0] !== b[0] || a[1] !== b[1]) pushCmd({ undo: () => mv(a), redo: () => mv(b) }); schedBar(); schedMap();
+      const f = folderById(e.detail.id); if (!f) return; const a = [f.bx + f.ox, f.by + f.oy]; f.ox = e.detail.x; f.oy = e.detail.y; const b = [f.bx + f.ox, f.by + f.oy]; say('ws-move · ' + e.detail.id);
+      R.touch(); if (a[0] !== b[0] || a[1] !== b[1]) pushCmd({ undo: () => putFolder(f, a), redo: () => putFolder(f, b) }); schedBar(); schedMap();
     });
     world.addEventListener('ws-enter', (e) => { const f = folderById(e.detail.id); say('ws-enter · ' + e.detail.id); if (f) enterFolder(f); });
     onDoc('ws-item', (e) => {
@@ -1449,7 +1699,7 @@
       if (scope === 'pasta') return;
       if (pendingLeave) pendingLeave();
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
-      WStacks.closeAll(); fanOpen = false; closeMenu(); closeLink(); closeMoveMenu(); R.clear(); histClear();
+      WStacks.closeAll(); fanOpen = false; closeMenu(); closeLink(); closeMoveMenu(); R.clear(); histUse({ u: [], r: [] });
       scopeSwitching = true; bar.classList.remove('is-on'); handle.classList.remove('is-on');
       scope = 'pasta'; curFolder = f; S.items = f.items; S.folders = []; S.objs = []; $$('.wc-card', S.world).forEach((n) => { killEl(n); n.remove(); }); $$('.bt-obj', S.draw).forEach((n) => n.remove()); S.selObj = null; S.setView(0, 0, 1);
       sub.hidden = false; subhint.hidden = true;
@@ -1467,7 +1717,7 @@
     function leaveFolder(quick) {
       if (scope !== 'pasta') return;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
-      const f = curFolder; scope = 'raiz'; curFolder = null; histClear();
+      const f = curFolder; scope = 'raiz'; curFolder = null; histUse(histRoot);
       sub.classList.remove('is-in'); vp.classList.remove('is-behind');
       S.clear(); closeMoveMenu(); bar.classList.remove('is-on'); handle.classList.remove('is-on');
       const done = () => {
@@ -1485,6 +1735,8 @@
     function crumbsUpdate() {
       const inF = scope === 'pasta'; crumbs.hidden = !inF;
       if (inF) { $('[data-id="cr-cur"]').textContent = curFolder.titulo; crBack.setAttribute('aria-label', 'Voltar para o quadro'); }
+      /* não existe pasta dentro de pasta: dentro de uma pasta o botão Pasta fica desativado (e some das ações da seleção) */
+      const fb = $('[data-act="folder"]', central); if (fb) { fb.disabled = inF; fb.setAttribute('aria-label', inF ? 'Adicionar pasta (indisponível dentro de uma pasta)' : 'Adicionar pasta'); }
     }
 
     /* link (motor buraco negro) */
@@ -1515,7 +1767,7 @@
         if (lfEl.classList.contains('is-on')) { closeLink(); linkBtn.focus(); }
         else if (openState) { const b = pbs[menuProp]; closeMenu(); if (menu.contains(document.activeElement)) b.focus(); }
         else if (scope === 'pasta' && !typing && !editing && !fedit && !pageEd) leaveFolder();
-        else if ((cur().selected().length || cur().selFolders().length || cur().selObj) && win.contains(e.target)) { cur().clear(); sync(); }
+        else if (cur().selected().length || cur().selFolders().length || cur().selObj) { cur().clear(); sync(); }
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
@@ -1524,14 +1776,76 @@
         if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
         if (k === 'y') { e.preventDefault(); redo(); return; }
         if (k === 'd') { e.preventDefault(); dupSel(); return; }
+        if (k === 'a') { e.preventDefault(); if (editing) commitEdit(); if (fedit) commitFolderEdit(); cur().selectAll(); return; }
+        if (k === 'c' || k === 'x') { if (selInfo().n && !e.target.closest('button, [role="menuitem"]')) { e.preventDefault(); copySel(k === 'x'); } return; }
+        if (k === '=' || k === '+') { e.preventDefault(); cur().zoomAt(1.25, null, null, true); return; }
+        if (k === '-' || k === '_') { e.preventDefault(); cur().zoomAt(0.8, null, null, true); return; }
+        if (k === '0') { e.preventDefault(); cur().zoomAt(1 / cur().z, null, null, true); return; }
       }
       if (typing || mod || e.altKey) return;
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); cur().zoomAt(1.25, null, null, true); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); cur().zoomAt(0.8, null, null, true); return; }
+      if (e.key === '0') { e.preventDefault(); cur().zoomAt(1 / cur().z, null, null, true); return; }
+      if (e.key === '1' || e.key === '!') { e.preventDefault(); cur().fit(); return; }
       if (e.key === 'F2') { const i = selInfo(); if (i.n === 1) { e.preventDefault(); if (i.cards[0] && i.cards[0].kind === 'page') openPage(i.cards[0]); else if (i.cards[0]) enterEdit(i.cards[0]); else if (i.folders[0]) enterFolderEdit(i.folders[0]); } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selInfo().n && !e.target.closest('button, [role="menuitem"]')) { e.preventDefault(); deleteSel(); return; }
       if (e.key.toLowerCase() === 'a' && !e.shiftKey) { e.preventDefault(); createPage(); return; }
       const b = $$('.bt-btn[data-key]', central).find((x) => x.dataset.key === e.key.toLowerCase());
       if (b) { e.preventDefault(); setTool(b.dataset.tool); }
     });
+    /* Espaço (segurado) vira a mão; setas movem a seleção (Shift: passo maior) ou, sem seleção, a vista.
+       Fase de captura: age antes de o item focado tratar Espaço e setas por conta própria (ele só moveria a si mesmo, sem histórico). */
+    const isTyping = (t) => { const tag = (t.tagName || '').toLowerCase(); return tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable; };
+    const onSurface = (t) => t === document.body || t === vp || t === subvp || t === win || !!(t.closest && t.closest('.bf-world .wc-card, .bf-world .bt-obj'));
+    const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    let nudgeLast = null;
+    function nudge(dx, dy) {
+      const i = selInfo(); if (!i.n) return false;
+      const c = i.c, cards = i.cards, fs = i.folders, ob = i.obj, now = performance.now();
+      const key = cards.map((q) => q.id).concat(fs.map((f) => f.id), ob ? [ob.id] : []).join();
+      const snap = () => ({ cards: cards.map((q) => [q, q.x, q.y]), fs: fs.map((f) => [f, f.bx + f.ox, f.by + f.oy]), ob: ob ? [ob.dx, ob.dy] : null });
+      const put = (s) => { setPos(s.cards); s.fs.forEach(([f, x, y]) => putFolder(f, [x, y])); if (ob && s.ob) { ob.dx = s.ob[0]; ob.dy = s.ob[1]; renderObj(ob); updateSelbox(c); } schedBar(); schedMap(); };
+      /* teclas seguidas viram um só passo do histórico */
+      let n = nudgeLast; const fresh = !(n && n.key === key && hist.u[hist.u.length - 1] === n.cmd && now - n.t < 900);
+      if (fresh) n = nudgeLast = { key, before: snap(), after: null, cmd: null, t: now };
+      n.t = now;
+      cards.forEach((q) => { q.x += dx; q.y += dy; if (q.el) { q.el.style.left = q.x + 'px'; q.el.style.top = q.y + 'px'; } });
+      fs.forEach((f) => putFolder(f, [f.bx + f.ox + dx, f.by + f.oy + dy]));
+      if (ob) { ob.dx += dx; ob.dy += dy; renderObj(ob); updateSelbox(c); }
+      R.touch(); S.touch(); n.after = snap();
+      if (fresh) { n.cmd = { undo: () => put(n.before), redo: () => put(n.after) }; pushCmd(n.cmd); say('PUT /api/projects/:id/board · mover com as setas', 'prop'); }
+      schedBar(); schedMap(); return true;
+    }
+    const spaceOff = () => { if (!spaceDown) return; spaceDown = false; vp.classList.remove('is-space'); subvp.classList.remove('is-space'); };
+    onDoc('keydown', (e) => {
+      if (!e.target.closest || fx || pageEd || editing || fedit || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!win.offsetParent && !win.getClientRects().length) return;
+      const t = e.target; if (!(win.contains(t) || t === document.body) || isTyping(t) || !onSurface(t)) return;
+      if (e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        if (!e.repeat && !spaceDown) { spaceDown = true; spaceUsed = false; spaceTarget = t; vp.classList.add('is-space'); subvp.classList.add('is-space'); }
+        return;
+      }
+      const d = NUDGE[e.key]; if (!d) return;
+      e.preventDefault(); e.stopPropagation();
+      const k = e.shiftKey ? 4 : 1;
+      if (selInfo().n) nudge(d[0] * 8 * k / Math.min(1, cur().z), d[1] * 8 * k / Math.min(1, cur().z));
+      else { const c = cur(); c.setPan(c.pan.x + d[0] * 80 * k / c.z, c.pan.y + d[1] * 80 * k / c.z); }
+    }, true);
+    onDoc('keyup', (e) => {
+      if (e.key !== ' ' || !spaceDown) return;
+      const t = spaceTarget; spaceTarget = null; spaceOff();
+      /* sem ter arrastado, Espaço num item focado continua sendo "selecionar ou desmarcar" */
+      if (!spaceUsed && t && t.isConnected && t.classList && t.classList.contains('wc-card') && !fx && !pageEd) { WCards.select(t, !t.classList.contains('is-selected')); sync(); }
+    });
+    /* janela sem foco: solta a mão (Espaço) e congela as prévias dos diagramas, o único laço de animação do quadro (a janela de fundo não gasta CPU à toa) */
+    {
+      const bg = () => { const off = !document.hasFocus(); win.classList.toggle('is-bg', off); dgf.bg = off ? 1 : 0; dgSync(); };
+      const blur = () => { spaceTarget = null; spaceOff(); bg(); };
+      window.addEventListener('blur', blur); window.addEventListener('focus', bg); bg();
+      offs.push(() => { window.removeEventListener('blur', blur); window.removeEventListener('focus', bg); });
+    }
+
     central.addEventListener('click', (e) => {
       const b = e.target.closest('.bt-btn'); if (!b) return;
       if (b.dataset.tool) { setTool(b.dataset.tool); return; }
@@ -1539,13 +1853,45 @@
       if (a === 'page') createPage();
       else if (a === 'image') $('[data-id="bt-f-image"]').click(); else if (a === 'file') $('[data-id="bt-f-file"]').click();
       else if (a === 'folder') {
-        if (scope === 'pasta') { flash('Pastas dentro de pastas: proposto, ainda não existe.'); return; }
+        if (scope === 'pasta') return;   /* o botão fica desativado dentro de uma pasta: não há pasta dentro de pasta */
         const sc = selInfo().cards; if (sc.length) { folderFromSelection(sc); return; }
-        createFolder(); recompute('pasta');
+        newFolderCmd();
       } else if (a === 'link') { if (lfEl.classList.contains('is-on')) closeLink(); else openLink(); }
     });
-    $('[data-id="bt-f-image"]').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) createAt(cur(), newItem('photo', { src: URL.createObjectURL(f), alt: f.name })); e.target.value = ''; });
-    $('[data-id="bt-f-file"]').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) createAt(cur(), newItem('doc', { title: f.name, sub: 'Primeira página (mock)', lines: [], footer: 'Arquivo', tag: '1 pág' })); e.target.value = ''; });
+    $('[data-id="bt-f-image"]').multiple = true; $('[data-id="bt-f-file"]').multiple = true;
+    $('[data-id="bt-f-image"]').addEventListener('change', (e) => { importFiles(e.target.files, null, isImgFile); e.target.value = ''; });
+    $('[data-id="bt-f-file"]').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
+
+    /* arquivos soltos no quadro viram itens; soltos fora do quadro (ou com um modal aberto) são ignorados com um aviso, e a janela nunca navega até o arquivo */
+    {
+      const hasFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') > -1);
+      let depth = 0;
+      const inside = (e) => win.contains(e.target) && !fx && !pageEd && !document.querySelector('.dge-modal');
+      const clearDrop = () => { depth = 0; win.classList.remove('is-filedrop'); };
+      onDoc('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; if (inside(e)) win.classList.add('is-filedrop'); });
+      onDoc('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); const ok = inside(e); e.dataTransfer.dropEffect = ok ? 'copy' : 'none'; win.classList.toggle('is-filedrop', ok); });
+      onDoc('dragleave', (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth || !e.relatedTarget) clearDrop(); });
+      onDoc('dragend', clearDrop);
+      onDoc('drop', (e) => {
+        if (!hasFiles(e)) return; e.preventDefault(); const ok = inside(e); clearDrop();
+        if (!ok) { flash(win.contains(e.target) ? 'Feche a janela aberta para soltar arquivos no quadro.' : 'Solte os arquivos sobre o quadro para adicioná-los.'); return; }
+        const c = cur(), files = Array.from(e.dataTransfer.files || []); if (!files.length) return;
+        const p = wpt(e, c); c.clear(); sync();
+        const n = importFiles(files, { x: p[0], y: p[1] });
+        if (n) flash(plural(n, 'arquivo adicionado', 'arquivos adicionados') + ' ao quadro'); else flash('Nenhum arquivo pôde ser adicionado.');
+      });
+    }
+    /* colar: imagem da área de transferência, endereço (vira link) ou o que foi copiado no quadro */
+    onDoc('paste', (e) => {
+      if (!e.target.closest || !(win.contains(e.target) || e.target === document.body) || isTyping(e.target) || fx || pageEd || editing || fedit) return;
+      if (!win.offsetParent && !win.getClientRects().length) return;
+      const cd = e.clipboardData; if (!cd) return;
+      const imgs = Array.from(cd.files || []).filter(isImgFile);
+      if (imgs.length) { e.preventDefault(); importFiles(imgs, null); return; }
+      const txt = (cd.getData('text/plain') || '').trim();
+      if (/^https?:\/\/[^\s]+$/i.test(txt)) { e.preventDefault(); let host = txt; try { host = new URL(txt).host; } catch (x) { /* mantém o texto */ } createAt(cur(), newItem('copy', { label: host, sub: 'Link' })); return; }
+      if (CLIP) { e.preventDefault(); pasteClip(); }
+    });
     [central, props, viewEl].forEach((b) => {
       b.addEventListener('keydown', (e) => {
         const all = $$('button:not([disabled])', b).filter((x) => !x.inert), i = all.indexOf(document.activeElement); if (i < 0) return;
@@ -1556,7 +1902,9 @@
 
     setTool('select', true); syncPanes(); refreshIcons(); layoutDock(); drawBlob(); viewUI(); histUI();
     recompute('início'); crumbsUpdate(); updateHint();
-    rootEl.__bf = { R, S, setTool, openMenu, undo, redo, enterEdit, pushCmd, get state() { return state; }, get scope() { return scope; }, get drag() { return drag; }, hist, newItem, createAt, createFolder, get editing() { return editing; } };
+    /* gancho de depuração e de teste (não faz parte da API) */
+    rootEl.__bf = { R, S, setTool, openMenu, undo, redo, enterEdit, pushCmd, get state() { return state; }, get scope() { return scope; }, get drag() { return drag; }, get hist() { return hist; }, newItem, createAt, createFolder,
+      get editing() { return editing; }, get modal() { return modalH; }, copySel, pasteClip, dupSel, deleteSel, importFiles, save, serialize, flushMusts };
     /* ════════ Diagramas, seleção, persistência e API ════════ */
     let selSig = '';
     function emitSel() {
@@ -1582,10 +1930,12 @@
       return it;
     }
     function openDiagram(it) {
+      if (modalH || dead) return;
       const d = diagOf(it);
       if (!window.DiagramEmbed) { flash('O módulo de diagramas não está carregado.'); return; }
+      closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
       say('abrir o diagrama ' + d.id + ' em modal interativo', 'mock');
-      DiagramEmbed.modal(d, { onClose: () => { if (!dead && it.el) it.el.focus({ preventScroll: true }); } });
+      modalH = DiagramEmbed.modal(d, { onClose: () => { modalH = null; if (!dead && it.el) it.el.focus({ preventScroll: true }); } });
     }
     function focusDiagram(id, d) {
       if (dead) return null;
@@ -1623,10 +1973,10 @@
     const mkItem = (sv) => { const it = { id: sv.id, kind: sv.kind, spec: clone(sv.spec), w: sv.w, h: 0, x: sv.x, y: sv.y, rot: sv.rot, el: null, packed: sv.packed, color: sv.color || null, fmt: sv.fmt || null, corner: sv.corner || null }; it.title = titleOf(it); return it; };
     function restore(b) {
       idN = b.n.idN; folderN = b.n.folderN; objN = b.n.objN; Object.assign(cnt, b.n.cnt);
-      b.items.forEach((sv) => { const it = mkItem(sv); R.items.push(it); R.mount(it, { keep: true }); });
+      const its = b.items.map(mkItem); its.forEach((it) => R.items.push(it)); R.mountAll(its);
       b.folders.forEach((sf) => {
-        const f = { id: sf.id, codigo: sf.codigo, titulo: sf.titulo, items: sf.items.map(mkItem), sw: sf.sw, bx: sf.bx, by: sf.by, ox: sf.ox, oy: sf.oy, capa: sf.capa, el: null, tint: sf.tint || null };
-        f.el = stackFor(f); if (f.ox || f.oy) f.el.style.translate = f.ox + 'px ' + f.oy + 'px';
+        const f = { id: sf.id, codigo: sf.codigo, titulo: sf.titulo, items: sf.items.map(mkItem), sw: sf.sw, bx: sf.bx + (sf.ox || 0), by: sf.by + (sf.oy || 0), ox: 0, oy: 0, capa: sf.capa, el: null, tint: sf.tint || null };
+        f.el = stackFor(f);
         world.appendChild(f.el); R.folders.push(f);
       });
       b.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(R, so.type, clone(so.p), g); o.dx = so.dx; o.dy = so.dy; renderObj(o); });
@@ -1661,15 +2011,19 @@
       destroy() {
         if (dead) return;
         if (editing) commitEdit(); if (fedit) commitFolderEdit(); if (pageEd) closePage(true); if (fx) closeFx(true);
+        if (drag) { const d = drag; drag = null; if (d.target) d.target.el.wsDrop(false); }   /* o quadro de animação do baralho vê drag nulo e para sozinho */
+        flushMusts();   /* o que estava no meio de uma animação termina agora: o estado salvo sai completo */
         save();
         const had = selSig && selSig !== '[]'; dead = true;
         offs.forEach((f) => { try { f(); } catch (err) { /* ignora */ } });
-        timers.forEach(clearTimeout); clearTimeout(saveT);
-        if (raf) cancelAnimationFrame(raf); if (mraf) cancelAnimationFrame(mraf);
-        if (drag && drag.deck) cancelAnimationFrame(drag.deck.raf);
-        dropLayer(); closeLink(); try { WStacks.closeAll(); } catch (err) { /* ignora */ }
+        timers.forEach(clearTimeout); timers.clear(); musts.clear(); clearTimeout(saveT);
+        if (raf) cancelAnimationFrame(raf); if (mraf) cancelAnimationFrame(mraf); raf = mraf = 0;
+        R.dispose(); S.dispose();
+        [yS, hS, wS, cb, cm].forEach((s) => s.jump(s.x)); ORDER.forEach((p) => vs[p].jump(vs[p].value)); pv.jump(pv.value);   /* molas do blob */
+        dropLayer(); try { lf.destroy(); } catch (err) { /* ignora */ } try { WStacks.closeAll(); } catch (err) { /* ignora */ }
         $$('.wc-card', win).forEach(killEl);
         win.remove(); rootEl.classList.remove('ba-root'); rootEl.__bf = null;
+        if (modalH) { const m = modalH; modalH = null; try { m.close(); } catch (err) { /* ignora */ } }
         if (had && AD) AD.emit('board-selection', { projectId, items: [] });
       },
     };

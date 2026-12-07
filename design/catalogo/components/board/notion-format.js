@@ -35,7 +35,9 @@
     return h;
   }
   function safeColor(v) {
-    const m = /^(texto|fundo):([a-z]+)$/.exec(String(v || ""));
+    v = String(v || "");
+    let m = /^(texto|fundo):([a-z]+)$/.exec(v);
+    if (!m) { const l = /^(bg-)?([a-z]+)$/.exec(v); if (l) m = [v, l[1] ? "fundo" : "texto", l[2]]; }   // vocabulário do editor ("blue", "bg-blue"): vira o da barra em vez de perder a cor ao formatar
     return m && COLOR_OK.has(m[2]) ? m : null;
   }
 
@@ -343,7 +345,8 @@
         if (!r.collapsed && ce(r.commonAncestorContainer).querySelector && !ce(r.commonAncestorContainer).querySelector(".ne-t")) return null;
       }
       const items = [];
-      for (const el of neRoot.querySelectorAll(".ne-t")) {
+      if (r.collapsed && !sEl) return null;
+      for (const el of (r.collapsed ? [sEl] : neRoot.querySelectorAll(".ne-t"))) {   // cursor simples: só o bloco dele (documentos longos)
         if (!el.isContentEditable || !r.intersectsNode(el)) continue;
         const from = offsetOf(el, r.startContainer, r.startOffset), to = offsetOf(el, r.endContainer, r.endOffset);
         if (r.collapsed ? (el === sEl) : to > from) items.push({ el, from, to });
@@ -681,7 +684,7 @@
 
     /* ── colar: só as tags permitidas ── */
     function onPaste(e) {
-      if (opts.paste === false || e.defaultPrevented) return;
+      if (opts.paste === false || e.defaultPrevented || neRoot.getAttribute("data-paste") === "blocks") return;   // no NotionEditor quem cola é o editor (blocos); aqui seria colar duas vezes
       const el = e.target.closest && e.target.closest(".ne-t");
       if (!el || !neRoot.contains(el) || !e.clipboardData) return;
       const html = e.clipboardData.getData("text/html"), text = e.clipboardData.getData("text/plain");
@@ -816,10 +819,18 @@
     global.addEventListener("resize", onScroll);
     renderFormulas(neRoot);
 
-    return {
+    /* o editor avisa (`ne:destroy`) quando é destruído: quem montou o editor e esqueceu de chamar destroy() aqui não deixa barra nem ouvintes no documento */
+    let gone = false;
+    const api = {
       destroy() {
+        if (gone) return; gone = true;
+        neRoot.removeEventListener("ne:destroy", api.destroy);
         closeFormula(false, true);
+        if (st.raf) { if (global.cancelAnimationFrame) global.cancelAnimationFrame(st.raf); st.raf = 0; }
+        st.down = false; st.sel = null; st.pop = null;
         bar.removeEventListener("mousedown", onBarDown);
+        bar.removeEventListener("click", onBarClick);
+        bar.removeEventListener("keydown", onBarKey);
         neRoot.removeEventListener("keydown", onKey, true);
         neRoot.removeEventListener("input", onInput);
         neRoot.removeEventListener("paste", onPaste, true);
@@ -835,6 +846,8 @@
         bar.remove();
       }
     };
+    neRoot.addEventListener("ne:destroy", api.destroy);
+    return api;
   }
 
   global.NotionFormat = { attach, sanitize, renderFormulas, renderTeX, _toChars: toChars };

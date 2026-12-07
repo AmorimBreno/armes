@@ -415,3 +415,21 @@
   .dgn.is-ask .dgn__in, .ask-cur__in, .end__sl, .pill__run { animation: none !important; }
   .fw, .pls { display: none; }
 }
+
+/* ── rodada 5 (app): tráfego em pontos no compositor, ligação selecionável, foco do palco ── */
+/* os pontos andam por transform/opacity (WAAPI), então o desenho não é repintado a cada quadro */
+.dg__fx { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out); }
+.dg__fx.is-stale { opacity: 0; }
+.dg.has-hl .dg__fx { opacity: .4; }
+.dg__dot { position: absolute; left: -1.9px; top: -1.9px; width: 3.8px; height: 3.8px; border-radius: 50%; background: var(--c-flow); opacity: 0; scale: var(--ds, 1); }
+.dg__dot.is-active { background: var(--a-blue); }
+.dg--enter .dg__fx { animation: dg-fade 260ms var(--ease-out) 700ms both; }
+@media (prefers-reduced-motion: reduce) { .dg--enter .dg__fx { animation: none; } }
+.dg:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.dge__hit { fill: none; stroke: transparent; stroke-width: 18; stroke-linecap: butt; pointer-events: stroke; cursor: pointer; }
+.elbl.is-hit { cursor: pointer; }
+.dge.is-sel { --ec: var(--ink); }
+.dge.is-sel .dge__line { stroke-width: 3; opacity: 1; }
+.dge-top.is-sel .dge__arrow, .dge-top.is-sel .dge__term { fill: var(--ink); stroke: var(--ink); }
+.dge-top.is-sel .elbl text { fill: var(--ink); }
+.dge-top.is-sel .elbl__bg { stroke: var(--ink); stroke-width: 2; }

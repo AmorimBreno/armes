@@ -56,7 +56,8 @@
 
   /* ───────── sanitização do HTML inline ───────── */
   const TAGMAP = { b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u', ins: 'u', s: 's', strike: 's', del: 's', code: 'code', a: 'a', span: 'span', br: 'br', sub: 'sub', sup: 'sup' };
-  const FORMULA_TAGS = { span: 1, b: 1, i: 1, sub: 1, sup: 1, br: 1 };
+  /* cores inline: "blue" / "bg-blue" (editor) e "texto:blue" / "fundo:blue" (barra de formatação) */
+  const COLOR_RE = /^(?:(?:texto|fundo):)?[\w-]{1,24}$/;
   const safeHref = (u) => {
     u = String(u || '').trim();
     if (/^(https?:|mailto:|tel:|#|\/|\.\/|\.\.\/)/i.test(u)) return u;
@@ -70,15 +71,16 @@
     if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return '';
     return /^[\w./%~-][^\s]*$/.test(u) ? u : '';
   };
-  const safeStyle = (s) => (/^[\w\s:;.%#(),\-+]*$/.test(s) && !/url\s*\(|expression|@import/i.test(s) ? s : '');
-  function walk(src, dst, inF) {
+  /* Fórmula é uma unidade atômica: guardamos só o LaTeX (o miolo renderizado é refeito por NotionFormat.renderFormulas).
+     Âncoras de cursor (U+200B) criadas pela barra de formatação não entram no documento. */
+  function walk(src, dst) {
     src.childNodes.forEach((n) => {
-      if (n.nodeType === 3) { dst.appendChild(document.createTextNode(n.nodeValue)); return; }
+      if (n.nodeType === 3) { const v = n.nodeValue.replace(/​/g, ''); if (v) dst.appendChild(document.createTextNode(v)); return; }
       if (n.nodeType !== 1) return;
       const tag = n.nodeName.toLowerCase();
       if (tag === 'script' || tag === 'style' || tag === 'template') return;
       const m = TAGMAP[tag];
-      if (!m || (inF && !FORMULA_TAGS[m])) { walk(n, dst, inF); return; }
+      if (!m) { walk(n, dst); return; }
       if (m === 'br') { dst.appendChild(document.createElement('br')); return; }
       if (m === 'span') {
         const f = n.getAttribute('data-formula');
@@ -86,26 +88,18 @@
         if (f != null) {
           const o = document.createElement('span');
           o.setAttribute('data-formula', f); o.setAttribute('contenteditable', 'false');
-          const cl = n.getAttribute('class'); if (cl && /^[\w -]+$/.test(cl)) o.setAttribute('class', cl);
-          const st = n.getAttribute('style'); if (st && safeStyle(st)) o.setAttribute('style', st);
-          walk(n, o, true); dst.appendChild(o); return;
+          dst.appendChild(o); return;
         }
-        if (inF) {
-          const o = document.createElement('span');
-          const cl = n.getAttribute('class'); if (cl && /^[\w -]+$/.test(cl)) o.setAttribute('class', cl);
-          const st = n.getAttribute('style'); if (st && safeStyle(st)) o.setAttribute('style', st);
-          walk(n, o, true); dst.appendChild(o); return;
-        }
-        if (c && /^[\w-]{1,24}$/.test(c)) { const o = document.createElement('span'); o.setAttribute('data-c', c); walk(n, o, inF); dst.appendChild(o); return; }
-        walk(n, dst, inF); return;
+        if (c && COLOR_RE.test(c)) { const o = document.createElement('span'); o.setAttribute('data-c', c); walk(n, o); dst.appendChild(o); return; }
+        walk(n, dst); return;
       }
       const o = document.createElement(m);
       if (m === 'a') {
         const h = safeHref(n.getAttribute('href'));
-        if (!h) { walk(n, dst, inF); return; }
+        if (!h) { walk(n, dst); return; }
         o.setAttribute('href', h); o.setAttribute('rel', 'noopener noreferrer'); o.setAttribute('target', '_blank');
       }
-      walk(n, o, inF); dst.appendChild(o);
+      walk(n, o); dst.appendChild(o);
     });
   }
   function prune(el) {
@@ -116,7 +110,7 @@
   }
   function sanitize(html) {
     const tpl = document.createElement('template'); tpl.innerHTML = String(html == null ? '' : html);
-    const out = document.createElement('div'); walk(tpl.content, out, false); prune(out);
+    const out = document.createElement('div'); walk(tpl.content, out); prune(out);
     if (!out.textContent && !out.querySelector('[data-formula]')) return '';
     return out.innerHTML;
   }
@@ -233,6 +227,7 @@
     host.textContent = '';
     const root = mk('div', 'ne');
     root.setAttribute('role', 'group'); root.setAttribute('aria-label', 'Editor de blocos'); root.tabIndex = -1;
+    root.setAttribute('data-paste', 'blocks');   /* o editor trata o colar (em blocos); NotionFormat não duplica */
     if (readOnly) root.classList.add('is-ro');
     const list = mk('div', 'ne-blocks');
     const tail = mk('div', 'ne-tail'); tail.setAttribute('aria-hidden', 'true');
@@ -280,7 +275,14 @@
       lastKind = kind; lastT = now; changed();
     }
     function restore(h) {
-      blocks = JSON.parse(h.s); clearSel(); render(h.c && idx(h.c.id) >= 0 ? { id: h.c.id, pos: h.c.pos } : null); changed();
+      const ci = caretInfo(); const had = !!ci || root.contains(document.activeElement);
+      blocks = JSON.parse(h.s); clearSel();
+      let spec = h.c && idx(h.c.id) >= 0 ? { id: h.c.id, pos: h.c.pos } : null;
+      if (!spec && had) {   /* o foco não pode sumir ao desfazer até o estado inicial */
+        if (ci && idx(ci.id) >= 0) spec = { id: ci.id, pos: ci.end };
+        else { const f = blocks.find((b) => TEXTY(b.type)) || blocks[0]; if (f) spec = { id: f.id, pos: 'end' }; }
+      }
+      render(spec); changed();
     }
     function undo() { if (hi > 0) { lastKind = ''; hi--; restore(hist[hi]); } }
     function redo() { if (hi < hist.length - 1) { lastKind = ''; hi++; restore(hist[hi]); } }
@@ -289,17 +291,27 @@
     function getDoc() { return JSON.parse(JSON.stringify(toDoc(blocks))); }
     function setDoc(doc) {
       closeMenu(); blocks = loadDoc(doc); if (!blocks.length) blocks = [mkBlock('p')]; fixIndents(blocks);
-      clearSel(); hist = [{ s: JSON.stringify(blocks), c: null }]; hi = 0; lastKind = ''; render();
+      clearSel(); hist = [{ s: JSON.stringify(blocks), c: null }]; hi = 0; lastKind = ''; list.textContent = ''; els.clear(); render();
     }
+    /* assinatura do que está desenhado num bloco: só o que mudou é refeito (documentos de 200+ blocos continuam fluidos) */
+    const sigOf = (b) => [b.type, b.indent, b.color || '', b.checked ? 1 : 0, b.open ? 1 : 0, b.lang || '', b.html].join('\u0001');
+    const resig = (id) => { const e = els.get(id), b = blocks[idx(id)]; if (e && b) e.sig = sigOf(b); };
     function render(spec) {
-      closeMenu(); list.textContent = ''; els.clear();
-      const counters = [];
+      closeMenu();
+      const counters = []; const keep = new Set(); const order = [];
       blocks.forEach((b) => {
         let label = '';
         if (b.type === 'ol') { counters.length = b.indent + 1; counters[b.indent] = (counters[b.indent] || 0) + 1; label = numLabel(counters[b.indent], b.indent); }
         else counters.length = Math.min(counters.length, b.indent);
-        list.appendChild(buildBlock(b, label));
+        let e = els.get(b.id);
+        if (e && e.sig === sigOf(b)) {
+          if (b.type === 'ol') { const m = e.block.querySelector('.ne-num'); if (m && m.dataset.n !== label) m.dataset.n = label; }
+        } else { if (e) e.block.remove(); buildBlock(b, label); e = els.get(b.id); }
+        keep.add(b.id); order.push(e.block);
       });
+      els.forEach((e, id) => { if (!keep.has(id)) { e.block.remove(); els.delete(id); } });
+      let ref = list.firstChild;
+      order.forEach((n) => { if (n === ref) ref = ref.nextSibling; else list.insertBefore(n, ref); });
       applyVis(false); updateHint(); updateSelUI();
       if (spec) focusBlock(spec.id, spec.pos, spec.input);
     }
@@ -308,6 +320,7 @@
       els.forEach((e) => { if (e.t) { e.block.removeAttribute('data-hint'); } });
       if (only) { const e = els.get(blocks[0].id); if (e && e.t) { e.block.setAttribute('data-hint', ''); e.t.setAttribute('data-ph', hintText); } }
     }
+    let ctlTpl = null;
     function buildBlock(b, label) {
       const el = mk('div', 'ne-block'); el.dataset.id = b.id; el.dataset.type = b.type;
       el.style.setProperty('--ind', b.indent);
@@ -315,11 +328,14 @@
       const row = mk('div', 'ne-row');
       const ent = { block: el, row, t: null, nt: null, input: null };
       if (!readOnly) {
-        const ctl = mk('div', 'ne-ctl');
-        const add = mk('button', 'ne-add'); add.type = 'button'; add.tabIndex = -1; add.setAttribute('aria-label', 'Inserir bloco abaixo'); add.innerHTML = ico('plus', 16);
-        const grip = mk('button', 'ne-grip'); grip.type = 'button'; grip.tabIndex = -1; grip.setAttribute('aria-label', 'Arrastar para mover ou abrir o menu do bloco'); grip.setAttribute('aria-haspopup', 'menu');
-        grip.innerHTML = '<svg class="armes-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.9"/><circle cx="15" cy="6" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="18" r="1.9"/><circle cx="15" cy="18" r="1.9"/></svg>';
-        ctl.append(add, grip); el.appendChild(ctl);
+        if (!ctlTpl) {   /* os controles (+ e alça) são idênticos em todo bloco e os eventos são delegados: monta uma vez e clona (260 blocos = 520 parses de SVG a menos) */
+          ctlTpl = mk('div', 'ne-ctl');
+          const add = mk('button', 'ne-add'); add.type = 'button'; add.tabIndex = -1; add.setAttribute('aria-label', 'Inserir bloco abaixo'); add.innerHTML = ico('plus', 16);
+          const grip = mk('button', 'ne-grip'); grip.type = 'button'; grip.tabIndex = -1; grip.setAttribute('aria-label', 'Arrastar para mover ou abrir o menu do bloco'); grip.setAttribute('aria-haspopup', 'menu');
+          grip.innerHTML = '<svg class="armes-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.9"/><circle cx="15" cy="6" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="18" r="1.9"/><circle cx="15" cy="18" r="1.9"/></svg>';
+          ctlTpl.append(add, grip);
+        }
+        el.appendChild(ctlTpl.cloneNode(true));
       }
       el.appendChild(row);
       const ty = b.type;
@@ -347,19 +363,22 @@
         if (!readOnly) t.contentEditable = 'true'; else t.setAttribute('aria-readonly', 'true');
         t.setAttribute('role', 'textbox'); t.setAttribute('aria-multiline', 'true'); t.setAttribute('aria-label', TMAP[ty].label); t.spellcheck = ty !== 'code';
         t.innerHTML = ty === 'code' ? b.html + '\n' : b.html; ent.t = t;
+        if (ty !== 'code' && global.NotionFormat && b.html.indexOf('data-formula') >= 0) global.NotionFormat.renderFormulas(t);
         if (ty === 'code') {
           const wrap = mk('div', 'ne-codew'); wrap.appendChild(t);
           const lg = mk('input', 'ne-lang'); lg.type = 'text'; lg.maxLength = 16; lg.placeholder = 'texto'; lg.value = b.lang || ''; lg.setAttribute('aria-label', 'Linguagem do código'); lg.spellcheck = false;
           if (readOnly) lg.disabled = true;
-          lg.addEventListener('input', () => { b.lang = lg.value.trim(); commit('lang'); });
+          lg.addEventListener('input', () => { const cb = blocks[idx(b.id)]; if (!cb) return; cb.lang = lg.value.trim(); resig(cb.id); commit('lang'); });
           lg.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); focusBlock(b.id, 'end'); } });
           wrap.appendChild(lg); row.appendChild(wrap);
         } else row.appendChild(t);
       }
+      ent.sig = sigOf(b);
       els.set(b.id, ent);
       return el;
     }
     function buildImage(b, nt, ent) {
+      b = blocks[idx(b.id)] || b;   /* o bloco é reaproveitado entre renders (e o histórico troca os objetos): sempre o atual */
       nt.textContent = '';
       const url = safeImg(plainOf(b.html).trim()); const raw = plainOf(b.html).trim();
       nt.setAttribute('role', 'group');
@@ -384,7 +403,8 @@
       const go = () => {
         const u = safeImg(inp.value);
         if (!u) { msg.textContent = 'Endereço inválido. Use http, https ou uma imagem embutida.'; inp.focus(); return; }
-        b.html = esc(u); ent.editUrl = false; buildImage(b, nt, ent); commit('image');
+        const cb = blocks[idx(b.id)]; if (!cb) return;
+        cb.html = esc(u); ent.editUrl = false; ent.sig = sigOf(cb); buildImage(cb, nt, ent); commit('image');
         nt.focus();
       };
       ok.addEventListener('click', go);
@@ -522,10 +542,10 @@
     function applyChoice(i, type) {
       const b = blocks[i]; const empty = !plainOf(b.html).trim();
       if (empty || !TEXTY(b.type)) {
-        if (!TEXTY(b.type)) { const nb = mkBlock(type); nb.indent = b.indent; blocks.splice(i + 1, 0, nb); transform(nb, nb.type); commit('type'); focusAfterTransform(nb); return; }
-        transform(b, type); commit('type'); focusAfterTransform(b);
+        if (!TEXTY(b.type)) { const nb = mkBlock(type); nb.indent = b.indent; blocks.splice(i + 1, 0, nb); transform(nb, nb.type); commit('turn'); focusAfterTransform(nb); return; }
+        transform(b, type); commit('turn'); focusAfterTransform(b);
       } else {
-        const nb = mkBlock(type); nb.indent = b.indent; blocks.splice(subtreeEnd(i), 0, nb); commit('type'); focusAfterTransform(nb);
+        const nb = mkBlock(type); nb.indent = b.indent; blocks.splice(subtreeEnd(i), 0, nb); commit('turn'); focusAfterTransform(nb);
       }
     }
 
@@ -679,12 +699,12 @@
         onPick: (it, mm) => {
           const k = it.key;
           if (k === 'back') { level = 'root'; mm.set(root0(), 0); return; }
-          if (k === 'tr') { level = 'types'; mm.set(typeItems(), 3); return; }
-          if (k === 'col') { level = 'color'; mm.set(colorItems(), 3); return; }
+          if (k === 'tr') { level = 'types'; mm.set(typeItems(), 1 + Math.max(0, TYPES.findIndex((x) => x.t === cur.type))); return; }
+          if (k === 'col') { level = 'color'; const tc0 = ((cur.color || '').split(/\s+/).find((t) => t && t.indexOf('bg-') !== 0)) || ''; mm.set(colorItems(), 1 + Math.max(0, COLORS.findIndex((c) => c[0] === tc0))); return; }
           const idxs = ids();
           if (k === 'del') { sel.clear(); deleteIdxs(idxs); return; }
           if (k === 'dup') { dupIdxs(idxs); return; }
-          if (k === 'type') { idxs.forEach((j) => transform(blocks[j], it.t)); commit('type'); const f = blocks[idxs[0]]; sel.clear(); focusAfterTransform(f); return; }
+          if (k === 'type') { idxs.forEach((j) => transform(blocks[j], it.t)); commit('turn'); const f = blocks[idxs[0]]; sel.clear(); focusAfterTransform(f); return; }
           if (k === 'tc' || k === 'bc') {
             idxs.forEach((j) => {
               const b = blocks[j]; const toks = (b.color || '').split(/\s+/).filter(Boolean);
@@ -704,6 +724,7 @@
     function syncFromDOM(id) {
       const e = els.get(id); const b = blocks[idx(id)]; if (!e || !e.t || !b) return;
       if (b.type === 'code') b.html = esc(e.t.textContent.replace(/\n$/, '')); else b.html = sanitize(e.t.innerHTML);
+      e.sig = sigOf(b);
     }
     function insertPlain(el, text) {
       const s = getSelection(); if (!s.rangeCount) return;
@@ -722,7 +743,7 @@
       const wholeEmpty = !head && !tailH;
       if (wholeEmpty && b.type !== 'p') {
         if (b.indent > 0 && CONTAINER(b.type)) { b.indent--; commit('indent'); render({ id: b.id, pos: 0 }); return; }
-        transform(b, 'p'); commit('type'); render({ id: b.id, pos: 0 }); return;
+        transform(b, 'p'); commit('turn'); render({ id: b.id, pos: 0 }); return;
       }
       if (!head && tailH && b.type !== 'p') { /* cursor no início: abre linha acima */
         const nb = mkBlock(CONTAINER(b.type) ? (b.type === 'toggle' ? 'p' : b.type) : 'p'); nb.indent = b.indent;
@@ -791,10 +812,79 @@
     listen(root, 'beforeinput', (e) => { if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') e.preventDefault(); });
     listen(document, 'selectionchange', () => { if (slash) checkSlashWrap(); });
 
+    /* NotionFormat altera o DOM do bloco por conta própria e avisa com `ne:input` {source:'format'}: o modelo, o histórico e o onChange acompanham.
+       Vários blocos formatados de uma vez viram um único passo de desfazer. */
+    let fmtIds = null;
+    function flushFmt() { const ids = fmtIds; fmtIds = null; if (!ids || destroyed) return; ids.forEach((id) => syncFromDOM(id)); updateHint(); commit('format'); }
+    listen(root, 'ne:input', (e) => {
+      const d = e.detail; if (readOnly || !d || d.source !== 'format') return;
+      const bl = d.el && d.el.closest && d.el.closest('.ne-block'); if (!bl) return;
+      if (!fmtIds) { fmtIds = new Set(); Promise.resolve().then(flushFmt); }
+      fmtIds.add(bl.dataset.id);
+    });
+    /* "Transformar em…" da barra de formatação */
+    listen(root, 'ne:turninto', (e) => {
+      const d = e.detail || {}; if (readOnly || !d.type) return;
+      const ixs = (d.blocks || []).map((b) => idx(b && b.dataset ? b.dataset.id : '')).filter((i) => i >= 0);
+      if (!ixs.length) return;
+      const type = normType(d.type);
+      ixs.forEach((j) => { syncFromDOM(blocks[j].id); transform(blocks[j], type); });
+      sel.clear(); commit('turn'); focusAfterTransform(blocks[ixs[0]]);
+    });
+
+    /* imagem colada/arrastada: vira bloco de imagem (embutida, reduzida se for grande) */
+    function readImage(file) {
+      return new Promise((res) => {
+        const fr = new FileReader();
+        fr.onerror = () => res('');
+        fr.onload = () => {
+          const src = String(fr.result);
+          if (/svg/i.test(file.type)) { res(safeImg(src)); return; }
+          const im = new Image();
+          im.onerror = () => res(safeImg(src));
+          im.onload = () => {
+            const w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, 1600 / Math.max(w, h, 1));
+            if (k === 1 && file.size < 1500000) { res(safeImg(src)); return; }
+            const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+            try { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(safeImg(c.toDataURL('image/webp', 0.86))); } catch (err) { res(safeImg(src)); }
+          };
+          im.src = src;
+        };
+        fr.readAsDataURL(file);
+      });
+    }
+    function insertImages(files, id) {
+      Promise.all(files.map(readImage)).then((urls) => {
+        urls = urls.filter(Boolean); if (destroyed || !urls.length) return;
+        const i = idx(id); if (i < 0) return;
+        const b = blocks[i]; let at = subtreeEnd(i); let first = null;
+        urls.forEach((u, k) => {
+          if (k === 0 && b.type === 'p' && !plainOf(b.html).trim()) { transform(b, 'image'); b.html = esc(u); first = first || b; at = i + 1; }
+          else { const nb = mkBlock('image', esc(u)); nb.indent = b.indent; blocks.splice(at++, 0, nb); first = first || nb; }
+        });
+        const lastIdx = at - 1;
+        if (!TEXTY(blocks[lastIdx].type) && (lastIdx === blocks.length - 1 || !TEXTY(blocks[lastIdx + 1].type))) { const np = mkBlock('p'); np.indent = b.indent; blocks.splice(lastIdx + 1, 0, np); }
+        commit('paste');
+        const nx = blocks[lastIdx + 1];
+        render(nx && TEXTY(nx.type) ? { id: nx.id, pos: 0 } : { id: blocks[lastIdx].id });
+      });
+    }
+    listen(root, 'drop', (e) => {
+      const fs = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((f) => /^image\//.test(f.type));
+      if (readOnly || !fs.length) return;
+      e.preventDefault();
+      const tb = e.target.closest && e.target.closest('.ne-block'); const last = blocks[blocks.length - 1];
+      insertImages(fs, tb ? tb.dataset.id : last.id);
+    });
+    listen(root, 'dragover', (e) => { if (!readOnly && e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) e.preventDefault(); });
+
     listen(root, 'paste', (e) => {
       const t = e.target; if (!t.classList || !t.classList.contains('ne-t') || readOnly) return;
       e.preventDefault();
-      const cd = e.clipboardData; const text = (cd.getData('text/plain') || '').replace(/\r\n?/g, '\n'); const html = cd.getData('text/html');
+      const cd = e.clipboardData;
+      const imgs = Array.from(cd.files || []).filter((f) => /^image\//.test(f.type));
+      if (imgs.length) { insertImages(imgs, t.closest('.ne-block').dataset.id); return; }
+      const text = (cd.getData('text/plain') || '').replace(/\r\n?/g, '\n'); const html = cd.getData('text/html');
       const id = t.closest('.ne-block').dataset.id; const i = idx(id); const b = blocks[i];
       if (b.type === 'code') { insertPlain(t, text); return; }
       if (text.indexOf('\n') < 0) {
@@ -897,7 +987,7 @@
       }
       if (k === 'Backspace' && ci && ci.collapsed && ci.end === 0) {
         e.preventDefault();
-        if (b.type !== 'p') { if (b.indent > 0 && CONTAINER(b.type)) { indentBlock(b, i, -1); return; } transform(b, 'p'); commit('type'); render({ id: b.id, pos: 0 }); return; }
+        if (b.type !== 'p') { if (b.indent > 0 && CONTAINER(b.type)) { indentBlock(b, i, -1); return; } transform(b, 'p'); commit('turn'); render({ id: b.id, pos: 0 }); return; }
         if (b.indent > 0) { indentBlock(b, i, -1); return; }
         mergePrev(b, i); return;
       }
@@ -921,16 +1011,17 @@
     }
     function toggleCheck(id) {
       const b = blocks[idx(id)]; if (!b || readOnly) return; b.checked = !b.checked;
-      const e = els.get(id); e.block.classList.toggle('is-done', b.checked); e.block.querySelector('.ne-cb').setAttribute('aria-checked', String(b.checked)); commit('check');
+      const e = els.get(id); e.block.classList.toggle('is-done', b.checked); e.block.querySelector('.ne-cb').setAttribute('aria-checked', String(b.checked)); e.sig = sigOf(b); commit('check');
     }
     function toggleOpen(id) {
       const b = blocks[idx(id)]; if (!b) return; b.open = !b.open;
-      const e = els.get(id); e.block.classList.toggle('is-open', b.open); e.block.querySelector('.ne-tg').setAttribute('aria-expanded', String(b.open));
+      const e = els.get(id); e.block.classList.toggle('is-open', b.open); e.block.querySelector('.ne-tg').setAttribute('aria-expanded', String(b.open)); e.sig = sigOf(b);
       applyVis(true); if (!readOnly) commit('toggle');
     }
 
     /* ── ponteiro: botões, alça (arrasto), seleção por área ── */
-    let drag = null; let marq = null;
+    let drag = null; let marq = null; let marqOff = null;
+    cleanups.push(() => { if (marqOff) marqOff(); });   /* destruir no meio de uma seleção por área não deixa ouvintes no window */
     function addBelow(id) {
       const i = idx(id); const b = blocks[i];
       if (b.type === 'p' && !b.html) { focusBlock(id, 0); document.execCommand('insertText', false, '/'); return; }
@@ -980,7 +1071,7 @@
         if (ev.clientY > innerHeight - 40) scrollBy(0, 14); else if (ev.clientY < 40) scrollBy(0, -14);
       };
       const up = () => {
-        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); marqOff = null;
         if (marq.box) marq.box.remove();
         if (!marq.moved) {
           clearSel();
@@ -993,7 +1084,7 @@
         marq = null;
       };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-      cleanups.push(() => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); });
+      marqOff = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (marq && marq.box) marq.box.remove(); marqOff = null; };
     }
 
     function startGrip(e, grip) {
@@ -1049,7 +1140,7 @@
       el: root, getDoc, setDoc, undo, redo,
       focus() { if (readOnly) return; const l = blocks[blocks.length - 1]; const f = blocks.find((b) => TEXTY(b.type)); if (f) focusBlock(f.id, 'end'); else if (l) focusBlock(l.id); },
       destroy() {
-        if (destroyed) return; destroyed = true; closeMenu(); if (chgT) { clearTimeout(chgT); if (opts.onChange) opts.onChange(getDoc()); }
+        if (destroyed) return; destroyed = true; closeMenu(); root.dispatchEvent(new CustomEvent('ne:destroy')); if (chgT) { clearTimeout(chgT); if (opts.onChange) opts.onChange(getDoc()); }
         cleanups.forEach((f) => f()); root.remove();
       },
     };
