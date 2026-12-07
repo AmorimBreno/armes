@@ -86,7 +86,7 @@ async function one({ t, arm, mode, rep }) {
   let r;
   for (let attempt = 0; attempt < 4; attempt++) { // erro de API (limite, sobrecarga, saída inválida) não conta como resultado: repete
     if (attempt) t.reset(cwd);
-    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v5', mode, cwd, prompt, 'openrouter') : kind === 'pi' ? await runPi(model, cwd, prompt) : await runCC(kind, model, mode, cwd, prompt);
+    r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, cwd, prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v12', mode, cwd, prompt, 'openrouter') : kind === 'pi' ? await runPi(model, cwd, prompt) : await runCC(kind, model, mode, cwd, prompt);
     spent += r.cost ?? 0;
     if (!r.err) break;
     console.log(`erro de API em ${t.id} ${arm}#${rep} (tentativa ${attempt + 1}): ${r.err.slice(0, 120)}`);

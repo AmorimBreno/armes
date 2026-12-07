@@ -30,7 +30,7 @@ export function armesOptions(variant: string): LiveOptions {
     case "v10": return { ...armesOptions("v5"), showBudget: true };
     // v11: v5 + descrições de ferramenta com regras de uso
     case "v11": return { ...armesOptions("v5"), richTools: true };
-    // v12: o que melhorou isolado (v6 raciocínio medium + v11 descrições de ferramenta com regras)
+    // v12: PADRÃO do Armes via OpenRouter (81% nas 9 difíceis, Haiku, n=27). O que melhorou isolado (v6 raciocínio medium + v11 descrições de ferramenta com regras)
     case "v12": return { ...armesOptions("v5"), reasoning: "medium", richTools: true };
     default: throw new Error(`variante desconhecida: ${variant}`);
   }

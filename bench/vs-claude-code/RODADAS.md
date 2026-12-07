@@ -84,10 +84,10 @@ Motivo: na rodada 7 o Armes v5 ficou em 56% e o Pi em 78%. Lendo as transcriçõ
 | v7 | prompt de oráculo+fuzz próprio + o loop não deixa encerrar sem ter escrito verificação própria (`requireOwnCheck`) | 56% | 0,009 | 12,8 |
 | v8 | bloco "Context management" do CC em português + narração curta | 56% | 0,008 | 11,8 |
 | v10 | orçamento restante (US$ e turnos) injetado a cada turno (`showBudget`) | 56% | 0,023 | 11,1 |
-| v12 | v6 + v11 | **incompleta**: 8/11 (73%) | 0,015 | 7,5 |
+| **v12** | v6 + v11 | **81%** (22/27) | 0,015 | 8,6 |
 
 Leitura honesta:
 - Só o **raciocínio medium** (v6) e as **descrições de ferramenta** (v11) subiram o acerto (+17 e +13 pontos; com n=27 contra 54 os ICs se sobrepõem, então é indicativo). Prompts de oráculo/fuzz (v7), bloco do CC (v8) e orçamento (v10) **não ajudaram** em Haiku sem raciocínio; o v10 dobrou o custo.
 - h6-depsolve (0/21 em todas as variantes) e h9-sql (0 ou 1 em 3) continuam falhando; h2-regex só passa com raciocínio (v6 2/3).
-- **v12 não terminou**: a chave do OpenRouter do Armes ficou sem créditos (HTTP 402 `billing_error`; 73 erros, 16 execuções descartadas) com US$ ~1,9 de US$ 3 gastos pelo meu lado. Os números de v12 acima não valem como medida. Pendente: recarregar a chave e rodar v12 completo (3 réplicas, ~US$ 0,45).
+- **v12 (v6 + v11) completo após recarga da chave: 81% (22/27)**, acima do v6 (74%), do Pi (76%, n=54) e do v5 (57%); US$ 0,015 por execução. Passa h2, h3, h4, h5, h7, h8 em 3/3, h1 3/3, h6 1/3; h9-sql 0/3. Ainda abaixo do Claude Code (100%, n=9). Virou o padrão do braço `armesor` do runner. (Na primeira tentativa a chave ficou sem créditos, erro 402; as 11 execuções válidas foram aproveitadas e as 16 restantes rodadas depois.)
 - Ameaças à validade: n=27 por variante; só Haiku; o CC usa raciocínio adaptativo (effort medium) e o Pi rodou com `--thinking off`, então a comparação com o Pi continua sem raciocínio dos dois lados; erro 402 repetido pelo runner não conta como resultado.
