@@ -31,6 +31,9 @@ export interface LiveOptions {
   showBudget?: boolean;
   /** descrições de ferramenta com regras de uso (como o Claude Code) */
   richTools?: boolean;
+  /** ver AgentLoopOptions.maxRetries e retryBaseMs */
+  maxRetries?: number;
+  retryBaseMs?: number;
 }
 
 export const TOOLS: Tool[] = [
@@ -53,6 +56,7 @@ export const RICH_TOOLS: Tool[] = TOOLS.map((t) => ({ ...t, description: RICH[t.
 export interface LiveResult {
   turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number;
   stopReason: string; wallMs: number; prunedResults: number; truncatedResults: number;
+  apiRetries: number; apiErrorCostUsd: number;
 }
 
 export interface Streamer {
@@ -79,11 +83,13 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
     {
       system: o.system, prompt: `Tarefa: ${o.task}`, tools: o.richTools ? RICH_TOOLS : TOOLS, maxTurns: o.maxTurns, maxUsd: o.maxUsd, repeatWindow: o.repeatWindow,
       truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock, verifyBeforeStop: o.verifyBeforeStop, requireOwnCheck: o.requireOwnCheck, showBudget: o.showBudget,
+      maxRetries: o.maxRetries, retryBaseMs: o.retryBaseMs,
     },
     { exec: async (c) => ws.exec(c.name, c.arguments as Record<string, unknown>) },
   );
   return {
     turns: r.turns, toolCalls: r.toolCalls, input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, costUsd: r.costUsd,
     stopReason: r.stopReason, wallMs: r.wallMs, prunedResults: r.prunedResults, truncatedResults: r.truncatedResults,
+    apiRetries: r.apiRetries, apiErrorCostUsd: r.apiErrorCostUsd,
   };
 }

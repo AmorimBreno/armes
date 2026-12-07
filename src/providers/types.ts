@@ -74,7 +74,7 @@ export type ProviderErrorKind =
   | "auth" // chave ausente ou recusada
   | "unavailable" // modelo inexistente no provedor, executável ausente
   | "bad_request" // o pedido em si é inválido: outro provedor também recusaria
-  | "budget" // teto de gasto da chamada atingido (claude-cli --max-budget-usd)
+  | "budget" // teto de gasto da chamada (claude-cli --max-budget-usd) ou conta sem saldo (402)
   | "refusal" // o modelo recusou por segurança
   | "bad_response" // resposta sem o formato esperado
   | "unknown";
@@ -126,6 +126,7 @@ export function kindFromStatus(status: number | undefined | null): ProviderError
   if (status == null) return "unknown";
   if (status === 429) return "rate_limit";
   if (status === 401 || status === 403) return "auth";
+  if (status === 402) return "budget";
   if (status === 404) return "unavailable";
   if (status === 408 || status === 409 || status >= 500) return "transient";
   if (status === 413 || status === 400 || status === 422) return "bad_request";
@@ -143,6 +144,7 @@ export function classifyErrorMessage(msg: string): { kind: ProviderErrorKind; st
     const status = Number(lead[1]);
     return { kind: kindFromStatus(status), status };
   }
+  if (/insufficient credits|requires more credits/i.test(m)) return { kind: "budget" };
   if (/rate.?limit|too many requests/i.test(m)) return { kind: "rate_limit" };
   if (/overloaded|temporarily unavailable|timed? ?out|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed|network/i.test(m))
     return { kind: "transient" };

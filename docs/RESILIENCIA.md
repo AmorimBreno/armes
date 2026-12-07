@@ -69,3 +69,10 @@ Lacunas do Pi: sem checkpoint de arquivos, sem relatório de "o que estava acont
 
 ## 5. Decisão que depende do Breno
 Nenhuma bloqueante. Sugestão de ordem: P0 (itens 1 a 3) antes de gastar mais saldo em v17/v18/v19; P1 em seguida, porque erros de rede no meio do laço **distorcem a taxa de acerto do Armes contra o Claude Code**, que repete sozinho.
+
+## 6. O que foi implementado (2026-12-07)
+
+- P0 itens 1 a 3: `src/providers/failure.ts` (classes `infra`, `fatal_conta`, `tarefa` e `desconhecido`), `kindFromStatus(402) → budget`, regras do lote em `bench/vs-claude-code/batch.mjs`, usadas por `run.mjs` (saída 3 quando para; `infra-erros.jsonl` ao lado do `--out`).
+- P1 item 4: `runAgentLoop` repete o turno em falha de infraestrutura (3 vezes, 5 s a 60 s); o custo falho vai para `apiErrorCostUsd`. Não repete se texto parcial já foi para a tela.
+- `desconhecido` (erro não reconhecido, ex.: 400) não repete nem entra na amostra; o lote segue.
+- Falta: timeouts (item 5), P2, P3 e levar as mesmas regras a `bench/hard/run.mjs` e `bench/multi/run-single.mjs`.

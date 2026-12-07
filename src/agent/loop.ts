@@ -1,4 +1,7 @@
 import type { AssistantMessage, Context, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
+import { abortableSleep, backoffMs } from "../providers/chain.js";
+import { classifyFailure } from "../providers/failure.js";
+import { ProviderError } from "../providers/types.js";
 import { est } from "./tokens.js";
 
 /**
@@ -58,6 +61,10 @@ export interface AgentLoopOptions {
   /** injeta a cada turno uma mensagem curta com o orçamento (US$ e turnos) restante, como o Claude Code */
   showBudget?: boolean;
   signal?: AbortSignal;
+  /** repetições de um turno que falhou por infraestrutura (padrão 3; 0 = desliga) */
+  maxRetries?: number;
+  /** primeira espera entre repetições (padrão 5 s, dobra até 60 s, com variação) */
+  retryBaseMs?: number;
 }
 
 export interface AgentLoopHooks {
@@ -68,6 +75,8 @@ export interface AgentLoopHooks {
   /** depois de cada turno pago; pode devolver um motivo para parar (ex.: saídas repetidas) */
   onTurn?(t: { turn: number; message: AssistantMessage; usage: TurnUsage }): string | null | void;
   onDelta?(text: string): void;
+  /** antes de esperar para repetir um turno que falhou */
+  onRetry?(info: { attempt: number; waitMs: number; error: string }): void;
   onToolStart?(call: ToolCall): void;
   onToolEnd?(call: ToolCall, output: string, ms: number): void;
 }
@@ -91,15 +100,63 @@ export interface AgentLoopResult {
   wallMs: number;
   prunedResults: number;
   truncatedResults: number;
+  /** turnos repetidos por falha de infraestrutura */
+  apiRetries: number;
+  /** custo das tentativas que falharam; fica fora de `costUsd` */
+  apiErrorCostUsd: number;
+}
+
+/** O laço desistiu por erro do provedor. `partial` guarda o que já tinha sido gasto. */
+export class AgentLoopError extends Error {
+  constructor(message: string, readonly partial: AgentLoopResult, cause?: unknown) {
+    super(message, cause !== undefined ? { cause } : undefined);
+    this.name = "AgentLoopError";
+  }
 }
 
 const textOf = (m: AssistantMessage) => m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+
+/**
+ * Um turno do modelo, repetido quando a falha é de infraestrutura. A tentativa que falhou não entra no
+ * histórico. Devolve null se o usuário interromper durante a espera. Se parte do texto já foi para a tela,
+ * não repete (duplicaria a saída), como em providers/chain.ts.
+ */
+async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, h: AgentLoopHooks, r: AgentLoopResult): Promise<TurnResult | null> {
+  const max = o.maxRetries ?? 3;
+  const baseMs = o.retryBaseMs ?? 5000;
+  for (let attempt = 1; ; attempt++) {
+    let streamed = false;
+    const onDelta = h.onDelta && ((d: string) => { streamed = true; h.onDelta!(d); });
+    let error: string, infra: boolean, retryAfterMs: number | undefined, cause: unknown;
+    try {
+      const res = await driver.turn(ctx, { signal: o.signal, onDelta });
+      if (res.message.stopReason !== "error" || o.signal?.aborted) return res;
+      r.apiErrorCostUsd += res.usage.costUsd;
+      error = res.message.errorMessage ?? "erro do provedor";
+      infra = classifyFailure(error) === "infra";
+    } catch (err) {
+      if (o.signal?.aborted) throw err;
+      cause = err;
+      error = err instanceof Error ? err.message : String(err);
+      if (err instanceof ProviderError) {
+        r.apiErrorCostUsd += err.usage?.costUsd ?? 0;
+        retryAfterMs = err.retryAfterMs;
+        infra = err.retryable || classifyFailure(error, err.status) === "infra";
+      } else infra = classifyFailure(error) === "infra";
+    }
+    if (!infra || streamed || attempt > max) throw new AgentLoopError(error, r, cause);
+    const waitMs = backoffMs(attempt, { attempts: max, baseMs, maxMs: 60_000 }, retryAfterMs);
+    r.apiRetries++;
+    h.onRetry?.({ attempt, waitMs, error });
+    try { await abortableSleep(waitMs, o.signal); } catch { return null; }
+  }
+}
 
 export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {
   const msgs: Message[] = [{ role: "user", content: o.prompt, timestamp: Date.now() }];
   const r: AgentLoopResult = {
     status: "done", stopReason: "", text: "", turns: 0, toolCalls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0,
-    estimated: false, wallMs: 0, prunedResults: 0, truncatedResults: 0,
+    estimated: false, wallMs: 0, prunedResults: 0, truncatedResults: 0, apiRetries: 0, apiErrorCostUsd: 0,
   };
   const recent: string[] = [];
   const t0 = Date.now();
@@ -123,9 +180,10 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const ctx: Context = dyn !== undefined && !o.stablePrefix
       ? { systemPrompt: `${dyn}\n${o.system}`, tools: o.tools, messages: msgs }
       : { systemPrompt: o.system, tools: o.tools, messages: msgs };
-    const { message: a, usage: u } = await driver.turn(ctx, { signal: o.signal, onDelta: h.onDelta });
+    const res = await callModel(driver, ctx, o, h, r);
+    if (!res) { stop("aborted", "interrompido"); break; }
+    const { message: a, usage: u } = res;
     const aborted = a.stopReason === "aborted" || !!o.signal?.aborted;
-    if (a.stopReason === "error" && !aborted) throw new Error(a.errorMessage ?? "erro do provedor");
     r.turns++; r.input += u.input; r.output += u.output; r.cacheRead += u.cacheRead; r.cacheWrite += u.cacheWrite; r.costUsd += u.costUsd;
     if (u.estimated) r.estimated = true;
     const text = textOf(a);

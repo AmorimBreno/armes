@@ -20,6 +20,7 @@ p.on('close', code => {
     const m = e.message; if (!m || m.role !== 'assistant' || !m.usage) continue;
     r.turns++; r.input += m.usage.input ?? 0; r.output += m.usage.output ?? 0; r.cacheRead += m.usage.cacheRead ?? 0; r.cacheWrite += m.usage.cacheWrite ?? 0; r.costUsd += m.usage.cost?.total ?? 0;
     r.toolCalls += (m.content || []).filter(c => c.type === 'toolCall').length; if (m.stopReason === 'error') { r.ok = false; r.error = m.errorMessage; r.stopReason = 'error'; }
+    else if (code === 0) { r.ok = true; delete r.error; r.stopReason = 'ok'; } // o Pi repetiu o turno e se recuperou
   }
   if (!r.ok && !r.error) r.error = (se || so).slice(-300);
   console.log(JSON.stringify(r));

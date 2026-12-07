@@ -34,5 +34,6 @@ try {
   if (TDIR && lastCtx) { const { mkdirSync, writeFileSync } = await import("node:fs"); mkdirSync(TDIR, { recursive: true }); writeFileSync(`${TDIR}/${cwd.split(/[\\/]/).pop()}.json`, JSON.stringify(lastCtx.messages, null, 1)); }
   console.log(JSON.stringify({ ok: true, ...r }));
 } catch (e) {
-  console.log(JSON.stringify({ ok: false, error: (e as Error).message }));
+  const p = (e as { partial?: { costUsd: number; apiErrorCostUsd: number } }).partial;
+  console.log(JSON.stringify({ ok: false, error: (e as Error).message, costUsd: p ? p.costUsd + p.apiErrorCostUsd : 0 }));
 }

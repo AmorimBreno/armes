@@ -93,7 +93,7 @@ const KIND_PT: Record<string, string> = {
   auth: "sem chave ou chave recusada",
   unavailable: "indisponível",
   bad_request: "pedido inválido",
-  budget: "teto de gasto da chamada",
+  budget: "saldo ou teto de gasto",
   refusal: "recusa do modelo",
   bad_response: "resposta inválida",
   unknown: "erro desconhecido",
