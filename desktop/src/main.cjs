@@ -186,6 +186,7 @@ const PRELOAD = ["geist-latin-400-normal", "geist-latin-500-normal", "geist-lati
   .map((n) => '<link rel="preload" href="/fonts/files/' + n + '.woff2" as="font" type="font/woff2" crossorigin>').join("\n");
 const hasFonts = fs.existsSync(path.join(FONTS, "fonts.css"));
 function localFonts(html) {
+  html = html.replace(/<html\b(?![^>]*\sdata-sb=)/i, '<html data-sb="native"');
   if (!hasFonts) return html;
   return html
     .replace(/[ \t]*<link[^>]+rel="preconnect"[^>]+fonts\.(?:googleapis|gstatic)\.com[^>]*>\s*\n?/g, "")

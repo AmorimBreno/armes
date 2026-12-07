@@ -19,19 +19,21 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
    (giro de ícone, pulso, esqueleto) não vire um piscar de 1 ms por ciclo; quem precisa ficar parado usa animation:none. */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
 
-/* Barras de rolagem do app: finas, sem setas e sem a barra clássica do Windows. Uma regra só, para todos os painéis.
-   Vale o motor WebKit/Chromium (::-webkit-scrollbar). NÃO declare `scrollbar-width`/`scrollbar-color` (nem `thin`) em
-   nenhum elemento: no Chromium, qualquer valor diferente de `auto` desliga estas regras no próprio elemento e a barra
-   volta com setas. Para esconder a barra de um painel, use `scrollbar-width: none` (e o par ::-webkit-scrollbar{display:none}).
-   O polegar é uma pílula de 6 px com 2 px de respiro (a borda transparente só recorta o preenchimento). */
-::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-::-webkit-scrollbar-thumb {
+/* Barras de rolagem. Dois modos, escolhidos pelo <html>:
+   · No app de desktop (Electron) o <html> recebe data-sb="native": barra NATIVA fina (scrollbar-width: thin) na cor do tema.
+     Ela rola na GPU. Barra estilizada em ::-webkit-scrollbar tira a rolagem da GPU: medido no chat com 220 mensagens, 18% a 22% dos
+     quadros perdidos ao rolar com a roda, contra 0% a 2% com a nativa (qualquer estilo de ::-webkit-scrollbar custa o mesmo, até o mais simples).
+     :where() mantém a especificidade em zero: quem esconde a barra de um painel com scrollbar-width: none continua vencendo.
+   · No navegador (catálogo, páginas de estudo): pílula de 6 px sem setas via ::-webkit-scrollbar, onde o custo de rolagem não importa. */
+:where(:root[data-sb="native"]) * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 55%, transparent) transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-track, :root:not([data-sb="native"]) ::-webkit-scrollbar-corner { background: transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--ink-3) 45%, transparent); background-clip: padding-box; border: 2px solid transparent; border-radius: var(--r-chip);
 }
-::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink-3) 75%, transparent); background-clip: padding-box; }
-::-webkit-scrollbar-thumb:active { background: var(--ink-3); background-clip: padding-box; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink-3) 75%, transparent); background-clip: padding-box; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb:active { background: var(--ink-3); background-clip: padding-box; }
 
 /* ── Botões base (reutilizáveis nos mockups) ── */
 .btn {

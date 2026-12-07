@@ -19,7 +19,8 @@ run("stage-renderer.mjs");
 const mod = await import("@electron/packager");
 const packager = mod.packager || mod.default;
 const electronVersion = JSON.parse(readFileSync(join(desktop, "node_modules", "electron", "package.json"), "utf8")).version;
-const out = join(desktop, "dist");
+// ARMES_DIST muda a pasta de saída (útil se algum programa estiver segurando dist/ aberta e o Windows não deixar apagar).
+const out = join(desktop, process.env.ARMES_DIST || "dist");
 const target = join(out, "Armes-win32-x64");
 rmSync(target, { recursive: true, force: true });
 
@@ -39,7 +40,7 @@ const paths = await packager({
   appCopyright: "Armes",
   win32metadata: { CompanyName: "Armes", FileDescription: "Armes", ProductName: "Armes", InternalName: "Armes", OriginalFilename: "Armes.exe" },
   // O app não tem dependências em tempo de execução: só entram src, fonts, renderer, build e package.json.
-  ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/],
+  ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist[^/]*(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/, /^\/README\.md$/, /^\/DISTRIBUICAO\.md$/],
   quiet: true,
 });
 

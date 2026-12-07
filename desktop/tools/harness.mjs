@@ -71,10 +71,11 @@ export async function launch(opts = {}) {
   const { size = [1920, 1080], route = "components/app/app.html#/", theme, dsf = 1, label = "run", visible = true, extraArgs = [] } = opts;
   const port = await freePort();
   const userData = mkdtempSync(join(tmpdir(), "armes-test-"));
-  const electron = require("electron"); // caminho do binário
+  const exe = opts.exe || process.env.ARMES_EXE; // ARMES_EXE aponta para o Armes.exe empacotado: testa o executável de verdade
+  const electron = exe || require("electron"); // caminho do binário
   const env = { ...process.env, ARMES_TEST: "1", ARMES_USER_DATA: userData, ARMES_WINDOW_SIZE: `${size[0]}x${size[1]}`, ARMES_ROUTE: route, ARMES_DSF: String(dsf) };
   delete env.ELECTRON_RUN_AS_NODE;
-  const proc = spawn(electron, [DESKTOP, `--remote-debugging-port=${port}`, ...extraArgs], { cwd: DESKTOP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: !visible });
+  const proc = spawn(electron, [...(exe ? [] : [DESKTOP]), `--remote-debugging-port=${port}`, ...extraArgs], { cwd: DESKTOP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: !visible });
   const mainLog = [];
   const grab = (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => mainLog.push(l));
   proc.stdout.on("data", grab); proc.stderr.on("data", grab);

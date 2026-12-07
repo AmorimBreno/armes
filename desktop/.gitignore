@@ -5,3 +5,4 @@ dist
 .scratch
 *.log
 dist-installer
+dist-build

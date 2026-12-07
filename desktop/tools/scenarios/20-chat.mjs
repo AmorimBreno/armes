@@ -124,6 +124,7 @@ export async function run(app) {
   const cycle = async (i) => {
     await app.go("#/p/estufa/chat"); await sleep(350);
     await p.click(".gchat textarea"); await p.keyboard.type(i % 2 ? "Mostrar o fluxo" : "qual a vibe"); await p.keyboard.press("Enter"); await sleep(500);
+    await p.click('[data-tab="summary"]'); await sleep(200); // as abas abertas são lembradas por projeto: volta ao Resumo antes de escolher a bancada
     await p.click('.cv-bsec[data-b="schem"]'); await sleep(250); await p.click('[data-sub="dec"]'); await sleep(150);
     await app.go("#/p/estufa/board"); await sleep(500);
     await p.keyboard.press("c"); await sleep(300); await p.keyboard.press("c"); await sleep(300);

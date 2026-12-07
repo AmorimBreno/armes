@@ -11,7 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packed = join(desktop, "dist", "Armes-win32-x64");
+const packed = join(desktop, process.env.ARMES_DIST || "dist", "Armes-win32-x64");
 const run = (cmd, args, opts) => {
   const r = spawnSync(cmd, args, { cwd: desktop, stdio: "inherit", shell: process.platform === "win32" && /\.cmd$/.test(cmd), ...opts });
   if (r.status !== 0) { console.error(`Falhou: ${cmd} ${args.join(" ")}`); process.exit(r.status || 1); }
