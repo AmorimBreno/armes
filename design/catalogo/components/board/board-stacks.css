@@ -127,14 +127,16 @@
 
 /* ── leque (itens saem de trás do painel) ── */
 .ws-layer { position: fixed; inset: 0; z-index: 60; }
+/* sem desfoque (backdrop-filter): atrás do leque fica só um véu liso da cor do fundo, que apaga o texto do quadro para não aparecer por entre os arquivos.
+   A camada também recebe o clique fora que fecha o leque. */
 .ws-scrim {
   position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-3) var(--ease-out);
-  backdrop-filter: blur(16px) saturate(1.05); -webkit-backdrop-filter: blur(16px) saturate(1.05);
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
 }
 .ws-layer.is-in .ws-scrim { opacity: 1; }
 /* foto real do item (quando tem src): cobre a área da arte sem mudar a caixa (sem salto de layout); o fundo aparece enquanto decodifica */
 .ws-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: var(--surface-3); }
+.ws-img--fit { object-fit: contain; }
 .ws-ghost { position: fixed; margin: 0; transition: opacity var(--dur-2) var(--ease-out); }
 .ws-layer.is-in .ws-fan--grid ~ .ws-ghost { opacity: 0; }   /* na grade os cartões ocupam o lugar da pilha: ela esmaece para não ficar por cima de um cartão */
 .ws-fan { position: fixed; width: 0; height: 0; pointer-events: none; }

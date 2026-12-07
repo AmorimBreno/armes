@@ -21,7 +21,7 @@
   function pic(it, n) {
     if (!it || !it.src) return art(n);
     const i = document.createElement('img');
-    i.className = 'ws-img'; i.alt = it.alt || ''; i.loading = 'lazy'; i.decoding = 'async'; i.draggable = false;
+    i.className = 'ws-img' + (it.ratio > 0 && (it.ratio > 1.6 || it.ratio < 0.8) ? ' ws-img--fit' : ''); i.alt = it.alt || '';   /* bem mais larga ou mais alta que a célula (celular, panorama): aparece inteira (contain), não cortada */ i.loading = 'lazy'; i.decoding = 'async'; i.draggable = false;
     i.addEventListener('error', () => { if (i.parentNode) i.replaceWith(art(n)); }, { once: true });
     i.src = it.src;
     return i;

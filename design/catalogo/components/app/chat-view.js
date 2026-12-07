@@ -135,6 +135,7 @@
     function closeTab(id) {
       const i = tabs.findIndex((x) => x.id === id), t = tabs[i]; if (!t || !t.closable) return;
       if (t.embed && t.embed.destroy) t.embed.destroy();
+      if (t.code) t.code.destroy();
       if (t.closeSc) t.closeSc(false);
       const wasActive = active === id, w = tabBtn(t).parentNode;
       /* saída animada só com transform/opacity: a aba some (fantasma) e as vizinhas deslizam para o lugar (FLIP) */
@@ -211,15 +212,21 @@
         img.src = new URL("../../" + im.src, document.baseURI).href;
         img.addEventListener("error", () => { const f = img.closest(".cv-imgwrap"); if (f) f.innerHTML = '<p class="cv-empty">Não consegui carregar esta imagem.</p>'; }, { once: true });
       } else if (typeof txt === "string") {
-        const n = nlines(txt);
-        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} · ${n} ${n === 1 ? "linha" : "linhas"}`) + `<pre class="cv-code${/\.(md|markdown|txt)$/i.test(name) ? " cv-code--wrap" : ""}" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
-        t.panel.querySelector("pre").textContent = txt;
+        const n = nlines(txt), cnt = (k) => `${k} ${k === 1 ? "linha" : "linhas"}`;
+        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} · <span data-lc>${cnt(n)}</span>`) + `<div data-code class="cv-codehost"></div>`;
+        mountCode(t, t.panel.querySelector("[data-code]"), txt, name, (i) => { const lc = t.panel.querySelector("[data-lc]"); if (lc) lc.textContent = cnt(i.lines) + (i.formatted ? " · formatado" : ""); });
       } else if (A) {
         t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<p class="cv-empty cv-bin">Arquivo binário: sem pré-visualização</p>`;
       } else {
-        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} <span class="tag tag--mock">mock</span>`) + `<pre class="cv-code" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
-        t.panel.querySelector("pre").textContent = sample(t.path, P.name);
+        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} <span class="tag tag--mock">mock</span>`) + `<div data-code class="cv-codehost"></div>`;
+        mountCode(t, t.panel.querySelector("[data-code]"), sample(t.path, P.name), name);
       }
+    }
+    /* texto de arquivo: visualizador com cor, números de linha, Copiar e Formatar (code-view.js); sem ele, o <pre> simples de antes */
+    function mountCode(t, host, text, name, onInfo) {
+      if (g.ArmesCode) { t.code = g.ArmesCode.mount(host, { path: t.path, text, label: "Conteúdo de " + name, onInfo }); return; }
+      host.innerHTML = `<pre class="cv-code${/\.(md|markdown|txt)$/i.test(name) ? " cv-code--wrap" : ""}" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
+      host.querySelector("pre").textContent = text;
     }
 
     /* Resumo: etapas + bancadas */
@@ -457,7 +464,7 @@
         if (dead) return; dead = true;
         offs.forEach((f) => f && f()); cleanups.forEach((f) => f()); timers.forEach(clearTimeout); timers.length = 0;
         if (ro) ro.disconnect();
-        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); });
+        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); if (t.code) t.code.destroy(); });
         if (ownChat && chatApi && chatApi.destroy) chatApi.destroy();
         el.classList.remove("cv"); el.innerHTML = "";
       }

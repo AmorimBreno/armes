@@ -47,7 +47,33 @@
   const OLABEL = { rect: 'Retângulo', ellipse: 'Elipse', diamond: 'Losango', line: 'Linha', arrow: 'Seta', solid: 'Sólida', dashed: 'Tracejada', dotted: 'Pontilhada', none: 'Nenhum', soft: 'Suave', auto: 'Automática', retrato: 'Retrato', quadrado: 'Quadrado', paisagem: 'Paisagem', padrao: 'Padrão', reto: 'Retos', redondo: 'Redondos' };
   const dashArr = (d, w) => (d === 'dashed' ? w * 3 + 4 + ' ' + (w * 2 + 3) : d === 'dotted' ? '0.1 ' + (w * 2 + 3) : 'none');
   const nearest = (arr, v) => arr.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
-  function iconFor(prop, v) {
+  /* ── fotos: proporção original ──
+     spec.ratio = largura ÷ altura da imagem (medida ao importar ou, em quadros antigos e no exemplo, ao carregar). Sem ela, o cartão fica quadrado
+     até a imagem carregar; depois toma a proporção real e a altura acompanha (a largura it.w continua mandando). Um formato escolhido (retrato,
+     quadrado, paisagem) recorta de propósito com object-fit: cover; "Automática" (fmt nulo) é a proporção original e não recorta. */
+  const RATIO_NAMES = [[16, 9], [9, 16], [4, 3], [3, 4], [3, 2], [2, 3], [1, 1], [5, 4], [4, 5], [16, 10], [10, 16], [21, 9], [9, 21], [2, 1], [1, 2], [3, 1], [1, 3], [4, 1], [1, 4]];
+  function ratioLabel(r) {
+    for (const [a, b] of RATIO_NAMES) if (Math.abs(r / (a / b) - 1) < 0.02) return a + ':' + b;
+    const f = (n) => (Math.round(n * 100) / 100).toString().replace('.', ',');
+    return r >= 1 ? f(r) + ':1' : '1:' + f(1 / r);
+  }
+  /* largura inicial de uma foto que entra: área parecida com a de sempre, lado maior até ~320 px e o menor de pelo menos ~110 px, sem mexer na proporção */
+  function photoW(r) {
+    let w = Math.sqrt(150 * 187 * 1.5 * r), h = w / r;
+    if (Math.max(w, h) > 300) { const k = 300 / Math.max(w, h); w *= k; h *= k; }
+    if (Math.min(w, h) < 110) { const k = Math.min(110 / Math.min(w, h), 320 / Math.max(w, h)); if (k > 1) { w *= k; h *= k; } }
+    return Math.round(w);
+  }
+  /* mede uma imagem pelo endereço (só carrega; não decodifica para a tela); 0 se não der */
+  function measureUrl(src) {
+    return new Promise((res) => {
+      const im = new Image(); let t = 0;
+      const end = (v) => { clearTimeout(t); im.onload = im.onerror = null; res(v); };
+      im.onload = () => end(im.naturalWidth > 0 && im.naturalHeight > 0 ? im.naturalWidth / im.naturalHeight : 0); im.onerror = () => end(0);
+      t = setTimeout(() => end(0), 6000); im.src = src;
+    });
+  }
+  function iconFor(prop, v, ratio) {
     if (prop === 'color') return '<span class="bt-swatch" style="--sw:' + cv(v) + '"></span>';
     if (prop === 'width') { const t = { 2: 2, 4: 3.6, 8: 6, 14: 9 }[v] || 3; return '<svg class="bt-i" viewBox="0 0 24 24"><rect x="3" y="' + (12 - t / 2) + '" width="18" height="' + t + '" rx="' + t / 2 + '" stroke-width="0"/></svg>'; }
     if (prop === 'shape') return ArmesIcons.svg('shape-' + v, { size: 24 });
@@ -56,7 +82,12 @@
     if (prop === 'size') return '<span class="bt-aa" style="font-size:' + (8 + v * 0.34) + 'px">A</span>';
     if (prop === 'scale') return '<span class="bt-aa" style="font-size:' + (9 + v * 9) + 'px">A</span>';
     if (prop === 'rotation') return '<svg class="bt-i" viewBox="0 0 24 24"><rect x="6.5" y="5" width="11" height="14" rx="2.4" stroke-width="0" transform="rotate(' + v * 2.4 + ' 12 12)"/></svg>';
-    if (prop === 'format') { if (v === 'auto') return '<span class="bt-aa" style="font-size:12px">Auto</span>'; const d = { retrato: [10, 14], quadrado: [13, 13], paisagem: [16, 11] }[v]; return '<svg class="bt-i" viewBox="0 0 24 24"><rect x="' + (12 - d[0] / 2) + '" y="' + (12 - d[1] / 2) + '" width="' + d[0] + '" height="' + d[1] + '" rx="2" stroke-width="0"/></svg>'; }
+    if (prop === 'format') {
+      if (v === 'auto' && ratio > 0) {   /* foto: o retângulo na proporção real e a razão por extenso */
+        const w = ratio >= 1 ? 20 : 20 * ratio, h = ratio >= 1 ? 20 / ratio : 20;
+        return '<svg class="bt-i" style="height:20px" viewBox="0 0 24 20"><rect x="' + (12 - w / 2).toFixed(1) + '" y="' + (10 - h / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" stroke-width="0"/></svg><span class="bt-aa" style="font-size:11px">' + ratioLabel(ratio) + '</span>';
+      }
+      if (v === 'auto') return '<span class="bt-aa" style="font-size:12px">Auto</span>'; const d = { retrato: [10, 14], quadrado: [13, 13], paisagem: [16, 11] }[v]; return '<svg class="bt-i" viewBox="0 0 24 24"><rect x="' + (12 - d[0] / 2) + '" y="' + (12 - d[1] / 2) + '" width="' + d[0] + '" height="' + d[1] + '" rx="2" stroke-width="0"/></svg>'; }
     if (prop === 'corners') { const r = { padrao: 4, reto: 1, redondo: 7 }[v]; return '<svg class="bt-i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="' + r + '" stroke-width="0"/></svg>'; }
     return '';
   }
@@ -142,7 +173,7 @@
   /* foto com src: o leque e a face da pasta mostram a imagem de verdade (src, alt e legenda seguem junto); sem src, a arte gerada de sempre */
   const stackItem = (it) => {
     const photo = it.kind === 'photo', src = photo && typeof it.spec.src === 'string' ? it.spec.src : '';
-    return { titulo: it.title, tipo: photo ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: photo && it.spec.kind ? ARTE[it.spec.kind] : undefined, src: src || undefined, alt: src ? (it.spec.alt || '') : undefined, legenda: src && !it.spec.title ? fileCaption(src) : undefined };
+    return { titulo: it.title, tipo: photo ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: photo && it.spec.kind ? ARTE[it.spec.kind] : undefined, src: src || undefined, alt: src ? (it.spec.alt || '') : undefined, ratio: src && it.spec.ratio > 0 ? it.spec.ratio : undefined, legenda: src && !it.spec.title ? fileCaption(src) : undefined };
   };
   const hit = (ax, ay, aw, ah, bx, by, bw, bh, g) => ax < bx + bw + g && bx < ax + aw + g && ay < by + bh + g && by < ay + ah + g;
 
@@ -281,6 +312,7 @@
     const mountEl = (it) => {
       const el = build(it); it.el = null; s.world.appendChild(el);
       attachEmbed(it, el);
+      if (it.kind === 'photo' && cfg.photo) cfg.photo(it, el);   /* proporção da foto antes de medir a altura */
       return el;
     };
     s.mountAll = (list, o) => {
@@ -467,7 +499,7 @@
 
     let state = 'vazio', last = '', scope = 'raiz', curFolder = null, pendingLeave = null, fanOpen = false, drag = null, layer = null;
     let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null, chatEl = null;
-    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, inset: () => leftInset(), space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
+    const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, inset: () => leftInset(), photo: (it, el) => photoWatch(it, el), space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
       onPan: () => { schedBar(); updateHint(); viewUI(); schedMap(); }, onObj: (sc, o) => selectObj(sc, o),
       onDragStart: (sc, it, e) => dragStart(sc, it, e), onDragMove: (sc, it, e) => dragMove(sc, it, e), onDrop: (sc, it, e) => dragEnd(sc, it, e) });
     const R = createScene(sceneCfg(true, vp, world, $('[data-id="draw"]'), hint));
@@ -527,6 +559,45 @@
     function rebuild(sc, it) {
       const old = it.el, sel = old && old.classList.contains('is-selected'); if (old) { killEl(old); old.remove(); } it.el = null;
       sc.mount(it, { keep: true }); if (sel) WCards.select(it.el, true); it.title = titleOf(it); fxAdopt(it); schedBar(); saveSoon(); emitSel();
+    }
+    /* foto: a cada montagem do cartão (antes de medir a altura) aplica a proporção; sem ela, mede ao carregar (ver ratioLabel) */
+    function photoWatch(it, el) {
+      const s = it.spec; if (typeof s.src !== 'string' || !s.src) return;
+      const crop = !!(it.fmt && FMT[it.fmt]);
+      el.classList.toggle('wc-photo--orig', !crop);
+      if (!crop) { if (s.ratio > 0) el.style.aspectRatio = String(s.ratio); else el.classList.add('wc-photo--pending'); }
+      if (s.ratio > 0) return;
+      const img = el.querySelector(':scope > img'); if (!img) return;
+      const done = () => { if (!dead && img.naturalWidth > 0 && img.naturalHeight > 0) ratioKnown(it, el, img.naturalWidth / img.naturalHeight); };
+      if (img.complete && img.naturalWidth > 0) done(); else img.addEventListener('load', done, { once: true });
+    }
+    function ratioKnown(it, el, r) {
+      r = Math.round(r * 10000) / 10000; if (!(r > 0) || !isFinite(r)) return;
+      if (it.spec.ratio !== r) { it.spec.ratio = r; saveSoon(); }
+      if (!(it.fmt && FMT[it.fmt])) { el.classList.remove('wc-photo--pending'); el.style.aspectRatio = String(r); }
+      if (it.el === el) remeasure(it);
+    }
+    /* a altura de um cartão mudou depois de montado (a foto carregou): refaz o que depende dela. Dentro de uma pasta ainda no arranjo automático, reempacota uma vez. */
+    let packAuto = false, packT = 0;
+    function remeasure(it) {
+      if (dead || !it.el) return;
+      const h = it.el.offsetHeight; if (h === it.h) return;
+      it.h = h; const sc = sceneOf(it); sc.touch();
+      if (sc === S && scope === 'pasta' && packAuto) { unlater(packT); packT = later(() => { packT = 0; if (scope === 'pasta' && packAuto) { S.pack(); schedBar(); schedMap(); } }, 90); }
+      const t = target(); if (t && t.type === 'card' && t.it === it) { refreshIcons(); syncPanes(); }
+      schedBar(); schedMap();
+    }
+    /* as fotos das pastas (que só montam ao entrar) são medidas em segundo plano, uma de cada vez, para a pasta abrir já com as alturas certas */
+    function warmRatios() {
+      const todo = []; R.folders.forEach((f) => f.items.forEach((q) => { if (q.kind === 'photo' && typeof q.spec.src === 'string' && q.spec.src && !(q.spec.ratio > 0) && !/^(blob|data):/i.test(q.spec.src)) todo.push(q); }));
+      let i = 0;
+      const next = () => {
+        if (dead) return;
+        if (i >= todo.length) { R.folders.forEach((f) => { if (f.el && scope === 'raiz') f.el.wsUpdate({ itens: f.items.map(stackItem), bump: false }); }); return; }   /* leque e fatias passam a saber a proporção */
+        const q = todo[i++];
+        measureUrl(q.spec.src).then((r) => { if (r > 0 && !dead && !(q.spec.ratio > 0)) { q.spec.ratio = Math.round(r * 10000) / 10000; saveSoon(); } }).then(() => { if (!dead) later(next, 40); });
+      };
+      if (todo.length) later(next, 800);
     }
     function setPos(list) { list.forEach(([q, x, y]) => { q.x = x; q.y = y; if (q.el) { q.el.style.left = x + 'px'; q.el.style.top = y + 'px'; } }); R.touch(); S.touch(); schedBar(); schedMap(); }
     function moveCmd(list, before) {
@@ -607,7 +678,15 @@
       vs[p] = M.springValue(0, { stiffness: 260, damping: 20 }, (v) => { b.style.setProperty('--v', Math.max(0, v)); const hid = v < 0.04; if (b.inert !== hid) { b.inert = hid; b.setAttribute('aria-hidden', hid); } if (openState) drawBlob(); });
     });
     const pv = M.springValue(0, { stiffness: 260, damping: 24 }, (v) => { props.style.setProperty('--pv', clamp(v, 0, 1)); props.dataset.empty = v < 0.02; if (openState) drawBlob(); });
-    function refreshIcons() { ORDER.forEach((p) => { const v = val(p); if (v !== undefined) $('.bt-pb__i', pbs[p]).innerHTML = iconFor(p, v); }); }
+    /* foto com imagem: o "automático" da proporção é a proporção original (-1 = ainda não medida) */
+    const photoRatio = () => { const t = target(); return t && t.type === 'card' && t.it.kind === 'photo' && t.it.spec.src ? (t.it.spec.ratio > 0 ? t.it.spec.ratio : -1) : 0; };
+    const origLabel = (r) => 'Original' + (r > 0 ? ' · ' + ratioLabel(r) : '');
+    function refreshIcons() {
+      const pr = photoRatio();
+      ORDER.forEach((p) => { const v = val(p); if (v !== undefined) $('.bt-pb__i', pbs[p]).innerHTML = iconFor(p, v, p === 'format' ? pr : 0); });
+      const fl = pr && val('format') === 'auto' ? 'Proporção: ' + origLabel(pr) : pr ? 'Proporção: ' + (OLABEL[val('format')] || '') : LABEL.format;
+      pbs.format.setAttribute('aria-label', fl); pbs.format.dataset.tip = fl;
+    }
     let propSig = ''; const pt = {};
     function refreshProps(force) {
       const t = target(), list = propList();
@@ -635,6 +714,8 @@
       menu.appendChild(pane); panes[p] = pane;
     });
     function syncPanes() {
+      { const pr = photoRatio(), ab = $('.bt-op[data-value="auto"]', panes.format), lab = pr ? origLabel(pr) : OLABEL.auto;
+        if (ab.getAttribute('aria-label') !== lab) { ab.setAttribute('aria-label', lab); ab.title = lab; ab.innerHTML = iconFor('format', 'auto', pr); } }
       ORDER.forEach((p) => { const c = val(p); $$('.bt-op', panes[p]).forEach((b) => { const on = c !== undefined && String(c) === b.dataset.value; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); });
     }
     menu.addEventListener('keydown', (e) => {
@@ -1277,6 +1358,8 @@
       const cells = list.map((q, i) => {
         const b = mk('button', 'bf-fx__cell'); b.type = 'button'; b.setAttribute('aria-label', 'Ampliar foto ' + (i + 1) + ' de ' + n + (q.spec.alt ? ': ' + q.spec.alt : ''));
         const ph = WCards.photo(Object.assign({}, q.spec)); ['tabindex', 'role', 'aria-pressed', 'aria-label'].forEach((a) => ph.removeAttribute(a)); ph.style.setProperty('--wc-w', '100%'); ph.style.setProperty('--wc-rot', '0deg');
+        if (q.fmt && FMT[q.fmt]) ph.style.aspectRatio = FMT[q.fmt];   /* miniatura com a mesma proporção do cartão: original (sem recorte) ou o formato escolhido */
+        else if (q.spec.src && q.spec.ratio > 0) { ph.classList.add('wc-photo--orig'); ph.style.aspectRatio = String(q.spec.ratio); }
         b.appendChild(ph); b.addEventListener('click', () => show(i)); grid.appendChild(b); return b;
       });
       ov.appendChild(grid); ov.appendChild(big); ov.appendChild(cl); modalHost().appendChild(ov);
@@ -1662,14 +1745,26 @@
     const blobUrl = (f) => { const u = URL.createObjectURL(f); BLOBS.set(u, projectId || ''); return u; };
     const MAX_FILES = 24;
     /* announce: diz quantos entraram (o aviso de limite sai sempre que sobrar arquivo) */
-    function importFiles(files, at, only, announce) {
+    /* Devolve uma promessa com quantos entraram: as dimensões das imagens são lidas ANTES de inserir, e o cartão já nasce com a proporção certa (sem salto de layout). */
+    async function importFiles(files, at, only, announce) {
       const all = Array.from(files || []).filter((f) => f && (!only || only(f))), list = all.slice(0, MAX_FILES); if (!list.length) return 0;
-      const its = list.map((f) => {
+      const c = cur(), inFolder = scope === 'pasta' ? curFolder : null, urls = [];
+      const specs = await Promise.all(list.map(async (f) => {
         const img = /^image\//.test(f.type) || IMG_RE.test(f.name), ext = (f.name.split('.').pop() || '').toUpperCase();
-        return img ? newItem('photo', { src: blobUrl(f), alt: f.name })
-          : newItem('doc', { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) });
-      });
-      createMany(cur(), its, at);
+        if (!img) return { kind: 'doc', spec: { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) } };
+        const src = blobUrl(f); urls.push(src);
+        const r = await measureUrl(src), spec = { src, alt: f.name };
+        if (r > 0) spec.ratio = Math.round(r * 10000) / 10000;
+        return { kind: 'photo', spec, w: r > 0 ? photoW(r) : null };
+      }));
+      if (dead) { urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); }); return 0; }
+      const its = specs.map((q) => newItem(q.kind, q.spec, q.w ? { w: q.w } : null));
+      if (inFolder && !(scope === 'pasta' && curFolder === inFolder)) {
+        /* a pessoa saiu da pasta (ou entrou em outra) durante a leitura: as fotos entram nos dados da pasta de origem e montam na próxima vez que ela abrir */
+        its.forEach((it) => { it.el = null; it.packed = false; inFolder.items.push(it); });
+        if (scope === 'raiz' && inFolder.el && inFolder.el.wsUpdate) inFolder.el.wsUpdate({ itens: inFolder.items.map(stackItem), subtitulo: subtitle(inFolder) });
+        changed(); schedMap();
+      } else createMany(c, its, at);
       if (all.length > list.length) flash(list.length + ' de ' + all.length + ' adicionados (limite de ' + MAX_FILES + ' por vez)');
       else if (announce) flash(plural(its.length, 'arquivo adicionado', 'arquivos adicionados') + ' ao quadro');
       return its.length;
@@ -1706,7 +1801,7 @@
       if (hint.hidden !== hide1) hint.hidden = hide1;
       if (subhint.hidden !== hide2) subhint.hidden = hide2;
     }
-    function changed() { updateHint(); recompute('sync'); emitSel(); saveSoon(); }
+    function changed() { packAuto = false; updateHint(); recompute('sync'); emitSel(); saveSoon(); }
     /* minimapa: uma tela (canvas) para os itens e um só elemento para a janela de vista; só redesenha quando o quadro ou a vista mudam */
     let mraf = 0, mapT = null, mapDrag = false, mvW = '', mvH = '';
     const MW = 168, MH = 104, mcv = mk('canvas', 'bf-map__c'), mview = mk('i', 'is-view'); mcv.setAttribute('aria-hidden', 'true'); map.appendChild(mcv); map.appendChild(mview);
@@ -1799,6 +1894,7 @@
       const fresh = S.items.every((i) => !i.packed);
       S.items.filter((i) => i.packed || fresh).forEach((it) => { it.el = null; S.mount(it, { keep: true }); });
       if (fresh) S.pack(); else S.items.filter((i) => !i.packed).forEach((it) => { it.el = null; S.mount(it, {}); it.packed = true; });
+      packAuto = fresh;   /* arranjo automático: se uma foto carregar e mudar de altura, o arranjo é refeito uma vez */
       requestAnimationFrame(() => { sub.classList.add('is-in'); vp.classList.add('is-behind'); });
       if (focusIdx != null && S.items[focusIdx]) WCards.select(S.items[focusIdx].el, true);
       scopeSwitching = false; crumbsUpdate(); updateHint(); sync(); viewUI(); schedMap();
@@ -1808,6 +1904,8 @@
     function leaveFolder(quick) {
       if (scope !== 'pasta') return;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
+      if (packT) { unlater(packT); packT = 0; if (packAuto) S.pack(); }   /* alturas que chegaram agora entram no arranjo antes de sair */
+      packAuto = false;
       const f = curFolder; scope = 'raiz'; curFolder = null; histUse(histRoot);
       sub.classList.remove('is-in'); vp.classList.remove('is-behind');
       S.clear(); closeMoveMenu(); bar.classList.remove('is-on'); handle.classList.remove('is-on');
@@ -1972,7 +2070,7 @@
         if (!ok) { flash(win.contains(e.target) ? 'Feche a janela aberta para soltar arquivos no quadro.' : 'Solte os arquivos sobre o quadro para adicioná-los.'); return; }
         const c = cur(), files = Array.from(e.dataTransfer.files || []); if (!files.length) return;
         const p = wpt(e, c); c.clear(); sync();
-        if (!importFiles(files, { x: p[0], y: p[1] }, null, true)) flash('Nenhum arquivo pôde ser adicionado.');
+        importFiles(files, { x: p[0], y: p[1] }, null, true).then((n) => { if (!n && !dead) flash('Nenhum arquivo pôde ser adicionado.'); });
       });
     }
     /* colar: imagem da área de transferência, endereço (vira link) ou o que foi copiado no quadro */
@@ -2113,6 +2211,7 @@
     fresh = seeded || (!(prev && prev.board && prev.board.v === 1) && R.items.some((q) => q.kind === 'diagram'));
     if (fresh) { const touch = () => { fresh = false; }; ['pointerdown', 'wheel', 'keydown'].forEach((t) => win.addEventListener(t, touch, { capture: true, passive: true })); offs.push(() => ['pointerdown', 'wheel', 'keydown'].forEach((t) => win.removeEventListener(t, touch, { capture: true }))); }
     updateHint(); schedMap(); recompute('início');
+    warmRatios();
     if (prev) { prev.board = serialize(); }
 
     api = {

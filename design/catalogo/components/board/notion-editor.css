@@ -75,7 +75,8 @@ span[data-c^="bg-"] { background: var(--bgc); padding: 0 .15em; border-radius: v
 .ne-hr-l { flex: 1; height: 2px; border-radius: 1px; background: var(--surface-3); }
 .ne-nt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ne-codew { position: relative; flex: 1; min-width: 0; background: var(--surface-2); border-radius: var(--r-control); padding: var(--s-4); }
-.ne-block[data-type="code"] .ne-t { font-family: var(--font-mono); font-size: var(--fs-14); line-height: 1.6; tab-size: 2; }
+/* código e tabelas não quebram linha: linha longa rola na horizontal dentro do bloco (tabela quebrada em várias linhas fica ilegível) */
+.ne-block[data-type="code"] .ne-t { font-family: var(--font-mono); font-size: var(--fs-14); line-height: 1.6; tab-size: 2; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 .ne-lang { position: absolute; top: var(--s-2); right: var(--s-3); width: 88px; height: 24px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-3); font: 400 var(--fs-12)/1 var(--font-ui); text-align: right; opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
 .ne-lang:focus, .ne-block[data-type="code"]:hover .ne-lang, .ne-block[data-type="code"]:focus-within .ne-lang { opacity: 1; }
 .ne-lang:focus { background: var(--surface); color: var(--ink); outline: none; box-shadow: 0 0 0 2px var(--focus); }

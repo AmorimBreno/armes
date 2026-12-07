@@ -137,6 +137,7 @@
 .cv-panel--file { display: flex; flex-direction: column; overflow: hidden; }
 .cv-panel--file .cv-phead { flex: none; }
 .cv-panel--file .cv-code { flex: 0 1 auto; min-height: 0; }
+.cv-codehost { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; } /* leva o visualizador de código (.cd, em code-view.css): cartão com barra e a rolagem no <pre> */
 .cv-bin { flex: none; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); }
 .cv-imgwrap { flex: 1; min-height: 0; display: flex; overflow: auto; border-radius: var(--r-card); container-type: size; }
 .cv-img { margin: auto; flex: none; max-width: 100%; padding: var(--s-4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); }

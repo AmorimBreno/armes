@@ -21,6 +21,7 @@ O app já abre com um projeto de exemplo real: o próprio Armes (bancadas, etapa
 ## Como funciona
 - `src/main.cjs` serve o design pelo protocolo `armes://app/`. Em desenvolvimento lê `design/catalogo/` ao vivo (editou, recarregou, viu); empacotado, lê a cópia em `renderer/`.
 - Fontes (Geist, Geist Mono e Instrument Sans) vêm de `@fontsource` e ficam em `desktop/fonts/`: o app abre sem internet. O link do Google Fonts nos HTML é trocado na hora de servir; os arquivos em `design/` não mudam.
+- Código na tela de arquivos: colorido por um tokenizador próprio (`components/app/code-view.js`). O botão "Formatar" usa o Prettier standalone (MIT), guardado em `design/catalogo/vendor/prettier/` e carregado só no primeiro clique (nunca na abertura); o empacotamento copia `vendor/` inteira.
 - Tema: o app guarda o tema em `localStorage` (`armes-theme`) e a barra de título nativa acompanha.
 - Janela: lembra tamanho, posição e se estava maximizada; abrir o atalho de novo traz a janela existente.
 

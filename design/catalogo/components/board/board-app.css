@@ -63,7 +63,7 @@
 
 /* ═════ Barra de ferramentas (cópia de toolbar-blob-menu.html, prefixo bt-) ═════ */
 .bt-i { width: 24px; height: 24px; flex: none; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
-.bt-dock { position: absolute; z-index: 6; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); transition: transform var(--dur-3) var(--ease-out); }
+.bt-dock { position: absolute; z-index: 7; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); transition: transform var(--dur-3) var(--ease-out); }
 .bt-dock.is-tight { --bt-btn: 40px; }
 /* a 1ª medida e o redimensionar da janela posicionam sem animar */
 .bf-win.is-snap :is(.bt-dock, .bf-view, .bf-map) { transition: none; }
@@ -78,12 +78,19 @@
 .bt-btn:focus-visible, .bt-btn.is-focus { outline: 2px solid var(--tool-active-bg); outline-offset: 2px; }
 .bt-btn[disabled] { opacity: .4; pointer-events: none; }
 .bt-btn[data-tip]::after {
-  content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 14px); transform: translate(-50%, -4px); padding: 7px 14px; border-radius: var(--r-chip);
+  /* o nome da ferramenta abre ACIMA da barra: ela fica rente à borda de baixo da janela e um nome embaixo saía da tela */
+  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 14px); transform: translate(-50%, 4px); padding: 7px 14px; border-radius: var(--r-chip);
   background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); font-weight: 500; white-space: nowrap; box-shadow: var(--e2); pointer-events: none; opacity: 0;
   transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); z-index: 9;
 }
 .bt-btn[data-tip]:hover::after, .bt-btn[data-tip]:focus-visible::after, .bt-btn.show-tip::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 300ms; }
 .bt-btn[data-tip]:focus-visible::after { transition-delay: 0s; }
+/* janela estreita: o painel de propriedades abre em cima da barra (só sobre os 6 primeiros botões), então o nome desses sobe acima dele para não ficar por baixo.
+   A barra fica acima do zoom e do minimapa (z-index 7 contra 6), senão o nome dos botões da direita some por baixo deles. */
+.bt-dock:has(.bt-props.is-above:not([data-empty="true"])) .bt-central > .bt-btn:nth-child(-n+6)[data-tip]::after { bottom: calc(100% + 14px + var(--bt-btn) + 2 * var(--bt-pad) + 14px); }
+/* o primeiro botão fica rente ao chat: o nome alinha à esquerda dele em vez de sair para trás do painel */
+.bt-central > .bt-btn:first-child[data-tip]::after { left: 0; transform: translate(0, 4px); }
+.bt-central > .bt-btn:first-child[data-tip]:is(:hover, :focus-visible)::after, .bt-central > .bt-btn:first-child.show-tip::after { transform: translate(0, 0); }
 .bt-btn[aria-expanded="true"]::after { display: none; }
 .bt-gap { width: 8px; flex: none; }
 /* botões de propriedade: largura e escala vêm de uma mola (--v) */
@@ -259,7 +266,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-fx > .wc-card.is-selected, .bf-fx > .wc-card:focus-visible { outline: none; }
 .bf-fx--grid { background: color-mix(in srgb, var(--bg) 88%, transparent); }
 .bf-fx__grid { position: absolute; inset: 84px var(--s-6) var(--s-6); overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-4); align-content: start; padding: var(--s-2); }
-.bf-fx__cell { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: var(--r-card); cursor: zoom-in; transition: scale var(--dur-2) var(--ease-out); }
+.bf-fx__cell { display: block; width: 100%; align-self: start; padding: 0; border: 0; background: none; border-radius: var(--r-card); cursor: zoom-in; transition: scale var(--dur-2) var(--ease-out); }
 .bf-fx__cell:hover { scale: 1.03; }
 .bf-fx__cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .bf-fx__cell .wc-photo { width: 100%; pointer-events: none; }

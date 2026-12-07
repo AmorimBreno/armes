@@ -71,6 +71,11 @@
 .wc-photo__off { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: calc(2 * var(--wc-u)); padding: calc(6 * var(--wc-u)); text-align: center; color: var(--ink-3); font-size: calc(4 * var(--wc-u)); line-height: 1.3; overflow-wrap: anywhere; }
 .wc-photo__off svg { width: calc(12 * var(--wc-u)); height: calc(12 * var(--wc-u)); }
 .wc-photo > svg, .wc-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+/* proporção original: o cartão tem a razão da imagem (aspect-ratio em linha) e a imagem o preenche inteira, sem recorte; só um formato escolhido recorta (cover).
+   Sem a razão ainda (a imagem não carregou), o cartão é quadrado e neutro; se ela falhar, volta ao 4 / 5. */
+.wc-photo--orig > img { object-fit: fill; }
+.wc-photo--pending { aspect-ratio: 1 / 1; }
+.wc-photo--pending.is-broken { aspect-ratio: 4 / 5; }
 
 /* ── Texto simples com checklist ── */
 .wc-text { padding: calc(7 * var(--wc-u)) calc(7 * var(--wc-u)) calc(8 * var(--wc-u)); display: grid; gap: calc(4 * var(--wc-u)); font-size: calc(4.3 * var(--wc-u)); line-height: 1.5; color: var(--ink-2); border-radius: var(--r-control); }
