@@ -17,7 +17,8 @@ export function runClaude(model: string, cwd: string, prompt: string, o: { syste
       clearTimeout(k); let j: any = null; try { j = JSON.parse(so); } catch {}
       const u = j?.usage ?? {};
       res({ text: j?.result ?? "", costUsd: j?.total_cost_usd ?? 0, inTok: u.input_tokens ?? 0, outTok: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0,
-        turns: j?.num_turns ?? 0, ms: Date.now() - t0, apiError: !j || !!j.is_error, subagents: j?.subagent_stats?.spawned ?? 0 });
+        turns: j?.num_turns ?? 0, ms: Date.now() - t0, // teto de custo/turnos é resultado da execução, não erro de API
+        apiError: !j || (!!j.is_error && !/max_budget|max_turns/.test(`${j.subtype} ${j.terminal_reason}`)), subagents: j?.subagent_stats?.spawned ?? 0 });
     });
     p.stdin.end(prompt);
   });

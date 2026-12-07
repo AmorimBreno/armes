@@ -26,6 +26,7 @@ const TASK_TAIL = "\n\n---\nTrabalhe neste diretório (já existe `src/` com um 
 async function single(taskDir: string, task: string, model: string) {
   const cwd = freshWorkspace(taskDir, `s-${task}`);
   const r = await runClaudeRetry(model, cwd, fs.readFileSync(path.join(taskDir, "TASK.md"), "utf8") + TASK_TAIL, { system: SYS, budgetUsd: 4 });
+  if (r.apiError) throw new Error("erro de API: execução fora da amostra");
   return { cwd, cost: r.costUsd, wallMs: r.ms, turns: r.turns, inTok: r.inTok, outTok: r.outTok, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, extra: {} as any };
 }
 
@@ -40,9 +41,11 @@ async function multi(taskDir: string, task: string) {
   const spec = fs.readFileSync(path.join(taskDir, "TASK.md"), "utf8");
   const skeleton = freshWorkspace(taskDir, `m-${task}-base`);
   const skFiles = Object.keys(listFiles(skeleton));
+  let apiFail = false;
+  const call = async (...a: Parameters<typeof runClaudeRetry>) => { const r = await runClaudeRetry(...a); if (r.apiError) apiFail = true; return r; };
   const deps: MultiDeps = {
     async decompose(_t, { maxBranches: n }) {
-      const r = await runClaudeRetry(orch, skeleton, `${spec}\n\n---\nDivida esta tarefa em NO MÁXIMO ${n} subtarefas que possam ser feitas EM PARALELO por agentes que não se veem. Esqueleto atual: ${skFiles.join(", ")}.
+      const r = await call(orch, skeleton, `${spec}\n\n---\nDivida esta tarefa em NO MÁXIMO ${n} subtarefas que possam ser feitas EM PARALELO por agentes que não se veem. Esqueleto atual: ${skFiles.join(", ")}.
 Regras: cada arquivo de \`src/\` pertence a UMA subtarefa (campo files, caminhos relativos como "src/x.js"); o campo contract deve fixar as interfaces entre módulos (nomes exportados, assinaturas, formatos) para que cada agente trabalhe sem ver os outros; se a tarefa for pequena ou muito acoplada, use UMA subtarefa só.
 JSON: {"contract":"...","subtasks":[{"id":"s1","title":"...","files":["src/a.js"],"spec":"o que implementar, com a interface exata"}]}`, { system: SYS_ORCH, tools: "", budgetUsd: 1 });
       if (r.apiError) throw new Error("API");
@@ -52,7 +55,7 @@ JSON: {"contract":"...","subtasks":[{"id":"s1","title":"...","files":["src/a.js"
       const cwd = freshWorkspace(taskDir, `m-${task}-${sub.id}`);
       const s = Date.now();
       const prompt = `${ctx.context ? ctx.context + "\n\n" : ""}CONTRATO ENTRE MÓDULOS (obrigatório):\n${ctx.contract}\n\nSUA SUBTAREFA (${sub.id}): ${sub.title}\n${sub.spec}\n\nVocê só pode criar/editar estes arquivos: ${sub.files.join(", ")}. Outros agentes fazem o resto em paralelo; não os implemente nem os edite. Pode escrever testes próprios em /tmp ou em arquivos de teste temporários que você apagará. Não edite test/visible.test.js. Quando terminar, responda com uma frase.${ctx.handoff ? "\n\n" + ctx.handoff : ""}\n\nEspecificação completa da tarefa, para referência:\n${spec}`;
-      const r = await runClaudeRetry(execModel, cwd, prompt, { system: SYS, budgetUsd: 1.5 });
+      const r = await call(execModel, cwd, prompt, { system: SYS, budgetUsd: 1.5 });
       const all = listFiles(cwd), files: Record<string, string> = {};
       for (const f of sub.files) if (f in all) files[f] = all[f];
       // arquivos criados fora do escopo contam como invasão (a junção os descarta)
@@ -66,7 +69,7 @@ JSON: {"contract":"...","subtasks":[{"id":"s1","title":"...","files":["src/a.js"
     },
     async repair(files, feedback, plan) {
       const cwd = freshWorkspace(taskDir, `m-${task}-repair`); for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(cwd, f)), { recursive: true }); fs.writeFileSync(path.join(cwd, f), c); }
-      const r = await runClaudeRetry(orch, cwd, `${spec}\n\nOs módulos foram escritos por agentes diferentes em paralelo e a junção reprova nos testes visíveis. Corrija o que for preciso em \`src/\` até \`node --test test/\` passar. Contrato usado: ${plan.contract}\n\nSaída dos testes:\n${feedback.slice(-1500)}${TASK_TAIL}`, { system: SYS, budgetUsd: 2 });
+      const r = await call(orch, cwd, `${spec}\n\nOs módulos foram escritos por agentes diferentes em paralelo e a junção reprova nos testes visíveis. Corrija o que for preciso em \`src/\` até \`node --test test/\` passar. Contrato usado: ${plan.contract}\n\nSaída dos testes:\n${feedback.slice(-1500)}${TASK_TAIL}`, { system: SYS, budgetUsd: 2 });
       return { files: listFiles(cwd), ok: !r.apiError, costUsd: r.costUsd, inTok: r.inTok, outTok: r.outTok, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite };
     },
   };
@@ -75,6 +78,7 @@ JSON: {"contract":"...","subtasks":[{"id":"s1","title":"...","files":["src/a.js"
   const cwd = freshWorkspace(taskDir, `m-${task}-final`); fs.rmSync(path.join(cwd, "src"), { recursive: true, force: true });
   for (const [f, c] of Object.entries(o.files)) { fs.mkdirSync(path.dirname(path.join(cwd, f)), { recursive: true }); fs.writeFileSync(path.join(cwd, f), c); }
   void lastJoin;
+  if (apiFail) throw new Error("erro de API: execução fora da amostra");
   const m = o.metrics;
   return { cwd, cost: m.totalCostUsd, wallMs: m.wallMs, turns: 0, inTok: m.agents.reduce((s, a) => s + a.inTok, 0), outTok: m.agents.reduce((s, a) => s + a.outTok, 0), cacheRead: m.agents.reduce((s, a) => s + (a.cacheRead ?? 0), 0), cacheWrite: m.agents.reduce((s, a) => s + (a.cacheWrite ?? 0), 0), extra: { stop: o.stop, nSubtasks: m.nSubtasks, filesPerSubtask: m.filesPerSubtask, conflicts: m.conflicts, outOfScope: m.outOfScope, rework: m.reworkBranches, repairs: m.repairs, costByRole: m.costByRole, tokensByRole: m.tokensByRole, coordinationShare: m.coordinationShare, parallelFraction: m.parallelFraction, plan: o.plan } };
 }

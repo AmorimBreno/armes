@@ -39,6 +39,9 @@ export interface LiveOptions {
   verifyResult?: boolean;
   /** v19: antes de encerrar, um verificador de contexto limpo testa o código e devolve divergências ao agente (uma vez) */
   verifier?: boolean;
+  /** ver AgentLoopOptions.maxRetries e retryBaseMs */
+  maxRetries?: number;
+  retryBaseMs?: number;
 }
 
 export const TOOLS: Tool[] = [
@@ -74,6 +77,7 @@ export interface LiveResult {
   turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number;
   stopReason: string; wallMs: number; prunedResults: number; truncatedResults: number;
   verifierTurns?: number; verifierFound?: boolean | null;
+  apiRetries: number; apiErrorCostUsd: number;
 }
 
 export interface Streamer {
@@ -105,6 +109,7 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
   const common = {
     tools, repeatWindow: o.repeatWindow, truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens,
     stablePrefix: o.stablePrefix, dynamic: o.parity ? undefined : dynamicBlock,
+    maxRetries: o.maxRetries, retryBaseMs: o.retryBaseMs,
   };
   let verifier: { turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number } | null = null;
   let verifierFound: boolean | null = null;
@@ -140,5 +145,6 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
     turns: sum("turns"), toolCalls: sum("toolCalls"), input: sum("input"), output: sum("output"), cacheRead: sum("cacheRead"), cacheWrite: sum("cacheWrite"), costUsd: sum("costUsd"),
     stopReason: r.stopReason, wallMs: r.wallMs, prunedResults: r.prunedResults, truncatedResults: r.truncatedResults,
     ...(o.verifier ? { verifierTurns: v?.turns ?? 0, verifierFound } : {}),
+    apiRetries: r.apiRetries + (v?.apiRetries ?? 0), apiErrorCostUsd: r.apiErrorCostUsd + (v?.apiErrorCostUsd ?? 0),
   };
 }

@@ -94,6 +94,6 @@ export function polyglotAll() {
 export function polyglotSubset() {
   const file = path.join(here, '..', 'industria', 'polyglot-30.json');
   const ids = JSON.parse(fs.readFileSync(file, 'utf8')).ids; const all = new Map(polyglotAll().map(t => [t.id, t]));
-  return ids.map(i => all.get(i));
+  return ids.map(i => all.get(i)).filter(Boolean); // sem o polyglot baixado, só as tarefas locais
 }
 export const allTasks = () => [...hardTasks(), ...(fs.existsSync(path.join(here, '..', 'industria', 'polyglot-30.json')) ? polyglotSubset() : [])];
