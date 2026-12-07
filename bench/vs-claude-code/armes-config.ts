@@ -3,6 +3,9 @@ import type { LiveOptions } from "../../src/agent/live.js";
 /** Configurações do Armes avaliadas na comparação. Cada rodada de correção cria uma variante nova (v1, v2...) sem apagar a anterior. */
 const BASE_SYSTEM = "Você é um engenheiro de software experiente trabalhando de forma autônoma no diretório atual. Use as ferramentas para ler, escrever e testar código. Não faça perguntas: entregue a solução completa.";
 
+const CTX = " Quando tiver informação suficiente para agir, aja. Se suspeitar que um passo vai falhar, tente antes de reportar a falha. Termine tudo que não depende da parte travada. Só encerre quando o pedido estiver realmente feito, não quando o primeiro teste passar. Entre uma chamada e outra, escreva uma frase curta dizendo o que vai checar a seguir.";
+const ORACLE = " Para reimplementar um comportamento que já existe (RegExp, SQLite, semver, algoritmos conhecidos), ache um oráculo local e faça fuzz diferencial em um script seu fora de src/ e de test/ (por exemplo em /tmp) antes de encerrar. Os testes visíveis são só uma amostra: há testes ocultos mais rigorosos, com casos de borda. Não edite os testes visíveis.";
+
 export function armesOptions(variant: string): LiveOptions {
   const base: LiveOptions = { system: BASE_SYSTEM, task: "", maxTurns: 80, maxUsd: 4, repeatWindow: 3, truncateChars: 3000, pruneKeep: 4, pruneAboveTokens: 30000, stablePrefix: true };
   switch (variant) {
@@ -15,6 +18,20 @@ export function armesOptions(variant: string): LiveOptions {
     case "v4": return armesOptions("v3");
     // v5: v4 + não deixa encerrar sem ter gravado nenhum arquivo (o modelo lia o esqueleto e declarava pronto)
     case "v5": return armesOptions("v4");
+    // v6: v5 + raciocínio medium (o CC usa effort medium)
+    case "v6": return { ...armesOptions("v5"), reasoning: "medium" };
+    // v7: v5 + oráculo e fuzz próprios antes de entregar (prompt + regra de parada)
+    case "v7": { const b = armesOptions("v5"); return { ...b, system: b.system + ORACLE, requireOwnCheck: 1 }; }
+    // v8: v5 + bloco "Context management" do CC (aja, tente antes de reportar, só encerre quando feito, narre)
+    case "v8": { const b = armesOptions("v5"); return { ...b, system: b.system + CTX }; }
+    // v9: tudo junto
+    case "v9": { const b = armesOptions("v5"); return { ...b, system: b.system + CTX + ORACLE, requireOwnCheck: 1, reasoning: "medium", showBudget: true, richTools: true }; }
+    // v10: v5 + orçamento restante por turno
+    case "v10": return { ...armesOptions("v5"), showBudget: true };
+    // v11: v5 + descrições de ferramenta com regras de uso
+    case "v11": return { ...armesOptions("v5"), richTools: true };
+    // v12: o que melhorou isolado (v6 raciocínio medium + v11 descrições de ferramenta com regras)
+    case "v12": return { ...armesOptions("v5"), reasoning: "medium", richTools: true };
     default: throw new Error(`variante desconhecida: ${variant}`);
   }
 }

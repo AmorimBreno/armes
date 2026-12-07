@@ -25,6 +25,12 @@ export interface LiveOptions {
   reasoning?: "minimal" | "low" | "medium" | "high";
   /** ver AgentLoopOptions.verifyBeforeStop */
   verifyBeforeStop?: number;
+  /** ver AgentLoopOptions.requireOwnCheck */
+  requireOwnCheck?: number;
+  /** ver AgentLoopOptions.showBudget */
+  showBudget?: boolean;
+  /** descrições de ferramenta com regras de uso (como o Claude Code) */
+  richTools?: boolean;
 }
 
 export const TOOLS: Tool[] = [
@@ -34,6 +40,15 @@ export const TOOLS: Tool[] = [
   { name: "list_dir", description: "Lista um diretório.", parameters: { type: "object", properties: { path: { type: "string" } } } },
   { name: "bash", description: "Executa um comando no espaço de trabalho.", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } },
 ];
+
+const RICH: Record<string, string> = {
+  read_file: "Lê um arquivo de texto. Leia um arquivo antes de editá-lo. Prefira ler vários arquivos de uma vez com `bash` (cat) no reconhecimento inicial.",
+  write_file: "Grava (cria ou sobrescreve) um arquivo inteiro. Use para arquivos novos ou reescritas completas; para mudanças pequenas prefira edit_file. Não grave nos arquivos de teste visíveis.",
+  edit_file: "Substitui um trecho de um arquivo. O trecho `old` precisa existir exatamente uma vez no arquivo (inclua contexto para torná-lo único); se falhar, leia o arquivo de novo antes de tentar outra vez.",
+  list_dir: "Lista um diretório. Para ver a árvore inteira de uma vez, prefira `bash` com `find`.",
+  bash: "Executa um comando no espaço de trabalho (bash). Use para rodar testes, scripts de verificação próprios (por exemplo em /tmp), conferir versões e inspecionar vários arquivos de uma vez. Encadeie comandos relacionados numa única chamada e leia a saída com atenção: uma falha pode estar escondida no meio dela.",
+};
+export const RICH_TOOLS: Tool[] = TOOLS.map((t) => ({ ...t, description: RICH[t.name] ?? t.description }));
 
 export interface LiveResult {
   turns: number; toolCalls: number; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number;
@@ -62,8 +77,8 @@ export async function runLive(models: Streamer, model: Model<any>, ws: Workspace
   const r = await runAgentLoop(
     streamerDriver(models, model, o.reasoning),
     {
-      system: o.system, prompt: `Tarefa: ${o.task}`, tools: TOOLS, maxTurns: o.maxTurns, maxUsd: o.maxUsd, repeatWindow: o.repeatWindow,
-      truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock, verifyBeforeStop: o.verifyBeforeStop,
+      system: o.system, prompt: `Tarefa: ${o.task}`, tools: o.richTools ? RICH_TOOLS : TOOLS, maxTurns: o.maxTurns, maxUsd: o.maxUsd, repeatWindow: o.repeatWindow,
+      truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens, stablePrefix: o.stablePrefix, dynamic: dynamicBlock, verifyBeforeStop: o.verifyBeforeStop, requireOwnCheck: o.requireOwnCheck, showBudget: o.showBudget,
     },
     { exec: async (c) => ws.exec(c.name, c.arguments as Record<string, unknown>) },
   );

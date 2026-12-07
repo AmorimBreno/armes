@@ -12,6 +12,7 @@ const t0 = Date.now();
 const p = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
 let so = '', se = ''; p.stdout.on('data', d => so += d); p.stderr.on('data', d => se += d);
 p.on('close', code => {
+  if (process.env.TRANSCRIPT_DIR) { fs.mkdirSync(process.env.TRANSCRIPT_DIR, { recursive: true }); fs.writeFileSync(path.join(process.env.TRANSCRIPT_DIR, path.basename(cwd) + '.pi.jsonl'), so); }
   const r = { ok: code === 0, costUsd: 0, turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, toolCalls: 0, stopReason: 'ok', wallMs: Date.now() - t0 };
   for (const l of so.split('\n')) {
     let e; try { e = JSON.parse(l); } catch { continue; }

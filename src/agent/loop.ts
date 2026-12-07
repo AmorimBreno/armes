@@ -53,6 +53,10 @@ export interface AgentLoopOptions {
   dynamic?: (turn: number) => string;
   /** regra de parada: ao tentar encerrar com arquivo alterado e não testado, último bash falho ou sem nenhuma ferramenta usada, devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   verifyBeforeStop?: number;
+  /** ao tentar encerrar sem ter escrito nenhuma verificação própria (script fora de src/ e test/, ou bash com script embutido), devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
+  requireOwnCheck?: number;
+  /** injeta a cada turno uma mensagem curta com o orçamento (US$ e turnos) restante, como o Claude Code */
+  showBudget?: boolean;
   signal?: AbortSignal;
 }
 
@@ -100,7 +104,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   const recent: string[] = [];
   const t0 = Date.now();
   const age = new Map<number, number>();
-  let dirty = false, lastBashFailed = false, nudges = 0, wrote = false;
+  let dirty = false, lastBashFailed = false, nudges = 0, wrote = false, ownCheck = false, ownNudges = 0;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
   for (let turn = 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
@@ -109,6 +113,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const why = h.check?.();
     if (why) { stop("stopped", why); break; }
     // montagem do pedido: prefixo estável (sistema + ferramentas + histórico), bloco dinâmico no fim
+    if (o.showBudget) msgs.push({ role: "user", content: `[orçamento] gasto US$ ${r.costUsd.toFixed(3)} de US$ ${o.maxUsd.toFixed(2)} (restam US$ ${Math.max(0, o.maxUsd - r.costUsd).toFixed(3)}); turno ${turn + 1} de ${o.maxTurns}. Use o que sobrar para verificar bem antes de entregar.`, timestamp: Date.now() });
     const dyn = o.dynamic?.(turn);
     // Causa raiz do cacheRead=0 (9 execuções reais: cacheWrite alto, cacheRead 0 em todas): o pi-ai põe o
     // breakpoint de cache na ÚLTIMA mensagem. Com o bloco dinâmico como mensagem avulsa só neste pedido, o
@@ -138,6 +143,11 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
           : "O último comando terminou com erro. Não encerre ainda: leia a saída, corrija a causa e rode de novo até passar.", timestamp: Date.now() });
         continue;
       }
+      if (o.requireOwnCheck && ownNudges < o.requireOwnCheck && !ownCheck) {
+        ownNudges++;
+        msgs.push({ role: "user", content: "Antes de encerrar, verifique por conta própria: o teste visível não cobre tudo. Escreva um script de verificação seu (fora de src/ e de test/, por exemplo em /tmp), com um oráculo local quando existir (o comportamento nativo do Node/JS, node:sqlite, uma versão por força bruta) e comparações em muitos casos, inclusive de borda e aleatórios, rode e corrija as divergências. Só então encerre.", timestamp: Date.now() });
+        continue;
+      }
       stop("done", "concluiu"); break;
     }
     if (after) { stop("stopped", after); break; }
@@ -149,7 +159,8 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const ts = Date.now();
       let out = await h.exec(c, o.signal);
       h.onToolEnd?.(c, out, Date.now() - ts);
-      if (c.name === "write_file" || c.name === "edit_file") { dirty = true; wrote = true; }
+      if (c.name === "write_file" || c.name === "edit_file") { dirty = true; wrote = true; if (!/^(\.\/)?(src|test)\//.test(String((c.arguments as { path?: string }).path ?? "").split("\\").join("/"))) ownCheck = true; }
+      if (c.name === "bash" && /<<|node\s+-e|python3?\s+-c|\/tmp\//.test(String((c.arguments as { command?: string }).command ?? ""))) ownCheck = true;
       if (c.name === "bash") { dirty = false; lastBashFailed = /\[exit [1-9]/.test(out) || /\b(\d+ failed|FAILED|FAIL\b|# fail [1-9]|Tests:\s+\d+ failed|error(\[E\d+\])?:|Traceback|AssertionError|panic:)/.test(out); }
       if (c.name === "bash") failedSig = /\[exit [1-9]/.test(out) ? out.slice(-300).replace(/\d+\.\d+/g, "N") : "";
       if (o.truncateChars && c.name === "bash" && out.length > o.truncateChars) {

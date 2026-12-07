@@ -72,3 +72,22 @@ Leitura honesta:
 - **Pi básico usa mais tempo e um pouco mais de custo por run, mas acerta mais.** Ainda abaixo do Claude Code (100%, n=9) em h6 e h9; ambos os braços do PC erram h6-depsolve sempre.
 - Ameaças à validade: n=3 por célula, ICs largos; Haiku 5.5 no OpenRouter versus Haiku na CLI do Claude Code (mesmo modelo, mas prompt e ferramentas do CC diferem); `--thinking off` no Pi e sem raciocínio no Armes, enquanto o CC usa o raciocínio padrão; Pi não tem a regra `verifyBeforeStop`; só Haiku; Sonnet e Opus não rodaram; Go e Rust fora; modo `multi` não existe.
 - Próximos passos: (1) tentar `reasoning: low` no Armes; (2) investigar por que o Armes encerra após passar só o teste visível (o Pi parece ler/testar mais casos); (3) Sonnet, com ok do Breno (custo estimado US$ 2 a 4 para o mesmo lote); (4) instalar Go e Rust para fechar o polyglot-30.
+
+## Rodada 8 (PC, OpenRouter): variantes do Armes para as 9 difíceis, Haiku 5.5, 3 réplicas por variante
+Motivo: na rodada 7 o Armes v5 ficou em 56% e o Pi em 78%. Lendo as transcrições (`TRANSCRIPT_DIR`, adaptadores gravam as conversas), o Pi faz ~8 scripts de verificação próprios por tarefa (h2-regex: 7 a 10) e o Armes ~2, e encerra quando o teste visível passa. Base com 6 réplicas: **Armes v5 57% (31/54), Pi 76% (41/54)**. Cada variante muda uma coisa em relação ao v5 (`bench/vs-claude-code/armes-config.ts`), dados em `data/pc-variants.jsonl`:
+
+| variante | o que muda | acerto (n=27) | US$/run | turnos |
+|---|---|---|---|---|
+| v5 (base, n=54) | | 57% | 0,008 | 9,2 |
+| **v6** | raciocínio `medium` (o CC usa effort medium) | **74%** (20/27) | 0,015 | 7,9 |
+| **v11** | descrições de ferramenta com regras de uso (Read antes de editar, edit único, bash para rodar scripts próprios) | **70%** (19/27) | 0,009 | 10,6 |
+| v7 | prompt de oráculo+fuzz próprio + o loop não deixa encerrar sem ter escrito verificação própria (`requireOwnCheck`) | 56% | 0,009 | 12,8 |
+| v8 | bloco "Context management" do CC em português + narração curta | 56% | 0,008 | 11,8 |
+| v10 | orçamento restante (US$ e turnos) injetado a cada turno (`showBudget`) | 56% | 0,023 | 11,1 |
+| v12 | v6 + v11 | **incompleta**: 8/11 (73%) | 0,015 | 7,5 |
+
+Leitura honesta:
+- Só o **raciocínio medium** (v6) e as **descrições de ferramenta** (v11) subiram o acerto (+17 e +13 pontos; com n=27 contra 54 os ICs se sobrepõem, então é indicativo). Prompts de oráculo/fuzz (v7), bloco do CC (v8) e orçamento (v10) **não ajudaram** em Haiku sem raciocínio; o v10 dobrou o custo.
+- h6-depsolve (0/21 em todas as variantes) e h9-sql (0 ou 1 em 3) continuam falhando; h2-regex só passa com raciocínio (v6 2/3).
+- **v12 não terminou**: a chave do OpenRouter do Armes ficou sem créditos (HTTP 402 `billing_error`; 73 erros, 16 execuções descartadas) com US$ ~1,9 de US$ 3 gastos pelo meu lado. Os números de v12 acima não valem como medida. Pendente: recarregar a chave e rodar v12 completo (3 réplicas, ~US$ 0,45).
+- Ameaças à validade: n=27 por variante; só Haiku; o CC usa raciocínio adaptativo (effort medium) e o Pi rodou com `--thinking off`, então a comparação com o Pi continua sem raciocínio dos dois lados; erro 402 repetido pelo runner não conta como resultado.
