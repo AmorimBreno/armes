@@ -38,7 +38,7 @@
           <button type="button" class="fr__eye" id="fr-e" aria-pressed="false" aria-label="Mostrar a chave" title="Mostrar a chave">${ico("eye", 20)}</button></div>
       </form>
       <p class="fr__msg" id="fr-m" role="status" aria-live="polite"></p>
-      <p class="fr__help" id="fr-h">${ico("info", 16)}<span>Não tem uma? Crie em <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. Sem a chave, o Armes abre só com os projetos de exemplo; dá para adicioná-la depois em Configurações.</span></p>
+      <p class="fr__help" id="fr-h">${ico("info", 16)}<span>Não tem uma? Crie em <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. ${g.AppData && g.AppData.live ? "Sem a chave, as respostas da IA são simuladas" : "Sem a chave, o Armes abre só com os projetos de exemplo"}; dá para adicioná-la depois em Configurações.</span></p>
       <div class="fr__acts"><button type="button" class="btn btn--ghost" id="fr-skip">${replace ? "Cancelar" : "Agora não"}</button><button type="submit" form="fr-f" class="btn btn--primary" id="fr-ok">Salvar e começar</button></div></div>`;
     document.body.appendChild(root);
     const card = root.querySelector(".fr__card"), inp = root.querySelector("#fr-k"), msg = root.querySelector("#fr-m"), ok = root.querySelector("#fr-ok"), skip = root.querySelector("#fr-skip"), eye = root.querySelector("#fr-e"), form = root.querySelector("#fr-f");
@@ -59,6 +59,7 @@
       if (closing) return; closing = true;
       root.classList.remove("is-in");
       document.removeEventListener("keydown", onKey, true);
+      if (result === "saved" && g.AppData && g.AppData.core) setTimeout(() => g.AppData.core.health(), 400);   // modo real: o aviso de respostas simuladas some quando o núcleo recebe a chave
       setTimeout(() => { root.remove(); current = null; try { if (prevFocus && prevFocus.focus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true }); } catch (e) {} done(result); }, g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
     };
     const finish = (result) => { if (result === "skipped" && !replace) { try { localStorage.setItem(SKIP, "1"); } catch (e) {} } close(result); };

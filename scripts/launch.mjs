@@ -55,7 +55,7 @@ function needsPack() {
   if (!win) return false;
   const built = mtime(exe);
   if (!built) return true;
-  const src = Math.max(newest(join(root, "design", "catalogo")), newest(join(desktop, "src")), newest(join(desktop, "build")), mtime(join(desktop, "package.json")));
+  const src = Math.max(newest(join(root, "design", "catalogo")), newest(join(desktop, "src")), newest(join(desktop, "build")), mtime(join(desktop, "package.json")), newest(join(root, "src")), newest(join(root, "bancadas")), newest(join(root, "workflows")), mtime(join(root, "armes.config.yaml")));
   return src > built;
 }
 

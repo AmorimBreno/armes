@@ -1,7 +1,8 @@
 "use strict";
 /* Armes · ponte mínima entre a página e o processo principal.
    1) Mantém o tema nativo (barra de título, menus) igual ao tema do app.
-   2) Só em modo de teste: expõe medições de memória e CPU para tools/. */
+   2) Diz à página onde está o núcleo (armesDesktop.core) e o token desta abertura (armesDesktop.coreToken).
+   3) Só em modo de teste: expõe medições de memória e CPU para tools/. */
 const { ipcRenderer, contextBridge } = require("electron");
 
 const TEST = process.argv.includes("--armes-test");
@@ -25,10 +26,24 @@ document.addEventListener("DOMContentLoaded", () => {
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 }, { once: true });
 
+// Onde está o núcleo (servidor do harness em 127.0.0.1) e o token desta abertura do app, que a página manda
+// em x-armes-token (ou ?token= no EventSource). Sem núcleo (falhou ao subir): core e coreToken ficam null e o app
+// segue em modo demonstração. O processo principal só responde à página armes://app/.
+let coreInfo = { url: null, token: null };
+try { coreInfo = ipcRenderer.sendSync("armes:core:info") || coreInfo; } catch (e) { /* sem processo principal: modo demonstração */ }
+
 // Ponte do app de desktop. A página só pergunta "tem chave do OpenRouter?" e manda salvar ou remover:
-// a chave fica no cofre do processo principal e nunca volta para a página.
+// a chave fica no cofre do processo principal e nunca volta para a página (o processo principal a repassa ao núcleo).
 contextBridge.exposeInMainWorld("armesDesktop", {
   platform: process.platform,
+  core: coreInfo.url || null,          // ex.: "http://127.0.0.1:53124"
+  coreToken: coreInfo.token || null,   // aleatório, novo a cada abertura do app
+  // Avisos do núcleo: { state: "restarted" | "down", url }. Devolve a função que para de ouvir.
+  onCoreStatus: (fn) => {
+    const h = (_e, s) => { try { fn(s); } catch (err) { /* erro de quem ouve */ } };
+    ipcRenderer.on("armes:core:status", h);
+    return () => ipcRenderer.removeListener("armes:core:status", h);
+  },
   key: {
     status: () => ipcRenderer.invoke("armes:key:status"),
     save: (key, opts) => ipcRenderer.invoke("armes:key:save", String(key == null ? "" : key), { force: !!(opts && opts.force) }),

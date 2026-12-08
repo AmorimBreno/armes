@@ -166,3 +166,15 @@
   .cv-tab.is-new, .cv-panel.is-in { animation: none; }
   .cv-ticks i, .cv-tkids, .cv-twist, .cv-stepcard { transition: none; }
 }
+
+/* ── modo real (núcleo): iniciar bancada e arquivo que não abriu ── */
+.cv-run { display: grid; justify-items: end; gap: var(--s-1); flex: none; max-width: 280px; }
+.cv-run__b { display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: var(--ink-inverse); font-weight: 600; }
+.cv-run__b:hover { background: var(--ink-2); }
+.cv-run__b[disabled] { background: var(--surface-2); color: var(--ink-3); pointer-events: none; }
+.cv-run__why { color: var(--ink-3); font-size: var(--fs-12); text-align: right; line-height: 1.4; }
+.cv-runerr { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--st-error-fg); font-size: var(--fs-12); line-height: 1.4; text-align: right; }
+.cv-runerr svg { flex: none; margin-top: 2px; }
+.cv-ferr { display: grid; gap: var(--s-3); justify-items: start; padding: var(--s-5); }
+.cv-ferr p { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--st-error-fg); font-size: var(--fs-14); }
+.cv-ferr svg { flex: none; margin-top: 3px; }

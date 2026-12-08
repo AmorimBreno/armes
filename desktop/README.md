@@ -1,6 +1,17 @@
 # Armes · app de desktop (Electron)
 
-O app final do Armes (a tela do harness em `design/catalogo/components/app/`) como aplicativo de desktop. O catálogo de componentes e as páginas de estudo ficam só no repositório; não vão no executável. A tela é a do artefato: mesma interface, mesmas animações, mesmo comportamento. Os dados são de demonstração (mock), como no protótipo.
+O app final do Armes (a tela do harness em `design/catalogo/components/app/`) como aplicativo de desktop. O catálogo de componentes e as páginas de estudo ficam só no repositório; não vão no executável. A tela é a do artefato: mesma interface, mesmas animações, mesmo comportamento. Os dados vêm do **núcleo do Armes** (o servidor do harness, `src/server/`), que o app sobe sozinho ao abrir; se o núcleo não subir, o app abre em modo demonstração (dados mock, como no protótipo).
+
+## O núcleo dentro do app
+- Ao abrir, `src/main.cjs` (via `src/core.cjs`) sobe o núcleo como processo filho, com o **Node embutido do Electron** (`ELECTRON_RUN_AS_NODE=1`; o Electron 45.3.1 traz o Node 24.22, que tem `node:sqlite`, conferido). Escolhe uma porta livre em `127.0.0.1`, espera `GET /api/health` (até 20 s), repassa a chave do cofre por `POST /api/config/key` (sem `Origin`; nunca por variável de ambiente nem log) e **só então** abre a janela.
+- Dados do núcleo em `%APPDATA%\Armes`: `armes.db`, `projetos\` (pastas dos projetos) e `projeto\` (pasta dos agentes com ferramentas).
+- Segurança: a cada abertura o app gera um token aleatório, passa ao núcleo em `ARMES_CORE_TOKEN` e à página pelo preload; a página manda `x-armes-token` (ou `?token=` no `EventSource`). A CSP da página libera `connect-src` só para `http://127.0.0.1:<porta do núcleo>`.
+- A página recebe `window.armesDesktop.core` (URL, ex.: `http://127.0.0.1:53124`), `window.armesDesktop.coreToken` e `window.armesDesktop.onCoreStatus(fn)` (avisos `{ state: "restarted" | "down" }`). Sem núcleo, `core` e `coreToken` são `null`.
+- Salvar ou remover a chave em Configurações avisa o núcleo na hora.
+- Se o núcleo cair, o app reinicia **uma vez**, na mesma porta e com o mesmo token (a página não precisa recarregar); se cair de novo, avisa (diálogo e `onCoreStatus`) e não insiste. Ao fechar o app, o núcleo fecha junto; se o app morrer sem avisar, o núcleo percebe o stdin fechado (`src/core-watchdog.cjs`) e sai.
+- Variáveis úteis: `ARMES_MODE=demo` (respostas simuladas, nunca gasta API), `ARMES_NO_CORE=1` (abre sem núcleo, modo demonstração), `ARMES_CORE_NODE=<node.exe>` (usa outro Node), `ARMES_CORE_DIST=1` (em desenvolvimento, usa `dist/` em vez do tsx), `ARMES_CORE_DIR=<pasta>` (outra raiz do núcleo), `ARMES_CORE_TIMEOUT_MS`.
+- Em desenvolvimento o núcleo roda de `src/server/main.ts` do repositório pelo tsx (`--import`, um processo só): precisa de `npm install` na raiz. Empacotado, roda `resources/core/dist/src/server/main.js`.
+- Mensagens do núcleo aparecem no console do processo principal com o prefixo `[armes][núcleo]`.
 
 ## Abrir com um atalho (Windows)
 
@@ -27,19 +38,22 @@ O botão **Rascunho** na página inicial (ou Arquivo → Rascunho) abre um quadr
 - Código na tela de arquivos: colorido por um tokenizador próprio (`components/app/code-view.js`). O botão "Formatar" usa o Prettier standalone (MIT), guardado em `design/catalogo/vendor/prettier/` e carregado só no primeiro clique (nunca na abertura); o empacotamento copia `vendor/` inteira.
 - Tema: o app guarda o tema em `localStorage` (`armes-theme`) e a barra de título nativa acompanha.
 - Janela: lembra tamanho, posição e se estava maximizada; abrir o atalho de novo traz a janela existente.
-- Dados do usuário em `%APPDATA%\Armes`: tema e janela, `armes-secrets.json` (chave, criptografada) e `rascunho.json` (Rascunho).
+- Dados do usuário em `%APPDATA%\Armes`: tema e janela, `armes-secrets.json` (chave, criptografada), `rascunho.json` (Rascunho) e os dados do núcleo (`armes.db`, `projetos\`, `projeto\`).
 
 ## Desenvolvimento
 ```bash
 cd desktop
-npm install            # instala o Electron e gera desktop/fonts
-npx electron .         # abre lendo design/catalogo ao vivo
-npm run pack           # gera dist/Armes-win32-x64/Armes.exe
+npm install            # instala o Electron e gera desktop/fonts (e npm install na raiz, para o núcleo)
+npx electron .         # abre lendo design/catalogo ao vivo e sobe o núcleo do repositório (tsx)
+npm run pack           # gera dist/Armes-win32-x64/Armes.exe, com o núcleo em resources/core
 ```
+`npm run pack` compila o núcleo (`npm run build:core` na raiz) e `scripts/stage-core.mjs` copia para `resources/core`: `dist/src`, `package.json` (`"type": "module"`), `armes.config.yaml`, `workflows/`, `bancadas/`, `src/providers/pricing.yaml` e só as dependências de produção (pela `package-lock.json` da raiz, sem rede; ~78 MB, quase tudo do `@earendil-works/pi-ai` e dos SDKs que ele traz). A árvore mantém `dist/src` ao lado dos arquivos de dados porque o `ROOT` do núcleo (`src/core/config.ts`) é `dist/src/core/../../..`. `node scripts\pack.mjs --no-core-build` reaproveita o `dist/` da raiz.
 
 ### Testes e medição (rode pelo PowerShell: no Bash do Claude Code a GPU fica desligada)
 ```powershell
 node tools\smoke.mjs                 # passa por todas as telas: erro de console, texto sobreposto/cortado, capturas
+node tools\core-check.mjs            # ponte com o núcleo: armesDesktop.core/coreToken, health com token (200) e sem (401), CSP, queda e reinício
+$env:ARMES_EXE="dist\Armes-win32-x64\Armes.exe"; node tools\core-check.mjs   # o mesmo no executável empacotado
 node tools\perf.mjs                  # RAM, CPU, quadros perdidos e vazamento, por cenário (tools\scenarios\*.mjs)
 node tools\perf.mjs --throttle=4     # o mesmo com a CPU 4x mais lenta
 node tools\ab.mjs                    # compara pixel a pixel com o artefato original (commit 16712fa) no Edge

@@ -19,8 +19,13 @@ Objetivo: a pessoa baixa **um arquivo**, dá dois cliques, cola a chave do OpenR
 ## Onde a chave fica
 - Só no computador da pessoa, em `%APPDATA%\Armes\armes-secrets.json`, **criptografada pelo Windows (DPAPI, via `safeStorage` do Electron)**: só o mesmo usuário Windows, no mesmo computador, consegue abrir.
 - A página nunca lê a chave de volta; ela só pergunta "há chave?" e manda salvar ou remover. Quem usa a chave é o processo principal.
-- Nada é enviado para o repositório, para logs ou para outro servidor. A única chamada de rede é a conferência em `https://openrouter.ai/api/v1/key`.
-- Hoje o app ainda roda com dados de demonstração (sem o núcleo do harness ligado); a chave já fica guardada para quando o núcleo for conectado.
+- Nada é enviado para o repositório, para logs ou para outro servidor. Além da conferência em `https://openrouter.ai/api/v1/key`, a chave só vai do processo principal ao núcleo do Armes na mesma máquina (`POST http://127.0.0.1:<porta>/api/config/key`, a cada abertura e quando a pessoa salva ou remove a chave); o núcleo a guarda só na memória.
+
+## O núcleo do Armes (vai dentro do instalador)
+- O instalador leva o núcleo (o servidor do harness) em `resources\core` e o app o sobe sozinho ao abrir, com o Node que já vem dentro do Electron (Node 24, com `node:sqlite`): a pessoa não instala Node.
+- O núcleo escuta só em `127.0.0.1`, numa porta livre escolhida a cada abertura, e exige um token aleatório que só o app conhece. Dados em `%APPDATA%\Armes`: `armes.db` (histórico, execuções, checkpoints), `projetos\` (pastas dos projetos) e `projeto\`. Atualizar ou desinstalar não apaga essa pasta.
+- Se o núcleo não subir, o app abre mesmo assim, em modo demonstração. Se cair durante o uso, o app reinicia uma vez; caindo de novo, avisa para fechar e abrir o Armes. Fechar o app no meio de uma execução: o núcleo grava checkpoint e, ao abrir de novo, a execução volta pedindo confirmação.
+- Com o núcleo, o pacote cresce ~78 MB (sem compactar); o instalador fica maior que os ~110 MB de antes.
 
 ## Gerar o instalador (quem desenvolve)
 ```powershell
@@ -28,7 +33,8 @@ cd desktop
 npm install
 npm run installer          # empacota e gera dist-installer\Armes-Setup-<versão>.exe
 ```
-`npm run installer` usa `scripts/make-installer.mjs`: roda o empacotamento (`scripts/pack.mjs`) e entrega o pacote ao `electron-builder` (NSIS, instalação por usuário). Para reaproveitar o pacote que já existe: `node scripts\make-installer.mjs --no-pack`. A versão vem de `desktop/package.json` (`version`): suba antes de gerar um instalador novo.
+Antes, `npm install` também na raiz do repositório: o empacotamento compila o núcleo (`npm run build:core`) e copia as dependências de produção dele de `node_modules` da raiz (`scripts/stage-core.mjs`). Para conferir o pacote antes de gerar o instalador: `$env:ARMES_EXE="dist\Armes-win32-x64\Armes.exe"; node tools\core-check.mjs`.
+`npm run installer` usa `scripts/make-installer.mjs`: roda o empacotamento (`scripts/pack.mjs`, que inclui o núcleo em `resources\core`) e entrega o pacote ao `electron-builder` (NSIS, instalação por usuário). Para reaproveitar o pacote que já existe: `node scripts\make-installer.mjs --no-pack`. A versão vem de `desktop/package.json` (`version`): suba antes de gerar um instalador novo.
 
 ## Publicar para outras pessoas baixarem (GitHub Release)
 Fica a cargo de quem é dono do repositório, porque publica um arquivo para o público. Escolha uma das duas formas.

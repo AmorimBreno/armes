@@ -10,15 +10,32 @@ const ROOT = resolve("bancadas");
 test("a biblioteca real carrega sem problemas e a ecc (só skills) é ignorada", () => {
   const { bancadas, issues } = loadBancadas(ROOT);
   assert.deepEqual(issues, []);
-  assert.deepEqual(bancadas.map((b) => b.id), ["api", "banco-de-dados"]);
-  for (const b of bancadas) assert.equal(b.agentes.filter((a) => a.principal).length, 1);
+  assert.deepEqual(bancadas.map((b) => b.id), ["api", "banco-de-dados", "esquematico", "firmware", "front-end", "placa", "publicacao"]);
+  for (const b of bancadas) {
+    assert.equal(b.agentes.filter((a) => a.principal).length, 1, b.id);
+    const principal = b.agentes.find((a) => a.principal)!;
+    assert.equal(principal.papel, "implementador", `${b.id}: o principal implementa`);
+    assert.ok(principal.gravarEm?.some((p) => p.endsWith("/**")), `${b.id}: gravarEm com pasta (arquivo de plano)`);
+    assert.ok(b.agentes.length >= 2, `${b.id}: ao menos um revisor ou verificador`);
+  }
 });
 
-test("tipos de projeto: web sugere API e banco; mobile só API; hardware nenhuma ainda", () => {
+test("tipos de projeto: cada bancada anunciada pelo front tem definição (a Interface do mobile usa a do Front-end)", () => {
   const { bancadas } = loadBancadas(ROOT);
-  assert.deepEqual(bancadasDoTipo(bancadas, "web").map((b) => b.id), ["api", "banco-de-dados"]);
-  assert.deepEqual(bancadasDoTipo(bancadas, "mobile").map((b) => b.id), ["api"]);
-  assert.deepEqual(bancadasDoTipo(bancadas, "hardware"), []);
+  assert.deepEqual(bancadasDoTipo(bancadas, "web").map((b) => b.id), ["api", "banco-de-dados", "front-end"]);
+  assert.deepEqual(bancadasDoTipo(bancadas, "mobile").map((b) => b.id), ["api", "front-end", "publicacao"]);
+  assert.deepEqual(bancadasDoTipo(bancadas, "hardware").map((b) => b.id), ["esquematico", "firmware", "placa"]);
+});
+
+test("bancadas sem skill que sirva ficam sem skills; as com skills só usam as da biblioteca ECC", () => {
+  const { bancadas } = loadBancadas(ROOT);
+  for (const id of ["publicacao", "esquematico", "placa"]) {
+    const b = bancadas.find((x) => x.id === id)!;
+    assert.equal(b.skills, undefined, id);
+    assert.doesNotMatch(promptDoAgente(b, "implementador"), /Skills desta bancada/);
+  }
+  const fw = bancadas.find((x) => x.id === "firmware")!;
+  assert.match(promptDoAgente(fw, "implementador"), /10-performance-resource-bounds/);
 });
 
 test("papel dá nível e ferramentas padrão; o agente só carrega as skills dele", () => {

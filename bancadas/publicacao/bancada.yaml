@@ -1,0 +1,29 @@
+# Bancada Publicação (mobile). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+# Nenhuma skill da biblioteca ECC trata de lojas de apps, então esta bancada não carrega skills.
+id: publicacao
+nome: Publicação
+nomeCurto: Publicação
+icone: cloud
+versao: 1
+descricao: Prepara o app para as lojas (Google Play e App Store) com build de produção, textos da loja e checklist de envio.
+tipos: [mobile]
+etapas:
+  - Conferir identidade e versão do app
+  - Configurar o build de produção
+  - Preparar textos e capturas da loja
+  - Montar o checklist de envio
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    gravarEm: [publicacao/**, app.json, eas.json, package.json]
+    prompt: |
+      Você prepara a publicação do app nas lojas. Confira nome, identificador do pacote e versão; configure o build de produção
+      (app.json/eas.json ou o equivalente do projeto); escreva em publicacao/ os textos da loja, a política de privacidade em rascunho
+      e um checklist de envio para Google Play e App Store. Nunca grave chaves, senhas ou certificados: deixe só o lugar indicado
+      para a pessoa preencher. Não grave fora de publicacao/, app.json, eas.json e package.json.
+  - id: revisor
+    papel: revisor
+    prompt: |
+      Você revisa a preparação da publicação: versão e identificador coerentes, permissões pedidas sem justificativa, segredos no
+      repositório e itens das regras das lojas que faltam. Só lê; devolve uma lista curta e priorizada.

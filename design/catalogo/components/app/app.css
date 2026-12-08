@@ -110,6 +110,10 @@ html, body { height: 100%; overflow: hidden; }
 .pgrid .cost { font-family: var(--font-mono); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
 .demo-note { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0 var(--s-4); max-width: 72ch; color: var(--ink-2); font-size: var(--fs-14); line-height: 1.5; }
 .demo-note svg { flex: none; margin-top: 3px; }
+.demo-note[hidden] { display: none; }
+.demo-note--warn { color: var(--ink); }
+.demo-note__go { flex: none; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.demo-note__go:hover { color: var(--ink-2); }
 .invite { display: grid; justify-items: center; gap: var(--s-5); text-align: center; padding: var(--s-8) 0; }
 .invite__arts { display: flex; gap: var(--s-8); align-items: flex-end; justify-content: center; margin-bottom: var(--s-3); }
 .invite h2 { font-size: var(--fs-28); }

@@ -60,6 +60,15 @@ export interface ProjectMessage {
   queued?: boolean;
   discarded?: boolean;
   ask?: Ask;
+  /** diagrama apresentado nesta mensagem (o front mostra o cartão "Ver diagrama"); `diagrams` quando há mais de um */
+  diagram?: DiagramRef;
+  diagrams?: DiagramRef[];
+}
+
+export interface DiagramRef {
+  id: string;
+  benchId: string;
+  projectId: string;
 }
 
 export interface BenchAgent {
@@ -74,6 +83,8 @@ export interface BenchRow {
   name: string;
   short: string;
   icon: string;
+  /** id da definição na biblioteca quando é diferente do id da instância (ex.: interface → front-end) */
+  def?: string;
   /** existe uma definição na biblioteca `bancadas/` */
   definida: boolean;
   /** versão da definição com que o projeto começou a bancada */
@@ -83,7 +94,8 @@ export interface BenchRow {
   agents: BenchAgent[];
   decisions: { q: string; a: string; at: number }[];
   files: string[];
-  diagrams: { id: string; title: string; kind: string; data?: unknown }[];
+  /** diagramas da bancada; os apresentados pela IA levam `ai`, `source` (chat ou id do agente) e `at` (src/projects/diagrams.ts) */
+  diagrams: { id: string; title: string; kind: string; data?: unknown; ai?: boolean; source?: string; at?: number }[];
   pending?: { q: string; opts: string[]; kind: Ask["kind"]; ref?: string; work?: string };
   snapshots: { id: string; label: string; at: number }[];
   lastRun?: { id: string; status: string; reason?: string; endedAt?: number };

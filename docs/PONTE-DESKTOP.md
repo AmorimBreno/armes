@@ -1,129 +1,58 @@
-# Ponte app de desktop ↔ núcleo (proposta para aprovar)
+# Ponte app de desktop ↔ núcleo (aplicado)
 
-Situação hoje: a chave do OpenRouter fica no cofre do Electron (`desktop/src/keystore.cjs`, `safeStorage`) e nunca volta à página; `desktop/src/main.cjs` **não sobe o núcleo**; a página (`armes://app/...`) tem CSP `connect-src 'self'` e o app é 100% mock (`AppData`). Nada abaixo foi aplicado: o Breno pediu para não mexer na interface. O lado do núcleo já está pronto (docs/API.md).
+O app de desktop (`desktop/`) sobe o núcleo do Armes (`src/server/main.ts`, docs/API.md) ao abrir, passa a ele a chave do cofre e diz à página onde ele está. Tudo abaixo está aplicado e verificado por `desktop/tools/core-check.mjs` (em desenvolvimento e no `Armes.exe` empacotado).
 
-## O que o núcleo já oferece
+## O que o núcleo oferece (lado do servidor)
 
-- `startServer({ port, dbPath, projectsDir, openrouterKey })` (ou as variáveis `ARMES_PORT`, `ARMES_DB`, `ARMES_PROJECTS_DIR`, `ARMES_OPENROUTER_KEY`); escuta só em `127.0.0.1`.
-- `GET /api/health` → `{ ok, mode, hasKey }` para saber quando subiu.
-- `POST /api/config/key { key }` e `DELETE /api/config/key`: só aceitos de 127.0.0.1 **sem** cabeçalho `Origin` (a página não consegue; só o processo principal). A chave fica só na memória do núcleo, nunca em log.
-- A origem `armes://app` já é aceita (CORS com `GET, POST, PATCH, DELETE`, `content-type`, `last-event-id`), inclusive no SSE.
+- `startServer({ port, dbPath, projectsDir, openrouterKey, coreToken })` ou as variáveis `ARMES_PORT`, `ARMES_DB`, `ARMES_PROJECTS_DIR`, `ARMES_OPENROUTER_KEY`, `ARMES_CORE_TOKEN`; escuta só em `127.0.0.1`.
+- `GET /api/health` → `{ ok, mode, hasKey, ... }` (aberto, sem token: só diz se está no ar).
+- `POST /api/config/key { key }` e `DELETE /api/config/key`: só de 127.0.0.1 **sem** `Origin` (a página não consegue; só o processo principal). A chave fica só na memória do núcleo.
+- Com `ARMES_CORE_TOKEN` definido, todo `/api/*` (menos `GET /api/health`) e `/events` exigem `x-armes-token` ou `?token=`; sem ele, 401. O CORS de `armes://app` aceita o cabeçalho `x-armes-token`.
 
-## O que falta (exatamente)
+## O que o app faz (aplicado)
 
-### 1. `desktop/src/main.cjs`: subir e parar o núcleo
+### 1. Sobe e para o núcleo: `desktop/src/core.cjs`, chamado por `desktop/src/main.cjs`
 
-No `app.whenReady()`, antes de `createWindow()`:
+- **Runtime:** o Node embutido do Electron (`process.execPath` com `ELECTRON_RUN_AS_NODE=1`). Conferido: o Electron 45.3.1 traz o **Node 24.22.2**, com `node:sqlite` (SQLite 3.53.4). Não precisa empacotar outro Node; `ARMES_CORE_NODE=<node.exe>` troca pelo Node do sistema se um dia for preciso.
+- **Entrada:** empacotado, `resources/core/dist/src/server/main.js`; em desenvolvimento, `src/server/main.ts` do repositório com `--import <tsx>/dist/loader.mjs` (um processo só, para matar sem deixar filho órfão). `ARMES_CORE_DIST=1` usa `dist/` em dev; `ARMES_CORE_DIR` aponta outra raiz.
+- **Ordem no `app.whenReady()`:** registra IPC e protocolo → `core.start()` (porta livre em 127.0.0.1, espera `/api/health` até 20 s, repassa a chave) → só então `createWindow()`. Se o núcleo não subir (arquivos ausentes, erro, sem resposta), a janela abre mesmo assim **em modo demonstração** (sem `core`) e o motivo vai para o log (`[armes][núcleo] ...`, com as últimas linhas do stderr). `ARMES_NO_CORE=1` força esse modo.
+- **Ambiente do filho:** `ARMES_PORT`, `ARMES_DB=<userData>/armes.db`, `ARMES_PROJECTS_DIR=<userData>/projetos`, `ARMES_PROJECT=<userData>/projeto` (pasta dos agentes com ferramentas, para nada ser gravado dentro da pasta do app), `ARMES_CORE_TOKEN`. `ARMES_OPENROUTER_KEY` é retirada do ambiente herdado: a chave só vai por POST. O `cwd` do filho é o `userData` (não trava a pasta do executável). `userData` = `%APPDATA%\Armes`.
+- **Chave:** `pushKey()` manda `POST /api/config/key` (ou `DELETE`, se não há chave) com `fetch` do Node no processo principal (sem `Origin`) e com o token. Roda na subida e depois de salvar ou remover a chave. Os handlers `armes:key:*` foram registrados no `main.cjs` (mesma guarda de origem do `keystore.register`, que deixou de ser chamado) para chamar `pushKey()` depois de `save` com `ok` e de `clear`. A chave nunca vai para log.
+- **Queda:** se o núcleo sair sem ter sido pedido, o app reinicia **uma vez**, na mesma porta e com o mesmo token (a página e a CSP continuam valendo, sem recarregar) e avisa a página (`{ state: "restarted" }`). Se cair de novo, avisa (`{ state: "down" }` para a página e, fora dos testes, um diálogo do Windows) e não insiste.
+- **Saída:** `will-quit` (e `process.on("exit")`) matam o núcleo. Se o app morrer sem passar por aí, `desktop/src/core-watchdog.cjs` (carregado no filho com `--require`) percebe o stdin fechado e encerra o núcleo: nada de processo órfão segurando a porta e o `armes.db`.
 
-```js
-const { spawn } = require("node:child_process");
-const net = require("node:net");
+### 2. CSP da página
 
-let core = null;          // processo do núcleo
-let coreUrl = null;       // http://127.0.0.1:<porta>
+`connect-src 'self' http://127.0.0.1:<porta do núcleo>` (função `csp()` no `protocol.handle`); sem núcleo, só `'self'`. Como a janela só carrega depois de `core.start()`, a CSP já sai com a porta. Conferido: o fetch ao núcleo passa; um fetch a outra porta de 127.0.0.1 é barrado pela CSP. Private Network Access não atrapalha (`armes://app` → `http://127.0.0.1` funciona, inclusive o preflight do CORS).
 
-function freePort() {
-  return new Promise((ok, fail) => {
-    const s = net.createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); });
-  });
-}
+### 3. Preload: `window.armesDesktop`
 
-async function startCore() {
-  const port = await freePort();
-  const data = app.getPath("userData");
-  // empacotado: dist/src/server/main.js (npm run build:core) com o Node embutido do Electron
-  // desenvolvimento: tsx direto do repositório
-  const repo = path.resolve(ROOT, "..");
-  const entry = app.isPackaged ? path.join(process.resourcesPath, "core", "dist", "src", "server", "main.js") : path.join(repo, "src", "server", "main.ts");
-  const args = app.isPackaged ? [entry] : [path.join(repo, "node_modules", "tsx", "dist", "cli.mjs"), entry];
-  core = spawn(process.execPath, args, {
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      ARMES_PORT: String(port),
-      ARMES_DB: path.join(data, "armes.db"),
-      ARMES_PROJECTS_DIR: path.join(data, "projetos"),
-      // a chave NÃO vai por variável de ambiente: segue por POST depois que o núcleo responder
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
-  });
-  core.stderr.on("data", (d) => console.error("[armes][núcleo]", String(d).trim()));
-  core.on("exit", (code) => { core = null; if (code) console.error("[armes][núcleo] saiu com", code); });
-  coreUrl = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {           // até ~10 s
-    try { if ((await net.fetch(coreUrl + "/api/health")).ok) break; } catch { /* ainda subindo */ }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  await pushKey();
-}
+- `armesDesktop.core`: URL do núcleo (`"http://127.0.0.1:53124"`) ou `null` em modo demonstração.
+- `armesDesktop.coreToken`: string aleatória (32 bytes, base64url) gerada no processo principal a cada abertura; `null` sem núcleo.
+- `armesDesktop.onCoreStatus(fn)`: avisos `{ state: "restarted" | "down", url }`; devolve a função que para de ouvir.
+- Diferente da proposta, URL e token **não** vão por `additionalArguments` (a linha de comando do renderizador é visível a outros processos): o preload pede por IPC síncrono (`armes:core:info`), e o processo principal só responde à página `armes://app/`.
 
-/** Repassa a chave do cofre ao núcleo (ou tira, se a pessoa removeu). Nunca registra a chave. */
-async function pushKey() {
-  if (!coreUrl) return;
-  const key = keystore.getKey();
-  await net.fetch(coreUrl + "/api/config/key", key
-    ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }
-    : { method: "DELETE" }).catch(() => {});
-}
+### 4. Empacotamento: `desktop/scripts/stage-core.mjs`, chamado por `scripts/pack.mjs`
 
-app.on("before-quit", () => { if (core) core.kill(); });
+`npm run pack` (e portanto `npm run installer`) roda `npm run build:core` na raiz e copia para `dist/Armes-win32-x64/resources/core`: `dist/src/**` (sem `.map`/`.d.ts`), `package.json` (`"type": "module"`), `armes.config.yaml`, `workflows/`, `bancadas/`, `src/providers/pricing.yaml` (lido em tempo de execução a partir do ROOT) e as dependências de produção (entradas da `package-lock.json` da raiz sem `dev`, copiadas de `node_modules`, sem rede): 91 pacotes, ~78 MB. O `ROOT` do núcleo (`src/core/config.ts`, `dist/src/core/../../..`) cai em `resources/core`: conferido no `Armes.exe` (o núcleo carrega config, workflow e bancadas e não cria nada em `resources/core`).
+
+### 5. A página
+
+Já consome `armesDesktop.core` / `coreToken` (trabalho do front: `design/catalogo/components/app/core-link.js`).
+
+## Como verificar
+
+```powershell
+cd desktop
+$env:ARMES_MODE="demo"            # nunca gasta API
+node tools\core-check.mjs         # dev: núcleo sobe, core/coreToken na página, health 200 com token, /api/projects 401 sem token e com token errado, CSP, SSE com ?token=, queda e reinício
+npm run pack
+$env:ARMES_EXE="$PWD\dist\Armes-win32-x64\Armes.exe"; node tools\core-check.mjs   # o mesmo no executável
+node tools\core-check.mjs --no-crash   # confere também que fechar o app fecha o núcleo
 ```
 
-Observações:
-- `net.fetch` do processo principal não manda `Origin`, que é o que a rota da chave exige. (`globalThis.fetch` do Node também serve.)
-- Empacotar o núcleo: copiar `dist/` (`npm run build:core`), `node_modules` de produção (`@earendil-works/pi-ai`, `yaml`), `armes.config.yaml`, `workflows/` e `bancadas/` para `resources/core` em `desktop/scripts/pack.mjs`. O `ROOT` do núcleo (`src/core/config.ts`) é calculado a partir de `dist`, então a árvore copiada precisa manter `dist/src/...` ao lado desses arquivos.
-- Node do Electron: o núcleo usa `node:sqlite` (Node ≥ 22.13). Conferir se a versão do Electron em uso traz um Node com `node:sqlite`; se não, rodar o núcleo com o Node do sistema ou empacotar um Node.
+## Riscos que continuam
 
-### 2. `keystore.cjs` / registro do IPC: avisar o núcleo quando a chave muda
-
-Depois de `save` com `ok: true` e depois de `clear`, chamar `pushKey()`. O jeito menos invasivo, sem tocar no `keystore.cjs`, é embrulhar no `main.cjs`:
-
-```js
-// no lugar de keystore.register(fromApp)
-const { ipcMain } = require("electron");
-const guard = (fn) => async (e, ...a) => (fromApp(e) ? fn(...a) : { ok: false, reason: "origem" });
-ipcMain.handle("armes:key:status", guard(() => keystore.status()));
-ipcMain.handle("armes:key:save", guard(async (raw, opts) => { const r = await keystore.save(raw, opts); if (r.ok) await pushKey(); return r; }));
-ipcMain.handle("armes:key:clear", guard(async () => { const r = keystore.clear(); if (r.ok) await pushKey(); return r; }));
-```
-
-### 3. CSP da página
-
-Hoje: `connect-src 'self'`. Precisa liberar só a porta do núcleo, conhecida depois de `startCore()`. Trocar a constante `CSP` por uma função usada no `protocol.handle`:
-
-```js
-const csp = () => `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'${coreUrl ? " " + coreUrl : ""}; object-src 'none'; base-uri 'self'; form-action 'none'`;
-// ...
-return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp(), ...noCache } });
-```
-
-E garantir que `createWindow()` só carrega a página depois de `startCore()` (senão a CSP sai sem a porta).
-
-### 4. `preload.cjs`: dizer à página onde está o núcleo
-
-Passar a URL por `additionalArguments` (como já é feito com `--armes-test`) e expor no `armesDesktop`, sem nenhum segredo:
-
-```js
-// main.cjs, webPreferences.additionalArguments
-additionalArguments: [...(TEST ? ["--armes-test"] : []), ...(coreUrl ? ["--armes-core=" + coreUrl] : [])],
-
-// preload.cjs
-const coreArg = process.argv.find((a) => a.startsWith("--armes-core="));
-contextBridge.exposeInMainWorld("armesDesktop", {
-  // ...o que já existe...
-  core: coreArg ? coreArg.slice("--armes-core=".length) : null,   // ex.: "http://127.0.0.1:53124"
-});
-```
-
-### 5. A página (fora deste pedido)
-
-Trocar o mock (`AppData` em memória) por chamadas a `armesDesktop.core + "/api/projects..."` e `EventSource(core + "/api/projects/<id>/events")`. Os formatos já seguem o `AppData` (docs/API.md). Isso é mudança de interface e fica para quando o Breno aprovar.
-
-## Riscos e o que conferir ao aplicar
-
-- **Qualquer processo local fala com o núcleo** (já é assim com a UI antiga). Se quiser fechar: o `main.cjs` gera um token aleatório, passa ao núcleo por variável (`ARMES_CORE_TOKEN`) e à página pelo preload, e o núcleo passa a exigir o cabeçalho. Não implementado ainda.
-- **Private Network Access** do Chromium: `armes://app` (seguro) chamando `http://127.0.0.1` costuma ser aceito porque 127.0.0.1 é tratado como confiável; conferir no smoke (`desktop/tools/smoke.mjs`).
-- **Fechar o app no meio de uma execução**: o núcleo grava checkpoint; ao abrir de novo, a execução volta pedindo confirmação (docs/RESILIENCIA.md).
+- O token protege contra páginas e processos que não o conhecem, mas qualquer processo do mesmo usuário Windows pode ler o ambiente do processo do núcleo. É o mesmo nível de confiança do cofre (`safeStorage`, por usuário).
+- O `/events` antigo (UI antiga) só manda os cabeçalhos no primeiro evento: um `EventSource` nele fica "conectando" até haver evento. O SSE dos projetos (`/api/projects/<id>/events`) não tem esse problema.
+- Fechar o app no meio de uma execução: o núcleo é encerrado na hora; ele grava checkpoint e, ao abrir de novo, a execução volta pedindo confirmação (docs/RESILIENCIA.md).

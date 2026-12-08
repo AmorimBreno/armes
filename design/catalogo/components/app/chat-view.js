@@ -13,7 +13,7 @@
 
   const BSTATE = { running: ["running", "Em andamento"], done: ["done", "Concluída"], waiting: ["waiting", "Aguardando você"], idle: ["draft", "Não iniciada"] };
   const ST_LBL = { done: "concluída", now: "em andamento", todo: "não iniciada" };
-  const ACT = { working: ["code", "down", "programando"], thinking: ["search", "look", "pesquisando"], waiting: ["moon", "sleep", "dormindo, esperando outro agente"], ask: ["chat", "alert", "esperando você"] };
+  const ACT = { working: ["code", "down", "programando"], thinking: ["search", "look", "pesquisando"], waiting: ["moon", "sleep", "dormindo, esperando outro agente"], ask: ["chat", "alert", "esperando você"], idle: ["moon", "sleep", "parado"], done: ["check", "sleep", "terminou"] };
   const KIND_LBL = { architecture: "Arquitetura", flow: "Fluxo", graph: "Plano" };
   const SUBS = { Escopo: ["Entender o pedido", "Definir o tipo de projeto", "Fechar o escopo inicial", "Aprovar com você"], Integração: ["Ligar as bancadas", "Rodar o fluxo completo", "Corrigir o que quebrou"], Entrega: ["Revisão final", "Empacotar os arquivos", "Publicar"] };
   const GENERIC = ["Planejar a bancada", "Executar o trabalho", "Revisar o plano", "Entregar os arquivos"];
@@ -205,6 +205,7 @@
       const name = t.path.split("/").pop(), A = filesOf(), im = imageOf(t.path), txt = A && A.content ? A.content[t.path] : undefined;
       t.panel.classList.add("cv-panel--file");
       const head = (sub) => `<header class="cv-phead"><div><h2>${esc(name)}</h2><small>${sub}</small></div></header>`;
+      if (AD.live && AD.core) return renderLiveFile(t, name, head);
       if (im) {
         const w = im.w && im.h ? ` · ${im.w}×${im.h} px` : "";
         t.panel.innerHTML = head(`Imagem · ${esc(t.path)}${w}`) + `<div class="cv-imgwrap"><figure class="cv-img"><img alt="${esc(im.alt || name)}" decoding="async"></figure></div>`;
@@ -221,6 +222,23 @@
         t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} <span class="tag tag--mock">mock</span>`) + `<div data-code class="cv-codehost"></div>`;
         mountCode(t, t.panel.querySelector("[data-code]"), sample(t.path, P.name), name);
       }
+    }
+    /* modo real: o arquivo vem do núcleo (GET /file?path=, texto até 256 KB); enquanto isso, só uma linha de estado */
+    function renderLiveFile(t, name, head) {
+      const cnt = (k) => `${k} ${k === 1 ? "linha" : "linhas"}`;
+      t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<p class="cv-empty" role="status">Abrindo o arquivo.</p>`;
+      t.reqs = (t.reqs || 0) + 1; const ask = t.reqs;
+      AD.core.file(projectId, t.path).then((r) => {
+        if (dead || t.reqs !== ask || !t.panel.isConnected) return;
+        const text = String((r && r.content) || ""), n = nlines(text);
+        const note = r && r.truncated ? " · mostrando o começo (arquivo grande)" : "";
+        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)} · <span data-lc>${cnt(n)}</span>${note}`) + `<div data-code class="cv-codehost"></div>`;
+        mountCode(t, t.panel.querySelector("[data-code]"), text, name, (i) => { const lc = t.panel.querySelector("[data-lc]"); if (lc) lc.textContent = cnt(i.lines) + (i.formatted ? " · formatado" : ""); });
+      }, (err) => {
+        if (dead || t.reqs !== ask || !t.panel.isConnected) return;
+        t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<div class="cv-ferr" role="alert"><p>${ico("warning", 16)}<span>Não consegui abrir este arquivo. ${esc(err && err.message || "")}</span></p><button class="cv-go" type="button" data-reload>Tentar de novo</button></div>`;
+        const b = t.panel.querySelector("[data-reload]"); if (b) b.onclick = () => { if (t.code) { t.code.destroy(); t.code = null; } renderLiveFile(t, name, head); };
+      });
     }
     /* texto de arquivo: visualizador com cor, números de linha, Copiar e Formatar (code-view.js); sem ele, o <pre> simples de antes */
     function mountCode(t, host, text, name, onInfo) {
@@ -244,7 +262,7 @@
       t.panel.innerHTML = `<div class="cv-sum">
         <section class="cv-card cv-card--steps" aria-labelledby="${hid}"><h2 class="hz-sr cv-sr" id="${hid}">Etapas</h2><ol class="cv-steps" data-steps>${rowHTML(steps)}</ol>
           <div class="cv-stepcard" role="group" aria-label="Status da etapa" tabindex="-1" inert data-sc></div></section>
-        <section class="cv-sec"><h2>Bancadas <span class="tag tag--mock">mock</span></h2><div class="cv-bgrid" data-bgrid></div></section></div>`;
+        <section class="cv-sec"><h2>Bancadas${AD.live ? "" : ' <span class="tag tag--mock">mock</span>'}</h2><div class="cv-bgrid" data-bgrid></div></section></div>`;
       const grid = t.panel.querySelector("[data-bgrid]"), stepsEl = t.panel.querySelector("[data-steps]");
       const sc = t.panel.querySelector("[data-sc]"), box = t.panel.querySelector(".cv-card--steps"); let opener = null, flip = null;
       const isOpen = () => sc.classList.contains("is-open");
@@ -333,12 +351,17 @@
         });
         t.refresh = () => renderBench(t);
       }
-      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><h2>${esc(b.name)}</h2><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}`;
+      const runFocus = AD.live && document.activeElement && t.panel.contains(document.activeElement) && document.activeElement.matches("[data-run]");
+      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><h2>${esc(b.name)}</h2><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}${AD.live ? runHTML(b, t) : ""}`;
+      if (AD.live) wireRun(b, t);
+      if (runFocus) { const r = t.panel.querySelector("[data-run]"); (r && !r.disabled ? r : t.panel.querySelector("[data-sp]")).focus({ preventScroll: true }); }   // o botão foi redesenhado: o foco não cai no <body>
       t.panel.querySelectorAll("[data-sub]").forEach((x) => { const on = x.dataset.sub === t.sub; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; });
       const sp = t.panel.querySelector("[data-sp]");
       const act = t.panel.querySelector(`[data-sub="${t.sub}"]`); if (act) sp.setAttribute("aria-labelledby", act.id);
       let h = "";
-      if (t.sub === "plan") {
+      if (t.sub === "plan" && AD.live && !b.steps.length) {
+        h = `<p class="cv-empty">${b.definida === false ? "Esta bancada ainda não tem etapas: falta a definição dela na biblioteca do Armes." : "Esta bancada ainda não tem etapas."}</p>`;
+      } else if (t.sub === "plan") {
         const next = b.steps.findIndex((s) => !s.done);
         h = `<div class="cv-card">${ticks(p, "Progresso de " + b.name, b.progress.done + " de " + b.progress.total + " passos")}<span class="cv-prog"><span><b>${b.progress.done}</b> feitos · <b>${b.progress.total - b.progress.done}</b> faltam</span><span>${p}%</span></span>
           <ul class="cv-subs">${b.steps.map((s, k) => `<li class="${s.done ? "is-done" : k === next ? "is-next" : ""}"><i>${s.done ? ico("check", 12) : ""}</i><span>${esc(s.t)}${sr(s.done ? ", feito" : k === next ? ", próximo" : ", falta")}</span></li>`).join("")}</ul></div>`;
@@ -348,13 +371,36 @@
         const pend = b.state === "waiting" ? `<li class="cv-qa cv-qa--open"><span class="cv-qa__q">${ico("chat", 14)}Pergunta pendente</span><span>Responda no chat à esquerda para a bancada continuar.</span></li>` : "";
         h = (b.decisions.length || pend) ? `<ul class="cv-qalist">${pend}${b.decisions.map((d) => `<li class="cv-qa"><span class="cv-qa__q">${esc(d.q)}</span><span class="cv-qa__a">${ico("check", 14)}${esc(d.a)}</span></li>`).join("")}</ul>` : '<p class="cv-empty">Nenhuma decisão registrada nesta bancada.</p>';
       } else if (t.sub === "ag") {
+        if (AD.live) {   // modo real: o custo da bancada está no topo (Custo por bancada); aqui só quem trabalha e no quê
+          h = b.agents.length ? `<ul class="cv-agents">${b.agents.map((a) => { const s = ACT[agentState(a, b)] || ACT.waiting; return `<li class="cv-agent">${agb(a, b, 40)}<div><b>${esc(a.task || "Agente")}</b><small>${ico(s[0], 12)}${s[2]}</small></div></li>`; }).join("")}</ul>` : '<p class="cv-empty">Nenhum agente nesta bancada agora. Inicie a bancada para um agente começar.</p>';
+        } else
         h = b.agents.length ? `<ul class="cv-agents">${b.agents.map((a, i) => { const s = ACT[agentState(a, b)] || ACT.waiting, tk = 12 + i * 9 + b.progress.done * 4; return `<li class="cv-agent">${agb(a, b, 40)}<div><b>${esc(a.task)}</b><small>${ico(s[0], 12)}${s[2]}</small></div><span class="cv-num">${tk} mil · US$ ${(tk * 0.0085).toFixed(2).replace(".", ",")}</span></li>`; }).join("")}</ul><p class="cv-note">Tokens e custo de exemplo <span class="tag tag--mock">mock</span></p>` : '<p class="cv-empty">Nenhum agente nesta bancada agora.</p>';
       } else {
         h = b.diagrams.length ? `<ul class="cv-list">${b.diagrams.map((d) => `<li><button type="button" data-dgm="${esc(d.id)}"><span aria-hidden="true">${ico("layout", 18)}</span><span class="cv-list__t">${esc(d.title)}<small>${KIND_LBL[d.kind] || "Diagrama"}</small></span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Nenhum diagrama nesta bancada. Peça um à IA no chat.</p>';
       }
+      const fa = sp.contains(document.activeElement) ? document.activeElement : null, fk = fa && (fa.dataset.file ? ["data-file", fa.dataset.file] : fa.dataset.dgm ? ["data-dgm", fa.dataset.dgm] : null);
       sp.innerHTML = h;
+      if (fk) { const n = sp.querySelector(`[${fk[0]}="${CSS.escape(fk[1])}"]`); (n || sp).focus({ preventScroll: true }); } else if (fa) sp.focus({ preventScroll: true });
       /* trocou de sub-aba: o conteúdo novo entra com a mesma animação curta dos painéis */
       if (animate && !reduce()) sp.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
+    }
+
+    /* modo real: iniciar a bancada (POST /benches/:bid/start). Sem definição na biblioteca do núcleo, o botão explica por que não dá. */
+    function runHTML(b, t) {
+      const busy = b.state === "running" || b.state === "waiting" || t.starting;
+      const label = t.starting ? "Iniciando" : b.state === "running" ? "Rodando" : b.state === "waiting" ? "Esperando você" : b.state === "done" ? "Rodar de novo" : "Iniciar bancada";
+      const why = b.definida === false ? "Esta bancada ainda não tem definição na biblioteca do Armes, então não dá para iniciar." : "";
+      const err = t.startErr ? `<p class="cv-runerr" role="alert">${ico("warning", 14)}<span>${esc(t.startErr)}</span></p>` : "";
+      return `<div class="cv-run"><button class="cv-go cv-run__b" type="button" data-run${busy || why ? " disabled" : ""}${why ? ` aria-describedby="${t.panel.id}-why"` : ""}>${ico(busy ? "clock" : "play", 14)}<span>${label}</span></button>${why ? `<span class="cv-run__why" id="${t.panel.id}-why">${why}</span>` : ""}${err}</div>`;
+    }
+    function wireRun(b, t) {
+      const btn = t.panel.querySelector("[data-run]"); if (!btn) return;
+      btn.onclick = () => {
+        if (btn.disabled) return;
+        t.starting = true; t.startErr = null; renderBench(t);
+        AD.core.startBench(projectId, b.id).then(() => { t.starting = false; if (!dead) renderBench(t); },
+          (err) => { t.starting = false; t.startErr = (err && err.message) || "Não consegui iniciar a bancada."; if (!dead) { renderBench(t); const r = t.panel.querySelector("[data-run]"); if (r) r.focus({ preventScroll: true }); } });
+      };
     }
 
     /* ── abrir abas ── */
@@ -443,6 +489,17 @@
     offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
     /* a IA registrou uma decisão (e a bancada pode ter voltado a andar): Resumo e abas de bancada refletem na hora */
     offs.push(AD.on("decision", (ev) => { if (!ev || ev.projectId !== projectId) return; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
+
+    /* modo real (core-link.js): bancada atualizada pelo SSE e árvore relida depois de um arquivo gravado */
+    offs.push(AD.on("bench", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId) || P; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || !ev.benchId || x.benchId === ev.benchId)) x.refresh(); }); }));
+    offs.push(AD.on("tree", (ev) => {
+      if (!ev || ev.projectId !== projectId) return;
+      P = AD.get(projectId) || P;
+      const f = treeEl.contains(document.activeElement) ? document.activeElement.dataset.path : null;
+      renderTree();
+      const a = tabs.find((x) => x.id === active); if (a && a.kind === "file") revealInTree(a.path);
+      if (f) { const li = [...treeEl.querySelectorAll("[role=treeitem]")].find((x) => x.dataset.path === f); if (li) focusItem(li); }
+    }));
 
     /* renomear o projeto atualiza o título oculto da visão (leitor de tela) */
     offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; } }));

@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Empacota o Armes num executável do Windows: desktop/dist/Armes-win32-x64/Armes.exe
-// Passos: fontes locais → copia o design para renderer/ → @electron/packager.
+// Passos: fontes locais → copia o design para renderer/ → @electron/packager → núcleo em resources/core (stage-core.mjs).
 //   node scripts/pack.mjs
+//   node scripts/pack.mjs --no-core-build   não recompila o núcleo (usa o dist/ que já está na raiz)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const run = (script) => {
-  const r = spawnSync(process.execPath, [join(desktop, "scripts", script)], { cwd: desktop, stdio: "inherit" });
+const run = (script, ...args) => {
+  const r = spawnSync(process.execPath, [join(desktop, "scripts", script), ...args], { cwd: desktop, stdio: "inherit" });
   if (r.status !== 0) { console.error(`Falhou: ${script}`); process.exit(r.status || 1); }
 };
 
@@ -39,7 +40,8 @@ const paths = await packager({
   icon: join(desktop, "build", "armes.ico"),
   appCopyright: "Armes",
   win32metadata: { CompanyName: "Armes", FileDescription: "Armes", ProductName: "Armes", InternalName: "Armes", OriginalFilename: "Armes.exe" },
-  // O app não tem dependências em tempo de execução: só entram src, fonts, renderer, build e package.json.
+  // A casca não tem dependências em tempo de execução: só entram src, fonts, renderer, build e package.json.
+  // O núcleo e as dependências dele são copiados depois, para resources/core (stage-core.mjs).
   ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist[^/]*(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/, /^\/README\.md$/, /^\/DISTRIBUICAO\.md$/],
   quiet: true,
 });
@@ -53,6 +55,8 @@ if (existsSync(locales)) {
   for (const f of readdirSync(locales)) if (f.endsWith(".pak") && !["pt-BR.pak", "en-US.pak"].includes(f)) { rmSync(join(locales, f), { force: true }); removed++; }
   console.log(`Idiomas do Chromium: removidos ${removed}, mantidos pt-BR e en-US.`);
 }
+// O núcleo (servidor do harness) vai ao lado do app, em resources/core: o main.cjs sobe dist/src/server/main.js com o Node do Electron.
+run("stage-core.mjs", join(dirname(exe), "resources", "core"), ...(process.argv.includes("--no-core-build") ? ["--no-build"] : []));
 writeFileSync(join(out, ".packed.json"), JSON.stringify({ at: Date.now(), exe }));
 const mb = (function size(d) { let n = 0; for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); n += e.isDirectory() ? size(p) : statSync(p).size; } return n; })(dirname(exe)) / 1048576;
 console.log(`Pronto: ${exe} (${Math.round(mb)} MB)`);

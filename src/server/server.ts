@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
@@ -40,6 +41,11 @@ export interface ServerOptions {
   projectWorkflow?: string;
   /** chave do OpenRouter (padrão: ARMES_OPENROUTER_KEY). Fica só na memória do processo e nunca é registrada. */
   openrouterKey?: string;
+  /**
+   * Token local (padrão: ARMES_CORE_TOKEN). Definido: toda rota `/api/*` (menos `GET /api/health`) e o `/events` exigem
+   * o cabeçalho `x-armes-token` ou `?token=`; sem ele, 401. Indefinido: sem exigência (comportamento antigo).
+   */
+  coreToken?: string;
 }
 
 export interface RunningServer {
@@ -67,6 +73,13 @@ class HttpError extends Error {
   }
 }
 
+/** Compara dois textos em tempo constante (resumo SHA-256 dos dois: o tempo não depende do tamanho nem do conteúdo). */
+export function sameToken(given: string, expected: string): boolean {
+  const a = createHash("sha256").update(given, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+
 const isLoopback = (a: string | undefined) => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
@@ -86,6 +99,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
   session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
+  const coreToken = (opts.coreToken ?? process.env.ARMES_CORE_TOKEN ?? "").trim() || undefined;
 
   // projetos: tabelas próprias no mesmo arquivo SQLite; uma Session do núcleo por projeto e por bancada
   const projectStore = new ProjectStore(dbPath);
@@ -167,7 +181,9 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         apiKey = undefined;
         projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
         try {
-          llmMode = new Llm(cfg, mode, { env: envWithKey(undefined) }).mode;
+          const plain = new Llm(cfg, mode, { env: envWithKey(undefined) });
+          llmMode = plain.mode;
+          session.setLlm(plain);
           json(res, 200, { ok: true, mode: llmMode, hasKey: false });
         } catch (e) {
           // ARMES_MODE=live sem chave: o núcleo fica sem modelo até a chave voltar
@@ -186,6 +202,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
       apiKey = key;
       llmMode = next.mode;
+      // a sessão principal (UI antiga) também passa a usar a chave: já, se livre; senão quando o trabalho atual terminar
+      session.setLlm(next);
       projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
       json(res, 200, { ok: true, mode: llmMode, hasKey: true });
       return true;
@@ -206,7 +224,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|messages|decision|stop|events|benches\/([^/]+)\/start))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|messages|decision|stop|events|benches\/([^/]+)\/(start|restore)))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -233,7 +251,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return true;
       case "messages":
         only("POST");
-        json(res, 202, projects.send(id, (await body()).text));
+        {
+          const b = await body();
+          json(res, 202, projects.send(id, b.text, b.bench));
+        }
         return true;
       case "decision":
         only("POST");
@@ -250,6 +271,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return true;
       default: {
         only("POST");
+        if (m[4] === "restore") {
+          json(res, 200, await projects.restoreBench(id, bid!, (await body()).snapshotId));
+          return true;
+        }
         const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
         json(res, 202, await projects.startBench(id, bid!, b.task));
         return true;
@@ -286,12 +311,22 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       const same = origin === `http://${req.headers.host}`;
       if (!same && !DEV_ORIGIN.test(origin) && origin !== DESKTOP_ORIGIN) return json(res, 403, { error: "origem não permitida" });
       res.setHeader("access-control-allow-origin", origin);
-      res.setHeader("access-control-allow-headers", "content-type, last-event-id");
+      res.setHeader("access-control-allow-headers", "content-type, last-event-id, x-armes-token");
       res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       return res.end();
+    }
+
+    // token local: a página recebe pelo preload, a ponte passa ao processo do núcleo (docs/API.md, "Token local")
+    if (coreToken && (url.pathname.startsWith("/api/") || url.pathname === "/events") && !(url.pathname === "/api/health" && req.method === "GET")) {
+      const h = req.headers["x-armes-token"];
+      const given = (Array.isArray(h) ? h[0] : h) ?? url.searchParams.get("token") ?? "";
+      if (!given || !sameToken(given, coreToken)) {
+        res.setHeader("www-authenticate", "X-Armes-Token");
+        return json(res, 401, { error: "token do núcleo ausente ou inválido (cabeçalho x-armes-token ou ?token=)" });
+      }
     }
 
     try {

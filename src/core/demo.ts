@@ -16,14 +16,18 @@ export interface DemoFacts {
   attempt?: number;
   /** Só o modo demo: resposta pronta do Verifier (JSON do juiz). */
   verdict?: string;
+  /** Contexto do projeto dado ao roteador (chat de um projeto): habilita os diagramas do modo demo. */
+  context?: string;
 }
 
 const TASK_VERB =
   /\b(cri[ae]r?|cri[ae]m|fa[çc]a|fazer|implement\w*|adicion\w*|planej\w*|constru\w*|corrij\w*|corrig\w*|desenvolv\w*|escrev\w*|escrit\w*|ger[ae]r?|gere|refator\w*|migr\w*|projet\w*|arquitet\w*|monte|montar|configur\w*|instal\w*|integr\w*|otimiz\w*|build|create|add|implement|fix|write)\b/i;
 
 /** Simula a decisão do Commander: conversar ou abrir um plano de trabalho. */
-function route(msg: string): string {
+function route(msg: string, facts: DemoFacts = {}): string {
   const m = msg.trim();
+  const dia = facts.context ? demoDiagramReply(m, facts.context) : undefined;
+  if (dia) return dia;
   const words = m.split(/\s+/).filter(Boolean).length;
   const lower = m.toLowerCase();
   if (TASK_VERB.test(m) && words >= 3 && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
@@ -39,8 +43,108 @@ function route(msg: string): string {
   return "Entendi. Isso parece mais uma conversa do que uma tarefa, então não abri nenhum plano. Se quiser que eu construa ou planeje algo, descreva o que fazer (por exemplo: “criar uma CLI de tarefas em TypeScript”).";
 }
 
+// ---------------------------------------------------------------- diagramas do modo demo (chat de projeto)
+
+const DIAGRAM_ASK: [RegExp, "architecture" | "flow" | "graph"][] = [
+  [/arquitetur|estrutura|camadas/i, "architecture"],
+  [/fluxo|jornada|passo a passo/i, "flow"],
+  [/plano|grafo/i, "graph"],
+];
+/** pedido explícito de construir algo: vai para o workflow, não vira diagrama */
+const BUILD_VERB = /\b(implement\w*|corrij\w*|corrig\w*|escrev\w*|constru\w*|crie|criar|programe|codifi\w*|grave|gravar)\b/i;
+
+interface DemoProject {
+  name: string;
+  benches: { name: string; state: string }[];
+}
+
+/** Lê nome e bancadas do contexto montado pelo gerente de projetos ("Projeto: X (...)." e "Bancadas: A (idle), B (done)."). */
+function parseProject(context: string): DemoProject {
+  const name = context.match(/^Projeto: (.+?) \(/m)?.[1] ?? "o projeto";
+  const line = context.match(/^Bancadas: (.+?)\.?$/m)?.[1] ?? "";
+  const benches = line
+    .split(/,\s*/)
+    .map((x) => x.match(/^(.+?) \((\w+)\)$/))
+    .filter((x): x is RegExpMatchArray => !!x)
+    .map((x) => ({ name: x[1], state: x[2] }));
+  return { name, benches };
+}
+
+const slug = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "x";
+
+function benchType(name: string): string {
+  if (/banco|dados/i.test(name)) return "db";
+  if (/^api$/i.test(name)) return "api";
+  if (/front|interface|tela/i.test(name)) return "client";
+  if (/publica/i.test(name)) return "external";
+  return "service";
+}
+
+/** Dados do diagrama (formato do kit do front) a partir das bancadas do projeto. */
+export function demoDiagram(kind: "architecture" | "flow" | "graph", p: DemoProject): { title: string; kind: string; data: Record<string, unknown> } {
+  if (kind === "architecture") {
+    const order = ["client", "api", "service", "db", "external"];
+    const nodes = p.benches
+      .map((b) => ({ id: slug(b.name), type: benchType(b.name), label: b.name, sub: `bancada (${b.state})` }))
+      .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+    const all = [{ id: "pessoa", type: "client", label: "Pessoa usuária", sub: "quem usa" }, ...nodes];
+    const edges = all.slice(1).map((n, i) => ({ from: all[i].id, to: n.id, label: i === 0 ? "usa" : "chama", flow: true }));
+    return { title: `Arquitetura de ${p.name}`, kind, data: { nodes: all, edges } };
+  }
+  if (kind === "flow") {
+    const steps = [
+      ["inicio", "Início", "primeira tela"],
+      ["entrar", "Entrar", "conta ou visitante"],
+      ["principal", "Tela principal", "o que a pessoa veio fazer"],
+      ["acao", "Ação principal", "formulário ou escolha"],
+      ["fim", "Confirmação", "deu certo"],
+    ];
+    const nodes = steps.map(([id, label, sub]) => ({ id, label, sub }));
+    const edges = nodes.slice(1).map((n, i) => ({ from: nodes[i].id, to: n.id, label: "segue", main: true }));
+    return { title: `Fluxo de ${p.name}`, kind, data: { nodes, edges } };
+  }
+  const st: Record<string, string> = { idle: "pending", running: "running", waiting: "waiting", done: "done" };
+  const benches = p.benches.map((b) => ({ id: `b-${slug(b.name)}`, type: "task", label: b.name, status: st[b.state] ?? "pending" }));
+  const nodes = [
+    { id: "escopo", type: "task", label: "Escopo", status: "done" },
+    { id: "dividir", type: "parallel", label: "Dividir nas bancadas", status: "done" },
+    ...benches,
+    { id: "reunir", type: "join", label: "Reunir resultados", status: "pending" },
+    { id: "integracao", type: "task", label: "Integração", status: "pending" },
+    { id: "entrega", type: "end", label: "Entrega", status: "pending" },
+  ];
+  const edges = [
+    { from: "escopo", to: "dividir" },
+    ...benches.flatMap((b) => [{ from: "dividir", to: b.id }, { from: b.id, to: "reunir" }]),
+    { from: "reunir", to: "integracao" },
+    { from: "integracao", to: "entrega" },
+  ];
+  return { title: `Plano de execução de ${p.name}`, kind, data: { nodes, edges } };
+}
+
+/** Pedido de arquitetura/fluxo/plano no chat de um projeto: resposta curta + bloco ```diagrama (como o mock do front). */
+function demoDiagramReply(msg: string, context: string): string | undefined {
+  if (BUILD_VERB.test(msg)) return undefined;
+  const kind = DIAGRAM_ASK.find(([re]) => re.test(msg))?.[1];
+  if (!kind) return undefined;
+  const d = demoDiagram(kind, parseProject(context));
+  const lead =
+    kind === "architecture"
+      ? "Montei a arquitetura do projeto. Ela aparece como aba e como peça no whiteboard."
+      : kind === "flow"
+        ? "Desenhei o fluxo principal. Dá para abrir e conferir cada passo."
+        : "Organizei o plano como um grafo de execução, com o que depende de quê.";
+  return `${lead}\n\n\`\`\`diagrama\n${JSON.stringify(d)}\n\`\`\``;
+}
+
 export function demoReply(agent: string, task: string, facts: DemoFacts = {}): string {
-  if (agent === "Commander-router") return route(task);
+  if (agent === "Commander-router") return route(task, facts);
   if (agent === "Verifier") return facts.verdict ?? '{"accept":true,"reason":"demo: sem defeito concreto"}';
   if (agent === "Planner") {
     const rev = (facts.attempt ?? 1) > 1;

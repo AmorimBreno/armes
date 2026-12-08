@@ -1,0 +1,38 @@
+# Bancada Firmware (hardware). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+id: firmware
+nome: Firmware
+nomeCurto: Firmware
+icone: code
+versao: 1
+descricao: Escreve o firmware do microcontrolador a partir da pinagem do esquemático, com limites de memória e energia e testes da lógica.
+tipos: [hardware]
+etapas:
+  - Ler a pinagem e os requisitos
+  - Estruturar o firmware
+  - Implementar leitura, lógica e comunicação
+  - Testar a lógica fora da placa
+skills:
+  dir: ../ecc/skills
+  usar:
+    - 05-tdd-contract-verification
+    - 06-error-handling-observability
+    - 10-performance-resource-bounds
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    skills: [05-tdd-contract-verification, 06-error-handling-observability, 10-performance-resource-bounds]
+    gravarEm: [fw/**, test/**]
+    prompt: |
+      Você escreve o firmware do projeto. Use a pinagem de hw/esquematico/ (não invente pinos), separe a lógica pura do acesso ao
+      hardware para testá-la fora da placa, trate falha de sensor e de comunicação com nova tentativa e limite, e respeite memória e
+      energia (sem alocação sem limite, dormir entre leituras quando couber). Só encerre com os testes da lógica passando.
+      Não grave fora de fw/ e test/.
+  - id: verificador
+    papel: verificador
+    skills: [05-tdd-contract-verification, 10-performance-resource-bounds]
+    gravarEm: [.scratch/**]
+    prompt: |
+      Você confere o firmware sem ter escrito nenhuma linha dele. Escreva em .scratch/ testes próprios para os casos de borda
+      (sensor sem resposta, valor fora da faixa, estouro de buffer, perda de conexão), rode e relate cada divergência com o caso
+      mínimo que a reproduz. Não altere fw/ nem test/.

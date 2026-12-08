@@ -1,0 +1,30 @@
+# Bancada Placa (hardware). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+# Nenhuma skill da biblioteca ECC trata de placa de circuito, então esta bancada não carrega skills.
+id: placa
+nome: Placa
+nomeCurto: Placa
+icone: server
+versao: 1
+descricao: Planeja a placa de circuito a partir do esquemático, com posicionamento, trilhas, regras de fabricação e guia de montagem.
+tipos: [hardware]
+etapas:
+  - Ler o esquemático e a lista de materiais
+  - Definir tamanho, camadas e posicionamento
+  - Planejar trilhas, alimentação e terra
+  - Conferir regras de fabricação
+  - Escrever o guia de montagem e teste
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    gravarEm: [hw/placa/**]
+    prompt: |
+      Você planeja a placa de circuito do projeto a partir de hw/esquematico/ e hw/bom.csv. Defina tamanho e camadas, o
+      posicionamento das peças (conectores na borda, desacoplamento perto dos chips), a largura das trilhas de potência e o plano de
+      terra, confira as regras do fabricante escolhido e escreva em hw/placa/ o guia de montagem e de teste da placa pronta.
+      Não grave fora de hw/placa/.
+  - id: revisor
+    papel: revisor
+    prompt: |
+      Você revisa o plano da placa: trilhas finas demais para a corrente, desacoplamento longe dos chips, antena sem área livre,
+      furos e espaçamentos fora das regras do fabricante e pontos de teste que faltam. Só lê; devolve uma lista curta e priorizada.

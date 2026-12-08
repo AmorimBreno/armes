@@ -147,6 +147,8 @@ export class Session {
   /** sessão fixa (projetos) ou undefined (sessão principal) */
   private pinned?: string;
   private context?: () => string;
+  /** `Llm` novo esperando o trabalho atual terminar (setLlm) */
+  private nextLlm?: Llm;
 
   constructor(
     private cfg: ArmesConfig,
@@ -204,6 +206,18 @@ export class Session {
 
   get mode() {
     return this.llm.mode;
+  }
+
+  /**
+   * Troca o `Llm` (ex.: a chave do OpenRouter chegou pelo app). Livre: vale já na próxima mensagem. Ocupada: vale quando o
+   * trabalho atual terminar, para uma execução não misturar dois provedores no meio.
+   */
+  setLlm(llm: Llm) {
+    if (this.busy) this.nextLlm = llm;
+    else {
+      this.llm = llm;
+      this.nextLlm = undefined;
+    }
   }
 
   /** respondendo, executando ou com mensagens na fila */
@@ -368,6 +382,10 @@ export class Session {
     this.busy = true;
     void work().finally(() => {
       this.busy = false;
+      if (this.nextLlm) {
+        this.llm = this.nextLlm;
+        this.nextLlm = undefined;
+      }
       this.pending = undefined;
       this.drain();
     });
@@ -617,6 +635,7 @@ export class Session {
     this.abort = new AbortController();
     const history = this.convo.map((m) => `${m.role === "user" ? "Usuário" : "Commander"}: ${m.text}`).join("\n");
     this.remember("user", text);
+    const context = this.context?.() ?? "";
     const id = randomUUID();
     let acc = "";
     let mode = "?" as "?" | "chat" | "task";
@@ -634,8 +653,9 @@ export class Session {
         agent: "Commander-router",
         tier: "medium",
         system: ROUTER_SYSTEM,
-        prompt: `${this.context ? `${this.context()}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
+        prompt: `${context ? `${context}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
         demoTask: text,
+        ...(context ? { demoFacts: { context } } : {}),
         signal: this.abort.signal,
         onDelta: (d) => {
           acc += d;

@@ -16,9 +16,10 @@ import {
   type WorkflowDef,
 } from "../core/types.js";
 import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type TipoProjeto } from "../workbench/bancada.js";
-import { createSnapshot } from "../workbench/git-snapshot.js";
+import { createSnapshot, restoreSnapshot } from "../workbench/git-snapshot.js";
+import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
 import { listTree, readProjectFile } from "./files.js";
-import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
+import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
 
 /**
  * Camada de projetos (docs/API.md): projetos com pasta própria, instâncias projeto × bancada, chat do projeto e
@@ -38,11 +39,16 @@ export class ProjectError extends Error {
   }
 }
 
-/** Bancadas que cada tipo de projeto anuncia (mesma lista do front: app-data.js FALLBACK_SET / ProjectArt.META). */
-export const BANCADAS_DO_TIPO: Record<TipoProjeto, [string, string][]> = {
-  web: [["Front-end", "layout"], ["Banco de dados", "database"], ["API", "api"]],
-  mobile: [["Interface", "layout"], ["API", "api"], ["Publicação", "cloud"]],
-  hardware: [["Esquemático", "file"], ["Firmware", "code"], ["Placa", "server"]],
+/**
+ * Bancadas que cada tipo de projeto anuncia (mesma lista do front: app-data.js FALLBACK_SET / ProjectArt.META):
+ * `[nome no projeto, ícone, definição na biblioteca]`. O id da instância é o slug do nome (o front usa esse id); a
+ * definição é a da biblioteca `bancadas/<def>`. Só a Interface do mobile usa uma definição com outro id: a do Front-end
+ * (mesmo trabalho de telas, com o prompt valendo para web e celular), para não manter duas bancadas quase iguais.
+ */
+export const BANCADAS_DO_TIPO: Record<TipoProjeto, [nome: string, icone: string, def: string][]> = {
+  web: [["Front-end", "layout", "front-end"], ["Banco de dados", "database", "banco-de-dados"], ["API", "api", "api"]],
+  mobile: [["Interface", "layout", "front-end"], ["API", "api", "api"], ["Publicação", "cloud", "publicacao"]],
+  hardware: [["Esquemático", "file", "esquematico"], ["Firmware", "code", "firmware"], ["Placa", "server", "placa"]],
 };
 
 const KIND_TXT: Record<TipoProjeto, string> = { web: "um aplicativo web", mobile: "um aplicativo de celular", hardware: "um projeto de hardware" };
@@ -106,6 +112,14 @@ interface Live {
   runs: Map<string, string>;
   lastStatus?: ProjectStatus;
   lastTotal?: number;
+  /** bancada em foco no chat (POST messages com `bench`): destino padrão dos diagramas do chat */
+  focus?: string;
+  /** texto acumulado e já enviado de cada resposta ao vivo (deltas sem os blocos ```diagrama) */
+  streams: Map<string, { acc: string; sent: number }>;
+  /** agentes de bancada cuja saída já foi lida em busca de diagramas */
+  diagramsRead: Set<string>;
+  /** restauração de snapshot em andamento (bloqueia outra e o início de bancadas) */
+  restoring?: boolean;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -122,6 +136,7 @@ export class ProjectManager {
     this.makeLlm = o.makeLlm;
     mkdirSync(o.projectsDir, { recursive: true });
     this.lib = loadBancadas(o.bancadasDir);
+    this.syncDefinitions();
     this.reconcile();
   }
 
@@ -129,10 +144,41 @@ export class ProjectManager {
 
   reloadLibrary() {
     this.lib = loadBancadas(this.o.bancadasDir);
+    this.syncDefinitions();
   }
 
   private def(id: string): BancadaDef | undefined {
     return this.lib.bancadas.find((b) => b.id === id);
+  }
+
+  /** Definição de uma instância (a própria id ou a mapeada em `BANCADAS_DO_TIPO`, ex.: interface → front-end). */
+  private defOf(b: BenchRow): BancadaDef | undefined {
+    return this.def(b.def ?? b.id);
+  }
+
+  /**
+   * Instâncias criadas antes de a definição existir (ou com a definição removida) acompanham a biblioteca:
+   * `definida`, etapas e o mapeamento da definição. Bancada em andamento não muda.
+   */
+  private syncDefinitions() {
+    for (const r of this.o.projects.listProjects()) {
+      const kinds = new Map(BANCADAS_DO_TIPO[r.kind].map(([n, , d]) => [slugify(n), d]));
+      this.o.projects.benches(r.id).forEach((b, pos) => {
+        const want = kinds.get(b.id);
+        let changed = false;
+        if (want && want !== b.id && b.def !== want) {
+          b.def = want;
+          changed = true;
+        }
+        const def = this.defOf(b);
+        if (!!def !== b.definida) {
+          b.definida = !!def;
+          if (b.state === "idle") b.steps = (def?.etapas ?? []).map((t) => ({ t, done: false }));
+          changed = true;
+        }
+        if (changed) this.o.projects.saveBench(r.id, pos, b);
+      });
+    }
   }
 
   /** Biblioteca resumida para a API (sem caminhos da máquina). */
@@ -220,7 +266,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set() }));
     return l;
   }
 
@@ -260,13 +306,16 @@ export class ProjectManager {
     if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), `# ${name}\n\n${summary || "Projeto criado no Armes."}\n`);
     this.o.projects.insertProject(row);
 
-    const benches = BANCADAS_DO_TIPO[kind].map(([bname, icon]): BenchRow => {
+    const benches = BANCADAS_DO_TIPO[kind].map(([bname, icon, defId]): BenchRow => {
       const id = slugify(bname);
-      const def = this.def(id);
+      const def = this.def(defId);
+      // definição com outro id (Interface → front-end): o nome do projeto continua o do tipo
+      const own = defId === id;
       return {
         id,
-        name: def?.nome ?? bname,
-        short: def?.nomeCurto ?? bname,
+        ...(own ? {} : { def: defId }),
+        name: own ? (def?.nome ?? bname) : bname,
+        short: own ? (def?.nomeCurto ?? bname) : bname,
         icon,
         definida: !!def,
         ...(def ? { versao: def.versao } : {}),
@@ -471,11 +520,15 @@ export class ProjectManager {
     const pct = (chars: number) => (chars / 4 / CTX_TOKENS) * 100;
     let sistema = 1200; // instruções do Commander e das ferramentas
     for (const b of benches) {
-      const d = b.definida ? this.def(b.id) : undefined;
+      const d = b.definida ? this.defOf(b) : undefined;
       const a = d?.agentes.find((x) => x.principal);
       if (a) sistema += a.prompt.length;
     }
-    const conversa = this.o.projects.messages(r.id, 40).reduce((s, m) => s + m.t.length, 0);
+    // a conversa conta o texto das mensagens e o JSON dos diagramas apresentados por elas (o modelo os escreveu e os relê no histórico)
+    const recent = this.o.projects.messages(r.id, 40);
+    const shown = new Set(recent.flatMap((m) => (m.diagrams ?? (m.diagram ? [m.diagram] : [])).map((d) => d.id)));
+    const diagramChars = benches.flatMap((b) => b.diagrams).filter((d) => shown.has(d.id)).reduce((s, d) => s + JSON.stringify(d.data ?? {}).length, 0);
+    const conversa = recent.reduce((s, m) => s + m.t.length, 0) + diagramChars;
     const parts = { sistema: pct(sistema), conversa: pct(conversa), arquivos: pct(r.filesChars), ferramentas: pct(r.toolsChars) };
     // nunca passa de 100%: o excesso sai da conversa, depois das ferramentas e dos arquivos
     for (const k of ["conversa", "ferramentas", "arquivos"] as const) {
@@ -557,28 +610,37 @@ export class ProjectManager {
     return s;
   }
 
-  private benchSession(pid: string, def: BancadaDef): Session {
+  /** Sessão da instância `bid` (o id da instância, não o da definição: a Interface do mobile usa a definição front-end). */
+  private benchSession(pid: string, bid: string, def: BancadaDef): Session {
     const live = this.live(pid);
-    const h = live.benches.get(def.id);
+    const h = live.benches.get(bid);
     if (h && !(h.stale && !h.session.isBusy)) return h.session;
     h?.off();
     const r = this.row(pid);
-    const s = new Session(this.o.cfg, benchWorkflow(def), this.makeLlm(), this.o.store, this.sessionOpts(r, benchSessionId(pid, def.id)));
-    live.benches.set(def.id, { session: s, off: s.subscribe((e) => this.onEvent(pid, def.id, e)) });
+    const s = new Session(this.o.cfg, benchWorkflow(def), this.makeLlm(), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid)));
+    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)) });
     s.recover();
     return s;
   }
 
-  /** Contexto do projeto para o roteador do Commander (curto). */
+  /**
+   * Contexto do projeto para o roteador do Commander (o chat único do projeto; não existe "chefe" separado, CONTRATO.md):
+   * projeto, bancadas (com os ids para o campo `bench` dos diagramas), bancada em foco, decisões e resumo, mais a
+   * instrução dos diagramas. A ordem importa: o corte de tamanho pega o resumo, nunca a linha das bancadas.
+   */
   private contextText(pid: string): string {
     const r = this.o.projects.getProject(pid);
     if (!r) return "";
     const benches = this.o.projects.benches(pid);
+    const focus = this.lives.get(pid)?.focus;
     const dec = [...r.decisions, ...benches.flatMap((b) => b.decisions)].slice(-8).map((d) => `- ${d.q}: ${d.a}`);
-    return clip(
-      `Projeto: ${r.name} (${KIND_TXT[r.kind]}).${r.summary ? ` Resumo: ${r.summary}` : ""}\nBancadas: ${benches.map((b) => `${b.name} (${b.state})`).join(", ")}.${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}`,
-      1500,
-    );
+    const head = [
+      `Projeto: ${r.name} (${KIND_TXT[r.kind]}).`,
+      `Bancadas: ${benches.map((b) => `${b.name} (${b.state})`).join(", ")}.`,
+      `Ids das bancadas: ${benches.map((b) => `${b.name} = ${b.id}`).join(", ")}.${focus ? ` Em foco: ${focus}.` : ""}`,
+    ].join("\n");
+    const rest = `${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
+    return `${clip(head + rest, 1500)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.`;
   }
 
   /** Ao subir: bancadas que ficaram "rodando" voltam a parado; sessões de projeto com execução aberta são recriadas (o núcleo retoma ou encerra). */
@@ -606,8 +668,9 @@ export class ProjectManager {
       try {
         if (m[2] === "chat") this.chat(r.id);
         else {
-          const def = this.def(m[3]);
-          if (def) this.benchSession(r.id, def);
+          const b = this.o.projects.benches(r.id).find((x) => x.id === m[3]);
+          const def = b && this.defOf(b);
+          if (def) this.benchSession(r.id, m[3], def);
         }
       } catch {
         /* segue: a execução fica para quando a sessão for aberta */
@@ -622,9 +685,19 @@ export class ProjectManager {
     if (!r) return;
     const live = this.live(pid);
     switch (e.type) {
-      case "delta":
-        this.emit(pid, { type: "delta", ...(bid ? { bench: bid } : {}), target: e.target, id: e.id, text: e.text }, false);
+      case "delta": {
+        // o bloco ```diagrama não aparece ao vivo: só a parte visível do texto acumulado vai para o front
+        const key = `${e.target}:${e.id}`;
+        const st = live.streams.get(key) ?? { acc: "", sent: 0 };
+        st.acc += e.text;
+        live.streams.set(key, st);
+        const vis = visibleWhileStreaming(st.acc);
+        if (vis.length <= st.sent) return;
+        const text = vis.slice(st.sent);
+        st.sent = vis.length;
+        this.emit(pid, { type: "delta", ...(bid ? { bench: bid } : {}), target: e.target, id: e.id, text }, false);
         return;
+      }
       case "message": {
         if (e.streaming) {
           this.emit(pid, { type: "delta", ...(bid ? { bench: bid } : {}), target: "message", id: e.id, text: "", start: true }, false);
@@ -643,7 +716,10 @@ export class ProjectManager {
           } as ProjectMessage);
           this.activate(r);
         } else {
-          this.saveMessage(pid, { id: e.id, from: "ai", t: e.text, ts: this.now(), ...(bid ? { bench: bid } : {}), ...(e.role === "system" ? { system: true } : {}) });
+          live.streams.delete(`message:${e.id}`);
+          const msg: ProjectMessage = { id: e.id, from: "ai", t: e.text, ts: this.now(), ...(bid ? { bench: bid } : {}), ...(e.role === "system" ? { system: true } : {}) };
+          if (e.role !== "system") this.attachDiagrams(pid, msg, bid, "chat");
+          this.saveMessage(pid, msg);
         }
         break;
       }
@@ -764,9 +840,97 @@ export class ProjectManager {
     this.saveBench(pid, b);
   }
 
+  // ---------------------------------------------------------------- diagramas apresentados pela IA
+
+  /**
+   * Resposta do chat (ou mensagem de uma bancada): tira os blocos ```diagrama, guarda os válidos e liga a mensagem a
+   * eles (`diagram`/`diagrams`, o cartão "Ver diagrama" do front). Bloco inválido não vira diagrama: a mensagem ganha
+   * uma nota com o motivo.
+   */
+  private attachDiagrams(pid: string, msg: ProjectMessage, bid: string | undefined, source: string) {
+    const ex = extractDiagrams(msg.t);
+    if (!ex.diagrams.length && !ex.errors.length) return;
+    const refs: DiagramRef[] = [];
+    const errors = [...ex.errors];
+    for (const d of ex.diagrams) {
+      const r = this.addDiagram(pid, d, bid, source);
+      if ("error" in r) errors.push(r.error);
+      else refs.push(r.ref);
+    }
+    let t = ex.text;
+    if (!t && refs.length) t = `Apresentei ${refs.length > 1 ? "os diagramas" : "o diagrama"} ${listPt(refs.map((x) => `“${this.diagramTitle(pid, x)}”`))}.`;
+    if (errors.length) t = `${t}${t ? "\n\n" : ""}_(diagrama recusado: ${errors.join("; ")})_`;
+    msg.t = t;
+    if (refs.length) msg.diagram = refs[0];
+    if (refs.length > 1) msg.diagrams = refs;
+  }
+
+  /** Saída final de um agente de bancada: diagramas viram peças da bancada e uma mensagem no chat (com o cartão). */
+  private benchOutputDiagrams(pid: string, bid: string, a: AgentInfo) {
+    const live = this.live(pid);
+    const key = `${a.runId}:${a.id}`;
+    if (live.diagramsRead.has(key) || !a.output?.includes("```diagrama")) return;
+    live.diagramsRead.add(key);
+    const ex = extractDiagrams(a.output);
+    const refs: DiagramRef[] = [];
+    const errors = [...ex.errors];
+    for (const d of ex.diagrams) {
+      const r = this.addDiagram(pid, d, bid, a.id, true);
+      if ("error" in r) errors.push(r.error);
+      else refs.push(r.ref);
+    }
+    const name = this.bench(pid, bid).name;
+    if (refs.length)
+      this.saveMessage(pid, {
+        id: randomUUID(),
+        from: "ai",
+        bench: bid,
+        t: `${name} apresentou ${refs.length > 1 ? "os diagramas" : "o diagrama"} ${listPt(refs.map((x) => `“${this.diagramTitle(pid, x)}”`))}.`,
+        ts: this.now(),
+        diagram: refs[0],
+        ...(refs.length > 1 ? { diagrams: refs } : {}),
+      });
+    if (errors.length) this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Diagrama de ${name} recusado: ${errors.join("; ")}.`, ts: this.now() });
+  }
+
+  private diagramTitle(pid: string, ref: DiagramRef) {
+    return this.o.projects.benches(pid).find((b) => b.id === ref.benchId)?.diagrams.find((d) => d.id === ref.id)?.title ?? "Diagrama";
+  }
+
+  /**
+   * Guarda um diagrama numa bancada e avisa no SSE (`diagram`). Bancada: a do bloco (`bench`), a da origem (agente da
+   * bancada), a em foco no chat, a que está rodando ou a primeira. Mesmo tipo e título de um diagrama da IA que já
+   * existe na bancada = atualização (mesmo id), para pedir de novo não encher a bancada de cópias.
+   */
+  private addDiagram(pid: string, d: DiagramInput, bid: string | undefined, source: string, fromBench = false): { ref: DiagramRef } | { error: string } {
+    const benches = this.o.projects.benches(pid);
+    if (!benches.length) return { error: "o projeto não tem bancadas" };
+    let target: BenchRow | undefined;
+    if (d.bench && !fromBench) {
+      target = benches.find((b) => b.id === d.bench);
+      if (!target) return { error: `bancada desconhecida: ${d.bench}` };
+    }
+    const focus = this.lives.get(pid)?.focus;
+    target ??=
+      (bid && benches.find((b) => b.id === bid)) ||
+      (focus && benches.find((b) => b.id === focus)) ||
+      benches.find((b) => b.state === "running" || b.state === "waiting") ||
+      benches[0];
+    const prev = target.diagrams.find((x) => x.ai && x.kind === d.kind && x.title === d.title);
+    const diagram: StoredDiagram = { id: prev?.id ?? `d-${randomUUID().slice(0, 8)}`, title: d.title, kind: d.kind, data: d.data, ai: true, source, at: this.now() };
+    if (prev) target.diagrams = target.diagrams.map((x) => (x.id === prev.id ? diagram : x));
+    else target.diagrams = [...target.diagrams, diagram].slice(-DIAGRAM_LIMITS.perBench);
+    this.saveBench(pid, target);
+    this.emit(pid, { type: "diagram", projectId: pid, benchId: target.id, diagram });
+    this.activate(this.row(pid));
+    return { ref: { id: diagram.id, benchId: target.id, projectId: pid } };
+  }
+
   private onBenchAgent(pid: string, bid: string, a: AgentInfo) {
+    if (a.status === "done" || a.status === "error" || a.status === "stopped") this.live(pid).streams.delete(`agent:${a.id}`);
+    if (a.status === "done" && a.output) this.benchOutputDiagrams(pid, bid, a);
     const b = this.bench(pid, bid);
-    const def = this.def(bid);
+    const def = this.defOf(b);
     const idx = Math.max(0, def?.agentes.findIndex((x) => a.name.endsWith(`· ${x.id}`)) ?? 0);
     const state: BenchAgent["state"] =
       a.status === "running" ? "working" : a.status === "waiting" ? "waiting" : a.status === "done" ? "done" : a.status === "error" ? "error" : "idle";
@@ -830,10 +994,16 @@ export class ProjectManager {
   // ---------------------------------------------------------------- ações
 
   /** Mensagem no chat do projeto: o Commander responde ou abre o workflow na pasta do projeto. */
-  send(pid: string, text: unknown) {
+  send(pid: string, text: unknown, bench?: unknown) {
     this.active(pid);
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
+    if (bench !== undefined && bench !== null) {
+      // bancada aberta na tela (getContext().benchId do chat global): vai no contexto do Commander e recebe os diagramas do chat
+      if (typeof bench !== "string") throw new ProjectError("bench precisa ser o id da bancada");
+      this.bench(pid, bench);
+      this.live(pid).focus = bench;
+    }
     const r = this.chat(pid).send(text);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
   }
@@ -920,9 +1090,10 @@ export class ProjectManager {
     const b = this.bench(pid, bid);
     if (task !== undefined && (typeof task !== "string" || task.length > MAX_MESSAGE)) throw new ProjectError(`task precisa ser texto de até ${MAX_MESSAGE} caracteres`);
     if (!b.definida) throw new ProjectError(`a bancada ${b.name} ainda não tem definição na biblioteca (bancadas/)`, 409);
-    const def = this.def(bid);
+    const def = this.defOf(b);
     if (!def) throw new ProjectError(`a definição da bancada ${b.name} não está mais na biblioteca`, 409);
     if (b.state === "running" || b.state === "waiting") throw new ProjectError("essa bancada já está rodando", 409);
+    if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     const principal = def.agentes.find((a) => a.principal)!;
 
     // marca antes de esperar o snapshot: dois pedidos seguidos não começam duas execuções
@@ -941,7 +1112,7 @@ export class ProjectManager {
     const text = benchTask(r, def, b, typeof task === "string" ? task.trim() : "");
     let ok = false;
     try {
-      ok = this.benchSession(pid, def).startTask(text);
+      ok = this.benchSession(pid, bid, def).startTask(text);
     } catch (e) {
       ok = false;
       this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Não consegui iniciar ${b.name}: ${e instanceof Error ? e.message : String(e)}`, ts: this.now() });
@@ -957,6 +1128,48 @@ export class ProjectManager {
     }
     this.saveBench(pid, cur);
     return { ok: true, bench: benchView(cur), agent: principal.id, ...(snap.ok ? { snapshot: snap.id } : { snapshotError: "snapshot indisponível (git ausente?)" }) };
+  }
+
+  /**
+   * Restaura a pasta do projeto para um snapshot da bancada (`src/workbench/git-snapshot.ts`). O snapshot é da pasta
+   * inteira, então nada do projeto pode estar rodando (chat ou qualquer bancada): 409. Antes de restaurar tira um
+   * snapshot "antes de restaurar" (dá para desfazer a restauração com ele).
+   */
+  async restoreBench(pid: string, bid: string, snapshotId: unknown) {
+    const r = this.active(pid);
+    const b = this.bench(pid, bid);
+    if (typeof snapshotId !== "string" || !snapshotId.trim()) throw new ProjectError("informe o snapshot (snapshotId)");
+    const snap = b.snapshots.find((s) => s.id === snapshotId.trim());
+    if (!snap) throw new ProjectError("snapshot não encontrado nesta bancada", 404);
+    if (b.state === "running" || b.state === "waiting") throw new ProjectError("essa bancada está rodando: pare antes de restaurar", 409);
+    const live = this.lives.get(pid);
+    const busy = this.o.projects.benches(pid).some((x) => x.state === "running" || x.state === "waiting") || live?.chat?.session.isBusy;
+    if (busy) throw new ProjectError("há trabalho rodando no projeto: pare antes de restaurar (o snapshot vale para a pasta inteira)", 409);
+    if (live?.restoring) throw new ProjectError("já existe uma restauração em andamento", 409);
+    const l = this.live(pid);
+    l.restoring = true;
+    try {
+      const dir = this.dirOf(r);
+      const backup = await createSnapshot(dir, `antes de restaurar: ${snap.label}`);
+      const res = await restoreSnapshot(dir, snap.id);
+      if (!res.ok) throw new ProjectError("não consegui restaurar o snapshot", 500);
+      ensureGitignore(dir);
+      const cur = this.bench(pid, bid);
+      if (backup.ok) cur.snapshots = [...cur.snapshots, { id: backup.id, label: backup.label, at: this.now() }].slice(-20);
+      this.saveBench(pid, cur);
+      this.saveMessage(pid, {
+        id: randomUUID(),
+        from: "ai",
+        system: true,
+        bench: bid,
+        t: `Restaurei a pasta do projeto para “${snap.label}” (${res.restored} arquivos; ${res.removed} removidos).${backup.ok ? " O estado anterior ficou guardado em “" + backup.label + "”." : ""}`,
+        ts: this.now(),
+      });
+      this.touch(pid, true);
+      return { ok: true, restored: res.restored, removed: res.removed, ...(backup.ok ? { backup: backup.id } : {}), bench: benchView(cur) };
+    } finally {
+      l.restoring = false;
+    }
   }
 
   /** Parar tudo do projeto: chat e bancadas (o núcleo aborta chamadas, mata o bash e nega permissões abertas). */
@@ -1033,7 +1246,7 @@ export function ensureGitignore(dir: string) {
 export function benchWorkflow(def: BancadaDef): WorkflowDef {
   const a = def.agentes.find((x) => x.principal)!;
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
-  const system = promptDoAgente(def, a.id).replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
+  const system = `${promptDoAgente(def, a.id)}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
   return normalizeGraph({
     name: `bancada-${def.id}`,
     description: `Bancada ${def.nome} (agente principal: ${a.id})`,
@@ -1069,7 +1282,7 @@ export function benchTask(r: ProjectRow, def: BancadaDef, b: BenchRow, extra: st
   const dec = [...r.decisions, ...b.decisions].map((d) => `- ${d.q}: ${d.a}`);
   return [
     `Registre o plano e o andamento em \`${planFileOf(def)}\`.`,
-    `Bancada ${def.nome} do projeto “${r.name}” (${KIND_TXT[r.kind]}).`,
+    `Bancada ${b.name ?? def.nome} do projeto “${r.name}” (${KIND_TXT[r.kind]}).`,
     r.summary ? `Resumo do projeto: ${r.summary}` : "",
     `Etapas da bancada:\n${def.etapas.map((e, i) => `${i + 1}. ${e}`).join("\n")}`,
     dec.length ? `Decisões já tomadas:\n${dec.join("\n")}` : "",

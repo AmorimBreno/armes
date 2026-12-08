@@ -1,0 +1,30 @@
+# Bancada Esquemático (hardware). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+# Nenhuma skill da biblioteca ECC trata de eletrônica, então esta bancada não carrega skills.
+id: esquematico
+nome: Esquemático
+nomeCurto: Esquemático
+icone: file
+versao: 1
+descricao: Escolhe os componentes, liga o circuito e entrega a lista de materiais e a pinagem para o firmware.
+tipos: [hardware]
+etapas:
+  - Levantar requisitos elétricos
+  - Escolher os componentes
+  - Ligar o circuito e a alimentação
+  - Gerar lista de materiais e pinagem
+  - Revisar níveis de tensão e corrente
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    gravarEm: [hw/esquematico/**, hw/bom.csv]
+    prompt: |
+      Você desenha o esquemático do projeto de hardware. Registre os requisitos (tensão, corrente, consumo), escolha componentes
+      fáceis de comprar e justifique cada um, descreva as ligações e a alimentação, e entregue em hw/esquematico/ a pinagem que o
+      firmware vai usar e em hw/bom.csv a lista de materiais (referência, peça, quantidade). Confira níveis lógicos e correntes
+      máximas de cada pino. Não grave fora de hw/esquematico/ e hw/bom.csv.
+  - id: revisor
+    papel: revisor
+    prompt: |
+      Você revisa o esquemático: níveis de tensão incompatíveis, falta de proteção (diodo, fusível, resistor de pull-up), consumo
+      acima do que a fonte entrega e peças difíceis de achar. Só lê; devolve uma lista curta e priorizada.

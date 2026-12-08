@@ -57,7 +57,7 @@ const lastSeq = (m: ProjectManager, pid: string) => m.history(pid).at(-1)?.seq ?
 test("criar projeto por tipo: instâncias de bancada certas, etapas derivadas, pasta com .gitignore e primeira pergunta", () => {
   const { m } = setup();
   const web = m.create({ name: "Loja da Ana", kind: "web", summary: "Loja de cerâmica com Pix." });
-  assert.deepEqual(web.benches.map((b) => [b.id, b.definida]), [["front-end", false], ["banco-de-dados", true], ["api", true]]);
+  assert.deepEqual(web.benches.map((b) => [b.id, b.definida]), [["front-end", true], ["banco-de-dados", true], ["api", true]]);
   assert.deepEqual(web.steps.map((s) => s.n), ["Escopo", "Front-end", "Banco de dados", "API", "Integração", "Entrega"]);
   assert.equal(web.status, "draft");
   assert.equal(web.slug, "loja-da-ana");
@@ -78,10 +78,12 @@ test("criar projeto por tipo: instâncias de bancada certas, etapas derivadas, p
   assert.match(readFileSync(join(dir, ".gitignore"), "utf8"), /^\.armes\/$/m);
 
   const mob = m.create({ name: "Diário", kind: "mobile" });
-  assert.deepEqual(mob.benches.map((b) => [b.id, b.definida]), [["interface", false], ["api", true], ["publicacao", false]]);
+  assert.deepEqual(mob.benches.map((b) => [b.id, b.name, b.definida]), [["interface", "Interface", true], ["api", "API", true], ["publicacao", "Publicação", true]]);
+  const fe = loadBancadas(BANCADAS).bancadas.find((b) => b.id === "front-end")!;
+  assert.deepEqual(mob.benches[0].steps.map((s) => s.t), fe.etapas, "a Interface do mobile usa a definição do Front-end");
   const hw = m.create({ name: "Estufa", kind: "hardware" });
   assert.deepEqual(hw.benches.map((b) => b.id), ["esquematico", "firmware", "placa"]);
-  assert.ok(hw.benches.every((b) => !b.definida && b.progress.total === 0));
+  assert.ok(hw.benches.every((b) => b.definida && b.progress.total > 0));
 
   // mesmo nome: pasta própria
   const again = m.create({ name: "Loja da Ana", kind: "web" });
@@ -190,7 +192,7 @@ test("mensagem no modo demo: o Commander responde no chat do projeto e o custo r
   assert.throws(() => m.send(p.id, "x".repeat(20_001)), (e: any) => e.status === 413);
 });
 
-test("decisão: menu abre o plano, aprovação do plano vira decisão do projeto e o Implementer grava na pasta do projeto", async () => {
+test("decisão: menu apresenta o diagrama, tarefa abre o plano, aprovação vira decisão do projeto e o Implementer grava na pasta do projeto", async () => {
   const { m } = setup();
   const p = m.create({ name: "Fluxo", kind: "web" });
   const kickoff = p.messages[0];
@@ -198,6 +200,13 @@ test("decisão: menu abre o plano, aprovação do plano vira decisão do projeto
   let after = lastSeq(m, p.id);
   m.decide(p.id, { messageId: kickoff.id, answer: "Mapear o fluxo de uso" });
   assert.equal(m.view(p.id).messages[0].ask?.picked, "Mapear o fluxo de uso");
+  // o menu do front pede diagramas: no modo demo o Commander apresenta o fluxo (sem abrir tarefa)
+  const dg = await waitFor(m, p.id, (e) => e.type === "diagram", after);
+  assert.equal(dg.diagram.kind, "flow");
+  await waitFor(m, p.id, (e) => e.type === "message" && e.message.diagram?.id === dg.diagram.id, after);
+  for (let i = 0; i < 100 && (m as any).lives.get(p.id)?.chat?.session.isBusy; i++) await new Promise((ok) => setTimeout(ok, 20));
+  after = lastSeq(m, p.id);
+  m.send(p.id, "Implemente a página inicial do projeto");
   const ap = await waitFor(m, p.id, (e) => e.type === "message" && e.message.ask?.kind === "approval" && !e.message.ask.picked, after);
   assert.equal(m.view(p.id).status, "waiting");
   after = lastSeq(m, p.id);
@@ -231,7 +240,6 @@ test("bancada roda com o agente principal, grava só em gravarEm na pasta do pro
   assert.match(node.system, /01-api-design-rest-openapi/, "índice das skills do agente no prompt");
   assert.match(benchTask({ name: "Pedidos", kind: "web", summary: "", decisions: [] } as any, def, { decisions: [{ q: "Pagamento", a: "Pix", at: 0 }] } as any, ""), /Pagamento: Pix/);
 
-  await assert.rejects(m.startBench(p.id, "front-end"), (e: any) => e.status === 409 && /definição/.test(e.message));
   await assert.rejects(m.startBench(p.id, "nao-tem"), (e: any) => e.status === 404);
 
   const after = lastSeq(m, p.id);
@@ -318,7 +326,8 @@ test("HTTP: rotas de projetos, SSE com Last-Event-ID, chave só local, saúde, b
     assert.deepEqual(health.body, { ok: true, protocol: 1, mode: "demo", hasKey: false, projects: 0 });
 
     const lib = await call("GET", "/api/bancadas");
-    assert.deepEqual(lib.body.bancadas.map((b: any) => b.id).sort(), ["api", "banco-de-dados"]);
+    assert.deepEqual(lib.body.bancadas.map((b: any) => b.id).sort(), ["api", "banco-de-dados", "esquematico", "firmware", "front-end", "placa", "publicacao"]);
+    assert.deepEqual(lib.body.issues, []);
     assert.ok(lib.body.bancadas.every((b: any) => b.agentes.filter((x: any) => x.principal).length === 1));
     assert.ok(!JSON.stringify(lib.body).includes(BANCADAS), "sem caminho absoluto");
 
@@ -344,7 +353,7 @@ test("HTTP: rotas de projetos, SSE com Last-Event-ID, chave só local, saúde, b
     assert.equal(trav.status, 403);
     assert.ok(!JSON.stringify(trav.body).includes(dir));
     assert.equal((await call("GET", `/api/projects/${id}/file?path=${encodeURIComponent(join(dir, "armes.db"))}`)).status, 403);
-    assert.equal((await call("POST", `/api/projects/${id}/benches/front-end/start`)).status, 409);
+    assert.equal((await call("POST", `/api/projects/${id}/benches/nao-tem/start`)).status, 404);
     assert.equal((await call("POST", `/api/projects/${id}/messages`, { text: "" })).status, 400);
     assert.equal((await call("POST", `/api/projects/${id}/decision`, { answer: "Pix" })).status, 400);
 

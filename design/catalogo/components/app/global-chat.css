@@ -111,3 +111,24 @@
 
 .gchat .gc-title strong { display: none; }
 .gchat .gc-title span { font-size: var(--fs-14); color: var(--ink); font-weight: 600; }
+
+/* ── modo real (núcleo): parar, aviso único, origem da mensagem, envio que falhou ── */
+.gc-stop { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font-size: var(--fs-12); font-weight: 600; flex: none; transition: background var(--dur-2) var(--ease-out); }
+.gc-stop:hover { background: var(--surface-3); }
+.gc-stop[hidden] { display: none; }
+.gc-stop[disabled] { opacity: .45; pointer-events: none; }
+.gc-note { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0 var(--s-4) var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-12); line-height: 1.5; }
+.gc-note[hidden] { display: none; }
+.gc-note svg { flex: none; margin-top: 2px; }
+.gc-note span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gc-note a { flex: none; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.gc-note.is-warn { background: var(--st-run-bg); color: var(--st-run-fg); }
+.gc-note.is-err { background: var(--st-error-bg); color: var(--st-error-fg); }
+.gc-note.is-warn a, .gc-note.is-err a { color: inherit; }
+.gc-note__x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-chip); color: inherit; }
+.gc-note__x:hover { background: var(--surface-3); }
+.gm__from { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: var(--fs-12); font-weight: 500; }
+.gm--ai .gm__t--sys { color: var(--ink-2); font-size: var(--fs-12); }
+.gm__st { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 88%; color: var(--ink-3); font-size: var(--fs-12); }
+.gm__st.is-err { color: var(--st-error-fg); }
+.gm__st button { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

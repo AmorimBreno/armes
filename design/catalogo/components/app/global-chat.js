@@ -18,6 +18,8 @@
 (function (g) {
   "use strict";
   const AD = g.AppData;
+  /* modo real (core-link.js): mensagens, perguntas e respostas vêm do núcleo pelo SSE; a IA de exemplo abaixo não roda */
+  const LIVE = () => !!(AD && AD.live && AD.core);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const reduced = () => (g.ArmesMotion ? g.ArmesMotion.reduce() : matchMedia("(prefers-reduced-motion: reduce)").matches);
   const ico = (n, s) => (g.ArmesIcons ? g.ArmesIcons.svg(n, { size: s || 20 }) : "");
@@ -25,6 +27,7 @@
   const clip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
   const NEXT = { opts: ["Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"], runs: ["arquitetura", "fluxo", "plano"] };
   const SUGGEST = ["Mostrar a arquitetura", "Resumir o andamento", "Mostrar o fluxo", "Qual a vibe do projeto?"];
+  const SUGGEST_LIVE = ["Resumir o andamento", "Montar o plano de execução", "Explicar a estrutura do projeto", "O que falta fazer?"];
   const plural = (n, a, b) => n + " " + (n === 1 ? a : b);
   const STICK_PX = 48;   // a menos de 48 px do fim, a rolagem acompanha a resposta
   let seq = 0;
@@ -33,6 +36,7 @@
      A pergunta vem da própria bancada (b.pending) ou já está numa mensagem do projeto (ask.pending); sem nenhuma das duas, uma pergunta genérica. */
   const openAsk = (p, bid) => p.messages.some((m) => m.ask && !m.ask.picked && m.ask.bench === bid);
   function ensurePending(p) {
+    if (LIVE()) return;   // no modo real a pergunta da bancada já é uma mensagem do núcleo (com id)
     p.benches.forEach((b) => {
       if (b.state !== "waiting" || openAsk(p, b.id)) return;
       const d = b.pending && b.pending.q ? b.pending : { q: "Como seguimos em " + b.name + "?", opts: ["Seguir o plano", "Ajustar o plano"] };
@@ -122,10 +126,12 @@
     root.innerHTML =
       '<div class="gc-head"><span class="gc-blob" data-blob></span>' +
       '<div class="gc-title"><strong data-name></strong><span>Assistente</span></div>' +
-      '<button class="gc-ib" type="button" data-new aria-label="Nova conversa" title="Nova conversa" aria-expanded="false" aria-controls="gcn-' + uid + '">' + ico("plus") + "</button>" +
+      '<button class="gc-stop" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar o chat e as bancadas deste projeto">' + ico("stop", 16) + "<span>Parar</span></button>" +
+      '<button class="gc-ib" type="button" data-new aria-label="Nova conversa" title="Nova conversa" aria-expanded="false" aria-controls="gcn-' + uid + '"' + (LIVE() ? " hidden" : "") + ">" + ico("plus") + "</button>" +
       (floating ? '<button class="gc-ib" type="button" data-close aria-label="Fechar chat" title="Fechar (Esc)">' + ico("close") + "</button>" : "") + "</div>" +
       '<div class="gc-confirm" id="gcn-' + uid + '" data-confirm hidden role="group" aria-label="Confirmar nova conversa"><span>Começar uma nova conversa? A conversa atual será apagada.</span><div class="gc-confirm__acts"><button type="button" class="is-primary" data-new-yes>Apagar e começar</button><button type="button" data-new-no>Cancelar</button></div></div>' +
       '<div class="gc-log" role="log" aria-live="polite" aria-label="Mensagens" tabindex="0" data-log></div>' +
+      '<div class="gc-note" data-note role="status" hidden></div>' +
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
       '<textarea rows="1" data-input placeholder="Pergunte ou peça algo" aria-label="Mensagem para a IA"></textarea>' +
@@ -133,7 +139,7 @@
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form></div>";
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
-    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]");
+    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]");
     /* "+" Nova conversa pede confirmação em linha: abrir leva o foco para a ação; cancelar (botão, "+" de novo ou Esc) devolve o foco ao "+" */
     const askNew = (open, refocus) => {
       confirmEl.hidden = !open; newBtn.setAttribute("aria-expanded", String(open));
@@ -158,6 +164,8 @@
     const mood = (s) => { if (blob) try { blob.setState(s); } catch (e) {} };
 
     const proj = () => AD.get(st.pid);
+    /* modo real: "Pensando" enquanto o núcleo não começa a escrever a resposta do chat */
+    const liveTyping = () => { if (!LIVE()) return null; const p = proj(); if (!p || !p._chat || !p._chat.thinking) return null; return p.messages.some((m) => m.streaming && !m.bench) ? null : p._chat.thinking; };
     const ctxNow = () => (o.getContext ? o.getContext() || {} : {});
     function pickProject(id) { return id || ctxNow().projectId || AD.current || (AD.projects[0] && AD.projects[0].id) || null; }
 
@@ -178,9 +186,12 @@
       const p = AD.get(d.projectId), b = p && p.benches.find((x) => x.id === d.benchId);
       return b && b.diagrams.find((x) => x.id === d.id) || { id: d.id, title: "Diagrama", kind: "architecture" };
     }
-    const sigOf = (m) => (m.ask ? m.ask.picked || "" : "");
+    /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
+    const sigOf = (m) => (m.ask ? m.ask.picked || "" : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
+    const benchName = (bid) => { const p = proj(), b = p && bid && p.benches.find((x) => x.id === bid); return b ? b.name : ""; };
     function askHtml(m, pop) {
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
+      if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
       if (a.picked) return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong></span></div>";
       return '<div class="' + cls + '"><span class="gask__q" id="' + id + '">' + esc(a.q) + '</span><div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
         a.opts.map((x) => '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '">' + esc(x) + "</button>").join("") + '</div><button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
@@ -188,9 +199,14 @@
     function msgInner(m, pop) {
       if (m.from === "me") {
         const n = m.ctx ? m.ctx.length : 0;
-        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>";
+        let st = "";
+        if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + '</span><button type="button" data-retry>Tentar de novo</button></span>';
+        else if (m.discarded) st = '<span class="gm__st">Descartada ao parar</span>';
+        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
       }
-      let h = m.t ? '<p class="gm__t">' + esc(m.t) + "</p>" : "";
+      const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>" : "";
+      if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
+      let h = from + (m.t ? '<p class="gm__t' + (m.system ? " gm__t--sys" : "") + '">' + esc(m.t) + "</p>" : "");
       if (m.diagram) {
         const dg = findDiagram(m.diagram);
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
@@ -255,7 +271,11 @@
       const was = st.ready; if (quiet) st.ready = false;
       if (!(st.conv && st.conv.live != null)) liveEl = liveText = null;
       const p = proj(), c = st.conv, msgs = p ? p.messages : [], want = [];
-      if (!msgs.length && !(c && (c.typing || c.live != null))) {
+      const lt = liveTyping();
+      if (LIVE()) {
+        if (!msgs.length && !lt) { emptyEl.innerHTML = "<h3>Como posso ajudar" + (p ? " em " + esc(p.name) : "") + "?</h3><p>Peça um plano, uma explicação ou uma mudança no projeto. A resposta aparece aqui.</p>"; want.push(emptyEl); }
+        else { msgs.forEach((m) => want.push(nodeFor(m))); if (lt) { typEl.textContent = lt; want.push(typEl); } }
+      } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
         emptyEl.innerHTML = "<h3>Como posso ajudar" + (p ? " em " + esc(p.name) : "") + "?</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
         want.push(emptyEl);
       } else {
@@ -270,10 +290,47 @@
     }
     function sugg() {
       const busy = !!(st.conv && st.conv.busy);
-      suggEl.innerHTML = SUGGEST.map((s) => '<button type="button" data-s="' + esc(s) + '"' + (busy ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
+      suggEl.innerHTML = (LIVE() ? SUGGEST_LIVE : SUGGEST).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (busy ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
+    }
+    /* ── modo real: aviso único acima da caixa de mensagem (erro, ligação caída, aviso do núcleo, modo demonstração) ── */
+    let noteKey = "";
+    function paintNote() {
+      if (!LIVE() || st.dead) return;
+      const p = proj(), down = AD.conn && AD.conn.state === "down", n = p && p._notice, h = AD.health;
+      let lvl = null, txt = "", act = "";
+      if (st.err) { lvl = "err"; txt = st.err; }
+      else if (down) { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
+      else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
+      else if (st.flash) { lvl = "info"; txt = st.flash; }
+      else if (h && h.mode === "demo") { lvl = "info"; txt = "Respostas simuladas: sem a chave do OpenRouter, o Armes roda em modo demonstração."; act = '<a href="#/settings">Adicionar chave</a>'; }
+      const key = lvl + "|" + txt + "|" + act;
+      if (key === noteKey) return; noteKey = key;
+      noteEl.hidden = !lvl; noteEl.className = "gc-note" + (lvl ? " is-" + lvl : "");
+      noteEl.setAttribute("role", lvl === "err" ? "alert" : "status");
+      noteEl.innerHTML = lvl ? ico(lvl === "info" ? "info" : "warning", 14) + "<span>" + esc(txt) + "</span>" + act + (st.err ? '<button type="button" class="gc-note__x" data-note-x aria-label="Fechar aviso" title="Fechar aviso">' + ico("close", 12) + "</button>" : "") : "";
+    }
+    function liveErr(t) { st.err = t || null; paintNote(); }
+    function say(t) { st.flash = t; paintNote(); clearTimeout(st.flashT); st.flashT = later(() => { st.flash = null; paintNote(); }, 5000); }
+    function moodLive() {
+      const p = proj(); if (!p) return;
+      const streaming = p.messages.some((m) => m.streaming && !m.bench), lt = liveTyping();
+      mood(streaming ? "coding" : lt ? "thinking" : "idle");
+      if (streaming || lt) log.setAttribute("aria-busy", "true"); else log.removeAttribute("aria-busy");
+    }
+    function liveMsg(d) {
+      if (st.dead) return;
+      if (d.kind === "tick" && d.msg) {
+        if (hidden()) { st.dirty = true; return; }
+        const el = els.get(d.msg), lv = el && el.querySelector("[data-live]");
+        if (lv) { lv.textContent = d.msg.t; if (st.stick) toEnd(); return; }
+      }
+      if (d.kind === "new" && d.msg && d.msg.from === "me") st.err = null;
+      render(); head(); fit(); syncAsks(); moodLive(); paintNote();
+      if (st.stick && !hidden()) toEnd();
     }
     function head() {
       const p = proj(), busy = !!(st.conv && st.conv.busy);
+      if (LIVE()) stopBtn.hidden = !(p && AD.core.busy(p.id));
       $("[data-name]").textContent = p ? p.name : "Sem projeto";
       newBtn.disabled = busy || !(p && p.messages.length);
       if (newBtn.disabled && !confirmEl.hidden) askNew(false);
@@ -306,6 +363,13 @@
     /* ── envio ── */
     function send(text) {
       const p = proj(), c = st.conv; text = (text || "").trim(); if (!p || !c || !text || c.busy) return;
+      if (LIVE()) {   // modo real: POST /messages; a mensagem aparece na hora e a resposta chega pelo SSE (com o núcleo ocupado, ela entra na fila)
+        const sel = st.selection.map((x) => x.title).filter(Boolean);
+        const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
+        input.value = ""; c.draft = ""; st.stick = true;
+        AD.core.send(p.id, body).catch(() => {});
+        fit(); return;
+      }
       const ctx = ctxNow(), ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
       p.messages.push(m); input.value = ""; c.draft = ""; st.stick = true;
       if (!confirmEl.hidden) askNew(false);
@@ -319,6 +383,13 @@
       const t = e.target, p = proj(), c = st.conv;
       let x;
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
+      if ((x = t.closest("[data-retry]")) && LIVE()) { const m = msgOf(x); if (p && m) { x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); } return; }
+      if ((x = t.closest("[data-stop]")) && LIVE()) {
+        if (!p) return; x.disabled = true;
+        AD.core.stop(p.id).then((r) => { x.disabled = false; liveErr(null); say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
+          (err) => { x.disabled = false; liveErr(err.message || "Não consegui parar."); });
+        return;
+      }
       if ((x = t.closest("[data-dg]"))) {
         const m = msgOf(x);
         if (m && m.diagram) AD.emit("open-diagram", { projectId: m.diagram.projectId, benchId: m.diagram.benchId, diagramId: m.diagram.id });
@@ -332,6 +403,11 @@
       if ((x = t.closest("[data-ok]"))) {
         const card = x.closest(".gask"), pick = card.querySelector('[data-o][aria-pressed="true"]'), m = msgOf(card);
         if (!p || !c || !m || !pick || c.busy) return;
+        if (LIVE()) {   // modo real: POST /decision (menu envia o pedido ao chat; aprovação e permissão destravam o núcleo)
+          x.disabled = true; st.stick = true;
+          AD.core.decide(p.id, m, pick.dataset.o).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); });
+          return;
+        }
         const a = m.ask; a.picked = pick.dataset.o;
         const b = p.benches.find((k) => k.id === a.bench) || p.benches[0];
         if (a.menu) {   // menu de próximos passos: executa o pedido escolhido, sem registrar decisão
@@ -361,6 +437,7 @@
         if (!p || !c || c.busy) return;
         restart(p); els.clear(); clearEmbeds(); head(); render(true); st.stick = true; log.scrollTop = 0; input.focus(); return;
       }
+      if (t.closest("[data-note-x]")) { liveErr(null); input.focus({ preventScroll: true }); return; }
       if (t.closest("[data-close]")) { api.close(); return; }
       if (t.closest("[data-ctx-rm]")) { st.selection = []; renderCtx(); input.focus(); }
     });
@@ -381,6 +458,16 @@
     const offCur = AD.on("current", (id) => { if (!fixed && id && id !== st.pid) api.setProject(id); });
     /* decisão registrada em outra tela montada (ex.: bancada que voltou a andar): atualiza o cabeçalho */
     const offDec = AD.on("decision", () => head());
+    /* modo real: o que o núcleo manda pelo SSE (core-link.js) */
+    const offLive = [];
+    if (LIVE()) {
+      const mine = (d) => d && d.projectId === st.pid;
+      offLive.push(AD.on("messages", (d) => { if (mine(d)) liveMsg(d); }));
+      offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
+      offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
+      offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
+      offLive.push(AD.on("projects", () => { if (!st.dead && proj()) head(); }));
+    }
 
     /* ── API ── */
     function detach() {
@@ -423,7 +510,8 @@
         else input.value = "";
         log.textContent = ""; liveEl = liveText = null;
         head(); fit(); render(true); renderCtx();
-        if (st.conv && st.conv.busy) { mood(st.conv.live != null ? "coding" : "thinking"); log.setAttribute("aria-busy", "true"); } else { mood("idle"); log.removeAttribute("aria-busy"); }
+        if (LIVE()) { st.err = null; noteKey = ""; moodLive(); paintNote(); }
+        else if (st.conv && st.conv.busy) { mood(st.conv.live != null ? "coding" : "thinking"); log.setAttribute("aria-busy", "true"); } else { mood("idle"); log.removeAttribute("aria-busy"); }
         st.ready = true; if (!hidden()) toEnd();
       },
       destroy() {
@@ -431,7 +519,7 @@
         st.dead = true; st.timers.forEach(clearTimeout); st.timers = [];
         if (st.raf) cancelAnimationFrame(st.raf);
         if (ro) ro.disconnect();
-        offSel(); offCur(); offDec(); detach(); clearEmbeds();
+        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds();
         if (blob) try { blob.destroy(); } catch (e) {}
         root.remove();
       }

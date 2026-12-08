@@ -1,0 +1,39 @@
+# Bancada Front-end (web) e Interface (mobile). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+# No mobile a instância se chama "Interface" e usa esta mesma definição (mapeamento em src/projects/manager.ts, BANCADAS_DO_TIPO).
+id: front-end
+nome: Front-end
+nomeCurto: Front-end
+icone: layout
+versao: 1
+descricao: Monta as telas do projeto (web ou celular) com estados de carregando, vazio e erro, acessibilidade e testes dos componentes.
+tipos: [web, mobile]
+etapas:
+  - Levantar as telas e o fluxo
+  - Montar os componentes e o layout
+  - Ligar as telas à API
+  - Tratar carregando, vazio e erro
+  - Testar e revisar acessibilidade
+skills:
+  dir: ../ecc/skills
+  usar:
+    - 05-tdd-contract-verification
+    - 06-error-handling-observability
+    - 08-code-review-anti-slop
+    - 10-performance-resource-bounds
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    skills: [05-tdd-contract-verification, 06-error-handling-observability]
+    gravarEm: [src/**, app/**, public/**, test/**, index.html, package.json]
+    prompt: |
+      Você implementa a interface do projeto: no web, páginas e componentes; no celular, as telas do app. Comece pelo fluxo de telas,
+      depois os componentes, e ligue cada tela à API pelo contrato que já existir (não invente rotas). Toda tela tem os estados
+      carregando, vazio e erro, funciona no teclado e tem rótulos acessíveis. Escreva testes dos componentes e só encerre com eles passando.
+      Não grave fora de src/, app/, public/ e test/.
+  - id: revisor
+    papel: revisor
+    skills: [08-code-review-anti-slop, 10-performance-resource-bounds]
+    prompt: |
+      Você revisa a interface entregue: estados que faltam, acessibilidade (rótulos, foco, contraste), repetição, dependências
+      desnecessárias e listas sem limite. Só lê; devolve uma lista curta e priorizada.

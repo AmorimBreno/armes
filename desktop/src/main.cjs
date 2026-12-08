@@ -2,12 +2,13 @@
 /* Armes · processo principal do app de desktop.
    O design inteiro (design/catalogo) é servido pelo protocolo próprio armes://app/, copiado para
    renderer/ por scripts/sync-ui.mjs (com as fontes locais). Nada depende de internet para abrir. */
-const { app, BrowserWindow, protocol, net, shell, Menu, nativeTheme, ipcMain, session, screen } = require("electron");
+const { app, BrowserWindow, protocol, net, shell, Menu, nativeTheme, ipcMain, session, screen, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const keystore = require("./keystore.cjs");
 const draft = require("./draft.cjs");
+const { createCore } = require("./core.cjs");
 
 const TEST = process.env.ARMES_TEST === "1";
 const ROOT = path.join(__dirname, "..");
@@ -49,6 +50,7 @@ function saveState() {
 }
 
 let win = null;
+let core = null; // núcleo (servidor do harness) em processo filho: core.cjs
 
 function pickBounds() {
   const wa = screen.getPrimaryDisplay().workArea;
@@ -102,6 +104,7 @@ function createWindow() {
       spellcheck: false,
       backgroundThrottling: !TEST, // só nos testes: se um jogo/outro app em tela cheia minimizar a janela, a página segue "visível" (rAF rodando) e a medição não trava
       offscreen: TEST && process.env.ARMES_OFFSCREEN === "1", // só nos testes, opt-in (launch({ offscreen: true })): renderiza fora da tela, sem janela de verdade; imune a minimizar/cobrir e não aparece por cima do que a pessoa estiver fazendo
+      // A URL e o token do núcleo NÃO vão por aqui (a linha de comando do renderizador é visível a outros processos): o preload pede por IPC.
       additionalArguments: TEST ? ["--armes-test", ...(process.env.ARMES_FIRST_RUN === "1" ? ["--armes-first-run"] : [])] : [],
     },
   });
@@ -211,7 +214,7 @@ function registerProtocol() {
     if (file.endsWith(".html")) {
       try {
         const html = localFonts(await fs.promises.readFile(file, "utf8"));
-        return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP, ...noCache } });
+        return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp(), ...noCache } });
       } catch { return new Response("Not found", { status: 404 }); }
     }
     try {
@@ -223,8 +226,9 @@ function registerProtocol() {
   });
 }
 
-/* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor). */
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
+/* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor).
+   connect-src libera só o núcleo (http://127.0.0.1:<porta>), conhecido depois de core.start(): a janela só carrega depois disso. */
+const csp = () => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'" + (core && core.url ? " " + core.url : "") + "; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 function setupSession() {
   const ses = session.defaultSession;
@@ -242,6 +246,15 @@ function setupSession() {
 
 /* ── IPC ── */
 ipcMain.on("armes:theme", (_e, t) => applyTheme(t));
+// O preload pergunta (síncrono, ao carregar) onde está o núcleo e qual o token desta abertura. Só a página armes://app/ recebe.
+const fromAppFrame = (e) => {
+  const u = (e.senderFrame && typeof e.senderFrame.url === "string" && e.senderFrame.url) || (e.sender && e.sender.getURL && e.sender.getURL()) || "";
+  return u.startsWith(ORIGIN + "/");
+};
+ipcMain.on("armes:core:info", (e) => {
+  const ok = fromAppFrame(e) && core && core.url;
+  e.returnValue = ok ? { url: core.url, token: core.token, state: core.status.state } : { url: null, token: null, state: core ? core.status.state : "off" };
+});
 if (TEST) {
   ipcMain.handle("armes:metrics", () => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, name: m.name, cpu: m.cpu.percentCPUUsage, idle: m.cpu.idleWakeupsPerSecond, ws: m.memory.workingSetSize, priv: m.memory.privateBytes || 0, peak: m.memory.peakWorkingSetSize })));
   ipcMain.handle("armes:gpu", () => app.getGPUFeatureStatus());
@@ -257,17 +270,33 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     win.focus();
   });
   app.setAppUserModelId("br.com.armes.desktop");
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Programas que o app abrir (o navegador, ao clicar num link) não devem herdar a pasta do executável: ela ficaria travada.
     try { process.chdir(app.getPath("home")); } catch { /* segue na pasta atual */ }
     const fromApp = (e) => !!(e.senderFrame && typeof e.senderFrame.url === "string" && e.senderFrame.url.startsWith(ORIGIN + "/"));
-    keystore.register(fromApp);
+    // Cofre da chave (keystore.cjs) com um passo a mais: salvou ou removeu, o núcleo fica sabendo na hora.
+    const guard = (fn) => async (e, ...a) => (fromApp(e) ? fn(...a) : { ok: false, reason: "origem" });
+    ipcMain.handle("armes:key:status", guard(() => keystore.status()));
+    ipcMain.handle("armes:key:save", guard(async (raw, opts) => { const r = await keystore.save(raw, opts); if (r && r.ok && core) await core.pushKey(); return r; }));
+    ipcMain.handle("armes:key:clear", guard(async () => { const r = keystore.clear(); if (r && r.ok && core) await core.pushKey(); return r; }));
     draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
     setupSession();
     buildMenu();
+    // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre em modo demonstração.
+    core = createCore({ app, appRoot: ROOT, keystore });
+    core.onStatus((s) => {
+      if (win && !win.isDestroyed()) win.webContents.send("armes:core:status", { state: s.state, url: s.url });
+      if (s.state === "down" && !TEST) {
+        dialog.showMessageBox({ type: "warning", title: "Armes", message: "O núcleo do Armes parou.", detail: "Ele caiu, foi reiniciado uma vez e caiu de novo. Feche e abra o Armes: os projetos e o histórico ficam salvos." }).catch(() => {});
+      }
+    });
+    await core.start();
     createWindow();
     app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on("window-all-closed", () => app.quit());
+  // Fechou o app: o núcleo vai junto (se o app morrer sem passar aqui, o core-watchdog.cjs fecha o núcleo pelo stdin).
+  app.on("will-quit", () => { if (core) core.stop(); });
+  process.on("exit", () => { if (core) core.stop(); });
 }
