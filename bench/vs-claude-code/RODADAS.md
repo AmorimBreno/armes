@@ -112,3 +112,7 @@ Leitura honesta:
 - h6-depsolve (CDCL/aprendizado de cláusulas) e h9-sql continuam sendo o que falta; o Claude Code (100%, n=9, nuvem, effort medium) segue acima, mas com n pequeno e ambiente diferente.
 - Não medido (teto de gasto): cascata Haiku para Sonnet só nas falhas; reps adicionais para separar 81% de 85%.
 - Gasto: rodada 9 ~US$ 2,7 no OpenRouter do Armes (teto 3) mais US$ 0,86 do Pi medium (teto 1).
+
+## Rodada 10 (PC, 2026-12-08): v17 depois de ligar `profile.ts` (commit 41030a2)
+
+Armes v17 via OpenRouter, Haiku 5.5, h2/h6/h9, 3 réplicas, `data/pc-v17-perfil.jsonl`. **6/9 (67%)**: h2 3/3, h6 1/3, h9 2/3; US$ 0,50 no total (média US$ 0,055 por execução, h9 #0 custou US$ 0,275). Referência anterior da v17: 21/30 (70%). Sem regressão distinguível (n=9, IC largo). Só mede o caminho do bench (`live.ts` com o perfil); o `toolTask` do app não foi medido com modelo real.
