@@ -33,7 +33,7 @@ export interface TurnResult {
 export interface TurnDriver {
   /** id do modelo, para exibir */
   readonly model: string;
-  turn(ctx: Context, o: { signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<TurnResult>;
+  turn(ctx: Context, o: { signal?: AbortSignal; onDelta?: (text: string) => void; onActivity?: () => void }): Promise<TurnResult>;
 }
 
 export interface AgentLoopOptions {
@@ -69,6 +69,8 @@ export interface AgentLoopOptions {
   maxRetries?: number;
   /** primeira espera entre repetições (padrão 5 s, dobra até 60 s, com variação) */
   retryBaseMs?: number;
+  /** sem nenhum evento do stream por tanto tempo (ms), o turno é abortado e tratado como falha de infraestrutura (repete); padrão 180000, 0 = desliga */
+  idleTimeoutMs?: number;
 }
 
 export interface AgentLoopHooks {
@@ -147,8 +149,23 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
     let streamed = false;
     const onDelta = h.onDelta && ((d: string) => { streamed = true; h.onDelta!(d); });
     let error: string, infra: boolean, retryAfterMs: number | undefined, cause: unknown;
+    const idleMs = o.idleTimeoutMs ?? 180_000;
+    const inner = new AbortController();
+    const onOuterAbort = () => inner.abort();
+    o.signal?.addEventListener("abort", onOuterAbort, { once: true });
+    let idled = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (!idleMs) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { idled = true; inner.abort(); }, idleMs);
+    };
+    arm();
     try {
-      const res = await driver.turn(ctx, { signal: o.signal, onDelta });
+      const res = await driver.turn(ctx, { signal: inner.signal, onDelta, onActivity: arm });
+      if (idled && !o.signal?.aborted) {
+        r.apiErrorCostUsd += res.usage.costUsd;
+        throw new Error(`timeout: sem resposta do modelo em ${Math.round(idleMs / 1000)} s`);
+      }
       if (res.message.stopReason !== "error" || o.signal?.aborted) return res;
       r.apiErrorCostUsd += res.usage.costUsd;
       error = res.message.errorMessage ?? "erro do provedor";
@@ -156,12 +173,16 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
     } catch (err) {
       if (o.signal?.aborted) throw err;
       cause = err;
+      if (idled && !(err instanceof Error && /^timeout:/.test(err.message))) err = new Error(`timeout: sem resposta do modelo em ${Math.round(idleMs / 1000)} s`);
       error = err instanceof Error ? err.message : String(err);
       if (err instanceof ProviderError) {
         r.apiErrorCostUsd += err.usage?.costUsd ?? 0;
         retryAfterMs = err.retryAfterMs;
         infra = err.retryable || classifyFailure(error, err.status) === "infra";
       } else infra = classifyFailure(error) === "infra";
+    } finally {
+      clearTimeout(timer);
+      o.signal?.removeEventListener("abort", onOuterAbort);
     }
     if (!infra || streamed || attempt > max) throw new AgentLoopError(error, r, cause);
     const waitMs = backoffMs(attempt, { attempts: max, baseMs, maxMs: 60_000 }, retryAfterMs);

@@ -50,6 +50,8 @@ export interface TurnRequest {
   context: Context;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
+  /** chamado a cada evento do stream (texto, raciocínio, chamada de ferramenta): marca que o provedor está vivo */
+  onActivity?: () => void;
 }
 
 export interface Provider {

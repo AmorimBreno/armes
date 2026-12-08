@@ -79,3 +79,48 @@ test("saldo: menor entre chave e conta; /credits negado não é fatal", async ()
   assert.deepEqual(await readBalance("k", fake({ limit_remaining: null }, null)), { saldo: null });
   assert.match((await readBalance("k", fake(null, null, 401))).fatal, /401/);
 });
+
+test("timeout de ociosidade: stream parado é abortado e o turno repete; atividade reinicia o relógio", async () => {
+  let calls = 0;
+  const hang: TurnDriver = {
+    model: "falso",
+    async turn(_ctx, t) {
+      calls++;
+      if (calls === 1) {
+        // não manda nenhum evento: só termina quando o loop aborta
+        await new Promise<void>((ok) => t.signal?.addEventListener("abort", () => ok(), { once: true }));
+        return { message: msg("aborted"), usage: usage(0.02) };
+      }
+      return { message: msg("stop"), usage: usage(0.01) };
+    },
+  };
+  const r = await runAgentLoop(hang, { ...opts, idleTimeoutMs: 30 }, exec);
+  assert.equal(r.stopReason, "concluiu");
+  assert.deepEqual([r.apiRetries, calls, r.costUsd, r.apiErrorCostUsd], [1, 2, 0.01, 0.02]);
+
+  // lento mas vivo: eventos a cada 20 ms por 100 ms com limite de 50 ms não estouram
+  const slow: TurnDriver = {
+    model: "falso",
+    async turn(_ctx, t) {
+      for (let i = 0; i < 5; i++) { await new Promise((ok) => setTimeout(ok, 20)); t.onActivity?.(); }
+      return { message: msg("stop"), usage: usage(0.01) };
+    },
+  };
+  const s = await runAgentLoop(slow, { ...opts, idleTimeoutMs: 50 }, exec);
+  assert.deepEqual([s.stopReason, s.apiRetries], ["concluiu", 0]);
+});
+
+test("timeout de ociosidade: Parar (signal externo) continua sendo interrupção, não repetição", async () => {
+  const ac = new AbortController();
+  const d: TurnDriver = {
+    model: "falso",
+    async turn(_c, t) {
+      setTimeout(() => ac.abort(), 5);
+      await new Promise<void>((ok) => t.signal?.addEventListener("abort", () => ok(), { once: true }));
+      return { message: msg("aborted"), usage: usage(0) };
+    },
+  };
+  const r = await runAgentLoop(d, { ...opts, idleTimeoutMs: 5000, signal: ac.signal }, exec);
+  assert.equal(r.status, "aborted");
+  assert.equal(r.apiRetries, 0);
+});

@@ -65,7 +65,10 @@ export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: 
     model: model?.id ?? "?",
     async turn(ctx, t) {
       const stream = models.streamSimple(model, ctx, { reasoning, cacheRetention: "short", ...(sessionId ? { sessionId } : {}), ...(t.signal ? { signal: t.signal } : {}) });
-      for await (const ev of stream) if (t.onDelta && (ev as { type?: string }).type === "text_delta") t.onDelta((ev as { delta: string }).delta);
+      for await (const ev of stream) {
+        t.onActivity?.();
+        if (t.onDelta && (ev as { type?: string }).type === "text_delta") t.onDelta((ev as { delta: string }).delta);
+      }
       const a = await stream.result();
       return { message: a, usage: { input: a.usage.input, output: a.usage.output, cacheRead: a.usage.cacheRead, cacheWrite: a.usage.cacheWrite, costUsd: a.usage.cost.total } };
     },

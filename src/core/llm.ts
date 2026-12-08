@@ -215,7 +215,7 @@ export class Llm {
     return {
       model,
       turn: async (ctx, t) => {
-        const r = await turn({ model, reasoning, context: ctx, signal: t.signal, onDelta: t.onDelta });
+        const r = await turn({ model, reasoning, context: ctx, signal: t.signal, onDelta: t.onDelta, onActivity: t.onActivity });
         const u = r.usage;
         let usage = { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, costUsd: u.costUsd, estimated: u.costSource === "estimated" };
         if (u.input + u.output + u.cacheRead + u.cacheWrite === 0) {
