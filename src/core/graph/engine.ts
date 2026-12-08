@@ -146,6 +146,8 @@ export class GraphRun {
   }
 
   async run(): Promise<GraphOutcome> {
+    // checkpoint inicial: uma queda dentro do primeiro nó também permite retomar (o laço com ferramentas guarda o próprio histórico)
+    if (!this.opts.checkpoint) this.save();
     const r = await this.exec(this.g, this.root, [], { prefix: "", stopAt: null, signal: this.opts.signal, budgets: [] });
     this.root.status = r.kind === "done" ? "done" : "failed";
     if (r.kind !== "done") this.root.error = "reason" in r ? r.reason : r.kind;

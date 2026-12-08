@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "source": "everything-claude-code (curated MIT adaptation for Armes)",
+  "license": "MIT",
+  "zeroExecutionPolicy": true,
+  "blockedArtifacts": [
+    "architect.md",
+    "hooks.json",
+    ".mcp.json",
+    "mcp.json",
+    "*.sh",
+    "*.ps1",
+    "*.cmd",
+    "*.bat",
+    "*.exe",
+    "*.py",
+    "*.js",
+    "*.mjs",
+    "*.cjs"
+  ],
+  "items": [
+    {
+      "id": "01-api-design-rest-openapi",
+      "title": "Design de APIs REST e Contrato OpenAPI 3.1",
+      "path": "skills/01-api-design-rest-openapi.md",
+      "sha256": "cd9764fc50460cbaadb8f8ef2e1c5070abe046654566936e1c8b6b139d8aa279",
+      "lines": 43,
+      "estTokens": 716
+    },
+    {
+      "id": "02-authz-object-level-bola",
+      "title": "Autorização em Nível de Objeto e Função (BOLA/IDOR & BFLA)",
+      "path": "skills/02-authz-object-level-bola.md",
+      "sha256": "728345819003eb78dc04831672f0ba616a98f744cd9ef5a10ea1905006e72d0b",
+      "lines": 44,
+      "estTokens": 783
+    },
+    {
+      "id": "03-postgres-drizzle-patterns",
+      "title": "Padrões Postgres/PGlite e Drizzle ORM",
+      "path": "skills/03-postgres-drizzle-patterns.md",
+      "sha256": "a6a6e8f1bb1f474cf5070a79d4ba9fd2c6802b4eb2774023fde07a237f75649e",
+      "lines": 42,
+      "estTokens": 659
+    },
+    {
+      "id": "04-api-security-owasp",
+      "title": "Segurança de API OWASP na Borda (Validação, AuthN e Segredos)",
+      "path": "skills/04-api-security-owasp.md",
+      "sha256": "a18766db7a600d38e4663edd0c6feca7bcd9963a0622834f885c3235bfff0102",
+      "lines": 40,
+      "estTokens": 718
+    },
+    {
+      "id": "05-tdd-contract-verification",
+      "title": "TDD e Verificação de Contrato HTTP In-Process",
+      "path": "skills/05-tdd-contract-verification.md",
+      "sha256": "864730838833c4f0358d022419764acaa1eb9512638213e8bf6e9cfb1c9019ac",
+      "lines": 40,
+      "estTokens": 699
+    },
+    {
+      "id": "06-error-handling-observability",
+      "title": "Erros de Domínio RFC 9457, Logs Pino e Graceful Shutdown",
+      "path": "skills/06-error-handling-observability.md",
+      "sha256": "bf1a5cf3e5ba9c6a806c98138fa4a07a442c1759d98fd252d1d79e739c5c1057",
+      "lines": 49,
+      "estTokens": 770
+    },
+    {
+      "id": "07-safe-db-migrations",
+      "title": "Migrações Seguras de Banco de Dados (Expand-and-Contract)",
+      "path": "skills/07-safe-db-migrations.md",
+      "sha256": "2374fca31a18de832dfc795da930d6b01e01a8dac00ff5a739977b8fdfd4e747",
+      "lines": 37,
+      "estTokens": 673
+    },
+    {
+      "id": "08-code-review-anti-slop",
+      "title": "Revisão de Código Anti-Slop Baseada em Contraexemplo",
+      "path": "skills/08-code-review-anti-slop.md",
+      "sha256": "d2c5c85885e6c8834f74953358a03ef9e153908fd08d206b6debefaf62d76b61",
+      "lines": 46,
+      "estTokens": 722
+    },
+    {
+      "id": "09-madr-evolutionary-arch",
+      "title": "Arquitetura Evolutiva Monólito-Modular-Primeiro e MADR 4.0",
+      "path": "skills/09-madr-evolutionary-arch.md",
+      "sha256": "e91c1c802d2a6ed6ea9f0093075480cf54850cbea6f2256c66d9f3d85d2a5695",
+      "lines": 36,
+      "estTokens": 736
+    },
+    {
+      "id": "10-performance-resource-bounds",
+      "title": "Limites Estritos de Recursos, Timeouts e Complexidade",
+      "path": "skills/10-performance-resource-bounds.md",
+      "sha256": "ace934ab3a85d8cae32d5184929b5be82a8dec92f898f060e55003c242d4f9dd",
+      "lines": 46,
+      "estTokens": 741
+    }
+  ]
+}

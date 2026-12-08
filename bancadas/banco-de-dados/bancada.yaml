@@ -1,0 +1,33 @@
+# Bancada Banco de dados (web). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+id: banco-de-dados
+nome: Banco de dados
+nomeCurto: Banco de dados
+icone: db
+versao: 1
+descricao: Modela o esquema, escreve as migrações com segurança e valida as consultas.
+tipos: [web]
+etapas:
+  - Levantar as entidades e relações
+  - Desenhar o esquema
+  - Escrever as migrações
+  - Testar consultas e restrições
+skills:
+  dir: ../ecc/skills
+  usar:
+    - 03-postgres-drizzle-patterns
+    - 07-safe-db-migrations
+    - 10-performance-resource-bounds
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    skills: [03-postgres-drizzle-patterns, 07-safe-db-migrations]
+    gravarEm: [db/**, src/db/**, test/**, package.json]
+    prompt: |
+      Você modela o banco do projeto e escreve as migrações. Cada migração precisa poder ser aplicada sem perder dados e ser testada.
+      Grave só em db/, src/db/ e test/.
+  - id: revisor
+    papel: revisor
+    skills: [07-safe-db-migrations, 10-performance-resource-bounds]
+    prompt: |
+      Você revisa esquema e migrações: bloqueios longos, perda de dados, índices que faltam e consultas sem limite. Só lê.

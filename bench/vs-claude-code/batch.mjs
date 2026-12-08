@@ -73,3 +73,92 @@ export function estimateCost(jobs, prev, fallback = 0.15) {
   const all = mean(prev.filter((r) => /^(armesor|pi):/.test(r.arm ?? '')));
   return jobs.reduce((s, j) => s + (mean(prev.filter((r) => r.arm === j.arm)) ?? all ?? fallback), 0);
 }
+
+// ---- Lock/heartbeat e relatório de estado (docs/RESILIENCIA.md, P2 item 7) ----
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** PID vivo? EPERM significa que existe mas é de outro usuário. */
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; }
+}
+
+const readLock = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+/**
+ * Tenta pegar `<out>.lock`. Devolve { ok: true, handle, previous } ou { ok: false, reason, holder }.
+ * Lock com heartbeat recente (< staleMs) E PID vivo recusa; lock velho ou PID morto é retomado (previous = o lock antigo).
+ */
+export function acquireLock(file, { pid = process.pid, now = Date.now, alive = isPidAlive, staleMs = 60000, intervalMs = 10000 } = {}) {
+  const cur = fs.existsSync(file) ? readLock(file) : null;
+  let previous = null;
+  if (cur) {
+    const age = now() - (cur.heartbeat ?? cur.startedAt ?? 0);
+    if (cur.pid !== pid && age < staleMs && alive(cur.pid)) {
+      return { ok: false, holder: cur, reason: `já há um lote rodando neste --out (PID ${cur.pid}, última atividade há ${Math.round(age / 1000)} s, lock ${file})` };
+    }
+    previous = cur;
+  }
+  const startedAt = now();
+  const write = () => fs.writeFileSync(file, JSON.stringify({ pid, startedAt, heartbeat: now() }));
+  write();
+  const timer = setInterval(() => { try { write(); } catch {} }, intervalMs);
+  timer.unref?.();
+  return { ok: true, previous, handle: { file, pid, timer, beat: write } };
+}
+
+/** Para o heartbeat e remove o lock (só se ainda for nosso). */
+export function releaseLock(handle) {
+  if (!handle) return;
+  clearInterval(handle.timer);
+  const cur = readLock(handle.file);
+  if (!cur || cur.pid === handle.pid) { try { fs.rmSync(handle.file, { force: true }); } catch {} }
+}
+
+/** Mensagem de retomada quando o lock anterior estava morto. */
+export function staleNotice(previous, now = Date.now()) {
+  if (!previous) return null;
+  const last = new Date(previous.heartbeat ?? previous.startedAt ?? now).toISOString();
+  return `lote anterior morreu (PID ${previous.pid}, última atividade ${last}); retomando`;
+}
+
+const readJsonl = (f) => (f && fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
+
+/**
+ * Relatório de estado do lote. Puro (só lê arquivos). `pending` = jobs que vão rodar ({arm, mode, rep, t:{id}} ou {task}).
+ * Gasto = custo dos pares já gravados + custo perdido em erros de infra deste --out.
+ */
+export function batchReport({ out, pending = [], budget = null, errFile = path.join(path.dirname(out), 'infra-erros.jsonl'), title = 'Estado do lote', maxOrder = 5 } = {}) {
+  const runs = readJsonl(out);
+  const errs = readJsonl(errFile).filter((e) => !e.out || e.out === path.basename(out));
+  const discarded = errs.filter((e) => e.action && e.action !== 'repetida');
+  const retried = errs.length - discarded.length;
+  const lost = errs.reduce((s, e) => s + (e.lostCost || 0), 0);
+  const spent = runs.reduce((s, r) => s + (r.cost || 0) + (r.apiErrorCost || 0), 0) + lost;
+  const lab = (j) => `${j.t?.id ?? j.task} ${j.arm}${j.mode ? '/' + j.mode : ''}#${j.rep}`;
+  const order = pending.slice(0, maxOrder).map(lab);
+  const lines = [
+    `${title}: ${path.basename(out)}`,
+    `  concluídos: ${runs.length}`,
+    `  pendentes: ${pending.length}`,
+    `  descartados por infra: ${discarded.length} (repetições: ${retried}, custo perdido US$ ${lost.toFixed(2)})`,
+    `  gasto acumulado: US$ ${spent.toFixed(2)}${budget != null ? ` de US$ ${Number(budget).toFixed(2)} (restam US$ ${Math.max(0, budget - spent).toFixed(2)})` : ''}`,
+    `  ordem de retomada: ${order.length ? order.join(', ') + (pending.length > order.length ? `, ... (+${pending.length - order.length})` : '') : 'nada a rodar'}`,
+  ];
+  return { text: lines.join('\n'), completed: runs.length, pending: pending.length, discarded: discarded.length, retried, lost, spent, order };
+}
+
+// ---- Decisão por erro de API para os runners que repetem dentro da própria função (bench/hard, bench/multi) ----
+/** cls = 'infra' | 'fatal_conta' | 'tarefa' | 'desconhecido' (src/providers/failure.ts). */
+export function apiErrorDecision(cls, attempt, { attempts = 4, baseMs = 5000, rand = Math.random } = {}) {
+  if (cls === 'fatal_conta') return { retry: false, stop: true, action: 'lote parado' };
+  if (cls === 'infra' && attempt < attempts) return { retry: true, stop: false, wait: waitMs(attempt, baseMs, 60000, rand), action: 'repetida' };
+  return { retry: false, stop: false, action: 'descartada' };
+}
+
+/** Acrescenta uma linha a `infra-erros.jsonl` (mesmo formato do run.mjs: tarefa, classe, custo perdido). */
+export function logInfraError(file, rec) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...rec }) + '\n');
+}

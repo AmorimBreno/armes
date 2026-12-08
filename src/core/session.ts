@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
-import { runAgentLoop, type TurnDriver, type TurnUsage } from "../agent/loop.js";
-import { AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
+import { defaultOnlineProbe } from "../providers/failure.js";
+import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
+import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
+import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
@@ -131,7 +133,7 @@ export class Session {
   /** regras "lembrar nesta sessão": `<sessão>|<ferramenta ou comando>` */
   private remembered = new Set<string>();
   /** espaços de trabalho dos agentes com ferramentas em andamento (troca de modo vale na hora) */
-  private workspaces = new Map<Workspace, { fixed: boolean }>();
+  private workspaces = new Map<Workspace, { fixed: boolean; writePaths?: string[] }>();
   /** mensagens que chegaram durante uma execução (atendidas em ordem quando ela termina) */
   private queue: { id: string; text: string }[] = [];
 
@@ -440,7 +442,7 @@ export class Session {
   setPermissionMode(mode: string): boolean {
     if (!PERMISSION_MODES.includes(mode as PermissionMode)) return false;
     this.permMode = mode as PermissionMode;
-    for (const [ws, o] of this.workspaces) if (!o.fixed) ws.setPolicy(policyForMode(this.permMode));
+    for (const [ws, o] of this.workspaces) if (!o.fixed) ws.setPolicy(o.writePaths ? { ...policyForMode(this.permMode), writePaths: o.writePaths } : policyForMode(this.permMode));
     this.say("system", `Modo de permissão das ferramentas: ${mode}.`);
     return true;
   }
@@ -479,7 +481,7 @@ export class Session {
         this.say(
           "commander",
           r.confirm
-            ? `O app foi fechado no meio da execução “${clip(run.task, 80)}”. Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
+            ? `O app foi fechado no meio da execução “${clip(run.task, 80)}”.${this.lastActivity(run)} Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
             : `Retomei a execução “${clip(run.task, 80)}”: o plano já está pronto e aguarda a sua aprovação. Nada foi gasto de novo.`,
         );
         this.run = undefined;
@@ -561,8 +563,19 @@ export class Session {
     }
   }
 
+  /** O que estava acontecendo na última atividade gravada da execução (para o aviso ao reiniciar). */
+  private lastActivity(run: RunInfo): string {
+    const events = this.store.eventsOf(run.id);
+    const last = [...events].reverse().find((e) => e.type === "tool" || e.type === "agent") as any;
+    if (!last) return "";
+    const when = new Date(last.ts ?? run.startedAt).toLocaleTimeString("pt-BR");
+    return last.type === "tool"
+      ? ` Última atividade (${when}): ferramenta ${last.name} (${last.status}).`
+      : ` Última atividade (${when}): ${last.agent.name} (${last.agent.status}).`;
+  }
+
   private interruptedText(run: RunInfo) {
-    return `A execução “${clip(run.task, 80)}” foi interrompida porque o app foi fechado enquanto ela rodava. O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
+    return `A execução “${clip(run.task, 80)}” foi interrompida porque o app foi fechado enquanto ela rodava.${this.lastActivity(run)} O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
   }
 
   // ---------------------------------------------------------------- conversa e roteamento
@@ -892,12 +905,12 @@ export class Session {
     let callId: string | undefined;
     const fixed = node?.mode !== undefined;
     const ws = new Workspace(this.project, {
-      policy: policyForMode(node?.mode ?? this.permMode),
+      policy: this.nodePolicy(node),
       audit: this.audit,
       ...(this.askTimeoutMs !== undefined ? { askTimeoutMs: this.askTimeoutMs } : {}),
       onAsk: (r, signal) => this.onAsk(r, signal, agent, req, callId),
     });
-    this.workspaces.set(ws, { fixed });
+    this.workspaces.set(ws, { fixed, writePaths: node?.writePaths });
     const write = (text: string) => {
       agent.output = (agent.output ?? "") + text;
       this.emit({ type: "delta", target: "agent", id: agent.id, text });
@@ -919,8 +932,15 @@ export class Session {
         ...patch,
       };
     };
+    const spill = names.includes("bash") ? createScratchSpill(this.project) : undefined;
+    // queda no meio do nó: o histórico do laço volta do último turno completo (o que já foi gravado no projeto fica)
+    const saved = this.store.loadLoopCheckpoint<{ v: 1; turn: number; messages: Message[] }>(runId, req.path);
+    const resume = saved?.v === 1 && saved.messages.length ? { messages: saved.messages, turn: saved.turn } : undefined;
+    if (resume) write(`[retomado do turno ${resume.turn}: o histórico do agente foi restaurado do último turno completo]
+`);
     let halt: { kind: "stopped" | "failed"; reason: string } | undefined;
-    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}`;
+    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}`;
+    const canWrite = names.some((n) => n === "write_file" || n === "edit_file");
 
     this.inflight++;
     try {
@@ -930,16 +950,25 @@ export class Session {
           system,
           prompt: req.prompt,
           tools: toolSchemas(names),
-          maxTurns: node?.maxTurns ?? 12,
+          maxTurns: node?.maxTurns ?? PROFILE.defaultMaxTurns,
           maxUsd: Number.POSITIVE_INFINITY, // o teto em US$ é do StopGuard e do orçamento do ramo
           repeatWindow: this.cfg.stop.repeatWindow,
-          truncateChars: 12_000,
+          truncateChars: PROFILE.truncateChars,
+          // testar antes de parar só faz sentido se o agente grava (nós de leitura encerram direto)
+          ...(canWrite ? { verifyBeforeStop: PROFILE.verifyBeforeStop, requireWrite: false } : {}),
           pruneKeep: 0,
           pruneAboveTokens: 0,
-          stablePrefix: true,
+          stablePrefix: PROFILE.stablePrefix,
           signal: req.signal,
+          ...(resume ? { resume } : {}),
+          onlineProbe: defaultOnlineProbe(),
         },
         {
+          spill,
+          onOffline: (i) =>
+            write(i.waiting ? "\n[sem rede: o agente está em pausa e volta sozinho quando a conexão voltar]\n" : `\n[rede de volta depois de ${Math.round((i.waitedMs ?? 0) / 1000)} s: retomando]\n`),
+          onCheckpoint: (s) => this.store.saveLoopCheckpoint(runId, req.path, { v: 1, turn: s.turn, messages: s.messages }),
+          ...(node?.check ? { review: () => this.runCheck(node.check!, req, agent, write) } : {}),
           check: () => {
             const g = this.guardCheck(1);
             if (g) return (halt = { kind: "stopped", reason: g }).reason;
@@ -977,7 +1006,7 @@ export class Session {
         return { kind: "aborted" };
       }
       if (r.status === "stopped") {
-        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? 12} turnos` : `${req.agent}: ${r.stopReason}`);
+        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? PROFILE.defaultMaxTurns} turnos` : `${req.agent}: ${r.stopReason}`);
         this.setAgent(agent, { status: "stopped", error: reason, endedAt: this.now() });
         return { kind: halt?.kind ?? "stopped", reason };
       }
@@ -990,9 +1019,32 @@ export class Session {
     } finally {
       this.inflight--;
       this.workspaces.delete(ws);
+      this.store.clearLoopCheckpoint(runId, req.path);
       // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
       for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
     }
+  }
+
+  private checkRuns = new WeakMap<object, number>();
+
+  /** `check` do nó: roda o comando do workflow (não o agente) e devolve a saída se falhar; null = passou ou acabaram as tentativas. */
+  private async runCheck(check: { command: string; maxAttempts?: number }, req: TaskRequest, agent: AgentInfo, write: (text: string) => void): Promise<string | null> {
+    const max = check.maxAttempts ?? 3;
+    const n = this.checkRuns.get(agent) ?? 0;
+    if (n >= max) return null;
+    this.checkRuns.set(agent, n + 1);
+    const runner = new Workspace(this.project, { policy: AUTONOMOUS_POLICY });
+    const out = await runner.execAsync("bash", { command: check.command }, { signal: req.signal });
+    const ok = testPassed(out);
+    write(`\n[conferência ${n + 1}/${max}] ${check.command} → ${ok ? "passou" : "falhou"}\n`);
+    if (ok) return null;
+    return `A conferência automática do projeto (\`${check.command}\`) falhou. Leia a saída, corrija a causa e só encerre quando ela passar.\n\n${out.slice(-6000)}`;
+  }
+
+  /** Política do nó: modo (fixo ou da sessão) mais `writePaths`, se houver. */
+  private nodePolicy(node: { mode?: PermissionMode; writePaths?: string[] } | undefined) {
+    const p = policyForMode(node?.mode ?? this.permMode);
+    return node?.writePaths ? { ...p, writePaths: node.writePaths } : p;
   }
 
   /** Um turno pago do agente com ferramentas: soma tokens (com cache) e custo, conta no StopGuard e no ramo. */

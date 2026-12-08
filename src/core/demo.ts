@@ -166,6 +166,12 @@ export function demoToolTurn(agent: string, task: string, tools: string[], ctx: 
     if (/^erro/.test(result)) return `Não consegui gravar \`${file}\`: ${result.replace(/^erro:\s*/, "")}. Nada foi alterado no projeto.`;
     return [fauxText("Confiro o que foi gravado."), fauxToolCall("read_file", { path: file })];
   }
-  const chars = result.length;
+  const wrote = ctx.messages.find((m) => m.role === "toolResult" && m.toolName === "write_file");
+  if (wrote && wrote.role === "toolResult" && /^erro/.test(wrote.content.map((c) => (c.type === "text" ? c.text : "")).join(""))) return `Não consegui gravar \`${file}\`: a gravação foi negada. Nada foi alterado no projeto.`;
+  // regra de parada do perfil v17: depois de gravar, o agente confere com um comando antes de encerrar
+  const ranBash = ctx.messages.some((m) => m.role === "assistant" && m.content.some((c) => c.type === "toolCall" && c.name === "bash"));
+  if (tools.includes("bash") && !ranBash) return [fauxText("Confiro o arquivo com um comando."), fauxToolCall("bash", { command: `cat ${file}` })];
+  const read = ctx.messages.find((m) => m.role === "toolResult" && m.toolName === "read_file");
+  const chars = read && read.role === "toolResult" ? read.content.map((c) => (c.type === "text" ? c.text : "")).join("").length : result.length;
   return `Criei \`${file}\` (${chars} caracteres) na pasta do projeto e conferi o conteúdo.\n\n- Arquivo: \`${file}\`\n- Próximo passo: revisar o texto e ajustar se precisar.`;
 }

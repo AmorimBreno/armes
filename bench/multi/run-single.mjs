@@ -5,6 +5,9 @@
 // uso: node bench/multi/run-single.mjs [--models haiku] [--reps 1] [--tasks m1,m2] [--concurrency 3] [--budget-usd 4] [--run-budget 0.60] [--timeout 900]
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { tsImport } from 'tsx/esm/api';
+import { apiErrorDecision, logInfraError } from '../vs-claude-code/batch.mjs';
+const { classifyFailure } = await tsImport('../../src/providers/failure.ts', import.meta.url);
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
 const ALIASES = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -18,6 +21,8 @@ const prev = fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filte
 const done = new Set(prev.map(r => `${r.task}|${r.model}|${r.rep}`));
 const spent0 = prev.reduce((s, r) => s + (r.cost || 0) + (r.apiErrorCost || 0), 0);
 let spent = spent0;
+let stopBatch = null; // falha de conta/chave (401/402/403, saldo): para o lote inteiro
+const infraFile = path.join(path.dirname(out), 'infra-erros.jsonl');
 
 const SYSTEM = 'Você é um engenheiro de software experiente trabalhando de forma autônoma no diretório atual. Use as ferramentas para ler, escrever e testar código. Não faça perguntas: entregue a solução completa.';
 const TAIL = {
@@ -51,6 +56,7 @@ function runClaude(model, cwd, prompt) {
 // estouro de teto (custo ou turnos) é um resultado da execução; só erro de API/infra é repetido
 const limitHit = j => /max_budget|max_turns/.test(`${j?.subtype ?? ''} ${j?.terminal_reason ?? ''}`);
 async function one({ t, m, rep }) {
+  if (stopBatch) return;
   if (spent >= budget) { console.log(`orçamento atingido (US$ ${spent.toFixed(2)}), pulando ${t} ${m} ${rep}`); return; }
   const tdir = path.join(tasksDir, t), meta = JSON.parse(fs.readFileSync(path.join(tdir, 'meta.json'), 'utf8'));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), `armes-${t}-${m}-`));
@@ -65,7 +71,13 @@ async function one({ t, m, rep }) {
     apiErrorCost += j?.total_cost_usd ?? 0; spent += j?.total_cost_usd ?? 0;
     console.log(`erro de API em ${t} ${m}#${rep} (tentativa ${attempt + 1}): ${(j?.result || r.se || '').toString().slice(0, 160)}`);
     if (spent >= budget) break;
-    await new Promise(res => setTimeout(res, 20000 * (attempt + 1)));
+    const msg = String(j?.result || r.se || '');
+    const cls = r.timedOut ? 'infra' : classifyFailure(msg);
+    const dec = apiErrorDecision(cls, attempt + 1);
+    logInfraError(infraFile, { task: t, model: m, rep, attempt: attempt + 1, class: cls, error: msg.slice(0, 300), lostCost: j?.total_cost_usd ?? 0, action: dec.action });
+    if (dec.stop) { stopBatch = `conta ou chave: ${msg.slice(0, 200)}`; break; }
+    if (!dec.retry) break;
+    await new Promise(res => setTimeout(res, dec.wait));
   }
   if (!j || (j.is_error && !limitHit(j))) {
     console.log(`DESCARTADA ${t} ${m}#${rep}: API continuou falhando`);
@@ -94,5 +106,6 @@ async function one({ t, m, rep }) {
 }
 console.log(`${jobs.length} execuções; gasto anterior US$ ${spent0.toFixed(2)}; teto US$ ${budget}; teto por execução US$ ${runBudget}`);
 let next = 0;
-await Promise.all(Array.from({ length: conc }, async () => { while (next < jobs.length) await one(jobs[next++]); }));
+await Promise.all(Array.from({ length: conc }, async () => { while (next < jobs.length && !stopBatch) await one(jobs[next++]); }));
+if (stopBatch) { console.log(`LOTE PARADO: ${stopBatch}. O que já foi gravado fica; corrija a chave/saldo e rode de novo (os pares gravados são pulados).`); process.exitCode = 3; }
 console.log('fim; total gasto US$', spent.toFixed(2));

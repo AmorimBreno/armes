@@ -42,6 +42,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS checkpoints (
         run_id TEXT PRIMARY KEY, ts INTEGER, seq INTEGER, payload TEXT
       );
+      CREATE TABLE IF NOT EXISTS loop_checkpoints (
+        run_id TEXT, step_id TEXT, ts INTEGER, payload TEXT, PRIMARY KEY (run_id, step_id)
+      );
       CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY, title TEXT, started_at INTEGER, last_event_at INTEGER, chat_usd REAL DEFAULT 0, project TEXT
       );
@@ -82,6 +85,22 @@ export class Store {
       this.db.exec("ROLLBACK");
       throw e;
     }
+  }
+
+  // ---------------------------------------------------------------- checkpoint do laço com ferramentas (P2)
+
+  /** Histórico do laço de um nó ao fim de um turno completo (substitui o anterior). */
+  saveLoopCheckpoint(runId: string, stepId: string, payload: unknown) {
+    this.db.prepare("INSERT OR REPLACE INTO loop_checkpoints (run_id, step_id, ts, payload) VALUES (?,?,?,?)").run(runId, stepId, Date.now(), JSON.stringify(payload));
+  }
+
+  loadLoopCheckpoint<T>(runId: string, stepId: string): T | undefined {
+    const r = this.db.prepare("SELECT payload FROM loop_checkpoints WHERE run_id = ? AND step_id = ?").get(runId, stepId) as { payload: string } | undefined;
+    return r ? (JSON.parse(r.payload) as T) : undefined;
+  }
+
+  clearLoopCheckpoint(runId: string, stepId: string) {
+    this.db.prepare("DELETE FROM loop_checkpoints WHERE run_id = ? AND step_id = ?").run(runId, stepId);
   }
 
   // ---------------------------------------------------------------- sessões (T16)

@@ -61,7 +61,10 @@ export function fauxDriver(script: TurnScript, o: FauxDriverOptions): TurnDriver
         },
       ]);
       const stream = models.streamSimple(model, ctx, { signal: t.signal, sessionId, cacheRetention: "short" });
-      for await (const ev of stream) if (ev.type === "text_delta") t.onDelta?.(ev.delta);
+      for await (const ev of stream) {
+        t.onActivity?.();
+        if (ev.type === "text_delta") t.onDelta?.(ev.delta);
+      }
       const message = await stream.result();
       const u = message.usage;
       const aborted = message.stopReason === "aborted";

@@ -9,7 +9,7 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 import { spawn } from 'node:child_process';
 import { tsImport } from 'tsx/esm/api';
 import { allTasks } from './tasks.mjs';
-import { estimateCost, readBalance, runBatch } from './batch.mjs';
+import { acquireLock, batchReport, estimateCost, readBalance, releaseLock, runBatch, staleNotice } from './batch.mjs';
 const { classifyFailure } = await tsImport('../../src/providers/failure.ts', import.meta.url);
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
@@ -19,6 +19,12 @@ const repFrom = +arg('rep-from', 0), reps = +arg('reps', 1), conc = +arg('concur
 const only = arg('tasks', '').split(',').filter(Boolean);
 const here = import.meta.dirname, out = path.resolve(here, arg('out', 'data/runs.jsonl'));
 fs.mkdirSync(path.dirname(out), { recursive: true }); fs.mkdirSync(path.join(path.dirname(out), 'solutions'), { recursive: true });
+// lock/heartbeat: dois lotes no mesmo --out corromperiam o arquivo (docs/RESILIENCIA.md, P2 item 7)
+const lock = acquireLock(out + '.lock');
+if (!lock.ok) { console.error(`LOTE NÃO INICIADO: ${lock.reason}`); process.exit(4); }
+if (lock.previous) console.log(`aviso: ${staleNotice(lock.previous)}`);
+const unlock = () => releaseLock(lock.handle);
+process.on('exit', unlock); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { unlock(); process.exit(130); });
 const prev = fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 const key = (r) => `${r.arm}|${r.mode}|${r.task}|${r.rep}`;
 const done = new Set(prev.map(key));
@@ -134,6 +140,7 @@ async function checkBalance(pending) {
 }
 
 console.log(`${jobs.length} execuções; gasto anterior US$ ${spent0.toFixed(2)}; teto US$ ${budget}`);
+console.log(batchReport({ out, pending: jobs, budget, title: 'Estado ao iniciar' }).text);
 const first = await checkBalance(jobs);
 // sem process.exit: no Windows, sair logo depois de um fetch derruba o Node numa asserção do libuv
 if (first) { console.log(`LOTE NÃO INICIADO: ${first}`); process.exitCode = 3; jobs = []; }
@@ -149,5 +156,6 @@ const sum = await runBatch({
   },
 });
 console.log(`concluídas ${sum.done}; descartadas ${sum.discarded}; não rodadas ${sum.skipped}; perdido em erros US$ ${sum.lostCost.toFixed(2)}; total gasto US$ ${spent.toFixed(2)}`);
+console.log(batchReport({ out, pending: jobs.slice(jobs.length - sum.skipped), budget, title: 'Estado ao terminar' }).text);
 if (sum.discarded) console.log(`detalhes em ${errFile}; rodar o mesmo comando de novo refaz só o que falta`);
 if (sum.stop) { console.log(`LOTE PARADO: ${sum.stop}`); process.exitCode = 3; }

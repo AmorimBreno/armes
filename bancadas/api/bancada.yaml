@@ -1,0 +1,45 @@
+# Bancada API (web e mobile). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
+id: api
+nome: API
+nomeCurto: API
+icone: api
+versao: 1
+descricao: Desenha e implementa a API do projeto com contrato primeiro, autorização por objeto e testes por contrato.
+tipos: [web, mobile]
+etapas:
+  - Levantar os recursos e o contrato
+  - Desenhar rotas e esquemas
+  - Implementar com autorização
+  - Testar contra o contrato
+  - Revisar segurança e erros
+skills:
+  dir: ../ecc/skills
+  usar:
+    - 01-api-design-rest-openapi
+    - 02-authz-object-level-bola
+    - 04-api-security-owasp
+    - 05-tdd-contract-verification
+    - 06-error-handling-observability
+    - 08-code-review-anti-slop
+    - 10-performance-resource-bounds
+agentes:
+  - id: implementador
+    papel: implementador
+    principal: true
+    skills: [01-api-design-rest-openapi, 02-authz-object-level-bola, 05-tdd-contract-verification, 06-error-handling-observability]
+    gravarEm: [src/**, test/**, openapi/**, package.json]
+    prompt: |
+      Você implementa a API do projeto. Comece pelo contrato (esquemas e rotas), depois o código, e só encerre com os testes passando.
+      Toda rota que devolve ou altera um recurso confere se o usuário é dono dele. Não grave fora de src/, test/ e openapi/.
+  - id: verificador
+    papel: verificador
+    skills: [04-api-security-owasp, 05-tdd-contract-verification, 10-performance-resource-bounds]
+    gravarEm: [.scratch/**]
+    prompt: |
+      Você confere a API sem ter escrito nenhuma linha dela. Escreva em .scratch/ testes próprios contra o contrato e contra as regras de segurança,
+      rode e relate cada divergência com o caso mínimo que a reproduz. Não altere src/ nem test/.
+  - id: revisor
+    papel: revisor
+    skills: [08-code-review-anti-slop, 04-api-security-owasp]
+    prompt: |
+      Você revisa o código entregue e aponta problemas de segurança, repetição e marcas de código gerado sem cuidado. Só lê; devolve uma lista curta e priorizada.

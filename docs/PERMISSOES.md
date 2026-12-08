@@ -99,3 +99,7 @@ A política acima é a primeira camada. A segunda, para quem roda tarefas não c
 | **Sandbox nativo do Windows** (AppContainer/Windows Sandbox) | processo em AppContainer ou VM descartável | isolamento forte e nativo | API complexa (AppContainer) ou pesada e só nas edições Pro/Enterprise (Windows Sandbox); pouca ferramenta pronta para Node |
 
 Recomendação para quando virar tarefa: no Linux (nuvem e CI), `bubblewrap` como padrão opcional (`policy.bash.sandbox: "bwrap"`), com a política estática continuando como primeira camada e para mensagens de recusa claras ao modelo; no PC do Breno (Windows), contêiner Docker com `--network none` para benchmarks e tarefas não confiáveis, mantendo o modo atual (Git Bash + política) para o uso interativo. Medir o custo de partida por comando antes de ligar por padrão.
+
+## writePaths (por nó)
+
+Um nó `agent` com `tools` aceita `writePaths: ["src/**", "docs/"]`: `write_file` e `edit_file` só gravam nesses caminhos (relativos ao projeto; `*` um nível, `**` vários, pasta com `/` no fim); fora deles a política nega. **Limite:** o `bash` não é restringido por isto, então um nó que precisa de `writePaths` de verdade deve ficar sem `bash` ou em contêiner. Teste: `test/write-paths.test.ts`.

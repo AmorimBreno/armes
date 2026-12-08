@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxText, fauxToolCall, type Context } from "@earendil-works/pi-ai";
 import { AuditLog } from "../src/agent/permissions.js";
+import type { TurnDriver } from "../src/agent/loop.js";
 import { lastToolResult, scriptDriver, type ScriptReply, type TurnScript } from "../src/core/agent-driver.js";
 import { loadConfig } from "../src/core/config.js";
 import { normalizeGraph, validateGraph } from "../src/core/graph/index.js";
@@ -37,6 +38,10 @@ interface SetupOpts {
   tokensPerSecond?: number;
   now?: () => number;
   driverError?: string;
+  store?: Store;
+  project?: string;
+  driver?: () => TurnDriver;
+  approveResume?: boolean;
 }
 
 function setup(o: SetupOpts = {}) {
@@ -45,10 +50,11 @@ function setup(o: SetupOpts = {}) {
   const llm = new Llm(cfg, "demo");
   // o resumo do Commander não está em teste aqui: resposta imediata
   llm.run = async (c) => ({ text: `resumo de ${c.agent}`, model: "demo", usage: { input: 10, output: 5, costUsd: 0.0001 } });
-  const project = tmp();
+  const project = o.project ?? tmp();
   const audit = new AuditLog();
   const specs: any[] = [];
-  const session = new Session(cfg, wf(o.node), llm, new Store(":memory:"), {
+  const store = o.store ?? new Store(":memory:");
+  const session = new Session(cfg, wf(o.node), llm, store, {
     project,
     audit,
     permissionMode: o.mode ?? "acceptEdits",
@@ -57,6 +63,7 @@ function setup(o: SetupOpts = {}) {
     toolDriver: (spec) => {
       specs.push(spec);
       if (o.driverError) throw new Error(o.driverError);
+      if (o.driver) return o.driver();
       return scriptDriver(o.steps ?? ["pronto"], { tokensPerSecond: o.tokensPerSecond ?? 0, model: "modelo-roteiro" });
     },
   });
@@ -65,6 +72,7 @@ function setup(o: SetupOpts = {}) {
     session.subscribe((e: any) => {
       events.push(e);
       if (e.type === "run" && FINAL.includes(e.run.status)) ok(e.run);
+      if (o.approveResume && e.type === "approval" && e.status === "pending" && e.stepId === "$retomar") queueMicrotask(() => session.decide({ kind: "approve" }));
     }),
   );
   const tools = () => {
@@ -74,7 +82,7 @@ function setup(o: SetupOpts = {}) {
   };
   const lastTool = (name: string) => events.filter((e) => e.type === "tool" && e.name === name).pop();
   const agent = () => events.filter((e) => e.type === "agent" && e.agent.id !== "commander").pop()?.agent;
-  return { cfg, session, events, finished, project, audit, specs, tools, lastTool, agent };
+  return { cfg, session, store, events, finished, project, audit, specs, tools, lastTool, agent };
 }
 
 const call = (name: string, args: Record<string, unknown>, id?: string) => fauxToolCall(name, args, id ? { id } : undefined);
@@ -391,7 +399,7 @@ test("demo de ponta a ponta (provedor falso): plano com leitura, aprovação, pe
   assert.equal(run.status, "done", run.stopReason);
   assert.match(readFileSync(join(project, "notas/ola.txt"), "utf8"), /Olá!/);
   const tools = events.filter((e) => e.type === "tool" && e.status !== "running").map((e) => `${e.name}:${e.status}`);
-  assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok"]);
+  assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok", "bash:ok"]);
   assert.deepEqual(events.filter((e) => e.type === "permission").map((e) => e.status), ["pending", "allowed"]);
   const planner = events.filter((e) => e.type === "agent" && e.agent.name === "Planner").pop().agent;
   assert.deepEqual(planner.tools, ["read_file", "list_dir"]);
@@ -406,4 +414,79 @@ test("formato antigo (steps: type agent) aceita tools e vira nó task com ferram
   assert.equal(n.tools, true);
   assert.equal(n.maxTurns, 4);
   assert.equal(validateGraph(g).ok, true);
+});
+
+test("check do nó: o Armes roda o comando ao encerrar, devolve a falha ao agente e libera quando passa", async () => {
+  const s = setup({
+    node: { check: { command: "test -f ok.txt", maxAttempts: 3 } },
+    steps: ["pronto", [call("write_file", { path: "ok.txt", content: "x" })], "agora sim"],
+  });
+  s.session.startTask("criar ok.txt");
+  const run = await s.finished;
+  assert.equal(run.status, "done", run.stopReason);
+  assert.equal(readFileSync(join(s.project, "ok.txt"), "utf8"), "x");
+  const a = s.agent();
+  assert.match(a.output, /\[conferência 1\/3\] test -f ok\.txt → falhou/);
+  assert.match(a.output, /\[conferência 2\/3\] test -f ok\.txt → passou/);
+});
+
+test("check do nó: esgotadas as tentativas, o agente encerra mesmo com a conferência falhando", async () => {
+  const s = setup({ node: { check: { command: "test -f nunca.txt", maxAttempts: 2 } }, steps: ["a", "b", "c"] });
+  s.session.startTask("x");
+  const run = await s.finished;
+  assert.equal(run.status, "done", run.stopReason);
+  assert.match(s.agent().output, /\[conferência 2\/2\].*falhou/);
+  assert.doesNotMatch(s.agent().output, /conferência 3/);
+});
+
+test("validador: check sem command, sem tools ou com maxAttempts fora de 1 a 10 é recusado", () => {
+  const base = { id: "a", type: "task", agent: "X", tier: "light", system: "s", prompt: "p", tools: true };
+  const codes = (n: Record<string, unknown>) => validateGraph({ name: "x", state: { a: "text" }, nodes: [{ ...base, ...n }] }).issues.map((i) => i.message).join(" | ");
+  assert.equal(codes({ check: { command: "npm test" } }), "");
+  assert.match(codes({ check: { command: " " } }), /check/);
+  assert.match(codes({ check: { command: "npm test", maxAttempts: 11 } }), /maxAttempts/);
+  assert.match(codes({ tools: undefined, check: { command: "npm test" } }), /check exige tools/);
+});
+
+test("queda no meio do nó: o app volta, o histórico do agente é restaurado do último turno completo e o nó segue", async () => {
+  const db = join(tmp(), "armes.db");
+  const project = tmp();
+  // app A: dois turnos com ferramenta e depois "trava" (o app cai)
+  let n = 0;
+  const inner = scriptDriver([[call("list_dir", { path: "." })], [call("list_dir", { path: "." })]], { tokensPerSecond: 0, model: "m" });
+  const a = setup({
+    store: new Store(db),
+    project,
+    driver: () => ({ model: "m", turn: (ctx, t) => (n++ >= 2 ? new Promise<never>(() => {}) : inner.turn(ctx, t)) }),
+  });
+  const twoTools = new Promise<void>((ok) => {
+    let ends = 0;
+    a.session.subscribe((e: any) => e.type === "tool" && e.status === "ok" && ++ends === 2 && ok());
+  });
+  a.session.startTask("explorar");
+  await twoTools;
+  await new Promise((r) => setTimeout(r, 30));
+  const runId = (a.events.find((e) => e.type === "run") as any).run.id;
+  const saved = a.store.loadLoopCheckpoint<{ turn: number; messages: unknown[] }>(runId, "work");
+  assert.equal(saved?.turn, 2);
+  assert.equal(saved?.messages.length, 5); // pedido + 2 x (resposta, resultado)
+  a.store.close();
+
+  // app B: mesma base; o histórico volta e o modelo só precisa terminar
+  const seen: number[] = [];
+  const b = setup({
+    store: new Store(db),
+    project,
+    approveResume: true,
+    driver: () => {
+      const d = scriptDriver(["terminei"], { tokensPerSecond: 0, model: "m" });
+      return { model: "m", turn: (ctx, t) => (seen.push(ctx.messages.length), d.turn(ctx, t)) };
+    },
+  });
+  b.session.recover();
+  const run = await b.finished;
+  assert.equal(run.status, "done", run.stopReason);
+  assert.ok(seen[0] >= 5, `o agente retomado viu o histórico (${seen[0]} mensagens)`);
+  assert.match(b.agent().output, /retomado do turno 2/);
+  assert.equal(b.store.loadLoopCheckpoint(runId, "work"), undefined, "o checkpoint é apagado quando o nó termina");
 });

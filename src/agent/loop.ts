@@ -1,6 +1,6 @@
 import type { AssistantMessage, Context, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { abortableSleep, backoffMs } from "../providers/chain.js";
-import { classifyFailure } from "../providers/failure.js";
+import { classifyFailure, isConnectivityFailure } from "../providers/failure.js";
 import { ProviderError } from "../providers/types.js";
 import { est } from "./tokens.js";
 
@@ -33,7 +33,7 @@ export interface TurnResult {
 export interface TurnDriver {
   /** id do modelo, para exibir */
   readonly model: string;
-  turn(ctx: Context, o: { signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<TurnResult>;
+  turn(ctx: Context, o: { signal?: AbortSignal; onDelta?: (text: string) => void; onActivity?: () => void }): Promise<TurnResult>;
 }
 
 export interface AgentLoopOptions {
@@ -56,6 +56,8 @@ export interface AgentLoopOptions {
   dynamic?: (turn: number) => string;
   /** regra de parada: ao tentar encerrar com arquivo alterado e não testado, último bash falho ou sem nenhuma ferramenta usada, devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   verifyBeforeStop?: number;
+  /** false = verifyBeforeStop não exige ter gravado arquivo (nós do app que podem só responder); padrão true, como no bench */
+  requireWrite?: boolean;
   /** muda o critério de verifyBeforeStop: só vale como verificado o último comando de teste, rodado depois da última edição, que passou (recusa e tempo esgotado são falha) */
   verifyResult?: boolean;
   /** ao tentar encerrar sem ter escrito nenhuma verificação própria (script fora de src/ e test/, ou bash com script embutido), devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
@@ -67,6 +69,16 @@ export interface AgentLoopOptions {
   maxRetries?: number;
   /** primeira espera entre repetições (padrão 5 s, dobra até 60 s, com variação) */
   retryBaseMs?: number;
+  /** sem nenhum evento do stream por tanto tempo (ms), o turno é abortado e tratado como falha de infraestrutura (repete); padrão 180000, 0 = desliga */
+  idleTimeoutMs?: number;
+  /** retoma de um checkpoint: histórico completo até o fim do último turno e o índice do próximo turno */
+  resume?: { messages: Message[]; turn: number };
+  /** fila offline: se as tentativas acabam por falha de conectividade, o laço PAUSA (não falha) e consulta esta sonda até a rede voltar; ausente = desliga */
+  onlineProbe?: () => Promise<boolean>;
+  /** quanto esperar a rede voltar antes de desistir (padrão 30 min) */
+  offlineMaxMs?: number;
+  /** intervalo entre sondagens (padrão 5 s, dobra até 30 s) */
+  offlinePollMs?: number;
 }
 
 export interface AgentLoopHooks {
@@ -83,8 +95,12 @@ export interface AgentLoopHooks {
   review?(): Promise<string | null>;
   /** antes de esperar para repetir um turno que falhou */
   onRetry?(info: { attempt: number; waitMs: number; error: string }): void;
+  /** o laço pausou por falta de rede (`waiting: true`) ou voltou (`waiting: false`) */
+  onOffline?(info: { waiting: boolean; error?: string; waitedMs?: number }): void;
   onToolStart?(call: ToolCall): void;
   onToolEnd?(call: ToolCall, output: string, ms: number): void;
+  /** fim de cada turno completo (modelo e ferramentas já no histórico); `turn` é o índice do próximo turno. Serve para gravar o checkpoint. */
+  onCheckpoint?(s: { turn: number; messages: Message[] }): void;
 }
 
 export type AgentLoopStatus = "done" | "stopped" | "aborted";
@@ -145,8 +161,23 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
     let streamed = false;
     const onDelta = h.onDelta && ((d: string) => { streamed = true; h.onDelta!(d); });
     let error: string, infra: boolean, retryAfterMs: number | undefined, cause: unknown;
+    const idleMs = o.idleTimeoutMs ?? 180_000;
+    const inner = new AbortController();
+    const onOuterAbort = () => inner.abort();
+    o.signal?.addEventListener("abort", onOuterAbort, { once: true });
+    let idled = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (!idleMs) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { idled = true; inner.abort(); }, idleMs);
+    };
+    arm();
     try {
-      const res = await driver.turn(ctx, { signal: o.signal, onDelta });
+      const res = await driver.turn(ctx, { signal: inner.signal, onDelta, onActivity: arm });
+      if (idled && !o.signal?.aborted) {
+        r.apiErrorCostUsd += res.usage.costUsd;
+        throw new Error(`timeout: sem resposta do modelo em ${Math.round(idleMs / 1000)} s`);
+      }
       if (res.message.stopReason !== "error" || o.signal?.aborted) return res;
       r.apiErrorCostUsd += res.usage.costUsd;
       error = res.message.errorMessage ?? "erro do provedor";
@@ -154,12 +185,21 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
     } catch (err) {
       if (o.signal?.aborted) throw err;
       cause = err;
+      if (idled && !(err instanceof Error && /^timeout:/.test(err.message))) err = new Error(`timeout: sem resposta do modelo em ${Math.round(idleMs / 1000)} s`);
       error = err instanceof Error ? err.message : String(err);
       if (err instanceof ProviderError) {
         r.apiErrorCostUsd += err.usage?.costUsd ?? 0;
         retryAfterMs = err.retryAfterMs;
         infra = err.retryable || classifyFailure(error, err.status) === "infra";
       } else infra = classifyFailure(error) === "infra";
+    } finally {
+      clearTimeout(timer);
+      o.signal?.removeEventListener("abort", onOuterAbort);
+    }
+    if (infra && !streamed && attempt > max && o.onlineProbe && isConnectivityFailure(error)) {
+      const back = await waitOnline(o, h, error);
+      if (back === "aborted") return null;
+      if (back === "online") { attempt = 0; continue; }
     }
     if (!infra || streamed || attempt > max) throw new AgentLoopError(error, r, cause);
     const waitMs = backoffMs(attempt, { attempts: max, baseMs, maxMs: 60_000 }, retryAfterMs);
@@ -169,8 +209,23 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
   }
 }
 
+/** Fila offline: espera a sonda dizer que a rede voltou. Devolve "online", "aborted" ou "timeout". */
+async function waitOnline(o: AgentLoopOptions, h: AgentLoopHooks, error: string): Promise<"online" | "aborted" | "timeout"> {
+  const maxMs = o.offlineMaxMs ?? 30 * 60_000;
+  let poll = o.offlinePollMs ?? 5000;
+  const t0 = Date.now();
+  h.onOffline?.({ waiting: true, error });
+  while (Date.now() - t0 < maxMs) {
+    try { await abortableSleep(poll, o.signal); } catch { return "aborted"; }
+    if (o.signal?.aborted) return "aborted";
+    if (await o.onlineProbe!().catch(() => false)) { h.onOffline?.({ waiting: false, waitedMs: Date.now() - t0 }); return "online"; }
+    poll = Math.min(poll * 2, 30_000);
+  }
+  return "timeout";
+}
+
 export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {
-  const msgs: Message[] = [{ role: "user", content: o.prompt, timestamp: Date.now() }];
+  const msgs: Message[] = o.resume ? [...o.resume.messages] : [{ role: "user", content: o.prompt, timestamp: Date.now() }];
   const r: AgentLoopResult = {
     status: "done", stopReason: "", text: "", turns: 0, toolCalls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0,
     estimated: false, wallMs: 0, prunedResults: 0, truncatedResults: 0, apiRetries: 0, apiErrorCostUsd: 0,
@@ -181,7 +236,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   let dirty = false, lastBashFailed = false, nudges = 0, wrote = false, ownCheck = false, ownNudges = 0;
   let lastTest: boolean | null = null;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
-  for (let turn = 0; ; turn++) {
+  for (let turn = o.resume?.turn ?? 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
     if (turn >= o.maxTurns) { stop("stopped", "maxTurns"); break; }
     if (r.costUsd >= o.maxUsd) { stop("stopped", "orçamento"); break; }
@@ -212,7 +267,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
     if (!calls.length) {
       const pending = o.verifyResult ? lastTest === null : dirty;
-      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || !wrote)) {
+      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || (o.requireWrite !== false && !wrote))) {
         nudges++;
         msgs.push({ role: "user", content: !wrote
           ? "Você ainda não gravou nenhum arquivo, então nada foi implementado no diretório. Use as ferramentas para gravar a solução (write_file ou edit_file) e rodar os testes."
@@ -286,6 +341,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const w = recent.slice(-o.repeatWindow);
       if (w.length === o.repeatWindow && new Set(w).size === 1) { stop("stopped", "sem progresso (mesma falha repetida)"); break; }
     } else if (calls.some((c) => c.name === "bash")) recent.length = 0;
+    h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
   }
   r.wallMs = Date.now() - t0;
   return r;

@@ -182,7 +182,10 @@ export class PiProvider implements Provider {
     const options = this.options(model, req);
     try {
       const stream = this.models.streamSimple(model, req.context, options);
-      for await (const ev of stream) if (ev.type === "text_delta") req.onDelta?.(ev.delta);
+      for await (const ev of stream) {
+        req.onActivity?.();
+        if (ev.type === "text_delta") req.onDelta?.(ev.delta);
+      }
       const message = await stream.result();
       if (message.stopReason === "error" && !req.signal?.aborted) {
         const msg = message.errorMessage ?? "chamada ao modelo falhou";

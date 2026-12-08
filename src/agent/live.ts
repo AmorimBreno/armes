@@ -1,8 +1,8 @@
 import { type AssistantMessage, type Context, type Model, type Tool } from "@earendil-works/pi-ai";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { runAgentLoop, type TurnDriver } from "./loop.js";
 import { dynamicBlock } from "./prefix.js";
+import { buildAmbienteBlock, createScratchSpill, profileTools } from "./profile.js";
 import { Workspace } from "./tools.js";
 
 /**
@@ -44,32 +44,7 @@ export interface LiveOptions {
   retryBaseMs?: number;
 }
 
-export const TOOLS: Tool[] = [
-  { name: "read_file", description: "Lê um arquivo de texto.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
-  { name: "write_file", description: "Grava (cria ou sobrescreve) um arquivo.", parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] } },
-  { name: "edit_file", description: "Substitui um trecho único de um arquivo.", parameters: { type: "object", properties: { path: { type: "string" }, old: { type: "string" }, new: { type: "string" } }, required: ["path", "old", "new"] } },
-  { name: "list_dir", description: "Lista um diretório.", parameters: { type: "object", properties: { path: { type: "string" } } } },
-  { name: "bash", description: "Executa um comando no espaço de trabalho.", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } },
-];
-
-const RICH: Record<string, string> = {
-  read_file: "Lê um arquivo de texto. Leia um arquivo antes de editá-lo. Prefira ler vários arquivos de uma vez com `bash` (cat) no reconhecimento inicial.",
-  write_file: "Grava (cria ou sobrescreve) um arquivo inteiro. Use para arquivos novos ou reescritas completas; para mudanças pequenas prefira edit_file. Não grave nos arquivos de teste visíveis.",
-  edit_file: "Substitui um trecho de um arquivo. O trecho `old` precisa existir exatamente uma vez no arquivo (inclua contexto para torná-lo único); se falhar, leia o arquivo de novo antes de tentar outra vez.",
-  list_dir: "Lista um diretório. Para ver a árvore inteira de uma vez, prefira `bash` com `find`.",
-  bash: "Executa um comando no espaço de trabalho (bash). Use para rodar testes, scripts de verificação próprios (por exemplo em /tmp), conferir versões e inspecionar vários arquivos de uma vez. Encadeie comandos relacionados numa única chamada e leia a saída com atenção: uma falha pode estar escondida no meio dela.",
-};
-export const RICH_TOOLS: Tool[] = TOOLS.map((t) => ({ ...t, description: RICH[t.name] ?? t.description }));
-
-const EXTRA_PARAMS: Record<string, Record<string, unknown>> = {
-  bash: { timeout_ms: { type: "number", description: "Tempo limite em ms (padrão 120000, máximo 600000)." } },
-  edit_file: { replace_all: { type: "boolean", description: "Troca todas as ocorrências." } },
-};
-/** As mesmas ferramentas com os parâmetros novos e a pasta de rascunho no lugar de /tmp. */
-const parityTools = (tools: Tool[]): Tool[] => tools.map((t) => {
-  const p = t.parameters as unknown as { properties: Record<string, unknown> };
-  return { ...t, description: t.description.replace("em /tmp", "em .scratch/"), parameters: { ...p, properties: { ...p.properties, ...EXTRA_PARAMS[t.name] } } as unknown as Tool["parameters"] };
-});
+export { TOOLS, RICH_TOOLS } from "./profile.js";
 
 const VERIFIER_SYSTEM = "Você é um verificador independente. Outra pessoa já implementou o enunciado no diretório atual. Não altere src/ nem test/. Escreva em .scratch/ testes próprios (casos de borda, propriedades e fuzz, comparando com um oráculo local ou uma versão por força bruta quando fizer sentido, e medindo o tempo em entradas grandes quando o enunciado citar limites) e rode. Não faça perguntas. Termine com `SEM DIVERGÊNCIAS` ou com `DIVERGÊNCIAS:` seguido de cada caso mínimo que reproduz o problema, o que o enunciado exige e o que o código fez.";
 
@@ -90,7 +65,10 @@ export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: 
     model: model?.id ?? "?",
     async turn(ctx, t) {
       const stream = models.streamSimple(model, ctx, { reasoning, cacheRetention: "short", ...(sessionId ? { sessionId } : {}), ...(t.signal ? { signal: t.signal } : {}) });
-      for await (const ev of stream) if (t.onDelta && (ev as { type?: string }).type === "text_delta") t.onDelta((ev as { delta: string }).delta);
+      for await (const ev of stream) {
+        t.onActivity?.();
+        if (t.onDelta && (ev as { type?: string }).type === "text_delta") t.onDelta((ev as { delta: string }).delta);
+      }
       const a = await stream.result();
       return { message: a, usage: { input: a.usage.input, output: a.usage.output, cacheRead: a.usage.cacheRead, cacheWrite: a.usage.cacheWrite, costUsd: a.usage.cost.total } };
     },
@@ -99,12 +77,9 @@ export function streamerDriver(models: Streamer, model: Model<any>, reasoning?: 
 
 /** Loop do bench: o mesmo `runAgentLoop` do app, com as ferramentas do Workspace. */
 export async function runLive(models: Streamer, model: Model<any>, ws: Workspace, o: LiveOptions): Promise<LiveResult> {
-  const base = o.richTools ? RICH_TOOLS : TOOLS;
-  const tools = o.parity ? parityTools(base) : base;
-  const env = o.parity ? `\n<ambiente>\ndiretório atual: ${ws.root.split("\\").join("/")}\nsistema: ${process.platform} (bash)\ndata: ${new Date().toISOString().slice(0, 10)}\n</ambiente>` : "";
-  if (o.parity) mkdirSync(`${ws.root}/.scratch`, { recursive: true });
-  let saved = 0;
-  const spill = o.parity ? (out: string) => { const f = `.scratch/saida-${++saved}.txt`; mkdirSync(`${ws.root}/.scratch`, { recursive: true }); writeFileSync(`${ws.root}/${f}`, out); return f; } : undefined;
+  const tools = profileTools(undefined, { richTools: o.richTools, parity: o.parity });
+  const env = o.parity ? buildAmbienteBlock(ws.root) : "";
+  const spill = o.parity ? createScratchSpill(ws.root) : undefined;
   const exec = (c: { name: string; arguments: unknown }) => ws.execAsync(c.name, c.arguments as Record<string, unknown>);
   const common = {
     tools, repeatWindow: o.repeatWindow, truncateChars: o.truncateChars, pruneKeep: o.pruneKeep, pruneAboveTokens: o.pruneAboveTokens,
