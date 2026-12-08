@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
 import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
@@ -480,7 +480,7 @@ export class Session {
         this.say(
           "commander",
           r.confirm
-            ? `O app foi fechado no meio da execução “${clip(run.task, 80)}”. Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
+            ? `O app foi fechado no meio da execução “${clip(run.task, 80)}”.${this.lastActivity(run)} Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
             : `Retomei a execução “${clip(run.task, 80)}”: o plano já está pronto e aguarda a sua aprovação. Nada foi gasto de novo.`,
         );
         this.run = undefined;
@@ -562,8 +562,19 @@ export class Session {
     }
   }
 
+  /** O que estava acontecendo na última atividade gravada da execução (para o aviso ao reiniciar). */
+  private lastActivity(run: RunInfo): string {
+    const events = this.store.eventsOf(run.id);
+    const last = [...events].reverse().find((e) => e.type === "tool" || e.type === "agent") as any;
+    if (!last) return "";
+    const when = new Date(last.ts ?? run.startedAt).toLocaleTimeString("pt-BR");
+    return last.type === "tool"
+      ? ` Última atividade (${when}): ferramenta ${last.name} (${last.status}).`
+      : ` Última atividade (${when}): ${last.agent.name} (${last.agent.status}).`;
+  }
+
   private interruptedText(run: RunInfo) {
-    return `A execução “${clip(run.task, 80)}” foi interrompida porque o app foi fechado enquanto ela rodava. O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
+    return `A execução “${clip(run.task, 80)}” foi interrompida porque o app foi fechado enquanto ela rodava.${this.lastActivity(run)} O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
   }
 
   // ---------------------------------------------------------------- conversa e roteamento
@@ -921,6 +932,11 @@ export class Session {
       };
     };
     const spill = names.includes("bash") ? createScratchSpill(this.project) : undefined;
+    // queda no meio do nó: o histórico do laço volta do último turno completo (o que já foi gravado no projeto fica)
+    const saved = this.store.loadLoopCheckpoint<{ v: 1; turn: number; messages: Message[] }>(runId, req.path);
+    const resume = saved?.v === 1 && saved.messages.length ? { messages: saved.messages, turn: saved.turn } : undefined;
+    if (resume) write(`[retomado do turno ${resume.turn}: o histórico do agente foi restaurado do último turno completo]
+`);
     let halt: { kind: "stopped" | "failed"; reason: string } | undefined;
     const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}`;
     const canWrite = names.some((n) => n === "write_file" || n === "edit_file");
@@ -943,9 +959,11 @@ export class Session {
           pruneAboveTokens: 0,
           stablePrefix: PROFILE.stablePrefix,
           signal: req.signal,
+          ...(resume ? { resume } : {}),
         },
         {
           spill,
+          onCheckpoint: (s) => this.store.saveLoopCheckpoint(runId, req.path, { v: 1, turn: s.turn, messages: s.messages }),
           ...(node?.check ? { review: () => this.runCheck(node.check!, req, agent, write) } : {}),
           check: () => {
             const g = this.guardCheck(1);
@@ -997,6 +1015,7 @@ export class Session {
     } finally {
       this.inflight--;
       this.workspaces.delete(ws);
+      this.store.clearLoopCheckpoint(runId, req.path);
       // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
       for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
     }

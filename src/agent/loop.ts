@@ -71,6 +71,8 @@ export interface AgentLoopOptions {
   retryBaseMs?: number;
   /** sem nenhum evento do stream por tanto tempo (ms), o turno é abortado e tratado como falha de infraestrutura (repete); padrão 180000, 0 = desliga */
   idleTimeoutMs?: number;
+  /** retoma de um checkpoint: histórico completo até o fim do último turno e o índice do próximo turno */
+  resume?: { messages: Message[]; turn: number };
 }
 
 export interface AgentLoopHooks {
@@ -89,6 +91,8 @@ export interface AgentLoopHooks {
   onRetry?(info: { attempt: number; waitMs: number; error: string }): void;
   onToolStart?(call: ToolCall): void;
   onToolEnd?(call: ToolCall, output: string, ms: number): void;
+  /** fim de cada turno completo (modelo e ferramentas já no histórico); `turn` é o índice do próximo turno. Serve para gravar o checkpoint. */
+  onCheckpoint?(s: { turn: number; messages: Message[] }): void;
 }
 
 export type AgentLoopStatus = "done" | "stopped" | "aborted";
@@ -193,7 +197,7 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
 }
 
 export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {
-  const msgs: Message[] = [{ role: "user", content: o.prompt, timestamp: Date.now() }];
+  const msgs: Message[] = o.resume ? [...o.resume.messages] : [{ role: "user", content: o.prompt, timestamp: Date.now() }];
   const r: AgentLoopResult = {
     status: "done", stopReason: "", text: "", turns: 0, toolCalls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0,
     estimated: false, wallMs: 0, prunedResults: 0, truncatedResults: 0, apiRetries: 0, apiErrorCostUsd: 0,
@@ -204,7 +208,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   let dirty = false, lastBashFailed = false, nudges = 0, wrote = false, ownCheck = false, ownNudges = 0;
   let lastTest: boolean | null = null;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
-  for (let turn = 0; ; turn++) {
+  for (let turn = o.resume?.turn ?? 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
     if (turn >= o.maxTurns) { stop("stopped", "maxTurns"); break; }
     if (r.costUsd >= o.maxUsd) { stop("stopped", "orçamento"); break; }
@@ -309,6 +313,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const w = recent.slice(-o.repeatWindow);
       if (w.length === o.repeatWindow && new Set(w).size === 1) { stop("stopped", "sem progresso (mesma falha repetida)"); break; }
     } else if (calls.some((c) => c.name === "bash")) recent.length = 0;
+    h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
   }
   r.wallMs = Date.now() - t0;
   return r;
