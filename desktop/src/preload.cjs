@@ -34,6 +34,15 @@ contextBridge.exposeInMainWorld("armesDesktop", {
     save: (key, opts) => ipcRenderer.invoke("armes:key:save", String(key == null ? "" : key), { force: !!(opts && opts.force) }),
     clear: () => ipcRenderer.invoke("armes:key:clear"),
   },
+  // O Rascunho (rascunho.json em %APPDATA%\Armes). O caminho é fixo no processo principal: a página só manda e recebe o quadro.
+  // flush grava de forma síncrona: é o que roda ao fechar a janela, quando um invoke não teria quem esperasse a resposta.
+  draft: {
+    load: () => ipcRenderer.invoke("armes:draft:load"),
+    save: (board) => ipcRenderer.invoke("armes:draft:save", board),
+    clear: () => ipcRenderer.invoke("armes:draft:clear"),
+    quarantine: () => ipcRenderer.invoke("armes:draft:quarantine"),
+    flush: (board) => ipcRenderer.sendSync("armes:draft:flush", board),
+  },
 });
 
 if (TEST) {

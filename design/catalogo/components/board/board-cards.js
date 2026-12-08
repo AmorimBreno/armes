@@ -152,7 +152,8 @@
   /* page({title, doc, label}) → cartão de anotação: título + miniatura estática de NotionEditor.preview(doc, 6).
      Sem título explícito, o 1º bloco do doc faz o papel de título e a miniatura mostra o resto. */
   const PAGE_ICON = '<svg class="armes-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7.2 3h9.6A3.2 3.2 0 0 1 20 6.2v11.6a3.2 3.2 0 0 1-3.2 3.2H7.2A3.2 3.2 0 0 1 4 17.8V6.2A3.2 3.2 0 0 1 7.2 3Z"/><rect x="7.4" y="7.2" width="9.2" height="2.2" rx="1.1" fill="var(--wc-paper, var(--surface))"/><rect x="7.4" y="11.1" width="9.2" height="1.8" rx=".9" fill="var(--wc-paper, var(--surface))"/><rect x="7.4" y="14.6" width="5.6" height="1.8" rx=".9" fill="var(--wc-paper, var(--surface))"/></svg>';
-  const plainOf = (html) => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
+  /* template: o HTML fica inerte (um <img> de arquivo adulterado não carrega nem dispara onerror só por estar aqui) */
+  const plainOf = (html) => { const t = document.createElement('template'); t.innerHTML = String(html || ''); return (t.content.textContent || '').replace(/\s+/g, ' ').trim(); };
   function pageTitle(o) {
     o = o || {};
     if (o.title && String(o.title).trim()) return String(o.title).trim();

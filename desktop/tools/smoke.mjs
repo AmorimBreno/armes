@@ -25,7 +25,7 @@ try {
   await app.shot("home"); await check("home");
   const first = await app.page.evaluate(() => document.querySelector(".folder__select")?.getAttribute("href"));
   console.log("  primeiro projeto:", first);
-  for (const [name, hash] of [["novo", "#/new"], ["configuracoes", "#/settings"], ["chat", first || "#/p/loja/chat"], ["whiteboard", (first || "#/p/loja/chat").replace("/chat", "/board")], ["rota-invalida", "#/xyz"]]) {
+  for (const [name, hash] of [["novo", "#/new"], ["configuracoes", "#/settings"], ["chat", first || "#/p/loja/chat"], ["whiteboard", (first || "#/p/loja/chat").replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
     await app.go(hash); await sleep(400); await app.settle(400);
     await app.shot(name); await check(name);
   }

@@ -34,6 +34,8 @@ try {
 } finally { await app.close(); }     // SEMPRE feche
 ```
 Cada `launch` usa pasta de dados e porta de depuração próprias: pode haver várias janelas ao mesmo tempo (de agentes diferentes). A janela abre sem roubar o foco.
+Para testar "fechar o app e abrir de novo" (dados que ficam no disco, como o Rascunho): `launch({ userData: "C:\\pasta\\fixa" })` usa essa pasta e **não** a apaga no `close()`; `await app.closeGraceful()` fecha como Alt+F4 (WM_CLOSE) e devolve `true` se o app saiu sozinho (descarrega o que estava pendente), e aí um segundo `launch` com a mesma `userData` mostra o que sobrou.
+Se a janela de teste for minimizada por outro programa (um jogo em tela cheia faz isso), o app de teste segue "visível" para a página (`backgroundThrottling` desligado só em teste), mas a captura de tela não funciona: `shot()` avisa em vez de travar. `launch` reabre o app (até 3 vezes) se a janela nascer escondida.
 Scripts descartáveis vão em `desktop/.scratch/` (fora do git). Capturas ficam em `desktop/.scratch/shots/<label>/`.
 A página tem os globais `AppData` (dados mock), `Hz`, `ArmesIcons`, `ArmesMotion`, `ArmesAgents`, `DiagramEmbed`, `BoardApp`, `GlobalChat`, `ChatView`: dá para chamar via `page.evaluate`.
 

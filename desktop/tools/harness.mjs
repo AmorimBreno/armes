@@ -70,10 +70,16 @@ const AUDIT = `(() => {
 export async function launch(opts = {}) {
   const { size = [1920, 1080], route = "components/app/app.html#/", theme, dsf = 1, label = "run", visible = true, extraArgs = [] } = opts;
   const port = await freePort();
-  const userData = mkdtempSync(join(tmpdir(), "armes-test-"));
+  // opts.userData = pasta de dados fixa (para fechar o app e abrir de novo com os mesmos dados; não é apagada no close()). Sem ela, pasta nova a cada execução.
+  const ownData = !opts.userData;
+  const userData = opts.userData ? resolve(opts.userData) : mkdtempSync(join(tmpdir(), "armes-test-"));
+  mkdirSync(userData, { recursive: true });
   const exe = opts.exe || process.env.ARMES_EXE; // ARMES_EXE aponta para o Armes.exe empacotado: testa o executável de verdade
   const electron = exe || require("electron"); // caminho do binário
   const env = { ...process.env, ARMES_TEST: "1", ARMES_USER_DATA: userData, ARMES_WINDOW_SIZE: `${size[0]}x${size[1]}`, ARMES_ROUTE: route, ARMES_DSF: String(dsf) };
+  // opts.offscreen (ou ARMES_OFFSCREEN=1 no ambiente): renderiza fora da tela, sem janela de verdade. Para testes de lógica/layout quando outro programa (um jogo em tela cheia) minimiza as janelas;
+  // NÃO serve para medir desempenho (sem GPU/composição reais).
+  if (opts.offscreen) env.ARMES_OFFSCREEN = "1";
   delete env.ELECTRON_RUN_AS_NODE;
   const proc = spawn(electron, [...(exe ? [] : [DESKTOP]), `--remote-debugging-port=${port}`, ...extraArgs], { cwd: DESKTOP, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: !visible });
   const mainLog = [];
@@ -89,6 +95,19 @@ export async function launch(opts = {}) {
   let page;
   for (let i = 0; i < 60 && !page; i++) { page = (await browser.pages()).find((p) => p.url().startsWith("armes://")); if (!page) await sleep(200); }
   if (!page) { kill(proc); throw new Error("A janela do app não abriu."); }
+  // A janela de teste abre com showInactive(). De vez em quando o Windows a deixa "hidden" (nenhum quadro, rAF parado) e settle() nunca volta.
+  // Espera ficar visível; se não ficar, fecha e abre de novo (até 3 vezes).
+  let vis = env.ARMES_OFFSCREEN === "1" ? "visible" : "";
+  for (let i = 0; i < 40 && vis !== "visible"; i++) { vis = await page.evaluate(() => document.visibilityState).catch(() => ""); if (vis === "visible") break; await sleep(150); }
+  if (vis !== "visible") {
+    try { await browser.disconnect(); } catch {}
+    kill(proc); await sleep(600);
+    if (ownData) try { rmSync(userData, { recursive: true, force: true }); } catch {}
+    const tries = (opts._tries || 0) + 1;
+    if (tries >= 3) throw new Error(`A janela do app não ficou visível (visibilityState=${vis || "?"}) em 3 tentativas.`);
+    console.warn(`[harness] AVISO: a janela abriu escondida; abrindo de novo (${tries}/3).`);
+    return launch({ ...opts, _tries: tries });
+  }
 
   const errors = [], warnings = [], failed = [];
   page.on("console", (m) => { const t = m.type(); if (t === "error") errors.push(m.text()); else if (t === "warning") warnings.push(m.text()); });
@@ -112,8 +131,9 @@ export async function launch(opts = {}) {
     /** Captura a janela inteira. Devolve o caminho do PNG (abra com a ferramenta Read para ver). */
     async shot(name, o = {}) {
       const file = join(shotDir, `${String(++shotN).padStart(2, "0")}-${name.replace(/[^\w.-]+/g, "_")}.png`);
-      await page.screenshot({ path: file, ...o });
-      return file;
+      // janela minimizada (por exemplo, por um jogo em tela cheia): a captura nunca volta; em vez de travar o teste, avisa
+      const done = page.screenshot({ path: file, ...o }).then(() => file); done.catch(() => {});
+      return Promise.race([done, sleep(10000).then(() => "(sem captura: a janela está minimizada ou escondida)")]);
     },
     /** Espera as animações CSS/WAAPI acabarem e a tela ficar parada por `quiet` ms (estima por mudança no DOM + rAF). */
     async settle(quiet = 250, max = 4000) {
@@ -127,6 +147,7 @@ export async function launch(opts = {}) {
           if (busy) last = now;
           if (now - last >= quiet || now - t0 > max) { mo.disconnect(); res(); } else requestAnimationFrame(loop);
         })();
+        setTimeout(() => { mo.disconnect(); res(); }, max + 1500);   // rede de segurança: com a janela escondida o rAF para e o laço acima nunca terminaria
       }), quiet, max);
     },
     /** Câmera lenta para animações CSS/WAAPI (transições, keyframes): rate 0.1 = 10x mais devagar. Não afeta molas em JS (rAF). rate 1 volta ao normal. */
@@ -176,7 +197,18 @@ export async function launch(opts = {}) {
       try { await browser.disconnect(); } catch {}
       kill(proc);
       await sleep(400);
-      try { rmSync(userData, { recursive: true, force: true }); } catch {}
+      if (ownData) try { rmSync(userData, { recursive: true, force: true }); } catch {}
+    },
+    /** Fecha como a pessoa fecha (Alt+F4 / botão X): pede à janela que feche (WM_CLOSE) e espera o app sair sozinho; só força se travar.
+        Devolve true se saiu sozinho. Serve para testar o que o app faz ao fechar (descarregar o que estava pendente). */
+    async closeGraceful(timeoutMs = 8000) {
+      try { await browser.disconnect(); } catch {}
+      try { spawnSync("taskkill", ["/PID", String(proc.pid)], { stdio: "ignore" }); } catch {}
+      const t0 = Date.now(); while (!exited && Date.now() - t0 < timeoutMs) await sleep(100);
+      const ok = exited; if (!exited) kill(proc);
+      await sleep(400);
+      if (ownData) try { rmSync(userData, { recursive: true, force: true }); } catch {}
+      return ok;
     },
   };
   return api;

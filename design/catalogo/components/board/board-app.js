@@ -1,5 +1,7 @@
 /* Armes · board-app.js: BoardApp, o whiteboard completo como módulo montável.
-   BoardApp.mount(el, { projectId, onEvent, onState }) -> { el, destroy(), addDiagramTile(diagram), focusDiagram(id) }
+   BoardApp.mount(el, { projectId, onEvent, onState, holder, label }) -> { el, destroy(), save(), addDiagramTile(diagram), focusDiagram(id) }
+   holder: objeto { board } que guarda o quadro no lugar de AppData.get(projectId) (é o Rascunho, #/rascunho: não é projeto, sem diagramas, sem chat;
+   imagens importadas viram data URL reduzida em vez de blob: e cada salvamento avisa AppData 'board-saved' para o draft-store.js gravar no disco).
    Preenche 100% do contêiner. Sem IDs globais (várias montagens possíveis); destroy() remove listeners e peças.
    Depende (globais, carregados antes): ArmesMotion, ArmesIcons, ArmesBlackhole, WCards, WStacks; opcionais: AppData, DiagramEmbed.
    Estado por projeto em memória: AppData.get(projectId).board. Eventos: ouve AppData 'diagram' e 'open-diagram';
@@ -13,7 +15,13 @@
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ico = (n, s) => window.ArmesIcons.svg(n, { size: s || 20 });
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-  const clone = (o) => JSON.parse(JSON.stringify(o));
+  /* cópia profunda de dados simples (objetos, listas, textos, números). Os textos são compartilhados, não copiados: uma foto em data URL de 1 MB não custa 1 MB a cada salvamento. */
+  const clone = (o) => {
+    if (o === null || typeof o !== 'object') return o;
+    if (Array.isArray(o)) { const a = new Array(o.length); for (let i = 0; i < o.length; i++) { const v = o[i]; a[i] = v === undefined || typeof v === 'function' ? null : clone(v); } return a; }
+    const r = {}; for (const k in o) { if (k === '__proto__') continue; const v = o[k]; if (v !== undefined && typeof v !== 'function') r[k] = clone(v); }   // "__proto__" vindo de arquivo adulterado trocaria o protótipo da cópia
+    return r;
+  };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -112,12 +120,13 @@
     opts = opts || {};
     ensureSprite();
     const projectId = opts.projectId || null;
+    const holder = opts.holder || null, isDraft = !!holder;   /* Rascunho: o quadro mora em holder.board; não há projeto, diagramas nem chat */
     const gooId = 'bt-goo-' + (++MOUNTS);
     const win = mk('div', 'bf-win'); rootEl.appendChild(win);
     rootEl.classList.add('ba-root'); if (getComputedStyle(rootEl).position === 'static') rootEl.style.position = 'relative';
     const $ = (s, r) => (r || win).querySelector(s);
     const $$ = (s, r) => Array.from((r || win).querySelectorAll(s));
-    const AD = window.AppData || null, proj = () => (AD && projectId ? AD.get(projectId) : null);
+    const AD = window.AppData || null, proj = () => holder || (AD && projectId ? AD.get(projectId) : null);
     let dead = false; const offs = [], timers = new Set();
     const onDoc = (t, fn, o) => { document.addEventListener(t, fn, o); offs.push(() => document.removeEventListener(t, fn, o)); };
     const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); if (!dead) fn(); }, ms); timers.add(t); return t; };
@@ -469,7 +478,7 @@
 
   function main() {
     win.innerHTML =
-      '<div class="bf-vp" data-id="vp" tabindex="-1" role="group" aria-label="Quadro do projeto"><div class="bf-world" data-id="world"><svg class="bt-draw" data-id="draw" aria-hidden="true"></svg></div>' +
+      '<div class="bf-vp" data-id="vp" tabindex="-1" role="group" aria-label="' + esc(opts.label || 'Quadro do projeto') + '"><div class="bf-world" data-id="world"><svg class="bt-draw" data-id="draw" aria-hidden="true"></svg></div>' +
       '<div class="bf-hint" data-id="hint"><span class="bf-hint__ic" aria-hidden="true">' + ico('select', 28) + '</span><b>Quadro vazio</b><p>Escolha uma ferramenta embaixo e comece: post-it, texto, imagem, pasta ou um traço de lápis.</p></div></div>' +
       '<div class="bf-sub" data-id="sub" hidden role="group" aria-label="Canvas da pasta"><div class="bf-vp" data-id="subvp" tabindex="-1"><div class="bf-world" data-id="subworld"><svg class="bt-draw" data-id="subdraw" aria-hidden="true"></svg></div>' +
       '<div class="bf-hint" data-id="subhint" hidden><span class="bf-hint__ic" aria-hidden="true">' + ico('folder', 28) + '</span><b>Pasta vazia</b><p>Não há itens aqui. Crie um com as ferramentas.</p></div></div></div>' +
@@ -1746,10 +1755,31 @@
     const MAX_FILES = 24;
     /* announce: diz quantos entraram (o aviso de limite sai sempre que sobrar arquivo) */
     /* Devolve uma promessa com quantos entraram: as dimensões das imagens são lidas ANTES de inserir, e o cartão já nasce com a proporção certa (sem salto de layout). */
+    /* Rascunho: a foto vai DENTRO do arquivo salvo, então vira data URL reduzida (no máximo 1600 px; PNG se tiver transparência, senão JPEG; GIF e SVG pequenos ficam como estão).
+       Uma de cada vez (decodificar várias fotos grandes juntas estoura a memória) e parando quando o rascunho encher. */
+    const FULL_MSG = 'O rascunho está cheio. Apague algo para continuar.';
+    async function draftSpecs(list, notes) {
+      const DR = window.ArmesDraft, out = [], bad = []; let used = DR ? DR.size(serialize()) : 0;
+      for (const f of list) {
+        if (dead) break;
+        const img = /^image\//.test(f.type) || IMG_RE.test(f.name), ext = (f.name.split('.').pop() || '').toUpperCase();
+        if (!img) { out.push({ kind: 'doc', spec: { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) } }); continue; }
+        if (!DR) { bad.push(f.name); continue; }
+        const r = await DR.prepareImage(f);
+        if (r.error) { bad.push(r.error === 'grande' ? f.name + ': passa de 2 MB (limite para GIF e SVG)' : f.name); continue; }
+        if (!DR.fits(used, r.src.length)) { notes.full = true; break; }
+        used += r.src.length + 400;
+        const spec = { src: r.src, alt: f.name }; if (r.ratio > 0) spec.ratio = r.ratio;
+        out.push({ kind: 'photo', spec, w: r.ratio > 0 ? photoW(r.ratio) : null });
+      }
+      if (bad.length) notes.bad = bad;
+      return out;
+    }
+    let importNoted = false;   /* o último importFiles já avisou sozinho (cheio, imagem recusada): quem chamou não precisa repetir um aviso genérico */
     async function importFiles(files, at, only, announce) {
       const all = Array.from(files || []).filter((f) => f && (!only || only(f))), list = all.slice(0, MAX_FILES); if (!list.length) return 0;
-      const c = cur(), inFolder = scope === 'pasta' ? curFolder : null, urls = [];
-      const specs = await Promise.all(list.map(async (f) => {
+      const c = cur(), inFolder = scope === 'pasta' ? curFolder : null, urls = [], notes = {}; importNoted = false;
+      const specs = isDraft ? await draftSpecs(list, notes) : await Promise.all(list.map(async (f) => {
         const img = /^image\//.test(f.type) || IMG_RE.test(f.name), ext = (f.name.split('.').pop() || '').toUpperCase();
         if (!img) return { kind: 'doc', spec: { title: f.name, sub: (f.name.indexOf('.') > 0 ? ext + ' · ' : '') + fmtSize(f.size), lines: [], footer: 'Arquivo', tag: fmtSize(f.size) } };
         const src = blobUrl(f); urls.push(src);
@@ -1758,6 +1788,7 @@
         return { kind: 'photo', spec, w: r > 0 ? photoW(r) : null };
       }));
       if (dead) { urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); }); return 0; }
+      if (isDraft && !specs.length && (notes.full || notes.bad)) { flash(notes.full ? FULL_MSG : notes.bad.length === 1 ? 'Não consegui adicionar a imagem ' + notes.bad[0] + '.' : 'Não consegui adicionar ' + notes.bad.length + ' imagens (formato que não abre ou acima do limite).'); importNoted = true; return 0; }
       const its = specs.map((q) => newItem(q.kind, q.spec, q.w ? { w: q.w } : null));
       if (inFolder && !(scope === 'pasta' && curFolder === inFolder)) {
         /* a pessoa saiu da pasta (ou entrou em outra) durante a leitura: as fotos entram nos dados da pasta de origem e montam na próxima vez que ela abrir */
@@ -1765,7 +1796,9 @@
         if (scope === 'raiz' && inFolder.el && inFolder.el.wsUpdate) inFolder.el.wsUpdate({ itens: inFolder.items.map(stackItem), subtitulo: subtitle(inFolder) });
         changed(); schedMap();
       } else createMany(c, its, at);
-      if (all.length > list.length) flash(list.length + ' de ' + all.length + ' adicionados (limite de ' + MAX_FILES + ' por vez)');
+      if (notes.full) { flash(FULL_MSG); importNoted = true; }
+      else if (notes.bad) { flash(notes.bad.length === 1 ? 'Não consegui adicionar a imagem ' + notes.bad[0] + '.' : 'Não consegui adicionar ' + notes.bad.length + ' imagens (formato que não abre ou acima do limite).'); importNoted = true; }
+      else if (all.length > list.length) flash(list.length + ' de ' + all.length + ' adicionados (limite de ' + MAX_FILES + ' por vez)');
       else if (announce) flash(plural(its.length, 'arquivo adicionado', 'arquivos adicionados') + ' ao quadro');
       return its.length;
     }
@@ -2070,12 +2103,13 @@
         if (!ok) { flash(win.contains(e.target) ? 'Feche a janela aberta para soltar arquivos no quadro.' : 'Solte os arquivos sobre o quadro para adicioná-los.'); return; }
         const c = cur(), files = Array.from(e.dataTransfer.files || []); if (!files.length) return;
         const p = wpt(e, c); c.clear(); sync();
-        importFiles(files, { x: p[0], y: p[1] }, null, true).then((n) => { if (!n && !dead) flash('Nenhum arquivo pôde ser adicionado.'); });
+        importFiles(files, { x: p[0], y: p[1] }, null, true).then((n) => { if (!n && !dead && !importNoted) flash('Nenhum arquivo pôde ser adicionado.'); });
       });
     }
     /* colar: imagem da área de transferência, endereço (vira link) ou o que foi copiado no quadro */
     onDoc('paste', (e) => {
-      if (!e.target.closest || !(win.contains(e.target) || e.target === document.body) || isTyping(e.target) || fx || pageEd || editing || fedit) return;
+      /* o alvo do Ctrl+V é o elemento com foco: o quadro, o corpo da página ou um ancestral dele (a tela do app foca o contêiner ao abrir). Campo de texto fica com o colar normal. */
+      if (!e.target.closest || !(win.contains(e.target) || e.target.contains(win)) || isTyping(e.target) || fx || pageEd || editing || fedit) return;
       if (!win.offsetParent && !win.getClientRects().length) return;
       const cd = e.clipboardData; if (!cd) return;
       const imgs = Array.from(cd.files || []).filter(isImgFile);
@@ -2101,7 +2135,7 @@
     let selSig = '';
     const dismissed = new Set();   /* peças de diagrama que a pessoa apagou do quadro: não voltam sozinhas na próxima montagem */
     function emitSel() {
-      if (!AD || !projectId || dead) return;
+      if (!AD || !projectId || dead || isDraft) return;   /* o Rascunho não tem chat para receber a seleção */
       const c = cur(), items = c.selected().filter((q) => q.el).map((q) => ({ id: q.id, title: q.title })).concat(c.selFolders().map((f) => ({ id: f.id, title: f.titulo })));
       const sig = JSON.stringify(items); if (sig === selSig) return; selSig = sig;
       AD.emit('board-selection', { projectId, items });
@@ -2166,12 +2200,16 @@
     function sweepBlobs() {
       if (!BLOBS.size) return;
       const keep = new Set(), add = (q) => { if (q && q.spec && typeof q.spec.src === 'string') keep.add(q.spec.src); };
-      ((AD && AD.projects) || []).forEach((p) => { const b = p && p.board; if (b) { (b.items || []).forEach(add); (b.folders || []).forEach((f) => (f.items || []).forEach(add)); } });
+      ((AD && AD.projects) || []).concat(AD && AD.draft ? [AD.draft] : []).forEach((p) => { const b = p && p.board; if (b) { (b.items || []).forEach(add); (b.folders || []).forEach((f) => (f.items || []).forEach(add)); } });
       if (CLIP) { CLIP.items.forEach(add); CLIP.folders.forEach((f) => f.items.forEach(add)); }
       BLOBS.forEach((owner, u) => { if (!keep.has(u)) { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); } });
     }
     let saveT = 0;
-    function save() { clearTimeout(saveT); saveT = 0; const p = proj(); if (p && !dead) p.board = serialize(); }
+    function save() {
+      clearTimeout(saveT); saveT = 0; const p = proj(); if (!p || dead) return;
+      p.board = serialize();
+      if (isDraft && AD) AD.emit('board-saved', { projectId, board: p.board });   /* o draft-store.js leva para o disco */
+    }
     function saveSoon() { if (dead || saveT || !proj()) return; saveT = setTimeout(save, 350); }
     const mkItem = (sv) => { const it = { id: sv.id, kind: sv.kind, spec: clone(sv.spec), w: sv.w, h: 0, x: sv.x, y: sv.y, rot: sv.rot, el: null, packed: sv.packed, color: sv.color || null, fmt: sv.fmt || null, corner: sv.corner || null }; it.title = titleOf(it); return it; };
     function restore(b) {
@@ -2199,13 +2237,13 @@
       f.titulo = 'Referências'; f.el.wsUpdate({ titulo: f.titulo, subtitulo: subtitle(f), itens: f.items.map(stackItem), bump: false });
     }
 
-    if (AD && projectId) {
+    if (AD && projectId && !isDraft) {
       offs.push(AD.on('diagram', (e) => { if (e && e.projectId === projectId && e.diagram) { const t = addDiagramTile(Object.assign({ benchId: e.benchId }, e.diagram)); if (t) focusDiagram(e.diagram.id); } }));
       offs.push(AD.on('open-diagram', (e) => { if (e && e.projectId === projectId) focusDiagram(e.diagramId); }));
     }
     const prev = proj(); let seeded = false;
     if (prev && prev.board && prev.board.v === 1) restore(prev.board); else if (prev && projectId === 'loja') { seed(); seeded = true; }
-    if (AD && projectId) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true, auto: true }));
+    if (AD && projectId && !isDraft) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true, auto: true }));
     if (seeded) { R.fit(); R.world.classList.remove('is-fly'); }
     /* quadro novo (semeado, ou só com as peças de diagrama do projeto) e ainda sem mão do usuário: o chat, quando aberto, reenquadra uma vez na área livre */
     fresh = seeded || (!(prev && prev.board && prev.board.v === 1) && R.items.some((q) => q.kind === 'diagram'));
@@ -2215,7 +2253,7 @@
     if (prev) { prev.board = serialize(); }
 
     api = {
-      el: rootEl, addDiagramTile, focusDiagram,
+      el: rootEl, addDiagramTile, focusDiagram, save, flash,
       destroy() {
         if (dead) return;
         if (editing) commitEdit(); if (fedit) commitFolderEdit(); if (pageEd) closePage(true); if (fx) closeFx(true);

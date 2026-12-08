@@ -1,5 +1,5 @@
 /* Armes · casca do app (protótipo). Rotas por hash:
-   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings
+   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
    Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
 (function () {
   const { ico, esc, pill, blobHTML, TYPES, toast } = Hz;
@@ -47,6 +47,7 @@
     if (h === "/") return { name: "home" };
     if (h === "/new") return { name: "new" };
     if (h === "/settings") return { name: "settings" };
+    if (h === "/rascunho") return { name: "draft" };
     if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
     if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
     return { name: "error", kind: "route" };
@@ -59,7 +60,7 @@
     closePops(); teardown(); proj = null;
     $("#app").dataset.route = r.name;
     screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
-    try { ({ home: homeScreen, new: newScreen, settings: settingsScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
+    try { ({ home: homeScreen, new: newScreen, settings: settingsScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
     catch (e) { // uma tela que quebra não pode deixar a janela em branco: limpa o que ela montou e mostra o aviso
       console.error(e); try { teardown(); } catch (e2) { console.error(e2); } proj = null; screen.innerHTML = ""; errorScreen({ kind: "crash" });
     }
@@ -85,12 +86,14 @@
   }
   function homeScreen() {
     setTitle("Projetos");
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill fpill--ink" id="new" href="#/new">${ico("plus", 18)} Novo projeto</a></div>
+    const dWhere = window.ArmesDraft ? ArmesDraft.status().where : "computador";
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill fpill--ink" id="new" href="#/new">${ico("plus", 18)} Novo projeto</a>${window.ArmesDraft ? `<a class="fpill" id="draft" href="#/rascunho" aria-label="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}" title="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}">${ico("pencil", 18)} Rascunho</a>` : ""}</div>
       <label class="search">${ico("search", 18)}<span class="hz-sr">Buscar projetos</span><input id="q" type="search" placeholder="Buscar projetos" autocomplete="off" aria-controls="grid"><kbd aria-hidden="true">/</kbd></label>
       <div class="top__r">${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn()}</div></div>
-      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count" role="status"></p></div><p class="demo-note" id="demo-note">${ico("info", 16)}<span>Demonstração: os dados são de exemplo e nada é salvo. O que você criar aqui some quando a janela é recarregada ou fechada.</span></p><div id="grid" class="pgrid"></div></div></main>`;
+      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count" role="status"></p></div><p class="demo-note" id="demo-note">${ico("info", 16)}<span>Demonstração: os dados são de exemplo e nada é salvo. O que você criar nos projetos some quando a janela é recarregada ou fechada. A exceção é o Rascunho, que fica neste ${dWhere} até você apagar.</span></p><div id="grid" class="pgrid"></div></div></main>`;
     const grid = $("#grid"), q = $("#q");
     $("#cfg").onclick = () => go("#/settings");
+    const dl = $("#draft"); if (dl && window.ArmesDraft) { const pre = () => { ArmesDraft.load(); }; dl.addEventListener("pointerenter", pre, { once: true }); dl.addEventListener("focus", pre, { once: true }); }   // começa a ler o rascunho antes do clique: ele abre sem espera
     const live_ = () => D.projects.filter((p) => !p.archived);
     function draw() {
       const all = live_(), t = q.value.trim().toLowerCase(), list = t ? all.filter((p) => (p.name + " " + (TYPES[p.kind] || "")).toLowerCase().includes(t)) : all;
@@ -224,9 +227,9 @@
         <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
       <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir.</p><ul class="rows" id="arch-l"></ul></section>
       <section class="sec" aria-labelledby="h-da"><h2 id="h-da">Dados <span class="tag tag--mock">mock</span></h2>
-        <div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. Nada fica salvo fora do navegador.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div>
+        <div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. O Rascunho não é afetado: para apagá-lo, use "Apagar rascunho" dentro dele.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div>
         <div class="row row--ask" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
-        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os projetos de exemplo originais. Projetos criados por você se perdem.</small></div><div class="acts"><button type="button" id="rst">Restaurar…</button></div></div>
+        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os projetos de exemplo originais. Projetos criados por você se perdem; o Rascunho continua como está.</small></div><div class="acts"><button type="button" id="rst">Restaurar…</button></div></div>
         <div class="row row--ask" id="rst-c" hidden><span>Voltar aos projetos de exemplo originais? O que você criou nesta sessão será descartado.</span><div class="acts"><button type="button" class="is-primary" id="rst-y">Restaurar</button><button type="button" id="rst-n">Cancelar</button></div></div></section></div></main>`;
     const paintUse = () => {
       $("#tb").innerHTML = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${Math.round(p.ctx)}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
@@ -295,11 +298,77 @@
     $("#main").focus({ preventScroll: true });
   }
 
+  /* ───────── Rascunho: o whiteboard solto, um só, guardado neste computador até a pessoa apagar ─────────
+     Não é projeto: o quadro mora em AppData.draft (fora de AppData.projects) e ArmesDraft (draft-store.js) leva e traz do disco.
+     Sem chat e sem diagramas. Sair da tela, esconder ou fechar a janela descarrega na hora; apagar pede confirmação em linha. */
+  const DRAFT_FULL = "O rascunho está cheio. Apague algo para continuar.";
+  function draftScreen() {
+    setTitle("Rascunho");
+    const DR = window.ArmesDraft;
+    const where = () => (DR ? DR.status().where : "computador");
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a>
+        <div class="dr-id"><h1 class="dr-h">Rascunho</h1><span class="dr-sub" id="dr-sub"></span></div></div><span></span>
+      <div class="top__r dr-top-r"><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
+          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${themeBtn()}</div></div>
+      <main class="pbody pbody--board" id="main" tabindex="-1" aria-label="Quadro do rascunho" aria-busy="true"><div class="mount" id="mount"></div></main>`;
+    if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; return; }
+    let mod = null, gone = false, prevState = "ok";
+    const paintSub = () => { const s = DR.status(), bad = s.state === "failed"; $("#dr-sub").classList.toggle("is-bad", bad); $("#dr-sub").innerHTML = bad ? `${ico("warning", 14)}<span>Não salvo</span>` : `<span>Salvo neste ${s.where}</span>`; };
+    /* o aviso discreto é o do próprio quadro (fica sob a barra de cima, fora da barra de ferramentas); sem quadro montado, o aviso geral do app */
+    const say = (t) => { if (mod && mod.flash) mod.flash(t); else toast(esc(t)); };
+    const stopMod = () => { if (mod) { try { mod.destroy(); } catch (e) { console.error(e); } mod = null; } DR.detach(); };
+    const mountBoard = () => {
+      const host = $("#mount"); host.innerHTML = "";
+      mod = safeMount(host, "O quadro do rascunho", () => BoardApp.mount(host, { projectId: DR.ID, holder: D.draft, label: "Quadro do rascunho" }));
+      DR.attach(mod ? () => { try { mod.save(); } catch (e) { console.error(e); } } : null);
+    };
+    paintSub();
+    cleanup.push(DR.onStatus((s) => {
+      if (gone) return; paintSub();
+      if (s.state === "failed" && prevState !== "failed") { if (!DR.status().locked) say(s.reason === "cheio" ? DRAFT_FULL : `Não consegui salvar o rascunho neste ${where()}.`); }   // travado = não deu para abrir: esse aviso é o de abrir, mais abaixo
+      else if (s.state === "ok" && prevState === "failed") say("Rascunho salvo.");
+      prevState = s.state;
+    }));
+    cleanup.push(() => { gone = true; stopMod(); DR.flush(); });   // sair da tela grava na hora (stopMod() salva o quadro; flush() leva para o disco)
+
+    /* apagar: confirmação em linha. Abrir leva o foco para "Cancelar" (o gesto não se desfaz); Esc e Cancelar devolvem o foco ao botão */
+    const pop = $("#dr-pop"), btn = $("#dr-btn");
+    const ask = (open, refocus) => {   // ao abrir, o foco espera o primeiro quadro (o balão sai de "hidden" agora): mesmo padrão do popover do projeto
+      pop.classList.toggle("is-open", open); btn.setAttribute("aria-expanded", open);
+      if (open) { pops.del = { close: (r) => ask(false, r) }; setTimeout(() => { if (pops.del && pop.isConnected && pop.classList.contains("is-open")) $("#dr-no").focus({ preventScroll: true }); }, 60); } else { delete pops.del; if (refocus) btn.focus({ preventScroll: true }); }
+    };
+    btn.onclick = () => { const o = !pop.classList.contains("is-open"); closePops("del"); ask(o); };
+    $("#dr-no").onclick = () => ask(false, true);
+    $("#dr-del").addEventListener("focusout", (e) => { if (e.relatedTarget && !e.relatedTarget.closest("#dr-del") && pops.del) pops.del.close(false); });
+    $("#dr-yes").onclick = async () => {
+      const yes = $("#dr-yes"); yes.disabled = true; ask(false, false);
+      stopMod();                                   // o quadro grava o estado de agora (se apagar falhar, ele volta como estava)
+      const r = await DR.clear();
+      yes.disabled = false;
+      if (gone) return;
+      mountBoard();                                // remonta vazio: volta a dica "Quadro vazio"
+      say(r.ok ? "Rascunho apagado." : `Não consegui apagar o rascunho deste ${where()}. Ele continua como estava.`);
+      btn.focus({ preventScroll: true });
+    };
+
+    $("#main").focus({ preventScroll: true });
+    (async () => {
+      const r = await DR.load();
+      if (gone) return;
+      $("#main").removeAttribute("aria-busy");
+      mountBoard();
+      if (!mod && D.draft.board) { await DR.discard(); if (gone) return; mountBoard(); }   // o arquivo tinha um quadro que não montou: guarda como .bak e começa vazio
+      paintSub();
+      if (!r.ok || DR.status().locked) say(`Não consegui abrir o rascunho salvo neste ${where()}. O que você fizer agora não será salvo.`);
+      else { const n = DR.takeNotice(), c = DR.noticeCopy() || "rascunho.bak.json"; if (n) say(n === "grande" ? `O rascunho salvo era grande demais para abrir. Guardei uma cópia (${c}) e comecei um novo.` : `O rascunho salvo estava danificado. Guardei uma cópia (${c}) e comecei um novo.`); }
+    })();
+  }
+
   /* ───────── projeto ───────── */
   const BC = ["var(--a-blue)", "var(--a-orange)", "var(--a-violet)", "var(--a-yellow)", "var(--ink-3)"];
   function projectScreen(r) {
     const p = D.get(r.id);
-    if (!p || p.archived) return errorScreen({ kind: "project", id: r.id });
+    if (!p || p.archived || p.draft) return errorScreen({ kind: "project", id: r.id });
     D.setCurrent(p.id);
     proj = { id: p.id, p, view: null, mod: null, chat: null };
     D.usageOf(p);
@@ -463,6 +532,7 @@
     if (!Object.keys(pops).length) return;
     if (!e.target.closest("#usage") && pops.usage) pops.usage.close(false);
     if (!e.target.closest("#pid") && pops.info) pops.info.close(false);
+    if (!e.target.closest("#dr-del") && pops.del) pops.del.close(false);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {

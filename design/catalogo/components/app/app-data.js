@@ -112,9 +112,14 @@
     emit("usage", p.id);
   }
 
+  /* O Rascunho (whiteboard solto, tela #/rascunho) NÃO é um projeto: fica num objeto à parte, nunca entra em `projects` (nem na grade, na busca, nas contagens
+     ou no uso) e `get()` nunca o devolve. Quem precisa do quadro dele recebe este objeto de forma explícita (BoardApp.mount({ holder })).
+     O conteúdo vem de e vai para o disco por draft-store.js (ArmesDraft). */
+  const draft = { id: "__rascunho", name: "Rascunho", draft: true, benches: [], board: null };
+
   const store = {
-    projects, on, off, emit, uid, account, usageOf, benchSet, trackSteps,
-    /** protótipo: nada é gravado fora da memória da janela; projetos criados aqui somem ao recarregar */
+    projects, on, off, emit, uid, account, usageOf, benchSet, trackSteps, draft,
+    /** protótipo: os projetos de exemplo só vivem na memória da janela e somem ao recarregar; a exceção é o Rascunho (draft), guardado no computador */
     demo: true,
     isCreatedId(id) { return /^p-\d+$/.test(String(id)); },
     current: null,

@@ -7,6 +7,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const keystore = require("./keystore.cjs");
+const draft = require("./draft.cjs");
 
 const TEST = process.env.ARMES_TEST === "1";
 const ROOT = path.join(__dirname, "..");
@@ -99,6 +100,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      backgroundThrottling: !TEST, // só nos testes: se um jogo/outro app em tela cheia minimizar a janela, a página segue "visível" (rAF rodando) e a medição não trava
+      offscreen: TEST && process.env.ARMES_OFFSCREEN === "1", // só nos testes, opt-in (launch({ offscreen: true })): renderiza fora da tela, sem janela de verdade; imune a minimizar/cobrir e não aparece por cima do que a pessoa estiver fazendo
       additionalArguments: TEST ? ["--armes-test", ...(process.env.ARMES_FIRST_RUN === "1" ? ["--armes-first-run"] : [])] : [],
     },
   });
@@ -163,6 +166,7 @@ function buildMenu() {
     { label: "Arquivo", submenu: [
       { label: "Todos os projetos", accelerator: "CmdOrCtrl+Shift+H", click: hash("/") },
       { label: "Novo projeto", accelerator: "CmdOrCtrl+N", click: hash("/new") },
+      { label: "Rascunho", click: hash("/rascunho") },
       { label: "Configurações", accelerator: "CmdOrCtrl+,", click: hash("/settings") },
       { type: "separator" },
       { label: "Sair", accelerator: "CmdOrCtrl+Q", role: "quit" },
@@ -256,7 +260,9 @@ if (!TEST && !app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     // Programas que o app abrir (o navegador, ao clicar num link) não devem herdar a pasta do executável: ela ficaria travada.
     try { process.chdir(app.getPath("home")); } catch { /* segue na pasta atual */ }
-    keystore.register((e) => !!(e.senderFrame && typeof e.senderFrame.url === "string" && e.senderFrame.url.startsWith(ORIGIN + "/")));
+    const fromApp = (e) => !!(e.senderFrame && typeof e.senderFrame.url === "string" && e.senderFrame.url.startsWith(ORIGIN + "/"));
+    keystore.register(fromApp);
+    draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
     setupSession();
     buildMenu();
