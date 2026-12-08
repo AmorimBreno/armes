@@ -124,3 +124,7 @@ nodes:
 ## 6. Testes
 
 `test/graph-validate.test.ts` (24: uma regra por caso, positivos e negativos, mais os três workflows do repositório e o formato antigo), `test/graph-engine.test.ts` (14: rota, loop, paralelo, join all/best, fail-fast/continue, orçamento por ramo, aprovação, subfluxo, retomadas, parada) e `test/graph-session.test.ts` (5: demo paralelo de ponta a ponta no modo demo, papel/ramo/custo por agente, retomada na aprovação e após queda, recusa da retomada, fail-fast). Os testes antigos de `session.test.ts` e `cascade-step.test.ts` passam sem alteração.
+
+## check (conferência automática por nó)
+
+Um nó `agent` com `tools` aceita `check: { command: "npm test", maxAttempts: 3 }`. Quando o agente tenta encerrar, o Armes roda o comando na pasta do projeto (política autônoma, fora do controle do agente). Se falhar (saída com falha ou `exit` diferente de 0), a saída volta ao agente como mensagem e o loop continua; depois de `maxAttempts` conferências o agente encerra mesmo assim. Cada conferência aparece no texto do agente como `[conferência n/N] comando → passou|falhou`. Testes em `test/nucleo-tools.test.ts`.

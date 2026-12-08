@@ -3,8 +3,8 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
-import { runAgentLoop, type TurnDriver, type TurnUsage } from "../agent/loop.js";
-import { AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
+import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
+import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
@@ -946,6 +946,7 @@ export class Session {
         },
         {
           spill,
+          ...(node?.check ? { review: () => this.runCheck(node.check!, req, agent, write) } : {}),
           check: () => {
             const g = this.guardCheck(1);
             if (g) return (halt = { kind: "stopped", reason: g }).reason;
@@ -999,6 +1000,22 @@ export class Session {
       // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
       for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
     }
+  }
+
+  private checkRuns = new WeakMap<object, number>();
+
+  /** `check` do nó: roda o comando do workflow (não o agente) e devolve a saída se falhar; null = passou ou acabaram as tentativas. */
+  private async runCheck(check: { command: string; maxAttempts?: number }, req: TaskRequest, agent: AgentInfo, write: (text: string) => void): Promise<string | null> {
+    const max = check.maxAttempts ?? 3;
+    const n = this.checkRuns.get(agent) ?? 0;
+    if (n >= max) return null;
+    this.checkRuns.set(agent, n + 1);
+    const runner = new Workspace(this.project, { policy: AUTONOMOUS_POLICY });
+    const out = await runner.execAsync("bash", { command: check.command }, { signal: req.signal });
+    const ok = testPassed(out);
+    write(`\n[conferência ${n + 1}/${max}] ${check.command} → ${ok ? "passou" : "falhou"}\n`);
+    if (ok) return null;
+    return `A conferência automática do projeto (\`${check.command}\`) falhou. Leia a saída, corrija a causa e só encerre quando ela passar.\n\n${out.slice(-6000)}`;
   }
 
   /** Política do nó: modo (fixo ou da sessão) mais `writePaths`, se houver. */

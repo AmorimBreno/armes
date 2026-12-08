@@ -407,3 +407,35 @@ test("formato antigo (steps: type agent) aceita tools e vira nó task com ferram
   assert.equal(n.maxTurns, 4);
   assert.equal(validateGraph(g).ok, true);
 });
+
+test("check do nó: o Armes roda o comando ao encerrar, devolve a falha ao agente e libera quando passa", async () => {
+  const s = setup({
+    node: { check: { command: "test -f ok.txt", maxAttempts: 3 } },
+    steps: ["pronto", [call("write_file", { path: "ok.txt", content: "x" })], "agora sim"],
+  });
+  s.session.startTask("criar ok.txt");
+  const run = await s.finished;
+  assert.equal(run.status, "done", run.stopReason);
+  assert.equal(readFileSync(join(s.project, "ok.txt"), "utf8"), "x");
+  const a = s.agent();
+  assert.match(a.output, /\[conferência 1\/3\] test -f ok\.txt → falhou/);
+  assert.match(a.output, /\[conferência 2\/3\] test -f ok\.txt → passou/);
+});
+
+test("check do nó: esgotadas as tentativas, o agente encerra mesmo com a conferência falhando", async () => {
+  const s = setup({ node: { check: { command: "test -f nunca.txt", maxAttempts: 2 } }, steps: ["a", "b", "c"] });
+  s.session.startTask("x");
+  const run = await s.finished;
+  assert.equal(run.status, "done", run.stopReason);
+  assert.match(s.agent().output, /\[conferência 2\/2\].*falhou/);
+  assert.doesNotMatch(s.agent().output, /conferência 3/);
+});
+
+test("validador: check sem command, sem tools ou com maxAttempts fora de 1 a 10 é recusado", () => {
+  const base = { id: "a", type: "task", agent: "X", tier: "light", system: "s", prompt: "p", tools: true };
+  const codes = (n: Record<string, unknown>) => validateGraph({ name: "x", state: { a: "text" }, nodes: [{ ...base, ...n }] }).issues.map((i) => i.message).join(" | ");
+  assert.equal(codes({ check: { command: "npm test" } }), "");
+  assert.match(codes({ check: { command: " " } }), /check/);
+  assert.match(codes({ check: { command: "npm test", maxAttempts: 11 } }), /maxAttempts/);
+  assert.match(codes({ tools: undefined, check: { command: "npm test" } }), /check exige tools/);
+});
