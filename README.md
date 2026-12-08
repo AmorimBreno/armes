@@ -4,7 +4,7 @@ Armes é um harness de agentes de código: o programa que fica entre um modelo d
 
 Este README conta o que é o projeto, em que ele se apoia, o que já foi feito e medido, o que não funcionou e o que falta. Os números estão com o tamanho da amostra ao lado, porque quase todos vêm de poucas execuções.
 
-## O que é um harness (para quem nunca ouviu o termo)
+## O que é um harness
 
 Um modelo de linguagem sozinho só recebe texto e devolve texto. Para ele editar código, alguém precisa:
 
