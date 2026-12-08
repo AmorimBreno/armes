@@ -124,3 +124,14 @@ test("timeout de ociosidade: Parar (signal externo) continua sendo interrupção
   assert.equal(r.status, "aborted");
   assert.equal(r.apiRetries, 0);
 });
+
+test("decisão por erro de API dos runners hard/multi: infra repete com espera, conta para o lote, o resto descarta", async () => {
+  // @ts-expect-error módulo .mjs sem tipos
+  const { apiErrorDecision } = await import("../bench/vs-claude-code/batch.mjs");
+  const infra = apiErrorDecision("infra", 1, { baseMs: 1000, rand: () => 0 });
+  assert.deepEqual([infra.retry, infra.stop, infra.wait], [true, false, 1000]);
+  assert.equal(apiErrorDecision("infra", 2, { baseMs: 1000, rand: () => 0 }).wait, 2000);
+  assert.equal(apiErrorDecision("infra", 4).retry, false, "esgotou as tentativas");
+  assert.deepEqual(apiErrorDecision("fatal_conta", 1), { retry: false, stop: true, action: "lote parado" });
+  assert.equal(apiErrorDecision("desconhecido", 1).retry, false);
+});

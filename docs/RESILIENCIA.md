@@ -81,4 +81,5 @@ Nenhuma bloqueante. Sugestão de ordem: P0 (itens 1 a 3) antes de gastar mais sa
   - Item 7: `bench/vs-claude-code/batch.mjs` e `run.mjs` com `<out>.lock` (PID e heartbeat de 10 s; recusa se o outro lote está vivo, retoma se morreu) e relatório de estado ao iniciar e ao terminar (concluídos, pendentes, descartados por infra, gasto contra o teto). Testes em `test/batch-lock.test.ts`. O relatório do fim aproxima os pendentes pelos últimos `skipped`.
   - Item 8: o aviso ao reiniciar o app diz a última atividade gravada (ferramenta ou agente e a hora).
   - Limites: o checkpoint não guarda o `nudges` nem outros contadores do laço, só o histórico; sem escrita atômica além da transação do SQLite; não foi testado com queda real do processo, só com a Session simulada.
-- Falta: P3 (fila offline, teste de caos) e levar as regras a `bench/hard/run.mjs` e `bench/multi/run-single.mjs`.
+- `bench/hard/run.mjs` e `bench/multi/run-single.mjs` (2026-12-08): usam `classifyFailure` e `apiErrorDecision` (em `batch.mjs`). Erro de infraestrutura repete com espera exponencial e variação (antes: 20 s lineares), erro de conta/chave para o lote (saída 3), erro desconhecido descarta sem repetir; tudo registrado em `infra-erros.jsonl` ao lado do `--out`. Não rodei com a CLI do Claude: só carreguei os scripts sem tarefas e testei a decisão.
+- Falta: P3 (fila offline, teste de caos).

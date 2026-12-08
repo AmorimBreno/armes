@@ -148,3 +148,17 @@ export function batchReport({ out, pending = [], budget = null, errFile = path.j
   ];
   return { text: lines.join('\n'), completed: runs.length, pending: pending.length, discarded: discarded.length, retried, lost, spent, order };
 }
+
+// ---- Decisão por erro de API para os runners que repetem dentro da própria função (bench/hard, bench/multi) ----
+/** cls = 'infra' | 'fatal_conta' | 'tarefa' | 'desconhecido' (src/providers/failure.ts). */
+export function apiErrorDecision(cls, attempt, { attempts = 4, baseMs = 5000, rand = Math.random } = {}) {
+  if (cls === 'fatal_conta') return { retry: false, stop: true, action: 'lote parado' };
+  if (cls === 'infra' && attempt < attempts) return { retry: true, stop: false, wait: waitMs(attempt, baseMs, 60000, rand), action: 'repetida' };
+  return { retry: false, stop: false, action: 'descartada' };
+}
+
+/** Acrescenta uma linha a `infra-erros.jsonl` (mesmo formato do run.mjs: tarefa, classe, custo perdido). */
+export function logInfraError(file, rec) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...rec }) + '\n');
+}
