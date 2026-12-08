@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { bancadasDoTipo, loadBancada, loadBancadas, promptDoAgente } from "../src/workbench/bancada.js";
+
+const ROOT = resolve("bancadas");
+
+test("a biblioteca real carrega sem problemas e a ecc (só skills) é ignorada", () => {
+  const { bancadas, issues } = loadBancadas(ROOT);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(bancadas.map((b) => b.id), ["api", "banco-de-dados"]);
+  for (const b of bancadas) assert.equal(b.agentes.filter((a) => a.principal).length, 1);
+});
+
+test("tipos de projeto: web sugere API e banco; mobile só API; hardware nenhuma ainda", () => {
+  const { bancadas } = loadBancadas(ROOT);
+  assert.deepEqual(bancadasDoTipo(bancadas, "web").map((b) => b.id), ["api", "banco-de-dados"]);
+  assert.deepEqual(bancadasDoTipo(bancadas, "mobile").map((b) => b.id), ["api"]);
+  assert.deepEqual(bancadasDoTipo(bancadas, "hardware"), []);
+});
+
+test("papel dá nível e ferramentas padrão; o agente só carrega as skills dele", () => {
+  const api = loadBancadas(ROOT).bancadas.find((b) => b.id === "api")!;
+  const rev = api.agentes.find((a) => a.id === "revisor")!;
+  assert.deepEqual([rev.tier, rev.ferramentas], ["medium", "read"]);
+  const prompt = promptDoAgente(api, "verificador");
+  assert.match(prompt, /04-api-security-owasp/);
+  assert.doesNotMatch(prompt, /01-api-design-rest-openapi/, "skill de outro agente não entra");
+  assert.throws(() => promptDoAgente(api, "nao-existe"), /agente desconhecido/);
+});
+
+/** Copia a biblioteca (só a ecc) para uma pasta temporária e grava o YAML da bancada api. */
+function lib(yaml: string) {
+  const root = mkdtempSync(join(tmpdir(), "armes-banc-"));
+  cpSync(join(ROOT, "ecc"), join(root, "ecc"), { recursive: true });
+  mkdirSync(join(root, "api"));
+  writeFileSync(join(root, "api", "bancada.yaml"), yaml);
+  return root;
+}
+const BASE = [
+  "id: api",
+  "nome: API",
+  "icone: api",
+  "versao: 1",
+  "tipos: [web]",
+  "etapas: [a]",
+  "skills: { dir: ../ecc/skills, usar: [01-api-design-rest-openapi] }",
+  "agentes:",
+  "  - { id: impl, papel: implementador, principal: true, prompt: faz }",
+  "",
+].join("\n");
+const problems = (yaml: string) => loadBancadas(lib(yaml)).issues.map((i) => i.message).join(" | ");
+
+test("validação: o básico passa e cada erro tem mensagem clara", () => {
+  assert.equal(problems(BASE), "");
+  assert.match(problems(BASE.replace("id: api", "id: Outro")), /id inválido/);
+  assert.match(problems(BASE.replace("versao: 1", "versao: 0")), /versao/);
+  assert.match(problems(BASE.replace("tipos: [web]", "tipos: [tv]")), /tipo de projeto desconhecido/);
+  assert.match(problems(BASE.replace("papel: implementador", "papel: chefe")), /orquestrador \(chefe\) é do projeto/);
+  assert.match(problems(BASE.replace("papel: implementador", "papel: mago")), /papel desconhecido/);
+  assert.match(problems(BASE.replace("principal: true", "principal: false")), /exatamente um agente principal/);
+  assert.match(problems(BASE.replace("usar: [01-api-design-rest-openapi]", "usar: [nao-existe]")), /skill inexistente/);
+  assert.match(problems(BASE.replace("dir: ../ecc/skills,", "dir: ../../fora,")), /skills:/);
+  assert.match(problems(BASE.replace("prompt: faz }", "prompt: faz, gravarEm: ['../x'] }")), /gravarEm inválido/);
+  assert.match(problems(BASE.replace("prompt: faz }", "prompt: faz, ferramentas: tudo }")), /ferramentas inválidas/);
+  assert.match(problems(BASE.replace("prompt: faz }", "prompt: faz, skills: [04-api-security-owasp] }")), /skill fora da bancada/);
+});
+
+test("manifesto ECC adulterado recusa a bancada que usa as skills", () => {
+  const root = lib(BASE);
+  writeFileSync(join(root, "ecc", "skills", "01-api-design-rest-openapi.md"), "---\nid: 01-api-design-rest-openapi\n---\nadulterado\n");
+  assert.match(loadBancadas(root).issues.map((i) => i.message).join("|"), /Manifesto ECC recusado/);
+});
+
+test("pasta sem bancada.yaml e YAML quebrado", () => {
+  assert.match(loadBancada(mkdtempSync(join(tmpdir(), "armes-x-"))).issues[0].message, /não encontrado/);
+  assert.match(problems("id: [\n"), /YAML inválido/);
+});
