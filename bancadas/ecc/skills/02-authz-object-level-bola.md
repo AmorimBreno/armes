@@ -4,7 +4,6 @@ title: Autorização em Nível de Objeto e Função (BOLA/IDOR & BFLA)
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 02 — Autorização Objeto/Função (OWASP API1 BOLA & API5 BFLA)
 
 ## Regra Inegociável: Deny-by-Default

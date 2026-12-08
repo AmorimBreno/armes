@@ -4,7 +4,6 @@ title: Arquitetura Evolutiva Monólito-Modular-Primeiro e MADR 4.0
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 09 — Arquitetura Evolutiva & Decisões MADR 4.0
 
 ## Regra Estrutural: Monólito Modular Primeiro

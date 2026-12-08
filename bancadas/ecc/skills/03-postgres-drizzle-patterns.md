@@ -4,7 +4,6 @@ title: Padrões Postgres/PGlite e Drizzle ORM
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 03 — Padrões Postgres / PGlite & Drizzle ORM
 
 ## Integridade no Schema (O Banco é a Última Linha de Defesa)

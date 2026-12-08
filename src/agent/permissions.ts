@@ -25,6 +25,25 @@ export interface PermissionPolicy {
     /** variáveis de ambiente removidas do processo */
     scrubEnv: string[];
   };
+  /**
+   * Caminhos (relativos ao projeto) onde write_file e edit_file podem gravar. Entradas: arquivo exato (`a/b.ts`),
+   * pasta (`src/` ou `src/**`) ou padrão com `*` (um nível) e `**` (vários). Ausente = qualquer lugar do projeto.
+   * Vale só para as ferramentas de arquivo: o `bash` não é analisado por isto (ver docs/PERMISSOES.md).
+   */
+  writePaths?: string[];
+}
+
+/** `src/` e `src/**` valem a pasta inteira; `*` não atravessa `/`, `**` atravessa. */
+export function matchWritePath(rel: string, patterns: readonly string[]): boolean {
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/^\.\//, "");
+  const r = norm(rel);
+  return patterns.some((raw) => {
+    let p = norm(raw);
+    if (p.endsWith("/")) p += "**";
+    const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+    const re = p.split("**").map((seg) => seg.split("*").map(esc).join("[^/]*")).join(".*");
+    return new RegExp(`^${re}$`).test(r);
+  });
 }
 
 // ---------- protocolo de aprovação (ask) ----------
@@ -737,6 +756,7 @@ export function decideTool(name: string, args: Record<string, unknown>, root: st
     // não deixa o agente adulterar o próprio log de auditoria ou o git
     const rel = relative(realpathSync(root), resolveInside(root, String(args.path))).replace(/\\/g, "/");
     if (/(^|\/)\.git(\/|$)/.test(rel)) return deny("escrita em .git");
+    if (pol.writePaths && !matchWritePath(rel, pol.writePaths)) return deny(`escrita fora dos caminhos permitidos (${pol.writePaths.join(", ")})`);
   }
   return { action: base, reason: base === "ask" ? `${name} exige aprovação` : "ok" };
 }

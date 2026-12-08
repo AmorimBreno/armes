@@ -4,7 +4,6 @@ title: TDD e Verificação de Contrato HTTP In-Process
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 05 — TDD & Verificação de Contrato via `fastify.inject()`
 
 ## Regra Ouro: Nunca Afrouxe Testes para Fazer Passar

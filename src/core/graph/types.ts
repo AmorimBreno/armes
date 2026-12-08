@@ -66,6 +66,8 @@ export interface TaskNode extends NodeBase {
   maxTurns?: number;
   /** fixa o modo de permissão deste nó (ex.: `plan` = só leitura), ignorando o modo da sessão */
   mode?: PermissionMode;
+  /** caminhos do projeto onde este nó pode gravar (write_file e edit_file); ver `PermissionPolicy.writePaths` */
+  writePaths?: string[];
   next?: string | null;
 }
 

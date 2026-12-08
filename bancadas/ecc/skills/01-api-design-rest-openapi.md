@@ -4,7 +4,6 @@ title: Design de APIs REST e Contrato OpenAPI 3.1
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 01 — Design de APIs REST & OpenAPI 3.1 (Fastify + TypeBox)
 
 ## Princípios de Contrato-Primeiro

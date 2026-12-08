@@ -390,6 +390,8 @@ function schema(n: NodeDef, add: Add) {
       req("tools", validToolsSpec(n.tools));
       if (n.maxTurns !== undefined) req("maxTurns", Number.isInteger(n.maxTurns) && n.maxTurns >= 1);
       if (n.mode !== undefined) req("mode", PERMISSION_MODES.includes(n.mode));
+      if (n.writePaths !== undefined)
+        req("writePaths", Array.isArray(n.writePaths) && n.writePaths.length > 0 && n.writePaths.every((p) => typeof p === "string" && p.trim() !== "" && !p.includes("..") && !/^([a-zA-Z]:|[\\/])/.test(p)));
       if (n.cascade && n.tools) add("esquema", `nó "${n.id}": cascade e tools juntos ainda não são suportados`, n.id);
       break;
     case "route":

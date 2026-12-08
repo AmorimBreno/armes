@@ -4,7 +4,6 @@ title: Revisão de Código Anti-Slop Baseada em Contraexemplo
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 08 — Revisão Anti-Slop & Crítica Baseada em Contraexemplo
 
 ## Tolerância Zero para Código "Slop"

@@ -4,7 +4,6 @@ title: Erros de Domínio RFC 9457, Logs Pino e Graceful Shutdown
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 06 — Tratamento de Erros (RFC 9457) & Observabilidade Segura
 
 ## Taxonomia Tipada de Erros de Domínio

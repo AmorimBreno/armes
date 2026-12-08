@@ -4,7 +4,6 @@ title: Limites Estritos de Recursos, Timeouts e Complexidade
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 10 — Performance & Limites Estritos de Recursos (Resource Bounds)
 
 ## Regra Fundamental: Todo Recurso Deve Ter Teto Explícito

@@ -132,7 +132,7 @@ export class Session {
   /** regras "lembrar nesta sessão": `<sessão>|<ferramenta ou comando>` */
   private remembered = new Set<string>();
   /** espaços de trabalho dos agentes com ferramentas em andamento (troca de modo vale na hora) */
-  private workspaces = new Map<Workspace, { fixed: boolean }>();
+  private workspaces = new Map<Workspace, { fixed: boolean; writePaths?: string[] }>();
   /** mensagens que chegaram durante uma execução (atendidas em ordem quando ela termina) */
   private queue: { id: string; text: string }[] = [];
 
@@ -441,7 +441,7 @@ export class Session {
   setPermissionMode(mode: string): boolean {
     if (!PERMISSION_MODES.includes(mode as PermissionMode)) return false;
     this.permMode = mode as PermissionMode;
-    for (const [ws, o] of this.workspaces) if (!o.fixed) ws.setPolicy(policyForMode(this.permMode));
+    for (const [ws, o] of this.workspaces) if (!o.fixed) ws.setPolicy(o.writePaths ? { ...policyForMode(this.permMode), writePaths: o.writePaths } : policyForMode(this.permMode));
     this.say("system", `Modo de permissão das ferramentas: ${mode}.`);
     return true;
   }
@@ -893,12 +893,12 @@ export class Session {
     let callId: string | undefined;
     const fixed = node?.mode !== undefined;
     const ws = new Workspace(this.project, {
-      policy: policyForMode(node?.mode ?? this.permMode),
+      policy: this.nodePolicy(node),
       audit: this.audit,
       ...(this.askTimeoutMs !== undefined ? { askTimeoutMs: this.askTimeoutMs } : {}),
       onAsk: (r, signal) => this.onAsk(r, signal, agent, req, callId),
     });
-    this.workspaces.set(ws, { fixed });
+    this.workspaces.set(ws, { fixed, writePaths: node?.writePaths });
     const write = (text: string) => {
       agent.output = (agent.output ?? "") + text;
       this.emit({ type: "delta", target: "agent", id: agent.id, text });
@@ -999,6 +999,12 @@ export class Session {
       // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
       for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
     }
+  }
+
+  /** Política do nó: modo (fixo ou da sessão) mais `writePaths`, se houver. */
+  private nodePolicy(node: { mode?: PermissionMode; writePaths?: string[] } | undefined) {
+    const p = policyForMode(node?.mode ?? this.permMode);
+    return node?.writePaths ? { ...p, writePaths: node.writePaths } : p;
   }
 
   /** Um turno pago do agente com ferramentas: soma tokens (com cache) e custo, conta no StopGuard e no ramo. */

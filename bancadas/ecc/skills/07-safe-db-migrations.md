@@ -4,7 +4,6 @@ title: Migrações Seguras de Banco de Dados (Expand-and-Contract)
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 07 — Migrações Seguras de Banco de Dados (Expand-and-Contract)
 
 ## Evolução Zero-Downtime e Determinística

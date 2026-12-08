@@ -4,7 +4,6 @@ title: Segurança de API OWASP na Borda (Validação, AuthN e Segredos)
 license: MIT
 source: everything-claude-code (curated Armes adaptation)
 ---
-
 # 04 — Segurança de API OWASP (Validação Estrita, AuthN & Segredos)
 
 ## Defesa em Profundidade na Borda HTTP
