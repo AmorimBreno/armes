@@ -1,6 +1,6 @@
 import type { AssistantMessage, Context, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { abortableSleep, backoffMs } from "../providers/chain.js";
-import { classifyFailure } from "../providers/failure.js";
+import { classifyFailure, isConnectivityFailure } from "../providers/failure.js";
 import { ProviderError } from "../providers/types.js";
 import { est } from "./tokens.js";
 
@@ -73,6 +73,12 @@ export interface AgentLoopOptions {
   idleTimeoutMs?: number;
   /** retoma de um checkpoint: histórico completo até o fim do último turno e o índice do próximo turno */
   resume?: { messages: Message[]; turn: number };
+  /** fila offline: se as tentativas acabam por falha de conectividade, o laço PAUSA (não falha) e consulta esta sonda até a rede voltar; ausente = desliga */
+  onlineProbe?: () => Promise<boolean>;
+  /** quanto esperar a rede voltar antes de desistir (padrão 30 min) */
+  offlineMaxMs?: number;
+  /** intervalo entre sondagens (padrão 5 s, dobra até 30 s) */
+  offlinePollMs?: number;
 }
 
 export interface AgentLoopHooks {
@@ -89,6 +95,8 @@ export interface AgentLoopHooks {
   review?(): Promise<string | null>;
   /** antes de esperar para repetir um turno que falhou */
   onRetry?(info: { attempt: number; waitMs: number; error: string }): void;
+  /** o laço pausou por falta de rede (`waiting: true`) ou voltou (`waiting: false`) */
+  onOffline?(info: { waiting: boolean; error?: string; waitedMs?: number }): void;
   onToolStart?(call: ToolCall): void;
   onToolEnd?(call: ToolCall, output: string, ms: number): void;
   /** fim de cada turno completo (modelo e ferramentas já no histórico); `turn` é o índice do próximo turno. Serve para gravar o checkpoint. */
@@ -188,12 +196,32 @@ async function callModel(driver: TurnDriver, ctx: Context, o: AgentLoopOptions, 
       clearTimeout(timer);
       o.signal?.removeEventListener("abort", onOuterAbort);
     }
+    if (infra && !streamed && attempt > max && o.onlineProbe && isConnectivityFailure(error)) {
+      const back = await waitOnline(o, h, error);
+      if (back === "aborted") return null;
+      if (back === "online") { attempt = 0; continue; }
+    }
     if (!infra || streamed || attempt > max) throw new AgentLoopError(error, r, cause);
     const waitMs = backoffMs(attempt, { attempts: max, baseMs, maxMs: 60_000 }, retryAfterMs);
     r.apiRetries++;
     h.onRetry?.({ attempt, waitMs, error });
     try { await abortableSleep(waitMs, o.signal); } catch { return null; }
   }
+}
+
+/** Fila offline: espera a sonda dizer que a rede voltou. Devolve "online", "aborted" ou "timeout". */
+async function waitOnline(o: AgentLoopOptions, h: AgentLoopHooks, error: string): Promise<"online" | "aborted" | "timeout"> {
+  const maxMs = o.offlineMaxMs ?? 30 * 60_000;
+  let poll = o.offlinePollMs ?? 5000;
+  const t0 = Date.now();
+  h.onOffline?.({ waiting: true, error });
+  while (Date.now() - t0 < maxMs) {
+    try { await abortableSleep(poll, o.signal); } catch { return "aborted"; }
+    if (o.signal?.aborted) return "aborted";
+    if (await o.onlineProbe!().catch(() => false)) { h.onOffline?.({ waiting: false, waitedMs: Date.now() - t0 }); return "online"; }
+    poll = Math.min(poll * 2, 30_000);
+  }
+  return "timeout";
 }
 
 export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: AgentLoopHooks): Promise<AgentLoopResult> {

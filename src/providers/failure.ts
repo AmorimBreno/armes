@@ -24,3 +24,22 @@ export function classifyFailure(message: string, status?: number | null): Failur
   if (isRetryableAssistantError({ stopReason: "error", errorMessage: m } as AssistantMessage)) return "infra";
   return "desconhecido";
 }
+
+/** A falha parece de conectividade (rede caiu, DNS, conexão recusada ou cortada) em vez de erro do servidor? */
+export const isConnectivityFailure = (message: string): boolean =>
+  /ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|ETIMEDOUT|fetch failed|socket hang up|network (error|is unreachable)|getaddrinfo|other side closed|timeout: sem resposta/i.test(message ?? "");
+
+/** Sonda de rede padrão: abre uma conexão TCP com um resolvedor público (sem enviar dados). */
+export function defaultOnlineProbe(host = "1.1.1.1", port = 443, timeoutMs = 3000): () => Promise<boolean> {
+  return () =>
+    import("node:net").then(
+      ({ connect }) =>
+        new Promise<boolean>((ok) => {
+          const s = connect({ host, port });
+          const done = (v: boolean) => { s.destroy(); ok(v); };
+          s.setTimeout(timeoutMs, () => done(false));
+          s.once("connect", () => done(true));
+          s.once("error", () => done(false));
+        }),
+    );
+}

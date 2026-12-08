@@ -135,3 +135,100 @@ test("decisão por erro de API dos runners hard/multi: infra repete com espera, 
   assert.deepEqual(apiErrorDecision("fatal_conta", 1), { retry: false, stop: true, action: "lote parado" });
   assert.equal(apiErrorDecision("desconhecido", 1).retry, false);
 });
+
+test("fila offline: sem rede depois de esgotar as tentativas o laço pausa, sonda e continua quando a rede volta", async () => {
+  let calls = 0, probes = 0;
+  const ev: boolean[] = [];
+  const d: TurnDriver = {
+    model: "falso",
+    async turn() {
+      calls++;
+      if (calls <= 4) return { message: msg("error", "fetch failed"), usage: usage(0.01) }; // 1 + 3 repetições
+      return { message: msg("stop"), usage: usage(0.01) };
+    },
+  };
+  const r = await runAgentLoop(d, { ...opts, onlineProbe: async () => ++probes >= 3, offlinePollMs: 1, offlineMaxMs: 5000 }, { exec: async () => "", onOffline: (i) => { ev.push(i.waiting); } });
+  assert.equal(r.stopReason, "concluiu");
+  assert.deepEqual(ev, [true, false]);
+  assert.equal(probes, 3);
+  assert.deepEqual([r.turns, r.costUsd], [1, 0.01]);
+  assert.ok(Math.abs(r.apiErrorCostUsd - 0.04) < 1e-9);
+});
+
+test("fila offline: desiste depois do tempo máximo e não pausa para erro que não é de conectividade", async () => {
+  const down: TurnDriver = { model: "falso", async turn() { return { message: msg("error", "fetch failed"), usage: usage(0.01) }; } };
+  await assert.rejects(runAgentLoop(down, { ...opts, onlineProbe: async () => false, offlinePollMs: 1, offlineMaxMs: 30 }, exec), /fetch failed/);
+  let probed = 0;
+  const srv: TurnDriver = { model: "falso", async turn() { return { message: msg("error", "502 Bad Gateway"), usage: usage(0.01) }; } };
+  await assert.rejects(runAgentLoop(srv, { ...opts, onlineProbe: async () => (probed++, true) }, exec), /502/);
+  assert.equal(probed, 0);
+  // Parar durante a pausa interrompe
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 20);
+  const r = await runAgentLoop(down, { ...opts, onlineProbe: async () => false, offlinePollMs: 5, offlineMaxMs: 5000, signal: ac.signal }, exec);
+  assert.equal(r.status, "aborted");
+});
+
+/** Gerador pseudoaleatório com semente (mulberry32), para o teste de caos ser reproduzível. */
+const rng = (seed: number) => () => {
+  seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+test("caos: erros injetados em turnos aleatórios não mudam o resultado nem o custo do agente; o gasto das falhas fica à parte", async () => {
+  const TURNS = 8;
+  const toolMsg = (i: number) => ({ role: "assistant", content: [{ type: "toolCall", id: `c${i}`, name: "list_dir", arguments: { path: "." } }], stopReason: "toolUse" }) as unknown as AssistantMessage;
+  const mk = (chaos: boolean, seed: number) => {
+    const rand = rng(seed);
+    let good = 0, failures = 0, streak = 0, lost = 0;
+    const d: TurnDriver = {
+      model: "falso",
+      async turn(_c, t) {
+        if (chaos && streak < 2 && rand() < 0.45) {
+          streak++; failures++;
+          const kind = Math.floor(rand() * 5);
+          if (kind !== 2) lost += 0.005; // só as falhas que devolvem uso entram na conta
+          if (kind === 0) return { message: msg("error", "429 rate limit"), usage: usage(0.005) };
+          if (kind === 1) return { message: msg("error", "502 Bad Gateway"), usage: usage(0.005) };
+          if (kind === 2) throw new ProviderError("transient", "caiu a conexão");
+          if (kind === 3) return { message: msg("error", "stream ended before message_stop"), usage: usage(0.005) };
+          await new Promise<void>((ok) => t.signal?.addEventListener("abort", () => ok(), { once: true })); // stream parado
+          return { message: msg("aborted"), usage: usage(0.005) };
+        }
+        streak = 0;
+        const i = good++;
+        return { message: i < TURNS ? toolMsg(i) : msg("stop"), usage: usage(0.01) };
+      },
+    };
+    return { d, failures: () => failures, lost: () => lost };
+  };
+  const base = await runAgentLoop(mk(false, 0).d, { ...opts, maxTurns: 50, idleTimeoutMs: 20 }, exec);
+  assert.equal(base.stopReason, "concluiu");
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const { d, failures, lost } = mk(true, seed);
+    const r = await runAgentLoop(d, { ...opts, maxTurns: 50, idleTimeoutMs: 20, maxRetries: 3 }, exec);
+    assert.equal(r.stopReason, "concluiu", `semente ${seed}`);
+    assert.equal(r.turns, base.turns, `semente ${seed}: mesmo número de turnos`);
+    assert.ok(Math.abs(r.costUsd - base.costUsd) < 1e-9, `semente ${seed}: custo do agente igual ao sem falhas`);
+    assert.equal(r.apiRetries, failures(), `semente ${seed}: cada falha virou uma repetição`);
+    assert.ok(Math.abs(r.apiErrorCostUsd - lost()) < 1e-9, `semente ${seed}: gasto das falhas separado`);
+  }
+});
+
+test("caos: 402 no meio da execução para na hora, sem repetir, e o gasto já feito fica registrado", async () => {
+  let n = 0;
+  const d: TurnDriver = {
+    model: "falso",
+    async turn() {
+      n++;
+      if (n === 3) return { message: msg("error", "402 Insufficient credits"), usage: usage(0.01) };
+      return { message: { role: "assistant", content: [{ type: "toolCall", id: `c${n}`, name: "list_dir", arguments: {} }], stopReason: "toolUse" } as unknown as AssistantMessage, usage: usage(0.01) };
+    },
+  };
+  await assert.rejects(runAgentLoop(d, { ...opts, maxTurns: 20 }, exec), (e: unknown) => {
+    const p = (e as AgentLoopError).partial;
+    return /402/.test((e as Error).message) && n === 3 && Math.abs(p.costUsd - 0.02) < 1e-9 && Math.abs(p.apiErrorCostUsd - 0.01) < 1e-9;
+  });
+});

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
+import { defaultOnlineProbe } from "../providers/failure.js";
 import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
 import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
@@ -960,9 +961,12 @@ export class Session {
           stablePrefix: PROFILE.stablePrefix,
           signal: req.signal,
           ...(resume ? { resume } : {}),
+          onlineProbe: defaultOnlineProbe(),
         },
         {
           spill,
+          onOffline: (i) =>
+            write(i.waiting ? "\n[sem rede: o agente está em pausa e volta sozinho quando a conexão voltar]\n" : `\n[rede de volta depois de ${Math.round((i.waitedMs ?? 0) / 1000)} s: retomando]\n`),
           onCheckpoint: (s) => this.store.saveLoopCheckpoint(runId, req.path, { v: 1, turn: s.turn, messages: s.messages }),
           ...(node?.check ? { review: () => this.runCheck(node.check!, req, agent, write) } : {}),
           check: () => {
