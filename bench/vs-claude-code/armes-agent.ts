@@ -8,12 +8,12 @@ import { AUTONOMOUS_POLICY } from "../../src/agent/permissions.js";
 import { claudeCliStreamer } from "../../src/agent/claude-cli.js";
 import { createModels } from "@earendil-works/pi-ai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
-import { armesOptions } from "./armes-config.js";
+import { armesOptions, DEFAULT_VARIANT } from "./armes-config.js";
 
 const a = process.argv.slice(2);
 const val = (n: string, d?: string) => { const i = a.indexOf("--" + n); return i < 0 ? d : a[i + 1]; };
 const cwd = val("cwd")!, modelId = val("model", "haiku")!, prompt = readFileSync(val("prompt-file")!, "utf8");
-const variant = val("variant", "v0")!;
+const variant = val("variant", DEFAULT_VARIANT)!;
 const TDIR = process.env.TRANSCRIPT_DIR; let lastCtx: { messages: unknown[] } | null = null;
 const opts: LiveOptions = { ...armesOptions(variant), task: prompt, maxUsd: +(val("max-usd", "4")!), maxTurns: +(val("max-turns", "80")!) };
 // --provider openrouter: tool use NATIVO via OpenRouter (pi-ai); padrão claude-cli: protocolo de ferramentas em texto (nuvem).

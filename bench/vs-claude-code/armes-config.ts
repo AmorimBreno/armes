@@ -8,7 +8,11 @@ const ORACLE = " Para reimplementar um comportamento que já existe (RegExp, SQL
 
 const REQ = " Antes de implementar, releia o enunciado e liste cada requisito (inclusive casos de borda, erros e desempenho). Ao final, confira cada requisito da lista com um teste seu e só então encerre.";
 
+/** Variante padrão do Armes: v17 (v12 + ambiente em paridade com o Claude Code). As anteriores continuam disponíveis para reproduzir medições. */
+export const DEFAULT_VARIANT = "v17";
+
 export function armesOptions(variant: string): LiveOptions {
+  if (variant === "padrao" || variant === "default") variant = DEFAULT_VARIANT;
   const base: LiveOptions = { system: BASE_SYSTEM, task: "", maxTurns: 80, maxUsd: 4, repeatWindow: 3, truncateChars: 3000, pruneKeep: 4, pruneAboveTokens: 30000, stablePrefix: true };
   switch (variant) {
     case "v0": return base; // configuração "armes" de bench/run-live.ts, sem mudanças
@@ -42,7 +46,7 @@ export function armesOptions(variant: string): LiveOptions {
     case "v15": { const b = armesOptions("v12"); return { ...b, system: b.system + REQ }; }
     // v16: v14 (raciocínio high) + oráculo/fuzz próprios (v13)
     case "v16": { const b = armesOptions("v14"); return { ...b, system: b.system + ORACLE, requireOwnCheck: 1 }; }
-    // v17: v12 com o ambiente em paridade (nenhuma frase nova de prompt)
+    // v17: PADRÃO ATUAL (21/30 em h2/h6/h9 contra 7/30 da v12). v12 com o ambiente em paridade (nenhuma frase nova de prompt)
     case "v17": return { ...armesOptions("v12"), parity: true, truncateChars: 30000 };
     // v18: v17 + parada pelo resultado do último teste
     case "v18": return { ...armesOptions("v17"), verifyResult: true };

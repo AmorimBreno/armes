@@ -95,7 +95,7 @@ async function run(job, attempt) {
   let d = dirs.get(job);
   if (!d) { const cwd = fs.mkdtempSync(path.join(os.tmpdir(), `vs-${t.id.slice(0, 20)}-`)); d = { cwd, prompt: t.prepare(cwd).prompt }; dirs.set(job, d); }
   else if (attempt > 1) t.reset(d.cwd);
-  const r = kind === 'armes' ? await runArmes(model, variant ?? 'v0', mode, d.cwd, d.prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v12', mode, d.cwd, d.prompt, 'openrouter') : kind === 'pi' ? await runPi(model, d.cwd, d.prompt, variant ?? 'off') : await runCC(kind, model, mode, d.cwd, d.prompt);
+  const r = kind === 'armes' ? await runArmes(model, variant ?? 'v17', mode, d.cwd, d.prompt) : kind === 'armesor' ? await runArmes(model, variant ?? 'v17', mode, d.cwd, d.prompt, 'openrouter') : kind === 'pi' ? await runPi(model, d.cwd, d.prompt, variant ?? 'off') : await runCC(kind, model, mode, d.cwd, d.prompt);
   spent += (r.cost ?? 0) + (r.apiErrorCost ?? 0);
   return r;
 }
