@@ -1,4 +1,4 @@
-import { TOOLS } from "../agent/live.js";
+import { AGENT_PROFILE_V17, profileTools } from "../agent/profile.js";
 import { READ_TOOLS, TOOL_NAMES, type ToolName, type ToolStatus } from "./types.js";
 
 /** Limites do que vai para os eventos `tool`/`permission` (o modelo recebe a saída inteira, até o corte do loop). */
@@ -20,8 +20,8 @@ export function validToolsSpec(spec: unknown): boolean {
   return Array.isArray(spec) && spec.length > 0 && spec.every((t) => TOOL_NAMES.includes(t));
 }
 
-/** Esquemas pi-ai das ferramentas oferecidas ao modelo (mesma ordem e texto do bench, para o prefixo de cache). */
-export const toolSchemas = (names: ToolName[]) => TOOLS.filter((t) => names.includes(t.name as ToolName));
+/** Esquemas pi-ai das ferramentas oferecidas ao modelo (perfil v17: descrições ricas e parâmetros de paridade; mesma ordem do bench, para o prefixo de cache). */
+export const toolSchemas = (names: ToolName[]) => profileTools(names, AGENT_PROFILE_V17);
 
 /** Corta textos longos dos argumentos (ex.: `content` do write_file). */
 export function summarizeArgs(args: Record<string, unknown>, max = ARG_MAX): { args: Record<string, unknown>; truncated: boolean } {

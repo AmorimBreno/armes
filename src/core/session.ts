@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
 import { runAgentLoop, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
@@ -919,8 +920,10 @@ export class Session {
         ...patch,
       };
     };
+    const spill = names.includes("bash") ? createScratchSpill(this.project) : undefined;
     let halt: { kind: "stopped" | "failed"; reason: string } | undefined;
-    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}`;
+    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}`;
+    const canWrite = names.some((n) => n === "write_file" || n === "edit_file");
 
     this.inflight++;
     try {
@@ -930,16 +933,19 @@ export class Session {
           system,
           prompt: req.prompt,
           tools: toolSchemas(names),
-          maxTurns: node?.maxTurns ?? 12,
+          maxTurns: node?.maxTurns ?? PROFILE.defaultMaxTurns,
           maxUsd: Number.POSITIVE_INFINITY, // o teto em US$ é do StopGuard e do orçamento do ramo
           repeatWindow: this.cfg.stop.repeatWindow,
-          truncateChars: 12_000,
+          truncateChars: PROFILE.truncateChars,
+          // testar antes de parar só faz sentido se o agente grava (nós de leitura encerram direto)
+          ...(canWrite ? { verifyBeforeStop: PROFILE.verifyBeforeStop, requireWrite: false } : {}),
           pruneKeep: 0,
           pruneAboveTokens: 0,
-          stablePrefix: true,
+          stablePrefix: PROFILE.stablePrefix,
           signal: req.signal,
         },
         {
+          spill,
           check: () => {
             const g = this.guardCheck(1);
             if (g) return (halt = { kind: "stopped", reason: g }).reason;
@@ -977,7 +983,7 @@ export class Session {
         return { kind: "aborted" };
       }
       if (r.status === "stopped") {
-        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? 12} turnos` : `${req.agent}: ${r.stopReason}`);
+        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? PROFILE.defaultMaxTurns} turnos` : `${req.agent}: ${r.stopReason}`);
         this.setAgent(agent, { status: "stopped", error: reason, endedAt: this.now() });
         return { kind: halt?.kind ?? "stopped", reason };
       }

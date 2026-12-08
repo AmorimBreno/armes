@@ -56,6 +56,8 @@ export interface AgentLoopOptions {
   dynamic?: (turn: number) => string;
   /** regra de parada: ao tentar encerrar com arquivo alterado e não testado, último bash falho ou sem nenhuma ferramenta usada, devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   verifyBeforeStop?: number;
+  /** false = verifyBeforeStop não exige ter gravado arquivo (nós do app que podem só responder); padrão true, como no bench */
+  requireWrite?: boolean;
   /** muda o critério de verifyBeforeStop: só vale como verificado o último comando de teste, rodado depois da última edição, que passou (recusa e tempo esgotado são falha) */
   verifyResult?: boolean;
   /** ao tentar encerrar sem ter escrito nenhuma verificação própria (script fora de src/ e test/, ou bash com script embutido), devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
@@ -212,7 +214,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
     if (!calls.length) {
       const pending = o.verifyResult ? lastTest === null : dirty;
-      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || !wrote)) {
+      if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || (o.requireWrite !== false && !wrote))) {
         nudges++;
         msgs.push({ role: "user", content: !wrote
           ? "Você ainda não gravou nenhum arquivo, então nada foi implementado no diretório. Use as ferramentas para gravar a solução (write_file ou edit_file) e rodar os testes."

@@ -391,7 +391,7 @@ test("demo de ponta a ponta (provedor falso): plano com leitura, aprovação, pe
   assert.equal(run.status, "done", run.stopReason);
   assert.match(readFileSync(join(project, "notas/ola.txt"), "utf8"), /Olá!/);
   const tools = events.filter((e) => e.type === "tool" && e.status !== "running").map((e) => `${e.name}:${e.status}`);
-  assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok"]);
+  assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok", "bash:ok"]);
   assert.deepEqual(events.filter((e) => e.type === "permission").map((e) => e.status), ["pending", "allowed"]);
   const planner = events.filter((e) => e.type === "agent" && e.agent.name === "Planner").pop().agent;
   assert.deepEqual(planner.tools, ["read_file", "list_dir"]);

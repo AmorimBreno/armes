@@ -170,7 +170,7 @@ test("ponta a ponta pela API: plano com leitura, aprovação, pedido de permiss�
     assert.equal(run.status, "done", run.stopReason);
     assert.match(readFileSync(join(project, "ola.txt"), "utf8"), /Olá!/);
     const tools = s.events.filter((e) => e.type === "tool" && e.status !== "running").map((e) => `${e.name}:${e.status}`);
-    assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok"]);
+    assert.deepEqual(tools, ["list_dir:ok", "write_file:ok", "read_file:ok", "bash:ok"]);
     assert.equal(s.events.filter((e) => e.type === "permission").pop().status, "allowed");
     const impl = s.events.filter((e) => e.type === "agent" && e.agent.name === "Implementer").pop().agent;
     assert.ok(impl.usage.cacheRead > 0, "Usage do agente com cache");
