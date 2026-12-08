@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pills de estado e botões-ícone · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<style>
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sub { font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); margin: var(--s-7) 0 var(--s-4); font-weight: 600; }
+  .sub:first-of-type { margin-top: 0; }
+  .stage--open { overflow: visible; align-items: start; justify-items: stretch; min-height: 520px; }
+  .live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-7); width: 100%; align-items: start; }
+  .live__col { display: grid; gap: var(--s-5); align-content: start; }
+  .row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-4); }
+  .hint { color: var(--ink-2); font-size: var(--fs-14); max-width: 46ch; }
+  .stepper { display: inline-flex; align-items: center; gap: var(--s-3); }
+  .stepper output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .log { list-style: none; margin: 0; padding: var(--s-4); display: grid; gap: var(--s-2); background: var(--surface-2); border-radius: var(--r-card); min-height: 156px; align-content: start; }
+  .log li { display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-12); color: var(--ink-2); }
+  .log code { color: var(--ink); }
+  .log__empty { color: var(--ink-3); font-size: var(--fs-14); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); width: 100%; }
+  .pane { border-radius: var(--r-card); background: var(--surface); color: var(--ink); padding: var(--s-5) var(--s-5) var(--s-6); box-shadow: var(--e1); }
+  .pane > h3 { font: 500 var(--fs-14)/1.2 var(--font-ui); letter-spacing: 0; color: var(--ink-2); margin-bottom: var(--s-5); }
+  .matrix { display: grid; grid-template-columns: 150px repeat(4, max-content); gap: var(--s-4) var(--s-5); align-items: center; justify-items: start; }
+  .matrix__h { font-size: var(--fs-12); color: var(--ink-3); }
+  .matrix__k { font-size: var(--fs-14); color: var(--ink-2); }
+  .states6 { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--s-5) var(--s-7); }
+  .ibs { display: flex; gap: var(--s-4); align-items: center; flex-wrap: wrap; margin-bottom: var(--s-5); }
+  .ibs:last-child { margin-bottom: 0; }
+  .ibs small { font-size: var(--fs-12); color: var(--ink-3); display: grid; gap: var(--s-2); justify-items: start; }
+  .compose { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-8); width: 100%; align-items: center; }
+  .compose__card { display: grid; place-items: center; padding: var(--s-6); }
+  .compose__ok { display: grid; gap: var(--s-4); align-content: center; }
+  .st-slot { min-height: 40px; display: inline-flex; align-items: center; }
+  .rules { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; color: var(--ink-2); max-width: 74ch; font-size: var(--fs-14); }
+  .rules li { padding-left: var(--s-5); position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 0; top: .7em; width: 10px; height: 2px; border-radius: 1px; background: var(--ink-3); }
+  .contrast { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); margin-top: var(--s-4); }
+</style>
+</head>
+<body>
+<main class="spec" id="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Interface · estado</p>
+  <h1>Pills de estado e botões-ícone</h1>
+  <p class="spec__lead">Estado é um ícone preenchido mais uma palavra, no mesmo matiz. Nunca um ponto. Os botões-ícone seguem em squircle cinza.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Clique na pill (ou use Enter, Espaço, seta para baixo) para trocar o estado. No produto o estado vem do evento; aqui você simula.</p>
+    <div class="stage stage--open">
+      <div class="live">
+        <div class="live__col">
+          <h3 class="sub" style="margin:0">Troca de estado</h3>
+          <div class="row">
+            <div class="st-wrap" id="wrapMain"></div>
+            <div class="st-wrap" id="wrapSm"></div>
+          </div>
+          <p class="hint">Duas instâncias do mesmo componente: médio e pequeno. Esc fecha, setas navegam, Enter escolhe.</p>
+          <div class="row">
+            <span class="hint" id="nLabel">Agentes em execução</span>
+            <div class="stepper" role="group" aria-labelledby="nLabel">
+              <button class="ico-btn ico-btn--sm" id="nMinus" type="button" aria-label="Menos um agente"><i data-icon="minus" data-size="18"></i></button>
+              <output id="nOut" aria-live="polite">3</output>
+              <button class="ico-btn ico-btn--sm" id="nPlus" type="button" aria-label="Mais um agente"><i data-icon="plus" data-size="18"></i></button>
+            </div>
+            <button class="btn btn--ghost" id="spinToggle" type="button" aria-pressed="false"><i data-icon="pause" data-size="18"></i><span>Pausar animação</span></button>
+          </div>
+        </div>
+        <div class="live__col">
+          <h3 class="sub" style="margin:0">Eventos simulados</h3>
+          <ol class="log" id="log" aria-live="polite"><li class="log__empty">Troque o estado para ver o evento.</li></ol>
+          <p class="hint">Cada troca mostra o evento que o produto receberia. <span class="tag tag--mock">mock</span> marca o que ainda não existe no núcleo.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Os seis estados do Armes mais "Aguardando você" (aprovação pendente), em quatro formatos, no tema claro e no escuro lado a lado.</p>
+    <div class="pair" id="pairs"></div>
+
+    <h3 class="sub" style="margin-top: var(--s-7)">Interação da versão clicável</h3>
+    <div class="pair" id="interaction"></div>
+    <p class="contrast" id="contrast" aria-live="off"></p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Botões-ícone</h2>
+    <p>Squircle cinza com ícone preenchido, como na ref 19. Tamanhos 36, 44 e 56; ativo em tinta.</p>
+    <div class="pair" id="ibPairs"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Cartão de exemplo</h2>
+    <p>Estudo de composição no espírito da ref 19: marcador, título, trava, fileira de botões-ícone, divisor fino e uma ação embaixo. Edite o título, destrave, alterne os botões e mande para revisão.</p>
+    <div class="stage stage--bg stage--open" style="padding: var(--s-7) var(--s-6);">
+      <div class="compose">
+        <div class="compose__card">
+          <article class="card19" aria-label="Cartão de projeto">
+            <div class="card19__head">
+              <span class="card19__mark" aria-hidden="true"><i data-icon="bookmark" data-size="28"></i></span>
+              <input class="card19__title" id="cardTitle" value="Sem título" aria-label="Título do projeto" spellcheck="false" maxlength="40">
+              <button class="ico-btn ico-btn--bare ico-btn--sm" id="cardLock" type="button" aria-pressed="false" aria-label="Travar edição do título"><i data-icon="unlock" data-size="22"></i></button>
+            </div>
+            <hr class="card19__rule">
+            <div class="card19__row" id="cardTools">
+              <button class="ico-btn" type="button" aria-pressed="false" data-tool="note" aria-label="Notas"><i data-icon="note" data-size="22"></i></button>
+              <button class="ico-btn" type="button" aria-pressed="false" data-tool="user" aria-label="Responsável"><i data-icon="user" data-size="22"></i></button>
+              <button class="ico-btn" type="button" aria-pressed="false" data-tool="calendar" aria-label="Prazo"><i data-icon="calendar" data-size="22"></i></button>
+              <button class="ico-btn" type="button" aria-pressed="false" data-tool="attach" aria-label="Anexos"><i data-icon="attach" data-size="22"></i></button>
+            </div>
+            <hr class="card19__rule">
+            <div class="card19__foot">
+              <div class="st-slot" id="cardSlot"></div>
+              <button class="ico-btn ico-btn--bare ico-btn--sm" id="cardMore" type="button" aria-label="Mais opções do cartão"><i data-icon="more" data-size="22"></i></button>
+            </div>
+          </article>
+        </div>
+        <div class="compose__ok">
+          <h3 class="sub" style="margin:0">Eventos do cartão</h3>
+          <ol class="log" id="log2" aria-live="polite"><li class="log__empty">Use o cartão para ver o evento de cada ação.</li></ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="rules">
+      <li>Fundo e cor vêm de <code>--st-*-bg/fg</code>. O ícone usa a cor cheia; o texto mistura 62% dessa cor com a tinta para passar de 4,5:1.</li>
+      <li>Raio <code>--r-state</code> escalado (0,8 no médio, 0,65 no pequeno e no só-ícone): retângulo suave, nunca cápsula.</li>
+      <li>Hover: fundo ganha 12% da cor do estado, 200 ms, <code>--ease-out</code>. Ativo: escala 0,975, 120 ms. Foco: anel de 2 px em <code>--focus</code> com 3 px de folga.</li>
+      <li>Menu: entra em 200 ms (opacidade e 6 px de deslocamento), sem overshoot. Abre para cima quando não há espaço embaixo.</li>
+      <li>Em andamento: o ícone gira em 2,4 s enquanto há agente rodando de verdade; o botão "Pausar animação" e <code>prefers-reduced-motion</code> param o giro.</li>
+      <li>Botão-ícone: hover escurece o cinza em 18%, ativo escala 0,95, pressionado (<code>aria-pressed</code>) vira tinta.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>O estado exibido é sempre o dado, não uma escolha de cor. A troca manual existe só para os estados que a pessoa decide.</p>
+    <dl class="fires">
+      <dt>Em andamento <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>run</code> com <code>status = running</code> ou evento <code>agent</code> com <code>status = running</code>; o N do rótulo é a contagem de agentes em <code>running</code> da execução.</dd>
+      <dt>Aguardando você <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>approval</code> com <code>status = pending</code> (e <code>run.status = waiting_approval</code>). Responder: <code>POST /api/decision</code>.</dd>
+      <dt>Concluído e Erro <span class="tag tag--real">real</span></dt>
+      <dd><code>run.status = done</code> / <code>agent.status = done</code>; <code>run.status = error</code> ou <code>rejected</code> / <code>agent.status = error</code>.</dd>
+      <dt>Pausado <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Mostra <code>run.status = stopped</code> ou <code>interrupted</code> (real). Pausar e retomar à mão é <code>POST /api/runs/:id/pause</code> e <code>/resume</code> (proposto).</dd>
+      <dt>Rascunho e Em revisão <span class="tag tag--prop">proposto</span></dt>
+      <dd>Sem execução ainda e "entrega pronta para conferir". Campo <code>status</code> do projeto em <code>GET /api/sessions</code>; troca por <code>PATCH /api/sessions/:id { status }</code>.</dd>
+      <dt>Menu de troca (pill clicável) <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>PATCH /api/sessions/:id { status }</code>; os estados vindos de evento (Em andamento, Aguardando você, Erro) aparecem no menu só para simulação.</dd>
+      <dt>Botões do cartão (notas, responsável, prazo, anexos) <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abrem o painel da propriedade no projeto: <code>PATCH /api/sessions/:id { notes | owner | due | attachments }</code>.</dd>
+      <dt>Travar título <span class="tag tag--mock">mock</span></dt>
+      <dd>Estado local do cartão; vira <code>PATCH /api/sessions/:id { locked }</code> se o Breno aprovar.</dd>
+      <dt>Enviar para revisão <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>PATCH /api/sessions/:id { status: "review" }</code>.</dd>
+      <dt>Mais opções <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre o menu de contexto do cartão (renomear, duplicar, excluir); componente próprio.</dd>
+      <dt>Passos de agentes e Pausar animação <span class="tag tag--mock">mock</span></dt>
+      <dd>Só simulam o N de agentes e o controle de pausa desta página.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script>
+(function () {
+  const Ic = window.ArmesIcons;
+  const spec = document.getElementById("spec");
+  const S = {
+    draft:   { label: "Rascunho",        icon: "st-draft",   hint: "Ainda não rodou",                      ev: "sessão sem execução",              kind: "prop" },
+    running: { label: "Em andamento",    icon: "st-running", hint: "run.status = running",                 ev: "agent.status = running",            kind: "real" },
+    review:  { label: "Em revisão",      icon: "st-review",  hint: "Entrega pronta para conferir",         ev: "sessão.status = review",            kind: "prop" },
+    waiting: { label: "Aguardando você", icon: "st-waiting", hint: "approval.status = pending",            ev: "approval.status = pending",         kind: "real" },
+    done:    { label: "Concluído",       icon: "st-done",    hint: "run.status = done",                    ev: "run.status = done",                 kind: "real" },
+    error:   { label: "Erro",            icon: "st-error",   hint: "run.status = error ou rejected",       ev: "run.status = error",                kind: "real" },
+    paused:  { label: "Pausado",         icon: "st-paused",  hint: "run.status = stopped ou interrupted",  ev: "run.status = stopped",              kind: "real" },
+  };
+  const ORDER = ["draft", "running", "review", "waiting", "done", "error", "paused"];
+  let N = 3;
+  const labelOf = (k, n, sm) => k === "running" ? (sm ? `Executando ${n}` : `Executando ${n} ${n === 1 ? "agente" : "agentes"}`) : S[k].label;
+  const nameOf = (k, n) => k === "running" ? `Em andamento, executando ${n} ${n === 1 ? "agente" : "agentes"}` : S[k].label;
+
+  /* ── HTML de pills ── */
+  function pill(k, o) {
+    o = o || {};
+    const cls = ["st", o.sm ? "st--sm" : "", o.icon ? "st--icon" : "", o.btn ? "st--btn" : ""].filter(Boolean).join(" ");
+    const ic = Ic.svg(S[k].icon, { size: o.sm ? 16 : 20, cls: k === "running" ? "st__spin" : "" });
+    const live = k === "running" ? ' data-live="true"' : "";
+    if (o.icon) {
+      return `<span class="${cls}" data-st="${k}"${live} role="img" aria-label="${nameOf(k, N)}" title="${nameOf(k, N)}">${ic}</span>`;
+    }
+    return `<span class="${cls}" data-st="${k}"${live}>${ic}<span>${labelOf(k, N, o.sm)}</span></span>`;
+  }
+  function btnPill(k, sm, extra) {
+    const ic = Ic.svg(S[k].icon, { size: sm ? 16 : 20, cls: k === "running" ? "st__spin" : "" });
+    return `<button type="button" class="st st--btn${sm ? " st--sm" : ""}${extra || ""}" data-st="${k}"${k === "running" ? ' data-live="true"' : ""} aria-haspopup="menu" aria-expanded="false" aria-label="Estado: ${nameOf(k, N)}. Trocar">${ic}<span>${labelOf(k, N, sm)}</span><span class="st__caret">${Ic.svg("chevron-down", { size: sm ? 14 : 16 })}</span></button>`;
+  }
+
+  /* ── menu de troca de estado ── */
+  const openMenus = new Set();
+  function closeAll(except) { openMenus.forEach((m) => { if (m !== except) m.close(true); }); }
+  function stateMenu(wrap, opt) {
+    let cur = opt.state, menu, btn, items;
+    const uid = "m" + Math.random().toString(36).slice(2, 7);
+    function draw() {
+      wrap.innerHTML = btnPill(cur, opt.sm) +
+        `<div class="st-menu${opt.up ? " st-menu--up" : ""}" role="menu" id="${uid}" aria-label="Trocar estado">` +
+        ORDER.map((k) => `<button type="button" role="menuitemradio" class="st-menu__item" data-k="${k}" aria-checked="${k === cur}" tabindex="-1">
+            <span class="st st--icon st--sm" data-st="${k}" aria-hidden="true">${Ic.svg(S[k].icon, { size: 16 })}</span>
+            <span>${S[k].label}<small>${S[k].hint}</small></span>
+            <span class="st__tick">${Ic.svg("check", { size: 16 })}</span></button>`).join("") + `</div>`;
+      btn = wrap.querySelector(".st--btn"); menu = wrap.querySelector(".st-menu"); items = [...menu.querySelectorAll(".st-menu__item")];
+      btn.setAttribute("aria-controls", uid);
+      btn.addEventListener("click", () => (menu.classList.contains("is-open") ? api.close(true) : api.open()));
+      btn.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); api.open(e.key === "ArrowUp" ? -1 : 0); } });
+      menu.addEventListener("keydown", (e) => {
+        const i = items.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+        else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+        else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+        else if (e.key === "Escape") { e.preventDefault(); api.close(true); }
+        else if (e.key === "Tab") { api.close(false); }
+      });
+      items.forEach((it) => it.addEventListener("click", () => { api.set(it.dataset.k, true); api.close(true); }));
+    }
+    const api = {
+      get state() { return cur; },
+      open(from) {
+        closeAll(api);
+        menu.classList.add("is-open"); btn.setAttribute("aria-expanded", "true"); openMenus.add(api);
+        const sel = items.find((x) => x.dataset.k === cur) || items[0];
+        const target = from === -1 ? items[items.length - 1] : sel;
+        setTimeout(() => target.focus(), 0);
+      },
+      close(refocus) {
+        menu.classList.remove("is-open"); btn.setAttribute("aria-expanded", "false"); openMenus.delete(api);
+        if (refocus) btn.focus();
+      },
+      set(k, user) { const prev = cur; cur = k; draw(); if (user && k !== prev) opt.onChange && opt.onChange(k, prev); },
+      redraw() { const was = menu.classList.contains("is-open"); draw(); if (was) { menu.classList.add("is-open"); btn.setAttribute("aria-expanded", "true"); } },
+    };
+    draw();
+    return api;
+  }
+  document.addEventListener("click", (e) => { if (!e.target.closest(".st-wrap")) closeAll(); });
+
+  /* ── log de eventos ── */
+  function logTo(id, text, kind) {
+    const ol = document.getElementById(id);
+    ol.querySelector(".log__empty")?.remove();
+    const li = document.createElement("li");
+    li.innerHTML = `<code>${text}</code><span class="tag tag--${kind}">${{ real: "real", prop: "proposto", mock: "mock" }[kind]}</span>`;
+    ol.prepend(li);
+    while (ol.children.length > 5) ol.lastElementChild.remove();
+  }
+  const evOf = (k) => k === "running" ? `agent.status = running · ${N} em execução` : S[k].ev;
+
+  /* ── Interativo ── */
+  const main = stateMenu(document.getElementById("wrapMain"), { state: "running", onChange: (k) => { sm.set(k, false); logTo("log", evOf(k), S[k].kind); } });
+  const sm = stateMenu(document.getElementById("wrapSm"), { state: "running", sm: true, onChange: (k) => { main.set(k, false); logTo("log", evOf(k), S[k].kind); } });
+  function setN(v) {
+    N = Math.max(1, Math.min(8, v));
+    document.getElementById("nOut").textContent = N;
+    main.redraw(); sm.redraw(); drawStatic();
+    if (main.state === "running") logTo("log", evOf("running"), "mock");
+  }
+  document.getElementById("nMinus").addEventListener("click", () => setN(N - 1));
+  document.getElementById("nPlus").addEventListener("click", () => setN(N + 1));
+  const spin = document.getElementById("spinToggle");
+  spin.addEventListener("click", () => {
+    const p = spin.getAttribute("aria-pressed") !== "true";
+    spin.setAttribute("aria-pressed", String(p));
+    spec.dataset.paused = String(p);
+    spin.innerHTML = Ic.svg(p ? "play" : "pause", { size: 18 }) + `<span>${p ? "Retomar animação" : "Pausar animação"}</span>`;
+  });
+
+  /* ── Estados (claro e escuro) ── */
+  function drawStatic() {
+    const pairs = document.getElementById("pairs");
+    pairs.innerHTML = ["light", "dark"].map((sc) => `<div class="pane" data-scope="${sc}"><h3>${sc === "light" ? "Claro" : "Escuro"}</h3>
+      <div class="matrix"><span class="matrix__h"></span><span class="matrix__h">Médio</span><span class="matrix__h">Pequeno</span><span class="matrix__h">Só ícone</span><span class="matrix__h">Só ícone P</span>
+      ${ORDER.map((k) => `<span class="matrix__k">${S[k].label}</span>${pill(k)}${pill(k, { sm: true })}${pill(k, { icon: true })}${pill(k, { icon: true, sm: true })}`).join("")}</div></div>`).join("");
+  }
+  drawStatic();
+
+  /* interação forçada: repouso, hover, foco, ativo, aberto, desabilitado */
+  const inter = document.getElementById("interaction");
+  inter.innerHTML = ["light", "dark"].map((sc) => `<div class="pane" data-scope="${sc}"><h3>${sc === "light" ? "Claro" : "Escuro"}</h3><div class="states6">${
+    [["review", "Hover"], ["review", "Repouso"], ["review", "Foco"], ["review", "Ativo"], ["review", "Desabilitado"], ["done", "Hover"]].map(([k, c]) => {
+      const cls = { Repouso: "", Hover: " is-hover", Foco: " is-focus", Ativo: " is-active", Desabilitado: "" }[c];
+      let html = btnPill(k, false, cls);
+      if (c === "Desabilitado") html = html.replace("<button ", "<button disabled ");
+      return `<div class="state"><span class="state__label">${S[k].label} · ${c}</span>${html}</div>`;
+    }).join("")}</div></div>`).join("");
+
+  /* ── Botões-ícone ── */
+  const ibNames = ["select", "note", "user", "calendar", "attach", "link", "image", "settings"];
+  document.getElementById("ibPairs").innerHTML = ["light", "dark"].map((sc) => `<div class="pane" data-scope="${sc}"><h3>${sc === "light" ? "Claro" : "Escuro"}</h3>
+    <div class="ibs">${ibNames.map((n) => `<button type="button" class="ico-btn" aria-label="${n}">${Ic.svg(n, { size: 22 })}</button>`).join("")}</div>
+    <div class="ibs"><small>36 <button type="button" class="ico-btn ico-btn--sm" aria-label="chat">${Ic.svg("chat", { size: 20 })}</button></small>
+      <small>44 <button type="button" class="ico-btn" aria-label="chat">${Ic.svg("chat", { size: 22 })}</button></small>
+      <small>56 <button type="button" class="ico-btn ico-btn--lg" aria-label="chat">${Ic.svg("chat", { size: 28 })}</button></small>
+      <small>Hover <button type="button" class="ico-btn is-hover" aria-label="agente">${Ic.svg("agent", { size: 22 })}</button></small>
+      <small>Foco <button type="button" class="ico-btn is-focus" aria-label="agente">${Ic.svg("agent", { size: 22 })}</button></small>
+      <small>Ativo (pressionado) <button type="button" class="ico-btn" aria-pressed="true" aria-label="agente">${Ic.svg("agent", { size: 22 })}</button></small>
+      <small>Desabilitado <button type="button" class="ico-btn" disabled aria-label="agente">${Ic.svg("agent", { size: 22 })}</button></small>
+      <small>Sem fundo <button type="button" class="ico-btn ico-btn--bare" aria-label="mais">${Ic.svg("more", { size: 22 })}</button></small></div></div>`).join("");
+
+  /* ── Cartão ── */
+  const title = document.getElementById("cardTitle");
+  const lock = document.getElementById("cardLock");
+  lock.addEventListener("click", () => {
+    const on = lock.getAttribute("aria-pressed") !== "true";
+    lock.setAttribute("aria-pressed", String(on));
+    lock.setAttribute("aria-label", on ? "Destravar edição do título" : "Travar edição do título");
+    lock.innerHTML = Ic.svg(on ? "lock" : "unlock", { size: 22 });
+    title.readOnly = on;
+    logTo("log2", `locked = ${on}`, "mock");
+  });
+  title.addEventListener("change", () => logTo("log2", `PATCH /api/sessions/:id { title: "${title.value.replace(/"/g, "&quot;")}" }`, "prop"));
+  document.getElementById("cardTools").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", String(on));
+    logTo("log2", `${on ? "abrir" : "fechar"} painel: ${b.dataset.tool}`, "prop");
+  });
+  const slot = document.getElementById("cardSlot");
+  let cardMenu;
+  function cardState(k, quiet) {
+    slot.innerHTML = '<div class="st-wrap" id="cardWrap"></div>';
+    cardMenu = stateMenu(document.getElementById("cardWrap"), { state: k, sm: false, up: true, onChange: (nk) => logTo("log2", `PATCH /api/sessions/:id { status: "${nk}" }`, "prop") });
+    if (!quiet) logTo("log2", `PATCH /api/sessions/:id { status: "${k}" }`, "prop");
+  }
+  slot.innerHTML = `<button type="button" class="card19__act" id="toReview">${Ic.svg("inbox", { size: 22 })}<span>Enviar para revisão</span></button>`;
+  slot.addEventListener("click", (e) => { if (e.target.closest("#toReview")) cardState("review"); });
+  document.getElementById("cardMore").addEventListener("click", () => logTo("log2", "abrir menu de contexto do cartão", "prop"));
+
+  Ic.mount();
+
+  /* contraste do texto das pills (WCAG), nos dois temas, medido no que está na tela */
+  function rgb(c) { const m = c.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number).slice(0, 3); return /^color\(/.test(c) ? m.map((v) => v * 255) : m; }
+  function lum([r, g, b]) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); }
+  function ratio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function measure() {
+    const out = [];
+    document.querySelectorAll(".pane[data-scope]").forEach((pane) => {
+      const sc = pane.dataset.scope;
+      pane.querySelectorAll(".matrix .st:not(.st--icon):not(.st--sm)").forEach((el) => {
+        const cs = getComputedStyle(el), ic = getComputedStyle(el.querySelector(".armes-icon"));
+        const bg = rgb(cs.backgroundColor);
+        out.push({ sc, k: el.dataset.st, t: ratio(rgb(cs.color), bg), i: ratio(rgb(ic.color), bg) });
+      });
+    });
+    window.__contrast = out;
+    const minT = Math.min(...out.map((o) => o.t)), minI = Math.min(...out.map((o) => o.i));
+    document.getElementById("contrast").textContent = `Contraste medido agora (todos os pares, os dois temas): texto mínimo ${minT.toFixed(2)}:1, ícone mínimo ${minI.toFixed(2)}:1.`;
+  }
+  requestAnimationFrame(() => requestAnimationFrame(measure));
+})();
+</script>
+</body>
+</html>

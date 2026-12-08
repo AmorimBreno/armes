@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visão de chat do projeto · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="../harness/project-art.css">
+<link rel="stylesheet" href="../harness/harness.css">
+<link rel="stylesheet" href="../agents/agents-kit.css">
+<link rel="stylesheet" href="../diagrams/diagram-embed.css">
+<link rel="stylesheet" href="global-chat.css">
+<link rel="stylesheet" href="chat-view.css">
+<style>
+  .spec { max-width: 1880px; }
+  .spec__lead, .spec__section > p, ul.plain { max-width: 72ch; }
+  .pcv-stage { position: relative; display: grid; grid-template-rows: auto 1fr; height: clamp(700px, 86vh, 1100px); border-radius: var(--r-sheet); overflow: hidden; background: var(--surface-2); isolation: isolate; }
+  .pcv-stage :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* topo simulado só para teste: a casca real é de outro módulo */
+  .fake-top { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); background: var(--surface); }
+  .fake-top b { font: 600 var(--fs-14)/1 var(--font-display); }
+  .fake-top .sp { flex: 1; }
+  .fake-top .ico-b { width: 36px; height: 36px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; }
+  .fake-top select { height: 36px; border-radius: var(--r-chip); background: var(--surface-2); padding: 0 var(--s-4); font-size: var(--fs-14); color: var(--ink); }
+  .pcv-stage-body { min-height: 0; }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin-bottom: var(--s-4); }
+  .ctl .btn { height: 36px; font-size: var(--fs-14); }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); }
+  /* stubs de outros módulos (só nesta página) */
+  .stub-chat { display: flex; flex-direction: column; height: 100%; padding: var(--s-4); gap: var(--s-3); }
+  .stub-chat__log { flex: 1; overflow: auto; display: grid; gap: var(--s-3); align-content: start; font-size: var(--fs-14); }
+  .stub-chat__log p { margin: 0; padding: var(--s-3) var(--s-4); background: var(--surface-2); border-radius: var(--r-control); max-width: 90%; }
+  .stub-chat__log p.me { justify-self: end; }
+  .stub-chat form { display: flex; gap: var(--s-2); }
+  .stub-chat input { flex: 1; height: 40px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font-size: var(--fs-14); }
+  .stub-chat small { color: var(--ink-3); font-size: var(--fs-12); }
+  .stub-dg { display: grid; place-items: center; height: 100%; color: var(--ink-3); font-size: var(--fs-14); text-align: center; padding: var(--s-5); }
+  .stub-dg svg { width: min(520px, 80%); height: auto; color: var(--ink); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">App · projeto</p>
+  <h1>Visão de chat do projeto</h1>
+  <p class="spec__lead">Três colunas de altura total, sem moldura: o chat global à esquerda, as abas do projeto no meio (maior) e a árvore de arquivos à direita. Substitui a tela com o chefe do projeto.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Clique numa etapa para ver o status, numa bancada para abrir a aba dela, num diagrama ou num arquivo da árvore. Use as setas, <kbd>Home</kbd>, <kbd>End</kbd> e <kbd>Delete</kbd> nas abas e as setas e <kbd>Enter</kbd> na árvore. Dados de exemplo <span class="tag tag--mock">mock</span>. O topo e, se faltarem, o chat e os diagramas são simulados só nesta página; os módulos reais entram na integração.</p>
+    <div class="ctl">
+      <span class="demo-bar__label">Controle do catálogo</span>
+      <button class="btn" type="button" id="sim-dg">IA apresenta um diagrama</button>
+      <button class="btn" type="button" id="sim-open">Abrir bancada API</button>
+    </div>
+    <div class="pcv-stage" id="pcv-stage">
+      <div class="fake-top"><span class="ico-b" id="f-back" aria-hidden="true"></span><b id="f-name"></b><span class="sp"></span><label class="hz-sr" for="f-sel">Projeto</label><select id="f-sel"></select></div>
+      <div class="pcv-stage-body" id="host"></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <ul class="plain">
+      <li><strong>Aba ativa</strong>: preenchida em tinta. As outras ficam neutras, com fundo ao passar o mouse.</li>
+      <li><strong>Aba nova</strong>: entra com fade e deslocamento curto (200 ms) e já fica ativa quando a IA apresenta um diagrama.</li>
+      <li><strong>Muitas abas</strong>: a faixa rola na horizontal e as bordas ganham fade.</li>
+      <li><strong>Bancada sem arquivos, decisões, agentes ou diagramas</strong>: mensagem vazia em cada sub-aba. Bancada que espera por você mostra a pergunta pendente em Decisões.</li>
+      <li><strong>Pasta</strong>: recolhida ou expandida, com a altura animada em 200 ms. <strong>Item selecionado</strong>: preenchido em tinta.</li>
+      <li><strong>Sem chat ou sem diagramas disponíveis</strong>: aviso no lugar do conteúdo.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Colunas na proporção 1 : 1,6 : 1. Esquerda e direita são brancas; o meio é cinza, com cartões brancos. Não há botão nem menção ao chefe do projeto, e não há dock.</li>
+      <li>Abas (<code>role="tablist"</code>): setas movem e ativam, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Delete</kbd> ou o × fecham (menos o Resumo). Fechar ativa a vizinha.</li>
+      <li>Resumo: etapas e bancadas, como na tela anterior. O clique numa etapa abre o cartão de status com as subetapas feitas e as que faltam; Esc ou clicar fora fecha. Cada bancada tem progresso em traços e os agentes ao lado da contagem, dormindo, programando ou pesquisando.</li>
+      <li>Uma aba por diagrama do projeto, interativa e ajustada ao espaço. Quando a IA apresenta um diagrama (evento <code>diagram</code>) ou o chat pede para abri-lo (<code>open-diagram</code>), a aba é criada e ativada, ou só ativada se já existir.</li>
+      <li>Aba de bancada, com sub-abas: <strong>Plano</strong> (passos feitos e que faltam), <strong>Arquivos</strong> (abrem na aba Arquivo), <strong>Decisões</strong>, <strong>Agentes</strong> (blob, estado, tarefa, tokens e custo) e <strong>Diagramas</strong>.</li>
+      <li>Árvore (<code>role="tree"</code>): <kbd>↑</kbd> <kbd>↓</kbd> movem, <kbd>→</kbd> expande ou entra, <kbd>←</kbd> recolhe ou sobe, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Enter</kbd> ou <kbd>Espaço</kbd> abrem o arquivo ou alternam a pasta.</li>
+      <li>Movimento até 300 ms, sem overshoot nem loops; <code>prefers-reduced-motion</code> desliga as animações. Tema claro e escuro pelos tokens.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Montar a tela <span class="tag tag--mock">mock</span></dt>
+      <dd><code>ChatView.mount(el, { projectId, chat })</code> lê o projeto de <code>AppData.get(id)</code>. Real: <code>GET /api/projects/:id</code>.</dd>
+      <dt>IA apresenta um diagrama <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>AppData.on('diagram')</code> cria e ativa a aba; <code>open-diagram</code> ativa a existente.</dd>
+      <dt>Abrir bancada <span class="tag tag--prop">proposto</span></dt>
+      <dd>Só abre a aba; carrega <code>GET /api/projects/:id/benches/:benchId</code> (plano, arquivos, decisões, agentes).</dd>
+      <dt>Abrir arquivo da árvore <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>GET /api/projects/:id/files?path=…</code> traz o conteúdo; aqui o texto é de exemplo <span class="tag tag--mock">mock</span>.</dd>
+      <dt>Tokens e custo dos agentes <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Eventos <code>usage</code> do núcleo (real), por <code>benchId</code> e agente (proposto).</dd>
+      <dt>Abas, árvore, etapas <span class="tag tag--mock">mock</span></dt>
+      <dd>Estado local da interface.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="../harness/project-art.js"></script>
+<script src="../harness/harness.js"></script>
+<script src="../agents/agents-kit.js"></script>
+<script src="../diagrams/diagram-embed.js"></script>
+<script src="seed/armes-arquivos.js"></script>
+<script src="seed/armes-estudos.js"></script>
+<script src="seed/armes-estrutura.js"></script>
+<script src="seed/armes-diagramas.js"></script>
+<script src="app-data.js"></script>
+<script src="seed/seed-armes.js"></script>
+<script src="global-chat.js"></script>
+<script src="chat-view.js"></script>
+<script>
+(function () {
+  /* ── stubs de outros módulos, só para esta página de estudo ── */
+  if (!window.GlobalChat) window.GlobalChat = {
+    mount(el, o) {
+      let pid = o.projectId;
+      el.innerHTML = '<div class="stub-chat"><small>Chat global (stub desta página) <span class="tag tag--mock">mock</span></small><div class="stub-chat__log" role="log"></div><form><label class="hz-sr" for="stub-in">Mensagem</label><input id="stub-in" placeholder="Escreva “arquitetura” ou “fluxo”"><button class="btn btn--primary" type="submit">Enviar</button></form></div>';
+      const log = el.querySelector(".stub-chat__log"), add = (t, me) => { const p = document.createElement("p"); p.textContent = t; if (me) p.className = "me"; log.appendChild(p); log.scrollTop = 1e6; };
+      (AppData.get(pid) || { messages: [] }).messages.forEach((m) => add(m.t));
+      el.querySelector("form").onsubmit = (e) => { e.preventDefault(); const i = el.querySelector("input"), v = i.value.trim(); if (!v) return; i.value = ""; add(v, true);
+        const k = /arquitet/i.test(v) ? "architecture" : /fluxo/i.test(v) ? "flow" : /plano|grafo/i.test(v) ? "graph" : null;
+        if (k) { const c = o.getContext ? o.getContext() : {}; const d = AppData.addDiagram(pid, c.benchId, { title: "Diagrama de " + k, kind: k }); add("Montei um diagrama."); AppData.emit("open-diagram", { projectId: pid, benchId: c.benchId, diagramId: d.id }); } else add("Entendi."); };
+      return { el, setProject(id) { pid = id; }, destroy() { el.innerHTML = ""; } };
+    }
+  };
+  if (!window.DiagramEmbed) window.DiagramEmbed = {
+    mount(el, d) { el.innerHTML = '<div class="stub-dg"><div><svg viewBox="0 0 240 90" fill="currentColor" aria-hidden="true"><rect x="4" y="30" width="60" height="30" rx="8" opacity=".25"/><rect x="90" y="8" width="60" height="30" rx="8" opacity=".5"/><rect x="90" y="52" width="60" height="30" rx="8" opacity=".5"/><rect x="176" y="30" width="60" height="30" rx="8"/></svg><p>Diagrama “' + d.title.replace(/[<&]/g, "") + '” (stub de DiagramEmbed, interactive: true, fit: true)</p></div></div>'; return { el, destroy() { el.innerHTML = ""; } }; }
+  };
+
+  const $ = (s) => document.querySelector(s), host = $("#host"), sel = $("#f-sel");
+  $("#f-back").innerHTML = Hz.ico("chevron-left", 18);
+  sel.innerHTML = AppData.projects.map((p) => `<option value="${p.id}">${Hz.esc(p.name)}</option>`).join("");
+  let view = null;
+  function load(id) {
+    if (view) view.destroy();
+    const p = AppData.get(id); $("#f-name").textContent = p.name; document.title = p.name + " · Armes";
+    AppData.setCurrent(id);
+    view = ChatView.mount(host, { projectId: id });
+    window.cv = view;
+  }
+  sel.onchange = () => load(sel.value);
+  $("#sim-dg").onclick = () => { const k = ["architecture", "flow", "graph"][Math.floor(Math.random() * 3)], p = AppData.get(sel.value); const d = AppData.addDiagram(sel.value, p.benches[0].id, { title: "Novo diagrama " + (AppData.allDiagrams(sel.value).length + 1), kind: k }); AppData.emit("open-diagram", { projectId: sel.value, benchId: p.benches[0].id, diagramId: d.id }); };
+  $("#sim-open").onclick = () => view.openTab("b:api");
+  load(new URLSearchParams(location.search).get("id") || "loja");
+})();
+</script>
+</body>
+</html>

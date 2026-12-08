@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagrama de arquitetura · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="diagram-kit.css">
+<style>
+  .spec { max-width: clamp(1200px, 90vw, 2200px); padding-left: var(--s-7); padding-right: var(--s-7); }
+  .spec__lead { max-width: 62ch; }
+  .note { margin-top: var(--s-3); color: var(--ink-3); font-size: var(--fs-12); display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+  .minis { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .mini figcaption { font-size: var(--fs-14); font-weight: 500; margin-top: var(--s-3); }
+  .mini figcaption span { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-12); margin-top: 2px; }
+  .mini { margin: 0; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Diagramas · arquitetura</p>
+  <h1>Diagrama de arquitetura</h1>
+  <p class="spec__lead">A IA emite um grafo semântico; a interface o desenha em cubos isométricos. Clique numa parte, ou arraste para pegar várias, e pergunte sobre ela no chat.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Passe o mouse num cubo para destacar suas ligações. Clique para selecionar (Shift soma), ou arraste no fundo para selecionar vários. Edite o JSON ao lado e o desenho muda. <span class="tag tag--mock">mock</span> O exemplo é inventado para a página.</p>
+    <div id="arch" aria-describedby="arch-help"></div>
+    <p id="arch-help" class="note">Clique, Shift+clique ou arraste no fundo para selecionar. Teclado: Tab percorre os nós; Enter ou Espaço seleciona; Esc limpa a seleção ou fecha o cartão em foco.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Cada quadro é o mesmo componente em um estado.</p>
+    <div class="minis" id="minis"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Entrada: nós aparecem em sequência (300 ms, <code>--ease-out</code>, 8 px de subida, atraso por camada de cerca de 110 ms) e as linhas se desenham em 600 ms, com setas, rótulos e caixas de código surgindo depois. O botão Reproduzir refaz a entrada.</p>
+    <p style="margin-top:var(--s-3)">Hover e foco: o cubo sobe 3 px e ganha sombra mais alta em 200 ms; o resto escurece para 32% e as ligações do nó ficam em tinta cheia. Ligações com <code>flow: true</code> mostram pontos que andam no sentido da seta; sem fluxo real, a linha fica parada. O botão Pausar congela esses pontos. Sem mola nem bounce: este componente não é gesto-assinatura.</p>
+    <p style="margin-top:var(--s-3)"><code>prefers-reduced-motion</code>: nada se move; o desenho aparece pronto e o fluxo vira traços fixos no lugar dos pontos.</p>
+    <p style="margin-top:var(--s-3)">Layout automático: camadas pelo caminho mais longo, arestas de retorno por DFS, linhas por baricentro; a camada vira o eixo isométrico que sobe para a direita e a linha vira o eixo que desce para a direita. Regras completas em <a href="diagram-primitives.html">diagram-primitives.html</a>.</p>
+      <p style="margin-top:var(--s-3)">Ligações: curvas suaves de porta a porta (a saída fica na face direita do cubo, a entrada na esquerda). O traçado testa colisão com os outros cubos e abre um arco quando algum estaria no caminho; linha, terminal (ponto de conexão) e seta ficam acima dos cubos, então o fio sai por cima da face da frente e a seta pousa sobre o cubo de destino. Os cubos são ordenados por profundidade isométrica: quem está mais embaixo cobre quem está atrás. O rótulo procura um ponto da curva em que não cubra título, subtítulo, caixa de código nem outro rótulo (<code>labelAt</code> vale como preferência).</p>
+    <p style="margin-top:var(--s-3)">Arrastar um cubo: a ligação, a caixa de código, o grupo e o rótulo acompanham ao vivo; Esc durante o arrasto cancela. A posição fica na sessão e vai para o JSON como <code>x</code> e <code>y</code> opcionais do nó. <strong>Reorganizar</strong> (ou Esc sem seleção) apaga as posições e anima de volta ao auto-layout em 300 ms.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>Todo gesto desta página e o que ele manda para o núcleo.</p>
+    <dl class="fires">
+      <dt>Arrastar um cubo <span class="tag tag--prop">proposto</span></dt>
+      <dd>Só visão: grava <code>x</code>, <code>y</code> opcionais no nó do JSON (e na sessão). Não dispara evento por si; se a IA reenviar o <code>diagram</code> com <code>x</code> e <code>y</code>, a posição é respeitada.</dd>
+      <dt>A IA desenha o diagrama <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento SSE <code>diagram</code> com <code>{ id, kind: "architecture", nodes, edges, groups?, legend? }</code>; o JSON da aba "JSON da IA" é exatamente esse corpo. Ver <code>DIVISAO-CONTAS.md</code> 4 e <code>VISAO-BRENO.md</code> 8c.</dd>
+      <dt>Perguntar sobre isto, chip de referência e Enviar <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/message {"{ text, refs: [{ kind: 'diagram-node', id }] }"}</code> (hoje a rota real aceita só <code>{"{ text }"}</code>; <code>refs</code> é pedido novo, item g de <code>VISAO-BRENO.md</code> 8). A resposta da página é <span class="tag tag--mock">mock</span>; a real chega por <code>message</code> e <code>delta</code> (reais).</dd>
+      <dt>Selecionar nó ou área <span class="tag">local</span></dt>
+      <dd>Só estado da visão; nada sai para o núcleo até Perguntar sobre isto.</dd>
+      <dt>Diagrama, JSON da IA, fechar o cartão, Reproduzir, Pausar, Formatar, Restaurar exemplo <span class="tag">local</span></dt>
+      <dd>Controles da própria página; não disparam evento.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="diagram-kit.js"></script>
+<script>
+(function () {
+  const D = ArmesDiagram;
+  const SAMPLE = {
+    id: "arch-demo", kind: "architecture", title: "Como o Armes conversa por dentro",
+    nodes: [
+      { id: "client", type: "client", label: "Interface", sub: "Electron + React",
+        desc: "A janela do Armes. Mostra o chat, o whiteboard e os agentes, e só fala com o núcleo por HTTP e SSE.",
+        detail: { title: "GET /events?after=<seq>", lines: ["id: 128", "data: {\"type\":\"diagram\"}"], side: "br" } },
+      { id: "api", type: "api", label: "Núcleo HTTP", sub: "127.0.0.1:4317", accent: "violet",
+        desc: "Recebe as mensagens, decide se é conversa ou trabalho e transmite cada evento de volta pelo SSE. É o nó que todo fluxo atravessa.",
+        detail: { title: "POST /api/message", lines: ["{ \"text\": \"o que é isso?\",", "  \"refs\": [{ \"kind\": \"diagram-node\",", "    \"id\": \"api\" }] }"], hl: [1, 2], side: "tl" } },
+      { id: "db", type: "db", label: "Log de eventos", sub: "persistido",
+        desc: "Guarda cada evento com seq e ts. Ao reabrir o app, a interface reconstrói todo o estado lendo esse log.",
+        detail: { title: "StoredEvent", lines: ["{ seq: 128, ts: 17648…,", "  type: \"agent\", … }"], side: "tl" } },
+      { id: "queue", type: "queue", label: "Fila de mensagens", sub: "proposto",
+        desc: "Segura mensagens enviadas durante uma execução, em vez de recusá-las. Ainda não existe no núcleo (contrato 4.5).",
+        detail: { title: "POST /api/message", lines: ["202 { ok: true,", "      queued: true }"], hl: [1], side: "br" } },
+      { id: "ext", type: "external", label: "Provedor de modelo", sub: "serviço externo",
+        desc: "A API do modelo de linguagem. Cada chamada vira custo e sai marcada com ~ quando é estimada.",
+        detail: { title: "POST /v1/messages", lines: ["{ model: \"…\", stream: true }"], side: "br" } }
+    ],
+    edges: [
+      { from: "client", to: "api", label: "POST /api/message", mono: true, flow: true },
+      { from: "api", to: "db", label: "grava evento", flow: true, labelAt: 0.68 },
+      { from: "api", to: "queue", label: "enfileira" },
+      { from: "queue", to: "ext", label: "chama o modelo", flow: true }
+    ]
+  };
+
+  let spec = D.normalize(SAMPLE, "architecture").spec, chat, ready = false;
+  const viewer = new D.Viewer(document.getElementById("arch"), {
+    kind: "architecture", maxFit: 1.7, pad: { t: 104, r: 64, b: 116, l: 64 }, replay: true, pause: true, dragNodes: true, persistKey: "arch-demo", label: "Diagrama de arquitetura do Armes",
+    onAsk: (ids) => chat.addRefs(ids),
+    onLayout: (m) => syncXY(m)
+  });
+  const stage = document.getElementById("arch"), panelEl = D.h("div");
+  const ov = new D.Overlay(stage);
+  const dock = new D.Dock(stage, [{ id: "draw", label: "Diagrama", icon: "diamond" }, { id: "json", label: "JSON da IA", icon: "code" }], (id) => (id === "json" ? ov.open(panelEl, "JSON da IA", { width: 900, key: "json" }) : ov.close()));
+  dock.set("draw"); ov.onOpen = (k) => dock.set(k === "json" ? "json" : "draw"); ov.afterClose = () => dock.set("draw");
+  const panel = new D.JsonPanel(panelEl, {
+    kind: "architecture", eventType: "diagram", initial: SAMPLE,
+    onSpec: (s) => { spec = s; if (ready) { viewer.manual = {}; try { sessionStorage.removeItem(viewer._mkey()); } catch (e) {} } viewer.setState(null); viewer.setSpec(s, { animate: false }); if (chat) chat.prune(); },
+    onError: (m) => { /* mantém o último desenho válido */ }
+  });
+  chat = new D.ChatMock(stage, ov, { getSpec: () => spec });
+  /* arrastar um cubo grava x,y (opcionais) no JSON; Reorganizar apaga */
+  function syncXY(m) {
+    if (!panel) return; let raw; try { raw = JSON.parse(panel.ta.value); } catch (e) { return; }
+    raw.nodes.forEach((n) => { if (m[n.id]) { n.x = m[n.id].x; n.y = m[n.id].y; } else { delete n.x; delete n.y; } });
+    panel.sync(raw, Object.keys(m).length ? "Posição de cubo gravada no JSON (x, y opcionais)." : "Auto-layout restaurado: x e y removidos do JSON.");
+  }
+  viewer.setSpec(spec, { animate: true, fit: true });
+  ready = true; if (viewer.hasManual()) syncXY(viewer.manual);
+
+  /* estados */
+  const mk = (extra) => D.normalize({ kind: "architecture", nodes: [
+    { id: "client", type: "client", label: "Interface", sub: "Electron" },
+    { id: "api", type: "api", label: "Núcleo", sub: "HTTP", accent: "violet" }, ...(extra || [])],
+    edges: [{ from: "client", to: "api", label: "HTTPS", flow: false }] }, "architecture").spec;
+  const cases = [
+    ["Repouso", "Ligação sem fluxo: linha parada.", (v) => {}],
+    ["Hover", "O nó sobe, o resto escurece, as ligações dele ficam cheias.", (v) => v.forceHover("api")],
+    ["Selecionado", "Contorno cheio de 2 px, a única borda do componente.", (v) => v.forceClass("api", "is-sel")],
+    ["Foco por teclado", "Contorno tracejado, o mesmo vale ao navegar com Tab.", (v) => v.forceClass("api", "is-focus")],
+    ["Fluxo real", "Pontos andam no sentido da seta só quando há tráfego.", null, (s) => { s.edges[0].flow = true; }],
+    ["Serviço externo", "Cubo vazado e tracejado.", null, (s) => { s.nodes[0].type = "external"; s.nodes[0].label = "Provedor"; s.nodes[0].sub = "externo"; }],
+    ["Vazio", "Ainda não chegou nenhum diagrama.", "empty"],
+    ["Carregando", "A IA está montando o grafo.", "loading"],
+    ["JSON inválido", "Mostra o problema e mantém o último desenho válido no lugar.", "error"]
+  ];
+  const wrap = document.getElementById("minis");
+  cases.forEach(([name, desc, fn, patch]) => {
+    const f = document.createElement("figure"); f.className = "mini";
+    const box = document.createElement("div"); f.appendChild(box);
+    const cap = document.createElement("figcaption"); cap.textContent = name; const sp = document.createElement("span"); sp.textContent = desc; cap.appendChild(sp); f.appendChild(cap);
+    wrap.appendChild(f);
+    const v = new D.Viewer(box, { kind: "architecture", cls: "dg--sm", legend: false, interactive: false, maxFit: 0.95, pad: { t: 16, r: 16, b: 16, l: 16 }, label: name });
+    const s = mk(); if (patch) patch(s);
+    if (typeof fn === "string") { v.setSpec(fn === "empty" ? { kind: "architecture", nodes: [], edges: [] } : s, { animate: false }); if (fn === "empty") v.setState("empty"); else { v.setSpec(s, { animate: false }); v.setState(fn, fn === "error" ? 'edges[1]: o nó "db" (to) não existe em nodes.' : null); } }
+    else { v.setSpec(s, { animate: false }); if (fn) fn(v); }
+  });
+})();
+</script>
+</body>
+</html>

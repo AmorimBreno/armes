@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botões e campos · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<style>
+  :root { --c-bar: var(--surface); --c-bar-fg: var(--ink); }
+  :root {
+    --c-hover: color-mix(in srgb, var(--ink) 6%, transparent);
+    --c-tint-orange: color-mix(in srgb, var(--a-orange) 20%, var(--surface));
+    --c-tint-blue: color-mix(in srgb, var(--a-blue) 16%, var(--surface));
+    --c-tint-green: color-mix(in srgb, var(--a-green) 18%, var(--surface));
+    --c-tint-red: color-mix(in srgb, var(--a-red) 16%, var(--surface));
+    --c-primary-hover: color-mix(in srgb, var(--ink) 86%, var(--surface));
+  }
+  svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sub { font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); margin: var(--s-7) 0 var(--s-4); }
+  .sub:first-of-type { margin-top: 0; }
+
+  /* ── Botões (estendem .btn de base.css) ── */
+  .btn:hover, .btn.is-hover { box-shadow: var(--e2), var(--e-inset); transform: translateY(-1px); }
+  .btn.is-active { transform: scale(.985); box-shadow: var(--e1); }
+  .btn.is-focus { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .btn--primary:hover, .btn--primary.is-hover { background: var(--c-primary-hover); box-shadow: var(--e2); }
+  .btn--ghost:hover, .btn--ghost.is-hover { background: var(--surface-2); box-shadow: none; transform: none; }
+  .btn--ghost.is-active { background: var(--surface-3); transform: none; }
+  .btn.is-loading { pointer-events: none; opacity: .8; }
+  .btn .spin { animation: spin 900ms linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  [data-paused="true"] .spin { animation-play-state: paused; }
+  .btn--arrow { padding-right: 6px; gap: var(--s-4); }
+  .btn--arrow .go { width: 32px; height: 32px; border-radius: var(--r-chip); background: var(--ink-inverse); color: var(--ink); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out); }
+  .btn--arrow .go svg { width: 16px; height: 16px; stroke-width: 2.2; }
+  .btn--arrow:hover .go, .btn--arrow.is-hover .go { transform: translate(1px, -1px) rotate(0deg); }
+  .btn--sec-arrow { padding-right: 6px; gap: var(--s-4); }
+  .btn--sec-arrow .go { width: 32px; height: 32px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; }
+  .btn--sec-arrow .go svg { width: 16px; height: 16px; stroke-width: 2.2; }
+  .btn--danger svg { color: var(--a-red); }
+  .btn--icon { width: 44px; padding: 0; justify-content: center; border-radius: var(--r-control); }
+  .btn--go { width: 44px; height: 44px; padding: 0; justify-content: center; background: var(--ink); color: var(--ink-inverse); box-shadow: var(--e2); }
+  .btn--go:hover, .btn--go.is-hover { background: var(--c-primary-hover); }
+  .btn--go svg { width: 18px; height: 18px; stroke-width: 2.2; }
+  .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+
+  /* ── Campo de mensagem ── */
+  .comp { background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-3); display: grid; gap: var(--s-2); max-width: 560px; width: 100%; transition: box-shadow var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+  .comp:focus-within, .comp.is-focus { box-shadow: 0 0 0 2px var(--focus); }
+  .comp.is-error { box-shadow: 0 0 0 2px var(--a-red); }
+  .comp.is-disabled { opacity: .5; }
+  .comp textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-14); line-height: 1.5; padding: var(--s-1) var(--s-2); max-height: 140px; min-height: 28px; }
+  .comp textarea::placeholder { color: var(--ink-3); }
+  .comp__atts { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+  .comp__atts:empty { display: none; }
+  .comp__row { display: flex; align-items: center; gap: var(--s-2); }
+  .comp__hint { flex: 1; font-size: var(--fs-12); color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp__err { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-12); color: var(--ink); padding: 0 var(--s-2); }
+  .comp__err svg { width: 16px; height: 16px; color: var(--a-red); }
+  .comp__err button { text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+  .ib { width: 36px; height: 36px; border-radius: var(--r-control); display: grid; place-items: center; color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .ib:hover { background: var(--surface-3); color: var(--ink); }
+  .send { width: 36px; height: 36px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
+  .send svg { width: 18px; height: 18px; stroke-width: 2.2; }
+  .send:hover { transform: translateY(-1px); } .send:active { transform: scale(.94); }
+  .send[disabled] { opacity: .35; pointer-events: none; }
+  .send .spin { animation: spin 900ms linear infinite; }
+
+  /* ── Chips ── */
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-chip); background: var(--surface-3); color: var(--ink); font-size: var(--fs-12); font-weight: 500; max-width: 100%; position: relative; overflow: hidden; transition: background var(--dur-2) var(--ease-out); }
+  .chip svg { width: 14px; height: 14px; stroke-width: 2.2; flex: none; }
+  .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip--link { background: var(--surface-2); }
+  button.chip:hover, button.chip.is-hover, a.chip:hover { background: var(--surface-3); }
+  .chip.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .chip .x { display: grid; place-items: center; width: 18px; height: 18px; margin-right: -5px; border-radius: var(--r-chip); color: var(--ink-2); }
+  .chip .x:hover { background: var(--surface-2); color: var(--ink); }
+  .chip .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--a-blue); width: var(--p, 0%); transition: width var(--dur-3) var(--ease-out); }
+  .chip.is-err { background: var(--c-tint-red); }
+  .chip.is-err svg { color: var(--a-red); }
+
+  /* ── Badges ── */
+  .bdg { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--r-chip); font-size: var(--fs-12); font-weight: 600; background: var(--surface-3); color: var(--ink); }
+  .bdg--count { min-width: 22px; justify-content: center; background: var(--a-orange); color: var(--agent-ink); }
+  .bdg--cost { font-family: var(--font-mono); font-weight: 500; background: var(--surface-2); }
+  .bdg--mock { background: var(--a-yellow); color: var(--agent-ink); }
+  .meaning { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+  .meaning th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: var(--fs-12); padding: 0 var(--s-4) var(--s-2) 0; }
+  .meaning td { padding: var(--s-3) var(--s-4) var(--s-3) 0; vertical-align: middle; color: var(--ink-2); }
+  .meaning tr + tr td { box-shadow: 0 -1px 0 var(--line); }
+  .meaning-wrap { overflow-x: auto; }
+
+  /* ── Toggle ── */
+  .tg { display: inline-flex; align-items: center; gap: var(--s-3); font-size: var(--fs-14); cursor: pointer; }
+  .tg__track { position: relative; width: 44px; height: 26px; border-radius: var(--r-chip); background: var(--surface-3); flex: none; transition: background var(--dur-2) var(--ease-out); }
+  .tg__track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); transition: transform var(--dur-2) var(--ease-out); }
+  .tg[aria-checked="true"] .tg__track { background: var(--ink); }
+  .tg[aria-checked="true"] .tg__track::after { transform: translateX(18px); background: var(--ink-inverse); }
+  .tg:hover .tg__track, .tg.is-hover .tg__track { background: var(--surface-3);  }
+  .tg[aria-checked="true"]:hover .tg__track, .tg[aria-checked="true"].is-hover .tg__track { background: var(--c-primary-hover); }
+  .tg:focus-visible, .tg.is-focus { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-chip); }
+  .tg[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .tg small { display: block; color: var(--ink-2); font-size: var(--fs-12); }
+
+  /* ── Tooltip ── */
+  [data-tip] { position: relative; }
+  [data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translate(-50%, 4px); padding: 6px 10px; border-radius: var(--r-control); background: var(--c-bar); color: var(--c-bar-fg); font-size: var(--fs-12); font-weight: 500; white-space: nowrap; box-shadow: var(--e2); pointer-events: none; opacity: 0; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); z-index: 20; }
+  [data-tip-pos="bottom"]::after { bottom: auto; top: calc(100% + 8px); transform: translate(-50%, -4px); }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip].show::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 400ms; }
+  [data-tip]:focus-visible::after, [data-tip].show::after { transition-delay: 0s; }
+  body.tip-off [data-tip]::after { display: none; }
+  .tip-demo { padding-top: var(--s-6); }
+
+  /* ── Toast ── */
+  .toasts { position: fixed; z-index: 60; left: 50%; bottom: var(--s-5); transform: translateX(-50%); display: grid; gap: var(--s-2); width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+  .toast { pointer-events: auto; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); background: color-mix(in srgb, var(--c-bar) 84%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); color: var(--c-bar-fg); border-radius: var(--r-card); box-shadow: var(--e3); font-size: var(--fs-14); animation: tin var(--dur-3) var(--ease-out); }
+  .toast.out { opacity: 0; transform: translateY(8px); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+  @keyframes tin { from { opacity: 0; transform: translateY(10px); } }
+  /* campo de link flutuante: sem moldura pesada, foco é um anel suave */
+  .lf { position: relative; display: inline-block; }
+  .lf__pill { display: flex; align-items: center; gap: var(--s-3); height: 52px; width: 320px; padding: 0 var(--s-5); background: var(--surface); border-radius: var(--r-chip); box-shadow: var(--e2); transition: box-shadow var(--dur-2) var(--ease-out); }
+  .lf__pill:focus-within { box-shadow: var(--e2), 0 0 0 4px color-mix(in srgb, var(--ink) 10%, transparent); }
+  .lf__pill svg { color: var(--ink-3); flex: none; }
+  .lf__pill input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-14); height: 100%; }
+  .lf__pill input::placeholder { color: var(--ink-3); }
+  .lf__add { position: absolute; left: calc(100% + 10px); top: 0; height: 52px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-weight: 500; font-size: var(--fs-14); display: flex; align-items: center; white-space: nowrap; box-shadow: var(--e2); }
+  .lf__add:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .lf-wrap { padding: var(--s-3) 150px var(--s-3) var(--s-2); }
+  .toast svg { width: 20px; height: 20px; flex: none; }
+  .toast--ok svg { color: var(--a-green); } .toast--err svg { color: var(--a-red); } .toast--info svg { color: var(--a-blue); }
+  .toast p { flex: 1; min-width: 0; max-width: none; overflow-wrap: anywhere; }
+  .toast button { height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); font-size: var(--fs-12); font-weight: 600; background: color-mix(in srgb, var(--c-bar-fg) 16%, transparent); color: var(--c-bar-fg); }
+  .toast button.x { width: 32px; padding: 0; display: grid; place-items: center; background: none; }
+  .toast button:hover { background: color-mix(in srgb, var(--c-bar-fg) 24%, transparent); }
+  .toast :focus-visible { outline: 2px solid var(--c-bar-fg); outline-offset: 2px; }
+  .toast-static { position: static; animation: none; max-width: 420px; }
+
+  /* ── Menu de contexto ── */
+  .cm { position: fixed; z-index: 70; min-width: 224px; padding: var(--s-2); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); border-radius: var(--r-card); box-shadow: var(--e3); display: none; transform-origin: top left; }
+  .cm.is-on { display: block; animation: cmin var(--dur-2) var(--ease-out); }
+  @keyframes cmin { from { opacity: 0; transform: scale(.97); } }
+  .cm-static { position: static; display: block; animation: none; }
+  .cmi { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: 36px; padding: 0 var(--s-3); border-radius: var(--r-control); font-size: var(--fs-14); text-align: left; color: var(--ink); }
+  .cmi svg { width: 18px; height: 18px; color: var(--ink-2); }
+  .cmi span { flex: 1; } .cmi kbd { color: var(--ink-3); font-size: var(--fs-12); }
+  .cmi:hover, .cmi:focus-visible, .cmi.is-hover { background: var(--surface-2); outline: none; }
+  .cmi[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .cmi--danger svg { color: var(--a-red); }
+  .cm hr { border: 0; height: 1px; background: var(--line); margin: var(--s-1) var(--s-2); }
+  .ctx-area { min-height: 140px; border-radius: var(--r-card); background: var(--bg);  display: grid; place-items: center; text-align: center; padding: var(--s-5); color: var(--ink-2); font-size: var(--fs-14); }
+
+  /* ── Páginas ── */
+  .panel { background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e2); padding: var(--s-7); }
+  .note { font-size: var(--fs-14); color: var(--ink-2); max-width: 62ch; }
+  .spec-list { margin: 0; padding-left: 1.1em; color: var(--ink-2); display: grid; gap: var(--s-2); max-width: 68ch; }
+  .demo-bar { margin-top: var(--s-4); display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); align-items: center; font-size: var(--fs-14); color: var(--ink-2); }
+  .demo-bar label { display: inline-flex; gap: var(--s-2); align-items: center; }
+  .demo-bar input { accent-color: var(--ink); width: 16px; height: 16px; }
+  .lab { background: var(--bg); border-radius: var(--r-card); padding: var(--s-5); width: 100%;  display: grid; gap: var(--s-3); justify-items: start; }
+  /* Desktop 1920x1080 e 2560x1440, composição da ref 16 */
+  .spec { max-width: 1440px; }
+  .stage--bg { background: var(--surface-2); box-shadow: none; }
+  @media (min-width: 2200px) { .spec { max-width: 1800px; } }
+</style>
+</head>
+<body data-paused="false">
+
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Base · botões e campos</p>
+  <h1>Botões, campos e avisos</h1>
+  <p class="spec__lead">Os blocos pequenos que compõem todo o resto: botões, campo de mensagem, chips, badges, toggles, tooltips, toast e menu de contexto.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Tudo abaixo funciona. Os botões que chamam o núcleo mostram, em um toast, a rota que chamariam; os dados são de exemplo.</p>
+    <div class="panel">
+      <h3 class="sub">Botões</h3>
+      <div class="row">
+        <button class="btn btn--primary" type="button" data-fire="approve">Aprovar plano</button>
+        <button class="btn" type="button" data-fire="new">Nova conversa</button>
+        <button class="btn btn--ghost" type="button" data-fire="revise">Pedir revisão</button>
+        <button class="btn btn--danger" type="button" data-fire="stop"><i data-icon="stop" data-size="20"></i>Parar</button>
+        <button class="btn btn--primary btn--arrow" type="button" data-fire="project">Criar projeto <span class="go"><i data-icon="arrow-up-right" data-size="16"></i></span></button>
+        <button class="btn btn--sec-arrow" type="button" data-fire="open">Abrir <span class="go"><i data-icon="arrow-up-right" data-size="16"></i></span></button>
+        <button class="btn btn--icon" type="button" data-tip="Copiar texto" aria-label="Copiar texto" data-fire="copy"><i data-icon="copy" data-size="20"></i></button>
+        <button class="btn btn--go" type="button" data-tip="Ir para o projeto" aria-label="Ir para o projeto" data-fire="open"><i data-icon="arrow-up-right" data-size="16"></i></button>
+        <button class="btn" type="button" id="b-load" data-fire="save"><span>Salvar quadro</span></button>
+      </div>
+
+      <h3 class="sub">Campo de mensagem com anexos</h3>
+      <form class="comp" id="form" novalidate>
+        <div class="comp__atts" id="atts"></div>
+        <textarea id="ta" rows="1" aria-label="Mensagem" placeholder="Escreva uma mensagem. Digite &quot;erro&quot; para simular uma falha."></textarea>
+        <div class="comp__err" id="cerr" hidden><i data-icon="warning" data-size="20"></i><span>Não foi possível enviar.</span><button type="button" id="retry">Tentar de novo</button></div>
+        <div class="comp__row">
+          <button class="ib" type="button" id="attach" aria-label="Anexar arquivo" data-tip="Anexar arquivo" data-tip-pos="bottom"><i data-icon="attach" data-size="20"></i></button>
+          <span class="comp__hint">Enter envia, Shift+Enter quebra linha</span>
+          <button class="send" id="send" type="submit" aria-label="Enviar" disabled><i data-icon="send" data-size="20"></i></button>
+        </div>
+        <input type="file" id="file" hidden>
+      </form>
+
+      <h3 class="sub">Chips e status</h3>
+      <div class="row">
+        <span class="chip"><i data-icon="layout" data-size="20"></i><span>Arquitetura › Banco</span><button class="x" type="button" aria-label="Remover referência Arquitetura › Banco" data-rm><i data-icon="close" data-size="20"></i></button></span>
+        <button class="chip chip--link" type="button" data-fire="open"><i data-icon="folder" data-size="20"></i><span>Loja da Ana</span></button>
+        <button class="chip chip--link" type="button" data-fire="open"><i data-icon="file" data-size="20"></i><span>Arquitetura.md</span></button>
+        <button class="chip chip--link" type="button" data-fire="link"><i data-icon="link" data-size="20"></i><span>figma.com</span></button>
+      </div>
+      <div class="row" style="margin-top:var(--s-4)">
+        <span class="st" data-st="running" data-live="true"><i data-icon="st-running" data-cls="st__spin"></i>Executando 3 agentes</span>
+        <span class="st" data-st="waiting"><i data-icon="st-waiting"></i>Aguardando você</span>
+        <span class="st" data-st="done"><i data-icon="st-done"></i>Concluído</span>
+        <span class="st" data-st="paused"><i data-icon="st-paused"></i>Parado</span>
+        <span class="st" data-st="error"><i data-icon="st-error"></i>Com erro</span>
+      </div>
+
+      <h3 class="sub">Campo de link</h3>
+      <div class="lf-wrap"><div class="lf" id="lf-live"><div class="lf__pill"><i data-icon="link" data-size="20"></i><input type="text" inputmode="url" placeholder="Cole um endereço" aria-label="Endereço do link" autocomplete="off"></div><button class="lf__add" type="button"><span>Adicionar</span></button></div></div>
+      <p class="note">Digite um endereço (por exemplo figma.com/file/armes). O botão Adicionar só existe quando o texto é um link válido.</p>
+
+      <h3 class="sub">Toggles</h3>
+      <div class="row" style="gap:var(--s-6)">
+        <button class="tg" role="switch" aria-checked="false" id="tg-plan" type="button"><span class="tg__track"></span><span>Modo plano<small>Pede aprovação antes de agir</small></span></button>
+        <button class="tg" role="switch" aria-checked="true" id="tg-cost" type="button"><span class="tg__track"></span><span>Mostrar custo estimado<small>Marcado com ~ quando for estimativa</small></span></button>
+      </div>
+
+      <h3 class="sub">Toast</h3>
+      <div class="row">
+        <button class="btn" type="button" data-toast="ok">Sucesso</button>
+        <button class="btn" type="button" data-toast="info">Informação</button>
+        <button class="btn" type="button" data-toast="err">Erro com ação</button>
+      </div>
+
+      <h3 class="sub">Menu de contexto</h3>
+      <div class="ctx-area" id="ctx" tabindex="0" aria-label="Cartão de exemplo. Clique com o botão direito ou pressione a tecla de menu para abrir as ações."><span>Clique com o botão direito aqui, ou foque e use Shift+F10.<br>Cartão de exemplo: Arquitetura.md <span class="bdg bdg--mock" style="margin-left:6px">mock</span></span></div>
+    </div>
+    <div class="demo-bar"><label><input type="checkbox" id="d-pause"> Pausar animações</label></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <h3 class="sub">Botões</h3>
+    <div class="grid">
+      <div class="state"><span class="state__label">Primário: repouso, hover, foco, pressionado</span><div class="lab"><button class="btn btn--primary" tabindex="-1">Aprovar</button><button class="btn btn--primary is-hover" tabindex="-1">Aprovar</button><button class="btn btn--primary is-focus" tabindex="-1">Aprovar</button><button class="btn btn--primary is-active" tabindex="-1">Aprovar</button></div></div>
+      <div class="state"><span class="state__label">Secundário: repouso, hover, foco, pressionado</span><div class="lab"><button class="btn" tabindex="-1">Revisar</button><button class="btn is-hover" tabindex="-1">Revisar</button><button class="btn is-focus" tabindex="-1">Revisar</button><button class="btn is-active" tabindex="-1">Revisar</button></div></div>
+      <div class="state"><span class="state__label">Fantasma: repouso, hover, foco, pressionado</span><div class="lab"><button class="btn btn--ghost" tabindex="-1">Cancelar</button><button class="btn btn--ghost is-hover" tabindex="-1">Cancelar</button><button class="btn btn--ghost is-focus" tabindex="-1">Cancelar</button><button class="btn btn--ghost is-active" tabindex="-1">Cancelar</button></div></div>
+      <div class="state"><span class="state__label">Com seta ↗: repouso, hover</span><div class="lab"><button class="btn btn--primary btn--arrow" tabindex="-1">Criar projeto <span class="go"><i data-icon="arrow-up-right" data-size="16"></i></span></button><button class="btn btn--primary btn--arrow is-hover" tabindex="-1">Criar projeto <span class="go"><i data-icon="arrow-up-right" data-size="16"></i></span></button></div></div>
+      <div class="state"><span class="state__label">Ícone: repouso, hover, foco</span><div class="lab"><div class="row"><button class="btn btn--icon" tabindex="-1" aria-label="Copiar"><i data-icon="copy" data-size="20"></i></button><button class="btn btn--icon is-hover" tabindex="-1" aria-label="Copiar"><i data-icon="copy" data-size="20"></i></button><button class="btn btn--icon is-focus" tabindex="-1" aria-label="Copiar"><i data-icon="copy" data-size="20"></i></button></div></div></div>
+      <div class="state"><span class="state__label">Desabilitado e carregando</span><div class="lab"><div class="row"><button class="btn btn--primary" disabled>Aprovar</button><button class="btn" disabled>Revisar</button><button class="btn is-loading" aria-busy="true" tabindex="-1"><i data-icon="st-running" data-size="20" data-cls="spin"></i>Salvando</button></div></div></div>
+    </div>
+
+    <h3 class="sub">Campo de mensagem</h3>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      <div class="state"><span class="state__label">Vazio (enviar desabilitado)</span><div class="lab"><div class="comp"><textarea rows="1" tabindex="-1" aria-label="Exemplo" placeholder="Escreva uma mensagem"></textarea><div class="comp__row"><span class="ib"><i data-icon="attach" data-size="20"></i></span><span class="comp__hint"></span><span class="send" style="opacity:.35"><i data-icon="send" data-size="20"></i></span></div></div></div></div>
+      <div class="state"><span class="state__label">Foco, com anexo em envio (barra de progresso)</span><div class="lab"><div class="comp is-focus"><div class="comp__atts"><span class="chip"><i data-icon="file" data-size="20"></i><span>briefing.pdf</span><span class="bar" style="--p:62%"></span></span></div><textarea rows="1" tabindex="-1" aria-label="Exemplo">Resuma o briefing</textarea><div class="comp__row"><span class="ib"><i data-icon="attach" data-size="20"></i></span><span class="comp__hint"></span><span class="send"><i data-icon="send" data-size="20"></i></span></div></div></div></div>
+      <div class="state"><span class="state__label">Enviando</span><div class="lab"><div class="comp is-disabled"><textarea rows="1" tabindex="-1" aria-label="Exemplo" disabled>Resuma o briefing</textarea><div class="comp__row"><span class="ib"><i data-icon="attach" data-size="20"></i></span><span class="comp__hint">Enviando...</span><span class="send"><i data-icon="st-running" data-size="20" data-cls="spin"></i></span></div></div></div></div>
+      <div class="state"><span class="state__label">Erro</span><div class="lab"><div class="comp is-error"><textarea rows="1" tabindex="-1" aria-label="Exemplo">Resuma o briefing</textarea><div class="comp__err"><i data-icon="warning" data-size="20"></i><span>Não foi possível enviar.</span><button type="button" tabindex="-1">Tentar de novo</button></div><div class="comp__row"><span class="ib"><i data-icon="attach" data-size="20"></i></span><span class="comp__hint"></span><span class="send"><i data-icon="send" data-size="20"></i></span></div></div></div></div>
+      <div class="state"><span class="state__label">Anexo com erro</span><div class="lab"><div class="comp"><div class="comp__atts"><span class="chip is-err"><i data-icon="warning" data-size="20"></i><span>video.mov: grande demais</span></span></div><textarea rows="1" tabindex="-1" aria-label="Exemplo" placeholder="Escreva uma mensagem"></textarea></div></div></div>
+    </div>
+
+    <h3 class="sub">Chips, badges e toggles</h3>
+    <div class="grid">
+      <div class="state"><span class="state__label">Campo de link: vazio, texto inválido, link válido</span><div class="lab" style="display:grid;gap:var(--s-5)" id="lf-states">
+        <div class="lf-wrap" data-v=""></div><div class="lf-wrap" data-v="figma"></div><div class="lf-wrap" data-v="figma.com/file/armes"></div></div></div>
+      <div class="state"><span class="state__label">Chip: repouso, hover, foco</span><div class="lab"><button class="chip chip--link" tabindex="-1"><i data-icon="folder" data-size="20"></i><span>Loja da Ana</span></button><button class="chip chip--link is-hover" tabindex="-1"><i data-icon="folder" data-size="20"></i><span>Loja da Ana</span></button><button class="chip chip--link is-focus" tabindex="-1"><i data-icon="folder" data-size="20"></i><span>Loja da Ana</span></button></div></div>
+      <div class="state"><span class="state__label">Toggle: desligado, ligado, hover, foco, desabilitado</span><div class="lab">
+        <span class="tg" aria-checked="false"><span class="tg__track"></span>Desligado</span><span class="tg" aria-checked="true"><span class="tg__track"></span>Ligado</span>
+        <span class="tg is-hover" aria-checked="false"><span class="tg__track"></span>Hover</span><span class="tg is-focus" aria-checked="true"><span class="tg__track"></span>Foco</span>
+        <span class="tg" aria-checked="true" aria-disabled="true"><span class="tg__track"></span>Desabilitado</span></div></div>
+    </div>
+    <h3 class="sub">Badges e o que cada um significa</h3>
+    <div class="meaning-wrap"><table class="meaning">
+      <thead><tr><th>Badge</th><th>Significa</th><th>De onde vem</th></tr></thead>
+      <tbody>
+        <tr><td><span class="bdg bdg--count">3</span></td><td>Avisos novos que chegaram com o painel fechado. Cor laranja = preciso de você.</td><td>Contagem local de eventos <code>message</code> e <code>approval</code> pendentes</td></tr>
+        <tr><td><span class="bdg">Pesado</span> <span class="bdg">Médio</span> <span class="bdg">Leve</span></td><td>Nível do modelo usado pelo agente.</td><td>Campo <code>tier</code> do evento <code>agent</code> (real)</td></tr>
+        <tr><td><span class="bdg bdg--cost">$0,042 ~</span></td><td>Custo da execução. O til indica estimativa, sem valor exato do provedor.</td><td><code>usage.costUsd</code> e <code>estimated</code> (real)</td></tr>
+        <tr><td><span class="bdg bdg--mock">mock</span></td><td>Dado inventado para o desenho. Some quando a base entregar o dado.</td><td>Marca do catálogo</td></tr>
+      </tbody></table></div>
+    <p class="note" style="margin-top:var(--s-4)">Não existem badges "novo", "beta" ou "IA": só entram badges ligados a um dado real.</p>
+
+    <h3 class="sub">Tooltip, toast e menu de contexto</h3>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      <div class="state tip-demo"><span class="state__label">Tooltip visível (acima e abaixo)</span><div class="lab" style="padding-top:var(--s-7);padding-bottom:var(--s-7)"><div class="row" style="gap:var(--s-8)"><button class="btn btn--icon show" data-tip="Copiar texto" aria-label="Copiar" tabindex="-1"><i data-icon="copy" data-size="20"></i></button><button class="btn btn--icon show" data-tip="Fixar no quadro" data-tip-pos="bottom" aria-label="Fixar" tabindex="-1"><i data-icon="bookmark" data-size="20"></i></button></div></div></div>
+      <div class="state"><span class="state__label">Toast: sucesso, informação, erro com ação</span><div class="lab">
+        <div class="toast toast-static toast--ok"><i data-icon="st-done" data-size="20"></i><p>Plano aprovado.</p></div>
+        <div class="toast toast-static toast--info"><i data-icon="st-waiting" data-size="20"></i><p>Aguardando 1 resposta no questionário.</p></div>
+        <div class="toast toast-static toast--err"><i data-icon="warning" data-size="20"></i><p>Não foi possível parar a execução.</p><button type="button" tabindex="-1">Tentar de novo</button></div></div></div>
+      <div class="state"><span class="state__label">Menu de contexto (itens: repouso, hover, desabilitado, perigo)</span><div class="lab"><div class="cm cm-static" role="img" aria-label="Exemplo de menu"><div class="cmi"><i data-icon="pencil" data-size="20"></i><span>Renomear</span><kbd>F2</kbd></div><div class="cmi is-hover"><i data-icon="copy" data-size="20"></i><span>Duplicar</span></div><div class="cmi" aria-disabled="true"><i data-icon="bookmark" data-size="20"></i><span>Fixar no quadro</span></div><hr><div class="cmi cmi--danger"><i data-icon="trash" data-size="20"></i><span>Apagar</span><kbd>Del</kbd></div></div></div></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="spec-list">
+      <li>Tudo aqui usa movimento contido: transições de 120 a 300 ms com <code>--ease-out</code>, sem overshoot. Não há gesto-assinatura nesta página.</li>
+      <li>Botão: hover sobe 1 px e aprofunda a sombra em 200 ms; pressionar encolhe a 98,5% em 120 ms; primário escurece sem mudar de matiz. Seta ↗ desloca 1 px na diagonal no hover. Carregando troca o conteúdo por um círculo giratório (900 ms por ciclo, com pausa) e bloqueia o clique.</li>
+      <li>Foco visível por teclado em todos os controles (anel de 2 px com folga de 3 px). Sobre fundos escuros (toast, tooltip, barras) o anel usa a cor do texto do fundo.</li>
+      <li>Campo: cresce até 140 px e depois rola. O anel de foco aparece no contêiner todo. Enviando bloqueia o campo e troca a seta por círculo giratório; erro mantém o texto e oferece "Tentar de novo". Anexo mostra barra de progresso azul de 3 px na base do chip (andamento real, não decoração).</li>
+      <li>Campo de link: pílula flutuante, sem moldura; o foco é um anel suave de 4 px. O botão Adicionar não existe até o texto virar um link válido: então sai pela direita do campo com o motor de buraco negro (<code>blackhole.js</code>, partículas cuspidas com mola), assenta ao lado e, se o link deixa de ser válido, é sugado de volta. Enter ou clique adiciona.</li>
+      <li>Status: o preenchimento da própria pill (tom claro do acento) e um ícone com significado. Nunca bolinha colorida ao lado do texto.</li>
+      <li>Toggle: a bola desliza 18 px em 200 ms; é um <code>role="switch"</code>, espaço e Enter alternam.</li>
+      <li>Tooltip: aparece após 400 ms no hover e na hora no foco; Esc o esconde; some em 200 ms. Nunca carrega informação que não esteja também no rótulo acessível.</li>
+      <li>Toast: entra subindo 10 px em 300 ms, fica 5 s (pausa com o mouse ou foco em cima) e sai em 200 ms. Erros ficam até serem dispensados. Região <code>aria-live</code>.</li>
+      <li>Menu de contexto: abre em 200 ms (97% a 100%) na posição do ponteiro, ajustado para caber na janela. Setas, Home, End navegam; Enter ativa; Esc ou clique fora fecham e devolvem o foco.</li>
+      <li><code>prefers-reduced-motion</code>: transições reduzidas a 1 ms e animações infinitas paradas.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Aprovar plano <span class="tag tag--real">real</span></dt><dd><code>POST /api/decision { kind: "approve" }</code> (só vale com aprovação pendente; senão <code>409</code>).</dd>
+      <dt>Pedir revisão <span class="tag tag--real">real</span></dt><dd><code>POST /api/decision { kind: "revise", feedback }</code>.</dd>
+      <dt>Nova conversa <span class="tag tag--real">real</span></dt><dd><code>POST /api/new {}</code>; <code>409</code> se há execução em andamento.</dd>
+      <dt>Parar <span class="tag tag--real">real</span></dt><dd><code>POST /api/stop {}</code>.</dd>
+      <dt>Enviar mensagem <span class="tag tag--prop">proposto</span></dt><dd><code>POST /api/message { text, refs }</code> (hoje só <code>text</code>). Anexo vira item de <code>refs</code>; upload em <code>POST /api/projects/:id/files</code> (visão 8-j).</dd>
+      <dt>Criar projeto ↗ <span class="tag tag--prop">proposto</span></dt><dd><code>POST /api/projects { name, type }</code> (visão 8-a).</dd>
+      <dt>Abrir (↗, chips de projeto, arquivo e link) <span class="tag tag--prop">proposto</span></dt><dd>Navegação local para o projeto, o arquivo no whiteboard ou o endereço externo em nova aba.</dd>
+      <dt>Copiar texto, remover chip, menu de contexto <span class="tag tag--prop">proposto</span></dt><dd>Ações locais da UI (área de transferência e estado dos anexos). Renomear, duplicar, fixar e apagar do menu valem para itens do whiteboard: <code>PUT /api/projects/:id/board</code>.</dd>
+      <dt>Campo de link + Adicionar <span class="tag tag--prop">proposto</span></dt><dd>Vira cartão de link no quadro e referência de contexto (<code>refs</code> de <code>POST /api/message</code>). Validação só local.</dd>
+      <dt>Salvar quadro <span class="tag tag--prop">proposto</span></dt><dd><code>PUT /api/projects/:id/board</code>; o botão mostra o estado de carregando por 1,2 s (simulado).</dd>
+      <dt>Modo plano <span class="tag tag--prop">proposto</span></dt><dd><code>POST /api/mode { mode: "plan" }</code> (divisão de contas 4.2).</dd>
+      <dt>Mostrar custo estimado <span class="tag tag--prop">proposto</span></dt><dd>Preferência local da UI; o dado vem de <code>usage</code> (real).</dd>
+      <dt>Botões de toast desta página <span class="tag tag--mock">mock</span></dt><dd>Existem só para mostrar o componente.</dd>
+    </dl>
+  </section>
+</main>
+
+<div class="toasts" id="toasts" role="region" aria-live="polite" aria-label="Avisos"></div>
+<div class="cm" id="cm" role="menu" aria-label="Ações do cartão">
+  <button class="cmi" role="menuitem" type="button" data-cm="rename"><i data-icon="pencil" data-size="20"></i><span>Renomear</span><kbd>F2</kbd></button>
+  <button class="cmi" role="menuitem" type="button" data-cm="dup"><i data-icon="copy" data-size="20"></i><span>Duplicar</span></button>
+  <button class="cmi" role="menuitem" type="button" aria-disabled="true" tabindex="-1" title="Disponível quando o quadro estiver aberto"><i data-icon="bookmark" data-size="20"></i><span>Fixar no quadro</span></button>
+  <hr role="separator">
+  <button class="cmi cmi--danger" role="menuitem" type="button" data-cm="del"><i data-icon="trash" data-size="20"></i><span>Apagar</span><kbd>Del</kbd></button>
+</div>
+
+<script src="../../shared/icons.js"></script>
+<script src="../../shared/motion.js"></script>
+<script src="blackhole.js"></script>
+<script>
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ICM = {"ne":"arrow-up-right","up":"send","plus":"plus","x":"close","clip":"attach","file":"file","diagram":"layout","link":"link","folder":"folder","run":"st-running","ask":"st-waiting","done":"st-done","idle":"st-paused","err":"st-error","arc":"st-running","alert":"warning","stop":"stop","copy":"copy","pen":"pencil","trash":"trash","pin":"bookmark"};
+  const ic = (id, c) => ArmesIcons.svg(ICM[id], { size: 20, cls: c || "" });
+
+  // ── campo de link (motor buraco negro) ──
+  const LFH = "<div class=\"lf\"><div class=\"lf__pill\"><i data-icon=\"link\" data-size=\"20\"></i><input type=\"text\" inputmode=\"url\" placeholder=\"Cole um endereço\" aria-label=\"Endereço do link\" autocomplete=\"off\"></div><button class=\"lf__add\" type=\"button\"><span>Adicionar</span></button></div>";
+  $$("#lf-states .lf-wrap").forEach((w) => { w.innerHTML = LFH; const f = ArmesBlackhole.linkField($(".lf", w), {}); f.input.setAttribute("tabindex", "-1"); if (w.dataset.v) { f.input.value = w.dataset.v; f.input.dispatchEvent(new Event("input")); } });
+  ArmesBlackhole.linkField($("#lf-live"), { onSubmit: (href, host) => { toast("ok", "Link adicionado: " + host); } });
+
+  // ── toast ──
+  const box = $("#toasts");
+  function toast(kind, text, action) {
+    const t = document.createElement("div"); t.className = "toast toast--" + kind;
+    t.innerHTML = ic(kind === "ok" ? "done" : kind === "err" ? "alert" : "ask") + "<p>" + esc(text) + "</p>" + (action ? '<button type="button" data-a>' + esc(action) + "</button>" : "") + '<button class="x" type="button" data-x aria-label="Dispensar aviso">' + ic("x") + "</button>";
+    let timer; const close = () => { clearTimeout(timer); t.classList.add("out"); setTimeout(() => t.remove(), 220); };
+    const start = () => { if (kind !== "err") timer = setTimeout(close, 5000); };
+    t.addEventListener("mouseenter", () => clearTimeout(timer)); t.addEventListener("mouseleave", start);
+    t.addEventListener("focusin", () => clearTimeout(timer)); t.addEventListener("focusout", start);
+    t.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) close(); else if (e.target.closest("[data-a]")) { close(); toast("info", "Tentando de novo..."); } });
+    box.appendChild(t); while (box.children.length > 3) box.firstChild.remove(); start();
+  }
+  const FIRE = {
+    approve: ["ok", "POST /api/decision { kind: \"approve\" }"], revise: ["info", "POST /api/decision { kind: \"revise\", feedback }"],
+    new: ["info", "POST /api/new {}"], stop: ["info", "POST /api/stop {}"], project: ["info", "POST /api/projects { name, type } (proposto)"],
+    open: ["info", "Abriria o projeto (navegação local)"], link: ["info", "Abriria figma.com em nova aba"], copy: ["ok", "Texto copiado"], save: null,
+  };
+  document.addEventListener("click", (e) => {
+    const f = e.target.closest("[data-fire]");
+    if (f && FIRE[f.dataset.fire]) toast(FIRE[f.dataset.fire][0], FIRE[f.dataset.fire][1]);
+    const t = e.target.closest("[data-toast]");
+    if (t) { const k = t.dataset.toast; if (k === "ok") toast("ok", "Plano aprovado."); else if (k === "info") toast("info", "Aguardando 1 resposta no questionário."); else toast("err", "Não foi possível parar a execução.", "Tentar de novo"); }
+  });
+  // botão carregando
+  $("#b-load").addEventListener("click", function () {
+    const b = this; b.classList.add("is-loading"); b.setAttribute("aria-busy", "true"); b.innerHTML = ic("arc", "spin") + "<span>Salvando</span>";
+    setTimeout(() => { b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); b.innerHTML = "<span>Salvar quadro</span>"; toast("ok", "PUT /api/projects/:id/board (proposto): quadro salvo"); }, 1200);
+  });
+
+  // ── campo de mensagem ──
+  const ta = $("#ta"), send = $("#send"), form = $("#form"), atts = $("#atts"), cerr = $("#cerr");
+  let last = "", sending = false;
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 140) + "px"; };
+  const refresh = () => { send.disabled = sending || !ta.value.trim(); };
+  ta.addEventListener("input", () => { grow(); refresh(); cerr.hidden = true; form.classList.remove("is-error"); });
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  $("#attach").addEventListener("click", () => $("#file").click());
+  $("#file").addEventListener("change", (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    const c = document.createElement("span"); c.className = "chip";
+    if (f.size > 5 * 1024 * 1024) { c.classList.add("is-err"); c.innerHTML = ic("alert") + "<span></span>"; c.lastChild.textContent = f.name + ": grande demais"; atts.appendChild(c); setTimeout(() => c.remove(), 4000); return; }
+    c.innerHTML = ic("file") + "<span></span>" + '<button class="x" type="button" aria-label="Remover anexo" data-rm>' + ic("x") + '</button><span class="bar"></span>'; c.children[1].textContent = f.name;
+    atts.appendChild(c); let p = 0; const bar = $(".bar", c);
+    const iv = setInterval(() => { p += 14; bar.style.setProperty("--p", Math.min(p, 100) + "%"); if (p >= 100) { clearInterval(iv); setTimeout(() => bar.remove(), 300); } }, 160);
+  });
+  document.addEventListener("click", (e) => { const r = e.target.closest("[data-rm]"); if (r) r.closest(".chip").remove(); });
+  form.addEventListener("submit", (e) => { e.preventDefault(); const v = ta.value.trim(); if (!v || sending) return; deliver(v); });
+  $("#retry").addEventListener("click", () => deliver(last));
+  function deliver(v) {
+    last = v; sending = true; ta.disabled = true; cerr.hidden = true; form.classList.remove("is-error"); form.classList.add("is-disabled");
+    send.disabled = true; send.innerHTML = ic("arc", "spin");
+    setTimeout(() => {
+      sending = false; ta.disabled = false; form.classList.remove("is-disabled"); send.innerHTML = ic("up");
+      if (/erro/i.test(v)) { cerr.hidden = false; form.classList.add("is-error"); refresh(); ta.focus(); }
+      else { ta.value = ""; grow(); refresh(); $$("[data-rm]", atts).forEach((x) => x.closest(".chip").remove()); toast("ok", "POST /api/message { text, refs } (proposto): enviada"); ta.focus(); }
+    }, 900);
+  }
+
+  // ── toggles ──
+  $$("#tg-plan, #tg-cost").forEach((t) => t.addEventListener("click", () => {
+    const on = t.getAttribute("aria-checked") !== "true"; t.setAttribute("aria-checked", on);
+    toast("info", t.id === "tg-plan" ? "POST /api/mode { mode: \"" + (on ? "plan" : "default") + "\" } (proposto)" : "Preferência local: custo estimado " + (on ? "visível" : "oculto"));
+  }));
+
+  // ── tooltips: Esc esconde ──
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { document.body.classList.add("tip-off"); } });
+  document.addEventListener("mousemove", () => document.body.classList.remove("tip-off"));
+  document.addEventListener("focusin", () => document.body.classList.remove("tip-off"));
+
+  // ── menu de contexto ──
+  const cm = $("#cm"), ctx = $("#ctx");
+  let from = null;
+  const items = () => $$('[role=menuitem]:not([aria-disabled="true"])', cm);
+  function openCm(x, y, via) {
+    from = via; cm.classList.add("is-on");
+    const w = cm.offsetWidth, h = cm.offsetHeight;
+    cm.style.left = Math.min(x, innerWidth - w - 8) + "px"; cm.style.top = Math.min(y, innerHeight - h - 8) + "px";
+    items()[0].focus();
+  }
+  function closeCm(refocus) { if (!cm.classList.contains("is-on")) return; cm.classList.remove("is-on"); if (refocus && from) from.focus(); }
+  ctx.addEventListener("contextmenu", (e) => { e.preventDefault(); openCm(e.clientX, e.clientY, ctx); });
+  ctx.addEventListener("keydown", (e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = ctx.getBoundingClientRect(); openCm(r.left + 24, r.top + 24, ctx); } });
+  cm.addEventListener("keydown", (e) => {
+    const it = items(), i = it.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); it[(i + 1) % it.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); it[(i - 1 + it.length) % it.length].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); it[0].focus(); } else if (e.key === "End") { e.preventDefault(); it[it.length - 1].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); closeCm(true); } else if (e.key === "Tab") { e.preventDefault(); closeCm(true); }
+  });
+  cm.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cm]"); if (!b) return;
+    const m = { rename: "Renomear: ação local, depois PUT /api/projects/:id/board (proposto)", dup: "Duplicar: PUT /api/projects/:id/board (proposto)", del: "Apagar: PUT /api/projects/:id/board (proposto)" };
+    closeCm(true); toast("info", m[b.dataset.cm]);
+  });
+  document.addEventListener("pointerdown", (e) => { if (!cm.contains(e.target)) closeCm(false); });
+  addEventListener("blur", () => closeCm(false)); addEventListener("resize", () => closeCm(false));
+
+  $("#d-pause").addEventListener("change", (e) => { document.body.dataset.paused = e.target.checked; });
+})();
+</script>
+</body>
+</html>

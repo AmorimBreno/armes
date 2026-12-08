@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fase e plano · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="project-art.css">
+<link rel="stylesheet" href="harness.css">
+<style>
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .pp { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s-8); align-items: start; }
+  #scene { min-height: 1180px; gap: var(--s-8); }
+  .ov .card { box-shadow: var(--e3); }
+  .ovw { width: min(1080px, 100%); }
+  .rejcard { width: min(520px, 100%); padding: var(--s-7); display: grid; gap: var(--s-5); text-align: center; justify-items: center; }
+  .rejcard h3 { font-size: var(--fs-28); }
+  .rejcard p { margin: 0; color: var(--ink-2); }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); position: relative; }
+  .stepbtn { width: 100%; display: grid; grid-template-columns: 36px 1fr; gap: var(--s-3); text-align: left; align-items: center; padding: var(--s-3); border-radius: var(--r-control); transition: background var(--dur-2) var(--ease-out); }
+  .stepbtn:hover { background: var(--surface-2); }
+  .stepbtn[aria-pressed="true"] { background: var(--surface); box-shadow: var(--e2); }
+  .mk { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-14); font-weight: 600; background: var(--surface-3); color: var(--ink-2); }
+  .is-done .mk { background: var(--ink); color: var(--ink-inverse); }
+  .is-cur .mk { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+  .stepbtn__t { font-weight: 500; }
+  .stepbtn__s { display: block; font-size: var(--fs-12); color: var(--ink-3); font-weight: 400; }
+  .card { background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e2); padding: var(--s-6); display: grid; gap: var(--s-5); }
+  .card h3 { font-size: var(--fs-28); }
+  .card p { color: var(--ink-2); }
+  .where { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-12); color: var(--ink-2); font-weight: 500; }
+  .badge--ink { background: var(--ink); color: var(--ink-inverse); }
+  .qa { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .qa h4 { margin: 0 0 var(--s-1); font: 600 var(--fs-14)/1.3 var(--font-ui); }
+  .qa p { margin: 0; font-size: var(--fs-14); color: var(--ink-2); }
+  .ag { display: grid; gap: var(--s-3); }
+  .bar { display: flex; height: 10px; gap: 3px; border-radius: var(--r-chip); overflow: hidden; }
+  .bar i { display: block; border-radius: var(--r-chip); transition: flex-grow var(--dur-3) var(--ease-out); min-width: 0; }
+  .bar .b-done { background: var(--ink); } .bar .b-run { background: var(--ink-3); } .bar .b-left { background: var(--surface-3); }
+  .cnt { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-3); }
+  .cnt div { display: grid; }
+  .cnt b { font: 600 var(--fs-28)/1 var(--font-display); }
+  .cnt span { font-size: var(--fs-14); color: var(--ink-2); }
+  .meter { height: 8px; border-radius: var(--r-chip); background: var(--surface-3); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: var(--w, 0%); background: var(--ink); border-radius: var(--r-chip); transition: width var(--dur-3) var(--ease-out); }
+  .meter--full i { background: var(--a-red); }
+  .budget { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); flex-wrap: wrap; }
+  .decide { background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-5); display: grid; gap: var(--s-4); }
+  .decide h4 { margin: 0; font: 600 var(--fs-16)/1.3 var(--font-display); }
+  .decide__btns { display: flex; gap: var(--s-3); flex-wrap: wrap; }
+  .decide details { font-size: var(--fs-14); color: var(--ink-2); }
+  .decide summary { cursor: pointer; font-weight: 500; color: var(--ink); }
+  .decide ol { margin: var(--s-3) 0 0; padding-left: var(--s-5); display: grid; gap: var(--s-1); }
+  .decide .btn { background: var(--surface); }
+  .decide .btn--primary { background: var(--ink); }
+  .inline { display: grid; gap: var(--s-3); }
+  .inline[hidden] { display: none; }
+  .banner { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-14); flex-wrap: wrap; }
+  .banner > svg { flex: none; margin-top: 3px; }
+  .banner > div { flex: 1 1 220px; }
+  .banner .btn { height: 38px; }
+  .empty { display: grid; justify-items: center; text-align: center; gap: var(--s-4); padding: var(--s-6) 0; }
+  .empty p { max-width: 44ch; }
+  .sk { background: var(--surface-3); border-radius: var(--r-chip); height: 14px; animation: hz-sk 1.4s var(--ease-in-out) infinite alternate; }
+
+  .bench { margin-top: 0; }
+  .bench__head { display: flex; justify-content: space-between; gap: var(--s-4); align-items: center; flex-wrap: wrap; }
+  .alist { display: grid; gap: var(--s-1); margin-top: var(--s-4); }
+  .arow { display: grid; grid-template-columns: 44px minmax(120px, 1.2fr) 100px minmax(120px, 1.1fr) 120px 110px; gap: var(--s-3) var(--s-4); align-items: center; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); transition: background var(--dur-2) var(--ease-out); }
+  .arow:hover { background: var(--surface-2); }
+  .arow--head { font-size: var(--fs-12); color: var(--ink-3); padding-top: 0; padding-bottom: 0; }
+  .arow--head:hover { background: none; }
+  .arow__n { display: grid; }
+  .arow__n small { color: var(--ink-3); font-size: var(--fs-12); }
+  .model { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); overflow-wrap: anywhere; }
+  .tier { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); }
+  .tier svg { flex: none; }
+  .cost { text-align: right; font-size: var(--fs-14); white-space: nowrap; }
+  .atot { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; padding: var(--s-4); margin-top: var(--s-3); color: var(--ink-2); font-size: var(--fs-14); }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; margin-bottom: var(--s-4); }
+  .ctl label { display: inline-flex; gap: var(--s-2); align-items: center; font-size: var(--fs-14); color: var(--ink-2); cursor: pointer; }
+  .ctl input { accent-color: var(--ink); width: 18px; height: 18px; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: hz-spin .8s linear infinite; }
+  @keyframes hz-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin, .sk { animation: none; } }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); max-width: 68ch; }
+  .fade { animation: hz-fade var(--dur-3) var(--ease-out) both; }
+  @keyframes hz-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Harness · plano</p>
+  <h1>Fase e plano</h1>
+  <p class="spec__lead">Em que parte do plano estamos, o que a fase significa, quantos agentes faltam e quanto já custou. Dá para entrar na bancada e ver cada agente.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Clique numa fase para ler a descrição dela. Decida o plano com os três botões: "Rejeitar" pede confirmação num cartão sobre a tela desfocada. "Entrar na bancada" abre a bancada do mesmo jeito (Esc sai). Troque o estado da página nos controles. Todos os dados abaixo são de exemplo <span class="tag tag--mock">mock</span>.</p>
+    <div class="demo-bar">
+      <span class="demo-bar__label">Controles do catálogo</span>
+      <div class="seg" role="group" aria-label="Estado da página">
+        <button type="button" data-st="normal" aria-pressed="true">Normal</button>
+        <button type="button" data-st="empty" aria-pressed="false">Vazio</button>
+        <button type="button" data-st="loading" aria-pressed="false">Carregando</button>
+        <button type="button" data-st="error" aria-pressed="false">Erro</button>
+        <button type="button" data-st="budget" aria-pressed="false">Parado por orçamento</button>
+      </div>
+    </div>
+    <div class="ctl"><label><input type="checkbox" id="live" checked> Simular execução ao vivo</label><button class="btn btn--ghost" id="reset-dec" type="button">Pedir nova aprovação</button></div>
+    <div class="scene" id="scene">
+      <div class="scene__top">
+        <span></span>
+        <div class="pillbar"><span class="is-on"><strong>Diário de viagem</strong></span><span>Fase 3 de 5</span><span class="tag tag--mock">mock</span></div>
+        <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="i-sun"></button>
+      </div>
+      <div class="pp" id="pp"></div>
+      <div class="bench" id="bench"></div>
+      <div class="ov" id="ov" hidden>
+        <div class="ov__scrim scrim-blur"></div>
+        <div class="ov__body" id="ov-body" role="dialog" aria-modal="true" aria-label="Sobreposição"></div>
+      </div>
+    </div>
+    </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Os estados da página inteira estão nos controles acima. Os recortes abaixo mostram o que muda em cada peça.</p>
+    <div class="grid" id="states"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Lista de fases: concluída com marca preta e verificação, atual com anel de 2 px, pendente em cinza. Seleção levanta a linha com <code>--e2</code> (200 ms).</li>
+      <li>Troca de fase: o painel entra com 6 px de deslocamento e fade, 300 ms, <code>--ease-out</code>. Sem mola.</li>
+      <li>Barras de agentes e de orçamento animam largura em 300 ms quando os números mudam.</li>
+      <li>Custo: número em fonte mono, prefixo "~US$" na fonte da interface; o <code>~</code> some quando o custo deixa de ser estimado.</li>
+      <li>Revisar abre o campo de feedback; Rejeitar abre um cartão de confirmação sobre o plano desfocado (<code>.scrim-blur</code>, 24 px, 300 ms) antes de enviar. Aprovar envia direto.</li>
+      <li>Entrar na bancada: o plano fica desfocado atrás e o cartão da bancada sobe 12 px com fade (300 ms). Esc ou o × abaixo sai.</li>
+      <li><code>prefers-reduced-motion</code>: sem deslocamentos nem pulsos; as barras mudam na hora.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Fase atual, plano e custo <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>run</code> (<code>status</code>, <code>iterations</code>, <code>totalUsd</code>, <code>costEstimated</code>) e lista de passos de <code>GET /api/info</code> (reais). Fases com nome e descrição vêm do evento <code>phase</code> (proposto); grafo em <code>graph</code> (proposto).</dd>
+      <dt>Limite de orçamento <span class="tag tag--real">real</span></dt>
+      <dd><code>stop.maxUsd</code> em <code>GET /api/info</code>; parada reportada em <code>run.stopReason</code>.</dd>
+      <dt>Aprovar plano <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/decision</code> <code>{ kind: "approve" }</code>. Só vale com <code>approval.status = "pending"</code>; senão <code>409</code>.</dd>
+      <dt>Revisar plano <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/decision</code> <code>{ kind: "revise", feedback }</code>; o fluxo volta ao passo <code>plan</code>.</dd>
+      <dt>Rejeitar plano <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/decision</code> <code>{ kind: "reject" }</code>.</dd>
+      <dt>Contagem de agentes e lista da bancada <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Eventos <code>agent</code> (<code>name, role, tier, model, status, usage</code>) são reais; a ligação a uma bancada usa <code>branchId</code> e <code>parentId</code> (propostos, 4.4).</dd>
+      <dt>Entrar e sair da bancada <span class="tag tag--prop">proposto</span></dt>
+      <dd>Filtra os eventos <code>agent</code> por <code>branchId</code> na interface; sem rota nova.</dd>
+      <dt>Ajustar orçamento <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>PUT /api/config</code> com o novo limite (4.6), seguido de <code>POST /api/message</code> (real) para retomar.</dd>
+      <dt>Tentar de novo (erro) <span class="tag tag--real">real</span></dt>
+      <dd>Reconecta <code>GET /events?after=&lt;seq&gt;</code> e reconstrói o estado pelo log.</dd>
+      <dt>Responder perguntas (estado vazio) <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre <code>question-card.html</code>.</dd>
+      <dt>Alternar tema <span class="tag tag--mock">mock</span></dt>
+      <dd>Preferência local <code>armes-theme</code>.</dd>
+      <dt>Controles de estado, ao vivo, nova aprovação <span class="tag tag--mock">mock</span></dt>
+      <dd>Só do catálogo.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="project-art.js"></script>
+<script src="harness.js"></script>
+<script>
+  const { ico, esc, blobHTML, BENCHES, toast } = Hz;
+  const $ = (s) => document.querySelector(s);
+  const MAX = 2.0;
+  const PH = [
+    { n: "Escopo", sub: "5 perguntas respondidas", state: "done", ag: [1, 0, 0],
+      what: "O chat global fez as perguntas para entender o tamanho, o público e o jeito do aplicativo.", you: "Nada. Suas respostas já foram confirmadas.", end: "Terminou quando você confirmou as respostas." },
+    { n: "Arquitetura", sub: "Desenho aprovado", state: "done", ag: [2, 0, 0],
+      what: "Os agentes propuseram como as partes do sistema se encaixam e desenharam o diagrama.", you: "Nada. A arquitetura foi aprovada.", end: "Terminou quando o diagrama foi aprovado." },
+    { n: "Flow do aplicativo", sub: "Em andamento", state: "cur", ag: [4, 2, 3],
+      what: "Montamos o caminho que a pessoa percorre no aplicativo, tela por tela, e o plano de construção que vem depois.", you: "Ler o plano abaixo e decidir: aprovar, pedir revisão ou rejeitar.", end: "Termina quando você aprova o plano. Aí os agentes de cada bancada começam a construir." },
+    { n: "Construção", sub: "Pendente", state: "todo", ag: [0, 0, 6],
+      what: "Os agentes das bancadas escrevem telas, banco de dados e API, cada um no seu pedaço.", you: "Só responder quando um agente pedir ajuda.", end: "Termina quando todas as bancadas entregam e o chat global junta tudo." },
+    { n: "Revisão e entrega", sub: "Pendente", state: "todo", ag: [0, 0, 2],
+      what: "Um revisor confere o que foi feito, corrige o que faltou e prepara o resumo final.", you: "Ler o resumo e aceitar.", end: "Termina com o resumo entregue a você." }
+  ];
+  const AG = {
+    design: [
+      { name: "Vitral", role: "Implementer", tier: "medium", model: "claude-sonnet-5-5", status: "running", cost: 0.061, est: true, color: "blue", shape: "drop" },
+      { name: "Fio", role: "Reviewer", tier: "light", model: "claude-haiku-4-5", status: "done", cost: 0.012, est: false, color: "green", shape: "" },
+      { name: "Gema", role: "Planner", tier: "heavy", model: "claude-opus-4-7", status: "running", cost: 0.148, est: true, color: "orange", shape: "cloud" }
+    ],
+    db: [{ name: "Cais", role: "Planner", tier: "heavy", model: "claude-opus-4-7", status: "waiting", cost: 0.094, est: false, color: "brown", shape: "pill" }],
+    api: []
+  };
+  const TIER = { heavy: ["Pesado", 3], medium: ["Médio", 2], light: ["Leve", 1] };
+  const STT = { running: ["Executando", "refresh"], waiting: ["Aguardando você", "alert"], done: ["Concluído", "check"], error: ["Erro", "alert"] };
+  let S = { st: "normal", sel: 2, decision: "pending", bench: "design", inside: false, base: 0.42, extra: 0 };
+
+  const money = (v, est) => `<span>${est ? "~" : ""}US$ </span><span class="num">${v.toFixed(2).replace(".", ",")}</span>`;
+  const money3 = (v, est) => `<span>${est ? "~" : ""}US$ </span><span class="num">${v.toFixed(3).replace(".", ",")}</span>`;
+  const tierIco = (n) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="3.5" y="14" width="4.4" height="6.5" rx="1.6" opacity="${n >= 1 ? 1 : .25}"/><rect x="9.8" y="9" width="4.4" height="11.5" rx="1.6" opacity="${n >= 2 ? 1 : .25}"/><rect x="16.1" y="3.5" width="4.4" height="17" rx="1.6" opacity="${n >= 3 ? 1 : .25}"/></svg>`;
+  const spent = () => S.st === "budget" ? MAX : S.base + S.extra;
+
+  function stepsHTML() {
+    return `<nav aria-label="Fases do plano"><ul class="steps">${PH.map((p, i) => `<li class="is-${p.state}"><button class="stepbtn" type="button" data-sel="${i}" aria-pressed="${S.sel === i}" ${p.state === "cur" ? 'aria-current="step"' : ""}><span class="mk">${p.state === "done" ? ico("check", 18) : i + 1}</span><span class="stepbtn__t">${p.n}<span class="stepbtn__s">${p.state === "cur" ? (S.st === "budget" ? "Parada pelo orçamento" : "Em andamento") : p.sub}</span></span></button></li>`).join("")}</ul></nav>`;
+  }
+  function agentsHTML(p) {
+    const [d, r, l] = S.st === "budget" ? [p.ag[0], 0, p.ag[2] + p.ag[1]] : p.ag; const t = d + r + l || 1;
+    const seg = (c, v) => `<i class="${c}" style="flex-grow:${v};flex-basis:0;${v ? "" : "display:none"}"></i>`;
+    return `<div class="ag"><div class="bar" role="img" aria-label="${d} executaram, ${r} executando, ${l} faltam">${seg("b-done", d)}${seg("b-run", r)}${seg("b-left", l)}</div>
+      <div class="cnt"><div><b>${d}</b><span>já executaram</span></div><div><b>${r}</b><span>executando</span></div><div><b>${l}</b><span>faltam</span></div></div></div>`;
+  }
+  function budgetHTML() {
+    const v = spent(), pct = Math.min(100, v / MAX * 100);
+    return `<div class="ag"><div class="budget"><span>Gasto ${money(v, true)} de ${money(MAX, false)}</span><span style="color:var(--ink-3);font-size:var(--fs-14)">${Math.round(pct)}% do limite</span></div><div class="meter ${S.st === "budget" ? "meter--full" : ""}" role="img" aria-label="${Math.round(pct)}% do orçamento usado"><i style="--w:${pct}%"></i></div></div>`;
+  }
+  function decideHTML() {
+    if (S.decision !== "pending") {
+      const m = { approved: "Plano aprovado. Os agentes das bancadas começam agora.", revised: "Revisão enviada. O planejador volta ao passo do plano.", rejected: "Plano rejeitado. A execução foi encerrada." }[S.decision];
+      return `<div class="decide" role="status"><h4>${m}</h4><p style="margin:0;font-size:var(--fs-14)">Decisão registrada. Para pedir outra, o Commander precisa gerar um novo plano.</p></div>`;
+    }
+    const off = S.st === "budget" ? "disabled" : "";
+    return `<div class="decide"><h4>O plano espera sua decisão</h4>
+      <details><summary>Ver o plano</summary><ol><li>Desenhar as telas de entrada e de listagem</li><li>Criar as tabelas e relações do banco</li><li>Expor a API de entradas do diário</li><li>Ligar front-end e API e revisar</li></ol></details>
+      <div class="decide__btns"><button class="btn btn--primary" type="button" data-dec="approve" ${off}>${ico("check", 18)} Aprovar plano</button><button class="btn" type="button" data-dec="revise" ${off}>Revisar</button><button class="btn" type="button" data-dec="reject" ${off}>Rejeitar</button></div>
+      <div class="inline" id="rev" hidden><label for="fb" style="font-size:var(--fs-14);font-weight:500">O que você quer mudar?</label><textarea class="field" id="fb" placeholder="Ex.: comece pelo banco de dados"></textarea><div class="decide__btns"><button class="btn btn--primary" type="button" data-dec="revise-send">Enviar revisão</button><button class="btn btn--ghost" type="button" data-dec="cancel">Cancelar</button></div></div></div>`;
+  }
+  function detailHTML() {
+    const p = PH[S.sel], cur = p.state === "cur";
+    const ban = S.st === "budget" && cur ? `<div class="banner" role="alert">${ico("stop", 16)}<div><strong>Parado ao chegar no limite de ${money(MAX, false)}.</strong> Os agentes pararam e nada novo começa até você decidir.</div><button class="btn" type="button" data-act="budget">Ajustar orçamento</button></div>` : "";
+    return `<article class="card fade" key="${S.sel}"><div class="where"><span class="badge ${cur ? "badge--ink" : ""}">Fase ${S.sel + 1} de ${PH.length}</span>${S.st === "budget" && cur ? Hz.pill("paused", "Parada por orçamento", { sm: false }) : cur ? Hz.pill("running", "Atual", { sm: false, live: false }) : p.state === "done" ? Hz.pill("done", "Concluída", { sm: false }) : Hz.pill("draft", "Pendente", { sm: false })}</div>
+      <h3>${p.n}</h3>
+      <div class="qa"><div><h4>O que acontece</h4><p>${p.what}</p></div><div><h4>O que você faz</h4><p>${p.you}</p></div><div><h4>Quando termina</h4><p>${p.end}</p></div></div>
+      ${ban}${agentsHTML(p)}${cur ? budgetHTML() : ""}${cur && S.st !== "empty" ? decideHTML() : ""}</article>`;
+  }
+  function emptyHTML() { return `<article class="card"><div class="empty"><h3>Ainda não há plano</h3><p>O plano nasce depois que as perguntas da fase terminam. O chat global monta e mostra aqui.</p><a class="btn btn--primary" href="question-card.html">Responder às perguntas</a></div></article>`; }
+  function loadingHTML() { return `<article class="card" aria-busy="true" aria-label="Carregando plano"><span class="sk" style="width:30%"></span><span class="sk" style="width:60%;height:28px"></span><span class="sk" style="width:90%"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:100%;height:10px"></span></article>`; }
+  function errorHTML() { return `<article class="card"><div class="banner" role="alert">${ico("alert", 16)}<div><strong>Não consegui ler o estado do plano.</strong> A conexão com o núcleo caiu. Nada foi perdido: o histórico volta quando reconectar.</div><button class="btn" type="button" data-act="retry">${ico("refresh", 16)} Tentar de novo</button></div></article>`; }
+
+  function benchHTML() {
+    const b = BENCHES[S.bench]; const list = S.st === "empty" ? [] : AG[S.bench];
+    const tabs = ["design", "db", "api"].map((k) => `<button type="button" data-bench="${k}" aria-pressed="${S.bench === k}">${BENCHES[k].short}</button>`).join("");
+    const run = list.filter((a) => a.status === "running").length;
+    let body;
+    if (S.st === "loading") body = `<div class="alist" aria-busy="true">${[1, 2, 3].map(() => `<div class="arow"><span class="sk" style="width:40px;height:40px"></span><span class="sk" style="width:70%"></span><span class="sk" style="width:60%"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:60%"></span><span class="sk" style="width:60%"></span></div>`).join("")}</div>`;
+    else if (S.st === "error") body = `<div class="banner" style="margin-top:var(--s-4)" role="alert">${ico("alert", 16)}<div>Não consegui listar os agentes desta bancada.</div><button class="btn" type="button" data-act="retry">${ico("refresh", 16)} Tentar de novo</button></div>`;
+    else if (!list.length) body = `<div class="empty"><p><strong>Nenhum agente nesta bancada ainda.</strong></p><p>O chat global distribui o trabalho quando o plano for aprovado.</p></div>`;
+    else {
+      const frozen = S.st === "budget";
+      const rows = list.map((a) => { const stp = frozen && a.status === "running" ? Hz.pill("paused", "Parado") : Hz.pill(a.status, STT[a.status][0]); const t = TIER[a.tier];
+        return `<div class="arow"><span>${blobHTML(a.color, { size: 38, shape: a.shape, mood: a.status === "running" && !frozen ? "look" : a.status === "waiting" ? "alert" : "sleep", label: "Agente " + a.name })}</span>
+        <span class="arow__n"><strong>${a.name}</strong><small>${a.role}</small></span><span class="tier">${tierIco(t[1])}${t[0]}</span><span class="model">${a.model}</span>
+        <span style="justify-self:start">${stp}</span><span class="cost" data-cost="${a.name}">${money3(a.cost, a.est && !(a.status === "done"))}</span></div>`; }).join("");
+      const tot = list.reduce((s, a) => s + a.cost, 0);
+      body = `<div class="alist" role="table" aria-label="Agentes da bancada ${b.short}"><div class="arow arow--head" aria-hidden="true"><span></span><span>Agente</span><span>Nível</span><span>Modelo</span><span>Status</span><span style="text-align:right">Custo</span></div>${rows}</div><div class="atot"><span>${run} de ${list.length} executando</span><span>Total da bancada ${money3(tot, true)}</span></div>`;
+    }
+    return `<div class="card fade"><div class="bench__head"><div><h3 style="font-size:var(--fs-20)">Bancada</h3><p style="margin:var(--s-1) 0 0;font-size:var(--fs-14)">Dados de exemplo <span class="tag tag--mock">mock</span></p></div>
+      <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;align-items:center"><div class="seg" role="group" aria-label="Escolher bancada">${tabs}</div>
+      ${S.inside ? "" : `<button class="btn btn--primary" type="button" data-act="enter">Entrar na bancada ${ico("arrow", 18)}</button>`}</div></div>
+      ${S.inside ? body : `<p style="margin:var(--s-4) 0 0">${run ? `${run} ${run === 1 ? "agente executando" : "agentes executando"} em ${b.name}.` : list.length ? `${list.length} agente aguardando em ${b.name}.` : `Nenhum agente ativo em ${b.name}.`} Entre para ver nome, nível, modelo e custo de cada um.</p>`}</div>`;
+  }
+
+  function render(keep) {
+    const pp = $("#pp");
+    const main = S.st === "empty" ? emptyHTML() : S.st === "loading" ? loadingHTML() : S.st === "error" ? errorHTML() : detailHTML();
+    pp.innerHTML = `<div>${stepsHTML()}</div><div id="main">${main}</div>`;
+    renderBench();
+  }
+  const ov = $("#ov");
+  let ovMode = null;
+  function renderBench() {
+    if (S.inside) {
+      ovMode = "bench";
+      $("#ov-body").innerHTML = '<div class="ovw">' + benchHTML() + '</div><button class="fclose fclose--text" type="button" data-act="leave">' + ico("close", 16) + ' Sair da bancada</button>';
+      Hz.overlay(ov, true);
+    } else {
+      if (ovMode === "bench") { Hz.overlay(ov, false); ovMode = null; }
+    }
+    $("#bench").innerHTML = benchHTML();
+  }
+  function openReject() {
+    ovMode = "reject";
+    $("#ov-body").innerHTML = '<div class="fcard rejcard"><h3>Rejeitar o plano?</h3><p>Rejeitar encerra esta execução. Você pode começar outra depois, e nada do que foi escrito antes se perde.</p><div class="decide__btns" style="justify-content:center"><button class="btn btn--primary" type="button" data-dec="reject-send">Confirmar rejeição</button><button class="btn btn--ghost" type="button" data-dec="cancel">Voltar</button></div></div><button class="fclose" type="button" data-dec="cancel" aria-label="Fechar">' + ico("close", 18) + '</button>';
+    Hz.overlay(ov, true); setTimeout(() => { const f = ov.querySelector("[data-dec=cancel]"); f && f.focus({ preventScroll: true }); }, 60);
+  }
+  function closeOv() { if (ovMode === "bench") S.inside = false; Hz.overlay(ov, false); ovMode = null; $("#bench").innerHTML = benchHTML(); }
+  $("#i-sun").innerHTML = ico("sun", 22);
+  render();
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button, a"); if (!b) return;
+    if (b.dataset.st) { S.st = b.dataset.st; document.querySelectorAll("[data-st]").forEach((x) => x.setAttribute("aria-pressed", x === b)); if (S.st === "budget") S.inside = S.inside; render(); }
+    else if (b.dataset.sel !== undefined) { S.sel = +b.dataset.sel; render(); const nb = document.querySelector(`[data-sel="${S.sel}"]`); if (nb) nb.focus(); }
+    else if (b.dataset.bench) { S.bench = b.dataset.bench; renderBench(); const nb = document.querySelector(`[data-bench="${S.bench}"]`); if (nb) nb.focus(); }
+    else if (b.dataset.act === "enter") { S.inside = true; renderBench(); toast("Entrando na bancada: filtra eventos <code>agent</code> por <code>branchId</code> (proposto)"); }
+    else if (b.dataset.act === "leave") { closeOv(); }
+    else if (b.dataset.act === "retry") toast("Reconectando: <code>GET /events?after=seq</code> (real)");
+    else if (b.dataset.act === "budget") toast("Ajustar orçamento: <code>PUT /api/config</code> (proposto)");
+    else if (b.dataset.dec) {
+      const d = b.dataset.dec;
+      if (d === "revise") { $("#rev").hidden = false; $("#fb").focus(); }
+      else if (d === "reject") { openReject(); }
+      else if (d === "cancel") { const r = $("#rev"); if (r) r.hidden = true; if (ovMode === "reject") closeOv(); }
+      else {
+        const kind = d === "approve" ? "approve" : d === "revise-send" ? "revise" : "reject";
+        if (kind === "revise" && !$("#fb").value.trim()) { $("#fb").focus(); return; }
+        const body = kind === "revise" ? { kind, feedback: $("#fb").value.trim() } : { kind };
+        toast("<code>POST /api/decision</code> " + esc(JSON.stringify(body)) + " (real)");
+        S.decision = kind === "approve" ? "approved" : kind === "revise" ? "revised" : "rejected"; if (ovMode === "reject") closeOv(); render();
+      }
+    }
+  });
+  $("#reset-dec").onclick = () => { S.decision = "pending"; render(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ovMode) closeOv(); });
+
+  /* execução ao vivo (mock): custo estimado sobe nos agentes executando */
+  setInterval(() => {
+    if (!$("#live").checked || S.st !== "normal" || document.hidden) return;
+    AG.design.concat(AG.db).forEach((a) => { if (a.status === "running") { const inc = 0.001 + Math.random() * 0.004; a.cost += inc; S.extra += inc; } });
+    const main = $("#main .meter i"); if (main) { main.style.setProperty("--w", Math.min(100, spent() / MAX * 100) + "%"); }
+    const bud = $("#main .budget"); if (bud) bud.firstElementChild.innerHTML = `Gasto ${money(spent(), true)} de ${money(MAX, false)}`;
+    AG[S.bench].forEach((a) => { const c = document.querySelector(`[data-cost="${a.name}"]`); if (c) c.innerHTML = money3(a.cost, a.est && a.status !== "done"); });
+  }, 1400);
+
+  /* estados em recorte */
+  $("#states").innerHTML = [
+    ["Fase concluída", `<div class="steps"><div class="is-done"><div class="stepbtn"><span class="mk">${ico("check", 18)}</span><span class="stepbtn__t">Arquitetura<span class="stepbtn__s">Desenho aprovado</span></span></div></div></div>`],
+    ["Fase atual", `<div class="steps"><div class="is-cur"><div class="stepbtn" aria-pressed="true"><span class="mk">3</span><span class="stepbtn__t">Flow do aplicativo<span class="stepbtn__s">Em andamento</span></span></div></div></div>`],
+    ["Fase pendente", `<div class="steps"><div class="is-todo"><div class="stepbtn"><span class="mk">4</span><span class="stepbtn__t">Construção<span class="stepbtn__s">Pendente</span></span></div></div></div>`],
+    ["Custo estimado", `<p style="margin:0">Gasto ${money(0.42, true)} de ${money(2, false)}</p>`],
+    ["Custo final", `<p style="margin:0">Gasto ${money(0.38, false)} de ${money(2, false)}</p>`],
+    ["Agente executando", Hz.pill("running", "Executando")],
+    ["Agente aguardando você", Hz.pill("waiting", "Aguardando você")],
+    ["Decisão desabilitada (orçamento)", `<div class="decide__btns"><button class="btn" disabled>Aprovar plano</button><button class="btn" disabled>Revisar</button></div>`]
+  ].map(([l, h]) => `<div class="state"><div>${h}</div><span class="state__label">${l}</span></div>`).join("");
+</script>
+</body>
+</html>

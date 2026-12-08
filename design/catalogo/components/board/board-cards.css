@@ -1,0 +1,142 @@
+/* Armes · board-cards.css: cartões do whiteboard (documento, post-it, foto, texto, "A Copy").
+   Só tokens (var(--...)); variáveis locais com prefixo --wc-. Sem bordas decorativas, sem pontos de status.
+   Tipografia minúscula: o texto escala com a largura do cartão (unidade --wc-u = 1% da largura). */
+
+.wc-board {
+  position: relative; overflow: hidden; isolation: isolate; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: var(--surface-2); border-radius: var(--r-sheet); outline: none;
+}
+
+.wc-card {
+  --wc-sel: var(--a-blue); --wc-pink: #ff8fb3;
+  --wc-hl: color-mix(in srgb, var(--a-yellow) 78%, transparent);   /* marca-texto */
+  --wc-w: 150px; --wc-u: calc(var(--wc-w) / 100);
+  --wc-rot: 0deg; --wc-tilt: 0deg;
+  --wc-paper: var(--surface);
+  --wc-shine: rgba(255,255,255,.7);
+  --wc-shadow: var(--e1);
+  position: relative; width: var(--wc-w); box-sizing: border-box;
+  color: var(--ink); font-family: var(--font-ui); text-align: left; cursor: default; outline: none;
+  rotate: calc(var(--wc-rot) + var(--wc-tilt));
+  transition: box-shadow var(--dur-2) var(--ease-out), rotate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out);
+}
+.wc-board > .wc-card { position: absolute; left: 0; top: 0; }
+.wc-card:hover, .wc-card.is-hover { --wc-shadow: var(--e2); }
+.wc-card.is-dragging { --wc-shadow: var(--e3); scale: 1.03; cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out), rotate var(--dur-1) var(--ease-out), scale var(--dur-2) var(--ease-out); }
+.wc-card.is-selected { outline: 2px solid var(--wc-sel); outline-offset: 4px; border-radius: var(--r-control); }
+.wc-card:focus-visible, .app .wc-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-control); }   /* o 2º seletor vence o `.app :focus-visible` do app (afastamento de 2px) */
+.wc-board.is-draggable .wc-card { cursor: grab; }
+
+/* ── Superfície de papel (documento, texto, post-it) ── */
+.wc-sheet {
+  background: var(--wc-paper); border-radius: var(--r-control); box-shadow: var(--wc-shadow), var(--e-inset);
+  transition: box-shadow var(--dur-2) var(--ease-out);
+}
+.wc-hl { background: var(--wc-hl); border-radius: 2px; padding: 0 calc(1.2 * var(--wc-u)); margin: 0 calc(-1.2 * var(--wc-u)); -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink); }
+:root[data-theme="dark"] .wc-hl { color: #0b0b0c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wc-hl { color: #0b0b0c; } }
+
+/* ── Documento ("A Draft", "Drop Note", "Signups") ── */
+.wc-doc { aspect-ratio: 5 / 7; display: flex; flex-direction: column; padding: calc(9 * var(--wc-u)) calc(9 * var(--wc-u)) calc(7 * var(--wc-u)); gap: calc(4 * var(--wc-u)); overflow: hidden; }
+.wc-doc__title { font: 700 calc(7.4 * var(--wc-u))/1.15 var(--font-display); letter-spacing: var(--track-display); margin: 0; overflow-wrap: anywhere; }
+.wc-doc__sub { font-size: calc(4 * var(--wc-u)); line-height: 1.3; color: var(--ink-3); margin: 0; overflow-wrap: anywhere; }
+/* o corpo ocupa o que sobra entre título e rodapé; texto que não cabe some num esmaecido em vez de ser cortado no meio da linha */
+.wc-doc__body { flex: 1 1 0; min-height: 0; display: grid; align-content: start; gap: calc(3 * var(--wc-u)); font-size: calc(3.7 * var(--wc-u)); line-height: 1.5; color: var(--ink-2); margin: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 6 * var(--wc-u)), transparent); mask-image: linear-gradient(#000 calc(100% - 6 * var(--wc-u)), transparent); }
+.wc-card.is-editing .wc-doc__body { -webkit-mask-image: none; mask-image: none; }
+.wc-doc__body p { margin: 0; overflow-wrap: anywhere; }
+.wc-doc__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: calc(3 * var(--wc-u)); font-size: calc(4 * var(--wc-u)); color: var(--ink-3); }
+.wc-doc__foot b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); font-size: calc(5 * var(--wc-u)); }
+.wc-doc__tag { flex: none; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); border-radius: var(--r-chip); padding: calc(.6 * var(--wc-u)) calc(2.4 * var(--wc-u)); font-size: calc(3.4 * var(--wc-u)); font-weight: 500; }
+.wc-doc--label { justify-content: flex-start; }
+.wc-doc--label .wc-doc__foot { flex-direction: column; align-items: flex-start; }
+
+/* ── Post-it ("Drop Note" colorido) ── */
+.wc-note { --wc-paper: color-mix(in srgb, var(--wc-n) 30%, var(--surface)); aspect-ratio: 1 / .93; padding: calc(8 * var(--wc-u)); display: flex; flex-direction: column; gap: calc(5 * var(--wc-u)); border-radius: var(--r-control); }
+.wc-note--green { --wc-n: var(--a-green); }
+.wc-note--pink { --wc-n: var(--wc-pink); }
+.wc-note--yellow { --wc-n: var(--a-yellow); }
+.wc-note--custom { --wc-n: var(--a-blue); }   /* a cor vem de --wc-n no elemento */
+.wc-note__title { font: 600 calc(5.6 * var(--wc-u))/1.2 var(--font-display); margin: 0; letter-spacing: var(--track-display); }
+.wc-note__list { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(3.2 * var(--wc-u)); font-size: calc(5 * var(--wc-u)); line-height: 1.25; }
+.wc-note__list li { display: flex; align-items: center; gap: calc(3.2 * var(--wc-u)); min-width: 0; }
+.wc-note__list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-note__list li.is-done span { color: var(--ink-2); }
+.wc-bullet { flex: none; width: calc(5.4 * var(--wc-u)); height: calc(5.4 * var(--wc-u)); border-radius: 50%; background: var(--ink); }
+.wc-note__foot { margin-top: auto; align-self: flex-start; font-size: calc(3.6 * var(--wc-u)); font-weight: 600; background: var(--ink); color: var(--ink-inverse); border-radius: var(--r-chip); padding: calc(.8 * var(--wc-u)) calc(3 * var(--wc-u)); }
+
+/* ── Foto sem moldura ── */
+.wc-photo { aspect-ratio: 4 / 5; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); box-shadow: var(--wc-shadow); transition: box-shadow var(--dur-2) var(--ease-out); }
+.wc-photo--wide { aspect-ratio: 5 / 6; }
+.wc-photo__off { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: calc(2 * var(--wc-u)); padding: calc(6 * var(--wc-u)); text-align: center; color: var(--ink-3); font-size: calc(4 * var(--wc-u)); line-height: 1.3; overflow-wrap: anywhere; }
+.wc-photo__off svg { width: calc(12 * var(--wc-u)); height: calc(12 * var(--wc-u)); }
+.wc-photo > svg, .wc-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+/* proporção original: o cartão tem a razão da imagem (aspect-ratio em linha) e a imagem o preenche inteira, sem recorte; só um formato escolhido recorta (cover).
+   Sem a razão ainda (a imagem não carregou), o cartão é quadrado e neutro; se ela falhar, volta ao 4 / 5. */
+.wc-photo--orig > img { object-fit: fill; }
+.wc-photo--pending { aspect-ratio: 1 / 1; }
+.wc-photo--pending.is-broken { aspect-ratio: 4 / 5; }
+
+/* ── Texto simples com checklist ── */
+.wc-text { padding: calc(7 * var(--wc-u)) calc(7 * var(--wc-u)) calc(8 * var(--wc-u)); display: grid; gap: calc(4 * var(--wc-u)); font-size: calc(4.3 * var(--wc-u)); line-height: 1.5; color: var(--ink-2); border-radius: var(--r-control); }
+.wc-text p { margin: 0; overflow-wrap: anywhere; }
+.wc-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(2.4 * var(--wc-u)); font-size: calc(4.3 * var(--wc-u)); color: var(--ink); }
+.wc-checks li { display: flex; align-items: center; gap: calc(2.8 * var(--wc-u)); }
+.wc-checks li > span { min-width: 0; overflow-wrap: anywhere; }
+.wc-checks .wc-box { flex: none; width: calc(5 * var(--wc-u)); height: calc(5 * var(--wc-u)); border-radius: calc(1.6 * var(--wc-u)); background: var(--surface-3); display: grid; place-items: center; color: var(--ink-inverse); }
+.wc-checks li.is-done .wc-box { background: var(--ink); }
+.wc-checks li.is-done .wc-box svg { width: 70%; height: 70%; }
+.wc-checks .wc-box svg { display: none; }
+.wc-checks li.is-done .wc-box svg { display: block; }
+
+/* ── "A Copy": papel com canto levantado e brilho ── */
+.wc-copy { aspect-ratio: 1 / 1.02; --wc-fold: calc(24 * var(--wc-u)); overflow: visible;
+  filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--ink) 10%, transparent)) drop-shadow(0 6px 10px color-mix(in srgb, var(--ink) 8%, transparent)) drop-shadow(0 16px 24px color-mix(in srgb, var(--ink) 6%, transparent));
+  transition: filter var(--dur-2) var(--ease-out), rotate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out); }
+.wc-copy:hover, .wc-copy.is-hover { filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--ink) 10%, transparent)) drop-shadow(0 10px 16px color-mix(in srgb, var(--ink) 10%, transparent)) drop-shadow(0 24px 36px color-mix(in srgb, var(--ink) 8%, transparent)); }
+.wc-copy.is-dragging { filter: drop-shadow(0 3px 4px color-mix(in srgb, var(--ink) 12%, transparent)) drop-shadow(0 16px 24px color-mix(in srgb, var(--ink) 14%, transparent)) drop-shadow(0 36px 56px color-mix(in srgb, var(--ink) 12%, transparent)); }
+.wc-copy__paper {
+  position: absolute; inset: 0; border-radius: var(--r-card); padding: calc(9 * var(--wc-u)); display: flex; flex-direction: column; justify-content: flex-end; gap: calc(1.5 * var(--wc-u));
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--ink) 4%, var(--surface)) 0%, var(--surface) 22%, var(--surface) 60%, color-mix(in srgb, var(--ink) 6%, var(--surface)) 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--wc-fold)), calc(100% - var(--wc-fold)) 100%, 0 100%);
+}
+/* brilho que cruza o papel */
+.wc-copy__paper::before { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, transparent 38%, var(--wc-shine) 50%, transparent 62%); opacity: .5; pointer-events: none; }
+/* dobra: o canto virado para cima, com sombra própria */
+.wc-copy__curl { position: absolute; right: 0; bottom: 0; width: var(--wc-fold); height: var(--wc-fold); border-radius: 0 0 var(--r-control) 0;
+  background: linear-gradient(135deg, var(--surface-3) 0%, var(--surface) 55%, var(--surface-2) 100%);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: -3px -3px 8px color-mix(in srgb, var(--ink) 16%, transparent); }
+.wc-copy__curl::after { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, transparent 40%, var(--wc-shine) 62%, transparent 80%); }
+.wc-copy__ic { position: absolute; left: calc(9 * var(--wc-u)); top: calc(9 * var(--wc-u)); width: calc(11 * var(--wc-u)); height: calc(11 * var(--wc-u)); border-radius: 50%; background: var(--surface-3); color: var(--ink-3); display: grid; place-items: center; }
+.wc-copy__ic svg { width: 58%; height: 58%; }
+/* o texto fica na parte de baixo: reserva a direita para não entrar na dobra (clip-path) do canto */
+.wc-copy__label { font: 600 calc(7 * var(--wc-u))/1.15 var(--font-display); letter-spacing: var(--track-display); margin: 0; padding-right: calc(7 * var(--wc-u)); position: relative; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.wc-copy__sub { font-size: calc(3.6 * var(--wc-u)); color: var(--ink-3); margin: 0; padding-right: calc(8 * var(--wc-u)); position: relative; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.wc-copy.is-editing .wc-copy__label, .wc-copy.is-editing .wc-copy__sub { display: block; overflow: visible; }
+.wc-copy.is-selected { outline: none; }
+.wc-copy.is-selected::after { content: ""; position: absolute; inset: -4px; border-radius: var(--r-card); outline: 2px solid var(--wc-sel); pointer-events: none; }
+
+/* ── Estados fixos (página de estudo) ── */
+.wc-cell { display: grid; gap: var(--s-3); }
+.wc-stage { background: var(--surface-2); border-radius: var(--r-card); min-height: 240px; display: grid; place-items: center; padding: var(--s-5); }
+.wc-stage .wc-card { --wc-w: 120px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-card, .wc-card.is-dragging { transition: none; }
+  .wc-card.is-dragging { scale: 1; }
+}
+
+:root[data-theme="dark"] .wc-card { --wc-shine: rgba(255,255,255,.10); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wc-card { --wc-shine: rgba(255,255,255,.10); } }
+
+/* ── Anotação (página do NotionEditor): título e miniatura estática ── */
+.wc-page { aspect-ratio: 4 / 5; display: flex; flex-direction: column; gap: calc(4 * var(--wc-u)); padding: calc(8 * var(--wc-u)) calc(8 * var(--wc-u)) 0; overflow: hidden; }
+.wc-page__head { display: flex; align-items: center; gap: calc(3 * var(--wc-u)); min-width: 0; color: var(--ink); }
+.wc-page__ic { flex: none; display: grid; place-items: center; color: var(--ink-2); }
+.wc-page__ic svg { width: calc(6 * var(--wc-u)); height: calc(6 * var(--wc-u)); }
+.wc-page__title { font: 700 calc(6.4 * var(--wc-u))/1.2 var(--font-display); letter-spacing: var(--track-display); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-page__title.is-empty { color: var(--ink-3); font-weight: 600; }
+.wc-page__body { flex: 1; min-height: 0; overflow: hidden; font-size: calc(3.8 * var(--wc-u)); line-height: 1.5; color: var(--ink-2); pointer-events: none; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
+.wc-page__body .ne-prev { font-size: inherit; line-height: inherit; }
+.wc-page__p { margin: 0 0 calc(2.4 * var(--wc-u)); overflow-wrap: anywhere; }

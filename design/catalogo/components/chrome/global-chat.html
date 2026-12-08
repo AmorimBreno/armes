@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat global · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../agents/agents-kit.css">
+<link rel="stylesheet" href="../app/global-chat.css">
+<style>
+  .spec { max-width: 1440px; }
+  .note { font-size: var(--fs-14); color: var(--ink-2); max-width: 62ch; }
+  .spec-list { margin: 0; padding-left: 1.1em; color: var(--ink-2); display: grid; gap: var(--s-2); max-width: 72ch; }
+  .demo-bar { margin: var(--s-4) 0; display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); align-items: center; font-size: var(--fs-14); color: var(--ink-2); }
+  .demo-bar label { display: inline-flex; gap: var(--s-2); align-items: center; }
+  .demo-bar select { height: 36px; border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); padding: 0 var(--s-3); font: inherit; border: 0; }
+  .demo-bar select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .duo { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: var(--s-5); align-items: start; }
+  .duo .stage { display: block; padding: 0; height: 680px; min-height: 0; }
+  .lab { font-size: var(--fs-12); color: var(--ink-3); margin-bottom: var(--s-2); display: block; }
+  .payload { margin-top: var(--s-3); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); background: var(--surface-2); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); overflow-x: auto; white-space: pre; min-height: 44px; }
+  /* palco do whiteboard (stub só desta página) */
+  .wb { background: var(--bg); }
+  .wb__cards .c { position: absolute; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); padding: var(--s-4); font-size: var(--fs-12); color: var(--ink-3); text-align: left; transition: box-shadow var(--dur-2) var(--ease-out); }
+  .wb__cards .c:hover { box-shadow: var(--e2); }
+  .wb__cards .c[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus), var(--e2); color: var(--ink); }
+  .wb__tog { position: absolute; z-index: 30; top: var(--s-4); right: var(--s-4); display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); box-shadow: var(--e2); font-size: var(--fs-14); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
+  .wb__tog:hover { background: var(--surface-2); }
+  .wb__tog[aria-expanded="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .wb__tog:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .wb .gchat--floating { --gc-top: var(--s-4); }
+  /* estados estáticos */
+  .sx { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); padding: var(--s-5); width: 100%; display: flex; flex-direction: column; gap: var(--s-4); min-height: 120px; }
+  .sx .gchat { background: transparent; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">App · chat global</p>
+  <h1>Chat global</h1>
+  <p class="spec__lead">O único chat com a IA. Docado na visão de chat ou flutuante sobre o whiteboard, sempre com a conversa do projeto atual.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Dois modos do mesmo módulo, <code>GlobalChat.mount</code>. Experimente "Mostrar a arquitetura", "Mostrar o fluxo", "Qual a vibe do projeto?" (pergunta com Confirmar) ou "Resumir o andamento". Selecione peças no quadro à direita para enviá-las como contexto. O tema vale para os dois.</p>
+    <div class="demo-bar" aria-label="Controles de demonstração, fora do produto">
+      <span class="tag tag--mock">painel de demonstração</span>
+      <label>Projeto <select id="d-proj" aria-label="Projeto atual"></select></label>
+      <button class="btn btn--ghost" type="button" id="d-reset" style="height:36px">Restaurar mensagens do projeto</button>
+    </div>
+    <div class="duo">
+      <div>
+        <span class="lab">Docado (preenche o contêiner)</span>
+        <div class="stage" id="dock"></div>
+      </div>
+      <div>
+        <span class="lab">Flutuante (botão no canto superior direito abre e fecha; Esc fecha)</span>
+        <div class="stage wb" id="wb">
+          <div class="wb__cards" id="cards">
+            <button type="button" class="c" aria-pressed="false" data-id="n-ref" data-t="Referências" style="left:46%;top:22%;width:20%;height:24%">Referências</button>
+            <button type="button" class="c" aria-pressed="false" data-id="n-arq" data-t="Arquitetura" style="left:72%;top:18%;width:20%;height:22%">Arquitetura</button>
+            <button type="button" class="c" aria-pressed="false" data-id="n-tel" data-t="Rascunho de telas" style="left:50%;top:58%;width:28%;height:24%">Rascunho de telas</button>
+            <button type="button" class="c" aria-pressed="false" data-id="n-not" data-t="Notas" style="left:82%;top:56%;width:12%;height:26%">Notas</button>
+          </div>
+          <span class="tag tag--mock" style="position:absolute;right:var(--s-4);bottom:var(--s-4)">mock: quadro de exemplo</span>
+          <button type="button" class="wb__tog" id="tog" aria-expanded="false" aria-controls="" title="Chat (abre e fecha)">Chat</button>
+        </div>
+      </div>
+    </div>
+    <div class="payload" id="payload" aria-live="polite">Eventos do AppData: nenhum ainda</div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Partes da conversa, fixas para revisão (mesmas classes do módulo).</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+      <div class="state"><span class="state__label">Vazio, com sugestões</span>
+        <div class="sx gchat"><div class="gc-empty" style="margin:0"><h3>Como posso ajudar em Loja da Ana?</h3><p>Peça um resumo, um diagrama ou uma decisão.</p></div>
+          <div class="gc-sugg" style="padding:0;flex-wrap:wrap"><button type="button" tabindex="-1">Mostrar a arquitetura</button><button type="button" tabindex="-1">Resumir o andamento</button></div></div></div>
+      <div class="state"><span class="state__label">Pensando e digitando</span>
+        <div class="sx gchat"><div class="gc-typing">Pensando</div><p class="gm__t gc-live">Montei a arquitetura do proj</p>
+          <span class="note">O blob do cabeçalho muda: balão de reticências ao pensar, teclado ao escrever.</span></div></div>
+      <div class="state"><span class="state__label">Pergunta com opções</span>
+        <div class="sx gchat"><div class="gm gm--ask" style="animation:none"><span class="gm__q">Qual a vibe de Loja da Ana?</span><div class="gm__opts"><button type="button" aria-pressed="false" tabindex="-1">Calma</button><button type="button" aria-pressed="true" tabindex="-1">Divertida</button><button type="button" aria-pressed="false" tabindex="-1">Minimalista</button></div><button class="gm__ok" type="button" tabindex="-1">Confirmar</button></div></div></div>
+      <div class="state"><span class="state__label">Pergunta respondida</span>
+        <div class="sx gchat"><div class="gm gm--ask" style="animation:none"><span class="gm__q">Qual a vibe de Loja da Ana?</span><span class="gm__done">Você escolheu: <strong>Divertida</strong></span></div></div></div>
+      <div class="state"><span class="state__label">Cartão do diagrama (sem prévia)</span>
+        <div class="sx gchat"><button type="button" class="gdg" tabindex="-1"><span class="gdg__row"><span class="gdg__ico" data-i="layout"></span><span class="gdg__t"><strong>Arquitetura da loja</strong><span>Arquitetura</span></span><span class="gdg__go">Ver diagrama</span></span></button>
+          <span class="note">Com <code>DiagramEmbed</code> carregado, uma mini prévia silenciosa aparece acima da linha.</span></div></div>
+      <div class="state"><span class="state__label">Contexto do quadro</span>
+        <div class="sx gchat"><div class="gm gm--me" style="animation:none"><span class="gc-chip"><span>2 itens como contexto</span></span><div class="gm__b">O que falta aqui?</div></div>
+          <div class="gc-ctx"><span class="gc-chip"><span>2 itens como contexto</span><button type="button" tabindex="-1" aria-label="Remover contexto" data-i="close"></button></span></div></div></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="spec-list">
+      <li>Docado: preenche o contêiner, fundo <code>--surface</code>, sem sombra. O cabeçalho mostra o nome do projeto atual e o botão Nova conversa (limpa as mensagens do projeto; desabilitado enquanto a IA responde).</li>
+      <li>Flutuante: coluna alta à esquerda sobre o conteúdo, cartão com <code>--e3</code> e <code>--r-card</code>. Posição ajustável pelo hospedeiro com <code>--gc-left</code>, <code>--gc-top</code>, <code>--gc-bottom</code> e <code>--gc-width</code>. Entra e sai em 300 ms (<code>--dur-3</code>): desliza 24 px para a direita e aparece, sem overshoot. Fechado, fica <code>inert</code> e invisível.</li>
+      <li>Foco: ao abrir vai para o campo de mensagem; ao fechar (botão, Esc ou <code>close()</code>) volta ao botão que abriu (<code>opts.trigger</code> ou o elemento que tinha o foco).</li>
+      <li>Envio: Enter envia, Shift+Enter quebra linha; o campo cresce até 120 px. Enquanto a IA responde, enviar e as sugestões ficam desabilitados. A lista é <code>role="log"</code> e rola até o fim.</li>
+      <li>Resposta: primeiro "Pensando" (blob pensando), depois o texto chega aos poucos (blob digitando). Sem esse movimento com <code>prefers-reduced-motion</code>.</li>
+      <li>Pedidos por palavra-chave: arquitetura, fluxo e plano/grafo apresentam um diagrama; resumo e andamento leem as bancadas do projeto; vibe/estilo faz uma pergunta com Confirmar, e a escolha vira decisão da bancada.</li>
+      <li>Contexto: ao receber <code>board-selection</code> aparece o chip "N itens como contexto" (com remover); os ids vão com a próxima mensagem, que mostra o chip. Os ids de <code>getContext().selection</code> também entram.</li>
+      <li>Projeto: segue <code>AppData.current</code> e <code>setProject(id)</code>; cada projeto guarda a sua conversa em <code>project.messages</code>.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Enviar mensagem <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/message { text, projectId, benchId, refs: [ids] }</code>. A rota real aceita só <code>{ text }</code> e responde <code>202</code>; <code>projectId</code> e <code>refs</code> são propostas.</dd>
+      <dt>Receber resposta <span class="tag tag--real">real</span></dt>
+      <dd><code>GET /events</code>: <code>message</code> (mesmo <code>id</code> substitui) e <code>delta</code> (anexa texto). Aqui o texto é simulado no navegador.</dd>
+      <dt>Apresentar diagrama <span class="tag tag--prop">proposto</span></dt>
+      <dd>A IA emite o JSON semântico do diagrama; vira <code>AppData.addDiagram(projectId, benchId, { title, kind })</code> e o evento <code>diagram</code> (aba na visão de chat, peça no whiteboard).</dd>
+      <dt>Ver diagrama <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>AppData.emit('open-diagram', { projectId, benchId, diagramId })</code>: a visão de chat abre a aba; o whiteboard centraliza a peça.</dd>
+      <dt>Itens do quadro como contexto <span class="tag tag--prop">proposto</span></dt>
+      <dd>Escuta <code>board-selection { projectId, items: [{ id, title }] }</code> e envia os ids em <code>refs</code>.</dd>
+      <dt>Responder pergunta (Confirmar) <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/answer { questionId, option }</code>; aqui grava a decisão em <code>bench.decisions</code>.</dd>
+      <dt>Nova conversa <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/new</code>; responde <code>409</code> se há execução em andamento (aqui o botão fica desabilitado nesse caso).</dd>
+      <dt>Abrir/fechar, Esc, chip de contexto <span class="tag tag--prop">proposto</span></dt>
+      <dd>Estado local da interface.</dd>
+      <dt>Respostas, projetos e quadro desta página <span class="tag tag--mock">mock</span></dt>
+      <dd>IA por palavras-chave e dados de <code>AppData</code>; nada sai do navegador.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="../agents/agents-kit.js"></script>
+<script src="../app/app-data.js"></script>
+<script src="../app/global-chat.js"></script>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  document.querySelectorAll("[data-i]").forEach((e) => { e.innerHTML = ArmesIcons.svg(e.dataset.i, { size: e.dataset.i === "close" ? 14 : 20 }); });
+
+  const sel = $("#d-proj");
+  sel.innerHTML = AppData.projects.map((p) => '<option value="' + p.id + '">' + p.name + "</option>").join("");
+  const initial = JSON.parse(JSON.stringify(AppData.projects.map((p) => p.messages)));
+  AppData.setCurrent(AppData.projects[0].id);
+
+  const tog = $("#tog");
+  const ctx = () => ({ projectId: AppData.current, benchId: null, selection: [] });
+  const dock = GlobalChat.mount($("#dock"), { mode: "docked", getContext: ctx });
+  const flo = GlobalChat.mount($("#wb"), { mode: "floating", getContext: ctx, trigger: tog, onClose: () => tog.setAttribute("aria-expanded", "false") });
+  tog.setAttribute("aria-controls", "wb");
+  tog.addEventListener("click", () => { flo.toggle(); tog.setAttribute("aria-expanded", flo.isOpen()); });
+
+  sel.addEventListener("change", () => AppData.setCurrent(sel.value));
+  $("#d-reset").addEventListener("click", () => {
+    AppData.projects.forEach((p, i) => { p.messages.length = 0; initial[i].forEach((m) => p.messages.push(m)); });
+    dock.setProject(AppData.current); flo.setProject(AppData.current);
+  });
+
+  // quadro de exemplo: selecionar peças emite board-selection
+  $("#cards").addEventListener("click", (e) => {
+    const c = e.target.closest(".c"); if (!c) return;
+    c.setAttribute("aria-pressed", c.getAttribute("aria-pressed") !== "true");
+    const items = [...document.querySelectorAll("#cards .c[aria-pressed=true]")].map((x) => ({ id: x.dataset.id, title: x.dataset.t }));
+    AppData.emit("board-selection", { projectId: AppData.current, items });
+    log("board-selection (" + items.length + ")");
+  });
+  const lines = [];
+  function log(t) { lines.unshift(t); lines.length = Math.min(lines.length, 4); $("#payload").textContent = lines.join("\n"); }
+  AppData.on("diagram", (d) => log("diagram: " + d.diagram.title + " [" + d.diagram.kind + "]"));
+  AppData.on("open-diagram", (d) => log("open-diagram " + JSON.stringify(d)));
+})();
+</script>
+</body>
+</html>

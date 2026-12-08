@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bandeja de agentes · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="agents-kit.css">
+<style>
+  /* cena de app (ref 16): janela clara, tudo flutuando, sem bordas, sombras suaves */
+  .win { position: relative; aspect-ratio: 16 / 9; min-height: 600px; width: 100%; border-radius: var(--r-sheet); background: var(--surface-2); overflow: hidden; --safe: var(--s-6); --tp: 14px; isolation: isolate; }
+  .ctrl .btn { padding-left: var(--s-4); }
+  .win__cap { position: absolute; left: var(--s-5); bottom: var(--s-4); font-size: var(--fs-12); color: var(--ink-3); z-index: 2; display: flex; gap: var(--s-2); align-items: center; }
+
+  .scene { position: absolute; inset: 0; z-index: 0; }
+  .mc { position: absolute; background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); padding: var(--s-5); display: grid; gap: var(--s-3); align-content: start; }
+  .mc h4 { margin: 0; font-family: var(--font-display); font-size: var(--fs-16); font-weight: 600; letter-spacing: var(--track-display); }
+  .mc p { color: var(--ink-3); font-size: var(--fs-14); max-width: none; }
+  .mc ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); font-size: var(--fs-14); color: var(--ink-2); }
+  .mc ul li { display: flex; justify-content: space-between; gap: var(--s-4); }
+  .mc ul li span:last-child { color: var(--ink-3); }
+  .mc--note { left: 7%; top: 24%; width: 25%; }
+  .mc--folder { left: 36%; top: 20%; width: 21%; }
+  .mc--folder .stack { height: 96px; position: relative; }
+  .mc--folder .stack i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: var(--r-control); background: var(--surface-2); }
+  .mc--folder .stack i:nth-child(1) { height: 88px; transform: rotate(-3deg) translateY(-4px); background: var(--surface-3); }
+  .mc--folder .stack i:nth-child(2) { height: 80px; transform: rotate(2deg); }
+  .mc--folder .stack i:nth-child(3) { height: 68px; background: var(--ink); }
+  .mc--board { right: 7%; top: 26%; width: 27%; }
+  .mc--board svg { width: 100%; height: auto; display: block; }
+  .mc--board .n { fill: var(--surface-2); }
+  .mc--board .nv { fill: var(--a-violet); }
+  .mc--board .l { stroke: var(--ink-3); stroke-width: 1.5; fill: none; stroke-dasharray: 4 5; }
+  .mc--link { left: 33%; top: 60%; width: 20%; padding: var(--s-4) var(--s-5); }
+  .mc--img { left: 13%; top: 64%; width: 14%; padding: var(--s-3); }
+  .mc--img .mos { display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 54px 54px; gap: var(--s-2); }
+  .mc--img .mos i { border-radius: var(--r-control); background: var(--surface-3); display: block; }
+  .mc--img .mos i:first-child { grid-row: span 2; background: var(--surface-2); }
+  .mc--img .mos i:last-child { background: var(--ink); }
+
+  /* sobreposição desfocada: só entra com resumo aberto (ref 16) */
+  .veil { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; transition: opacity var(--dur-3) var(--ease-out); }
+  .win[data-pop="1"] .veil { opacity: 1; }
+
+  /* cromo flutuante (referência de layout) */
+  .chrome { position: absolute; z-index: 2; }
+  .seg-p { display: flex; gap: var(--s-1); padding: var(--s-1); background: var(--surface); border-radius: var(--r-chip); box-shadow: var(--e2); }
+  .seg-p span { width: 56px; height: 40px; display: grid; place-items: center; border-radius: var(--r-chip); color: var(--ink-3); }
+  .seg-p span:last-child { background: var(--surface-2); color: var(--ink); }
+  .c-top { top: var(--s-6); left: 50%; transform: translateX(-50%); display: flex; gap: var(--s-3); align-items: center; }
+  .c-chat { height: 48px; padding: 0 var(--s-5); display: grid; place-items: center; background: var(--surface); box-shadow: var(--e2); border-radius: var(--r-chip); font-size: var(--fs-14); color: var(--ink-2); }
+  .c-round { top: var(--s-6); right: var(--s-6); width: 56px; height: 56px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); display: grid; place-items: center; color: var(--ink-2); }
+  .c-side { left: var(--s-6); bottom: var(--s-6); width: 56px; height: 56px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); display: grid; place-items: center; color: var(--ink-2); }
+  .c-bot { bottom: var(--s-6); left: 50%; transform: translateX(-50%); display: flex; gap: var(--s-1); padding: var(--s-2); background: var(--surface); border-radius: var(--r-chip); box-shadow: var(--e2); }
+  .c-bot span { width: 48px; height: 44px; display: grid; place-items: center; color: var(--ink-3); }
+  .safe { position: absolute; inset: var(--safe); border: 1px dashed var(--ink-3); border-radius: var(--r-card); pointer-events: none; opacity: 0; transition: opacity var(--dur-2) var(--ease-out); z-index: 2; }
+  .win[data-safe="1"] .safe { opacity: .7; }
+
+  /* vidro: superfície translúcida com blur (só sobre conteúdo real) */
+  .glass { background: color-mix(in srgb, var(--surface) 74%, transparent); backdrop-filter: blur(28px) saturate(1.1); -webkit-backdrop-filter: blur(28px) saturate(1.1); }
+
+  /* bandeja: pílula flutuante discreta no canto */
+  .tray { position: absolute; right: var(--safe); bottom: var(--safe); height: var(--ab-size); width: 0; --ab-size: 72px; z-index: 3; }
+  .tray__pill { position: absolute; right: calc(var(--tp) * -1); bottom: calc(var(--tp) * -1 - 4px); width: var(--pw, 0px); height: calc(var(--ab-size) * 0.95 + var(--tp) * 1.4); border-radius: var(--r-chip); box-shadow: var(--e2);
+    opacity: 0; transform: scale(.96); transform-origin: right bottom; pointer-events: none;
+    transition: width var(--dur-3) var(--ease-out), height var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+  .tray[data-on="1"] .tray__pill { opacity: 1; transform: none; }
+  .tray .ab { position: absolute; right: 0; bottom: 0; }
+  .ab-hit { position: absolute; inset: 6% 8% 0; border-radius: var(--r-card); }
+  .ab-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ab-hit[aria-expanded="true"] { background: var(--surface-2); opacity: .55; z-index: -1; }
+  .more { position: absolute; right: 0; bottom: calc(var(--ab-size) * 0.1); height: 36px; min-width: 44px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); font-weight: 600; font-variant-numeric: tabular-nums;
+    transition: right var(--dur-3) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .more:hover { box-shadow: var(--e2); }
+  .more[hidden] { display: none; }
+  .more--attn { background: var(--st-review-bg); color: color-mix(in srgb, var(--st-review-fg) 62%, var(--ink)); }
+
+  /* resumo do agente: cartão de vidro */
+  .pop { position: absolute; z-index: 5; border-radius: var(--r-sheet); box-shadow: var(--e3); padding: var(--s-6); display: grid; gap: var(--s-5); overflow: auto;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+  .pop[data-open="1"] { opacity: 1; transform: none; pointer-events: auto; }
+  .pop:focus { outline: none; }
+  .pop__head { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-4); align-items: center; }
+  .pop__head .ab { --ab-size: 64px; }
+  .pop__title { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-20); line-height: 1.2; letter-spacing: var(--track-display); overflow-wrap: anywhere; }
+  .pop__sub { color: var(--ink-3); font-size: var(--fs-14); margin-top: 2px; }
+  .rows { display: grid; gap: var(--s-4); margin: 0; }
+  .rows div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: var(--s-3); font-size: var(--fs-14); align-items: baseline; }
+  .rows dt { color: var(--ink-3); font-size: var(--fs-12); }
+  .rows dd { margin: 0; overflow-wrap: anywhere; }
+  .mono { font-family: var(--font-mono); font-size: var(--fs-12); }
+  .pop__foot { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; justify-content: space-between; }
+  .btn--sm { height: 40px; padding: 0 var(--s-5) 0 var(--s-4); }
+  .pop .st { height: 32px; justify-self: start; }
+  .pop .ico-btn { background: var(--surface); }
+  .list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+  .list button { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--s-4); align-items: center; width: 100%; text-align: left; padding: var(--s-2) var(--s-3); border-radius: var(--r-card); transition: background var(--dur-2) var(--ease-out); }
+  .list button:hover { background: var(--surface); }
+  .list .ab { --ab-size: 48px; }
+  .list small { display: block; color: var(--ink-3); font-size: var(--fs-12); }
+
+  /* controles */
+  .ctrl { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin-top: var(--s-6); }
+  .field { display: grid; gap: var(--s-1); font-size: var(--fs-12); color: var(--ink-3); }
+  .select { height: 44px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font: inherit; font-size: var(--fs-14); color: var(--ink); border: 0; }
+  .toggle { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); color: var(--ink-2); height: 44px; padding: 0 var(--s-3); cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--ink); }
+  .status { margin-top: var(--s-4); font-size: var(--fs-14); color: var(--ink-2); min-height: 1.5em; }
+  .evlog { margin-top: var(--s-5); background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-4) var(--s-5); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); min-height: 6.4em; max-height: 11em; overflow: auto; display: grid; gap: 3px; align-content: start; }
+  .evlog div { overflow-wrap: anywhere; }
+  .evlog:empty::before { content: "Eventos simulados aparecem aqui."; color: var(--ink-3); }
+  .twocol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-6) var(--s-5); }
+  .rule { display: grid; gap: var(--s-2); }
+  .rule h3 { font-size: var(--fs-16); }
+  .rule p { color: var(--ink-2); font-size: var(--fs-14); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Agentes · bandeja</p>
+  <h1>Bandeja do canto</h1>
+  <p class="spec__lead">Um personagem por agente em execução, no canto inferior direito. Nasce quando o agente começa, sai quando termina; sem nada rodando, o canto fica vazio.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>A cena abaixo simula o app: um quadro com o chrome flutuante e os agentes numa pílula discreta no canto. Use os botões para iniciar e encerrar agentes; clique num personagem para abrir o resumo, e o quadro por trás desfoca.</p>
+    <div class="win" id="win" data-safe="0" data-pop="0">
+      <div class="scene" aria-hidden="true">
+        <div class="mc mc--note"><h4>Notas da API</h4><p>Rotas que o front vai consumir primeiro.</p><ul><li><span>1. Projetos</span><span>GET</span></li><li><span>2. Questionário</span><span>POST</span></li><li><span>3. Decisão</span><span>POST</span></li></ul></div>
+        <div class="mc mc--folder"><h4>Arquitetura</h4><div class="stack"><i></i><i></i><i></i></div><p>4 itens</p></div>
+        <div class="mc mc--board"><h4>Fluxo de agentes</h4><svg viewBox="0 0 260 110"><path class="l" d="M72 55H100M160 55H188"/><rect class="n" x="8" y="30" width="64" height="50" rx="14"/><rect class="nv" x="100" y="30" width="60" height="50" rx="14"/><rect class="n" x="188" y="30" width="64" height="50" rx="14"/></svg></div>
+        <div class="mc mc--link"><h4>Documentação</h4><p>docs.armes.dev</p></div>
+        <div class="mc mc--img"><div class="mos"><i></i><i></i><i></i></div></div>
+      </div>
+      <div class="veil scrim-blur" aria-hidden="true"></div>
+      <div class="chrome c-top" aria-hidden="true"><div class="seg-p"><span><i data-icon="chat" data-size="20"></i></span><span><i data-icon="layout" data-size="20"></i></span></div><div class="c-chat">Chat global</div></div>
+      <div class="chrome c-round" aria-hidden="true"><i data-icon="sun" data-size="22"></i></div>
+      <div class="chrome c-side" aria-hidden="true"><i data-icon="sidebar" data-size="22"></i></div>
+      <div class="chrome c-bot" aria-hidden="true"><span><i data-icon="select" data-size="22"></i></span><span><i data-icon="pencil" data-size="22"></i></span><span><i data-icon="shape-rect" data-size="22"></i></span><span><i data-icon="folder" data-size="22"></i></span><span><i data-icon="file" data-size="22"></i></span></div>
+      <span class="win__cap">Cena simulada <span class="tag tag--mock">mock</span></span>
+      <div class="safe" aria-hidden="true"></div>
+      <div class="tray" id="tray" role="group" aria-label="Agentes em execução"><div class="tray__pill glass" id="pill" aria-hidden="true"></div><button class="more" id="more" type="button" hidden></button></div>
+      <div class="pop glass" id="pop" role="dialog" aria-label="Resumo do agente" tabindex="-1"></div>
+    </div>
+    <p class="status" id="status" aria-live="polite">Nenhum agente em execução: o canto fica vazio.</p>
+
+    <div class="ctrl">
+      <label class="field">Papel
+        <select class="select" id="role" aria-label="Papel do novo agente"></select>
+      </label>
+      <button class="btn btn--primary" type="button" id="b-start"><i data-icon="plus" data-size="18"></i>Iniciar agente</button>
+      <button class="btn" type="button" id="b-three"><i data-icon="agent" data-size="18"></i>Iniciar 3</button>
+      <button class="btn" type="button" id="b-done"><i data-icon="check" data-size="18"></i>Concluir um</button>
+      <button class="btn" type="button" id="b-need"><i data-icon="bell" data-size="18"></i>Pedir ação do usuário</button>
+      <button class="btn" type="button" id="b-err"><i data-icon="warning" data-size="18"></i>Erro</button>
+      <button class="btn btn--ghost" type="button" id="b-clear"><i data-icon="trash" data-size="18"></i>Limpar</button>
+    </div>
+    <div class="ctrl" style="margin-top: var(--s-2);">
+      <label class="field">Entrada
+        <select class="select" id="in-kind" aria-label="Animação de entrada">
+          <option value="drip">Gota que cai</option><option value="bud">Brota do chão</option><option value="slide">Desliza do canto</option>
+        </select>
+      </label>
+      <label class="field">Saída
+        <select class="select" id="out-kind" aria-label="Animação de saída">
+          <option value="auto">Automática por status</option><option value="leap">Pula para fora</option><option value="dissolve">Dissolve</option><option value="sink">Afunda no chão</option>
+        </select>
+      </label>
+      <label class="toggle"><input type="checkbox" id="auto" checked> Atividade automática</label>
+      <label class="toggle"><input type="checkbox" id="safe"> Mostrar áreas seguras</label>
+      <span class="tag tag--mock">controles de simulação</span>
+    </div>
+    <div class="evlog" id="evlog" aria-live="polite"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>O que o canto mostra em cada situação.</p>
+    <div class="twocol">
+      <div class="rule"><h3>Vazio</h3><p>Nada em execução: a pílula some por completo, sem rótulo. O canto fica limpo.</p></div>
+      <div class="rule"><h3>Até 5 visíveis</h3><p>Numa pílula flutuante discreta no canto, do mais antigo (junto à borda) ao mais novo. Espaço fixo entre eles, nunca sobrepostos; a pílula cresce e encolhe com a fila, e o tamanho se ajusta para nunca invadir a faixa da central de ferramentas.</p></div>
+      <div class="rule"><h3>Mais de 5: "+N"</h3><p>Quem precisa de você ou está com erro tem prioridade de vaga e nunca fica escondido. O resto vira um botão "+N" que abre a lista; quem sai da vaga afunda no chão e volta brotando.</p></div>
+      <div class="rule"><h3>Resumo aberto</h3><p>Cartão de vidro acima da pílula; o quadro por trás desfoca (ref 16). Fecha com Esc, no X, clicando fora ou no mesmo personagem.</p></div>
+      <div class="rule"><h3>Precisa de você</h3><p>Exclamação e pulo duplo a cada 2,4 s até a pergunta ser respondida. Ganha vaga fixa na bandeja; se a bandeja estiver cheia, o mais novo em execução cede o lugar.</p></div>
+      <div class="rule"><h3>Erro</h3><p>Fica até ser dispensado no resumo (escolha desta rodada); ao dispensar, dissolve.</p></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Entrada: gota cai de 190 px com esticar pela velocidade, pousa achatando (mola 260/14) e quica uma vez; ou brota do chão; ou desliza do canto com esticar horizontal. Saída: agacha 120 ms, salta e some em 560 ms; ou dissolve em poça em 680 ms; ou afunda em 520 ms. Fila: ao sair alguém, os demais deslizam para a nova vaga por mola (rigidez 234, amortecimento 15,4) e esticam na horizontal pela velocidade.</p>
+    <p style="margin-top: var(--s-3);">Resumo: cartão de vidro (blur de 28 px) aparece em 200 ms (opacidade e 8 px de subida, sem overshoot) enquanto o quadro desfoca em 300 ms (blur de 24 px, `.scrim-blur`); a pílula do canto muda de largura em 300 ms. Atividade automática: a cada 4 a 9 s um agente em execução troca entre codando, pesquisando e pensando conforme o papel. Movimento reduzido: personagens entram e saem sem animar de forma brusca (aparecem e somem), poses estáticas com troca de olhar.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Iniciar agente / Iniciar 3 <span class="tag tag--mock">mock</span></dt>
+      <dd>Simula o evento <code>agent</code> (<span class="tag tag--real">real</span>) com <code>status: "running"</code>, <code>role</code>, <code>tier</code>, <code>model</code>. No produto o personagem nasce quando o primeiro <code>agent</code> com um <code>id</code> novo chega. Para vários do mesmo papel e hierarquia: <code>parentId</code>/<code>branchId</code> <span class="tag tag--prop">proposto</span> (4.4).</dd>
+      <dt>Concluir um <span class="tag tag--mock">mock</span></dt>
+      <dd>Simula <code>agent</code> com <code>status: "done"</code> e <code>endedAt</code>; o personagem comemora e sai.</dd>
+      <dt>Pedir ação do usuário <span class="tag tag--mock">mock</span></dt>
+      <dd>Simula <code>agent</code> com <code>status: "waiting"</code> junto de <code>approval</code> pendente (real). Resolver chama <code>POST /api/decision</code> (real).</dd>
+      <dt>Erro <span class="tag tag--mock">mock</span></dt>
+      <dd>Simula <code>agent</code> com <code>status: "error"</code> e <code>error</code>.</dd>
+      <dt>Clicar num personagem <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre o resumo: nome e papel (<code>name</code>, <code>role</code>), nível e modelo (<code>tier</code>, <code>model</code>), tokens e custo (<code>usage</code>, <code>~</code> quando <code>estimated</code>), "fazendo agora" (último <code>tool</code>/<code>delta</code>, proposto) e tempo (<code>startedAt</code>).</dd>
+      <dt>Ver na bancada <span class="tag tag--prop">proposto</span></dt>
+      <dd>Navega para a bancada do agente: rota de tela <code>/projects/:id/bench/:benchId?agent=:agentId</code> (a UI usa <code>branchId</code> para achar a bancada). Aqui só registra o destino.</dd>
+      <dt>Abrir pergunta <span class="tag tag--real">real</span></dt>
+      <dd>Mostra o <code>approval</code> pendente; Aprovar/Revisar/Rejeitar chamam <code>POST /api/decision</code>. Aqui o mock apenas devolve o agente ao trabalho.</dd>
+      <dt>Dispensar (erro) <span class="tag tag--mock">mock</span></dt>
+      <dd>Ação só de interface (o personagem sai); sem rota.</dd>
+      <dt>+N <span class="tag tag--mock">mock</span></dt>
+      <dd>Abre a lista local dos agentes escondidos; sem evento.</dd>
+      <dt>Entrada, Saída, Atividade automática, Áreas seguras, Limpar <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles de demonstração. "Limpar" simula todos os <code>agent</code> terminando.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="agents-kit.js"></script>
+<script>
+(function () {
+  const A = ArmesAgents;
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const win = $("win"), tray = $("tray"), pop = $("pop"), more = $("more"), statusEl = $("status"), log = $("evlog");
+  const MAX = 5, GAP = 8;
+  const CORE = { chefe: "commander", planejador: "planner", implementador: "implementer", verificador: "verifier", pesquisador: "researcher", revisor: "reviewer" };
+  const ACT = {
+    coding: { label: "Codando", text: ["Editando src/core/session.ts", "Rodando npm test", "Escrevendo test/ui/tray.test.ts"] },
+    reading: { label: "Pesquisando", text: ["Lendo docs/PERMISSOES.md", "Listando src/server", "Lendo DIVISAO-CONTAS.md"] },
+    thinking: { label: "Pensando", text: ["Ordenando os passos do plano", "Comparando duas abordagens", "Resumindo o que encontrou"] },
+  };
+  const PRICE = { heavy: 0.045, medium: 0.009, light: 0.002 };
+  const Ic = ArmesIcons;
+  const SVG = { x: Ic.svg("close", { size: 18 }), arrow: Ic.svg("arrow-up-right", { size: 18 }), back: Ic.svg("chevron-left", { size: 18 }), check: Ic.svg("check", { size: 18 }), trash: Ic.svg("trash", { size: 18 }), bell: Ic.svg("bell", { size: 18 }) };
+  /* pill de estado (ref 18): ícone preenchido + rótulo; "executando" gira porque é atividade real */
+  function stPill(a) {
+    const k = a.status === "waiting" ? "waiting" : a.status === "idle" ? "draft" : a.status;
+    return '<span class="st st--sm" data-st="' + k + '"' + (k === "running" ? ' data-live="true"' : "") + ">" + Ic.svg("st-" + k, { size: 16, cls: k === "running" ? "st__spin" : "" }) + "<span>" + stateLabel(a) + "</span></span>";
+  }
+
+  const list = [];            /* em ordem de início */
+  let seq = 0, openId = null, listMode = false, lastFocus = null;
+  const counts = {};
+
+  function emit(a, extra) {
+    const d = document.createElement("div");
+    const parent = a.roleId === "chefe" ? "" : ', parentId: "commander", branchId: "b' + (1 + (a.n % 3)) + '"';
+    d.textContent = 'agent { id: "' + a.id + '", status: "' + a.status + '", role: "' + CORE[a.roleId] + '", tier: "' + a.role.tier + '", model: "' + a.role.model + '"' + parent + " }" + (extra ? "  " + extra : "");
+    log.prepend(d); while (log.children.length > 16) log.lastChild.remove();
+  }
+  function say(t) { statusEl.textContent = t; }
+  function stateLabel(a) {
+    if (a.status === "waiting") return "Precisa de você";
+    if (a.status === "done") return "Concluído";
+    if (a.status === "error") return "Erro";
+    return ACT[a.activity].label;
+  }
+  const money = (v, est) => (est ? "~" : "") + "US$ " + v.toFixed(3).replace(".", ",");
+  const fmtN = (n) => Math.round(n).toLocaleString("pt-BR");
+  const mmss = (ms) => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+  /* ───── criação ───── */
+  function addAgent(roleId) {
+    const role = A.roleById(roleId);
+    counts[roleId] = (counts[roleId] || 0) + 1;
+    const a = {
+      id: "ag" + (++seq), roleId, role, n: counts[roleId], status: "running", activity: role.bias[Math.floor(Math.random() * role.bias.length)],
+      start: Date.now(), usage: { input: Math.round(rnd(800, 2400)), output: Math.round(rnd(200, 700)) },
+      estimated: role.tier === "light", shown: false, nextAct: Date.now() + rnd(4000, 9000), textIdx: Math.floor(rnd(0, 3)), leaving: false,
+    };
+    a.name = role.name + (counts[roleId] > 1 ? " " + counts[roleId] : "");
+    a.ag = A.create(roleId, {});
+    a.ag.el.style.opacity = 0;
+    const hit = document.createElement("button");
+    hit.type = "button"; hit.className = "ab-hit"; hit.setAttribute("aria-haspopup", "dialog"); hit.setAttribute("aria-expanded", "false");
+    hit.addEventListener("click", () => toggleSummary(a, hit));
+    a.ag.el.appendChild(hit); a.hit = hit;
+    tray.appendChild(a.ag.el);
+    list.push(a);
+    a.ag.setState(a.activity, { quiet: true });
+    emit(a);
+    layout(true);
+    refreshLabel(a);
+    say(a.name + " começou. " + list.length + " em execução.");
+    return a;
+  }
+  function refreshLabel(a) { a.hit.setAttribute("aria-label", a.name + ": " + stateLabel(a) + ". Abrir resumo."); }
+  function setStatus(a, status, activity) {
+    a.status = status;
+    if (activity) a.activity = activity;
+    const st = status === "waiting" ? "attention" : status === "running" ? a.activity : status;
+    a.ag.setState(st);
+    refreshLabel(a);
+    if (pop.dataset.open === "1" && openId === a.id) renderSummary(a);
+  }
+
+  /* ───── layout ───── */
+  const RESERVE = 340, TP = 14;   /* faixa central reservada à central de ferramentas; folga da pílula */
+  function room() {
+    const safe = parseFloat(getComputedStyle(tray).right) || 32;
+    return (win.clientWidth - RESERVE) / 2 - safe - 2 * TP;
+  }
+  function layout(entering) {
+    const alive = list.filter((a) => !a.leaving);
+    const pri = alive.slice().sort((x, y) => (+needs(y) - +needs(x)) || (x.start - y.start));
+    const avail = room(), MINS = 48, CHIP = 52;
+    let nVis = Math.min(MAX, alive.length);
+    while (nVis > 1 && nVis * (MINS + GAP) + (alive.length > nVis ? CHIP : 0) > avail + GAP) nVis--;
+    const vis = new Set(pri.slice(0, nVis));
+    const order = alive.filter((a) => vis.has(a));
+    const hidden = alive.filter((a) => !vis.has(a));
+    const size = clamp(Math.floor((avail - (hidden.length ? CHIP : 0) - GAP * Math.max(0, order.length - 1)) / Math.max(1, order.length)), MINS, win.clientWidth > 1500 ? 88 : 72);
+    tray.style.setProperty("--ab-size", size + "px");
+    const pitch = size + GAP;
+    order.forEach((a, i) => {
+      const target = -(i * pitch);
+      a.ag.setSide(i === 0 ? -1 : 1);
+      if (!a.shown) {
+        a.shown = true; a.ag.el.style.display = ""; a.ag.slot.jump(target);
+        a.ag.spawn($("in-kind").value);
+      } else a.ag.slot.to(target, { stiffness: A.cfg.stiffness * 0.9, damping: A.cfg.damping * 1.1 });
+    });
+    hidden.forEach((a) => {
+      if (a.shown) { a.shown = false; a.ag.exit("sink").then(() => { if (!a.shown) a.ag.el.style.display = "none"; }); }
+    });
+    const pw = order.length ? order.length * pitch - GAP + 2 * TP + (hidden.length ? CHIP + GAP : 0) : 0;
+    tray.style.setProperty("--pw", pw + "px");
+    tray.dataset.on = order.length ? "1" : "0";
+    /* chip +N */
+    more.hidden = hidden.length === 0;
+    if (hidden.length) {
+      more.textContent = "+" + hidden.length;
+      more.setAttribute("aria-label", hidden.length + " agentes escondidos. Abrir lista.");
+      more.style.right = (order.length * pitch) + "px";
+      more.classList.toggle("more--attn", hidden.some(needs));
+    }
+    if (openId && pop.dataset.open === "1") setTimeout(placePop, 40);
+    updateButtons();
+    if (!alive.length) say("Nenhum agente em execução: o canto fica vazio.");
+  }
+  function needs(a) { return a.status === "waiting" || a.status === "error"; }
+  new ResizeObserver(() => layout()).observe(win);
+
+  /* ───── saída ───── */
+  const EXIT_BY = { done: "leap", stopped: "dissolve" };
+  async function leave(a, reason) {
+    if (a.leaving) return;
+    a.leaving = true;
+    if (openId === a.id) closePop();
+    const idx = list.indexOf(a);
+    const wasShown = a.shown;
+    layout();
+    if (!wasShown) a.ag.el.style.display = "none";
+    else { a.ag.el.style.display = ""; const sel = $("out-kind").value; await a.ag.exit(sel === "auto" ? EXIT_BY[reason || "done"] : sel, 1); }
+    a.ag.destroy();
+    const i = list.indexOf(a); if (i >= 0) list.splice(i, 1);
+    layout();
+  }
+  async function finish(a) {
+    setStatus(a, "done"); emit(a, "endedAt: now");
+    say(a.name + " concluiu.");
+    await wait(2200);
+    if (a.leaving) return;
+    leave(a, "done");
+  }
+
+  /* ───── resumo ───── */
+  function toggleSummary(a, anchor) {
+    if (pop.dataset.open === "1" && openId === a.id && !listMode) { closePop(); return; }
+    lastFocus = anchor; listMode = false; openId = a.id;
+    renderSummary(a); openPop(anchor);
+  }
+  function renderSummary(a, fromList) {
+    const cost = (a.usage.input + a.usage.output) / 1000 * PRICE[a.role.tier];
+    const doing = a.status === "waiting" ? "Aguardando a sua aprovação do plano" : a.status === "error" ? "Falhou ao chamar o provedor (mock)" : a.status === "done" ? "Entregou o resultado ao orquestrador" : ACT[a.activity].text[a.textIdx % 3];
+    const ptState = a.status === "waiting" ? "attention" : a.status === "running" ? a.activity : a.status;
+    pop.innerHTML = "";
+    const head = document.createElement("div"); head.className = "pop__head";
+    head.appendChild(A.portrait(a.roleId, { state: ptState, size: 56, shadow: false }));
+    const ttl = document.createElement("div");
+    ttl.innerHTML = '<div class="pop__title"></div><div class="pop__sub"></div>';
+    ttl.firstChild.textContent = a.name; ttl.lastChild.textContent = a.role.name + " · Nível " + A.TIER[a.role.tier].toLowerCase();
+    const x = document.createElement("button"); x.type = "button"; x.className = "ico-btn ico-btn--sm"; x.setAttribute("aria-label", "Fechar resumo"); x.innerHTML = SVG.x; x.onclick = closePop;
+    head.append(ttl, x);
+    const tmp = document.createElement("div"); tmp.innerHTML = stPill(a); const st = tmp.firstChild;
+    const rows = document.createElement("dl"); rows.className = "rows";
+    const row = (k, v, cls) => { const d = document.createElement("div"); const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); if (cls) dd.className = cls; dd.textContent = v; d.append(dt, dd); rows.appendChild(d); return dd; };
+    row("Fazendo agora", doing);
+    row("Modelo", a.role.model, "mono");
+    row("Tokens", fmtN(a.usage.input) + " entrada · " + fmtN(a.usage.output) + " saída", "mono");
+    row("Custo", money(cost, a.estimated), "mono");
+    row("Tempo", mmss(Date.now() - a.start), "mono");
+    const foot = document.createElement("div"); foot.className = "pop__foot";
+    const lk = document.createElement("button"); lk.type = "button"; lk.className = "btn btn--sm"; lk.innerHTML = '<span>Ver na bancada</span>' + SVG.arrow;
+    lk.onclick = () => { emit(a, "→ navegar: /projects/p1/bench/b" + (1 + (a.n % 3)) + "?agent=" + a.id); say("Mock: abriria a bancada de " + a.name + "."); };
+    foot.appendChild(lk);
+    if (a.status === "waiting") {
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn btn--primary btn--sm"; b.innerHTML = SVG.bell + "<span>Abrir pergunta</span>";
+      b.onclick = () => { emit(a, "approval pending → POST /api/decision { kind: \"approve\" }"); setStatus(a, "running", "thinking"); closePop(); say(a.name + " voltou ao trabalho."); };
+      foot.appendChild(b);
+    } else if (a.status === "error") {
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn btn--sm"; b.innerHTML = SVG.trash + "<span>Dispensar</span>";
+      b.onclick = () => { closePop(); leave(a, "stopped"); say(a.name + " foi dispensado."); };
+      foot.appendChild(b);
+    }
+    if (fromList) {
+      const back = document.createElement("button"); back.type = "button"; back.className = "ico-btn ico-btn--sm"; back.setAttribute("aria-label", "Voltar à lista"); back.innerHTML = SVG.back;
+      back.onclick = () => openList(); head.after(back);
+    }
+    pop.append(head, st, rows, foot);
+    if (pop.dataset.open === "1") placePop();
+  }
+  function openList() {
+    listMode = true; openId = null;
+    const hid = list.filter((a) => !a.leaving && !a.shown);
+    pop.innerHTML = "";
+    const head = document.createElement("div"); head.className = "pop__head"; head.style.gridTemplateColumns = "minmax(0,1fr) auto";
+    const t = document.createElement("div"); t.innerHTML = '<div class="pop__title">Mais agentes</div><div class="pop__sub"></div>'; t.lastChild.textContent = hid.length + " em execução fora da bandeja";
+    const x = document.createElement("button"); x.type = "button"; x.className = "ico-btn ico-btn--sm"; x.setAttribute("aria-label", "Fechar lista"); x.innerHTML = SVG.x; x.onclick = closePop;
+    head.append(t, x);
+    const ul = document.createElement("ul"); ul.className = "list";
+    hid.forEach((a) => {
+      const li = document.createElement("li"); const b = document.createElement("button"); b.type = "button";
+      b.appendChild(A.portrait(a.roleId, { state: a.status === "waiting" ? "attention" : a.status === "running" ? a.activity : a.status, size: 40, shadow: false }));
+      const s = document.createElement("span"); s.innerHTML = "<span></span><small></small>"; s.firstChild.textContent = a.name; s.lastChild.textContent = stateLabel(a);
+      b.appendChild(s);
+      b.onclick = () => { openId = a.id; listMode = false; renderSummary(a, true); placePop(); };
+      li.appendChild(b); ul.appendChild(li);
+    });
+    pop.append(head, ul);
+    openPop(more);
+  }
+  function openPop(anchor) {
+    pop.dataset.open = "1"; pop._anchor = anchor; placePop();
+    anchor.setAttribute && anchor.getAttribute("aria-haspopup") && anchor.setAttribute("aria-expanded", "true");
+    list.forEach((x) => x.hit.setAttribute("aria-expanded", x.id === openId && anchor === x.hit ? "true" : "false"));
+    pop.focus({ preventScroll: true });
+  }
+  function placePop() {
+    const anchor = pop._anchor; if (!anchor) return;
+    const safe = parseFloat(getComputedStyle(tray).right) || 24;
+    const wr = win.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    pop.style.width = Math.min(wr.width > 1500 ? 440 : 380, wr.width - 2 * safe) + "px";
+    pop.style.maxHeight = (wr.height - 2 * safe) + "px";
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left = ar.left + ar.width / 2 - pw / 2 - wr.left;
+    left = clamp(left, safe, wr.width - pw - safe);
+    const pr = $("pill").getBoundingClientRect();
+    const ref = pr.height > 0 && tray.dataset.on === "1" ? pr.top : ar.top;
+    let top = ref - wr.top - ph - 56;
+    top = Math.max(safe + 64, top);
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+  }
+  function closePop() {
+    if (pop.dataset.open !== "1") return;
+    pop.dataset.open = "0"; openId = null; listMode = false;
+    list.forEach((x) => x.hit.setAttribute("aria-expanded", "false"));
+    if (lastFocus && document.contains(lastFocus) && !lastFocus.hidden) lastFocus.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+  document.addEventListener("pointerdown", (e) => {
+    if (pop.dataset.open !== "1") return;
+    if (pop.contains(e.target) || e.target.closest(".ab-hit") || e.target === more) return;
+    pop.dataset.open = "0"; openId = null; listMode = false;
+    list.forEach((x) => x.hit.setAttribute("aria-expanded", "false"));
+  });
+  more.addEventListener("click", () => { lastFocus = more; if (pop.dataset.open === "1" && listMode) closePop(); else openList(); });
+  window.addEventListener("resize", () => { if (pop.dataset.open === "1") placePop(); });
+  new MutationObserver(() => { win.dataset.pop = pop.dataset.open === "1" ? "1" : "0"; }).observe(pop, { attributes: true, attributeFilter: ["data-open"] });
+
+  /* ───── controles ───── */
+  const roleSel = $("role");
+  A.ROLES.forEach((r) => { const o = document.createElement("option"); o.value = r.id; o.textContent = r.name; roleSel.appendChild(o); });
+  roleSel.value = "implementador";
+  $("b-start").onclick = () => addAgent(roleSel.value);
+  $("b-three").onclick = () => { ["planejador", "implementador", "pesquisador"].forEach((r, i) => setTimeout(() => addAgent(r), i * 380)); };
+  function pick(filter) { const c = list.filter((a) => !a.leaving && filter(a)); return c[Math.floor(Math.random() * c.length)]; }
+  $("b-done").onclick = () => { const a = pick((x) => x.status === "running"); if (a) finish(a); };
+  $("b-need").onclick = () => { const a = pick((x) => x.status === "running"); if (a) { setStatus(a, "waiting"); emit(a, 'approval { status: "pending" }'); say(a.name + " precisa de você."); layout(); } };
+  $("b-err").onclick = () => { const a = pick((x) => x.status === "running"); if (a) { setStatus(a, "error"); emit(a, 'error: "provider 529"'); say(a.name + " teve um erro."); layout(); } };
+  $("b-clear").onclick = () => { list.slice().forEach((a, i) => setTimeout(() => { emit(a, "status: \"stopped\""); leave(a, "stopped"); }, i * 140)); };
+  $("safe").onchange = (e) => { win.dataset.safe = e.target.checked ? "1" : "0"; };
+  function updateButtons() {
+    const run = list.some((a) => !a.leaving && a.status === "running");
+    ["b-done", "b-need", "b-err"].forEach((id) => { $(id).disabled = !run; });
+    $("b-clear").disabled = !list.length;
+  }
+
+  /* ───── relógio: tokens, atividade automática, resumo ao vivo ───── */
+  setInterval(() => {
+    const now = Date.now();
+    list.forEach((a) => {
+      if (a.leaving || a.status !== "running") return;
+      a.usage.input += rnd(60, 240); a.usage.output += rnd(20, 90);
+      if ($("auto").checked && now > a.nextAct) {
+        const opts = a.role.bias.filter((k) => k !== a.activity);
+        a.nextAct = now + rnd(4000, 9000);
+        if (opts.length) { a.textIdx++; setStatus(a, "running", opts[Math.floor(Math.random() * opts.length)]); }
+      }
+    });
+    if (pop.dataset.open === "1" && openId) { const a = list.find((x) => x.id === openId); if (a && document.activeElement === pop) renderSummary(a, false); }
+  }, 1000);
+  updateButtons();
+
+  /* estado inicial: dois agentes para a janela não nascer vazia */
+  addAgent("chefe");
+  setTimeout(() => addAgent("implementador"), 700);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grafo de execução · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="diagram-kit.css">
+<style>
+  .spec { max-width: clamp(1200px, 90vw, 2200px); padding-left: var(--s-7); padding-right: var(--s-7); }
+  .minis { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .mini { margin: 0; }
+  .mini figcaption { font-size: var(--fs-14); font-weight: 500; margin-top: var(--s-3); }
+  .mini figcaption span { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-12); margin-top: 2px; }
+  .dgsum__chk { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-12); color: var(--ink-2); height: 34px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); cursor: pointer; }
+  .dgsum__chk input { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; }
+  .dgsum__chk:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .dgsum__hint { flex-basis: 100%; font-size: var(--fs-12); color: var(--ink-2); margin: 0; display: flex; gap: var(--s-2); align-items: center; }
+  .dgsum__hint[hidden] { display: none; }
+  .dgsum__act .dgbtn { display: inline-flex; align-items: center; gap: var(--s-2); height: 38px; padding: 0 var(--s-4); font-size: var(--fs-14); }
+  .dgsum__act .dgbtn svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+  .below { margin-top: var(--s-4); }
+  .dgevt--log { min-height: 300px; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Diagramas · execução</p>
+  <h1>Grafo de execução</h1>
+  <p class="spec__lead">O plano do harness como grafo vivo: o que já terminou, o que roda agora e onde ele espera por você. Clique num nó para ver o agente.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Use Play para rodar o simulador, Passo para avançar um evento por vez e Reiniciar para voltar ao início. <span class="tag tag--mock">mock</span> A execução é simulada; no produto os estados chegam pelos eventos <code>graph</code> e <code>node</code>.</p>
+
+    <div class="dgsum" id="sum" aria-label="Resumo da execução">
+      <div class="dgsum__txt"><strong id="sum-main" aria-live="polite">0 de 10 concluídos</strong><span id="sum-sub">nenhum nó em andamento</span></div>
+      <div class="dgsum__bar" id="sum-bar" role="img" aria-label="Progresso por nó"></div>
+      <div class="dgsum__act">
+        <button class="dgbtn dgbtn--ink" id="b-play" type="button"></button>
+        <button class="dgbtn" id="b-step" type="button"></button>
+        <button class="dgbtn" id="b-reset" type="button"></button>
+        <label class="dgsum__chk"><input type="checkbox" id="c-err"> Forçar erro em Implementar tela</label>
+      </div>
+      <p class="dgsum__hint" id="sum-hint" role="status" hidden></p>
+    </div>
+
+    <div id="graph"></div>
+    <p class="dgcap">Roda do mouse dá zoom, arrastar move. Tab percorre os nós e Enter abre o cartão do agente; Esc fecha.</p>
+
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Cada estado aparece com texto e forma própria, não só com cor: relógio (pendente), anel que gira (executando), pessoa (esperando você), check (concluído), x (erro) e traço (pulado).</p>
+    <div class="minis" id="minis"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p>Só o nó <em>executando</em> se mexe: um anel de 2,5 px gira a cada 1,1 s enquanto o estado for <code>running</code> (some sozinho ao mudar de estado; Pausar o congela). A ligação ativa (de um nó concluído para um nó executando ou esperando) mostra pontos azuis andando no sentido da seta. Mudança de estado troca só o nó afetado, sem refazer o desenho.</p>
+    <p style="margin-top:var(--s-3)">A gaveta entra em 300 ms (<code>--ease-out</code>, 16 px de deslocamento, sem mola). A visão acompanha o nó ativo em 300 ms, a menos que você tenha movido o desenho por conta própria. Com <code>prefers-reduced-motion</code>: o anel e os pontos ficam parados e a gaveta aparece pronta.</p>
+      <p style="margin-top:var(--s-3)">Nó final: linha de chegada quadriculada com bandeira. Ao chegar a <code>done</code>, a bandeira acena e três fogos de artifício (cores dos tokens) sobem uma vez, em cerca de 1,5 s; o botão <strong>Chegada</strong> repete. Com <code>prefers-reduced-motion</code> a bandeira fica parada e não há fogos.</p>
+    <p style="margin-top:var(--s-3)">Aprovação pendente: o nó dá um pulo contido de 6 px a cada 2,6 s (mola curta, sem sair do lugar) e mostra um cursor preenchido que "clica". Ao clicar, três círculos concêntricos se expandem em 700 ms e só então a gaveta abre para decidir. Os nós em elipse (decisão, paralelo, junção) levam só texto; o estado aparece na borda e no preenchimento.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Desenhar o grafo <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>graph</code> <code>{ runId, nodes: [{ id, type, label, status, tier?, agentId? }], edges: [{ from, to, label? }] }</code> (<code>DIVISAO-CONTAS.md</code> 4.3). O JSON da aba "JSON da IA" é esse corpo.</dd>
+      <dt>Mudar o estado de um nó <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>node</code> <code>{ runId, id, status }</code>. A aba "Eventos node" mostra o que o simulador emitiria.</dd>
+      <dt>Dados do agente na gaveta <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>agent</code> (<code>name</code>, <code>role</code>, <code>tier</code>, <code>output</code>, <code>usage.costUsd</code>, <code>estimated</code>). Os valores mostrados aqui são <span class="tag tag--mock">mock</span>; custo com <code>estimated</code> leva <code>~</code>.</dd>
+      <dt>Parar (nó executando) <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/stop {}</code>. No simulador o efeito é só local.</dd>
+      <dt>Aprovar, Revisar, Rejeitar (nó de aprovação) <span class="tag tag--real">real</span></dt>
+      <dd><code>POST /api/decision {"{ kind: 'approve' | 'reject' | 'revise', feedback }"}</code>; o nó volta a andar pelo evento <code>approval</code> e <code>node</code>. No simulador o efeito é local.</dd>
+      <dt>Play, Passo, Reiniciar, Forçar erro <span class="tag tag--mock">mock</span></dt>
+      <dd>Só existem nesta página, para provar a máquina de estados; não vão para o produto.</dd>
+      <dt>Grafo, JSON da IA, fechar o cartão, zoom, pan, Ajustar, Pausar, Formatar, Restaurar exemplo <span class="tag">local</span></dt>
+      <dd>Controles da visão e do editor; sem evento.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="diagram-kit.js"></script>
+<script>
+(function () {
+  const D = ArmesDiagram, $ = (id) => document.getElementById(id);
+  const SAMPLE = {
+    runId: "run-demo-1",
+    nodes: [
+      { id: "plan", type: "task", label: "Planejar", status: "pending", tier: "heavy", agentId: "ag-plan" },
+      { id: "approve", type: "approval", label: "Aprovar o plano", status: "pending" },
+      { id: "par", type: "parallel", label: "Dividir o trabalho", status: "pending" },
+      { id: "api", type: "task", label: "Implementar API", status: "pending", tier: "medium", agentId: "ag-api" },
+      { id: "ui", type: "task", label: "Implementar tela", status: "pending", tier: "medium", agentId: "ag-ui" },
+      { id: "docs", type: "task", label: "Atualizar docs", status: "pending", tier: "light", agentId: "ag-docs" },
+      { id: "join", type: "join", label: "Reunir resultados", status: "pending" },
+      { id: "check", type: "route", label: "Testes passam?", status: "pending" },
+      { id: "fix", type: "loop", label: "Corrigir (até 3x)", status: "pending", tier: "medium", agentId: "ag-fix" },
+      { id: "end", type: "end", label: "Concluir", status: "pending" }
+    ],
+    edges: [
+      { from: "plan", to: "approve" }, { from: "approve", to: "par" },
+      { from: "par", to: "api" }, { from: "par", to: "ui" }, { from: "par", to: "docs" },
+      { from: "api", to: "join" }, { from: "ui", to: "join" }, { from: "docs", to: "join" },
+      { from: "join", to: "check" },
+      { from: "check", to: "fix", label: "não" }, { from: "fix", to: "check", label: "de novo" },
+      { from: "check", to: "end", label: "sim" }
+    ]
+  };
+  /* mock: o que viria dos eventos `agent` (reais) */
+  const AGENTS = {
+    plan: { name: "Planejador", role: "plan", cost: 0.082, out: "Plano em 3 frentes: API, tela e documentação. A tela depende da API; a documentação só muda se o contrato mudar." },
+    api: { name: "Construtor de API", role: "implement", cost: 0.041, out: "Criou a rota de leitura e o tipo da resposta. Sem mudança no contrato existente." },
+    ui: { name: "Construtor de tela", role: "implement", cost: 0.036, out: "Montou a tela com o componente de lista e os estados vazio e erro." },
+    docs: { name: "Redator", role: "docs", cost: 0.006, out: "Dispensado: nenhum contrato mudou, então não há o que documentar." },
+    fix: { name: "Corretor", role: "fix", cost: 0.028, out: "Ajustou o estado vazio da lista e rodou os testes de novo." }
+  };
+  const fmt = (v, est) => (est ? "~" : "") + "$" + v.toFixed(3).replace(".", ",");
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  let raw = clone(SAMPLE), spec = D.normalize(raw, "graph").spec, step = 0, playing = false, timer = null, stopped = null, openId = null, t0 = Date.now();
+  const STEPS = [
+    [["plan", "running"]],
+    [["plan", "done"], ["approve", "waiting"]],
+    [["approve", "done"], ["par", "done"], ["api", "running"], ["ui", "running"], ["docs", "skipped"]],
+    [["api", "done"]],
+    [["ui", "done"]],
+    [["join", "done"], ["check", "running"]],
+    [["check", "done"], ["fix", "running"]],
+    [["fix", "done"], ["check", "running"]],
+    [["check", "done"], ["end", "done"]]
+  ];
+
+  const viewer = new D.Viewer($("graph"), {
+    kind: "graph", pan: true, zoom: true, pause: true, finish: true, askPulse: true, askBar: false, minFit: 0.7, align: "left", maxFit: 1.35,
+    label: "Grafo de execução do harness",
+    onNodeClick: (id) => openDrawer(id)
+  });
+
+  /* resumo flutuante, sobreposição com blur (gaveta do nó e JSON) e pílula segmentada */
+  const stage = $("graph"), sum = $("sum"); sum.classList.add("dgsum--float"); stage.appendChild(sum);
+  const ov = new D.Overlay(stage), panelEl = D.h("div");
+  const dock = new D.Dock(stage, [{ id: "draw", label: "Grafo", icon: "diamond" }, { id: "json", label: "JSON da IA", icon: "code" }], (id) => (id === "json" ? ov.open(panelEl, "JSON da IA", { width: 900, key: "json" }) : ov.close()));
+  dock.set("draw"); ov.onOpen = (k) => dock.set(k === "json" ? "json" : "draw"); ov.afterClose = () => { dock.set("draw"); if (openId) { openId = null; viewer.clearSelection(); } };
+  const drawer = document.createElement("aside"); drawer.className = "dgdrawer"; drawer.setAttribute("aria-label", "Detalhes do nó");
+  function node(id) { return raw.nodes.find((n) => n.id === id); }
+  function openDrawer(id) { openId = id; renderDrawer(); ov.open(drawer, "Detalhes do nó", { width: 480, key: "node" }); }
+  function closeDrawer() { ov.close(); }
+  function renderDrawer() {
+    if (!openId) return; const n = node(openId); if (!n) return closeDrawer();
+    const a = AGENTS[openId], st = n.status;
+    drawer.innerHTML = "";
+    const top = document.createElement("div"); top.className = "dgdrawer__top";
+    const hd = document.createElement("div"); const h3 = document.createElement("h3"); h3.textContent = n.label; const idl = document.createElement("div"); idl.className = "dgdrawer__id"; idl.textContent = n.id + " · " + n.type; hd.append(h3, idl); top.append(hd); drawer.appendChild(top);
+    const chip = document.createElement("div"); chip.className = "dgdrawer__chip"; chip.innerHTML = D.stPill(st); drawer.appendChild(chip);
+    const dl = document.createElement("dl"); const row = (k, v, mono) => { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); if (mono) { const c = document.createElement("code"); c.textContent = v; dd.appendChild(c); } else dd.textContent = v; dl.append(dt, dd); };
+    if (a) {
+      row("Agente", a.name); row("Papel", a.role, true); row("Nível", D.TIER_PT[n.tier] || "Médio");
+      const c = st === "done" ? a.cost : st === "running" ? a.cost * 0.4 : st === "error" ? a.cost * 0.7 : 0;
+      row("Custo", st === "pending" || st === "skipped" || st === "waiting" ? "sem custo ainda" : fmt(c, st === "running"), st !== "pending" && st !== "skipped" && st !== "waiting");
+    } else row("Agente", "Sem agente: nó de controle");
+    drawer.appendChild(dl);
+    const out = document.createElement("div"); out.className = "dgdrawer__out";
+    out.textContent = !a ? (n.type === "approval" ? "Aguarda a sua decisão sobre o plano antes de seguir." : "Este nó decide ou reúne o fluxo; não gera saída própria.")
+      : st === "done" ? a.out : st === "running" ? "Trabalhando agora. A saída chega em pedaços pelo evento delta." : st === "error" ? "Falhou: os testes de tela não passaram. A execução parou aqui." : st === "skipped" ? a.out : "Ainda não iniciou.";
+    drawer.appendChild(out);
+    const tg = document.createElement("span"); tg.className = "tag tag--mock"; tg.textContent = "mock: dados do agente simulados"; tg.style.alignSelf = "flex-start"; drawer.appendChild(tg);
+    const acts = document.createElement("div"); acts.className = "dgdrawer__acts";
+    const btn = (t, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "dgbtn " + (cls || ""); b.textContent = t; b.addEventListener("click", fn); acts.appendChild(b); };
+    if (st === "waiting" && n.type === "approval") { btn("Aprovar", "dgbtn--ink", () => decide("approve")); btn("Revisar", "", () => decide("revise")); btn("Rejeitar", "", () => decide("reject")); }
+    if (st === "running") btn("Parar", "", () => { stopped = "Parado por você (POST /api/stop, simulado)."; setStatus(n.id, "error"); pause(); refreshAll(); });
+    if (acts.children.length) drawer.appendChild(acts);
+  }
+
+  /* estado e eventos node */
+  const log = []; const logEl = Object.assign(document.createElement("pre"), { className: "dgevt dgevt--log", tabIndex: 0 }); logEl.setAttribute("aria-label", "Eventos node emitidos pelo simulador");
+  function emit(id, status) { log.push(`id: ${log.length + 1}\ndata: ${JSON.stringify({ type: "node", runId: raw.runId, id, status, ts: Date.now() - t0 })}`); logEl.textContent = log.slice(-40).join("\n\n"); logEl.scrollTop = logEl.scrollHeight; }
+  function setStatus(id, s) { const n = node(id); if (n && n.status !== s) { n.status = s; emit(id, s); } }
+  function refreshAll() {
+    spec = D.normalize(raw, "graph").spec; viewer.patchStatus(spec); panel.update(raw); renderSummary(); renderDrawer();
+    const act = raw.nodes.find((n) => n.status === "running" || n.status === "waiting"); if (act) viewer.ensureVisible(act.id);
+  }
+  function renderSummary() {
+    const N = raw.nodes.length, c = {}; raw.nodes.forEach((n) => (c[n.status] = (c[n.status] || 0) + 1));
+    const done = c.done || 0; $("sum-main").textContent = `${done} de ${N} concluídos`;
+    const parts = []; if (c.running) parts.push(c.running + " executando"); if (c.waiting) parts.push("esperando você"); if (c.skipped) parts.push(c.skipped + " pulado" + (c.skipped > 1 ? "s" : "")); if (c.error) parts.push(c.error + " com erro");
+    $("sum-sub").textContent = parts.length ? parts.join(" · ") : done === N ? "execução completa" : "nenhum nó em andamento";
+    const bar = $("sum-bar"); bar.textContent = ""; raw.nodes.forEach((n) => { const i = document.createElement("i"); i.className = "s-" + n.status; i.title = n.label + ": " + D.STATUS_PT[n.status]; bar.appendChild(i); });
+    bar.setAttribute("aria-label", `Progresso: ${done} de ${N} nós concluídos`);
+    const hint = $("sum-hint"), w = raw.nodes.find((n) => n.status === "waiting");
+    if (stopped) { hint.hidden = false; hint.innerHTML = D.iconSvg("alert"); hint.appendChild(document.createTextNode(stopped)); }
+    else if (w) { hint.hidden = false; hint.innerHTML = D.iconSvg("user"); hint.appendChild(document.createTextNode("A execução está parada à espera da sua decisão em “" + w.label + "”. Clique no nó para decidir.")); }
+    else hint.hidden = true;
+    $("b-step").disabled = !!w || !!stopped || step >= STEPS.length; $("b-play").disabled = !!stopped || step >= STEPS.length;
+    $("b-play").innerHTML = D.iconSvg(playing && !w ? "pause" : "play") + `<span>${playing && !w ? "Pausar" : "Play"}</span>`;
+    $("b-step").innerHTML = D.iconSvg("step") + "<span>Passo</span>"; $("b-reset").innerHTML = D.iconSvg("reset") + "<span>Reiniciar</span>";
+    $("b-play").setAttribute("aria-label", playing ? "Pausar simulação" : "Rodar simulação");
+  }
+  function advance(force) {
+    if (stopped || step >= STEPS.length) return pause();
+    if (force !== true && raw.nodes.find((n) => n.status === "waiting")) return;
+    const ev = STEPS[step].map((e) => e.slice());
+    if (step === 4 && $("c-err").checked) { ev[0][1] = "error"; stopped = "A execução parou: “Implementar tela” falhou. Os nós seguintes não rodam."; }
+    ev.forEach(([id, s]) => setStatus(id, s)); step++;
+    if (stopped) pause();
+    if (step >= STEPS.length) pause();
+    refreshAll();
+  }
+  function decide(kind) {
+    const w = raw.nodes.find((n) => n.status === "waiting"); if (!w) return;
+    if (kind === "approve") { advance(true); }
+    else if (kind === "reject") { setStatus(w.id, "error"); stopped = "Plano rejeitado (POST /api/decision reject, simulado). A execução parou."; pause(); refreshAll(); }
+    else { setStatus(w.id, "pending"); setStatus("plan", "running"); step = 1; refreshAll(); }
+  }
+  function play() { playing = true; timer = setInterval(() => advance(), 1100); advance(); renderSummary(); }
+  function pause() { playing = false; clearInterval(timer); renderSummary(); }
+  function reset() { pause(); raw = clone(SAMPLE); step = 0; stopped = null; log.length = 0; logEl.textContent = ""; t0 = Date.now(); spec = D.normalize(raw, "graph").spec; viewer.setSpec(spec, { animate: true, fit: true }); viewer.touched = false; viewer.fit(true); panel.update(raw); renderSummary(); renderDrawer(); }
+  $("b-play").addEventListener("click", () => (playing ? pause() : play()));
+  $("b-step").addEventListener("click", () => { pause(); advance(); });
+  $("b-reset").addEventListener("click", reset);
+
+  const panel = new D.JsonPanel(panelEl, {
+    kind: "graph", eventType: "graph", initial: SAMPLE, extraTabs: [{ id: "log", label: "Eventos node", el: logEl }],
+    onSpec: (s, r) => { raw = clone(r); spec = s; viewer.setSpec(s, { animate: false }); renderSummary(); renderDrawer(); }
+  });
+  viewer.setSpec(spec, { animate: true, fit: true }); renderSummary();
+
+  /* estados (mini) */
+  const mini = (s, patch) => { const r = { nodes: [{ id: "a", type: "task", label: "Implementar API", status: s, tier: "medium" }, { id: "b", type: "route", label: "Testes passam?", status: "pending" }], edges: [{ from: "a", to: "b" }] }; if (s === "done") r.nodes[1].status = "running"; if (patch) patch(r); return r; };
+  const cases = [
+    ["Pendente", "Ainda não chegou a vez. Relógio e ligação apagada.", "pending"],
+    ["Executando", "Anel gira em volta do ícone; a ligação que chega tem pontos andando.", "running", (r) => { r.nodes[0].status = "running"; r.nodes.unshift({ id: "z", type: "task", label: "Planejar", status: "done", tier: "heavy" }); r.edges.unshift({ from: "z", to: "a" }); }],
+    ["Esperando você", "Preenchimento laranja e ícone de pessoa: precisa da sua decisão.", "waiting", (r) => { r.nodes[0].type = "approval"; r.nodes[0].label = "Aprovar o plano"; delete r.nodes[0].tier; }],
+    ["Concluído", "Check e preenchimento verde discreto.", "done"],
+    ["Erro", "X e preenchimento vermelho discreto; a execução para aqui.", "error"],
+    ["Pulado", "Traço e opacidade reduzida; o rótulo fica riscado.", "skipped"],
+    ["Selecionado", "Contorno de 2 px; a gaveta abre ao lado.", "done", null, (v) => v.forceClass("a", "is-sel")],
+    ["Foco por teclado", "Contorno tracejado.", "pending", null, (v) => v.forceClass("a", "is-focus")],
+    ["Tipos de nó", "Pílulas para controle: paralelo, junção, decisão e fim.", "done", (r) => { r.nodes = [{ id: "p", type: "parallel", label: "Dividir", status: "done" }, { id: "j", type: "join", label: "Reunir", status: "running" }, { id: "e", type: "end", label: "Concluir", status: "pending" }]; r.edges = [{ from: "p", to: "j" }, { from: "j", to: "e" }]; }],
+    ["Vazio", "Ainda não há grafo para esta execução.", "empty"],
+    ["Carregando", "O núcleo está montando o grafo.", "loading"],
+    ["JSON inválido", "Mantém o último grafo válido e explica o erro.", "error-state"]
+  ];
+  const wrap = $("minis");
+  cases.forEach(([name, desc, s, patch, after]) => {
+    const f = document.createElement("figure"); f.className = "mini"; const box = document.createElement("div"); f.appendChild(box);
+    const cap = document.createElement("figcaption"); cap.textContent = name; const sp = document.createElement("span"); sp.textContent = desc; cap.appendChild(sp); f.appendChild(cap); wrap.appendChild(f);
+    const v = new D.Viewer(box, { kind: "graph", cls: "dg--xs", legend: false, interactive: false, maxFit: 1.2, minFit: 0.3, pad: { t: 14, r: 16, b: 14, l: 16 }, label: name });
+    if (["empty", "loading", "error-state"].includes(s)) { v.setSpec({ kind: "graph", nodes: [], edges: [] }, { animate: false }); v.setState(s === "error-state" ? "error" : s, s === "error-state" ? 'nodes[3]: status "rodando" desconhecido; usei "pending".' : null); return; }
+    v.setSpec(D.normalize(mini(s, patch), "graph").spec, { animate: false }); if (after) after(v);
+  });
+})();
+</script>
+</body>
+</html>

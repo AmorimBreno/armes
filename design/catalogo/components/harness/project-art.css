@@ -1,0 +1,58 @@
+/* Armes · ilustrações dos tipos de projeto (celular, site, placa). Só tokens; locais com prefixo --pa-. */
+@property --pa-mix { syntax: "<percentage>"; inherits: true; initial-value: 26%; }
+:root, [data-scope="light"] {
+  --pa-g0: var(--surface);
+  --pa-g1: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  --pa-g2: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  --pa-g3: color-mix(in srgb, var(--ink) 22%, var(--surface));
+  --pa-g4: color-mix(in srgb, var(--ink) 38%, var(--surface));
+  --pa-g5: color-mix(in srgb, var(--ink) 72%, var(--surface));
+  --pa-shadow: rgba(11, 11, 12, .16);
+  --pa-hole: var(--bg);
+}
+:root[data-theme="dark"], [data-scope="dark"] { --pa-shadow: rgba(0, 0, 0, .6); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pa-shadow: rgba(0, 0, 0, .6); } }
+
+.pa { display: inline-block; line-height: 0; --pa-accent: var(--a-blue); --pa-mix: 26%; transition: --pa-mix var(--dur-3) var(--ease-out); }
+.pa svg { display: block; overflow: visible; }
+.pa--web { --pa-accent: var(--a-blue); }
+.pa--mobile { --pa-accent: var(--a-violet); }
+.pa--hardware { --pa-accent: var(--a-green); }
+
+.pa .f0 { fill: var(--pa-g0); } .pa .f1 { fill: var(--pa-g1); } .pa .f2 { fill: var(--pa-g2); }
+.pa .f3 { fill: var(--pa-g3); } .pa .f4 { fill: var(--pa-g4); } .pa .f5 { fill: var(--pa-g5); }
+.pa .acc { fill: color-mix(in srgb, var(--pa-accent) var(--pa-mix), var(--pa-g1)); }
+.pa .hole { fill: var(--pa-hole); }
+.pa .soft { opacity: .72; }
+
+.pa-body { filter: drop-shadow(0 1px 1.5px var(--pa-shadow)) drop-shadow(0 9px 10px var(--pa-shadow)); }
+.pa-art { transition: transform var(--dur-3) var(--ease-out); }
+.pa-ground { fill: var(--pa-shadow); filter: blur(5px); transform-box: fill-box; transform-origin: center; transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out); opacity: .8; }
+
+/* Gatilhos: a própria ilustração, o hospedeiro (.pa-host) ou um estado preso (.is-hover) */
+.pa:hover, .pa.is-hover, .pa-host:hover .pa, .pa-host.is-hover .pa, .pa-host:has(:focus-visible) .pa { --pa-mix: 44%; }
+.pa.is-selected, .pa-host.is-selected .pa, .pa-host:has(input:checked) .pa { --pa-mix: 90%; }
+.pa:hover .pa-art, .pa.is-hover .pa-art, .pa-host:hover .pa-art, .pa-host.is-hover .pa-art { transform: translateY(-7px); }
+.pa:hover .pa-ground, .pa.is-hover .pa-ground, .pa-host:hover .pa-ground, .pa-host.is-hover .pa-ground { transform: scale(.86); opacity: .55; }
+
+/* Celular: a tela rola */
+.pa-scroll { transition: transform var(--dur-3) var(--ease-out); }
+.pa:hover .pa-scroll, .pa.is-hover .pa-scroll, .pa-host:hover .pa-scroll, .pa-host.is-hover .pa-scroll { transform: translateY(-78px); }
+
+/* Site: os blocos se organizam */
+.pa-col, .pa-nav, .pa-ln { transition: transform var(--dur-3) var(--ease-out); transform-box: fill-box; }
+.pa-ln { transform-origin: left center; transform: scaleX(.8); }
+.pa-col { transform: translateY(var(--ty, 0px)); }
+.pa-nav { transform: translateX(-6px); }
+.pa:hover .pa-col, .pa.is-hover .pa-col, .pa-host:hover .pa-col, .pa-host.is-hover .pa-col,
+.pa:hover .pa-nav, .pa.is-hover .pa-nav, .pa-host:hover .pa-nav, .pa-host.is-hover .pa-nav { transform: none; }
+.pa:hover .pa-ln, .pa.is-hover .pa-ln, .pa-host:hover .pa-ln, .pa-host.is-hover .pa-ln { transform: none; }
+.pa.is-selected .pa-col, .pa-host.is-selected .pa-col, .pa-host:has(input:checked) .pa-col, .pa.is-selected .pa-nav, .pa-host.is-selected .pa-nav, .pa-host:has(input:checked) .pa-nav,
+.pa.is-selected .pa-ln, .pa-host.is-selected .pa-ln, .pa-host:has(input:checked) .pa-ln { transform: none; }
+
+/* Placa: trilhas acendem em sequência, uma vez */
+.pa-board { fill: color-mix(in srgb, var(--pa-accent) calc(var(--pa-mix) * .35), var(--pa-g2)); }
+.pa-tr { fill: none; stroke: var(--pa-g3); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke var(--dur-2) var(--ease-out); }
+.pa-pad { fill: var(--pa-g4); transition: fill var(--dur-2) var(--ease-out); }
+.pa:hover .pa-tr, .pa.is-hover .pa-tr, .pa-host:hover .pa-tr, .pa-host.is-hover .pa-tr, .pa.is-selected .pa-tr, .pa-host.is-selected .pa-tr, .pa-host:has(input:checked) .pa-tr { stroke: var(--pa-accent); transition-delay: calc(var(--i) * 55ms); }
+.pa:hover .pa-pad, .pa.is-hover .pa-pad, .pa-host:hover .pa-pad, .pa-host.is-hover .pa-pad, .pa.is-selected .pa-pad, .pa-host.is-selected .pa-pad, .pa-host:has(input:checked) .pa-pad { fill: var(--pa-accent); transition-delay: calc(var(--i) * 55ms + 60ms); }

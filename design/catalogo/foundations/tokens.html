@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokens · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  .sw { display: grid; gap: var(--s-3); }
+  .sw__chip { height: 88px; border-radius: var(--r-card); box-shadow: var(--e1); }
+  .sw__name { font-size: var(--fs-14); font-weight: 500; }
+  .sw__val { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); }
+  .radius-demo { height: 96px; background: var(--ink); }
+  .elev { height: 120px; background: var(--surface); display: grid; place-items: center; color: var(--ink-2); font-size: var(--fs-14); border-radius: var(--r-card); }
+  .elev-bg { background: var(--bg); padding: var(--s-6); border-radius: var(--r-sheet); }
+  .space { display: flex; align-items: end; gap: var(--s-4); flex-wrap: wrap; }
+  .space i { display: block; background: var(--ink); border-radius: 4px; width: 24px; }
+  .motion-demo { width: 56px; height: 56px; border-radius: var(--r-control); background: var(--ink); transition: transform var(--dur-3) var(--ease-out); }
+  .track { background: var(--surface-2); border-radius: var(--r-chip); padding: var(--s-2); width: 100%; max-width: 420px; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+  <p class="spec__eyebrow">Fundamentos</p>
+  <h1>Tokens de design</h1>
+  <p class="spec__lead">A única fonte de cor, raio, sombra, espaço e movimento. Valor fora daqui reprova no teste anti-slop.</p>
+
+  <section class="spec__section">
+    <h2>Superfícies e tinta</h2>
+    <p>Quase branco, preto e cinzas; o texto terciário também passa de 4,5:1. Troque o tema no canto para ver o escuro.</p>
+    <div class="grid" id="neutrals"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Acentos e cores de agentes</h2>
+    <p>Pontuais e sempre com significado: estado, tipo ou agente. Nunca ornamento.</p>
+    <div class="grid" id="accents"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Raios por tipo de componente</h2>
+    <p>Não existe um raio só. Pílula para botões, controle para campos, cartão para painéis e folha para modais e canvas.</p>
+    <div class="grid" id="radii"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Elevação</h2>
+    <p>Sombras em camadas no lugar de bordas. A borda só aparece para foco e seleção.</p>
+    <div class="elev-bg"><div class="grid" id="elev"></div></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Espaçamento</h2>
+    <p>Escala com ritmo; seção de título tem mais ar antes do que depois.</p>
+    <div class="space" id="space"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Movimento</h2>
+    <p>Contido por padrão: até 300 ms, sem overshoot. Bounce e deformação existem só nos gestos-assinatura, via mola em <code>motion.js</code>.</p>
+    <div class="stage" style="min-height:220px">
+      <div style="display:grid;gap:var(--s-5);width:100%;justify-items:center">
+        <div class="track"><div class="motion-demo" id="mdemo"></div></div>
+        <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;justify-content:center">
+          <button class="btn" data-dur="120">120 ms</button>
+          <button class="btn" data-dur="200">200 ms</button>
+          <button class="btn" data-dur="300">300 ms</button>
+        </div>
+      </div>
+    </div>
+    <dl class="fires">
+      <dt>Sem ações no núcleo</dt>
+      <dd>Página de referência: nenhum botão dispara evento. Os botões acima só demonstram a duração.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../shared/motion.js"></script>
+<script>
+  const el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const sw = (n, id) => `<div class="sw"><div class="sw__chip" style="background:var(${n})"></div><div><div class="sw__name">${n}</div><div class="sw__val" data-v="${n}"></div></div></div>`;
+  const fill = (id, html) => { document.getElementById(id).innerHTML = html; };
+  fill("neutrals", ["--bg","--surface","--surface-2","--surface-3","--ink","--ink-2","--ink-3"].map(n => sw(n)).join(""));
+  fill("accents", ["--a-blue","--a-green","--a-orange","--a-red","--a-violet","--a-yellow","--agent-gray","--agent-blue","--agent-orange","--agent-ink","--agent-green","--agent-brown"].map(n => sw(n)).join(""));
+  fill("radii", [["--r-chip","pílula · botões"],["--r-control","controle · campos"],["--r-card","cartão · painéis"],["--r-sheet","folha · modais, canvas"]]
+    .map(([n,d]) => `<div class="sw"><div class="radius-demo" style="border-radius:var(${n})"></div><div><div class="sw__name">${n}</div><div class="sw__val">${d}</div></div></div>`).join(""));
+  fill("elev", ["--e1","--e2","--e3"].map(n => `<div class="sw"><div class="elev" style="box-shadow:var(${n})">${n}</div></div>`).join(""));
+  fill("space", [1,2,3,4,5,6,7,8,9].map(i => `<div class="sw" style="justify-items:center"><i style="height:var(--s-${i})"></i><div class="sw__val">--s-${i}</div></div>`).join(""));
+  function paint() { document.querySelectorAll("[data-v]").forEach(e => e.textContent = css(e.dataset.v)); }
+  paint(); new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  let right = false;
+  document.querySelectorAll("[data-dur]").forEach(b => b.addEventListener("click", () => {
+    const m = document.getElementById("mdemo"); right = !right;
+    m.style.transitionDuration = b.dataset.dur + "ms";
+    m.style.transform = right ? `translateX(${m.parentElement.clientWidth - 56 - 16}px)` : "translateX(0)";
+  }));
+</script>
+</body>
+</html>

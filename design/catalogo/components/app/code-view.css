@@ -1,0 +1,65 @@
+/* Armes · visualizador de código (code-view.js). Só tokens: nenhuma cor solta, nenhuma paleta de editor copiada.
+   Cada tipo de token sai de uma cor de estado/acento do sistema. As cores de estado (--st-*-fg) são de ícone: para texto,
+   a mesma receita das pills (.st): misturar com --ink até passar de 4,5:1 sobre --surface, no claro e no escuro (medido: 5,0 a 9,0). */
+.cd {
+  --cd-kw: var(--st-review-fg);
+  --cd-str: color-mix(in srgb, var(--st-done-fg) 85%, var(--ink));
+  --cd-num: color-mix(in srgb, var(--st-run-fg) 70%, var(--ink));
+  --cd-type: color-mix(in srgb, var(--cd-str) 50%, var(--cd-kw));
+  --cd-fn: color-mix(in srgb, var(--a-yellow) 45%, var(--ink));
+  --cd-prop: color-mix(in srgb, var(--a-violet) 70%, var(--ink));
+  --cd-d: 2;                                                     /* dígitos da maior numeração (JS) */
+  --cd-g: calc(var(--cd-d) * 1ch + var(--s-5) + var(--s-4));     /* largura da calha de números */
+  flex: 0 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
+  border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); overflow: hidden;
+}
+
+/* barra de cima: linguagem (discreta) · Copiar · Formatar; a mensagem (erro, "já está formatado") ganha uma linha própria embaixo, inteira e quebrando linha */
+.cd-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-2); row-gap: 0; min-height: 48px; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5); }
+.cd-lang { flex: none; margin-right: auto; font: 500 var(--fs-12)/1 var(--font-ui); color: var(--ink-3); letter-spacing: 0.01em; white-space: nowrap; }
+.cd-status { order: 5; flex: 1 1 100%; min-width: 0; padding: var(--s-2) var(--s-2) var(--s-1) 0; font: 400 var(--fs-12)/1.4 var(--font-ui); color: var(--ink-3); overflow-wrap: anywhere; }
+.cd-status:empty { display: none; }
+.cd-status.is-err { color: var(--st-error-fg); }
+.cd-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font: 500 var(--fs-14)/1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.cd-btn[data-copy] { min-width: 6.75rem; }
+.cd-btn[data-fmt] { min-width: 8.5rem; }
+.cd-btn svg { flex: none; color: var(--ink-2); }
+.cd-btn:hover { background: var(--surface-3); }
+.cd-btn.is-on { background: var(--surface-3); }
+.cd-btn.is-busy { cursor: progress; }
+.cd-btn.is-busy:hover { background: var(--surface-2); }
+.cd-btn.is-done { background: var(--st-done-bg); color: color-mix(in srgb, var(--st-done-fg) 62%, var(--ink)); }
+.cd-btn.is-done svg { color: inherit; }
+.cd-btn.is-off { color: var(--ink-3); cursor: not-allowed; }
+.cd-btn.is-off:hover { background: var(--surface-2); }
+.cd-btn.is-off svg { color: inherit; }
+.cd-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* o texto: o <pre> do chat-view (.cv-code) perde cartão e margens aqui, o cartão é o .cd */
+.cd .cv-code { min-height: 0; min-width: 0; padding: var(--s-1) 0 var(--s-4); border-radius: 0; background: transparent; box-shadow: none; user-select: text; }
+.cd-rows { display: block; box-sizing: border-box; width: max-content; min-width: 100%; padding-right: var(--s-6); }
+.cd-wrap .cd-rows { width: auto; min-width: 0; padding-right: var(--s-5); }
+
+/* uma linha = um bloco; a calha de números é fixa à esquerda (rolagem lateral) e fica de fora de seleção e cópia */
+.cd-l { display: block; padding-left: var(--cd-g); text-indent: calc(-1 * var(--cd-g)); }
+.cd-ln { display: inline-block; position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: var(--cd-g); padding: 0 var(--s-4) 0 var(--s-5); text-indent: 0; text-align: right; vertical-align: top; color: var(--ink-3); background: var(--surface); user-select: none; -webkit-user-select: none; pointer-events: none; }
+.cd-ln::before { content: attr(data-n); }
+/* arquivo grande: trechos de 100 linhas. Cru (ainda sem cor) reserva a mesma largura e altura do colorido; fora da tela o navegador nem calcula o layout (content-visibility) */
+.cd-ck { display: block; padding-left: var(--cd-g); content-visibility: auto; contain-intrinsic-size: auto calc(var(--n, 100) * 1lh); }
+.cd-ck.is-on { padding-left: 0; }
+.cd-rows:empty::before { content: "Arquivo vazio"; display: block; padding-left: var(--s-5); color: var(--ink-3); font-family: var(--font-ui); font-size: var(--fs-14); }
+
+/* tokens */
+.cd-c { color: var(--ink-3); font-style: italic; }
+.cd-s { color: var(--cd-str); }
+.cd-n { color: var(--cd-num); }
+.cd-k { color: var(--cd-kw); }
+.cd-t { color: var(--cd-type); }
+.cd-f { color: var(--cd-fn); }
+.cd-p { color: var(--cd-prop); }
+.cd-o { color: var(--ink-2); }
+.cd-u { color: var(--ink-3); }
+.cd-h { color: var(--cd-kw); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) { .cd-btn { transition: none; } }

@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central de ferramentas e menu blob · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<style>
+  :root {
+    --c-btn: 48px; --c-pad: 8px;
+    --c-shadow: color-mix(in srgb, var(--agent-ink) 24%, transparent);
+    --c-hover: color-mix(in srgb, var(--tool-fg) 12%, transparent);
+  }
+  svg.i { width: 24px; height: 24px; flex: none; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ── Faixas escuras (ref 17, deitada) ── */
+  .tb-dock { position: absolute; z-index: 6; left: 50%; bottom: 88px; transform: translateX(-50%); }
+  .tb-pill { display: flex; align-items: center; gap: 4px; padding: var(--c-pad); background: var(--tool-bg); border-radius: var(--r-chip); box-shadow: var(--e3); }
+  .tb-props { position: absolute; right: calc(100% + 14px); top: 0; transform-origin: right center; transform: scale(calc(.9 + .1 * var(--pv, 0))); opacity: var(--pv, 0); gap: 0; }
+  .tb-props[data-empty="true"] { visibility: hidden; pointer-events: none; }
+  .tb-btn { position: relative; width: var(--c-btn); height: var(--c-btn); border-radius: var(--r-chip); display: grid; place-items: center; flex: none; color: var(--tool-fg-dim); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+  .tb-btn:hover, .tb-btn.is-hover { color: var(--tool-fg); background: var(--c-hover); }
+  .tb-btn[aria-pressed="true"], .tb-btn[aria-expanded="true"], .tb-btn.is-active { background: var(--tool-active-bg); color: var(--tool-active-fg); }
+  .tb-btn:active { transform: scale(.94); }
+  .tb-btn:focus-visible, .tb-btn.is-focus { outline: 2px solid var(--tool-active-bg); outline-offset: 2px; }
+  .tb-btn[disabled] { opacity: .4; pointer-events: none; }
+  .tb-btn[data-tip]::after {
+    content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 14px); transform: translate(-50%, -4px); padding: 7px 14px; border-radius: var(--r-chip);
+    background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); font-weight: 500; white-space: nowrap; box-shadow: var(--e2); pointer-events: none; opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); z-index: 9;
+  }
+  .tb-btn[data-tip]:hover::after, .tb-btn[data-tip]:focus-visible::after, .tb-btn.show-tip::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 300ms; }
+  .tb-btn[data-tip]:focus-visible::after { transition-delay: 0s; }
+  .tb-btn[aria-expanded="true"]::after { display: none; }
+  .tb-gap { width: 8px; flex: none; }
+  /* botões de propriedade: largura e escala vêm de uma mola (--v) */
+  .pb { width: calc(var(--c-btn) * var(--v, 0)); margin-left: calc(4px * var(--v, 0)); opacity: clamp(0, var(--v, 0), 1); min-width: 0; }
+  .pb:first-child { margin-left: 0; }
+  .pb__i { display: grid; place-items: center; transform: scale(var(--v, 0)); }
+  .pb .swatch { width: 26px; height: 26px; border-radius: var(--r-chip); background: var(--sw); box-shadow: 0 0 0 2px var(--tool-bg), 0 0 0 3.5px var(--tool-fg-dim); }
+  .pb[aria-expanded="true"] .swatch { box-shadow: 0 0 0 2px var(--tool-active-bg), 0 0 0 3.5px var(--tool-active-fg); }
+  .pb .aa { font-family: var(--font-display); font-weight: 700; line-height: 1; }
+
+  /* ── Blob ── */
+  .tb-blob { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; filter: drop-shadow(0 10px 18px var(--c-shadow)) drop-shadow(0 2px 3px var(--c-shadow)); }
+  .tb-blob path { fill: var(--tool-bg); }
+  .tb-menu { position: absolute; z-index: 5; left: 0; top: 0; width: 0; height: 0; overflow: hidden; display: none; transform-origin: 50% 100%; color: var(--tool-fg); pointer-events: auto; }
+  .tb-pane { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: max-content; padding: var(--s-4); display: flex; gap: var(--s-2); opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+  .tb-pane.is-on { opacity: 1; visibility: visible; transition-delay: 0s; }
+  .op { width: 48px; height: 48px; border-radius: var(--r-chip); display: grid; place-items: center; color: var(--tool-fg-dim); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+  .op:hover { background: var(--c-hover); color: var(--tool-fg); }
+  .op[aria-checked="true"] { background: var(--tool-active-bg); color: var(--tool-active-fg); }
+  .op:active { transform: scale(.94); }
+  .op .swatch { width: 28px; height: 28px; border-radius: var(--r-chip); background: var(--sw); box-shadow: inset 0 0 0 0 transparent, 0 0 0 2px var(--tool-bg), 0 0 0 3.5px var(--tool-fg-dim); }
+  .op[aria-checked="true"] .swatch { box-shadow: 0 0 0 2px var(--tool-active-bg), 0 0 0 3.5px var(--tool-active-fg); }
+  .op .aa { font-family: var(--font-display); font-weight: 700; line-height: 1; }
+  .tb-menu :focus-visible { outline: 2px solid var(--tool-active-bg); outline-offset: 2px; }
+
+  /* ── Quadro ── */
+  .tb-stage { display: block; padding: 0; min-height: 820px; }
+  .tb-board { position: absolute; inset: 0; touch-action: none; overflow: hidden; }
+  .tb-board[data-tool="pencil"], .tb-board[data-tool="shape"] { cursor: crosshair; }
+  .tb-board[data-tool="note"], .tb-board[data-tool="text"] { cursor: cell; }
+  .tb-board[data-tool="eraser"] { cursor: not-allowed; }
+  .tb-board[data-tool="eraser"] .tb-draw * { pointer-events: all; }
+  .tb-board[data-tool="hand"] { cursor: grab; } .tb-board[data-tool="hand"].is-pan { cursor: grabbing; }
+  .tb-world { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+  .tb-draw { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+  .tb-hint { position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%); text-align: center; color: var(--ink-2); font-size: var(--fs-14); pointer-events: none; display: grid; gap: var(--s-1); transition: opacity var(--dur-2) var(--ease-out); }
+  .tb-hint strong { font-family: var(--font-display); font-size: var(--fs-20); color: var(--ink); letter-spacing: var(--track-display); }
+  .tb-hint.is-off { opacity: 0; }
+  .item { position: absolute; pointer-events: none; border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2); font-size: var(--fs-14); display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); user-select: none; max-width: 240px; }
+  .tb-board[data-tool="select"] .item { pointer-events: auto; cursor: grab; }
+  .item.is-sel { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .ico-ink { color: var(--ink-2); }
+  .item small { display: block; color: var(--ink-2); font-size: var(--fs-12); }
+  .item b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+  .item--img { padding: 0; overflow: hidden; } .item--img img { display: block; max-width: 200px; max-height: 160px; }
+  .item--note { background: var(--nb); color: var(--nf); width: 156px; min-height: 112px; flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+  .item--note .grip { height: 22px; cursor: grab; flex: none; display: grid; place-items: center; }
+  .item--note .grip::after { content: ""; width: 24px; height: 3px; border-radius: var(--r-chip); background: currentColor; opacity: .3; }
+  .item--note .txt { padding: 0 var(--s-3) var(--s-3); outline: none; user-select: text; flex: 1; min-height: 70px; font-size: var(--fs-14); }
+  .item--text { background: transparent; box-shadow: none; padding: var(--s-1) var(--s-2); }
+  .item--text .txt { outline: none; user-select: text; min-width: 60px; font-family: var(--font-display); font-weight: 600; color: var(--tc); font-size: var(--ts); }
+  .item--text.is-sel { outline-offset: 0; }
+  /* campo de link flutuante */
+  .lf { position: absolute; z-index: 7; opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+  .lf.is-on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .lf__pill { display: flex; align-items: center; gap: var(--s-3); height: 52px; width: 300px; padding: 0 var(--s-5); background: var(--surface); border-radius: var(--r-chip); box-shadow: var(--e2); transition: box-shadow var(--dur-2) var(--ease-out); }
+  .lf__pill:focus-within { box-shadow: var(--e2), 0 0 0 4px color-mix(in srgb, var(--ink) 10%, transparent); }
+  .lf__pill svg { color: var(--ink-3); flex: none; }
+  .lf__pill input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-14); height: 100%; }
+  .lf__pill input::placeholder { color: var(--ink-3); }
+  .lf__add { position: absolute; left: calc(100% + 10px); top: 0; height: 52px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-weight: 500; font-size: var(--fs-14); display: flex; align-items: center; white-space: nowrap; box-shadow: var(--e2); }
+  .lf__add:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .tb-mock { position: absolute; left: var(--s-5); top: var(--s-5); z-index: 3; }
+  .tb-tools { margin-top: var(--s-4); display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-6); align-items: center; font-size: var(--fs-14); color: var(--ink-2); }
+  .tb-tools label { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .tb-tools input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; }
+  .readout { margin-top: var(--s-3); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); background: var(--surface-2); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); overflow-x: auto; white-space: pre; }
+  .demo { background: var(--bg); border-radius: var(--r-card); padding: var(--s-5); width: 100%; display: grid; place-items: center; min-height: 112px; }
+  .demo .tb-pill { position: relative; }
+  .demo .tb-btn[data-tip]::after { display: none; }
+  .demo--lf { padding-top: var(--s-7); padding-bottom: var(--s-7); }
+  .demo--lf .lf { position: relative; opacity: 1; visibility: visible; transform: none; }
+  .wide-state .demo { padding: var(--s-3); }
+  .note { font-size: var(--fs-14); color: var(--ink-2); max-width: 62ch; }
+  .spec-list { margin: 0; padding-left: 1.1em; color: var(--ink-2); display: grid; gap: var(--s-2); max-width: 72ch; }
+  .spec { max-width: 1440px; }
+  .stage--bg { background: var(--surface-2); box-shadow: none; }
+  @media (min-width: 760px) { .wide-state { grid-column: span 2; } }
+  @media (min-width: 2200px) { .spec { max-width: 1800px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shapes" viewBox="0 0 24 24"><rect x="4" y="4" width="9.6" height="9.6" rx="2.4"/><circle cx="16.2" cy="16.2" r="4.6"/></symbol>
+  <symbol id="i-bd-solid" viewBox="0 0 24 24"><rect x="3" y="10.4" width="18" height="3.2" rx="1.6" stroke-width="0"/></symbol>
+  <symbol id="i-bd-dashed" viewBox="0 0 24 24"><rect x="2.5" y="10.4" width="5" height="3.2" rx="1.6" stroke-width="0"/><rect x="9.5" y="10.4" width="5" height="3.2" rx="1.6" stroke-width="0"/><rect x="16.5" y="10.4" width="5" height="3.2" rx="1.6" stroke-width="0"/></symbol>
+  <symbol id="i-bd-dotted" viewBox="0 0 24 24"><circle cx="4.5" cy="12" r="1.9" stroke-width="0"/><circle cx="9.8" cy="12" r="1.9" stroke-width="0"/><circle cx="15.1" cy="12" r="1.9" stroke-width="0"/><circle cx="20.4" cy="12" r="1.9" stroke-width="0"/></symbol>
+  <symbol id="i-fill-none" viewBox="0 0 24 24"><path fill-rule="evenodd" stroke-width="0" d="M7.5 4.5h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zm0 2a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1z"/></symbol>
+  <symbol id="i-fill-solid" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3" stroke-width="0"/></symbol>
+  <symbol id="i-fill-soft" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3" stroke-width="0" opacity=".38"/><path fill-rule="evenodd" stroke-width="0" d="M7.5 4.5h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zm0 2a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1z"/></symbol>
+</svg>
+
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Cromo flutuante · central de ferramentas</p>
+  <h1>Central de ferramentas e menu blob</h1>
+  <p class="spec__lead">Pílula escura deitada, no estilo da ref 17, com uma segunda faixa ao lado esquerdo: um botão por propriedade da ferramenta. Cada botão abre um blob só com as opções daquela propriedade.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Escolha o lápis (P), as formas (R) ou o texto (T) e veja a faixa de propriedades crescer à esquerda. Clique num botão de propriedade para abrir o blob dele; clique em outro e o blob migra. Desenhe no quadro. Atalhos: V, H, P, E, R, N, T; Esc fecha o blob; Delete apaga o item selecionado. O botão de link abre o campo de link.</p>
+    <div class="stage stage--bg tb-stage" id="stage">
+      <span class="tag tag--mock tb-mock">mock: quadro local, nada é salvo</span>
+      <div class="tb-board" id="board" data-tool="select">
+        <div class="tb-hint" id="hint"><strong>Quadro vazio</strong><span>Escolha uma ferramenta embaixo e comece.</span></div>
+        <div class="tb-world" id="world"><svg class="tb-draw" id="draw" aria-hidden="true"></svg></div>
+      </div>
+
+      <svg class="tb-blob" id="blob" aria-hidden="true"><defs><filter id="goo" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2000" height="1600" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="6.5"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -12"/></filter></defs><g id="blob-goo" filter="url(#goo)"><path id="neck"/><g id="blob-g"><path id="body"/></g></g></svg>
+      <div class="tb-menu" id="menu" role="group" aria-label="Opções da propriedade"></div>
+
+      <div class="lf" id="lf"><div class="lf__pill"><i data-icon="link" data-size="20"></i><input type="text" inputmode="url" placeholder="Cole um endereço" aria-label="Endereço do link" autocomplete="off"></div><button class="lf__add" type="button"><span>Adicionar</span></button></div>
+
+      <div class="tb-dock" id="dock">
+        <div class="tb-pill tb-props" id="props" role="toolbar" aria-label="Propriedades da ferramenta" data-empty="true"></div>
+        <div class="tb-pill tb-central" id="central" role="toolbar" aria-label="Ferramentas do whiteboard">
+          <button class="tb-btn" data-tool="select" data-key="v" data-tip="Selecionar (V)" aria-label="Selecionar" aria-pressed="true" type="button"><i data-icon="select" data-size="24"></i></button>
+          <button class="tb-btn" data-tool="hand" data-key="h" data-tip="Mão (H)" aria-label="Mão" aria-pressed="false" type="button"><i data-icon="hand" data-size="24"></i></button>
+          <button class="tb-btn" data-tool="pencil" data-key="p" data-tip="Lápis (P)" aria-label="Lápis" aria-pressed="false" type="button"><i data-icon="pencil" data-size="24"></i></button>
+          <button class="tb-btn" data-tool="eraser" data-key="e" data-tip="Borracha (E)" aria-label="Borracha" aria-pressed="false" type="button"><i data-icon="eraser" data-size="24"></i></button>
+          <button class="tb-btn" data-tool="shape" data-key="r" data-tip="Formas (R)" aria-label="Formas" aria-pressed="false" type="button"><svg class="i"><use href="#i-shapes"/></svg></button>
+          <button class="tb-btn" data-tool="note" data-key="n" data-tip="Post-it (N)" aria-label="Post-it" aria-pressed="false" type="button"><i data-icon="note" data-size="24"></i></button>
+          <button class="tb-btn" data-tool="text" data-key="t" data-tip="Texto (T)" aria-label="Texto" aria-pressed="false" type="button"><i data-icon="text" data-size="24"></i></button>
+          <span class="tb-gap"></span>
+          <button class="tb-btn" data-act="image" data-tip="Imagem" aria-label="Adicionar imagem" type="button"><i data-icon="image" data-size="24"></i></button>
+          <button class="tb-btn" data-act="folder" data-tip="Pasta" aria-label="Adicionar pasta" type="button"><i data-icon="folder" data-size="24"></i></button>
+          <button class="tb-btn" data-act="file" data-tip="Arquivo" aria-label="Adicionar arquivo" type="button"><i data-icon="file" data-size="24"></i></button>
+          <button class="tb-btn" data-act="link" data-tip="Link" aria-label="Adicionar link" aria-haspopup="true" aria-expanded="false" type="button"><i data-icon="link" data-size="24"></i></button>
+        </div>
+      </div>
+      <input type="file" id="f-image" accept="image/*" hidden>
+      <input type="file" id="f-file" hidden>
+    </div>
+    <div class="tb-tools">
+      <label><input type="checkbox" id="t-slow"> Câmera lenta</label>
+      <button class="btn btn--ghost" type="button" id="t-clear" style="height:36px">Limpar quadro</button>
+    </div>
+    <div class="readout" id="readout" aria-live="off">ferramenta: select</div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Botões das duas faixas, opções do blob e campo de link, fixos para revisão.</p>
+    <div class="grid">
+      <div class="state"><span class="state__label">Botão: repouso, hover, foco, ativo</span><div class="demo"><div class="tb-pill" role="img" aria-label="Exemplo"><span class="tb-btn"><i data-icon="pencil" data-size="24"></i></span><span class="tb-btn is-hover"><i data-icon="eraser" data-size="24"></i></span><span class="tb-btn is-focus"><svg class="i"><use href="#i-shapes"/></svg></span><span class="tb-btn" aria-pressed="true"><i data-icon="select" data-size="24"></i></span></div></div></div>
+      <div class="state"><span class="state__label">Botão desabilitado</span><div class="demo"><div class="tb-pill" role="img" aria-label="Exemplo"><span class="tb-btn" style="opacity:.4"><i data-icon="image" data-size="24"></i></span></div></div>
+        <span class="note">Imagem, arquivo e link ficam assim quando não há projeto aberto.</span></div>
+      <div class="state wide-state"><span class="state__label">Faixa de propriedades da forma: valor atual em cada botão</span><div class="demo"><div class="tb-pill" role="img" aria-label="Exemplo" id="demo-props"></div></div></div>
+      <div class="state wide-state"><span class="state__label">Blob de uma propriedade (cor) e de outra (forma)</span><div class="demo" id="demo-panes"></div></div>
+      <div class="state wide-state"><span class="state__label">Campo de link: vazio, texto inválido, link válido com Adicionar</span><div class="demo demo--lf" style="grid-auto-flow:column;gap:var(--s-8);justify-content:space-evenly" id="demo-lf"></div></div>
+    </div>
+    <p class="note" style="margin-top:var(--s-5)">Vazio: o quadro mostra "Quadro vazio" até o primeiro item. Erro e carregando: o seletor de arquivo é nativo e imagem local não espera rede.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="spec-list">
+      <li>Ícones preenchidos e arredondados nas duas faixas. Central deitada em pílula escura (<code>--tool-bg</code>), item ativo num círculo claro (<code>--tool-active-bg</code>), rótulo em pílula escura abaixo no hover (300 ms de espera) e no foco (imediato).</li>
+      <li>Faixa de propriedades: fica literalmente à esquerda da central e cresce para a esquerda. As propriedades variam por ferramenta: lápis (cor, espessura), borracha (espessura), formas (forma, cor, espessura, borda, preenchimento), post-it (cor), texto (tamanho, cor); selecionar e mão não têm propriedades e a faixa some. Cada botão é uma mola curta (rigidez 260, amortecimento 20) que controla largura, escala e opacidade, com 35 ms entre botões, então ao trocar de ferramenta os itens entram e saem com um pequeno pulo.</li>
+      <li>Cada botão mostra o valor atual como ícone: a forma, a cor como amostra preenchida, a espessura como barra, a borda como traço, o preenchimento como quadrado e o tamanho como "A".</li>
+      <li>Blob: gesto-assinatura, overshoot permitido. Cinco molas via <code>ArmesMotion.spring</code> desenham um SVG a cada quadro: separação (170 / 10,5, com impulso inicial), altura (210 / 14), largura (150 / 12), base e corpo. Sobe como gota estreita e alta. O corpo, uma corrente de nove gotas e a própria faixa de propriedades passam juntos por um filtro de fusão (blur e limiar), então a ligação é líquida de verdade: o pescoço nasce da borda da faixa, afina e estica no overshoot, balança de lado com a velocidade e assenta com cantos côncavos que se formam sozinhos. Fechar usa molas quase críticas (260 a 300 / 26 a 30).</li>
+      <li>O blob contém só as opções da propriedade clicada. Trocar de propriedade migra a base com mola firme (260 / 22) e o corpo com mola mole (140 / 12), que fica para trás, inclina até 6° e muda de tamanho; o conteúdo troca com fade de 200 ms. Trocar de ferramenta mantém o blob só se a propriedade existe na nova ferramenta.</li>
+      <li>Campo de link: pílula flutuante sem moldura pesada; o foco é um anel suave. O botão Adicionar não existe até o texto ser um link válido; então é cuspido pelo lado direito do input com o motor de buraco negro (<code>blackhole.js</code>), assenta ao lado e, se o link deixa de ser válido, é sugado de volta.</li>
+      <li>Teclado: Tab entra em cada faixa; setas esquerda e direita movem o foco; Enter ou espaço ativam. No blob, as setas movem a seleção. <code>prefers-reduced-motion</code>: sem mola; o blob aparece no tamanho final com fade.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Selecionar ferramenta (cliques e atalhos V, H, P, E, R, N, T) <span class="tag tag--prop">proposto</span></dt><dd>Estado local do whiteboard <code>tool</code>. Sem rota.</dd>
+      <dt>Opções de cada propriedade (forma, cor, espessura, borda, preenchimento, tamanho) <span class="tag tag--prop">proposto</span></dt><dd>Estado local por ferramenta; o que é criado no quadro entra em <code>PUT /api/projects/:id/board</code> (visão 8-f).</dd>
+      <dt>Post-it e texto <span class="tag tag--prop">proposto</span></dt><dd>Cria o item no quadro local; persiste com o mesmo <code>PUT</code>.</dd>
+      <dt>Borracha <span class="tag tag--prop">proposto</span></dt><dd>Remove traços e formas sob o ponteiro (estado local; persiste com o mesmo <code>PUT</code>).</dd>
+      <dt>Imagem e arquivo <span class="tag tag--mock">mock</span></dt><dd>Abrem o seletor nativo; o resultado vira cartão local. Upload real é <code>POST /api/projects/:id/files</code> (proposto, visão 8-j).</dd>
+      <dt>Pasta <span class="tag tag--mock">mock</span></dt><dd>Cria um cartão de pasta vazio no quadro local.</dd>
+      <dt>Link + Adicionar <span class="tag tag--prop">proposto</span></dt><dd>Vira cartão de link no quadro e depois referência de contexto (<code>refs</code> de <code>POST /api/message</code>).</dd>
+      <dt>Esc, Delete, arrastar itens <span class="tag tag--prop">proposto</span></dt><dd>Estado local do whiteboard.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/icons.js"></script>
+<script src="../../shared/motion.js"></script>
+<script src="blackhole.js"></script>
+<script>
+(function () {
+  const M = window.ArmesMotion;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const stage = $("#stage"), central = $("#central"), props = $("#props"), menu = $("#menu"), board = $("#board"), world = $("#world"), draw = $("#draw");
+  const bodyP = $("#body"), neckP = $("#neck"), blobG = $("#blob-g");
+  const NS = "http://www.w3.org/2000/svg";
+
+  // ── dados: propriedades por ferramenta ──
+  const COLORS = ["ink", "blue", "green", "orange", "red", "violet", "yellow"];
+  const CNAME = { ink: "Tinta", blue: "Azul", green: "Verde", orange: "Laranja", red: "Vermelho", violet: "Violeta", yellow: "Amarelo" };
+  const cv = (k) => (k === "ink" ? "var(--ink)" : "var(--a-" + k + ")");
+  const ORDER = ["shape", "size", "color", "width", "border", "fill"];
+  const TOOL_PROPS = { select: [], hand: [], pencil: ["color", "width"], eraser: ["width"], shape: ["shape", "color", "width", "border", "fill"], note: ["color"], text: ["size", "color"] };
+  const LABEL = { shape: "Forma", size: "Tamanho do texto", color: "Cor", width: "Espessura", border: "Borda", fill: "Preenchimento" };
+  const OPTS = { color: COLORS, width: [2, 4, 8, 14], shape: ["rect", "ellipse", "diamond", "line", "arrow"], border: ["solid", "dashed", "dotted"], fill: ["none", "solid", "soft"], size: [14, 20, 28, 40] };
+  const OLABEL = { rect: "Retângulo", ellipse: "Elipse", diamond: "Losango", line: "Linha", arrow: "Seta", solid: "Sólida", dashed: "Tracejada", dotted: "Pontilhada", none: "Nenhum", soft: "Suave" };
+  const ST = {
+    tool: "select", pan: { x: 0, y: 0 }, sel: null,
+    v: { pencil: { color: "ink", width: 4 }, eraser: { width: 14 }, shape: { shape: "rect", color: "ink", width: 2, border: "solid", fill: "none" }, note: { color: "yellow" }, text: { size: 20, color: "ink" } },
+  };
+  const val = (prop) => (ST.v[ST.tool] || {})[prop];
+  const dashArr = (d, w) => (d === "dashed" ? w * 3 + 4 + " " + (w * 2 + 3) : d === "dotted" ? "0.1 " + (w * 2 + 3) : "none");
+
+  function iconFor(prop, value) {
+    if (prop === "color") return '<span class="swatch" style="--sw:' + cv(value) + '"></span>';
+    if (prop === "width") { const t = { 2: 2, 4: 3.6, 8: 6, 14: 9 }[value] || 3; return '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="' + (12 - t / 2) + '" width="18" height="' + t + '" rx="' + t / 2 + '" stroke-width="0"/></svg>'; }
+    if (prop === "shape") return ArmesIcons.svg("shape-" + value, { size: 24 });
+    if (prop === "border") return '<svg class="i"><use href="#i-bd-' + value + '"/></svg>';
+    if (prop === "fill") return '<svg class="i"><use href="#i-fill-' + value + '"/></svg>';
+    if (prop === "size") return '<span class="aa" style="font-size:' + (8 + value * 0.34) + 'px">A</span>';
+    return "";
+  }
+
+  // ── faixa de propriedades (pool de botões com mola) ──
+  const pbs = {}, vs = {};
+  ORDER.forEach((p) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tb-btn pb"; b.dataset.prop = p; b.dataset.tip = LABEL[p];
+    b.setAttribute("aria-label", LABEL[p]); b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-controls", "menu");
+    b.innerHTML = '<span class="pb__i"></span>'; b.inert = true; b.setAttribute("aria-hidden", "true");
+    props.appendChild(b); pbs[p] = b;
+    vs[p] = M.springValue(0, { stiffness: 260, damping: 20 }, (v) => { b.style.setProperty("--v", Math.max(0, v)); const hid = v < 0.04; if (b.inert !== hid) { b.inert = hid; b.setAttribute("aria-hidden", hid); } if (openState) drawBlob(); });
+  });
+  const pv = M.springValue(0, { stiffness: 260, damping: 24 }, (v) => { props.style.setProperty("--pv", clamp(v, 0, 1)); props.dataset.empty = v < 0.02; if (openState) drawBlob(); });
+  function refreshIcons() { ORDER.forEach((p) => { const v = val(p); if (v !== undefined) $(".pb__i", pbs[p]).innerHTML = iconFor(p, v); }); }
+  function showProps(tool) {
+    const list = TOOL_PROPS[tool]; let i = 0;
+    ORDER.forEach((p) => { const on = list.includes(p); const d = on ? i++ * 35 : 0; setTimeout(() => vs[p].to(on ? 1 : 0), d); });
+    pv.to(list.length ? 1 : 0);
+    refreshIcons();
+  }
+
+  // ── painéis do blob (uma propriedade por vez) ──
+  const panes = {};
+  ORDER.forEach((p) => {
+    const pane = document.createElement("div"); pane.className = "tb-pane"; pane.dataset.pane = p; pane.setAttribute("role", "radiogroup"); pane.setAttribute("aria-label", LABEL[p]);
+    OPTS[p].forEach((o) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "op"; b.setAttribute("role", "radio"); b.dataset.value = o;
+      b.setAttribute("aria-label", p === "color" ? CNAME[o] : p === "width" ? o + " pixels" : p === "size" ? o + " pixels" : OLABEL[o] || o);
+      b.title = b.getAttribute("aria-label"); b.innerHTML = iconFor(p, p === "width" || p === "size" ? o : o);
+      b.addEventListener("click", () => { const v = typeof OPTS[p][0] === "number" ? +o : o; ST.v[ST.tool][p] = v; syncPanes(); refreshIcons(); readout(); });
+      pane.appendChild(b);
+    });
+    menu.appendChild(pane); panes[p] = pane;
+  });
+  function syncPanes() {
+    ORDER.forEach((p) => { const cur = val(p); $$(".op", panes[p]).forEach((b) => { const on = String(cur) === b.dataset.value; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; }); });
+  }
+  menu.addEventListener("keydown", (e) => {
+    const b = e.target.closest(".op"); if (!b) return;
+    const arr = $$(".op", b.parentNode), i = arr.indexOf(b); let n = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") n = arr[(i + 1) % arr.length]; else if (e.key === "ArrowLeft" || e.key === "ArrowUp") n = arr[(i - 1 + arr.length) % arr.length];
+    if (n) { e.preventDefault(); n.focus(); n.click(); }
+  });
+
+  // ── molas do blob ──
+  function Sp(initial) {
+    let x = initial, v = 0, ctl = null;
+    return {
+      get x() { return x; }, get v() { return v; },
+      to(t, o, kick) { if (ctl) ctl.stop(); ctl = M.spring(x, t, Object.assign({}, o, { velocity: v + (kick || 0) }), (nx, nv) => { x = nx; v = nv; drawBlob(); }); },
+      jump(n) { if (ctl) ctl.stop(); x = n; v = 0; },
+    };
+  }
+  const yS = Sp(0), hS = Sp(0), wS = Sp(0), cb = Sp(0), cm = Sp(0);
+  const P = { open: { y: [170, 10.5], h: [210, 14], w: [150, 12], cb: [260, 22], cm: [140, 12] }, close: { y: [260, 26], h: [300, 30], w: [300, 30] } };
+  const slow = $("#t-slow");
+  const sc = (a) => { const k = slow.checked ? 0.4 : 1; return { stiffness: a[0] * k * k, damping: a[1] * k }; };
+  let openState = false, menuProp = null, curH = 1, lastTarget = 0, baseT = 0;
+  const G = 26;
+  const cx = (b) => { const sr = stage.getBoundingClientRect(), r = b.getBoundingClientRect(); return r.left - sr.left + r.width / 2; };
+  function showPane(p) { Object.entries(panes).forEach(([k, el]) => { el.classList.toggle("is-on", k === p); el.inert = k !== p; }); }
+  function setExpanded() { ORDER.forEach((p) => pbs[p].setAttribute("aria-expanded", openState && menuProp === p)); }
+
+  function openMenu(prop) {
+    const pane = panes[prop]; menu.style.display = "block"; showPane(prop); syncPanes();
+    const W = pane.offsetWidth, H = pane.offsetHeight, c = cx(pbs[prop]);
+    curH = H; lastTarget = c;
+    if (!openState) {
+      openState = true; menuProp = prop; cb.jump(c); baseT = c; cm.jump(c);
+      hS.to(H, sc(P.open.h)); wS.to(W, sc(P.open.w)); yS.to(1, sc(P.open.y), 1.6);
+    } else {
+      menuProp = prop; baseT = c; cb.to(c, sc(P.open.cb)); cm.to(c, sc(P.open.cm)); hS.to(H, sc(P.open.h)); wS.to(W, sc(P.open.w)); yS.to(1, sc(P.open.y));
+    }
+    setExpanded();
+  }
+  function closeMenu() {
+    if (!openState) return;
+    openState = false; setExpanded();
+    yS.to(0, sc(P.close.y)); hS.to(0, sc(P.close.h)); wS.to(0, sc(P.close.w));
+  }
+  function rr(l, t, w, h, r) {
+    return "M" + (l + r) + " " + t + "H" + (l + w - r) + "A" + r + " " + r + " 0 0 1 " + (l + w) + " " + (t + r) + "V" + (t + h - r) + "A" + r + " " + r + " 0 0 1 " + (l + w - r) + " " + (t + h) +
+      "H" + (l + r) + "A" + r + " " + r + " 0 0 1 " + l + " " + (t + h - r) + "V" + (t + r) + "A" + r + " " + r + " 0 0 1 " + (l + r) + " " + t + "Z";
+  }
+  // Líquido de verdade: o corpo, uma corrente de gotas entre o botão e o corpo e a própria faixa de
+  // propriedades são desenhados juntos num filtro de fusão (blur + limiar). Onde duas formas ficam
+  // perto, elas se fundem sozinhas, com cantos côncavos, e quando se afastam o pescoço afina e estica.
+  const NODES = 9, NECK = 11, ROOT = 15;
+  const circ = (x, y, rad) => "M" + (x - rad) + " " + y + "a" + rad + " " + rad + " 0 1 0 " + 2 * rad + " 0a" + rad + " " + rad + " 0 1 0 " + -2 * rad + " 0Z";
+  const ss = (t) => t * t * (3 - 2 * t);
+  function drawBlob() {
+    const sr = stage.getBoundingClientRect(), br = props.getBoundingClientRect();
+    const pl = br.left - sr.left, pt = br.top - sr.top, pw = br.width, ph = br.height, SW = sr.width;
+    const y = Math.max(0, yS.x), h = Math.max(0, hS.x), w = Math.max(0, wS.x);
+    if (!openState && h < 0.8 && y < 0.03) { bodyP.removeAttribute("d"); neckP.removeAttribute("d"); menu.style.display = "none"; return; }
+    if (openState && menuProp) { // a base acompanha o botão (a faixa se move ao trocar de ferramenta)
+      const c = cx(pbs[menuProp]);
+      if (Math.abs(c - baseT) > 0.5) { baseT = c; cb.to(c, sc(P.open.cb)); }
+      if (Math.abs(c - lastTarget) > 2) { lastTarget = c; cm.to(c, sc(P.open.cm)); }
+    }
+    const dist = G * y, bot = pt - dist, top = bot - h;
+    const left = clamp(cm.x - w / 2, 8, Math.max(8, SW - 8 - w));
+    const r = Math.min(26, w / 2, h / 2);
+    const rot = clamp(cm.v * -0.003, -6, 6), pivX = left + w / 2;
+    blobG.setAttribute("transform", "rotate(" + rot + " " + pivX + " " + bot + ")");
+    bodyP.setAttribute("d", rr(left, top, w, h, r));
+    // a faixa entra na fusão, então a base do pescoço é a própria borda dela
+    let d = rr(pl, pt, pw, ph, Math.min(ph / 2, pw / 2));
+    const ax = cb.x, bx = clamp(cm.x, left + r + 8, left + Math.max(r + 8, w - r - 8));
+    const grow = clamp(dist / (G * 0.5), 0, 1) * clamp(Math.min(w, h) / 34, 0, 1);
+    if (grow > 0.02 && dist > 1) {
+      const neck = NECK * (1 - 0.6 * clamp((dist - G) / (G * 0.8), 0, 1)) * grow, end = ROOT * grow;
+      const swing = clamp(cm.v * -0.02, -14, 14), y0 = pt + 5, y1 = bot - 5;
+      for (let i = 0; i <= NODES; i++) {
+        const t = i / NODES, bump = 1 - Math.sin(Math.PI * t), rad = neck + (end - neck) * bump * bump;
+        d += circ(ax + (bx - ax) * ss(t) + swing * Math.sin(Math.PI * t), y0 + (y1 - y0) * t, Math.max(0.5, rad));
+      }
+    }
+    neckP.setAttribute("d", d);
+    menu.style.left = left + "px"; menu.style.top = top + "px"; menu.style.width = w + "px"; menu.style.height = h + "px";
+    menu.style.borderRadius = r + "px"; menu.style.transform = "rotate(" + rot + "deg)";
+    menu.style.opacity = clamp((h / curH - 0.6) / 0.35, 0, 1);
+    menu.style.pointerEvents = openState && h > curH * 0.7 ? "auto" : "none";
+  }
+  new ResizeObserver(() => { if (openState && menuProp) { const c = cx(pbs[menuProp]); cb.jump(c); cm.jump(c); lastTarget = baseT = c; } drawBlob(); }).observe(stage);
+
+  // ── ferramentas ──
+  const tbtn = (t) => $('.tb-btn[data-tool="' + t + '"]', central);
+  function setTool(t) {
+    ST.tool = t; board.dataset.tool = t;
+    $$(".tb-btn[data-tool]", central).forEach((x) => x.setAttribute("aria-pressed", x.dataset.tool === t));
+    if (t !== "select") select(null);
+    closeLink();
+    showProps(t);
+    if (openState && !TOOL_PROPS[t].includes(menuProp)) closeMenu(); else if (openState) { syncPanes(); }
+    readout();
+  }
+  props.addEventListener("click", (e) => {
+    const b = e.target.closest(".pb"); if (!b) return;
+    const p = b.dataset.prop;
+    if (openState && menuProp === p) closeMenu(); else openMenu(p);
+  });
+
+  // ── quadro ──
+  const hint = $("#hint"); const used = () => hint.classList.add("is-off");
+  function wpt(e) { const r = board.getBoundingClientRect(); return [e.clientX - r.left - ST.pan.x, e.clientY - r.top - ST.pan.y]; }
+  function applyPan() { world.style.transform = "translate(" + ST.pan.x + "px," + ST.pan.y + "px)"; }
+  function styleEl(el, o, fill, open) {
+    el.style.stroke = cv(o.color); el.style.strokeWidth = o.width; el.style.strokeDasharray = dashArr(o.border || "solid", o.width);
+    el.setAttribute("stroke-linecap", "round"); el.setAttribute("stroke-linejoin", "round");
+    el.style.fill = fill && fill !== "none" && !open ? cv(o.color) : "none"; el.style.fillOpacity = fill === "soft" ? 0.18 : 1;
+  }
+  let cur = null, drag = null;
+  function erase(e) { const t = document.elementFromPoint(e.clientX, e.clientY); if (t && t !== draw && draw.contains(t)) t.remove(); }
+  board.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".item") || e.button !== 0) return;
+    const t = ST.tool, [x, y] = wpt(e);
+    if (t === "select") { select(null); return; }
+    if (t === "hand") { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: ST.pan.x, oy: ST.pan.y }; board.classList.add("is-pan"); board.setPointerCapture(e.pointerId); return; }
+    if (t === "note") { addItem("note", { x: x - 78, y: y - 20 }); setTool("select"); return; }
+    if (t === "text") { addItem("text", { x: x - 10, y: y - 14 }); setTool("select"); return; }
+    board.setPointerCapture(e.pointerId);
+    if (t === "eraser") { cur = { kind: "erase" }; erase(e); return; }
+    if (t === "pencil") {
+      const p = document.createElementNS(NS, "path"); styleEl(p, ST.v.pencil, "none", true); draw.appendChild(p);
+      cur = { kind: "pencil", el: p, pts: [[x, y]] }; p.setAttribute("d", "M" + x + " " + y + "L" + x + " " + y);
+    } else if (t === "shape") {
+      const k = ST.v.shape.shape, line = k === "line" || k === "arrow";
+      const el = document.createElementNS(NS, k === "diamond" ? "polygon" : line ? "path" : k); styleEl(el, ST.v.shape, ST.v.shape.fill, line); draw.appendChild(el);
+      cur = { kind: "shape", shape: k, el, x0: x, y0: y, wd: ST.v.shape.width };
+    }
+    used();
+  });
+  board.addEventListener("pointermove", (e) => {
+    if (drag && drag.kind === "pan") { ST.pan.x = drag.ox + e.clientX - drag.sx; ST.pan.y = drag.oy + e.clientY - drag.sy; applyPan(); return; }
+    if (!cur) return;
+    if (cur.kind === "erase") { erase(e); return; }
+    const [x, y] = wpt(e);
+    if (cur.kind === "pencil") {
+      cur.pts.push([x, y]); const p = cur.pts; let d = "M" + p[0][0] + " " + p[0][1];
+      for (let i = 1; i < p.length - 1; i++) { const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; d += "Q" + p[i][0] + " " + p[i][1] + " " + mx + " " + my; }
+      cur.el.setAttribute("d", d + "L" + x + " " + y);
+    } else {
+      const l = Math.min(cur.x0, x), t = Math.min(cur.y0, y), w = Math.abs(x - cur.x0), h = Math.abs(y - cur.y0), el = cur.el;
+      if (cur.shape === "rect") { el.setAttribute("x", l); el.setAttribute("y", t); el.setAttribute("width", w); el.setAttribute("height", h); el.setAttribute("rx", Math.min(12, w / 4, h / 4)); }
+      else if (cur.shape === "ellipse") { el.setAttribute("cx", l + w / 2); el.setAttribute("cy", t + h / 2); el.setAttribute("rx", w / 2); el.setAttribute("ry", h / 2); }
+      else if (cur.shape === "diamond") el.setAttribute("points", (l + w / 2) + "," + t + " " + (l + w) + "," + (t + h / 2) + " " + (l + w / 2) + "," + (t + h) + " " + l + "," + (t + h / 2));
+      else {
+        let d = "M" + cur.x0 + " " + cur.y0 + "L" + x + " " + y;
+        if (cur.shape === "arrow") { const a = Math.atan2(y - cur.y0, x - cur.x0), hh = 12 + cur.wd * 1.5; d += "M" + (x - hh * Math.cos(a - 0.5)) + " " + (y - hh * Math.sin(a - 0.5)) + "L" + x + " " + y + "L" + (x - hh * Math.cos(a + 0.5)) + " " + (y - hh * Math.sin(a + 0.5)); }
+        el.setAttribute("d", d);
+      }
+      cur.w = w; cur.h = h;
+    }
+  });
+  const end = () => {
+    if (drag) { drag = null; board.classList.remove("is-pan"); }
+    if (cur) { if (cur.kind === "shape" && (cur.w || 0) < 4 && (cur.h || 0) < 4) cur.el.remove(); cur = null; readout("traço, forma ou borracha aplicado (estado local)"); }
+  };
+  board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
+
+  let seq = 0;
+  function select(el) { if (ST.sel) ST.sel.classList.remove("is-sel"); ST.sel = el; if (el) el.classList.add("is-sel"); }
+  function addItem(kind, o) {
+    o = o || {}; const el = document.createElement("div"); el.className = "item item--" + kind; el.dataset.id = ++seq;
+    const br = board.getBoundingClientRect();
+    const x = o.x != null ? o.x : br.width / 2 - ST.pan.x - 90 + (seq % 5) * 18, y = o.y != null ? o.y : br.height * 0.3 - ST.pan.y + (seq % 5) * 18;
+    el.style.left = x + "px"; el.style.top = y + "px";
+    const ico = (id) => ArmesIcons.svg(id, { size: 24, cls: "ico-ink" });
+    if (kind === "note") { const c = ST.v.note.color; el.style.setProperty("--nb", cv(c)); el.style.setProperty("--nf", c === "ink" ? "var(--ink-inverse)" : "var(--agent-ink)"); el.innerHTML = '<div class="grip" aria-label="Arrastar post-it"></div><div class="txt" contenteditable="true" role="textbox" aria-label="Texto do post-it">Nota</div>'; }
+    else if (kind === "text") { el.style.setProperty("--tc", cv(ST.v.text.color)); el.style.setProperty("--ts", ST.v.text.size + "px"); el.innerHTML = '<div class="txt" contenteditable="true" role="textbox" aria-label="Texto">Texto</div>'; }
+    else if (kind === "image") { const im = new Image(); im.alt = o.name || "Imagem"; im.src = o.src; el.appendChild(im); }
+    else if (kind === "file") el.innerHTML = ico("file") + "<div><b></b><small>Primeira página (mock)</small></div>";
+    else if (kind === "folder") el.innerHTML = ico("folder") + "<div><b>Nova pasta</b><small>0 itens</small></div>";
+    else if (kind === "link") el.innerHTML = ico("link") + "<div><b></b><small>Link</small></div>";
+    const b = $("b", el); if (b) b.textContent = o.name || b.textContent;
+    el.addEventListener("pointerdown", (e) => {
+      if (ST.tool !== "select" || e.button !== 0) return;
+      if ((kind === "note" || kind === "text") && !e.target.closest(".grip")) { select(el); return; }
+      e.preventDefault(); select(el);
+      const sx = e.clientX, sy = e.clientY, ox = el.offsetLeft, oy = el.offsetTop; el.setPointerCapture(e.pointerId);
+      const mv = (ev) => { el.style.left = ox + ev.clientX - sx + "px"; el.style.top = oy + ev.clientY - sy + "px"; };
+      const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); };
+      el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up);
+    });
+    world.appendChild(el); used(); select(el);
+    if (kind === "note" || kind === "text") $(".txt", el).focus();
+    readout("item criado: " + kind);
+    return el;
+  }
+
+  // ── campo de link (motor buraco negro) ──
+  const lfEl = $("#lf"), linkBtn = $('[data-act="link"]', central);
+  const lf = ArmesBlackhole.linkField(lfEl, { onSubmit: (href, host) => { addItem("link", { name: host }); closeLink(); readout("link adicionado: " + host); } });
+  function openLink() {
+    closeMenu();
+    const sr = stage.getBoundingClientRect(), r = linkBtn.getBoundingClientRect(), cr = central.getBoundingClientRect(), w = 300;
+    lfEl.style.left = Math.max(16, Math.min(r.left - sr.left + r.width / 2 - w / 2 - 60, sr.width - w - 170)) + "px"; lfEl.style.top = (cr.top - sr.top - 52 - 16) + "px";
+    lfEl.classList.add("is-on"); linkBtn.setAttribute("aria-expanded", "true"); lf.input.focus();
+  }
+  function closeLink() {
+    if (!lfEl.classList.contains("is-on")) return;
+    lfEl.classList.remove("is-on"); linkBtn.setAttribute("aria-expanded", "false"); lf.reset();
+  }
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" || tag === "textarea" || e.target.isContentEditable;
+    if (e.key === "Escape") { if (lfEl.classList.contains("is-on")) { closeLink(); linkBtn.focus(); } else if (openState) { const b = pbs[menuProp]; closeMenu(); if (menu.contains(document.activeElement)) b.focus(); } return; }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && ST.sel) { ST.sel.remove(); ST.sel = null; readout("item apagado"); return; }
+    const b = $$(".tb-btn[data-key]", central).find((x) => x.dataset.key === e.key.toLowerCase());
+    if (b) { e.preventDefault(); setTool(b.dataset.tool); }
+  });
+  $("#t-clear").addEventListener("click", () => { draw.textContent = ""; $$(".item", world).forEach((i) => i.remove()); ST.sel = null; hint.classList.remove("is-off"); readout("quadro limpo"); });
+
+  central.addEventListener("click", (e) => {
+    const b = e.target.closest(".tb-btn"); if (!b) return;
+    if (b.dataset.tool) { setTool(b.dataset.tool); return; }
+    const a = b.dataset.act;
+    if (a === "image") $("#f-image").click(); else if (a === "file") $("#f-file").click();
+    else if (a === "folder") addItem("folder");
+    else if (a === "link") { if (lfEl.classList.contains("is-on")) closeLink(); else openLink(); }
+  });
+  $("#f-image").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) addItem("image", { src: URL.createObjectURL(f), name: f.name }); e.target.value = ""; });
+  $("#f-file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) addItem("file", { name: f.name }); e.target.value = ""; });
+  [central, props].forEach((bar) => {
+    bar.addEventListener("keydown", (e) => {
+      const all = $$(".tb-btn:not([disabled])", bar).filter((x) => !x.inert), i = all.indexOf(document.activeElement); if (i < 0) return;
+      let n = null; if (e.key === "ArrowRight") n = all[(i + 1) % all.length]; else if (e.key === "ArrowLeft") n = all[(i - 1 + all.length) % all.length]; else if (e.key === "Home") n = all[0]; else if (e.key === "End") n = all[all.length - 1];
+      if (n) { e.preventDefault(); n.focus(); }
+    });
+  });
+
+  function readout(extra) {
+    const v = ST.v[ST.tool];
+    $("#readout").textContent = "ferramenta: " + ST.tool + "   blob: " + (openState ? menuProp : "fechado") + "\npropriedades: " + (v ? JSON.stringify(v) : "nenhuma") + (extra ? "\núltimo: " + extra : "");
+  }
+
+  // ── quadros de estado ──
+  function demos() {
+    const dp = $("#demo-props");
+    ["shape", "color", "width", "border", "fill"].forEach((p, i) => { const b = document.createElement("span"); b.className = "tb-btn" + (i === 1 ? " is-active" : ""); b.innerHTML = iconFor(p, ST.v.shape[p]); dp.appendChild(b); });
+    const dm = $("#demo-panes");
+    ["color", "shape"].forEach((p) => { const c = panes[p].cloneNode(true); c.className = "tb-pill"; c.style.position = "static"; c.style.transform = "none"; c.style.opacity = 1; c.style.visibility = "visible"; c.style.padding = "var(--c-pad)"; c.inert = true; c.style.borderRadius = "var(--r-card)"; c.querySelectorAll(".op").forEach((o) => o.setAttribute("tabindex", "-1")); dm.appendChild(c); });
+    dm.style.display = "flex"; dm.style.gap = "var(--s-7)"; dm.style.justifyContent = "center"; dm.style.flexWrap = "wrap";
+    const dl = $("#demo-lf");
+    [["", false], ["figma", false], ["figma.com/file/armes", true]].forEach(([txt, ok]) => {
+      const w = document.createElement("div"); w.className = "lf"; w.innerHTML = '<div class="lf__pill"><i data-icon="link" data-size="20"></i><input type="text" placeholder="Cole um endereço" aria-label="Endereço do link"></div><button class="lf__add" type="button"><span>Adicionar</span></button>';
+      dl.appendChild(w); const f = ArmesBlackhole.linkField(w, {}); f.input.value = txt; if (txt) f.input.dispatchEvent(new Event("input"));
+    });
+    dl.style.paddingRight = "150px";
+  }
+
+  syncPanes(); refreshIcons(); demos(); drawBlob(); readout();
+  window.__tb = { openMenu, setTool, cb, cm, get state() { return ST; } };
+})();
+</script>
+</body>
+</html>

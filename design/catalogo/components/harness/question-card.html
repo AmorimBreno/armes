@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartão de pergunta · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="project-art.css">
+<link rel="stylesheet" href="harness.css">
+<style>
+  .qlayout { display: grid; grid-template-columns: minmax(0, 700px) 300px; gap: var(--s-7); align-items: start; justify-content: center; width: 100%; margin: 0 auto; }
+  #scene { min-height: 980px; }
+  .proj { display: grid; gap: var(--s-7); padding: 0 var(--s-5); }
+  .proj__h { display: flex; justify-content: space-between; align-items: center; gap: var(--s-5); }
+  .proj__h h3 { font-size: var(--fs-40); }
+  .proj__tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-6); }
+  .proj__tile { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-6); display: grid; gap: var(--s-3); min-height: 180px; align-content: start; }
+  .proj__tile h4 { margin: 0; font: 600 var(--fs-20)/1.2 var(--font-display); }
+  .proj__tile p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); }
+  .proj__ask { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-5) var(--s-6); display: flex; gap: var(--s-5); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .proj__ask p { margin: 0; }
+  .deck { position: relative; display: grid; padding-bottom: var(--s-5); }
+  .deck::before, .deck::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; top: var(--s-5); background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e1); transition: opacity var(--dur-3) var(--ease-out); }
+  .deck::before { transform: scale(.94) translateY(var(--s-4)); opacity: .7; }
+  .deck::after { transform: scale(.97) translateY(var(--s-2)); opacity: .9; }
+  .deck[data-left="0"]::before, .deck[data-left="0"]::after, .deck[data-left="1"]::before { opacity: 0; }
+  .deck > .qcard { grid-area: 1 / 1; position: relative; z-index: 1; }
+  .qcard { background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e3); padding: var(--s-6) var(--s-6) var(--s-5); display: grid; gap: var(--s-5); align-content: start; }
+  .qcard.is-enter { animation: q-in var(--dur-3) var(--ease-out) both; }
+  .qcard.is-enter-back { animation: q-in-back var(--dur-3) var(--ease-out) both; }
+  .qcard.is-leave { animation: q-out var(--dur-2) var(--ease-in-out) both; pointer-events: none; z-index: 0; }
+  @keyframes q-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  @keyframes q-in-back { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+  @keyframes q-out { to { opacity: 0; transform: translateX(-18px) scale(.985); } }
+  .qhead { display: grid; gap: var(--s-3); }
+  .qmeta { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-14); color: var(--ink-3); flex-wrap: wrap; }
+  .qmeta strong { color: var(--ink); font-weight: 500; }
+  .prog { display: flex; gap: 6px; }
+  .prog i { flex: 1; height: 4px; border-radius: var(--r-chip); background: var(--surface-3); transition: background var(--dur-2) var(--ease-out); }
+  .prog i.done { background: var(--ink); }
+  .prog i.skip { background: var(--ink-3); }
+  .prog i.cur { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--ink); }
+  .qtitle { font-size: clamp(1.5rem, 3.2vw, var(--fs-40)); text-wrap: balance; }
+  .qhint { margin: calc(var(--s-3) * -1) 0 0; color: var(--ink-3); font-size: var(--fs-14); }
+  .opts { display: grid; gap: var(--s-2); border: 0; padding: 0; margin: 0; }
+  .opt { position: relative; display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); min-height: 56px; align-content: center; border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+  .opt:hover { background: var(--surface-3); }
+  .opt:active { transform: scale(.995); }
+  .opt input[type=radio], .opt input[type=checkbox] { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .opt__row { display: flex; align-items: center; gap: var(--s-3); }
+  .opt__mark { width: 22px; height: 22px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-3); display: grid; place-items: center; color: var(--ink); transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .opt--multi .opt__mark { border-radius: 7px; }
+  .opt__mark svg { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+  .opt__txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .opt__key { color: var(--ink-3); font-size: var(--fs-12); }
+  .opt:has(input:checked) { background: var(--ink); color: var(--ink-inverse); }
+  .opt:has(input:checked) .opt__mark { background: var(--ink-inverse); box-shadow: none; }
+  .opt:has(input:checked) .opt__mark svg { opacity: 1; }
+  .opt:has(input:checked) .opt__key { color: var(--ink-inverse); opacity: .7; }
+  .opt__other { display: none; }
+  .opt:has(input:checked) .opt__other { display: block; }
+  .opt__other .field { height: 42px; background: var(--surface); position: relative; z-index: 2; }
+  .qfoot { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+  .qfoot__l, .qfoot__r { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+  .qcard.is-sending .opts, .qcard.is-sending .qfoot__l { opacity: .55; pointer-events: none; }
+  .qcard .banner { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-14); }
+  .qcard .banner svg { flex: none; margin-top: 3px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-12); color: var(--ink-2); font-weight: 500; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: hz-spin .8s linear infinite; }
+  @keyframes hz-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; } .qcard.is-enter, .qcard.is-enter-back, .qcard.is-leave { animation: none; } }
+
+  .side { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-5); display: grid; gap: var(--s-3); position: sticky; top: var(--s-5); }
+  .side h4 { margin: 0; font: 600 var(--fs-16)/1.2 var(--font-display); }
+  .side p { color: var(--ink-2); font-size: var(--fs-14); margin: 0; }
+  .side[aria-disabled="true"] { opacity: .55; }
+  .sumlist { display: grid; gap: 2px; }
+  .sumrow { display: grid; grid-template-columns: 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); transition: background var(--dur-2) var(--ease-out); }
+  .sumrow:hover { background: var(--surface-2); }
+  .sumrow__q { color: var(--ink-3); font-size: var(--fs-14); display: block; }
+  .sumrow__a { font-weight: 500; overflow-wrap: anywhere; }
+  .sumrow__a.is-skip { color: var(--ink-2); font-weight: 400; }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; margin-bottom: var(--s-4); }
+  .ctl label { display: inline-flex; gap: var(--s-2); align-items: center; font-size: var(--fs-14); color: var(--ink-2); cursor: pointer; }
+  .ctl input { accent-color: var(--ink); width: 18px; height: 18px; }
+  .states { display: grid; gap: var(--s-7) var(--s-5); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .states .state { justify-items: stretch; }
+  .states .qcard { box-shadow: var(--e2); }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); max-width: 68ch; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Harness · questionário</p>
+  <h1>Cartão de pergunta</h1>
+  <p class="spec__lead">Uma pergunta por vez, com opções para clicar. Quem prefere escrever, escreve ao lado, como no chat.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Escolha uma opção e clique em Confirmar (ou Enter) para ir à próxima: nada avança só por selecionar, então dá para trocar de ideia antes. Voltar corrige. As teclas 1 a 9 também escolhem. "Fechar" (ou Esc) devolve a tela do projeto sem perder as respostas. Pule, volte, use "Outro" ou escreva à direita. Ao fim, revise e edite as respostas. As perguntas são as reais do Breno, as respostas são de exemplo <span class="tag tag--mock">mock</span>.</p>
+    <div class="ctl">
+      <span class="demo-bar__label">Controles do catálogo</span>
+      <label><input type="checkbox" id="sim-fail"> Falhar o próximo envio</label>
+      <button class="btn btn--ghost" id="restart" type="button">Recomeçar</button>
+    </div>
+    <div class="scene" id="scene">
+      <div class="scene__top">
+        <button class="fpill" id="reopen" type="button" style="background:var(--ink);color:var(--ink-inverse)" hidden>Retomar perguntas</button>
+        <div class="pillbar"><span class="is-on"><strong>Diário de viagem</strong></span><span>Fase 1 de 5</span><span class="tag tag--mock">mock</span></div>
+        <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="i-sun"></button>
+      </div>
+      <div class="proj behind" id="proj" inert aria-hidden="true">
+        <div class="proj__h"><h3>Diário de viagem</h3><span class="chip" id="i-web"></span></div>
+        <div class="proj__tiles">
+          <div class="proj__tile"><h4>Design e front-end</h4><p>Telas, componentes e estilo.</p></div>
+          <div class="proj__tile"><h4>Banco de dados</h4><p>Tabelas, relações e migrações.</p></div>
+          <div class="proj__tile"><h4>API</h4><p>Rotas e regras de negócio.</p></div>
+        </div>
+        <div class="proj__ask"><div><p><strong>Perguntas do chat global</strong></p><p style="color:var(--ink-2)">Cinco perguntas para entender o escopo.</p></div></div>
+      </div>
+      <div class="ov" id="ov" hidden>
+        <div class="ov__scrim scrim-blur"></div>
+        <div class="ov__body" role="dialog" aria-modal="true" aria-label="Perguntas da fase">
+          <div class="qlayout"><div id="deck-wrap"></div>
+          <aside class="side" id="side" aria-labelledby="side-h">
+          <h4 id="side-h">Responder em texto</h4>
+          <p>Prefere explicar com suas palavras? Escreva aqui. Vale para a pergunta atual.</p>
+          <label class="hz-sr" for="free">Resposta em texto</label>
+          <textarea class="field" id="free" placeholder="Ex.: uns 20 amigos, sem fins comerciais"></textarea>
+          <button class="btn" id="free-send" type="button" disabled><span id="i-send"></span> Enviar em texto</button>
+        </aside></div>
+          <button class="fclose fclose--text" type="button" id="close-q"><span id="i-x"></span> Fechar</button>
+        </div>
+      </div>
+    </div>
+    </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Cada estado do cartão, parado para comparação.</p>
+    <div class="stage stage--bg stage--flow"><div class="states" id="states"></div></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Troca de cartão: o novo entra de 28 px à direita (de 28 px à esquerda ao voltar) com fade, 300 ms, <code>--ease-out</code>. O antigo sai em 200 ms, <code>--ease-in-out</code>. Sem overshoot.</li>
+      <li>Atrás do cartão ativo aparecem até duas folhas de sombra, indicando quantas perguntas faltam (some na última).</li>
+      <li>Escolher uma opção só marca; quem avança é o botão Confirmar (ou Enter), habilitado depois da escolha. Isso vale para única e múltipla. Voltar reabre a anterior com a resposta marcada.</li>
+      <li>Sobreposição: a tela do projeto fica por trás com <code>.scrim-blur</code> (24 px), fade de 300 ms; o cartão sobe 12 px. Fechar devolve a tela nítida.</li>
+      <li>Opção: o fundo escurece em 200 ms no hover; escolhida fica preta com marca. Única é círculo, múltipla é quadrado arredondado.</li>
+      <li>Envio: opções travam a 55% de opacidade e o botão mostra carregando. Falha mantém a resposta e oferece tentar de novo.</li>
+      <li>Barra de progresso: segmento cheio para respondida, cinza médio para pulada, contorno para a atual.</li>
+      <li><code>prefers-reduced-motion</code>: cartões trocam sem deslocamento.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Chegada de uma pergunta <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>question</code> <code>{ id, phaseId, text, kind: "single"|"multiple", options:[{id,label}], allowOther, index, total }</code>, com upsert por <code>id</code>.</dd>
+      <dt>Confirmar a pergunta (única, múltipla e "Outro") <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/answer</code> <code>{ questionId, optionIds, other? }</code>.</dd>
+      <dt>Pular <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/answer</code> <code>{ questionId, skipped: true }</code>.</dd>
+      <dt>Enviar em texto <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/answer</code> <code>{ questionId, text }</code>. O Commander recebe o texto como se fosse a mensagem (<code>POST /api/message</code>, real, é o caminho equivalente hoje).</dd>
+      <dt>Voltar e Editar <span class="tag tag--prop">proposto</span></dt>
+      <dd>Reabre a pergunta localmente; o novo envio reaproveita o mesmo <code>POST /api/answer</code> para o mesmo <code>questionId</code> (substitui).</dd>
+      <dt>Confirmar respostas da fase <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/answer</code> <code>{ phaseId, done: true }</code>; o orquestrador então emite o plano e o evento <code>approval</code> (real), tratado em <code>phase-plan.html</code>.</dd>
+      <dt>Teclas 1 a 9 e Enter <span class="tag tag--prop">proposto</span></dt>
+      <dd>Atalhos para os mesmos envios acima.</dd>
+      <dt>Fechar e Retomar perguntas <span class="tag tag--prop">proposto</span></dt>
+      <dd>Só esconde e mostra o cartão; a pergunta continua pendente (evento <code>question</code> sem <code>POST /api/answer</code>).</dd>
+      <dt>Alternar tema <span class="tag tag--mock">mock</span></dt>
+      <dd>Preferência local <code>armes-theme</code>.</dd>
+      <dt>Recomeçar, falhar o próximo envio <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles do catálogo.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="project-art.js"></script>
+<script src="harness.js"></script>
+<script>
+  const { ico, esc, toast } = Hz;
+  const $ = (s) => document.querySelector(s);
+  const Q = [
+    { id: "q1", text: "Será para quantas pessoas?", kind: "single", opts: ["Só eu", "Até 10 pessoas", "Até 1.000 pessoas", "Mais de 1.000 pessoas"] },
+    { id: "q2", text: "Será algo comercial?", kind: "single", opts: ["Sim, vai gerar receita", "Não, é de uso pessoal", "Ainda não sei"] },
+    { id: "q3", text: "Qual a disponibilidade que deverá ter?", kind: "single", opts: ["Só em horário comercial", "24 horas, aceitando pausas curtas", "24 horas, sem pausa"] },
+    { id: "q4", text: "Qual a vibe do aplicativo? calma, divertida, minimalista?", kind: "multiple", opts: ["Calma", "Divertida", "Minimalista", "Séria"] },
+    { id: "q5", text: "Qual arquitetura devemos utilizar?", kind: "single", opts: ["Um só serviço, simples de manter", "Serviços separados por área", "Sem servidor, só funções sob demanda", "Deixe o Armes sugerir"] }
+  ];
+  const PHASE = { name: "Escopo", n: 1, of: 5, id: "ph1" };
+  let idx = 0, answers = {}, draft = {}, summary = false, editing = false, sending = false;
+
+  const label = (q, id) => id === "other" ? "Outro" : q.opts[+id];
+  function answerText(q, a) {
+    if (!a) return "";
+    if (a.skipped) return "Pulada";
+    if (a.text) return "“" + a.text + "”";
+    return a.sel.map((id) => id === "other" ? "Outro: " + a.other : label(q, id)).join(", ");
+  }
+  function counts() { const v = Object.values(answers); return { ok: v.filter((a) => !a.skipped).length, sk: v.filter((a) => a.skipped).length }; }
+  function plural(n, s, p) { return n + " " + (n === 1 ? s : p); }
+
+  function progHTML(cur, ans) {
+    return `<div class="prog" aria-hidden="true">${Q.map((q, i) => `<i class="${ans[q.id] ? (ans[q.id].skipped ? "skip" : "done") : ""} ${i === cur ? "cur" : ""}"></i>`).join("")}</div>`;
+  }
+  function headHTML(i, ans) {
+    const c = Object.values(ans); const ok = c.filter((a) => !a.skipped).length, sk = c.filter((a) => a.skipped).length;
+    return `<div class="qhead">${progHTML(i, ans)}<div class="qmeta"><span><strong>${PHASE.name}</strong> · fase ${PHASE.n} de ${PHASE.of}</span><span>${i >= 0 ? `Pergunta ${i + 1} de ${Q.length}` : `${Q.length} de ${Q.length}`} · ${plural(ok, "respondida", "respondidas")}, ${plural(sk, "pulada", "puladas")}</span></div></div>`;
+  }
+
+  /** view: {status:'active'|'answered'|'skipped'|'sending'|'error', sel:[], other:''} */
+  function cardHTML(i, view, ans) {
+    const q = Q[i], multi = q.kind === "multiple", name = "opt-" + q.id + "-" + (view.uid || "x");
+    const sel = view.sel || [];
+    const opts = q.opts.concat(["__other"]).map((t, k) => {
+      const isOther = t === "__other", id = isOther ? "other" : String(k), checked = sel.includes(id);
+      return `<label class="opt ${multi ? "opt--multi" : ""}"><input type="${multi ? "checkbox" : "radio"}" name="${name}" value="${id}" ${checked ? "checked" : ""}>
+        <span class="opt__row"><span class="opt__mark">${ico("check", 14)}</span><span class="opt__txt">${isOther ? "Outro" : esc(t)}</span><span class="opt__key" aria-hidden="true">${k + 1}</span></span>
+        ${isOther ? `<span class="opt__other"><input class="field" data-other type="text" maxlength="120" placeholder="Conte em poucas palavras" aria-label="Descreva a outra opção" value="${esc(view.other || "")}"></span>` : ""}</label>`;
+    }).join("");
+    const sending = view.status === "sending", err = view.status === "error";
+    const badge = view.status === "answered" ? Hz.pill("done", "Respondida") : view.status === "skipped" ? Hz.pill("skipped", "Pulada") : "";
+    const last = i === Q.length - 1;
+    const can = sel.length && (!sel.includes("other") || (view.other || "").trim());
+    return `<article class="qcard ${sending ? "is-sending" : ""}" data-i="${i}" aria-labelledby="qt-${q.id}-${view.uid || "x"}">
+      ${headHTML(i, ans)}
+      <div style="display:grid;gap:var(--s-2);justify-items:start">${badge}<h3 class="qtitle" id="qt-${q.id}-${view.uid || "x"}">${esc(q.text)}</h3></div>
+      <p class="qhint">${multi ? "Escolha quantas quiser." : "Escolha uma."}</p>
+      <fieldset class="opts" ${sending ? "disabled" : ""}><legend class="hz-sr">${esc(q.text)}</legend>${opts}</fieldset>
+      ${err ? `<div class="banner" role="alert">${ico("alert", 16)}<div>Não consegui enviar. Sua resposta continua aqui, é só tentar de novo.</div></div>` : ""}
+      <div class="qfoot"><div class="qfoot__l"><button class="btn btn--ghost" type="button" data-a="back" ${i === 0 ? "disabled" : ""}>${ico("back", 18)} Voltar</button></div>
+        <div class="qfoot__r"><button class="btn btn--ghost" type="button" data-a="skip" ${sending ? "disabled" : ""}>Pular</button>
+        <button class="btn btn--primary" type="button" data-a="next" ${can && !sending ? "" : "disabled"} ${sending ? 'aria-busy="true"' : ""}>${sending ? '<span class="spin"></span> Enviando' : err ? "Tentar de novo" : (editing ? "Salvar" : last ? "Concluir fase" : "Confirmar")}</button></div></div></article>`;
+  }
+
+  function summaryHTML(ans, state) {
+    const rows = Q.map((q, i) => { const a = ans[q.id]; const sk = !a || a.skipped;
+      return `<div class="sumrow"><div><span class="sumrow__q">${esc(q.text)}</span><span class="sumrow__a ${sk ? "is-skip" : ""}">${sk ? "Pulada" : esc(answerText(q, a))}</span></div>
+        <button class="btn btn--ghost" type="button" data-a="edit" data-i="${i}" aria-label="${sk ? "Responder" : "Editar"}: ${esc(q.text)}" ${state === "sending" || state === "done" ? "disabled" : ""}>${ico("edit", 16)} ${sk ? "Responder" : "Editar"}</button></div>`; }).join("");
+    const c = Object.values(ans); const ok = c.filter((a) => !a.skipped).length, sk = c.filter((a) => a.skipped).length;
+    return `<article class="qcard" aria-labelledby="sum-t">
+      <div class="qhead">${progHTML(-1, ans)}<div class="qmeta"><span><strong>${PHASE.name}</strong> · fase ${PHASE.n} de ${PHASE.of}</span><span>${plural(ok, "respondida", "respondidas")}, ${plural(sk, "pulada", "puladas")}</span></div></div>
+      <div style="display:grid;gap:var(--s-2)"><h3 class="qtitle" id="sum-t">${state === "done" ? "Fase concluída" : "Confira suas respostas"}</h3>
+      <p class="qhint" style="margin:0">${state === "done" ? "O chat global está montando o plano a partir delas." : "Você pode editar qualquer uma antes de seguir."}</p></div>
+      <div class="sumlist">${rows}</div>
+      ${state === "error" ? `<div class="banner" role="alert">${ico("alert", 16)}<div>Não consegui confirmar a fase. Suas respostas estão salvas aqui.</div></div>` : ""}
+      <div class="qfoot"><div class="qfoot__l"></div><div class="qfoot__r">${state === "done" ? `<a class="btn btn--primary" href="phase-plan.html">Ver o plano ${ico("next", 18)}</a>` : `<button class="btn btn--primary" type="button" data-a="confirm" ${state === "sending" ? "disabled aria-busy=true" : ""}>${state === "sending" ? '<span class="spin"></span> Enviando' : state === "error" ? "Tentar de novo" : "Confirmar respostas"}</button>`}</div></div></article>`;
+  }
+
+  /* ── vivo ── */
+  let uid = 0;
+  function mount(html, dir) {
+    const wrap = $("#deck-wrap"); let deck = wrap.querySelector(".deck");
+    if (!deck) { wrap.innerHTML = '<div class="deck"></div>'; deck = wrap.firstElementChild; }
+    const old = deck.querySelector(".qcard:not(.is-leave)");
+    const tpl = document.createElement("template"); tpl.innerHTML = html.trim(); const card = tpl.content.firstElementChild;
+    const reduce = ArmesMotion.reduce();
+    if (old) { if (reduce) old.remove(); else { old.classList.add("is-leave"); setTimeout(() => old.remove(), 200); } }
+    if (dir && !reduce) card.classList.add(dir === "back" ? "is-enter-back" : "is-enter");
+    deck.appendChild(card);
+    deck.dataset.left = String(summary ? 0 : Q.length - 1 - idx);
+    return card;
+  }
+  function viewLive(extra) { return Object.assign({ uid: ++uid, sel: draft[idx] ? draft[idx].sel : (answers[Q[idx].id] && !answers[Q[idx].id].skipped && !answers[Q[idx].id].text ? answers[Q[idx].id].sel : []), other: draft[idx] ? draft[idx].other : (answers[Q[idx].id] && answers[Q[idx].id].other) || "" }, extra); }
+  function showCard(dir, extra) {
+    summary = false; const c = mount(cardHTML(idx, viewLive(extra), answers), dir);
+    $("#side").removeAttribute("aria-disabled"); $("#free").disabled = false; $("#free").value = ""; syncFree();
+    if (!dir) return c;
+    const f = c.querySelector("input:checked") || c.querySelector("input"); if (f && !sending) setTimeout(() => f.focus({ preventScroll: true }), 120);
+    return c;
+  }
+  function showSummary(dir, state) {
+    summary = true; mount(summaryHTML(answers, state), dir);
+    const dis = state === "done"; $("#free").value = ""; $("#side").setAttribute("aria-disabled", dis ? "true" : "false"); $("#free").disabled = true; $("#free-send").disabled = true;
+    if (!dis) $("#side").removeAttribute("aria-disabled");
+  }
+  function syncFree() { $("#free-send").disabled = !$("#free").value.trim() || $("#free").disabled; }
+  $("#free").addEventListener("input", syncFree);
+  $("#i-send").innerHTML = ico("send", 16); $("#i-sun").innerHTML = ico("sun", 22); $("#i-x").innerHTML = ico("close", 16); $("#i-web").innerHTML = ico("web", 14) + "Web";
+  const ov = $("#ov");
+  function setQ(open) { Hz.overlay(ov, open); $("#reopen").hidden = open; if (open) setTimeout(() => { const f = ov.querySelector("input:checked, .opts input, a.btn, button.btn--primary"); f && f.focus({ preventScroll: true }); }, 350); }
+  $("#close-q").onclick = () => setQ(false); $("#reopen").onclick = () => setQ(true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ov.hidden) setQ(false); });
+
+  function advance() {
+    editing = false; draft = {};
+    const nxt = Q.findIndex((q, i) => i > idx && !answers[q.id]);
+    if (Object.keys(answers).length === Q.length || (idx === Q.length - 1)) { showSummary("fwd"); return; }
+    idx = nxt === -1 ? idx + 1 : nxt; showCard("fwd");
+  }
+  function send(payload, onOk) {
+    if (sending) return; sending = true;
+    const card = document.querySelector("#deck-wrap .qcard:not(.is-leave)");
+    const fail = $("#sim-fail").checked;
+    toast("<code>POST /api/answer</code> " + esc(JSON.stringify(payload)).slice(0, 90) + " (proposto)");
+    if (card && !summary) { const c = showCardInPlace("sending"); }
+    setTimeout(() => {
+      sending = false;
+      if (fail) { $("#sim-fail").checked = false; if (summary) { showSummary(null, "error"); } else showCardInPlace("error"); return; }
+      onOk();
+    }, 800);
+  }
+  function showCardInPlace(status) {
+    const deck = $("#deck-wrap .deck"); const old = deck.querySelector(".qcard:not(.is-leave)");
+    const tpl = document.createElement("template"); tpl.innerHTML = cardHTML(idx, viewLive({ status }), answers).trim();
+    old.replaceWith(tpl.content.firstElementChild); return deck.querySelector(".qcard");
+  }
+  function currentSel(card) {
+    const sel = [...card.querySelectorAll(".opts input:checked")].map((i) => i.value);
+    const other = card.querySelector("[data-other]").value; return { sel, other };
+  }
+  function refreshNext(card) {
+    const d = currentSel(card); draft[idx] = d;
+    card.querySelector('[data-a="next"]').disabled = !(d.sel.length && (!d.sel.includes("other") || d.other.trim()));
+  }
+
+  document.addEventListener("change", (e) => {
+    const card = e.target.closest("#deck-wrap .qcard"); if (!card || !e.target.matches(".opts input")) return;
+    refreshNext(card);
+    if (e.target.value === "other" && e.target.checked) card.querySelector("[data-other]").focus();
+  });
+  document.addEventListener("input", (e) => { const card = e.target.closest("#deck-wrap .qcard"); if (card && e.target.matches("[data-other]")) refreshNext(card); });
+  document.addEventListener("keydown", (e) => {
+    const card = $("#deck-wrap .qcard:not(.is-leave)"); if (!card || summary || sending) return;
+    const t = e.target; const typing = t.matches("input[type=text], textarea");
+    if (e.key === "Enter" && !typing && !t.closest("button")) { const n = card.querySelector('[data-a="next"]'); if (n && !n.disabled) { e.preventDefault(); n.click(); } }
+    else if (e.key === "Enter" && t.matches("[data-other]")) { const n = card.querySelector('[data-a="next"]'); if (n && !n.disabled) { e.preventDefault(); n.click(); } }
+    else if (/^[1-9]$/.test(e.key) && !typing && !e.ctrlKey && !e.metaKey) {
+      const inputs = card.querySelectorAll(".opts input"); const el = inputs[+e.key - 1]; if (el) { el.click(); el.focus({ preventScroll: true }); }
+    }
+  });
+  $("#deck-wrap").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
+    const a = b.dataset.a, q = Q[idx];
+    if (a === "next") {
+      const card = b.closest(".qcard"); const d = currentSel(card);
+      send({ questionId: q.id, optionIds: d.sel.map((s) => s === "other" ? "other" : "o" + (+s + 1)), other: d.sel.includes("other") ? d.other : undefined }, () => { answers[q.id] = { sel: d.sel, other: d.other }; if (editing) { editing = false; draft = {}; showSummary("fwd"); } else advance(); });
+    } else if (a === "skip") {
+      send({ questionId: q.id, skipped: true }, () => { answers[q.id] = { skipped: true }; if (editing) { editing = false; draft = {}; showSummary("fwd"); } else advance(); });
+    } else if (a === "back") { draft = {}; idx = Math.max(0, idx - 1); showCard("back"); }
+    else if (a === "edit") { editing = true; idx = +b.dataset.i; draft = {}; showCard("back"); }
+    else if (a === "confirm") {
+      send({ phaseId: PHASE.id, done: true }, () => { showSummary("fwd", "done"); });
+      showSummary(null, "sending");
+    }
+  });
+  $("#free-send").addEventListener("click", () => {
+    const text = $("#free").value.trim(); if (!text || sending || summary) return; const q = Q[idx];
+    send({ questionId: q.id, text }, () => { answers[q.id] = { text }; if (editing) { editing = false; showSummary("fwd"); } else advance(); });
+  });
+  $("#restart").onclick = () => { idx = 0; answers = {}; draft = {}; summary = false; editing = false; sending = false; showCard("back"); };
+  showCard(null); setQ(true);
+
+  /* ── estados fixos ── */
+  const demoAns = { q1: { sel: ["1"] }, q2: { skipped: true } };
+  const SA = Object.assign({}, demoAns);
+  const full = { q1: { sel: ["1"] }, q2: { sel: ["0"] }, q3: { skipped: true }, q4: { sel: ["0", "2"] }, q5: { text: "Algo simples, que eu consiga manter sozinho" } };
+  const S = [
+    ["Ativa, nada escolhido", cardHTML(2, { uid: "s1", sel: [] }, SA)],
+    ["Ativa, opção escolhida", cardHTML(2, { uid: "s2", sel: ["1"] }, SA)],
+    ["Múltipla escolha", cardHTML(3, { uid: "s3", sel: ["0", "2"] }, SA)],
+    ["Outro com campo", cardHTML(0, { uid: "s4", sel: ["other"], other: "Umas 40 pessoas" }, {})],
+    ["Respondida (revisitada)", cardHTML(0, { uid: "s5", status: "answered", sel: ["1"] }, SA)],
+    ["Pulada (revisitada)", cardHTML(1, { uid: "s6", status: "skipped", sel: [] }, SA)],
+    ["Enviando", cardHTML(2, { uid: "s7", status: "sending", sel: ["1"] }, SA)],
+    ["Erro ao enviar", cardHTML(2, { uid: "s8", status: "error", sel: ["1"] }, SA)],
+    ["Fase concluída: resumo editável", summaryHTML(full)],
+    ["Fase concluída: confirmada", summaryHTML(full, "done")]
+  ];
+  $("#states").innerHTML = S.map(([l, h]) => `<div class="state"><div inert>${h}</div><span class="state__label">${l}</span></div>`).join("");
+</script>
+</body>
+</html>

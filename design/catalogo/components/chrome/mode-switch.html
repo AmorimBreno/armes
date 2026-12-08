@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seletor de modo · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<style>
+  /* Tokens locais (derivados dos tokens globais; nenhum valor solto).
+     A barra é "tinta" no claro e "surface-3" no escuro, para continuar visível sobre --bg escuro. */
+  :root { --c-bar: var(--surface); --c-bar-fg: var(--ink); }
+  :root {
+    --c-bar-fg-2: color-mix(in srgb, var(--c-bar-fg) 62%, var(--c-bar));
+    --c-bar-active: color-mix(in srgb, var(--c-bar-fg) 18%, var(--c-bar));
+    --c-bar-hover: color-mix(in srgb, var(--c-bar-fg) 9%, var(--c-bar));
+    --c-pad: 6px;
+    --c-opt-h: 40px;
+    --c-bar-r: calc(var(--r-control) + var(--c-pad) + 2px);
+    --c-opt-r: calc(var(--c-bar-r) - var(--c-pad));
+  }
+
+  /* ── Componente ── */
+  .ms {
+    position: relative; display: inline-flex; gap: 2px; padding: var(--c-pad);
+    background: var(--c-bar); border-radius: var(--c-bar-r);
+    box-shadow: var(--e3), var(--e-inset);
+  }
+  .ms__ind {
+    position: absolute; top: var(--c-pad); left: 0; height: var(--c-opt-h); width: 0;
+    border-radius: var(--c-opt-r); background: var(--c-bar-active);
+    transform: translateX(0);
+    transition: transform var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out);
+    pointer-events: none;
+  }
+  .ms__ind.is-no-anim { transition: none; }
+  .ms__opt {
+    position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--s-2);
+    height: var(--c-opt-h); padding: 0 var(--s-4) 0 var(--s-3); border-radius: var(--c-opt-r);
+    color: var(--c-bar-fg-2); font-size: var(--fs-14); font-weight: 500; letter-spacing: .005em;
+    transition: color var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
+  }
+  .ms__opt svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ms__opt:hover, .ms__opt.is-hover { color: var(--c-bar-fg); }
+  .ms__opt[aria-checked="false"]:hover, .ms__opt[aria-checked="false"].is-hover { background: var(--c-bar-hover); }
+  .ms__opt[aria-checked="true"] { color: var(--c-bar-fg); }
+  .ms__opt:active { transform: scale(.97); transition: transform var(--dur-1) var(--ease-out); }
+  .ms__opt:focus-visible, .ms__opt.is-focus { outline: 2px solid var(--c-bar-fg); outline-offset: 1px; }
+  .ms__opt[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+  .ms__opt[aria-disabled="true"]:hover { background: none; color: var(--c-bar-fg-2); }
+  .ms[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
+  /* ── Palco desta página ── */
+  .ms-stage { display: block; padding: 0; min-height: 720px; }
+  .ms-back { position: absolute; inset: 0; filter: blur(10px); opacity: .9; pointer-events: none; }
+  .ms-back i { position: absolute; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); }
+  .ms-stage__top { position: absolute; top: var(--s-7); left: 50%; transform: translateX(-50%); z-index: 2; }
+  .ms-stage__mock { position: absolute; left: var(--s-5); top: var(--s-5); z-index: 3; }
+  .ms-views { position: absolute; inset: 168px 0 var(--s-7); }
+  .ms-view {
+    position: absolute; left: 50%; top: 0; width: min(560px, 90%); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); padding: var(--s-6);
+    opacity: 0; visibility: hidden; transform: translate(-50%, 6px);
+    transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2);
+    display: grid; align-content: start; gap: var(--s-3);
+  }
+  .ms-view.is-on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+  .bubble { max-width: 78%; padding: var(--s-3) var(--s-4); border-radius: var(--r-card); background: var(--surface-2); font-size: var(--fs-14); }
+  .bubble--me { justify-self: end; background: var(--ink); color: var(--ink-inverse); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s-4); align-items: start; }
+  .card { height: 92px; border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-3) var(--s-4); font-size: var(--fs-12); color: var(--ink-2); display: flex; align-items: flex-end; }
+  .card:nth-child(2) { height: 128px; } .card:nth-child(3) { height: 76px; }
+  .readout { margin-top: var(--s-4); display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; font-size: var(--fs-14); color: var(--ink-2); }
+  .note { font-size: var(--fs-14); color: var(--ink-2); max-width: 62ch; }
+  .spec-list { margin: 0; padding-left: 1.1em; color: var(--ink-2); display: grid; gap: var(--s-2); max-width: 68ch; }
+  /* Desktop 1920x1080 e 2560x1440, composição da ref 16 */
+  .spec { max-width: 1440px; }
+  .stage--bg { background: var(--surface-2); box-shadow: none; }
+  @media (min-width: 2200px) { .spec { max-width: 1800px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 4v-4h-.5A2.5 2.5 0 0 1 5 12.5z"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="9" rx="2"/><rect x="13" y="4" width="7" height="5" rx="2"/><rect x="13" y="11" width="7" height="9" rx="2"/><rect x="4" y="15" width="7" height="5" rx="2"/></symbol>
+</svg>
+
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Cromo flutuante · seletor de modo</p>
+  <h1>Seletor de modo</h1>
+  <p class="spec__lead">Barra segmentada no topo central que alterna a visão do projeto entre Chat e Whiteboard. O destaque cinza desliza entre as opções.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Clique em uma opção, ou foque a barra com Tab e use as setas, Home e End. O conteúdo abaixo é de exemplo e só mostra a troca de visão.</p>
+    <div class="stage stage--bg ms-stage">
+      <div class="ms-back" aria-hidden="true"><i style="left:6%;top:30%;width:22%;height:34%"></i><i style="left:72%;top:26%;width:22%;height:30%"></i><i style="left:14%;top:70%;width:26%;height:24%"></i><i style="left:62%;top:68%;width:24%;height:26%"></i></div>
+      <span class="tag tag--mock ms-stage__mock">mock: conteúdo de exemplo</span>
+      <div class="ms-stage__top">
+        <div class="ms" id="ms-main" role="radiogroup" aria-label="Visão do projeto">
+          <span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="true" tabindex="0" data-view="chat"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="false" tabindex="-1" data-view="board"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button>
+        </div>
+      </div>
+      <div class="ms-views">
+        <div class="ms-view is-on" data-pane="chat" role="region" aria-label="Visão de chat">
+          <div class="bubble bubble--me">Qual é a fase atual de Loja da Ana?</div>
+          <div class="bubble">Estamos na fase de arquitetura. Faltam 2 respostas do questionário.</div>
+          <div class="bubble bubble--me">Mostre a arquitetura.</div>
+        </div>
+        <div class="ms-view" data-pane="board" role="region" aria-label="Visão de whiteboard">
+          <div class="cards"><div class="card">Referências</div><div class="card">Arquitetura</div><div class="card">Rascunhos</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="readout" aria-live="polite">
+      <span>Visão atual: <strong id="out-view">Chat</strong></span>
+      <span>Último evento: <code id="out-evt">nenhum ainda</code></span>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>Quadros fixos para revisão. Cada um usa o mesmo componente; hover e foco aparecem forçados.</p>
+    <div class="grid">
+      <div class="state"><span class="state__label">Repouso (Chat ativo)</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo repouso" data-static><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="true" tabindex="-1"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="false" tabindex="-1"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div></div>
+      <div class="state"><span class="state__label">Hover na opção inativa</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo hover" data-static><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="true" tabindex="-1"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt is-hover" role="radio" aria-checked="false" tabindex="-1"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div></div>
+      <div class="state"><span class="state__label">Foco por teclado</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo foco" data-static><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt is-focus" role="radio" aria-checked="true" tabindex="-1"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="false" tabindex="-1"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div></div>
+      <div class="state"><span class="state__label">Ativo: Whiteboard</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo whiteboard" data-static data-start="board"><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="false" data-view="chat" tabindex="-1"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="true" data-view="board" tabindex="-1"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div></div>
+      <div class="state"><span class="state__label">Opção indisponível (nenhum projeto aberto)</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo opção bloqueada" data-static><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="true" tabindex="-1"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" title="Abra um projeto para usar o whiteboard"><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div>
+        <span class="note">O motivo aparece no tooltip nativo.</span></div>
+      <div class="state"><span class="state__label">Desabilitado (barra inteira)</span>
+        <div class="ms" role="radiogroup" aria-label="Exemplo desabilitado" aria-disabled="true" data-static><span class="ms__ind" aria-hidden="true"></span>
+          <button class="ms__opt" role="radio" aria-checked="true" tabindex="-1" disabled><svg><use href="#i-chat"/></svg><span>Chat</span></button>
+          <button class="ms__opt" role="radio" aria-checked="false" tabindex="-1" disabled><svg><use href="#i-board"/></svg><span>Whiteboard</span></button></div></div>
+    </div>
+    <p class="note" style="margin-top:var(--s-5)">Vazio, erro e carregando não se aplicam: o seletor sempre tem uma opção ativa e não espera resposta do núcleo.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="spec-list">
+      <li>Indicador ativo: desliza com <code>transform</code> e largura em 300 ms, curva <code>--ease-out</code>, sem overshoot (não é gesto-assinatura). A largura acompanha o texto de cada opção.</li>
+      <li>Hover: o texto clareia e a opção inativa ganha fundo sutil em 200 ms. Pressionar reduz para 97% em 120 ms.</li>
+      <li>Teclado: Tab entra na barra (só a opção ativa recebe foco), setas trocam e confirmam, Home e End vão às pontas. Opções indisponíveis são puladas.</li>
+      <li>Troca de visão: as duas visões fazem fade e subida de 6 px em 200 ms; a visão anterior continua no DOM, apenas oculta.</li>
+      <li><code>prefers-reduced-motion</code>: o indicador e o fade perdem a transição (1 ms), o estado muda direto.</li>
+      <li>Cantos concêntricos: raio externo = raio interno + respiro de 6 px, para o destaque assentar sem folga irregular.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <p>O seletor muda só a visão do projeto na interface. Não existe rota do núcleo para isso hoje.</p>
+    <dl class="fires">
+      <dt>Escolher Chat ou Whiteboard <span class="tag tag--prop">proposto</span></dt>
+      <dd>Estado local da UI <code>projectView: "chat" | "board"</code>, emitido como evento DOM <code>armes:viewchange</code> com <code>{ view }</code>. A visão de whiteboard depois lê <code>GET /api/projects/:id/board</code> (proposto, visão seção 8-f). Pode ser lembrada por projeto no armazenamento local.</dd>
+      <dt>Setas, Home, End <span class="tag tag--prop">proposto</span></dt>
+      <dd>Mesmo estado local; apenas operação por teclado do grupo de rádio.</dd>
+      <dt>Conteúdo das visões nesta página <span class="tag tag--mock">mock</span></dt>
+      <dd>Apenas ilustra a troca; não há dados reais.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script>
+(function () {
+  const NAMES = { chat: "Chat", board: "Whiteboard" };
+
+  function initSwitch(root, onChange) {
+    const ind = root.querySelector(".ms__ind");
+    const opts = [...root.querySelectorAll(".ms__opt")];
+    const checked = () => opts.find((o) => o.getAttribute("aria-checked") === "true");
+
+    function place(animate) {
+      const o = checked(); if (!o || !ind) return;
+      if (!animate) ind.classList.add("is-no-anim");
+      ind.style.width = o.offsetWidth + "px";
+      ind.style.transform = "translateX(" + o.offsetLeft + "px)";
+      if (!animate) { void ind.offsetWidth; ind.classList.remove("is-no-anim"); }
+    }
+    function select(o) {
+      if (!o || o.getAttribute("aria-disabled") === "true" || o.disabled) return;
+      const changed = o !== checked();
+      opts.forEach((x) => { const on = x === o; x.setAttribute("aria-checked", on); x.tabIndex = on ? 0 : -1; });
+      place(true);
+      if (changed && onChange) onChange(o.dataset.view);
+    }
+    root.addEventListener("click", (e) => { const o = e.target.closest(".ms__opt"); if (o) select(o); });
+    root.addEventListener("keydown", (e) => {
+      const o = e.target.closest(".ms__opt"); if (!o) return;
+      const ok = opts.filter((x) => x.getAttribute("aria-disabled") !== "true" && !x.disabled);
+      const i = ok.indexOf(o); let n = null;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") n = ok[(i + 1) % ok.length];
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") n = ok[(i - 1 + ok.length) % ok.length];
+      else if (e.key === "Home") n = ok[0];
+      else if (e.key === "End") n = ok[ok.length - 1];
+      if (n) { e.preventDefault(); n.focus(); select(n); }
+    });
+    place(false);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => place(false));
+    new ResizeObserver(() => place(false)).observe(root);
+  }
+
+  const outView = document.getElementById("out-view"), outEvt = document.getElementById("out-evt");
+  const panes = [...document.querySelectorAll(".ms-view")];
+  const main = document.getElementById("ms-main");
+  initSwitch(main, (view) => {
+    panes.forEach((p) => p.classList.toggle("is-on", p.dataset.pane === view));
+    outView.textContent = NAMES[view];
+    outEvt.textContent = 'armes:viewchange { view: "' + view + '" }';
+    main.dispatchEvent(new CustomEvent("armes:viewchange", { bubbles: true, detail: { view } }));
+  });
+
+  document.querySelectorAll(".ms[data-static]").forEach((r) => initSwitch(r));
+})();
+</script>
+</body>
+</html>

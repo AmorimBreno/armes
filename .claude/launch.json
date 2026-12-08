@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "catalogo", "runtimeExecutable": "python", "runtimeArgs": ["design/serve.py", "5180"], "port": 5180 }
+  ]
+}

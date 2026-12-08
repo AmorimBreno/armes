@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrada, saída e transições · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="agents-kit.css">
+<style>
+  .lab { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-6); align-items: start; }
+  .lab .stage { min-height: 460px; place-items: end center; padding-bottom: var(--s-6); }
+  .big { --ab-size: 220px; padding-top: 90px; }
+  .big .ab { margin: var(--s-4); }
+  .empty[hidden] { display: none; }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-14); pointer-events: none; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-4); }
+  .panel { display: grid; gap: var(--s-5); }
+  .panel h3 { font-size: var(--fs-14); font-family: var(--font-ui); font-weight: 500; color: var(--ink-3); letter-spacing: 0; margin-bottom: var(--s-2); }
+  .chip { display: inline-flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3) !important; height: 40px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); color: var(--ink-2);
+    transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .chip:hover { box-shadow: var(--e2); color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .chip[disabled] { opacity: .45; pointer-events: none; }
+  .sl { display: grid; gap: var(--s-2); }
+  .sl label { display: flex; justify-content: space-between; font-size: var(--fs-14); }
+  .sl output { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-2); }
+  .sl input[type="range"] { width: 100%; accent-color: var(--ink); height: 28px; margin: 0; }
+  .plot { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); padding: var(--s-3); }
+  .plot svg { width: 100%; height: auto; display: block; }
+  .plot .ax { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 4; opacity: .6; }
+  .plot .cv { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .plot__txt { font-size: var(--fs-12); color: var(--ink-2); padding: var(--s-2) var(--s-1) 0; font-variant-numeric: tabular-nums; }
+  .select { height: 44px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); font: inherit; font-size: var(--fs-14); color: var(--ink); border: 0; width: 100%; }
+  .roles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-1); }
+  .roles button { padding: var(--s-1) 0; height: 44px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--surface); box-shadow: var(--e1); }
+  .roles button[aria-pressed="true"] { background: var(--surface-3); box-shadow: none; }
+  .roles .ab { --ab-size: 32px; }
+  .desc { color: var(--ink-2); font-size: var(--fs-14); min-height: 3.2em; margin-top: var(--s-3); max-width: 60ch; }
+  .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s-5) var(--s-4); }
+  .mini { display: grid; gap: var(--s-2); justify-items: center; text-align: center; }
+  .mini__stage { position: relative; width: 100%; height: 230px; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; display: grid; place-items: end center; padding-bottom: var(--s-5); }
+  .mini__stage .ab { --ab-size: 84px; }
+  .mini h3 { font-size: var(--fs-16); }
+  .mini p { color: var(--ink-3); font-size: var(--fs-12); max-width: 28ch; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+  .tbl th, .tbl td { text-align: left; padding: var(--s-3) var(--s-4) var(--s-3) 0; vertical-align: top; }
+  .tbl th { font-weight: 500; }
+  .tbl thead th { color: var(--ink-3); font-size: var(--fs-12); }
+  .tbl tr + tr > * { box-shadow: inset 0 1px 0 var(--line); }
+  .tbl-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Agentes · entrada e saída</p>
+  <h1>Nascer, sair e mudar de estado</h1>
+  <p class="spec__lead">O estudo do gesto: como o personagem aparece no canto, como se despede e como passa de um estado ao outro. Ajuste a mola até a sensação ficar certa.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Escolha a entrada e a saída, toque em Nascer e Sair, mude de estado pelos botões e mexa nos controles de mola: a mudança vale na hora para o próximo gesto. Cutucar dá um aperto e um pulo.</p>
+    <div class="lab">
+      <div>
+        <div class="stage" id="stage">
+          <div class="empty" id="empty" hidden>Sem agente: o canto fica vazio.</div>
+          <div class="big" id="host"></div>
+        </div>
+        <div class="row" role="group" aria-label="Ciclo de vida">
+          <button class="btn btn--primary" type="button" id="b-in"><i data-icon="plus" data-size="18"></i>Nascer</button>
+          <button class="btn" type="button" id="b-out"><i data-icon="arrow-up-right" data-size="18"></i>Sair</button>
+          <button class="btn" type="button" id="b-poke"><i data-icon="sparkle" data-size="18"></i>Cutucar</button>
+          <button class="btn btn--ghost" type="button" id="b-loop" aria-pressed="false">Repetir em ciclo</button>
+        </div>
+        <div class="row" id="states" role="group" aria-label="Transição de estado"></div>
+        <p class="desc" id="desc" aria-live="polite"></p>
+      </div>
+      <div class="panel">
+        <div>
+          <h3 id="h-in">Entrada</h3>
+          <div class="row" style="margin-top:0" role="group" aria-labelledby="h-in" id="in-opts"></div>
+        </div>
+        <div>
+          <h3 id="h-out">Saída</h3>
+          <div class="row" style="margin-top:0" role="group" aria-labelledby="h-out" id="out-opts"></div>
+        </div>
+        <div>
+          <h3 id="h-role">Personagem</h3>
+          <div class="roles" id="roles" role="group" aria-labelledby="h-role"></div>
+        </div>
+        <div class="sl"><label for="k">Rigidez (stiffness) <output id="k-o"></output></label><input type="range" id="k" min="80" max="600" step="10"></div>
+        <div class="sl"><label for="c">Amortecimento (damping) <output id="c-o"></output></label><input type="range" id="c" min="4" max="40" step="0.5"></div>
+        <div class="sl"><label for="g">Gravidade (queda e pulo) <output id="g-o"></output></label><input type="range" id="g" min="1000" max="4500" step="100"></div>
+        <div class="plot">
+          <svg viewBox="0 0 300 120" role="img" aria-label="Resposta da mola a um degrau"><line class="ax" x1="0" y1="30" x2="300" y2="30"/><path class="cv" id="curve" d=""/></svg>
+          <div class="plot__txt" id="plot-txt"></div>
+        </div>
+        <div class="row" style="margin-top:0">
+          <button class="btn btn--sm" type="button" id="reset" style="height:40px"><i data-icon="retry" data-size="18"></i>Restaurar padrão</button>
+          <button class="btn btn--sm" type="button" id="copy" style="height:40px"><i data-icon="copy" data-size="18"></i>Copiar valores</button>
+        </div>
+        <p class="plot__txt" id="copied" aria-live="polite" style="min-height:1.5em"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>As três entradas e as três saídas lado a lado, com os mesmos parâmetros de mola. Toque em cada palco para repetir.</p>
+    <div class="row" style="margin: 0 0 var(--s-4);"><button class="btn btn--primary" type="button" id="play-all"><i data-icon="play" data-size="18"></i>Tocar todos</button></div>
+    <div class="minis" id="minis"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th scope="col">Gesto</th><th scope="col">Duração</th><th scope="col">Como é feito</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Entrada: gota que cai</th><td>cerca de 650 ms</td><td>Cai de 190 px; o esticar vem da velocidade (<code>ArmesMotion.squash</code>, até 28%). Olhos fechados na queda. Pousa achatando (proporcional ao impacto, até 40%), quica uma vez a 30% e a mola recupera o corpo.</td></tr>
+        <tr><th scope="row">Entrada: brota do chão</th><td>cerca de 420 ms</td><td>Escala de 4% a 100% por mola com estouro; o corpo começa achatado a 70% e estica por cima. Só o amortecimento decide quanto cresce além do tamanho final.</td></tr>
+        <tr><th scope="row">Entrada: desliza do canto</th><td>cerca de 520 ms</td><td>Vem de 200 px à direita por mola; o corpo estica na horizontal pela velocidade e achata quando a mola passa do ponto e volta.</td></tr>
+        <tr><th scope="row">Saída: pula para fora</th><td>560 ms</td><td>Agacha 120 ms (70%), salta a 620 px/s com 300 px/s para a direita, esticando no ar; some depois de 190 ms.</td></tr>
+        <tr><th scope="row">Saída: dissolve</th><td>680 ms</td><td>O corpo achata a 5% (poça larga) por mola sem estouro e a opacidade desce a partir de 220 ms. Olhos já quase fechados.</td></tr>
+        <tr><th scope="row">Saída: afunda no chão</th><td>520 ms</td><td>Estica 22% para cima por 120 ms e encolhe a zero por mola enquanto some.</td></tr>
+        <tr><th scope="row">Transição de estado</th><td>200 a 450 ms</td><td>Um aperto no corpo (velocidade de 2,4; no erro 3,2), adereço novo entrando por mola e antigo saindo sem estouro (amortecimento 30), olhos trocando de forma em cerca de 90 ms (suavização exponencial).</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="margin-top: var(--s-5);">A mola dos gestos usa <code>ArmesMotion.spring</code> com os valores deste painel. A razão de amortecimento ζ = c / (2·√(k·m)) resume a sensação: abaixo de 0,3 balança demais, entre 0,4 e 0,6 é elástico, perto de 1 é seco. O padrão (260 / 14) dá ζ = 0,43. O pulo é balístico, não mola, e só a recuperação do pouso usa a mola.</p>
+    <p style="margin-top: var(--s-3);"><strong>Movimento reduzido.</strong> Com <code>prefers-reduced-motion</code> as molas saltam direto ao alvo: o agente aparece e some sem deslocamento (a saída espera 250 ms para a comemoração ser vista), os adereços surgem prontos e o olhar muda de ponto sem deslizar.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Nascer <span class="tag tag--real">real</span></dt>
+      <dd>Primeiro evento <code>agent</code> com um <code>id</code> ainda desconhecido (<code>status: "idle"</code> ou <code>"running"</code>).</dd>
+      <dt>Sair <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>agent</code> com <code>status: "done"</code>, <code>"stopped"</code> ou depois de dispensar um <code>"error"</code>. Escolha por status: <code>done</code> = pula para fora, <code>stopped</code> = dissolve, vaga cedida na bandeja = afunda.</dd>
+      <dt>Botões de estado <span class="tag tag--mock">mock</span></dt>
+      <dd>Simulam as mudanças de <code>status</code> do evento <code>agent</code> e, dentro de "running", o evento <code>tool</code> (<span class="tag tag--prop">proposto</span>, 4.1).</dd>
+      <dt>Cutucar <span class="tag tag--mock">mock</span></dt>
+      <dd>Imita a reação ao hover/clique do personagem; no produto o clique abre o resumo (<code>agent-tray.html</code>).</dd>
+      <dt>Entrada, Saída, personagem, ciclo, mola, restaurar <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles de ajuste para o Breno; os valores finais viram constantes do gesto-assinatura em <code>ui/src/motion/signature.*</code> (proposto).</dd>
+      <dt>Copiar valores <span class="tag tag--mock">mock</span></dt>
+      <dd>Copia para a área de transferência o JSON com rigidez, amortecimento e gravidade escolhidos; sem rota.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="agents-kit.js"></script>
+<script>
+(function () {
+  const A = ArmesAgents;
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const DEF = { stiffness: 260, damping: 14, gravity: 2600 };
+  const INS = [["drip", "Gota que cai"], ["bud", "Brota do chão"], ["slide", "Desliza do canto"]];
+  const OUTS = [["leap", "Pula para fora"], ["dissolve", "Dissolve"], ["sink", "Afunda no chão"]];
+  const DESC = {
+    idle: "Parado: o adereço desce e some sem estouro; o corpo volta a respirar.",
+    coding: "Codando: aperto no corpo, teclado sobe com leve estouro, olhos semicerram e descem.",
+    reading: "Pesquisando: aperto, livro sobe, o olhar varre a página e ela vira a cada 3,6 s.",
+    thinking: "Pensando: aperto, balão cresce com estouro (300/13), olhos sobem para o balão.",
+    attention: "Precisa de você: o selo estoura (420/12) e o corpo faz um pulo duplo a cada 2,4 s.",
+    done: "Concluído: pulo de comemoração, arcos de contentamento e selo verde.",
+    error: "Erro: aperto maior, tremor de 0,7 s, repouso 7% mais baixo e uma gota de suor.",
+  };
+  let role = "implementador", agent = null, present = false, inK = "drip", outK = "leap", looping = false, loopTok = 0, busy = false;
+  const host = $("host");
+
+  /* opções */
+  function seg(box, arr, get, set) {
+    arr.forEach(([k, l]) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = l; b.setAttribute("aria-pressed", "false");
+      b.onclick = () => { set(k); [...box.children].forEach((c, i) => c.setAttribute("aria-pressed", arr[i][0] === k)); };
+      box.appendChild(b);
+    });
+    [...box.children][0].setAttribute("aria-pressed", "true");
+  }
+  seg($("in-opts"), INS, () => inK, (k) => { inK = k; });
+  seg($("out-opts"), OUTS, () => outK, (k) => { outK = k; });
+
+  const roleBtns = {};
+  A.ROLES.forEach((r) => {
+    const b = document.createElement("button"); b.type = "button"; b.title = r.name; b.setAttribute("aria-label", r.name); b.setAttribute("aria-pressed", r.id === role);
+    b.appendChild(A.portrait(r.id, { size: 32, shadow: false }));
+    b.onclick = async () => { role = r.id; Object.keys(roleBtns).forEach((k) => roleBtns[k].setAttribute("aria-pressed", k === role)); if (agent) { agent.destroy(); agent = null; } make(); await agent.spawn(inK); };
+    $("roles").appendChild(b); roleBtns[r.id] = b;
+  });
+
+  const stBtns = {};
+  A.STATES.forEach((s) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.innerHTML = ArmesIcons.svg("st-" + ({ idle: "draft", coding: "running", reading: "running", thinking: "running", attention: "waiting", done: "done", error: "error" })[s.id], { size: 18 }) + "<span>" + s.label + "</span>"; b.setAttribute("aria-pressed", s.id === "idle");
+    b.onclick = () => toState(s.id);
+    $("states").appendChild(b); stBtns[s.id] = b;
+  });
+  let curState = "idle";
+  function toState(s) {
+    if (!present || !agent) { $("desc").textContent = "Faça o agente nascer antes de mudar de estado."; return; }
+    curState = s; agent.setState(s);
+    Object.keys(stBtns).forEach((k) => stBtns[k].setAttribute("aria-pressed", k === s));
+    $("desc").textContent = DESC[s];
+    if (s === "done") setTimeout(() => { if (curState === "done" && present) out(); }, 2400);
+  }
+
+  function make() {
+    agent = A.create(role, { mount: host });
+    agent.el.style.opacity = 0; present = false;
+  }
+  async function spawn() {
+    if (busy || present) return; busy = true; update();
+    if (!agent) make();
+    agent.setState("idle", {}); curState = "idle"; Object.keys(stBtns).forEach((k) => stBtns[k].setAttribute("aria-pressed", k === "idle"));
+    present = true; $("empty").hidden = true;
+    await agent.spawn(inK);
+    busy = false; update();
+  }
+  async function out() {
+    if (busy || !present) return; busy = true; update();
+    await agent.exit(outK, 1);
+    present = false; $("empty").hidden = false; busy = false; update();
+  }
+  function update() { $("b-in").disabled = busy || present; $("b-out").disabled = busy || !present; $("b-poke").disabled = !present || busy; Object.values(stBtns).forEach((b) => { b.disabled = !present || busy; }); }
+  $("b-in").onclick = spawn; $("b-out").onclick = out;
+  $("b-poke").onclick = () => { agent.hop(); agent.boost = 1; };
+  $("b-loop").onclick = async function () {
+    looping = !looping; this.setAttribute("aria-pressed", looping); this.textContent = looping ? "Parar ciclo" : "Repetir em ciclo";
+    const my = ++loopTok;
+    while (looping && my === loopTok) {
+      if (!present) await spawn();
+      await wait(1800); if (!looping || my !== loopTok) break;
+      await out(); await wait(700);
+    }
+  };
+
+  /* mola */
+  const k = $("k"), c = $("c"), g = $("g");
+  function sync() {
+    A.cfg.stiffness = +k.value; A.cfg.damping = +c.value; A.cfg.gravity = +g.value;
+    $("k-o").textContent = k.value; $("c-o").textContent = (+c.value).toFixed(1); $("g-o").textContent = g.value + " px/s²";
+    plot();
+  }
+  [k, c, g].forEach((e) => e.addEventListener("input", sync));
+  $("reset").onclick = () => { k.value = DEF.stiffness; c.value = DEF.damping; g.value = DEF.gravity; sync(); };
+  $("copy").onclick = async () => {
+    const txt = JSON.stringify({ stiffness: +k.value, damping: +c.value, gravity: +g.value });
+    try { await navigator.clipboard.writeText(txt); $("copied").textContent = "Copiado: " + txt; } catch (e) { $("copied").textContent = "Não foi possível copiar. Valores: " + txt; }
+  };
+  function plot() {
+    const K = +k.value, C = +c.value, h = 1 / 240, N = 360;
+    let x = 0, v = 0, peak = 0, settle = 0, pts = [];
+    for (let i = 0; i <= N; i++) {
+      pts.push([i * h, x]);
+      const a = -K * (x - 1) - C * v; v += a * h; x += v * h;
+      peak = Math.max(peak, x);
+      if (Math.abs(x - 1) > 0.02) settle = i * h;
+    }
+    const sx = 300 / 1.5, sy = 80;
+    $("curve").setAttribute("d", pts.filter((_, i) => i % 3 === 0).map((p, i) => (i ? "L" : "M") + (p[0] * sx).toFixed(1) + " " + (110 - p[1] * sy).toFixed(1)).join(""));
+    const zeta = C / (2 * Math.sqrt(K));
+    $("plot-txt").textContent = "ζ " + zeta.toFixed(2).replace(".", ",") + " · estouro " + Math.max(0, (peak - 1) * 100).toFixed(0) + "% · assenta em " + Math.round(Math.min(settle, 1.5) * 1000) + " ms" + (settle >= 1.5 ? "+" : "");
+  }
+
+  /* minis */
+  const minis = $("minis"), mm = [];
+  function addMini(kind, type, label, sub) {
+    const w = document.createElement("div"); w.className = "mini";
+    const st = document.createElement("button"); st.type = "button"; st.className = "mini__stage"; st.setAttribute("aria-label", "Repetir: " + label);
+    const h = document.createElement("h3"); h.textContent = label;
+    const p = document.createElement("p"); p.textContent = sub;
+    w.append(st, h, p); minis.appendChild(w);
+    const m = { kind, type, st, ag: null, run: 0 };
+    function ensure() { if (m.ag) m.ag.destroy(); m.ag = A.create(role, { mount: st }); }
+    async function play() {
+      const my = ++m.run;
+      ensure();
+      if (type === "in") { m.ag.op.jump(0); await m.ag.spawn(kind); }
+      else {
+        await wait(500); if (my !== m.run) return;
+        await m.ag.exit(kind, 1);
+        await wait(900); if (my !== m.run) return;
+        ensure();
+      }
+    }
+    m.play = play; st.onclick = play; mm.push(m);
+  }
+  INS.forEach(([k2, l]) => addMini(k2, "in", l, { drip: "O agente nasce de cima e pousa.", bud: "Cresce do chão, sem cair.", slide: "Entra pela lateral, como vindo do canto." }[k2]));
+  OUTS.forEach(([k2, l]) => addMini(k2, "out", l, { leap: "Término normal: salta para fora.", dissolve: "Parou: derrete no chão.", sink: "Cede a vaga: some no chão." }[k2]));
+  $("play-all").onclick = () => mm.forEach((m, i) => setTimeout(m.play, i * 120));
+
+  $("k").value = DEF.stiffness; $("c").value = DEF.damping; $("g").value = DEF.gravity; sync();
+  $("desc").textContent = "Escolha um estado para ver a transição.";
+  make(); update(); $("empty").hidden = true;
+  spawn();
+  setTimeout(() => mm.forEach((m, i) => setTimeout(m.play, i * 120)), 300);
+})();
+</script>
+</body>
+</html>

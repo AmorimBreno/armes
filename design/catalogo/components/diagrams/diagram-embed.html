@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagrama embutido · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<style>
+  .spec { max-width: clamp(1200px, 90vw, 2200px); padding-left: var(--s-7); padding-right: var(--s-7); }
+  .spec__lead { max-width: 62ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin: var(--s-4) 0; }
+  .seg { display: inline-flex; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); border-radius: var(--r-chip); }
+  .seg button { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); font: 500 var(--fs-14) var(--font-ui); color: var(--ink-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--e1); }
+  .seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .stage { height: clamp(520px, 66vh, 900px); border-radius: var(--r-sheet); background: var(--surface-2); overflow: hidden; }
+  .note { margin-top: var(--s-3); color: var(--ink-3); font-size: var(--fs-12); }
+  .minis { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .mini { margin: 0; }
+  .mini__box { height: 240px; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; }
+  .mini figcaption { font-size: var(--fs-14); font-weight: 500; margin-top: var(--s-3); }
+  .mini figcaption span { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-12); margin-top: 2px; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Diagramas · embutido</p>
+  <h1>Diagrama embutido</h1>
+  <p class="spec__lead">O mesmo diagrama em dois usos: uma prévia silenciosa que se move sozinha, como um vídeo curto, e o diagrama completo e interativo, no lugar ou num modal quase em tela cheia. Quem usa inclui só <code>diagram-embed.js</code>.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Escolha o tipo e o modo. Em Prévia nada responde ao mouse; em Interativo vale tudo o que as outras páginas de diagrama fazem. <span class="tag tag--mock">mock</span> Os dados são os exemplos das páginas de arquitetura, flow e grafo. <span class="tag tag--real">real</span> A renderização e o movimento são do próprio kit.</p>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Tipo de diagrama" id="kinds"></div>
+      <div class="seg" role="group" aria-label="Modo" id="modes">
+        <button type="button" data-mode="preview" aria-pressed="true">Prévia</button>
+        <button type="button" data-mode="live" aria-pressed="false">Interativo</button>
+      </div>
+      <button type="button" class="btn btn--primary" id="open-modal">Abrir em tela grande</button>
+    </div>
+    <div class="stage" id="stage"></div>
+    <p class="note">No modal: Esc fecha (se houver um cartão ou seleção aberta, Esc fecha esses primeiro), Tab fica preso dentro dele e o foco volta ao botão que o abriu.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>As três prévias lado a lado, cada uma cabendo no seu quadro.</p>
+    <div class="minis" id="minis"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <p><strong>Prévia.</strong> Desenho de verdade, escalado para caber no contêiner (<code>opts.fit</code>). Arquitetura e flow: o fluxo corre nas ligações e o destaque passa de nó em nó a cada 1,5 s, com troca de opacidade em 300 ms. Grafo: os nós mudam de estado em sequência (executando, concluído, esperando) e a execução recomeça ao terminar. Sem controles, sem foco, <code>pointer-events: none</code>.</p>
+    <p style="margin-top:var(--s-3)">A prévia pausa fora da tela e com a aba em segundo plano. Com <code>prefers-reduced-motion</code> ela fica parada: fluxo vira traços fixos e o grafo mostra um estado intermediário.</p>
+    <p style="margin-top:var(--s-3)"><strong>Interativo.</strong> Seleção (Shift soma, arrastar no fundo pega vários), arrastar cubos, zoom e panorâmica, Reproduzir e Pausar, painel JSON da IA e, no grafo, cartão de detalhes do nó.</p>
+    <p style="margin-top:var(--s-3)"><strong>Modal.</strong> Cartão com 100% da altura útil e cantos de folha, fundo desfocado só atrás dele, o resto da página inerte. Entra em 300 ms, <code>--ease-out</code>, sem salto.</p>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Mostrar um diagrama no whiteboard ou no chat <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>DiagramEmbed.mount(el, diagram, {"{ interactive: false }"})</code>. O <code>diagram</code> vem do evento SSE <code>diagram</code> (<code>{"{ id, kind, title, data }"}</code>); sem <code>data</code> nenhuma usa o exemplo do tipo do projeto (<code>AppData.get(projectId).kind</code>: web, mobile, hardware) ou, sem projeto, o do Armes; com <code>data</code> sem lista de nós mostra “Este diagrama não tem dados para desenhar.”.</dd>
+      <dt>Abrir o diagrama em tela grande <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>DiagramEmbed.modal(diagram, {"{ onClose, onAsk }"})</code>. <code>onAsk(ids)</code> recebe os nós selecionados quando a pessoa pede "Perguntar sobre isto"; sem ele a barra de pergunta não aparece.</dd>
+      <dt>Selecionar, arrastar, zoom, JSON da IA <span class="tag">local</span></dt>
+      <dd>Estado da visão; não disparam evento. Posição arrastada vale só para a sessão.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="diagram-embed.js"></script>
+<script>
+(function () {
+  const E = DiagramEmbed, stage = document.getElementById("stage");
+  let kind = "architecture", mode = "preview", cur = null;
+  const kinds = document.getElementById("kinds");
+  Object.keys(E.kinds).forEach((k) => {
+    const b = document.createElement("button"); b.type = "button"; b.dataset.kind = k; b.textContent = E.kinds[k].label; b.setAttribute("aria-pressed", k === kind); kinds.appendChild(b);
+  });
+  const diagram = () => { const s = E.sample(kind); return { id: s.id, title: s.title, kind, data: s }; };
+  function draw() { if (cur) cur.destroy(); cur = E.mount(stage, diagram(), { interactive: mode === "live", fit: true }); }
+  kinds.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; kind = b.dataset.kind; kinds.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); draw(); });
+  document.getElementById("modes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach((x) => x.setAttribute("aria-pressed", x === b)); draw(); });
+  document.getElementById("open-modal").addEventListener("click", () => E.modal(diagram(), {}));
+  draw();
+
+  const wrap = document.getElementById("minis");
+  Object.keys(E.kinds).forEach((k) => {
+    const s = E.sample(k), f = document.createElement("figure"); f.className = "mini";
+    const box = document.createElement("div"); box.className = "mini__box"; f.appendChild(box);
+    const cap = document.createElement("figcaption"); cap.textContent = E.kinds[k].label; const sp = document.createElement("span"); sp.textContent = E.kinds[k].hint; cap.appendChild(sp); f.appendChild(cap);
+    wrap.appendChild(f);
+    E.mount(box, { id: s.id, title: s.title, kind: k, data: s }, { interactive: false });
+  });
+})();
+</script>
+</body>
+</html>

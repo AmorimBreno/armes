@@ -1,0 +1,87 @@
+/* Base comum do catálogo: reset, tipografia e a "página de especificação" de cada componente. */
+@import url("tokens.css");
+
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 var(--fs-16)/var(--lh-body) var(--font-ui);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: var(--track-display); line-height: var(--lh-tight); margin: 0; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, kbd { font-family: var(--font-mono); font-size: .875em; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 8px; }
+/* Movimento reduzido: tudo termina quase de imediato. A contagem de repetições vai a 1 para que laço infinito
+   (giro de ícone, pulso, esqueleto) não vire um piscar de 1 ms por ciclo; quem precisa ficar parado usa animation:none. */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
+
+/* Barras de rolagem. Dois modos, escolhidos pelo <html>:
+   · No app de desktop (Electron) o <html> recebe data-sb="native": barra NATIVA fina (scrollbar-width: thin) na cor do tema.
+     Ela rola na GPU. Barra estilizada em ::-webkit-scrollbar tira a rolagem da GPU: medido no chat com 220 mensagens, 18% a 22% dos
+     quadros perdidos ao rolar com a roda, contra 0% a 2% com a nativa (qualquer estilo de ::-webkit-scrollbar custa o mesmo, até o mais simples).
+     :where() mantém a especificidade em zero: quem esconde a barra de um painel com scrollbar-width: none continua vencendo.
+   · No navegador (catálogo, páginas de estudo): pílula de 6 px sem setas via ::-webkit-scrollbar, onde o custo de rolagem não importa. */
+:where(:root[data-sb="native"]) * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 55%, transparent) transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-track, :root:not([data-sb="native"]) ::-webkit-scrollbar-corner { background: transparent; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-3) 45%, transparent); background-clip: padding-box; border: 2px solid transparent; border-radius: var(--r-chip);
+}
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink-3) 75%, transparent); background-clip: padding-box; }
+:root:not([data-sb="native"]) ::-webkit-scrollbar-thumb:active { background: var(--ink-3); background-clip: padding-box; }
+
+/* ── Botões base (reutilizáveis nos mockups) ── */
+.btn {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-5);
+  border-radius: var(--r-chip); background: var(--surface); color: var(--ink);
+  box-shadow: var(--e1), var(--e-inset); font-weight: 500; font-size: var(--fs-14);
+  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
+}
+.btn:hover { box-shadow: var(--e2), var(--e-inset); transform: translateY(-1px); }
+.btn:active { transform: translateY(0) scale(.985); box-shadow: var(--e1); }
+.btn--primary { background: var(--ink); color: var(--ink-inverse); box-shadow: var(--e2); }
+.btn--ghost { background: transparent; box-shadow: none; }
+.btn--ghost:hover { background: var(--surface-2); box-shadow: none; transform: none; }
+.btn[disabled] { opacity: .45; pointer-events: none; }
+
+/* ── Página de especificação de componente ── */
+.spec { max-width: 1280px; margin: 0 auto; padding: var(--s-6) var(--s-5) var(--s-9); }
+.spec__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s-8); }
+.spec__back { color: var(--ink-2); font-size: var(--fs-14); text-decoration: none; display: inline-flex; gap: var(--s-2); align-items: center; }
+.spec__back:hover { color: var(--ink); }
+.spec__eyebrow { color: var(--ink-3); font-size: var(--fs-14); margin-bottom: var(--s-3); }
+.spec h1 { font-size: clamp(2rem, 4vw, var(--fs-64)); margin-bottom: var(--s-4); }
+.spec__lead { color: var(--ink-2); font-size: var(--fs-20); line-height: 1.4; max-width: 56ch; }
+.spec__section { margin-top: var(--s-8); }
+.spec__section > h2 { font-size: var(--fs-28); margin-bottom: var(--s-2); }
+.spec__section > p { color: var(--ink-2); margin-bottom: var(--s-5); }
+.stage {
+  position: relative; background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e1);
+  min-height: 360px; display: grid; place-items: center; padding: var(--s-6); overflow: hidden;
+}
+.stage--tall { min-height: 560px; }
+.stage--bg { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.grid { display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.state { display: grid; gap: var(--s-3); justify-items: start; }
+.state__label { font-size: var(--fs-12); color: var(--ink-3); }
+.fires { margin-top: var(--s-5); display: grid; gap: var(--s-2); }
+.fires dt { font-size: var(--fs-14); font-weight: 500; }
+.fires dd { margin: 0 0 var(--s-3); color: var(--ink-2); font-size: var(--fs-14); }
+.tag { font-family: var(--font-mono); font-size: var(--fs-12); background: var(--surface-2); padding: 2px 8px; border-radius: var(--r-chip); color: var(--ink-2); white-space: nowrap; }
+.tag--mock { background: var(--a-yellow); color: #0b0b0c; }     /* selo "mock": dado não real, sempre visível */
+.tag--real { background: var(--a-green); color: #04170d; }
+.tag--prop { background: var(--surface-3); color: var(--ink); }
+
+/* Alvos: 1920×1080 e 2560×1440 (só desktop). Em 2K o conteúdo cresce em vez de ficar pequeno no meio. */
+@media (min-width: 2200px) {
+  .spec { max-width: 1760px; padding-top: var(--s-7); }
+  .stage { min-height: 520px; }
+  .stage--tall { min-height: 760px; }
+}
+/* Sobreposição focada sobre conteúdo desfocado (ref 16): usar só quando há conteúdo real por trás. */
+.scrim-blur { backdrop-filter: blur(24px) saturate(1.05); -webkit-backdrop-filter: blur(24px) saturate(1.05); background: color-mix(in srgb, var(--bg) 55%, transparent); }

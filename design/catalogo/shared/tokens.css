@@ -1,0 +1,133 @@
+/* Armes: tokens de design (fonte única). Valor fora daqui reprova no teste anti-slop.
+   Decisões do Breno: claro quase branco, preto/branco/cinza + acentos pontuais,
+   poucas bordas, sombras em camadas, cantos generosos, duas famílias de fonte. */
+
+:root {
+  /* Fontes (par padrão; o catálogo mostra 3 combinações em typography.html) */
+  --font-display: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; /* só código, caminhos, ids, custo */
+
+  /* Escala tipográfica */
+  --fs-12: 0.75rem;  --fs-14: 0.875rem; --fs-16: 1rem;
+  --fs-20: 1.25rem;  --fs-28: 1.75rem; --fs-40: 2.5rem; --fs-64: 4rem;
+  --lh-tight: 1.1;   --lh-body: 1.5;
+  --track-display: -0.025em;
+
+  /* Superfícies e tinta (claro) */
+  --bg: #f7f7f7;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;      /* hover, campos */
+  --surface-3: #e7e7e7;      /* pressionado, trilhos */
+  --ink: #0b0b0c;            /* texto principal, botão primário */
+  --ink-2: #4a4a4f;          /* texto secundário (contraste ≥ 4,5:1 sobre --bg) */
+  --ink-3: #6b6b72;          /* texto terciário (≥ 4,5:1 sobre --surface) */
+  --ink-inverse: #ffffff;
+  --line: rgba(11, 11, 12, 0.08);   /* só para foco/seleção e divisores raros */
+  --focus: #0b0b0c;
+
+  /* Acentos pontuais: sempre com significado (estado, agente, tipo) */
+  --a-blue: #1a7cff;
+  --a-green: #00b86b;
+  --a-orange: #ff6a00;
+  --a-red: #e5484d;
+  --a-violet: #6e56cf;
+  --a-yellow: #f5c518;
+  /* Texto e ícone SOBRE um acento (--a-*, --pa-accent): quase preto, o único que passa de 3:1 em todos eles (branco falha em verde, laranja e amarelo).
+     Os acentos não mudam com o tema, então este também não. Sobre --ink use --ink-inverse (que troca com o tema). */
+  --on-accent: #0b0b0c;
+
+  /* Cores dos agentes (blobs); uma por agente, nunca decorativas */
+  --agent-gray: #7b7b7e;
+  --agent-blue: #1a7cff;
+  --agent-orange: #ff6a00;
+  --agent-ink: #0b0b0c;
+  --agent-green: #00c878;
+  --agent-brown: #93623a;
+
+  /* Raios por tipo de componente (nada de um raio só para tudo) */
+  --r-chip: 999px;     /* pílulas e botões */
+  --r-control: 14px;   /* campos, ícones-botão */
+  --r-card: 24px;      /* cartões, painéis flutuantes */
+  --r-sheet: 32px;     /* modais, canvas e contêineres grandes */
+
+  /* Elevação por camadas de sombra (sem borda) */
+  --e1: 0 1px 2px rgba(11,11,12,.05), 0 2px 6px rgba(11,11,12,.04);
+  --e2: 0 1px 2px rgba(11,11,12,.05), 0 6px 16px rgba(11,11,12,.07), 0 18px 40px rgba(11,11,12,.05);
+  --e3: 0 2px 4px rgba(11,11,12,.06), 0 12px 28px rgba(11,11,12,.10), 0 32px 72px rgba(11,11,12,.10);
+  --e-inset: inset 0 1px 0 rgba(255,255,255,.6), inset 0 -1px 0 rgba(11,11,12,.04);
+
+  /* Espaçamento com ritmo (escala, não valor único) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px;
+  --s-6: 32px; --s-7: 48px; --s-8: 72px; --s-9: 112px;
+
+  /* Movimento: contido por padrão (≤ 300 ms, sem overshoot) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 300ms;
+  /* Gestos-assinatura (sidebar, blob de ferramentas, personagens) usam motion.js (mola), não CSS */
+}
+
+:root[data-theme="dark"] {
+  --bg: #0c0c0d;
+  --surface: #161617;
+  --surface-2: #1f1f21;
+  --surface-3: #2a2a2d;
+  --ink: #f4f4f5;
+  --ink-2: #b4b4ba;
+  --ink-3: #8f8f96;
+  --ink-inverse: #0b0b0c;
+  --line: rgba(255, 255, 255, 0.10);
+  --focus: #f4f4f5;
+  --e1: 0 1px 2px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35);
+  --e2: 0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.45), 0 20px 48px rgba(0,0,0,.35);
+  --e3: 0 2px 4px rgba(0,0,0,.5), 0 14px 32px rgba(0,0,0,.55), 0 36px 80px rgba(0,0,0,.5);
+  --e-inset: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -1px 0 rgba(0,0,0,.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0c0d; --surface: #161617; --surface-2: #1f1f21; --surface-3: #2a2a2d;
+    --ink: #f4f4f5; --ink-2: #b4b4ba; --ink-3: #8f8f96; --ink-inverse: #0b0b0c;
+    --line: rgba(255,255,255,.10); --focus: #f4f4f5;
+    --e1: 0 1px 2px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35);
+    --e2: 0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.45), 0 20px 48px rgba(0,0,0,.35);
+    --e3: 0 2px 4px rgba(0,0,0,.5), 0 14px 32px rgba(0,0,0,.55), 0 36px 80px rgba(0,0,0,.5);
+    --e-inset: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -1px 0 rgba(0,0,0,.4);
+  }
+}
+
+/* Pills de estado (ref 18): rounded-rect suave (não cápsula), fundo pastel + texto/ícone do mesmo matiz.
+   Ícones sempre PREENCHIDOS e arredondados (ver shared/icons.js). Estado = ícone + texto, nunca ponto. */
+:root {
+  --r-state: 14px;
+  --st-draft-bg: #f1f3f6;    --st-draft-fg: #374151;
+  --st-run-bg: #feecd8;      --st-run-fg: #a14a00;
+  --st-review-bg: #ecf2fe;   --st-review-fg: #1c5de2;
+  --st-done-bg: #e7f8ee;     --st-done-fg: #0b6b38;
+  --st-error-bg: #fdecec;    --st-error-fg: #d1383d;
+  --st-paused-bg: #eceef1;   --st-paused-fg: #5b6470;
+  /* Barra de ferramentas escura (ref 17): preta, item ativo em círculo claro */
+  --tool-bg: #1a1a1b; --tool-fg: #f2f2f3; --tool-fg-dim: #c9c9cc; --tool-active-bg: #f6f6f7; --tool-active-fg: #1a1a1b;
+  /* Botões-ícone em squircle cinza (ref 19) */
+  --icon-btn-bg: #ececec; --icon-btn-fg: #76767c;   /* 3,8:1 sobre o cinza (o #8a8a90 antigo dava 2,9:1); no escuro 5,4:1 */
+}
+:root[data-theme="dark"] {
+  --st-draft-bg: #25272b;  --st-draft-fg: #c8ccd3;
+  --st-run-bg: #3a2a18;    --st-run-fg: #ff9a45;
+  --st-review-bg: #1c2a45; --st-review-fg: #7da8ff;
+  --st-done-bg: #14301f;   --st-done-fg: #4fd68a;
+  --st-error-bg: #3a1d1f;  --st-error-fg: #ff7a7e;
+  --st-paused-bg: #2a2c30; --st-paused-fg: #a4abb5;
+  --tool-bg: #2a2a2d; --tool-fg: #f2f2f3; --tool-fg-dim: #b0b0b6; --tool-active-bg: #f6f6f7; --tool-active-fg: #1a1a1b;
+  --icon-btn-bg: #26262a; --icon-btn-fg: #9a9aa2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --st-draft-bg: #25272b; --st-draft-fg: #c8ccd3; --st-run-bg: #3a2a18; --st-run-fg: #ff9a45;
+    --st-review-bg: #1c2a45; --st-review-fg: #7da8ff; --st-done-bg: #14301f; --st-done-fg: #4fd68a;
+    --st-error-bg: #3a1d1f; --st-error-fg: #ff7a7e; --st-paused-bg: #2a2c30; --st-paused-fg: #a4abb5;
+    --tool-bg: #2a2a2d; --tool-fg: #f2f2f3; --tool-fg-dim: #b0b0b6; --tool-active-bg: #f6f6f7; --tool-active-fg: #1a1a1b;
+    --icon-btn-bg: #26262a; --icon-btn-fg: #9a9aa2;
+  }
+}

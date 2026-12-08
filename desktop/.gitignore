@@ -1,0 +1,8 @@
+node_modules
+renderer
+fonts
+dist
+.scratch
+*.log
+dist-installer
+dist-build

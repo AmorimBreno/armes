@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="shared/base.css">
+<style>
+  body { min-height: 100vh; }
+  .top { position: sticky; top: var(--s-5); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+  .top__bar { pointer-events: auto; display: flex; gap: var(--s-1); padding: var(--s-1); border-radius: var(--r-chip); background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: var(--e2); }
+  .top__bar a, .top__bar button { height: 40px; padding: 0 var(--s-5); display: inline-flex; align-items: center; border-radius: var(--r-chip); color: var(--ink-2); font-size: var(--fs-14); text-decoration: none; white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .top__bar a:hover, .top__bar button:hover { background: var(--surface-2); color: var(--ink); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: var(--s-8) var(--s-5) var(--s-9); }
+  @media (min-width: 2200px) { .wrap { max-width: 1760px; } }
+  .hero h1 { font-size: clamp(3rem, 6vw, 5.5rem); max-width: 14ch; margin-bottom: var(--s-5); }
+  .hero p { color: var(--ink-2); font-size: var(--fs-20); max-width: 52ch; }
+  .group { margin-top: var(--s-9); display: grid; grid-template-columns: minmax(220px, 1fr) 3fr; gap: var(--s-7); align-items: start; }
+  .group__head h2 { font-size: var(--fs-28); margin-bottom: var(--s-3); }
+  .group__head p { color: var(--ink-2); font-size: var(--fs-14); max-width: 32ch; }
+  .rows { display: grid; gap: var(--s-2); }
+  .row { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s-5); align-items: center; padding: var(--s-5) var(--s-6); border-radius: var(--r-card); color: inherit; background: var(--surface); box-shadow: var(--e1); transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  .row__a { text-decoration: none; color: inherit; }
+  .ok { display: inline-flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-14); cursor: pointer; user-select: none; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .ok:hover { background: var(--surface-3); }
+  .ok input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; margin: 0; }
+  .ok:has(input:checked) { background: var(--ink); color: var(--ink-inverse); }
+  .ok:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .score { margin-top: var(--s-5); color: var(--ink-3); font-size: var(--fs-14); }
+  .row:hover { transform: translateY(-2px); box-shadow: var(--e2); }
+  .row__t { font-family: var(--font-display); font-size: var(--fs-20); font-weight: 600; letter-spacing: var(--track-display); }
+  .row__d { color: var(--ink-2); font-size: var(--fs-14); margin-top: var(--s-1); max-width: 70ch; }
+  .row__go { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ink-inverse); }
+  .foot { margin-top: var(--s-9); color: var(--ink-3); font-size: var(--fs-14); max-width: 64ch; }
+  .top__go { position: absolute; top: 0; right: var(--s-5); }
+  .top__go button { background: var(--ink); color: var(--ink-inverse); font-weight: 600; cursor: pointer; border: 0; font-family: inherit; }
+  .top__go button:hover { background: var(--ink); color: var(--ink-inverse); opacity: .86; }
+  .top__bar a:focus-visible, .top__bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .proto { position: fixed; inset: 0; z-index: 2147483000; background: var(--surface); }
+  .proto iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface); }
+  .proto__exit { position: absolute; top: 0; left: 50%; transform: translate(-50%, 0); z-index: 2; height: 22px; padding: 0 var(--s-4); border: 0; border-radius: 0 0 var(--r-chip) var(--r-chip); background: var(--ink); color: var(--ink-inverse); font: inherit; font-size: 12px; cursor: pointer; box-shadow: var(--e2); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+  .proto__exit.is-hidden { opacity: 0; transform: translate(-50%, -100%); pointer-events: none; }
+  .proto__exit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  @media (prefers-reduced-motion: reduce) { .proto__exit { transition: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <nav class="top__bar" aria-label="Seções">
+    <a href="#fundamentos">Fundamentos</a><a href="#componentes">Componentes</a><a href="#whiteboard">Whiteboard</a><a href="#diagramas">Diagramas</a><a href="#agentes">Agentes</a><a href="#telas">Telas do app</a><a href="#estudos">Estudos</a>
+    <button data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </nav>
+  <div class="top__bar top__go"><button type="button" id="proto-start" aria-haspopup="dialog">Iniciar protótipo</button></div>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <h1>Catálogo de componentes</h1>
+    <p>Como cada peça do Armes fica e como se comporta. Tudo é interativo; cada página diz que evento do núcleo cada botão dispara. Alvos: 1920×1080 e 2560×1440.</p>
+  </section>
+  <p class="score" id="score" aria-live="polite"></p>
+  <div id="groups"></div>
+  <p class="foot">Dados marcados como <span class="tag tag--mock">mock</span> são de demonstração. Eventos e rotas <span class="tag tag--prop">proposto</span> ainda não existem no núcleo; <span class="tag tag--real">real</span> já existem.</p>
+</main>
+<script src="shared/motion.js"></script>
+<script>
+  const G = [
+    ["fundamentos", "Fundamentos", "A fonte única de cor, tipografia, raio, sombra, espaço, movimento e ícones.", [
+      ["foundations/tokens.html", "Tokens de design", "Superfícies, acentos, raios, elevação, espaçamento e movimento."],
+      ["foundations/typography.html", "Tipografia", "Três combinações de duas famílias para o Breno escolher."],
+      ["foundations/icons.html", "Ícones", "A biblioteca de ícones preenchidos, com nomes e tamanhos."]]],
+    ["componentes", "Componentes", "Peças pequenas e reutilizáveis: controles, estados, tipos de projeto e cartões.", [
+      ["components/chrome/buttons-inputs.html", "Botões, campos e avisos", "Botões, campo de mensagem com anexos, chips, toggles e toasts."],
+      ["components/chrome/status-pills.html", "Pills de estado", "Estado sempre em ícone e texto, nunca só em cor."],
+      ["components/harness/project-types.html", "Tipos de projeto", "As ilustrações e os nomes de cada tipo de projeto."],
+      ["components/harness/project-card.html", "Cartão de projeto", "A pasta com itens saindo por trás, e a grade de projetos."],
+      ["components/harness/question-card.html", "Cartão de pergunta", "Uma pergunta por vez, com progresso da fase e resposta em texto."]]],
+    ["whiteboard", "Whiteboard", "Canvas infinito por projeto, com cartões e pilhas; o conjunto vira contexto para o chat global.", [
+      ["components/board/board-cards.html", "Cartões do quadro", "Os modelos dos itens do canvas: documento, post-it, foto, texto e cópia, com marca-texto, seleção e arrasto."],
+      ["components/board/board-stacks.html", "Pilhas de pasta", "A pasta em pilha que espia o conteúdo, abre em leque, serve de alvo de soltar e entra como whiteboard."],
+      ["components/chrome/toolbar-blob-menu.html", "Barra de ferramentas e menu blob", "Central de ferramentas e o menu que cresce do botão como uma gota."],
+      ["components/board/board-flow.html", "Whiteboard completo", "Ferramentas e blob, criar e editar itens, seleção por laço, baralho, pastas, desfazer e refazer, pan e zoom com minimapa."]]],
+    ["diagramas", "Diagramas", "Desenhados pela interface a partir de um JSON que a IA emite. Selecione uma parte e pergunte.", [
+      ["components/diagrams/architecture-diagram.html", "Arquitetura", "Cubos isométricos ligados; seleção vira referência no chat."],
+      ["components/diagrams/app-flow-diagram.html", "Flow do aplicativo", "Telas em wireframe com ações nas setas."],
+      ["components/diagrams/execution-graph.html", "Grafo de execução", "Nós do plano com estado ao vivo e gaveta do agente."],
+      ["components/diagrams/diagram-primitives.html", "Primitivos", "Nós, ligações, grupos e legenda em tema claro e escuro."],
+      ["components/diagrams/diagram-embed.html", "Prévia e modal", "O diagrama como prévia silenciosa no chat e no quadro, e o modal totalmente interativo."]]],
+    ["agentes", "Agentes", "Blobs de cores diferentes, um por agente em execução, no canto da tela.", [
+      ["components/agents/agent-blobs.html", "Elenco", "Seis formas, uma por papel, com olhos que seguem o cursor."],
+      ["components/agents/agent-states.html", "Estados", "Parado, codando, pesquisando, pensando, precisa de você, concluído, erro."],
+      ["components/agents/agent-tray.html", "Bandeja", "Vários agentes no canto, com resumo ao clicar."],
+      ["components/agents/agent-spawn-exit.html", "Entrada e saída", "Estudo de movimento com mola ajustável."]]],
+    ["telas", "Telas do app", "As telas já montadas no app completo: um chat global só, projetos, whiteboard e configurações.", [
+      ["components/app/app.html#/", "Todos os projetos", "A grade de projetos no app completo, com tema no topo."],
+      ["components/app/app.html#/new", "Novo projeto", "Os três passos de criação, dentro do app."],
+      ["components/app/app.html#/settings", "Configurações", "Preferências do app, incluindo o tema."],
+      ["components/app/project-chat.html", "Projeto: visão de chat", "Chat global à esquerda, abas do projeto no meio e árvore de arquivos à direita."],
+      ["components/board/board-flow.html", "Whiteboard", "O canvas completo, com o chat global como coluna flutuante."],
+      ["components/chrome/global-chat.html", "Chat global", "O único chat com a IA: responde, pergunta com opções e apresenta diagramas."],
+      ["components/harness/phase-plan.html", "Fase e plano", "Onde estamos, descrição da fase, agentes executados e aprovação."],
+      ["components/harness/new-project.html", "Criar projeto: passos", "Estudo dos passos de tipo, nome e confirmação."]]],
+    ["estudos", "Estudos de movimento", "Gestos de assinatura com mola, ainda em avaliação.", [
+      ["components/chrome/sidebar-blackhole.html", "Sidebar buraco negro", "Recolhe até o ícone e volta crescendo dele, com mola amortecida e sem bounce."],
+      ["components/chrome/mode-switch.html", "Seletor de modo", "Chat ⇄ Whiteboard, segmentado, no topo central."],
+      ["components/agents/agent-spawn-exit.html#estudo", "Nascer e sair", "Entrada e saída de um blob com mola ajustável."]]],
+  ];
+  const arrow = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+  document.getElementById("groups").innerHTML = G.map(([id, t, d, items]) =>
+    `<section class="group" id="${id}"><div class="group__head"><h2>${t}</h2><p>${d}</p></div><div class="rows">` +
+    items.map(([h, n, desc]) => `<div class="row"><a class="row__a" href="${h}"><div class="row__t">${n}</div><div class="row__d">${desc}</div></a><label class="ok"><input type="checkbox" data-k="${h}" aria-label="Aprovar ${n}: gostei, seguir assim"><span>Gostei, seguir</span></label><a class="row__go" href="${h}" tabindex="-1" aria-hidden="true">${arrow}</a></div>`).join("") +
+    `</div></section>`).join("");
+  // validação: guarda no navegador o que foi aprovado
+  const KEY = "armes-catalogo-ok";
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  const boxes = [...document.querySelectorAll(".ok input")];
+  const score = () => { const n = boxes.filter((b) => b.checked).length; document.getElementById("score").textContent = n + " de " + boxes.length + " componentes aprovados"; };
+  boxes.forEach((b) => {
+    b.checked = !!saved[b.dataset.k];
+    b.addEventListener("change", () => { saved[b.dataset.k] = b.checked; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} score(); });
+  });
+  score();
+
+  // Iniciar protótipo: app inteiro em tela cheia
+  (() => {
+    const btn = document.getElementById("proto-start");
+    let ov = null, frame = null, exitBtn = null, hideT = 0, opener = null;
+    const inertEls = [document.querySelector("header.top"), document.querySelector("main.wrap")];
+    const showExit = () => { if (!exitBtn) return; exitBtn.classList.remove("is-hidden"); clearTimeout(hideT); hideT = setTimeout(() => { if (exitBtn && !exitBtn.matches(":focus-visible")) exitBtn.classList.add("is-hidden"); }, 3000); };
+    const popoverOpen = (doc) => !!doc.querySelector('[role="dialog"]:not([hidden]), [role="menu"]:not([hidden]), [role="listbox"]:not([hidden]), [aria-expanded="true"], dialog[open]');
+    function onKey(e) {
+      if (e.key !== "Escape" || e.defaultPrevented || !ov) return;
+      let doc = null; try { doc = frame.contentDocument; } catch (x) {}
+      if (doc && popoverOpen(doc)) return;
+      close();
+    }
+    function wireFrame() {
+      let w; try { w = frame.contentWindow; void w.document; } catch (x) { return; }
+      w.addEventListener("keydown", onKey);
+      w.addEventListener("mousemove", (e) => { if (e.clientY < 64) showExit(); });
+    }
+    function open() {
+      if (ov) return;
+      opener = document.activeElement;
+      ov = document.createElement("div"); ov.className = "proto"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Protótipo do Armes");
+      frame = document.createElement("iframe"); frame.title = "Protótipo do Armes"; frame.src = "components/app/app.html#/";
+      exitBtn = document.createElement("button"); exitBtn.type = "button"; exitBtn.className = "proto__exit"; exitBtn.textContent = "Sair do protótipo";
+      exitBtn.addEventListener("click", close);
+      exitBtn.addEventListener("blur", showExit);
+      ov.append(frame, exitBtn);
+      frame.addEventListener("load", () => { wireFrame(); try { frame.contentWindow.focus(); } catch (x) {} });
+      ov.addEventListener("mousemove", (e) => { if (e.clientY < 64) showExit(); });
+      document.body.appendChild(ov);
+      inertEls.forEach((el) => el && el.setAttribute("inert", ""));
+      document.documentElement.style.overflow = "hidden";
+      document.addEventListener("keydown", onKey);
+      try { const r = ov.requestFullscreen && ov.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (x) {}
+      frame.focus();
+      showExit();
+    }
+    function close() {
+      if (!ov) return;
+      clearTimeout(hideT);
+      document.removeEventListener("keydown", onKey);
+      if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(() => {}); } catch (x) {} }
+      ov.remove(); ov = frame = exitBtn = null;
+      inertEls.forEach((el) => el && el.removeAttribute("inert"));
+      document.documentElement.style.overflow = "";
+      try { const t = localStorage.getItem("armes-theme"); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; } catch (x) {}
+      (opener && opener.focus ? opener : btn).focus();
+    }
+    btn.addEventListener("click", open);
+  })();
+</script>
+</body>
+</html>

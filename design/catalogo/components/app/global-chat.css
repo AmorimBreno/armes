@@ -1,0 +1,113 @@
+/* Armes · GlobalChat (chat único com a IA). Só tokens de shared/tokens.css.
+   Variáveis do hospedeiro (modo flutuante): --gc-left, --gc-top, --gc-bottom, --gc-width. */
+.gchat { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-14); line-height: 1.5; }
+.gchat *, .gchat *::before, .gchat *::after { box-sizing: border-box; }
+.gchat button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.gchat :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* (o reset `.gchat button` tem especificidade maior que as classes dos botões: Enviar e Confirmar usam `.gchat .classe` para valer o fundo escuro declarado) */
+.gchat svg.armes-icon { flex: none; }
+.gchat .gc-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* docado: preenche o contêiner */
+.gchat--docked { width: 100%; height: 100%; }
+/* flutuante: coluna alta à esquerda, sobre o conteúdo. Só desliza (transform) a partir da borda esquerda e é opaca:
+   a transição não vira cross-fade com o texto do quadro. Ao restaurar a tela (is-boot) aparece direto, sem animar. */
+.gchat--floating {
+  position: absolute; z-index: 20; left: var(--gc-left, var(--s-4)); top: var(--gc-top, var(--s-4)); bottom: var(--gc-bottom, var(--s-4));
+  width: var(--gc-width, min(400px, calc(100% - 2 * var(--s-4)))); border-radius: var(--r-card); box-shadow: var(--e3); overflow: hidden;
+  border-top-left-radius: var(--s-3);
+  visibility: hidden; transform: translateX(calc(-100% - var(--gc-left, var(--s-4)) - var(--s-5)));
+  transition: transform var(--dur-3) var(--ease-out), visibility 0s linear var(--dur-3);
+}
+.gchat--floating.is-open { visibility: visible; transform: none; transition-delay: 0s; }
+.gchat--floating.is-boot { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gchat--floating { transition: none; } }
+
+.gc-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-3) var(--s-5); }
+.gc-blob { --ab-size: 36px; width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
+.gc-title { flex: 1; min-width: 0; }
+.gc-title strong { display: block; font: 600 var(--fs-16)/1.2 var(--font-display); letter-spacing: var(--track-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-title span { display: block; font-size: var(--fs-12); color: var(--ink-3); }
+.gc-ib { width: 36px; height: 36px; border-radius: var(--r-control); display: grid; place-items: center; color: var(--ink-2); flex: none; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.gc-ib:hover { background: var(--surface-2); color: var(--ink); }
+.gc-ib:active { background: var(--surface-3); }
+.gc-ib[disabled] { opacity: .4; pointer-events: none; }
+
+/* "+" Nova conversa: confirmação em linha (aparece e some sem animar, como as confirmações das Configurações) */
+.gc-confirm { display: grid; gap: var(--s-3); margin: 0 var(--s-4) var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-14); }
+.gc-confirm[hidden] { display: none; }
+.gc-confirm__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.gchat .gc-confirm__acts button { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); box-shadow: var(--e1); font-size: var(--fs-14); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
+.gchat .gc-confirm__acts button:hover { background: var(--surface-3); }
+.gchat .gc-confirm__acts .is-primary { background: var(--ink); color: var(--ink-inverse); }
+.gchat .gc-confirm__acts .is-primary:hover { background: var(--ink); }
+
+/* a rolagem é feita pelo JS (instantânea, só quando o usuário está no fim): smooth brigaria com a escrita a cada 22 ms */
+.gc-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2) var(--s-5) var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); }
+
+.gm { display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; flex: none; }
+/* só a mensagem que acabou de chegar anima (as já desenhadas não repetem a entrada) */
+.gm.is-new, .gdg.is-pop, .gask.is-pop, .gc-typing { animation: gc-in var(--dur-3) var(--ease-out) both; }
+@keyframes gc-in { from { opacity: 0; transform: translateY(var(--s-2)); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .gm.is-new, .gdg.is-pop, .gask.is-pop, .gc-typing { animation: none; } }
+.gm--me { align-items: flex-end; }
+.gm__b { max-width: 88%; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.gm--ai .gm__t { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-width: 100%; min-height: calc(var(--fs-14) * 1.5); }
+.gask { display: flex; flex-direction: column; background: var(--surface-2); padding: var(--s-5); border-radius: var(--r-card); gap: var(--s-3); }
+.gask__q { font-weight: 500; overflow-wrap: anywhere; }
+.gask__opts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.gask__opts button { height: 36px; max-width: 100%; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.gask__opts button:hover, .gask__opts button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+.gchat .gask__ok { align-self: flex-start; height: 36px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-weight: 500; transition: opacity var(--dur-2) var(--ease-out); }
+.gchat .gask__ok:disabled { opacity: .4; cursor: not-allowed; }
+.gm__done { color: var(--ink-2); overflow-wrap: anywhere; }
+.gm__done strong { color: var(--ink); font-weight: 600; }
+
+/* cartão de diagrama */
+.gdg { display: flex; flex-direction: column; width: 100%; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; text-align: left; transition: background var(--dur-2) var(--ease-out); }
+.gdg:hover { background: var(--surface-3); }
+.gdg__pv { display: block; height: 132px; position: relative; overflow: hidden; background: var(--surface-3); pointer-events: none; }
+.gdg__pv[hidden] { display: none; }
+.gdg__row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
+.gdg__ico { color: var(--ink-2); display: grid; }
+.gdg__t { flex: 1; min-width: 0; overflow: hidden; }
+.gdg__t strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gdg__t span { font-size: var(--fs-12); color: var(--ink-2); }
+.gdg__go { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s-3) 0 var(--s-4); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-size: var(--fs-12); font-weight: 500; flex: none; }
+
+/* chips */
+.gc-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-3); color: var(--ink); font-size: var(--fs-12); font-weight: 500; max-width: 100%; }
+.gc-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-chip button { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -6px; border-radius: var(--r-chip); color: var(--ink-2); }
+.gc-chip button:hover { background: var(--surface-2); color: var(--ink); }
+
+/* estado vazio e digitação (o "pensando" tem a mesma altura de uma linha do texto: nada pula quando a resposta começa a aparecer) */
+.gc-empty { flex: none; margin: auto; text-align: center; display: grid; gap: var(--s-2); justify-items: center; padding: var(--s-5) var(--s-3); }
+.gc-empty h3 { margin: 0; font: 600 var(--fs-20)/1.2 var(--font-display); letter-spacing: var(--track-display); overflow-wrap: anywhere; }
+.gc-empty p { margin: 0; color: var(--ink-2); max-width: 32ch; }
+.gc-typing { display: flex; align-items: center; gap: var(--s-2); flex: none; min-height: calc(var(--fs-14) * 1.5); color: var(--ink-3); font-size: var(--fs-12); }
+.gc-live { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* sugestões e composer */
+.gc-sugg { display: flex; gap: var(--s-2); padding: 0 var(--s-4) var(--s-2); flex-wrap: wrap; }
+.gc-sugg::-webkit-scrollbar { display: none; }
+.gc-sugg button { flex: none; height: 32px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-12); font-weight: 500; white-space: nowrap; transition: background var(--dur-2) var(--ease-out); }
+.gc-sugg button:hover { background: var(--surface-3); }
+.gc-sugg button[disabled] { opacity: .45; pointer-events: none; }
+.gc-foot { padding: 0 var(--s-4) var(--s-4); }
+.gc-comp { background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-3); display: grid; gap: var(--s-2); transition: box-shadow var(--dur-2) var(--ease-out); }
+.gc-comp:focus-within { box-shadow: 0 0 0 2px var(--focus); }
+.gc-comp textarea:focus-visible { outline: none; }
+.gc-ctx { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.gc-ctx:empty { display: none; }
+.gc-comp textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; line-height: 1.5; padding: var(--s-1) var(--s-2); min-height: 28px; max-height: 120px; }
+.gc-comp textarea::placeholder { color: var(--ink-3); }
+.gc-row { display: flex; align-items: center; gap: var(--s-2); }
+.gc-hint { flex: 1; min-width: 0; font-size: var(--fs-12); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gchat .gc-send { width: 36px; height: 36px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
+.gchat .gc-send:hover { transform: translateY(-1px); }
+.gchat .gc-send:active { transform: scale(.94); }
+.gchat .gc-send[disabled] { opacity: .35; pointer-events: none; }
+
+.gchat .gc-title strong { display: none; }
+.gchat .gc-title span { font-size: var(--fs-14); color: var(--ink); font-weight: 600; }

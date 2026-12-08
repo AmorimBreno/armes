@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Criar novo projeto · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="project-art.css">
+<link rel="stylesheet" href="harness.css">
+<style>
+  .flow { position: relative; min-height: 560px; display: grid; }
+  #scene { min-height: 1020px; }
+  .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-8); padding: 0 var(--s-5); opacity: 1; transition: opacity var(--dur-3) var(--ease-out); }
+  .pgrid.is-gone { display: none; }
+  .flowcard { width: min(1180px, 100%); padding: var(--s-7) var(--s-6); }
+  #scene > .step[data-step="5"] { position: relative; width: 100%; }
+  .step { grid-area: 1 / 1; display: none; align-content: start; justify-items: center; gap: var(--s-6); padding: var(--s-5) 0; }
+  .step.is-on { display: grid; animation: hz-in var(--dur-3) var(--ease-out) both; }
+  .step.is-out { display: grid; animation: hz-out var(--dur-2) var(--ease-in-out) both; pointer-events: none; }
+  @keyframes hz-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes hz-out { from { opacity: 1; } to { opacity: 0; transform: translateY(-6px); } }
+  .step h3 { font-size: var(--fs-40); text-align: center; max-width: 18ch; text-wrap: balance; }
+  .step__sub { color: var(--ink-2); text-align: center; margin: calc(var(--s-3) * -1) auto 0; }
+  .dots { display: flex; gap: var(--s-2); }
+  .dots span { width: 28px; height: 4px; border-radius: var(--r-chip); background: var(--surface-3); transition: background var(--dur-2) var(--ease-out); }
+  .dots span.is-done { background: var(--ink); }
+
+  .presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-7); width: 100%; border: 0; padding: 0; margin: 0; align-items: start; }
+  .ptype { position: relative; cursor: pointer; display: grid; justify-items: center; align-content: start; gap: var(--s-4); text-align: center; padding: var(--s-5) var(--s-3) var(--s-5); border-radius: var(--r-sheet); }
+  .ptype input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .ptype:has(input:focus-visible), .ptype.is-focus { outline: 2px solid color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 4px; }
+  .ptype__art { height: 262px; display: grid; place-items: end center; }
+  .ptype__name { font-family: var(--font-display); font-size: var(--fs-20); font-weight: 600; letter-spacing: var(--track-display); margin-top: var(--s-3); }
+  .ptype__els { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: var(--s-2); min-height: 72px; }
+  .ptype__act { display: inline-flex; align-items: center; gap: var(--s-3); font-size: var(--fs-14); font-weight: 500; color: var(--ink-2); margin-top: var(--s-3); }
+  .ptype__go { width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+  .ptype__ok { display: none; }
+  .ptype:hover .ptype__go, .ptype.is-hover .ptype__go { transform: translate(1px, -1px) scale(1.08); }
+  .ptype:has(input:checked) .ptype__act { color: var(--ink); }
+  .ptype:has(input:checked) .ptype__go { background: var(--pa-accent); color: var(--c-on-accent); }
+  .ptype:has(input:checked) .ptype__idle, .ptype .ptype__sel { display: none; }
+  .ptype:has(input:checked) .ptype__sel { display: inline; }
+  .ptype:has(input:disabled) { opacity: .4; pointer-events: none; }
+  .ptype--web { --pa-accent: var(--a-blue); } .ptype--mobile { --pa-accent: var(--a-violet); } .ptype--hardware { --pa-accent: var(--a-green); }
+  :root { --c-on-accent: #ffffff; }
+
+  .formcol { width: min(460px, 100%); display: grid; gap: var(--s-4); }
+  .formcol label { font-size: var(--fs-14); font-weight: 500; }
+  .sumtxt { min-height: 96px; resize: vertical; }
+  .sum__area { display: grid; gap: var(--s-2); }
+  .sum__area label { color: var(--ink-3); font-size: var(--fs-14); font-weight: 400; }
+  .count { color: var(--ink-3); font-size: var(--fs-12); text-align: right; margin: 0; }
+  .actions { display: flex; gap: var(--s-3); flex-wrap: wrap; justify-content: center; }
+  .sum { width: min(520px, 100%); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-5); display: grid; gap: var(--s-4); }
+  .sum__row { display: flex; justify-content: space-between; gap: var(--s-4); align-items: center; flex-wrap: wrap; }
+  .sum__k { color: var(--ink-3); font-size: var(--fs-14); }
+  .toggle-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; }
+  .tchip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-14); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .tchip[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: hz-spin .8s linear infinite; }
+  @keyframes hz-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; } }
+  .banner { width: min(520px, 100%); display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); }
+  .banner svg { flex: none; margin-top: 3px; }
+
+  /* nasce o chefe */
+  .born { display: grid; justify-items: center; gap: var(--s-5); padding-top: var(--s-6); }
+  .born__stage { position: relative; display: grid; place-items: end center; height: 220px; width: min(360px, 100%); }
+  .born__stage .folder { position: absolute; inset: auto 0 0 0; opacity: .0; }
+  .born.is-on .born__stage .folder { opacity: 1; transition: opacity var(--dur-3) var(--ease-out); }
+  .born__chief { position: absolute; bottom: 70px; left: 50%; margin-left: -44px; z-index: 3; }
+  .bubble { background: var(--surface); box-shadow: var(--e2); border-radius: var(--r-card); padding: var(--s-4) var(--s-5); max-width: 380px; text-align: left; opacity: 0; transform: translateY(8px); transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+  .bubble.is-on { opacity: 1; transform: none; }
+  .bubble p { margin: 0; }
+  .bubble small { color: var(--ink-3); font-size: var(--fs-12); display: block; margin-bottom: var(--s-1); }
+
+  /* gerenciamento (miniatura) */
+  .manage { width: 100%; max-width: 860px; display: grid; gap: var(--s-6); justify-items: stretch; }
+  .manage__head { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; align-items: center; }
+  .manage__head h3 { font-size: var(--fs-40); text-align: left; max-width: none; }
+  .manage__bench { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-4); }
+  .bcard { display: grid; gap: var(--s-3); padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e1); text-decoration: none; color: inherit; transition: box-shadow var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+  .bcard:hover { box-shadow: var(--e3); transform: translateY(-2px); }
+  .bcard__ico { width: 40px; height: 40px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--surface-2); color: var(--ink); }
+  .bcard h4 { margin: 0; font: 600 var(--fs-16)/1.2 var(--font-display); }
+  .bcard p { margin: 0; color: var(--ink-3); font-size: var(--fs-14); }
+  .firstq { display: flex; gap: var(--s-4); align-items: center; padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e2); flex-wrap: wrap; }
+  .firstq > div { flex: 1 1 240px; }
+  .firstq p { margin: 0; }
+  .firstq .sub { color: var(--ink-2); font-size: var(--fs-14); }
+  #m-sum { margin: var(--s-2) 0 0; color: var(--ink-2); max-width: 60ch; }
+  .crew-corner { justify-self: end; display: flex; align-items: center; gap: var(--s-3); color: var(--ink-3); font-size: var(--fs-14); }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; margin-bottom: var(--s-4); }
+  .ctl label { display: inline-flex; gap: var(--s-2); align-items: center; font-size: var(--fs-14); color: var(--ink-2); cursor: pointer; }
+  .ctl input { accent-color: var(--ink); width: 18px; height: 18px; }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); max-width: 68ch; }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">Harness · projeto</p>
+  <h1>Criar novo projeto</h1>
+  <p class="spec__lead">Três passos calmos: o tipo, o nome, a confirmação com um resumo opcional. Ao confirmar, o chat global assume e a tela de gerenciamento se abre.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>O fluxo abre como cartão focado sobre a lista de projetos desfocada. Clique num tipo e já vai para o nome, sem botão de continuar (setas trocam a seleção; Enter ou Espaço avançam). Dê um nome, escreva um resumo se quiser e confirme; "Cancelar" ou Esc fecha sem criar nada. O nome "Loja Aurora" simula conflito; marque a falha do servidor para ver o erro.</p>
+    <div class="ctl">
+      <span class="demo-bar__label">Controles do catálogo</span>
+      <label><input type="checkbox" id="sim-fail"> Simular falha do servidor</label>
+      <button class="btn btn--ghost" id="restart" type="button">Recomeçar</button>
+    </div>
+    <div class="scene" id="scene">
+      <div class="scene__top">
+        <button class="fpill" style="background:var(--ink);color:var(--ink-inverse)" type="button" id="reopen"><span id="i-plus"></span> Criar novo projeto</button>
+        <div class="pillbar"><span class="is-on"><strong>Projetos</strong></span><span class="tag tag--mock">mock</span></div>
+        <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="i-sun"></button>
+      </div>
+      <div class="pgrid behind" id="bg" inert aria-hidden="true"></div>
+      <section class="step" data-step="5" aria-label="Tela de gerenciamento do projeto">
+          <div class="manage">
+            <div class="manage__head"><div><span class="chip" id="m-type"></span><h3 id="m-name"></h3><p class="sub" id="m-sum" hidden></p></div><span class="tag tag--mock">tela de gerenciamento · mock</span></div>
+            <div class="manage__bench" id="m-bench"></div>
+            <div class="firstq"><div><p><strong>Primeira pergunta pronta</strong></p><p class="sub">O chat global quer entender o escopo antes de planejar.</p></div><a class="btn btn--primary" href="question-card.html" data-fire="q">Responder</a></div>
+            <div class="crew-corner"><span id="m-chief"></span><span>Chat global aguardando você</span></div>
+          </div>
+        </section>
+      <div class="ov" id="ov" hidden>
+        <div class="ov__scrim scrim-blur"></div>
+        <div class="ov__body" role="dialog" aria-modal="true" aria-label="Criar novo projeto">
+          <div class="fcard flowcard"><div class="flow" id="flow">
+
+        <section class="step is-on" data-step="1" aria-labelledby="s1">
+          <div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div>
+          <h3 id="s1">Que tipo de projeto vai ser?</h3>
+          <p class="step__sub">Clique no tipo para seguir. Você pode mudar as bancadas depois.</p>
+          <fieldset class="presets" aria-labelledby="s1" id="presets"></fieldset>
+        </section>
+
+        <section class="step" data-step="2" aria-labelledby="s2">
+          <div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div>
+          <h3 id="s2">Qual é o nome do projeto?</h3>
+          <p class="step__sub">Algo curto que você reconheça de relance.</p>
+          <form class="formcol" id="nameform" novalidate>
+            <label for="pname">Nome do projeto</label>
+            <input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp">
+            <div id="nhelp" aria-live="polite"><p class="count" id="ncount">0 de 60</p></div>
+            <div class="actions"><button class="btn btn--ghost" id="b1" type="button"><span id="i-back2"></span> Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div>
+          </form>
+        </section>
+
+        <section class="step" data-step="3" aria-labelledby="s3">
+          <div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div>
+          <h3 id="s3">Tudo certo para criar?</h3>
+          <div class="sum">
+            <div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div>
+            <div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
+            <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label>
+              <textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea>
+              <p class="count" id="scount">0 de 600</p></div>
+            <div class="sum__row"><span class="sum__k" id="bk">Bancadas</span><div class="toggle-chips" id="sum-benches" role="group" aria-labelledby="bk"></div></div>
+            <p class="sum__k" style="margin:0;max-width:none">As bancadas são modos de trabalho do projeto. Desmarque todas se ainda não sabe: o chat global pergunta depois. O resumo ajuda o chat global a começar com menos perguntas.</p>
+          </div>
+          <div class="banner" id="err" hidden role="alert"><i data-icon="warning" data-size="16"></i><div id="err-t"></div></div>
+          <div class="actions"><button class="btn btn--ghost" id="b2" type="button"><span id="i-back3"></span> Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div>
+        </section>
+
+        <section class="step" data-step="4" aria-labelledby="s4">
+          <div class="born" id="born">
+            <div class="born__stage" id="born-stage"></div>
+            <h3 id="s4">Chamando o chat global</h3>
+            <div class="bubble" id="bubble"><small>Chat global <span class="tag tag--mock">mock</span></small><p>Oi. Eu cuido deste projeto e distribuo o trabalho entre as bancadas. Vou começar com algumas perguntas.</p></div>
+            <button class="btn btn--primary" id="born-go" type="button" hidden>Continuar</button>
+          </div>
+        </section>
+
+        </div></div>
+          <button class="fclose fclose--text" type="button" id="cancel"><span id="i-x"></span> Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <p>As ilustrações clicáveis do passo de tipo, o momento em que o chat global aparece, repetível, e as variações dos campos.</p>
+    <div class="stage stage--bg stage--flow" style="margin-bottom:var(--s-7)"><div class="grid" id="states-pick" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:var(--s-7)"></div></div>
+    <div class="ctl"><span class="demo-bar__label">Controle do catálogo</span><button class="btn" id="replay" type="button">Repetir o nascimento</button></div>
+    <div class="grid">
+      <div class="state" style="grid-column: 1 / -1"><div class="stage stage--bg" style="width:100%;min-height:340px"><div class="born" id="born2"><div class="born__stage" id="born2-stage"></div><div class="bubble" id="bubble2"><small>Chat global <span class="tag tag--mock">mock</span></small><p>Oi. Eu cuido deste projeto e distribuo o trabalho entre as bancadas.</p></div></div></div><span class="state__label">Nasce o blob do chat global (mola, olhos abrem, balão entra)</span></div>
+      <div class="state"><div class="formcol"><label>Nome vazio</label><input class="field" aria-invalid="true" placeholder="Ex.: Diário de viagem" aria-label="Nome vazio com erro"><p class="msg-err"><i data-icon="warning" data-size="16"></i>Dê um nome ao projeto.</p></div><span class="state__label">Erro de validação</span></div>
+      <div class="state"><div class="formcol"><label>Nome em uso</label><input class="field" value="Loja Aurora" aria-invalid="true" aria-label="Nome em uso"><p class="msg-err"><i data-icon="warning" data-size="16"></i>Já existe um projeto com esse nome.</p></div><span class="state__label">Conflito (409)</span></div>
+      <div class="state"><button class="btn btn--primary" type="button">Continuar</button><span class="state__label">Passos 2 em diante: Voltar e Continuar. O passo do tipo não tem botão.</span></div>
+      <div class="state"><button class="btn btn--primary" disabled aria-busy="true"><span class="spin"></span> Criando</button><span class="state__label">Enviando</span></div>
+      <div class="state"><div class="banner"><i data-icon="warning" data-size="16"></i><div>Não foi possível criar o projeto. Seus dados continuam aqui.</div></div><span class="state__label">Erro do servidor</span></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Ilustrações de tipo: hover sobe a ilustração 7 px e anima o conteúdo (celular rola, site se organiza, placa acende as trilhas em sequência, uma vez), 300 ms, <code>--ease-out</code>. Foco por teclado: anel suave de 2 px. Selecionado: acento a 90%, rótulo "Selecionado" e círculo com check preenchido (200 ms). Desabilitado: 40% de opacidade.</li>
+      <li>Entre passos: o novo entra com 10 px de deslocamento e opacidade (300 ms); o anterior sai em 200 ms. Sem overshoot.</li>
+      <li>Ao confirmar: botão em carregando; sucesso leva ao passo do chat global; depois de 2,4 s o botão Continuar aparece e só ele abre a tela de gerenciamento (o blur some em 300 ms e a lista de fundo esmaece).</li>
+      <li>O blob do chat global é personagem, então usa mola: <code>ArmesMotion.spring</code> com rigidez 230 e amortecimento 12, com squash and stretch a partir da velocidade. Olhos abrem depois do pouso (sono para alerta). Com <code>prefers-reduced-motion</code>, aparece direto.</li>
+      <li>Sobreposição: <code>.scrim-blur</code> (24 px) com fade de 300 ms; o cartão sobe 12 px. Teclado: setas trocam o tipo, Enter ou Espaço escolhem e avançam, Esc cancela (menos durante o nascimento do blob).</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Criar projeto <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>POST /api/projects</code> com <code>{ name, type: "web"|"mobile"|"hardware", summary?: string, benches: [] }</code>; resposta <code>201 { project }</code>, <code>409</code> para nome repetido, <code>400</code> para dado inválido.</dd>
+      <dt>Projeto criado <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>project</code> <code>{ id, name, type, summary, benches, phase: "scope" }</code> alimenta a grade e a tela de gerenciamento.</dd>
+      <dt>Nasce o blob do chat global <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
+      <dd>Evento <code>agent</code> (real), papel de orquestrador, a presença do chat global no projeto (proposto).</dd>
+      <dt>Escolher o tipo, Voltar, Continuar, resumo, bancadas <span class="tag tag--mock">mock</span></dt>
+      <dd>Estado local do formulário; só o envio final toca o núcleo.</dd>
+      <dt>Responder (primeira pergunta) <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre <code>question-card.html</code>, alimentado pelo evento <code>question</code>.</dd>
+      <dt>Cartão de bancada <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre a visão de chat do app (<code>components/app/project-chat.html</code>), com as bancadas; entrar na bancada filtra os eventos <code>agent</code> por <code>branchId</code>.</dd>
+      <dt>Cancelar e Criar novo projeto (pílulas) <span class="tag tag--mock">mock</span></dt>
+      <dd>Fecham e reabrem o fluxo na interface; nada é enviado até "Criar projeto".</dd>
+      <dt>Alternar tema <span class="tag tag--mock">mock</span></dt>
+      <dd>Preferência local <code>armes-theme</code>.</dd>
+      <dt>Simular falha / Recomeçar / Repetir <span class="tag tag--mock">mock</span></dt>
+      <dd>Controles do catálogo.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="project-art.js"></script>
+<script src="harness.js"></script>
+<script>
+  const { ico, esc, blobHTML, folderHTML, BENCHES, TYPES, birth } = Hz;
+  const $ = (s) => document.querySelector(s);
+  const PRESETS = {
+    web: { benches: ["front", "db", "api"] },
+    mobile: { benches: ["ui", "api", "pub"] },
+    hardware: { benches: ["schem", "firmware", "board"] }
+  };
+  const ptype = (k, o) => { o = o || {}; const m = ProjectArt.META[k];
+    return `<label class="ptype ptype--${k} pa-host ${o.force || ""}"><input type="radio" name="${o.name || "ptype"}" value="${k}" ${o.checked ? "checked" : ""} ${o.disabled ? "disabled" : ""}>
+      <span class="ptype__art">${ProjectArt.svg(k, { scale: 1 })}</span><span class="ptype__name">${m.name}</span>
+      <ul class="ptype__els" aria-label="Elementos do projeto">${m.elements.map((e) => `<li class="chip">${ico(e[1], 14)}${e[0]}</li>`).join("")}</ul>
+      <span class="ptype__act"><span class="ptype__idle">Escolher</span><span class="ptype__sel">Selecionado</span><span class="ptype__go"><span class="ptype__idle">${ico("arrow", 16)}</span><span class="ptype__sel">${ico("check", 16)}</span></span></span></label>`; };
+  const TAKEN = ["Loja Aurora", "Diário de viagem"];
+  const st = { type: null, name: "", summary: "", benches: [], step: 1 };
+  $("#i-plus").innerHTML = ico("plus", 18); $("#i-sun").innerHTML = ico("sun", 22); $("#i-x").innerHTML = ico("close", 16);
+  $("#bg").innerHTML = Hz.PROJECTS.map((p) => folderHTML(p, {})).join("");
+  const ov = $("#ov");
+  function openFlow() { $("#bg").classList.remove("is-gone"); Hz.overlay(ov, true); }
+  function closeFlow() { Hz.overlay(ov, false); }
+  $("#cancel").onclick = closeFlow;
+  $("#reopen").onclick = () => { if (st.step === 5) { $("#restart").click(); } else go(1); openFlow(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ov.hidden && st.step !== 4) closeFlow(); });
+  $("#i-back2").innerHTML = ico("back", 18); $("#i-back3").innerHTML = ico("back", 18);
+
+  $("#presets").innerHTML = '<legend class="hz-sr">Tipo de projeto</legend>' + ["web", "mobile", "hardware"].map((k) => ptype(k)).join("");
+
+  function go(n) {
+    const cur = document.querySelector(".step.is-on");
+    const next = document.querySelector(`.step[data-step="${n}"]`);
+    if (cur === next) return;
+    const reduce = ArmesMotion.reduce();
+    if (cur) { if (reduce) cur.classList.remove("is-on"); else { cur.classList.remove("is-on"); cur.classList.add("is-out"); setTimeout(() => cur.classList.remove("is-out"), 200); } }
+    setTimeout(() => { next.classList.add("is-on"); const f = next.querySelector("input:checked, input.field, button.btn--primary:not([disabled])"); if (f && n !== 4) f.focus({ preventScroll: true }); }, reduce ? 0 : 200);
+    st.step = n;
+    if (n === 5) { $("#bg").classList.add("is-gone"); Hz.overlay(ov, false); }
+  }
+
+  /* Escolher o tipo já avança. Clique do mouse avança; setas só trocam a seleção; Enter ou Espaço avançam. */
+  function pickType(k) { if (st.type !== k) { st.type = k; st.benches = PRESETS[k].benches.slice(); } clearTimeout(pickType.t); pickType.t = setTimeout(() => { if (st.step === 1) go(2); }, ArmesMotion.reduce() ? 0 : 280); }
+  $("#presets").addEventListener("click", (e) => { const i = e.target.closest("input"); if (i && e.detail > 0) pickType(i.value); });
+  $("#presets").addEventListener("change", (e) => { st.type = e.target.value; st.benches = PRESETS[st.type].benches.slice(); });
+  $("#presets").addEventListener("keydown", (e) => { const i = e.target.closest("input"); if (i && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); i.checked = true; pickType(i.value); } });
+  $("#b1").onclick = () => go(1);
+  $("#b2").onclick = () => go(2);
+  $("#psum").addEventListener("input", (e) => { st.summary = e.target.value; $("#scount").textContent = e.target.value.length + " de 600"; });
+  $("#pname").addEventListener("input", (e) => { $("#ncount").textContent = e.target.value.length + " de 60"; clearErr(); });
+  function clearErr() { $("#pname").removeAttribute("aria-invalid"); const m = $("#nhelp .msg-err"); if (m) m.remove(); }
+  function nameErr(t) { clearErr(); $("#pname").setAttribute("aria-invalid", "true"); $("#nhelp").insertAdjacentHTML("afterbegin", `<p class="msg-err" role="alert">${ico("alert",16)}${t}</p>`); }
+  $("#nameform").addEventListener("submit", (e) => {
+    e.preventDefault(); const v = $("#pname").value.trim();
+    if (!v) return nameErr("Dê um nome ao projeto.");
+    if (TAKEN.some((t) => t.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
+    st.name = v; renderSummary(); go(3);
+  });
+  function renderSummary() {
+    $("#sum-type").textContent = TYPES[st.type]; $("#sum-name").textContent = st.name;
+    $("#sum-benches").innerHTML = PRESETS[st.type].benches.map((b) => `<button class="tchip" type="button" data-b="${b}" aria-pressed="${st.benches.includes(b)}">${ico(BENCHES[b].icon, 16)}${BENCHES[b].short}</button>`).join("");
+  }
+  $("#sum-benches").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-b]"); if (!b) return;
+    const id = b.dataset.b; st.benches = st.benches.includes(id) ? st.benches.filter((x) => x !== id) : st.benches.concat(id);
+    b.setAttribute("aria-pressed", st.benches.includes(id));
+  });
+
+  function bornScene(stageEl, bubbleEl, cb) {
+    const proj = { id: "new", name: st.name || "Novo projeto", type: st.type || "web", items: 0, benches: [], state: "planning", agents: [] };
+    stageEl.innerHTML = `<div class="folder folder--empty folder--ghost" style="width:100%">${Hz.artHTML(proj, { noOpen: true })}</div><span class="born__chief">${blobHTML("ink", { size: 88, chief: true, mood: "sleep", label: "Chat global" })}</span>`;
+    const folder = stageEl.firstElementChild; folder.style.opacity = "0";
+    bubbleEl.classList.remove("is-on");
+    requestAnimationFrame(() => { folder.style.transition = "opacity var(--dur-3) var(--ease-out)"; folder.style.opacity = "1"; });
+    const chief = stageEl.querySelector(".blob");
+    setTimeout(() => { birth(chief); }, 250);
+    setTimeout(() => { chief.dataset.mood = "alert"; }, 900);
+    setTimeout(() => { chief.dataset.mood = "look"; bubbleEl.classList.add("is-on"); }, 1150);
+    setTimeout(() => { chief.dataset.mood = "idle"; cb && cb(); }, 2400);
+  }
+
+  $("#create").onclick = async () => {
+    const btn = $("#create"); $("#err").hidden = true;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
+    await new Promise((r) => setTimeout(r, 900));
+    btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto";
+    if ($("#sim-fail").checked) { $("#err-t").textContent = "Não foi possível criar o projeto (erro 500). Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; return; }
+    go(4);
+    $("#born-go").hidden = true;
+    setTimeout(() => bornScene($("#born-stage"), $("#bubble"), () => { $("#born-go").hidden = false; $("#born-go").focus({ preventScroll: true }); }), ArmesMotion.reduce() ? 0 : 200);
+  };
+
+  function fillManage() {
+    $("#m-name").textContent = st.name; $("#m-sum").textContent = st.summary.trim(); $("#m-sum").hidden = !st.summary.trim(); $("#m-type").innerHTML = ico(st.type, 16) + " " + TYPES[st.type];
+    $("#m-chief").innerHTML = blobHTML("ink", { size: 36, chief: true, mood: "alert", label: "Chat global" });
+    $("#m-bench").innerHTML = st.benches.length ? st.benches.map((b) => `<a class="bcard" href="../app/app.html#/"><span class="bcard__ico" style="color:${BENCHES[b].color}">${ico(BENCHES[b].icon, 22)}</span><h4>${BENCHES[b].name}</h4><p>Nenhum agente ainda</p></a>`).join("")
+      : `<div class="bcard"><h4>Bancadas: decidir depois</h4><p>O chat global sugere as bancadas depois das primeiras perguntas.</p></div>`;
+  }
+
+  $("#born-go").onclick = () => { fillManage(); go(5); };
+  $("#restart").onclick = () => { openFlow(); $("#born-go").hidden = true; st.type = null; st.name = ""; document.querySelectorAll("#presets input").forEach((i) => i.checked = false); st.summary = ""; $("#psum").value = ""; $("#scount").textContent = "0 de 600"; $("#pname").value = ""; $("#ncount").textContent = "0 de 60"; clearErr(); $("#err").hidden = true; go(1); };
+
+  openFlow();
+  if (window.ArmesIcons) ArmesIcons.mount(document);
+  $("#states-pick").innerHTML = [["Repouso", {}], ["Hover (preso)", { force: "is-hover" }], ["Foco por teclado (preso)", { force: "is-focus" }], ["Selecionado", { checked: true }], ["Desabilitado", { disabled: true }]].map(([l, o], i) => `<div class="state"><div>${ptype(["web", "mobile", "hardware", "web", "mobile"][i], Object.assign({ name: "demo" + i }, o))}</div><span class="state__label">${l}</span></div>`).join("");
+  const replay = () => bornScene($("#born2-stage"), $("#bubble2"));
+  $("#replay").onclick = replay; replay();
+  /* estado do formulário não tocado: os blobs da demonstração usam nome padrão */
+</script>
+</body>
+</html>

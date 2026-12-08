@@ -1,0 +1,85 @@
+/* Armes: DiagramEmbed. Só tokens de shared/tokens.css. O desenho em si vem do diagram-kit.css. */
+
+.dge { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: inherit; overflow: hidden; container: dge / inline-size; }
+.dge__stage { position: absolute; inset: 0; }
+/* o kit dá altura própria a .dg (clamp de vh); dentro do embed o contêiner manda */
+.dge .dg { height: 100%; width: 100%; border-radius: inherit; box-shadow: none; }
+.dge__wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-14); background: var(--surface-2); }
+
+/* prévia silenciosa: nada recebe ponteiro nem foco */
+.dge--preview, .dge--preview * { pointer-events: none !important; user-select: none; }
+.dge--preview .dg { background: transparent; }
+.dge--preview .dg__ctl, .dge--preview .dg__legend, .dge--preview .dgbar, .dge--preview .dg__hint { display: none; }
+/* o movimento da prévia é só o dos pontos (transform/opacity no compositor): giro de anel, onda da bandeira e salto de
+   aprovação repintam o SVG a cada quadro, então ficam parados aqui */
+.dge--preview .ring-run, .dge--preview .pill__run, .dge--preview .st__spin, .dge--preview .end__sl,
+.dge--preview .dgn.is-ask .dgn__in, .dge--preview .ask-cur__in, .dge--preview .dge__flow { animation: none !important; }
+.dge--preview .dge__flow { stroke-dasharray: 2 12; }
+/* mudança de estado entre dois passos é imediata: transição de cor em curva SVG repinta o desenho inteiro por 300 ms */
+.dge--preview svg, .dge--preview svg * { transition: none !important; }
+
+/* detalhes do nó (cartão aberto no diagrama interativo) */
+.dge__node { display: grid; gap: var(--s-3); }
+.dge__node h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); }
+.dge__nodeid { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--ink-3); }
+.dge__node p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); line-height: var(--lh-body); }
+
+/* modal: ocupa a maior parte da tela; o blur fica só no fundo.
+   Abre e fecha com a mesma transição (opacity e transform): dá para interromper nos dois sentidos, sem salto. */
+.dge-modal {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--s-5);
+  backdrop-filter: blur(20px) saturate(1.05); -webkit-backdrop-filter: blur(20px) saturate(1.05);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  opacity: 0; transition: opacity var(--dur-3) var(--ease-out);
+}
+.dge-modal.is-in { opacity: 1; }
+.dge-modal__card {
+  display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(100%, 2400px); height: 100%;
+  background: var(--surface); color: var(--ink); border-radius: var(--r-sheet); box-shadow: var(--e3); overflow: hidden; outline: none;
+  opacity: 0; transform: translateY(8px); transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
+}
+.dge-modal.is-in .dge-modal__card { opacity: 1; transform: none; }
+.dge-modal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-3) var(--s-6); }
+.dge-modal__kind { display: block; font-size: var(--fs-12); color: var(--ink-3); }
+.dge-modal__title { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); font-weight: 600; }
+.dge-modal__x {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-4); border-radius: var(--r-chip);
+  background: var(--surface-2); color: var(--ink); font: 500 var(--fs-14) var(--font-ui); cursor: pointer;
+  transition: transform var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
+}
+.dge-modal__x:hover { transform: translateY(-1px); background: var(--bg); }
+.dge-modal__x:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dge-modal__x svg { width: 18px; height: 18px; fill: currentColor; }
+.dge-modal__body { position: relative; min-height: 0; background: var(--surface-2); margin: 0 var(--s-3) var(--s-3); border-radius: var(--r-card); overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .dge-modal, .dge-modal__card { transition: none; } }
+
+/* resumo da execução (grafo): os botões e a dica têm o mesmo desenho da página de estudo */
+.dge .dgsum__act { align-items: center; }
+.dge .dgsum__act .dgbtn { display: inline-flex; align-items: center; gap: var(--s-2); height: 38px; padding: 0 var(--s-4); font-size: var(--fs-14); }
+.dge .dgsum__act .dgbtn svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.dge .dgsum__hint { flex-basis: 100%; font-size: var(--fs-12); color: var(--ink-2); margin: 0; display: flex; gap: var(--s-2); align-items: center; }
+.dge .dgsum__hint[hidden] { display: none; }
+.dge .dgsum__bar i { min-width: 6px; }
+
+/* ── barra de comandos do diagrama completo, por largura do próprio contêiner ──
+   Larga (1560 px ou mais): legenda à esquerda, alternador no centro e controles com texto à direita, tudo no topo.
+   Média: alternador e controles só com ícones (o nome fica na dica e para leitor de tela); a legenda divide a coluna da esquerda.
+   Estreita (coluna de aba): o alternador vai para a esquerda e a legenda desce para o rodapé. */
+@container dge (max-width: 1559px) {
+  .dge--live .dgdock { padding: 4px; }
+  .dge--live .dgdock button { width: 44px; padding: 0; justify-content: center; }
+  .dge--live .dg__ctl { gap: var(--s-1); }
+  .dge--live .dg__ctl button { min-width: 44px; padding: 0; justify-content: center; }
+  .dge--live .dgdock button span, .dge--live .dg__ctl button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dge--live .dg__legend { max-width: calc(50% - 90px); padding: var(--s-3) var(--s-4); }
+  .dge .dgsum__act .dgbtn { width: 38px; padding: 0; justify-content: center; }
+  .dge .dgsum__act .dgbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container dge (max-width: 779px) {
+  .dge--live .dgdock { left: var(--s-4); transform: none; }
+  .dge--live .dg__ctl { right: var(--s-4); top: var(--s-4); }
+  .dge--live .dgdock { top: var(--s-4); }
+  .dge--live .dg__legend { top: auto; bottom: var(--s-4); left: var(--s-4); max-width: calc(100% - 32px); }
+  .dge--graph.dge--live .dg__legend { display: none; }   /* o estado já aparece escrito no próprio nó */
+  .dge--live .dgsum--float { width: calc(100% - 32px); bottom: var(--s-4); }
+}

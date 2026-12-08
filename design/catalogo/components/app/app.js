@@ -1,0 +1,561 @@
+/* Armes · casca do app (protótipo). Rotas por hash:
+   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
+   Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
+(function () {
+  const { ico, esc, pill, blobHTML, TYPES, toast } = Hz;
+  const D = window.AppData;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const screen = $("#screen"), live = $("#live");
+  const usd = (n) => "US$ " + n.toFixed(2).replace(".", ",");
+  const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const go = (h) => { location.hash = h; };
+
+  let cleanup = [];            // desmontagem da tela atual
+  let proj = null;             // projeto aberto { id, p, view, ... }
+  let pops = {};               // popovers abertos { chave: { close(refocus), el } }
+  let firstChat = null;        // id do projeto recém-criado: foca o composer
+  let loadedOnce = false;
+  let chatOpen = true;         // estado do chat flutuante no whiteboard (sobrevive à troca de tela)
+
+  /* ───────── utilidades ───────── */
+  const setTitle = (t) => { document.title = t + " · Armes"; live.textContent = t; };
+  function missing(host, nome, tag) {
+    host.insertAdjacentHTML("beforeend", `<div class="missing${tag ? " missing--tag" : ""}" role="status"><b>${esc(nome)} ainda não está disponível</b>${tag ? "" : "<p>Este pedaço do protótipo é montado por outro módulo. O resto do app continua funcionando.</p>"}</div>`);
+  }
+  function safeMount(host, nome, fn, tag) {
+    try { const r = fn(); if (r) return r; } catch (e) { console.error(nome, e); }
+    missing(host, nome, tag); return null;
+  }
+  function closePops(except, refocus) { Object.keys(pops).forEach((k) => { if (k !== except) pops[k].close(refocus); }); }
+  const iconBtn = (id, name, label, extra) => `<button class="ico-btn ico-btn--lg" type="button" id="${id}" aria-label="${label}" ${extra || ""}>${ico(name, 22)}</button>`;
+  /* tema efetivo (claro/escuro) e botão do topo: o ícone e o rótulo dizem o tema de agora e o que o clique faz */
+  const effTheme = () => { const t = document.documentElement.dataset.theme; return t === "dark" || t === "light" ? t : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); };
+  const themeLabel = () => (effTheme() === "dark" ? "Tema escuro. Alternar para o claro" : "Tema claro. Alternar para o escuro");
+  const themeBtn = () => `<button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="${themeLabel()}" title="${themeLabel()}">${ico(effTheme() === "dark" ? "moon" : "sun", 22)}</button>`;
+  function paintThemeBtns() {
+    const dark = effTheme() === "dark";
+    $$("[data-theme-toggle]").forEach((b) => { const l = themeLabel(); b.setAttribute("aria-label", l); b.title = l; b.innerHTML = ico(dark ? "moon" : "sun", 22); });
+  }
+
+  /* ───────── roteador ───────── */
+  function parse() {
+    let h;
+    try { h = decodeURIComponent(location.hash.replace(/^#/, "") || "/"); } catch (e) { return { name: "error", kind: "route" }; } // endereço malformado (%E0%A4%A)
+    h = h.replace(/\?.*$/, "").replace(/\/+$/, "") || "/";
+    let m;
+    if (h === "/") return { name: "home" };
+    if (h === "/new") return { name: "new" };
+    if (h === "/settings") return { name: "settings" };
+    if (h === "/rascunho") return { name: "draft" };
+    if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
+    if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
+    return { name: "error", kind: "route" };
+  }
+  function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
+  function render() {
+    const r = parse();
+    if (r.name === "redirect") { history.replaceState(null, "", r.to); return render(); }
+    if (r.name === "project" && proj && proj.id === r.id && D.get(r.id) && screen.querySelector(".pbody")) { closePops(); return projectView(r.view, true); }
+    closePops(); teardown(); proj = null;
+    $("#app").dataset.route = r.name;
+    screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
+    try { ({ home: homeScreen, new: newScreen, settings: settingsScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
+    catch (e) { // uma tela que quebra não pode deixar a janela em branco: limpa o que ela montou e mostra o aviso
+      console.error(e); try { teardown(); } catch (e2) { console.error(e2); } proj = null; screen.innerHTML = ""; errorScreen({ kind: "crash" });
+    }
+  }
+  window.addEventListener("hashchange", render);
+
+  /* ───────── tela de erro ───────── */
+  function errorScreen(r) {
+    const k = r.kind, proj404 = k === "project", crash = k === "crash", gone = proj404 && D.isCreatedId && D.isCreatedId(r.id);   // id p-N = criado nesta sessão de demonstração
+    setTitle(proj404 ? "Projeto não encontrado" : crash ? "Algo deu errado" : "Página não encontrada");
+    $("#app").dataset.route = "error";
+    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : crash ? "Não consegui abrir esta tela" : "Essa página não existe"}</h1><p>${gone ? "Esse projeto foi criado na demonstração e ela não guarda nada: projetos criados aqui somem quando a janela é recarregada ou fechada. Crie o projeto de novo ou volte à lista." : proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : crash ? "Aconteceu um erro ao montar a tela. Volte aos projetos e tente de novo." : "O endereço não corresponde a nenhuma tela do app."}</p><div class="errscr__acts"><a class="fpill fpill--ink" href="#/">${ico("chevron-left", 18)} Voltar aos projetos</a>${gone ? `<a class="fpill" href="#/new">${ico("plus", 18)} Novo projeto</a>` : ""}</div></main>`;
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── todos os projetos ───────── */
+  const hzOf = (p) => ({ id: p.id, type: p.kind, agents: p.benches.flatMap((b) => b.agents.filter((a) => a.state === "working" || a.state === "thinking").map((a) => a.color)) });
+  function cardHTML(p) {
+    const n = hzOf(p).agents.length;
+    const st = p.status === "running" ? (n ? pill("running", `Executando ${n} ${n === 1 ? "agente" : "agentes"}`) : pill("running", "Em andamento")) : p.status === "waiting" ? pill("waiting", "Aguardando você") : p.status === "done" ? pill("done", "Concluído") : pill("draft", "Rascunho");
+    const nb = p.benches.length;
+    return `<article class="folder pa-host" data-id="${esc(p.id)}">${Hz.artHTML(hzOf(p))}<div class="folder__meta"><h3 class="folder__title"><a class="folder__select" href="#/p/${encodeURIComponent(p.id)}/chat" data-act="open" aria-label="Abrir projeto ${esc(p.name)}">${esc(p.name)}</a></h3><p class="folder__count">${nb} ${nb === 1 ? "bancada" : "bancadas"} · ${TYPES[p.kind] || ""} · <span class="cost">${usd(p.cost.total)}</span></p>${st}</div></article>`;
+  }
+  function homeScreen() {
+    setTitle("Projetos");
+    const dWhere = window.ArmesDraft ? ArmesDraft.status().where : "computador";
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill fpill--ink" id="new" href="#/new">${ico("plus", 18)} Novo projeto</a>${window.ArmesDraft ? `<a class="fpill" id="draft" href="#/rascunho" aria-label="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}" title="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}">${ico("pencil", 18)} Rascunho</a>` : ""}</div>
+      <label class="search">${ico("search", 18)}<span class="hz-sr">Buscar projetos</span><input id="q" type="search" placeholder="Buscar projetos" autocomplete="off" aria-controls="grid"><kbd aria-hidden="true">/</kbd></label>
+      <div class="top__r">${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn()}</div></div>
+      <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count" role="status"></p></div><p class="demo-note" id="demo-note">${ico("info", 16)}<span>Demonstração: os dados são de exemplo e nada é salvo. O que você criar nos projetos some quando a janela é recarregada ou fechada. A exceção é o Rascunho, que fica neste ${dWhere} até você apagar.</span></p><div id="grid" class="pgrid"></div></div></main>`;
+    const grid = $("#grid"), q = $("#q");
+    $("#cfg").onclick = () => go("#/settings");
+    const dl = $("#draft"); if (dl && window.ArmesDraft) { const pre = () => { ArmesDraft.load(); }; dl.addEventListener("pointerenter", pre, { once: true }); dl.addEventListener("focus", pre, { once: true }); }   // começa a ler o rascunho antes do clique: ele abre sem espera
+    const live_ = () => D.projects.filter((p) => !p.archived);
+    function draw() {
+      const all = live_(), t = q.value.trim().toLowerCase(), list = t ? all.filter((p) => (p.name + " " + (TYPES[p.kind] || "")).toLowerCase().includes(t)) : all;
+      const noun = (n) => (n === 1 ? "projeto" : "projetos");
+      $("#count").textContent = t && all.length ? `${list.length} de ${all.length} ${noun(all.length)}` : `${all.length} ${noun(all.length)}`;
+      if (!all.length) {
+        grid.className = ""; grid.innerHTML = `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((k) => ProjectArt.svg(k, { scale: 0.7 })).join("")}</div><h2>Nenhum projeto ainda</h2><p>Comece um projeto de site, celular ou placa. O chat te faz a primeira pergunta.</p><a class="fpill fpill--ink" href="#/new">${ico("plus", 18)} Novo projeto</a></div>`; return;
+      }
+      grid.className = "pgrid";
+      grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<div class="nores"><p>Nada encontrado para "${esc(q.value.trim())}".</p><p>Tente o nome do projeto ou o tipo: Web, Mobile ou Hardware.</p></div>`;
+    }
+    if (!loadedOnce && live_().length) {
+      loadedOnce = true; $("#count").textContent = "";
+      grid.setAttribute("aria-busy", "true"); grid.innerHTML = [0, 1, 2].map(() => Hz.folderHTML({ loading: true })).join("");
+      const t = setTimeout(() => { grid.removeAttribute("aria-busy"); draw(); }, reduce() ? 0 : 380); cleanup.push(() => clearTimeout(t));
+    } else draw();
+    q.addEventListener("input", draw);
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (q.value) { q.value = ""; draw(); } else q.blur(); e.stopPropagation(); } });
+    const off = D.on("projects", draw); cleanup.push(off);
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── novo projeto ───────── */
+  function newScreen() {
+    setTitle("Novo projeto");
+    /* o nome acessível é só o nome do tipo; a descrição lista as bancadas (a arte e o "Escolher/Selecionado" são decoração para o leitor de tela) */
+    const ptype = (k) => { const m = ProjectArt.META[k], did = "ptd-" + k;
+      return `<label class="ptype ptype--${k} pa-host"><input type="radio" name="ptype" value="${k}" aria-label="${esc(m.name)}" aria-describedby="${did}"><span class="hz-sr" id="${did}">${esc(m.desc)} Bancadas: ${m.elements.map((e) => esc(e[0])).join(", ")}.</span><span class="ptype__art" aria-hidden="true">${ProjectArt.svg(k, { scale: 1 })}</span><span class="ptype__name">${m.name}</span><ul class="ptype__els" aria-hidden="true">${m.elements.map((e) => `<li class="chip">${ico(e[1], 14)}${e[0]}</li>`).join("")}</ul><span class="ptype__act" aria-hidden="true"><span class="ptype__idle">Escolher</span><span class="ptype__sel">Selecionado</span><span class="ptype__go"><span class="ptype__idle">${ico("arrow-up-right", 16)}</span><span class="ptype__sel">${ico("check", 16)}</span></span></span></label>`; };
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="#/">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${themeBtn()}</div></div>
+      <main class="nw" id="main" tabindex="-1" aria-label="Novo projeto"><div class="flowcard" id="flow">
+        <section class="nstep is-on" data-step="1" aria-labelledby="s1"><div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div><h2 id="s1">Que tipo de projeto vai ser?</h2><p class="nstep__sub">Clique no tipo para seguir. Você pode mudar as bancadas depois.</p><fieldset class="presets" id="presets"><legend class="hz-sr">Tipo de projeto</legend>${["web", "mobile", "hardware"].map(ptype).join("")}</fieldset></section>
+        <section class="nstep" data-step="2" aria-labelledby="s2"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div><h2 id="s2">Qual é o nome do projeto?</h2><p class="nstep__sub">Algo curto que você reconheça de relance.</p>
+          <form class="formcol" id="nameform" novalidate><label for="pname">Nome do projeto</label><input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp"><div id="nhelp"><p class="count" id="ncount">0 de 60</p></div><div class="actions"><button class="btn btn--ghost" id="b1" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div></form></section>
+        <section class="nstep" data-step="3" aria-labelledby="s3"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div><h2 id="s3">Tudo certo para criar?</h2>
+          <div class="sum"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
+            <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div>
+            <div class="sum__row"><span class="sum__k" id="bk">Bancadas iniciais</span><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul></div>
+            <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat com a primeira pergunta. O resumo ajuda a IA a começar com menos perguntas. Na demonstração, o projeto some quando a janela é recarregada.</p></div>
+          <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
+          <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div></section>
+        <section class="nstep" data-step="4" aria-labelledby="s4"><div class="born"><div class="born__stage" id="born-stage"></div><h2 id="s4">Projeto criado</h2><p id="born-p">Abrindo o chat com a primeira pergunta.</p><button class="btn btn--primary" id="born-go" type="button">Abrir agora</button></div></section>
+      </div></main>`;
+    const st = { type: null, name: "", step: 1 };
+    let timer = 0, swapT = 0, pickT = 0, dead = false;     // auto-abrir, troca de passo, escolha do tipo; dead = a tela já foi desmontada
+    cleanup.push(() => { dead = true; clearTimeout(timer); clearTimeout(swapT); clearTimeout(pickT); });
+    /* Troca de passo: o atual sai (200 ms) e só então o próximo entra, então nunca há dois textos na tela.
+       Uma troca em andamento é interrompida limpando o estado dos outros passos. */
+    function step(n) {
+      const next = $(`.nstep[data-step="${n}"]`); if (!next || n === st.step) return;
+      clearTimeout(swapT);
+      const cur = $(`.nstep[data-step="${st.step}"]`);
+      $$(".nstep").forEach((s) => { if (s !== cur) s.classList.remove("is-on", "is-out"); });
+      if (cur) { const shown = cur.classList.contains("is-on"); cur.classList.remove("is-on"); if (shown && !reduce()) cur.classList.add("is-out"); }
+      st.step = n;
+      const cb = $("#cancel"); if (cb) cb.innerHTML = n === 4 ? `${ico("chevron-left", 16)} Ir para os projetos` : `${ico("close", 16)} Cancelar`;   // o projeto já foi criado: não há mais o que cancelar
+      swapT = setTimeout(() => {
+        $$(".nstep.is-out").forEach((s) => s.classList.remove("is-out"));
+        next.classList.add("is-on");
+        const f = n === 4 ? $("#born-go") : next.querySelector("input:checked, input.field, .btn--primary:not([disabled])");
+        if (f) f.focus({ preventScroll: true });
+      }, reduce() ? 0 : 200);
+    }
+    function pick(k) { st.type = k; clearTimeout(pickT); pickT = setTimeout(() => { if (st.step === 1) step(2); }, reduce() ? 0 : 280); }
+    $("#presets").addEventListener("click", (e) => { const i = e.target.closest("input"); if (i && e.detail > 0) pick(i.value); });
+    $("#presets").addEventListener("change", (e) => { st.type = e.target.value; });
+    $("#presets").addEventListener("keydown", (e) => { const i = e.target.closest("input"); if (i && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); i.checked = true; pick(i.value); } });
+    $("#b1").onclick = () => step(1); $("#b2").onclick = () => step(2);
+    const clearErr = () => { $("#pname").removeAttribute("aria-invalid"); const m = $("#nhelp .msg-err"); if (m) m.remove(); };
+    const nameErr = (t) => { clearErr(); $("#pname").setAttribute("aria-invalid", "true"); $("#nhelp").insertAdjacentHTML("afterbegin", `<p class="msg-err" role="alert">${ico("warning", 16)}${t}</p>`); $("#pname").focus(); };
+    $("#pname").addEventListener("input", (e) => { $("#ncount").textContent = e.target.value.length + " de 60"; clearErr(); });
+    $("#psum").addEventListener("input", (e) => { $("#scount").textContent = e.target.value.length + " de 600"; });
+    $("#nameform").addEventListener("submit", (e) => {
+      e.preventDefault(); const v = $("#pname").value.replace(/\s+/g, " ").trim();
+      if (!v) return nameErr("Dê um nome ao projeto.");
+      if (D.projects.some((p) => p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
+      st.name = v; $("#sum-type").textContent = TYPES[st.type]; $("#sum-name").textContent = v;
+      $("#sum-benches").innerHTML = D.benchSet(st.type).map((b) => `<li class="chip">${ico(b.icon, 14)}${esc(b.name)}</li>`).join("");
+      step(3);
+    });
+    function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
+    $("#create").onclick = async () => {
+      const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
+      await new Promise((r) => setTimeout(r, reduce() ? 0 : 700));
+      if (dead) return;                       // saiu da tela (Esc, Cancelar) durante a criação: nada é criado
+      let p;
+      try { p = D.create({ name: st.name, kind: st.type, summary: $("#psum").value.trim() }); }
+      catch (e) {
+        console.error(e); btn.disabled = false; back.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto";
+        $("#err-t").textContent = "Não foi possível criar o projeto. Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; btn.focus({ preventScroll: true }); return;
+      }
+      $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [] })}</div>`;
+      $("#born-go").onclick = () => { clearTimeout(timer); open(p.id); };
+      setTitle("Projeto criado"); step(4);
+      timer = setTimeout(() => open(p.id), reduce() ? 300 : 1500);
+    };
+    const onKey = (e) => { if (e.key === "Escape" && st.step !== 4) go("#/"); };
+    document.addEventListener("keydown", onKey); cleanup.push(() => document.removeEventListener("keydown", onKey));
+    $("#main").focus({ preventScroll: true }); const f0 = $("#presets input"); if (f0) f0.focus({ preventScroll: true });
+  }
+
+  /* ───────── configurações ───────── */
+  /* só "light" e "dark" valem; qualquer outro valor guardado (corrompido) vira automático e a chave é removida */
+  const validTheme = (t) => (t === "light" || t === "dark" ? t : null);
+  const getTheme = () => {
+    let t = null, stored = false;
+    try { t = localStorage.getItem("armes-theme"); stored = true; } catch (e) { t = document.documentElement.dataset.theme; }
+    if (validTheme(t)) return t;
+    if (stored && t != null) { try { localStorage.removeItem("armes-theme"); } catch (e) {} }
+    return "auto";
+  };
+  function setTheme(t) {
+    const root = document.documentElement;
+    t = validTheme(t) || "auto";
+    try { if (t === "auto") localStorage.removeItem("armes-theme"); else localStorage.setItem("armes-theme", t); } catch (e) {}
+    if (t === "auto") delete root.dataset.theme; else root.dataset.theme = t;
+    D.prefs.theme = t;
+  }
+  /* a seção da chave só existe no app de desktop (o preload do Electron expõe window.armesDesktop); a página nunca lê a chave de volta */
+  const keyApi = () => (window.armesDesktop && window.armesDesktop.key) || null;
+  const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
+        <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
+        <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? O Armes volta a mostrar só os projetos de exemplo.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
+  function settingsScreen() {
+    setTitle("Configurações");
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${themeBtn()}</div></div>
+      <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1>
+      <section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
+      ${keySection()}
+      <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat. Na visão de chat, foca a mensagem</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
+      <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Contas e uso <span class="tag tag--mock">mock</span></h2><div class="row"><div><strong>Conta pessoal</strong><small>Plano de protótipo · sem cobrança</small></div></div>
+        <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
+      <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir.</p><ul class="rows" id="arch-l"></ul></section>
+      <section class="sec" aria-labelledby="h-da"><h2 id="h-da">Dados <span class="tag tag--mock">mock</span></h2>
+        <div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. O Rascunho não é afetado: para apagá-lo, use "Apagar rascunho" dentro dele.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div>
+        <div class="row row--ask" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
+        <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os projetos de exemplo originais. Projetos criados por você se perdem; o Rascunho continua como está.</small></div><div class="acts"><button type="button" id="rst">Restaurar…</button></div></div>
+        <div class="row row--ask" id="rst-c" hidden><span>Voltar aos projetos de exemplo originais? O que você criou nesta sessão será descartado.</span><div class="acts"><button type="button" class="is-primary" id="rst-y">Restaurar</button><button type="button" id="rst-n">Cancelar</button></div></div></section></div></main>`;
+    const paintUse = () => {
+      $("#tb").innerHTML = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${Math.round(p.ctx)}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
+      $("#tf").textContent = usd(D.projects.reduce((a, p) => a + p.cost.total, 0));
+    };
+    const paintArch = () => {
+      const l = D.projects.filter((p) => p.archived);
+      $("#arch").hidden = !l.length;
+      $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${TYPES[p.kind] || ""} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar o projeto ${esc(p.name)}">Restaurar</button></div></li>`).join("");
+    };
+    paintUse(); paintArch();
+    $("#arch-l").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-restore]"), p = b && D.get(b.dataset.restore); if (!p) return;
+      const li = b.closest("li"), near = li.nextElementSibling || li.previousElementSibling;
+      p.archived = false; D.emit("projects", p); paintUse(); paintArch(); toast("Projeto restaurado.");
+      const f = near && $("[data-restore]", near); (f || $("#clr")).focus({ preventScroll: true });
+    });
+    const paint = () => { const t = getTheme(); $$("#seg button").forEach((b) => { b.setAttribute("aria-checked", b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; }); };   // getTheme() sempre devolve um tema válido: um botão tem tabIndex 0
+    paint();
+    $("#seg").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { setTheme(b.dataset.t); paint(); } });
+    $("#seg").addEventListener("keydown", (e) => {
+      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (to == null || i < 0) return;
+      e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
+    });
+    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); cleanup.push(() => mo.disconnect());
+    /* confirmações em linha: abrir leva o foco para a ação; cancelar (botão ou Esc) devolve o foco ao gatilho */
+    const ask = (open, row, yes, no) => {
+      const show = (v, refocus) => { $(row).hidden = !v; if (v) $(yes).focus(); else if (refocus) $(open).focus(); };
+      $(open).onclick = () => show(true); $(no).onclick = () => show(false, true);
+      return show;
+    };
+    const askClr = ask("#clr", "#clr-c", "#clr-y", "#clr-n"), askRst = ask("#rst", "#rst-c", "#rst-y", "#rst-n");
+    /* chave do OpenRouter: estado, trocar (abre o modal da primeira abertura) e remover com confirmação em linha */
+    let askKey = null;
+    if (keyApi()) {
+      let gone = false, hasKey = false; cleanup.push(() => { gone = true; });
+      askKey = ask("#key-rm", "#key-c", "#key-y", "#key-n");
+      const paintKey = async () => {
+        let s = null; try { s = await keyApi().status(); } catch (e) { s = null; }
+        if (gone || !$("#key-st")) return;
+        hasKey = !!(s && s.hasKey);
+        $("#key-st").textContent = !s ? "Não consegui ler o estado da chave." : hasKey ? `Chave salva, termina em ${s.last4}` : s.available === false ? "O Windows não liberou o cofre de senhas." : "Sem chave: o Armes mostra só os projetos de exemplo";
+        $("#key-sm").textContent = !s ? "" : hasKey ? (s.verified ? "Conferida no OpenRouter." : "Salva sem conferir: não havia internet na hora.") : s.available === false ? "Sem o cofre, a chave não pode ser guardada com segurança." : "Adicione a chave para o Armes conversar com os modelos.";
+        const ch = $("#key-ch"); ch.disabled = !s || s.available === false; ch.textContent = hasKey ? "Trocar chave…" : "Adicionar chave…";
+        const rm = $("#key-rm"); rm.hidden = !hasKey; if (!hasKey) { $("#key-c").hidden = true; }
+      };
+      paintKey();
+      $("#key-ch").onclick = async () => {
+        const FR = window.ArmesFirstRun; if (!FR) return;
+        const btn = $("#key-ch"); await FR.open({ replace: hasKey }); await paintKey();
+        if (!gone && document.activeElement === document.body) (btn.isConnected ? btn : $("#main")).focus({ preventScroll: true });
+      };
+      $("#key-y").onclick = async () => {
+        $("#key-y").disabled = true; let r = null; try { r = await keyApi().clear(); } catch (e) { r = null; }
+        if (gone) return; $("#key-y").disabled = false; askKey(false);
+        await paintKey(); toast(r && r.ok ? "Chave removida deste computador." : "Não consegui remover a chave.");
+        if (!gone) { const f = $("#key-ch"); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+      };
+    }
+    $("#clr-y").onclick = () => { D.projects.length = 0; D.emit("projects", null); paintUse(); paintArch(); askClr(false); toast("Dados de exemplo removidos."); $("#clr").focus(); };
+    $("#rst-y").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
+    $("#main").addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!$("#clr-c").hidden) { askClr(false, true); e.stopPropagation(); } else if (!$("#rst-c").hidden) { askRst(false, true); e.stopPropagation(); } else if (askKey && !$("#key-c").hidden) { askKey(false, true); e.stopPropagation(); }
+    });
+    $("#main").focus({ preventScroll: true });
+  }
+
+  /* ───────── Rascunho: o whiteboard solto, um só, guardado neste computador até a pessoa apagar ─────────
+     Não é projeto: o quadro mora em AppData.draft (fora de AppData.projects) e ArmesDraft (draft-store.js) leva e traz do disco.
+     Sem chat e sem diagramas. Sair da tela, esconder ou fechar a janela descarrega na hora; apagar pede confirmação em linha. */
+  const DRAFT_FULL = "O rascunho está cheio. Apague algo para continuar.";
+  function draftScreen() {
+    setTitle("Rascunho");
+    const DR = window.ArmesDraft;
+    const where = () => (DR ? DR.status().where : "computador");
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a>
+        <div class="dr-id"><h1 class="dr-h">Rascunho</h1><span class="dr-sub" id="dr-sub"></span></div></div><span></span>
+      <div class="top__r dr-top-r"><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
+          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${themeBtn()}</div></div>
+      <main class="pbody pbody--board" id="main" tabindex="-1" aria-label="Quadro do rascunho" aria-busy="true"><div class="mount" id="mount"></div></main>`;
+    if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; return; }
+    let mod = null, gone = false, prevState = "ok";
+    const paintSub = () => { const s = DR.status(), bad = s.state === "failed"; $("#dr-sub").classList.toggle("is-bad", bad); $("#dr-sub").innerHTML = bad ? `${ico("warning", 14)}<span>Não salvo</span>` : `<span>Salvo neste ${s.where}</span>`; };
+    /* o aviso discreto é o do próprio quadro (fica sob a barra de cima, fora da barra de ferramentas); sem quadro montado, o aviso geral do app */
+    const say = (t) => { if (mod && mod.flash) mod.flash(t); else toast(esc(t)); };
+    const stopMod = () => { if (mod) { try { mod.destroy(); } catch (e) { console.error(e); } mod = null; } DR.detach(); };
+    const mountBoard = () => {
+      const host = $("#mount"); host.innerHTML = "";
+      mod = safeMount(host, "O quadro do rascunho", () => BoardApp.mount(host, { projectId: DR.ID, holder: D.draft, label: "Quadro do rascunho" }));
+      DR.attach(mod ? () => { try { mod.save(); } catch (e) { console.error(e); } } : null);
+    };
+    paintSub();
+    cleanup.push(DR.onStatus((s) => {
+      if (gone) return; paintSub();
+      if (s.state === "failed" && prevState !== "failed") { if (!DR.status().locked) say(s.reason === "cheio" ? DRAFT_FULL : `Não consegui salvar o rascunho neste ${where()}.`); }   // travado = não deu para abrir: esse aviso é o de abrir, mais abaixo
+      else if (s.state === "ok" && prevState === "failed") say("Rascunho salvo.");
+      prevState = s.state;
+    }));
+    cleanup.push(() => { gone = true; stopMod(); DR.flush(); });   // sair da tela grava na hora (stopMod() salva o quadro; flush() leva para o disco)
+
+    /* apagar: confirmação em linha. Abrir leva o foco para "Cancelar" (o gesto não se desfaz); Esc e Cancelar devolvem o foco ao botão */
+    const pop = $("#dr-pop"), btn = $("#dr-btn");
+    const ask = (open, refocus) => {   // ao abrir, o foco espera o primeiro quadro (o balão sai de "hidden" agora): mesmo padrão do popover do projeto
+      pop.classList.toggle("is-open", open); btn.setAttribute("aria-expanded", open);
+      if (open) { pops.del = { close: (r) => ask(false, r) }; setTimeout(() => { if (pops.del && pop.isConnected && pop.classList.contains("is-open")) $("#dr-no").focus({ preventScroll: true }); }, 60); } else { delete pops.del; if (refocus) btn.focus({ preventScroll: true }); }
+    };
+    btn.onclick = () => { const o = !pop.classList.contains("is-open"); closePops("del"); ask(o); };
+    $("#dr-no").onclick = () => ask(false, true);
+    $("#dr-del").addEventListener("focusout", (e) => { if (e.relatedTarget && !e.relatedTarget.closest("#dr-del") && pops.del) pops.del.close(false); });
+    $("#dr-yes").onclick = async () => {
+      const yes = $("#dr-yes"); yes.disabled = true; ask(false, false);
+      stopMod();                                   // o quadro grava o estado de agora (se apagar falhar, ele volta como estava)
+      const r = await DR.clear();
+      yes.disabled = false;
+      if (gone) return;
+      mountBoard();                                // remonta vazio: volta a dica "Quadro vazio"
+      say(r.ok ? "Rascunho apagado." : `Não consegui apagar o rascunho deste ${where()}. Ele continua como estava.`);
+      btn.focus({ preventScroll: true });
+    };
+
+    $("#main").focus({ preventScroll: true });
+    (async () => {
+      const r = await DR.load();
+      if (gone) return;
+      $("#main").removeAttribute("aria-busy");
+      mountBoard();
+      if (!mod && D.draft.board) { await DR.discard(); if (gone) return; mountBoard(); }   // o arquivo tinha um quadro que não montou: guarda como .bak e começa vazio
+      paintSub();
+      if (!r.ok || DR.status().locked) say(`Não consegui abrir o rascunho salvo neste ${where()}. O que você fizer agora não será salvo.`);
+      else { const n = DR.takeNotice(), c = DR.noticeCopy() || "rascunho.bak.json"; if (n) say(n === "grande" ? `O rascunho salvo era grande demais para abrir. Guardei uma cópia (${c}) e comecei um novo.` : `O rascunho salvo estava danificado. Guardei uma cópia (${c}) e comecei um novo.`); }
+    })();
+  }
+
+  /* ───────── projeto ───────── */
+  const BC = ["var(--a-blue)", "var(--a-orange)", "var(--a-violet)", "var(--a-yellow)", "var(--ink-3)"];
+  function projectScreen(r) {
+    const p = D.get(r.id);
+    if (!p || p.archived || p.draft) return errorScreen({ kind: "project", id: r.id });
+    D.setCurrent(p.id);
+    proj = { id: p.id, p, view: null, mod: null, chat: null };
+    D.usageOf(p);
+    screen.innerHTML = `<div class="top">
+      <div class="top__l" id="pid"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a>
+        <button class="pj-cbtn pj-char" type="button" id="cbtn" aria-keyshortcuts="C"><span class="pj-char__art" id="cbtn-art" aria-hidden="true"></span></button>
+        <button class="pj-name" type="button" id="p-btn" aria-expanded="false" aria-controls="info"><span id="p-name"></span><span class="chip" id="p-type"></span><span class="chev">${ico("chevron-down", 14)}</span></button>
+        <div class="pop info" id="info" role="group" aria-label="Informações e configurações do projeto">
+          <div data-pane="read"><h4>Sobre o projeto</h4><p id="p-sum"></p><dl><dt>Tipo</dt><dd id="i-type"></dd><dt>Bancadas</dt><dd id="i-ben"></dd><dt>Criado</dt><dd id="i-cr"></dd></dl><div class="acts"><button type="button" id="i-edit">Editar</button></div></div>
+          <div data-pane="edit" hidden><h4>Configurações</h4><label>Nome do projeto<input class="field" id="i-name" type="text" maxlength="60" aria-describedby="i-err"></label><p class="err" id="i-err" role="alert" hidden></p><label>Resumo<textarea class="field" id="i-sum" maxlength="600" rows="3"></textarea></label>
+            <div class="acts"><button type="button" class="is-primary" id="i-save">Salvar</button><button type="button" id="i-cancel">Cancelar</button></div>
+            <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div></div></div>
+        </div></div>
+      <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
+      <div class="top__r"><div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
+          <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
+            <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div></div></div></div>
+    </div><div id="slot"></div>`;
+    fillInfo(); wirePops(); renderUsage();
+    cleanup.push(D.on("usage", (id) => { if (proj && proj.id === id) renderUsage(); }));   // mensagens, decisões e diagramas do projeto somam contexto e custo
+    const ro = new ResizeObserver(() => placeInd(false)); ro.observe($(".pj-mode")); cleanup.push(() => ro.disconnect());
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placeInd(false));
+    $(".pj-mode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b && b.dataset.v !== proj.view) go("#/p/" + encodeURIComponent(proj.id) + "/" + b.dataset.v); });
+    $(".pj-mode").addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const l = $$(".pj-mode button"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[(i + (e.key === "ArrowRight" ? 1 : -1) + 2) % 2].focus(); } });
+    $("#cbtn").onclick = chatBtn;
+    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art") }); cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
+    cleanup.push(() => { if (proj) projTeardown(); });
+    projectView(r.view, false);
+  }
+  function placeInd(anim) {
+    const on = $('.pj-mode button[aria-pressed="true"]'), ind = $("#ind"); if (!on || !ind || !on.offsetWidth) return;
+    ind.style.transition = anim && !reduce() ? "" : "none"; ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+    if (!anim) { void ind.offsetWidth; ind.style.transition = ""; }
+  }
+  function projTeardown() {
+    if (!proj) return;
+    try { proj.chat && proj.chat.destroy && proj.chat.destroy(); } catch (e) { console.error(e); }
+    try { proj.mod && proj.mod.destroy && proj.mod.destroy(); } catch (e) { console.error(e); }
+    if (proj.stepObs) { proj.stepObs.disconnect(); proj.stepObs = null; }
+    proj.chat = proj.mod = null;
+  }
+  /* aria-current="step" marca uma única etapa (a primeira em andamento). Com bancadas rodando em paralelo várias etapas ficam
+     "em andamento" e o chat-view marca todas; aqui o atributo sobra só na primeira, sem mexer no que se vê nem no rótulo de cada etapa */
+  function watchCurrentStep(mount) {
+    const fix = () => { const cur = mount.querySelectorAll('.cv-step[aria-current="step"]'); for (let i = 1; i < cur.length; i++) cur[i].removeAttribute("aria-current"); };
+    fix();
+    const o = new MutationObserver(fix); o.observe(mount, { childList: true, subtree: true });
+    return o;
+  }
+  const composer = () => $("#slot textarea");
+  function chatBtn() {
+    if (!proj) return;
+    if (proj.view === "chat") { const c = composer(); if (c) c.focus(); return; }
+    if (!proj.chat) return;
+    const open = chatIsOpen(); (open ? proj.chat.close : proj.chat.open).call(proj.chat); chatOpen = !open; syncChatBtn();
+    if (chatOpen) setTimeout(() => proj.chat && proj.chat.focus && proj.chat.focus(), 120);
+  }
+  function chatIsOpen() { return proj.chat && typeof proj.chat.isOpen === "function" ? !!proj.chat.isOpen() : chatOpen; }
+  function syncChatBtn() {
+    const b = $("#cbtn"); if (!b || !proj) return;
+    if (proj.view === "board") { b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", chatIsOpen() ? "Fechar o chat" : "Abrir o chat"); b.title = (chatIsOpen() ? "Fechar o chat" : "Abrir o chat") + " (C)"; }
+    else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Ir para a mensagem"); b.title = "Ir para a mensagem (C)"; }
+  }
+  function projectView(view, swap) {
+    const p = proj.p, label = view === "chat" ? "Chat" : "Whiteboard";
+    proj.view = view; projTeardown();
+    $$(".pj-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === view));
+    placeInd(swap);
+    const slot = $("#slot"); const hadFocus = slot.contains(document.activeElement);
+    slot.innerHTML = `<div class="pbody pbody--${view}${swap ? " is-in" : ""}" id="${swap ? "main" : "main"}" tabindex="-1" aria-label="${label} do projeto ${esc(p.name)}"><div class="mount" id="mount"></div></div>`;
+    const mount = $("#mount");
+    if (view === "chat") {
+      proj.mod = safeMount(mount, "A visão de chat", () => window.ChatView && ChatView.mount(mount, { projectId: p.id }));
+      proj.stepObs = watchCurrentStep(mount);
+      if (firstChat === p.id) { firstChat = null; setTimeout(() => { const c = composer(); if (c) c.focus({ preventScroll: true }); }, 60); }
+      else if (!swap) $("#main").focus({ preventScroll: true });
+    } else {
+      proj.mod = safeMount(mount, "O whiteboard", () => window.BoardApp && BoardApp.mount(mount, { projectId: p.id }));
+      const fl = document.createElement("div"); fl.className = "fl"; $(".pbody").appendChild(fl);
+      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, benchId: null, selection: [] }), onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
+      if (proj.chat) { try { (chatOpen ? proj.chat.open : proj.chat.close).call(proj.chat); } catch (e) { console.error(e); } }
+      if (!swap) $("#main").focus({ preventScroll: true });
+    }
+    if (swap && !hadFocus && document.activeElement === document.body) $("#main").focus({ preventScroll: true });
+    syncChatBtn(); setTitle(p.name + " · " + label);
+  }
+
+  /* contexto, custo e informações (fiéis a harness/project.html) */
+  function seg(list, tot, fmt, key) {
+    return { bar: list.map((c, i) => `<i data-k="${key}${i}" style="width:${(c[1] / tot * 100).toFixed(2)}%;--seg:${c[2]}" title="${esc(c[0])}: ${fmt(c[1])}"></i>`).join(""),
+      leg: list.map((c, i) => `<li tabindex="0" data-k="${key}${i}"><i style="--seg:${c[2]}"></i><span>${esc(c[0])}</span><span class="num">${fmt(c[1])}</span></li>`).join("") };
+  }
+  const pct1 = (v) => (v < 10 && Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") : String(Math.round(v))) + "%";
+  function renderUsage() {
+    const p = proj.p, u = D.usageOf(p), N = ["Sistema e regras", "Conversa", "Arquivos do projeto", "Ferramentas"], C = ["var(--ink)", "var(--agent-gray)", "var(--agent-brown)", "var(--agent-green)"];
+    const raw = u.reduce((a, b) => a + b, 0), used = Math.round(raw); p.ctx = Math.round(raw * 10) / 10;
+    const af = document.activeElement, keep = af && af.dataset && af.dataset.k && af.closest("#usage-pop") ? af.dataset.k : null;   // se o foco está numa legenda, ele volta para ela
+    const sc = seg(N.map((n, i) => [n, u[i], C[i]]).concat([["Livre", Math.max(0, 100 - raw), "var(--surface-3)"]]), 100, pct1, "c");
+    $("#b-ctx").innerHTML = sc.bar; $("#l-ctx").innerHTML = sc.leg;
+    const mil = raw * 2;
+    $("#c-big").innerHTML = used + "<small>%</small>"; $("#c-sub").textContent = `Contexto usado · ${(mil < 10 ? (Math.round(mil * 10) / 10).toFixed(1).replace(".", ",") : Math.round(mil))} mil de 200 mil tokens`;
+    $("#u-pct").textContent = used + "%"; $("#u-mini").innerHTML = `<i style="width:${Math.min(100, raw)}%;--seg:var(--ink)"></i>`;
+    const parts = p.cost.parts.map((c, i) => [c[0], c[1], BC[i % BC.length]]), tot = p.cost.parts.reduce((a, c) => a + c[1], 0) || 1, sk = seg(parts, tot, usd, "k");
+    $("#b-cost").innerHTML = sk.bar; $("#l-cost").innerHTML = sk.leg; $("#u-cost").textContent = usd(p.cost.total); $("#u-cost2").textContent = usd(p.cost.total);
+    $("#usage-btn").setAttribute("aria-label", `Contexto ${used}%, custo ${usd(p.cost.total)}. Ver detalhes`);
+    $("#compact").disabled = u[1] <= 3; $("#compact").title = u[1] <= 3 ? "A conversa ainda é curta para compactar" : "";
+    $$("#usage-pop .bar, #u-mini").forEach((x) => x.setAttribute("aria-hidden", "true"));
+    if (keep) { const li = $(`#usage-pop li[data-k="${keep}"]`); if (li) li.focus({ preventScroll: true }); }
+  }
+  function fillInfo() {
+    const p = proj.p;
+    $("#p-name").textContent = p.name; $("#p-btn").title = p.name; $("#p-type").innerHTML = ico(p.kind === "mobile" ? "mobile" : p.kind === "hardware" ? "hardware" : "web", 14) + " " + (TYPES[p.kind] || "");
+    $("#p-sum").textContent = p.summary || "Sem resumo ainda."; $("#i-type").textContent = TYPES[p.kind] || ""; $("#i-ben").textContent = p.benches.map((b) => b.name).join(", ") || "Nenhuma ainda"; $("#i-cr").textContent = p.createdAt || "";
+  }
+  function wirePops() {
+    const p = proj.p, ub = $("#usage-btn"), pb = $("#p-btn"), us = $("#usage"), info = $("#info"), pid = $("#pid");
+    const mode = (edit) => { $('[data-pane="read"]').hidden = edit; $('[data-pane="edit"]').hidden = !edit; $("#i-conf").hidden = true; $("#i-err").hidden = true; };
+    const usage = (open, refocus) => { $("#usage-pop").classList.toggle("is-open", open); ub.setAttribute("aria-expanded", open); if (open) pops.usage = { close: (r) => usage(false, r) }; else { delete pops.usage; if (refocus) ub.focus(); } };
+    const infoF = (open, refocus) => { info.classList.toggle("is-open", open); pb.setAttribute("aria-expanded", open); if (open) { pops.info = { close: (r) => infoF(false, r) }; mode(false); setTimeout(() => $("#i-edit") && $("#i-edit").focus({ preventScroll: true }), 60); } else { delete pops.info; if (refocus) pb.focus(); } };
+    ub.onclick = () => { const o = !$("#usage-pop").classList.contains("is-open"); closePops("usage"); usage(o); };
+    pb.onclick = () => { const o = !info.classList.contains("is-open"); closePops("info"); infoF(o); };
+    $("#i-edit").onclick = () => { $("#i-name").value = p.name; $("#i-sum").value = p.summary || ""; mode(true); $("#i-name").focus(); };
+    $("#i-cancel").onclick = () => { mode(false); $("#i-edit").focus(); };
+    $("#i-name").addEventListener("input", () => { $("#i-name").removeAttribute("aria-invalid"); $("#i-err").hidden = true; });
+    const badName = (t) => { $("#i-name").setAttribute("aria-invalid", "true"); $("#i-err").textContent = t; $("#i-err").hidden = false; $("#i-name").focus(); };
+    $("#i-save").onclick = () => {
+      const n = $("#i-name").value.replace(/\s+/g, " ").trim();
+      if (!n) return badName("Dê um nome ao projeto.");
+      if (D.projects.some((x) => x !== p && x.name.toLowerCase() === n.toLowerCase())) return badName("Já existe um projeto com esse nome.");
+      p.name = n; p.summary = $("#i-sum").value.trim(); fillInfo(); setTitle(p.name + " · " + (proj.view === "chat" ? "Chat" : "Whiteboard")); D.emit("projects", p); infoF(false, true); toast("Projeto salvo.");
+    };
+    $("#i-arch").onclick = () => { $("#i-conf").hidden = false; $("#i-yes").focus(); };
+    $("#i-no").onclick = () => { $("#i-conf").hidden = true; $("#i-arch").focus(); };
+    $("#i-yes").onclick = () => { p.archived = true; D.emit("projects", p); toast("Projeto arquivado."); go("#/"); };
+    $("#compact").onclick = () => {
+      p._ctx[1] = Math.max(2, Math.round(p._ctx[1] * .25)); renderUsage(); toast("Conversa compactada.");
+      if ($("#compact").disabled) { const li = $("#l-ctx li[data-k='c1']"); if (li) li.focus({ preventScroll: true }); }   // o botão desliga: o foco não pode se perder
+    };
+    const hl = (k) => $$("#usage-pop .bar i").forEach((i) => i.classList.toggle("is-hl", !!k && i.dataset.k === k)), pop = $("#usage-pop");
+    pop.addEventListener("mouseover", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
+    pop.addEventListener("focusin", (e) => { const li = e.target.closest("li[data-k]"); hl(li ? li.dataset.k : null); });
+    pop.addEventListener("mouseleave", () => hl(null)); pop.addEventListener("focusout", () => hl(null));
+    pop.addEventListener("keydown", (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const l = $$("#usage-pop li[tabindex], #usage-pop button:not(:disabled)"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[Math.max(0, Math.min(l.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); });
+    const away = (sel, k) => $(sel).addEventListener("focusout", (e) => { if (e.relatedTarget && !e.relatedTarget.closest(sel) && pops[k]) pops[k].close(false); });
+    away("#usage", "usage"); away("#pid", "info");
+  }
+
+  /* ───────── globais ───────── */
+  /* "Perguntar sobre isto" num diagrama (modal, aba ou peça do quadro): o diagrama já mandou os itens como contexto do chat;
+     aqui o chat aparece (no whiteboard ele estava fechado) e o foco vai para a caixa de mensagem */
+  D.on("ask-chat", (d) => {
+    if (!proj || !d || d.projectId !== proj.id) return;
+    if (proj.view === "board" && proj.chat && !chatIsOpen()) { try { proj.chat.open(); } catch (e) { console.error(e); } chatOpen = true; syncChatBtn(); }
+    setTimeout(() => {
+      if (!proj) return;
+      if (proj.view === "board") { if (proj.chat && chatIsOpen() && proj.chat.focus) proj.chat.focus(); }
+      else { const c = composer(); if (c) c.focus({ preventScroll: true }); }
+    }, 80);   // depois de o modal devolver o foco ao que estava antes
+  });
+  document.addEventListener("click", (e) => {
+    if (!Object.keys(pops).length) return;
+    if (!e.target.closest("#usage") && pops.usage) pops.usage.close(false);
+    if (!e.target.closest("#pid") && pops.info) pops.info.close(false);
+    if (!e.target.closest("#dr-del") && pops.del) pops.del.close(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const k = Object.keys(pops)[0]; if (k) { pops[k].close(true); e.preventDefault(); }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
+    const r = parse().name;
+    if (e.key === "/" && r === "home") { const q = $("#q"); if (q) { e.preventDefault(); q.focus(); } }
+    else if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
+  });
+  /* conteúdo adicionado pelos módulos pode trazer <i data-icon>: mantém os ícones montados */
+  if (window.ArmesIcons) new MutationObserver((recs) => {
+    /* olha só o que entrou (não a tela inteira a cada lote de mudanças: o whiteboard tem milhares de nós) */
+    const hosts = new Set();
+    for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches("i[data-icon]") || n.querySelector("i[data-icon]"))) hosts.add(n.matches("i[data-icon]") ? n.parentNode : n);
+    hosts.forEach((h) => { if (h && h.isConnected) ArmesIcons.mount(h); });
+  }).observe(screen, { childList: true, subtree: true });
+
+  /* tema guardado e inválido (corrompido): descartado antes de a tela pintar; o botão de tema acompanha o tema de agora */
+  { const cur = document.documentElement.dataset.theme; if (cur && !validTheme(cur)) delete document.documentElement.dataset.theme; getTheme(); }
+  new MutationObserver(paintThemeBtns).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintThemeBtns); } catch (e) {}
+
+  render();
+})();
