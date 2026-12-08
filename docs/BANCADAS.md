@@ -28,6 +28,10 @@ Regras: um agente principal por bancada; cada agente carrega só as skills lista
 
 web: Front-end, Banco de dados, API · mobile: Interface, API, Publicação · hardware: Esquemático, Firmware, Placa. Hoje existem `api` (web, mobile) e `banco-de-dados` (web); as demais ainda não.
 
+## Instância e execução (src/projects)
+
+A instância projeto × bancada mora na tabela `project_benches` (estado, etapas, agentes, decisões, arquivos, diagramas, pergunta pendente, snapshots). Bancadas do tipo sem definição na biblioteca entram com `definida: false` e não iniciam. Iniciar uma bancada (`POST /api/projects/:id/benches/:bid/start`) roda o agente principal numa sessão própria do núcleo, com `system` = `promptDoAgente`, ferramentas do papel e `writePaths` = `gravarEm`, e tira snapshot da pasta do projeto antes e depois. Detalhes: docs/API.md.
+
 ## Segurança da biblioteca
 
 `skills.dir` precisa ficar dentro da biblioteca; o manifesto ECC adulterado recusa a bancada; ids, caminhos e `gravarEm` são validados com mensagem clara.

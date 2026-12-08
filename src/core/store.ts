@@ -18,6 +18,12 @@ export interface SessionRow {
 /** Sessão que recebe os eventos gravados antes de T16 (sem sessão). */
 export const LEGACY_SESSION = "legado";
 
+/**
+ * Prefixo das sessões dos projetos (src/projects): `projeto:<id>:chat` e `projeto:<id>:bancada:<bid>`. A sessão
+ * principal (UI antiga, `/api/sessions`, `/events`) não lista, não retoma e não recupera essas sessões.
+ */
+export const PROJECT_SESSION_PREFIX = "projeto:";
+
 /** Log de execuções, passos e eventos em SQLite (WAL). */
 export class Store {
   private db: DatabaseSync;
@@ -110,8 +116,12 @@ export class Store {
   }
 
   /** Sessão com o evento mais recente (a que o app retoma ao abrir). */
-  latestSession(): SessionRow | undefined {
-    const r = this.db.prepare("SELECT id FROM sessions ORDER BY last_event_at DESC, rowid DESC LIMIT 1").get() as { id: string } | undefined;
+  latestSession(skipPrefix?: string): SessionRow | undefined {
+    const r = (
+      skipPrefix
+        ? this.db.prepare("SELECT id FROM sessions WHERE substr(id, 1, ?) <> ? ORDER BY last_event_at DESC, rowid DESC LIMIT 1").get(skipPrefix.length, skipPrefix)
+        : this.db.prepare("SELECT id FROM sessions ORDER BY last_event_at DESC, rowid DESC LIMIT 1").get()
+    ) as { id: string } | undefined;
     return r && this.getSession(r.id);
   }
 
@@ -261,8 +271,15 @@ export class Store {
     return rows.map((r) => this.toEvent(r));
   }
 
-  lastEvent(type: string): StoredEvent | undefined {
-    const r = this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE type = ? ORDER BY seq DESC LIMIT 1`).get(type) as any;
+  /** Último evento do tipo; com `skipPrefix`, ignora as sessões com esse prefixo (ex.: as dos projetos). */
+  lastEvent(type: string, skipPrefix?: string): StoredEvent | undefined {
+    const r = (
+      skipPrefix
+        ? this.db
+            .prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE type = ? AND (session_id IS NULL OR substr(session_id, 1, ?) <> ?) ORDER BY seq DESC LIMIT 1`)
+            .get(type, skipPrefix.length, skipPrefix)
+        : this.db.prepare(`SELECT seq, ts, session_id, sseq, payload FROM events WHERE type = ? ORDER BY seq DESC LIMIT 1`).get(type)
+    ) as any;
     return r && this.toEvent(r);
   }
 

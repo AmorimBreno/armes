@@ -3,9 +3,14 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { AuditLog } from "../agent/permissions.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
+import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
 import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
+import { PROTOCOL_VERSION } from "../core/types.js";
+import { ProjectFileError } from "../projects/files.js";
+import { ProjectError, ProjectManager } from "../projects/manager.js";
+import { ProjectStore } from "../projects/store.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -27,22 +32,53 @@ export interface ServerOptions {
   workflow?: string;
   /** espera pela resposta a um pedido de permissão antes de negar (ms) */
   askTimeoutMs?: number;
+  /** pasta das pastas dos projetos (padrão: ARMES_PROJECTS_DIR ou .armes/projetos) */
+  projectsDir?: string;
+  /** biblioteca de bancadas (padrão: ARMES_BANCADAS_DIR ou bancadas/) */
+  bancadasDir?: string;
+  /** workflow do chat dos projetos (padrão: ARMES_PROJECT_WORKFLOW ou workflows/plan-and-build.yaml) */
+  projectWorkflow?: string;
+  /** chave do OpenRouter (padrão: ARMES_OPENROUTER_KEY). Fica só na memória do processo e nunca é registrada. */
+  openrouterKey?: string;
 }
 
 export interface RunningServer {
   server: Server;
   session: Session;
+  projects: ProjectManager;
   port: number;
   close(): Promise<void>;
 }
 
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):5173$/;
+/** página do app de desktop (protocolo próprio do Electron, docs/PONTE-DESKTOP.md) */
+const DESKTOP_ORIGIN = "armes://app";
+/** mesmo formato que o cofre do app de desktop aceita (desktop/src/keystore.cjs) */
+const OPENROUTER_KEY = /^sk-or-[A-Za-z0-9_-]{16,}$/;
+/** limite do corpo nas rotas de projetos (o texto da mensagem tem limite próprio, 20 mil caracteres) */
+const PROJECT_BODY_LIMIT = 64 * 1024;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const isLoopback = (a: string | undefined) => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
   if (opts.workflow) cfg.workflow = opts.workflow;
   const wf = loadWorkflow(cfg);
-  const llm = new Llm(cfg, opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined));
+  const mode = opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined);
+  // a chave do OpenRouter fica só nesta variável (memória); o Llm a recebe como ambiente próprio, sem tocar no process.env
+  let apiKey = opts.openrouterKey ?? process.env.ARMES_OPENROUTER_KEY ?? undefined;
+  const envWithKey = (k: string | undefined) => (k ? { ...process.env, OPENROUTER_API_KEY: k } : process.env);
+  const llm = new Llm(cfg, mode, { env: envWithKey(apiKey) });
+  let llmMode = llm.mode;
   const dbPath = opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db");
   const store = new Store(dbPath);
   // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
@@ -50,6 +86,176 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
   session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
+
+  // projetos: tabelas próprias no mesmo arquivo SQLite; uma Session do núcleo por projeto e por bancada
+  const projectStore = new ProjectStore(dbPath);
+  const projects = new ProjectManager({
+    cfg,
+    store,
+    projects: projectStore,
+    makeLlm: () => new Llm(cfg, mode, { env: envWithKey(apiKey) }),
+    projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
+    bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
+    // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
+    chatWorkflow: loadGraphFile(resolve(ROOT, opts.projectWorkflow ?? process.env.ARMES_PROJECT_WORKFLOW ?? "workflows/plan-and-build.yaml")),
+    audit,
+    ...(opts.askTimeoutMs !== undefined ? { askTimeoutMs: opts.askTimeoutMs } : {}),
+  });
+
+  const readJson = (req: IncomingMessage, limit = PROJECT_BODY_LIMIT) =>
+    new Promise<any>((ok, fail) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let over = false;
+      req.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > limit) over = true;
+        else chunks.push(c);
+      });
+      req.on("end", () => {
+        if (over) return fail(new HttpError(413, `corpo grande demais (máximo ${Math.round(limit / 1024)} KB)`));
+        const buf = Buffer.concat(chunks).toString("utf8");
+        try {
+          const v = buf ? JSON.parse(buf) : {};
+          if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
+          ok(v);
+        } catch {
+          fail(new HttpError(400, "JSON inválido: envie um objeto"));
+        }
+      });
+      req.on("error", () => fail(new HttpError(400, "falha ao ler o corpo")));
+    });
+
+  /** SSE: histórico depois de `after`/Last-Event-ID e depois os eventos ao vivo; `id:` = seq. */
+  const sse = (req: IncomingMessage, res: ServerResponse, history: (after: number) => any[], subscribe: (fn: (e: any) => void) => () => void) => {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+    const write = (e: any) => res.write(`${e.seq ? `id: ${e.seq}\n` : ""}data: ${JSON.stringify(e)}\n\n`);
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const after = Number(url.searchParams.get("after") ?? req.headers["last-event-id"] ?? 0) || 0;
+    for (const e of history(after)) write(e);
+    const off = subscribe(write);
+    const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+    req.on("close", () => {
+      off();
+      clearInterval(ping);
+    });
+  };
+
+  /** Rotas novas (projetos, bancadas, uso, saúde, chave). Devolve false se a rota não é delas. */
+  async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+    const p = url.pathname;
+    if (!/^\/api\/(projects|bancadas|usage|health|config)(\/|$)/.test(p)) return false;
+    const method = req.method ?? "GET";
+    const body = async () => {
+      if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
+      return readJson(req);
+    };
+    const only = (...m: string[]) => {
+      if (!m.includes(method)) throw new HttpError(405, `método não permitido (use ${m.join(" ou ")})`);
+    };
+
+    if (p === "/api/health") {
+      only("GET");
+      json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: !!apiKey, projects: projects.list(true).length });
+      return true;
+    }
+    if (p === "/api/config/key") {
+      only("POST", "DELETE");
+      // só o processo principal do app (na mesma máquina, sem Origin de página) entrega ou tira a chave
+      if (!isLoopback(req.socket.remoteAddress) || req.headers.origin) throw new HttpError(403, "a chave só pode ser enviada pelo processo local do app");
+      if (method === "DELETE") {
+        apiKey = undefined;
+        projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
+        try {
+          llmMode = new Llm(cfg, mode, { env: envWithKey(undefined) }).mode;
+          json(res, 200, { ok: true, mode: llmMode, hasKey: false });
+        } catch (e) {
+          // ARMES_MODE=live sem chave: o núcleo fica sem modelo até a chave voltar
+          json(res, 200, { ok: true, hasKey: false, warning: e instanceof Error ? e.message : String(e) });
+        }
+        return true;
+      }
+      const b = await body();
+      if (typeof b.key !== "string" || !OPENROUTER_KEY.test(b.key.trim())) throw new HttpError(400, "chave do OpenRouter inválida (formato sk-or-...)");
+      const key = b.key.trim();
+      let next: Llm;
+      try {
+        next = new Llm(cfg, mode, { env: envWithKey(key) });
+      } catch (e) {
+        throw new HttpError(400, `não consegui usar a chave: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      apiKey = key;
+      llmMode = next.mode;
+      projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
+      json(res, 200, { ok: true, mode: llmMode, hasKey: true });
+      return true;
+    }
+    if (p === "/api/bancadas") {
+      only("GET");
+      json(res, 200, projects.library());
+      return true;
+    }
+    if (p === "/api/usage") {
+      only("GET");
+      json(res, 200, projects.usage());
+      return true;
+    }
+    if (p === "/api/projects") {
+      only("GET", "POST");
+      if (method === "GET") json(res, 200, projects.list(url.searchParams.get("archived") === "1"));
+      else json(res, 201, projects.create(await body()));
+      return true;
+    }
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|messages|decision|stop|events|benches\/([^/]+)\/start))?$/);
+    if (!m) throw new HttpError(404, "rota não encontrada");
+    let id: string;
+    let bid: string | undefined;
+    try {
+      id = decodeURIComponent(m[1]);
+      bid = m[3] !== undefined ? decodeURIComponent(m[3]) : undefined;
+    } catch {
+      throw new HttpError(400, "id inválido");
+    }
+    switch (m[2]) {
+      case undefined:
+        only("GET", "PATCH", "DELETE");
+        if (method === "GET") json(res, 200, projects.view(id));
+        else if (method === "PATCH") json(res, 200, projects.update(id, await body()));
+        else json(res, 200, { ok: true, archived: true, project: projects.archive(id) });
+        return true;
+      case "tree":
+        only("GET");
+        json(res, 200, projects.tree(id));
+        return true;
+      case "file":
+        only("GET");
+        json(res, 200, projects.file(id, url.searchParams.get("path") ?? ""));
+        return true;
+      case "messages":
+        only("POST");
+        json(res, 202, projects.send(id, (await body()).text));
+        return true;
+      case "decision":
+        only("POST");
+        json(res, 200, projects.decide(id, await body()));
+        return true;
+      case "stop":
+        only("POST");
+        json(res, 200, projects.stop(id));
+        return true;
+      case "events":
+        only("GET");
+        projects.view(id); // 404 se não existe
+        sse(req, res, (after) => projects.history(id, after), (fn) => projects.subscribe(id, fn));
+        return true;
+      default: {
+        only("POST");
+        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
+        json(res, 202, await projects.startBench(id, bid!, b.task));
+        return true;
+      }
+    }
+  }
 
   const json = (res: ServerResponse, code: number, body: unknown) => {
     res.writeHead(code, { "content-type": "application/json" });
@@ -78,13 +284,22 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     // Só aceita a própria página (mesma origem), o app Electron (sem Origin) ou o Vite em dev.
     if (origin) {
       const same = origin === `http://${req.headers.host}`;
-      if (!same && !DEV_ORIGIN.test(origin)) return json(res, 403, { error: "origem não permitida" });
+      if (!same && !DEV_ORIGIN.test(origin) && origin !== DESKTOP_ORIGIN) return json(res, 403, { error: "origem não permitida" });
       res.setHeader("access-control-allow-origin", origin);
-      res.setHeader("access-control-allow-headers", "content-type");
+      res.setHeader("access-control-allow-headers", "content-type, last-event-id");
+      res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       return res.end();
+    }
+
+    try {
+      if (await projectApi(req, res, url)) return;
+    } catch (e) {
+      if (e instanceof HttpError || e instanceof ProjectError || e instanceof ProjectFileError) return json(res, e.status, { error: e.message });
+      console.error("[armes] erro na rota", url.pathname, e instanceof Error ? e.message : e);
+      return json(res, 500, { error: "erro interno" });
     }
 
     try {
@@ -189,11 +404,14 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   return {
     server,
     session,
+    projects,
     port,
     close: () =>
       new Promise((ok) => {
         server.closeAllConnections?.();
         server.close(() => {
+          projects.close();
+          projectStore.close();
           store.close();
           audit.close();
           ok();

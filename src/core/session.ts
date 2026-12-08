@@ -26,7 +26,7 @@ import {
 } from "./graph/index.js";
 import { LlmAbortError, type AgentDriverSpec, type Llm, type LlmCall, type LlmResult } from "./llm.js";
 import { ROOT } from "./config.js";
-import type { SessionRow, Store } from "./store.js";
+import { PROJECT_SESSION_PREFIX, type SessionRow, type Store } from "./store.js";
 import { clipOutput, rememberKey, summarizeArgs, toolLine, toolOutcome, toolPath, toolSchemas, toolsOf } from "./tool-events.js";
 import {
   PERMISSION_MODES,
@@ -63,6 +63,14 @@ export interface SessionOptions {
   askTimeoutMs?: number;
   /** motorista de turnos do agente com ferramentas (testes); padrão: `llm.agentDriver` */
   toolDriver?: (spec: AgentDriverSpec) => TurnDriver;
+  /**
+   * Fixa a sessão (conversa) desta `Session` (criada se não existir). Usado pelos projetos (src/projects): cada
+   * projeto e cada bancada tem a sua. Com ela, lista, retomada e recuperação só enxergam essa sessão. Sem ela, a
+   * `Session` é a principal e ignora as sessões dos projetos (prefixo `projeto:`).
+   */
+  sessionId?: string;
+  /** contexto fixo (ex.: nome, tipo e resumo do projeto) acrescentado ao pedido do roteador do Commander */
+  context?: () => string;
 }
 
 /** Recursos do protocolo que este núcleo entrega (`/api/info` → `features`). */
@@ -136,6 +144,9 @@ export class Session {
   private workspaces = new Map<Workspace, { fixed: boolean; writePaths?: string[] }>();
   /** mensagens que chegaram durante uma execução (atendidas em ordem quando ela termina) */
   private queue: { id: string; text: string }[] = [];
+  /** sessão fixa (projetos) ou undefined (sessão principal) */
+  private pinned?: string;
+  private context?: () => string;
 
   constructor(
     private cfg: ArmesConfig,
@@ -152,11 +163,24 @@ export class Session {
     this.askTimeoutMs = opts.askTimeoutMs ?? cfg.permissions?.askTimeoutMs;
     this.audit = opts.audit ?? new AuditLog();
     this.toolDriver = opts.toolDriver;
-    const last = store.latestSession();
+    this.context = opts.context;
+    if (opts.sessionId) {
+      this.pinned = opts.sessionId;
+      this.sid = opts.sessionId;
+      if (!store.getSession(this.sid)) store.createSession(this.sid, this.now(), this.project);
+      return;
+    }
+    const last = store.latestSession(PROJECT_SESSION_PREFIX);
     if (last) {
       this.sid = last.id;
       if (last.project && !opts.project) this.project = last.project;
     } else this.openSession();
+  }
+
+  /** A sessão pertence a esta `Session`? (a principal não enxerga as dos projetos; a fixa só enxerga a dela) */
+  private owns(id: string | undefined): boolean {
+    if (this.pinned) return id === this.pinned;
+    return !id?.startsWith(PROJECT_SESSION_PREFIX);
   }
 
   /** Cria uma sessão nova (vazia) e passa a gravar nela. */
@@ -180,6 +204,11 @@ export class Session {
 
   get mode() {
     return this.llm.mode;
+  }
+
+  /** respondendo, executando ou com mensagens na fila */
+  get isBusy() {
+    return this.busy;
   }
 
   info() {
@@ -225,7 +254,7 @@ export class Session {
 
   /** Log global (todas as sessões), com `seq` global. */
   history(afterSeq = 0) {
-    return this.store.events(afterSeq);
+    return this.store.events(afterSeq).filter((e) => this.owns(e.session));
   }
 
   /** Eventos de uma sessão com `seq` = número dentro da sessão (SSE com `?session=`). */
@@ -363,7 +392,7 @@ export class Session {
 
   /** Nova conversa: abre uma sessão nova e limpa o chat (o histórico das execuções continua guardado). */
   newConversation() {
-    if (this.busy) return false;
+    if (this.busy || this.pinned) return false;
     this.openSession();
     this.convo = [];
     this.emit({ type: "conversation" });
@@ -411,7 +440,10 @@ export class Session {
 
   /** Sessões da mais recente para a mais antiga. */
   sessions(): SessionInfo[] {
-    return this.store.listSessions().map((r) => this.sessionInfo(r));
+    return this.store
+      .listSessions()
+      .filter((r) => this.owns(r.id))
+      .map((r) => this.sessionInfo(r));
   }
 
   /**
@@ -419,7 +451,7 @@ export class Session {
    * mensagens) e a pasta do projeto da sessão passa a valer. Recusa (`busy`) durante uma execução.
    */
   resumeSession(id: string): { ok: true; session: SessionInfo } | { ok: false; reason: "busy" | "not_found" } {
-    const row = this.store.getSession(id);
+    const row = this.owns(id) ? this.store.getSession(id) : undefined;
     if (!row) return { ok: false, reason: "not_found" };
     if (this.busy) return { ok: false, reason: "busy" };
     this.sid = id;
@@ -468,10 +500,10 @@ export class Session {
    * As demais (sem checkpoint) são encerradas como "interrompidas", com aviso no chat.
    */
   recover() {
-    const chat = this.store.lastEvent("chat") as any;
+    const chat = (this.pinned ? undefined : this.store.lastEvent("chat", PROJECT_SESSION_PREFIX)) as any;
     if (chat) this.chatUsage = chat.usage;
     let resumed = false;
-    for (const run of this.store.openRuns()) {
+    for (const run of this.store.openRuns().filter((r) => this.owns(r.session))) {
       const r = !resumed && !this.busy ? this.tryResume(run) : undefined;
       if (r) {
         resumed = true;
@@ -602,7 +634,7 @@ export class Session {
         agent: "Commander-router",
         tier: "medium",
         system: ROUTER_SYSTEM,
-        prompt: `${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
+        prompt: `${this.context ? `${this.context()}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
         demoTask: text,
         signal: this.abort.signal,
         onDelta: (d) => {
