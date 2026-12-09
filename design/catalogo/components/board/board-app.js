@@ -28,7 +28,7 @@
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const NS = 'http://www.w3.org/2000/svg';
 
-  const KIND = { doc: ['Documento', 'file', 164], note: ['Post-it', 'note', 176], photo: ['Foto', 'image', 150], text: ['Texto', 'text', 176], copy: ['Link', 'link', 156], diagram: ['Diagrama', 'fit', 300], page: ['Anotação', 'file', 220] };
+  const KIND = { doc: ['Documento', 'file', 164], note: ['Post-it', 'note', 176], photo: ['Foto', 'image', 150], text: ['Texto', 'text', 176], copy: ['Link', 'link', 156], diagram: ['Diagrama', 'fit', 300], page: ['Anotação', 'file', 220], cal: ['Calendário', 'calendar', 230] };
   const ARTE = { helmet: 1, meadow: 3, mono: 2, cat: 0 };
   const ROT = [-2, 1.5, -1, 2.5, 0.8, -2.5, 1.8, -0.8];
   /* baralho: deslocamento (px) e rotação (graus) de cada carta, da de cima para baixo */
@@ -46,7 +46,7 @@
   const TOOL_PROPS = { select: [], hand: [], pencil: ['color', 'width'], eraser: ['width'], shape: ['shape', 'color', 'width', 'border', 'fill'], note: ['color'], text: ['size', 'color'] };
   const ITEM_PROPS = {
     doc: ['color', 'scale', 'rotation', 'format', 'corners'], note: ['color', 'scale', 'rotation', 'format', 'corners'], text: ['color', 'scale', 'rotation', 'corners'],
-    photo: ['scale', 'rotation', 'format', 'corners'], copy: ['scale', 'rotation'], diagram: ['scale'], page: ['color', 'scale', 'rotation', 'format', 'corners'], folder: ['color'], pencil: ['color', 'width'], shape: ['shape', 'color', 'width', 'border', 'fill'],
+    photo: ['scale', 'rotation', 'format', 'corners'], copy: ['scale', 'rotation'], diagram: ['scale'], page: ['color', 'scale', 'rotation', 'format', 'corners'], cal: ['scale'], folder: ['color'], pencil: ['color', 'width'], shape: ['shape', 'color', 'width', 'border', 'fill'],
   };
   const LABEL = { shape: 'Forma', size: 'Tamanho do texto', scale: 'Tamanho', color: 'Cor', width: 'Espessura', border: 'Borda', fill: 'Preenchimento', rotation: 'Rotação', format: 'Proporção', corners: 'Cantos' };
   const OPTS = {
@@ -166,6 +166,7 @@
     else if (it.kind === 'photo') el = WCards.photo(Object.assign({}, s, o));
     else if (it.kind === 'copy') el = WCards.copy(Object.assign({}, s, o));
     else if (it.kind === 'page') { el = WCards.page(Object.assign({}, s, o)); if (it.color && it.color !== 'ink') el.style.setProperty('--wc-paper', 'color-mix(in srgb, var(--a-' + it.color + ') 16%, var(--surface))'); }
+    else if (it.kind === 'cal') el = WCards.cal(o);
     else if (it.kind === 'diagram') el = buildDiagram(it);
     else { el = WCards.text(Object.assign({}, s, o, { label: 'Texto: ' + (s.name || 'novo') })); if (it.color && it.color !== 'ink') el.style.color = 'var(--a-' + it.color + ')'; }
     if (it.fmt && FMT[it.fmt]) el.style.aspectRatio = FMT[it.fmt];
@@ -399,7 +400,7 @@
     ['eraser', 'e', 'Borracha (E)', 'Borracha', 'eraser'], ['shape', 'r', 'Formas (R)', 'Formas', null], ['note', 'n', 'Post-it (N)', 'Post-it', 'note'], ['text', 't', 'Texto (T)', 'Texto', 'text'],
   ];
   const PAGE_SVG = '<svg class="armes-icon" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M7.2 3h9.6A3.2 3.2 0 0 1 20 6.2v11.6a3.2 3.2 0 0 1-3.2 3.2H7.2A3.2 3.2 0 0 1 4 17.8V6.2A3.2 3.2 0 0 1 7.2 3ZM8.5 7.2a1.1 1.1 0 0 0 0 2.2h7a1.1 1.1 0 0 0 0-2.2ZM8.3 11.1a.9.9 0 0 0 0 1.8h7.4a.9.9 0 0 0 0-1.8ZM8.3 14.6a.9.9 0 0 0 0 1.8h4a.9.9 0 0 0 0-1.8Z"/></svg>';
-  const ACTS = [['image', 'Imagem', 'Adicionar imagem', 'image'], ['page', 'Anotação (A)', 'Adicionar anotação', 'page'], ['folder', 'Pasta', 'Adicionar pasta', 'folder'], ['file', 'Arquivo', 'Adicionar arquivo', 'file'], ['link', 'Link', 'Adicionar link', 'link']];
+  const ACTS = [['image', 'Imagem', 'Adicionar imagem', 'image'], ['page', 'Anotação (A)', 'Adicionar anotação', 'page'], ['cal', 'Calendário', 'Adicionar calendário', 'calendar'], ['folder', 'Pasta', 'Adicionar pasta', 'folder'], ['file', 'Arquivo', 'Adicionar arquivo', 'file'], ['link', 'Link', 'Adicionar link', 'link']];
   function centralHTML(tip) {
     const t = (x) => (tip ? ' data-tip="' + x + '"' : '');
     return TOOLS.map(([id, key, tp, lab, ic]) => '<button class="bt-btn" data-tool="' + id + '" data-key="' + key + '"' + t(tp) + ' aria-label="' + lab + '" aria-pressed="' + (id === 'select') + '" type="button">' +
@@ -411,7 +412,7 @@
   function barHTML(c) {
     const b = (a, ic, l, x) => { x = x || {}; return '<button class="bf-sa__b' + (x.cls || '') + '" data-a="' + a + '" type="button" aria-label="' + (x.aria || l) + '"' + (x.title ? ' title="' + x.title + '"' : '') + (x.attrs || '') + '>' + ico(ic, 18) + '<span class="bf-sa__l">' + l + '</span></button>'; };
     let g1 = '', g2 = '', g3 = '';
-    if (c.open) g1 += b('open', 'expand', 'Abrir', { title: 'Abrir o diagrama (Enter)' });
+    if (c.open) g1 += b('open', 'expand', 'Abrir', { title: 'Abrir (Enter)' });
     if (c.view) g1 += b('view', 'expand', 'Ver', { aria: 'Ver em tamanho grande', title: 'Ver em tamanho grande (Enter)' });
     if (c.page) g1 += b('edit', 'text', 'Editar', { aria: 'Editar anotação', title: 'Editar anotação (Enter)' });
     if (c.edit) g1 += b('edit', 'text', 'Editar texto', { title: 'Editar texto (F2)', attrs: ' aria-pressed="' + !!c.editing + '"' });
@@ -526,7 +527,7 @@
     const bar = $('[data-id="bar"]'), toast = $('[data-id="toast"]'), crumbs = $('[data-id="crumbs"]'), crBack = $('.bf-back', crumbs), handle = $('[data-id="handle"]'), map = $('[data-id="map"]'), viewEl = $('[data-id="view"]');
 
     let state = 'vazio', last = '', scope = 'raiz', curFolder = null, pendingLeave = null, fanOpen = false, drag = null, layer = null;
-    let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null, chatEl = null;
+    let dotsRaf = 0; const dotMap = new Map(); let editing = null, fedit = null, pageEd = null, fx = null, spaceDown = false, spaceUsed = false, spaceTarget = null, modalH = null, chatEl = null;
     const sceneCfg = (root, el, w, d, h) => ({ root, vp: el, world: w, draw: d, hint: h, later, unlater, inset: () => leftInset(), photo: (it, el) => photoWatch(it, el), space: () => spaceDown, spaceUsed: () => { spaceUsed = true; }, onSel: (live) => sync(live), onChange: () => changed(), onMoveLive: () => { schedBar(); schedMap(); }, onMotion: (d) => { dgf.mv = Math.max(0, dgf.mv + d); dgSync(); },
       onPan: () => { schedBar(); updateHint(); viewUI(); schedMap(); }, onObj: (sc, o) => selectObj(sc, o),
       onDragStart: (sc, it, e) => dragStart(sc, it, e), onDragMove: (sc, it, e) => dragMove(sc, it, e), onDrop: (sc, it, e) => dragEnd(sc, it, e) });
@@ -1184,9 +1185,10 @@
       if (ST.tool !== 'select') return;
       const card = e.target.closest('.wc-card'), it = card && c.byEl(card);
       /* os dois cliques do duplo clique alternam a seleção: quem abre deixa o item selecionado */
-      if (it && (it.kind === 'diagram' || it.kind === 'page') && !card.classList.contains('is-selected')) { c.clear(card); WCards.select(card, true); sync(); }
+      if (it && (it.kind === 'diagram' || it.kind === 'page' || it.kind === 'cal') && !card.classList.contains('is-selected')) { c.clear(card); WCards.select(card, true); sync(); }
       if (it && it.kind === 'diagram') { openDiagram(it); return; }
       if (it && it.kind === 'page') { openPage(it); return; }
+      if (it && it.kind === 'cal') { openCal(it); return; }
       /* texto e post-it: o duplo clique edita ali mesmo, com o foco no trecho clicado */
       if (it && (it.kind === 'text' || it.kind === 'note')) { e.preventDefault(); enterEdit(it, e.target.closest('[contenteditable],' + EDIT_SEL[it.kind].join(','))); return; }
       if (it) {
@@ -1203,11 +1205,11 @@
       if (!it) return;
       if (!card.classList.contains('is-selected')) {
         /* diagrama e anotação dizem "Enter abre": abrem já no primeiro Enter, mesmo sem seleção (a peça vira a selecionada) */
-        if (it.kind !== 'diagram' && it.kind !== 'page') return;
+        if (it.kind !== 'diagram' && it.kind !== 'page' && it.kind !== 'cal') return;
         c.clear(card); WCards.select(card, true); sync();
       }
       const sel = c.selected();
-      if (it.kind === 'diagram') openDiagram(it); else if (it.kind === 'page') openPage(it);
+      if (it.kind === 'diagram') openDiagram(it); else if (it.kind === 'page') openPage(it); else if (it.kind === 'cal') openCal(it);
       else if (sel.length > 1 && isPhotos(sel)) openGrid(sel); else if (sel.length === 1) openFocus(it); else return;
       e.preventDefault(); e.stopPropagation();
     }, true));
@@ -1276,6 +1278,97 @@
       if (ed) ed.focus(); else ti.focus();
       say('abrir anotação ' + it.id + ' no editor', 'mock'); recompute('editar anotação');
     }
+    /* ════════ Calendário: widget do quadro (mês de hoje). Duplo clique abre o modal; fora da tela vira uma bolinha na borda direita ════════ */
+    function createCal() {
+      if (pageEd) return;
+      if (editing) commitEdit(); if (fedit) commitFolderEdit();
+      const c = cur(), v = c.vpSize();
+      const it = newItem('cal', {}, { rot: 0 });
+      createAt(c, it, c.pan.x + v.w / 2, c.pan.y + v.h / 2 - (c.root ? 30 / c.z : 0));
+      WCards.select(it.el, true); sync();
+    }
+    function openCal(it) {
+      if (pageEd || dead) return;
+      if (editing) commitEdit(); if (fedit) commitFolderEdit();
+      closeTransient(); closeLink(); closeMenu();
+      const opener = document.activeElement, today = new Date();
+      let y = today.getFullYear(), m = today.getMonth();
+      const back = mk('div', 'bf-pg'), dlg = mk('div', 'bf-pg__panel bf-cal__panel');
+      dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Calendário');
+      const head = mk('div', 'bf-pg__head bf-cal__head'), ti = mk('h2', 'bf-cal__title'), nav = mk('div', 'bf-cal__nav');
+      const btn = (cls, label, html) => { const b = mk('button', cls); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.innerHTML = html; return b; };
+      const prev = btn('bf-cal__b', 'Mês anterior', ico('chevron-left', 20)), next = btn('bf-cal__b', 'Próximo mês', ico('chevron-right', 20));
+      const hoje = btn('bf-cal__b bf-cal__today', 'Voltar para hoje', 'Hoje'), cl = btn('bf-pg__close', 'Fechar calendário (Esc)', ico('close', 20));
+      nav.appendChild(prev); nav.appendChild(hoje); nav.appendChild(next);
+      head.appendChild(ti); head.appendChild(nav); head.appendChild(cl);
+      const sub = mk('p', 'bf-cal__sub', WCards.calDia(today)), body = mk('div', 'bf-pg__body bf-cal__body');
+      dlg.appendChild(head); dlg.appendChild(sub); dlg.appendChild(body); back.appendChild(dlg); modalHost().appendChild(back);
+      pageEd = { it, before: clone(it.spec), back, opener, ed: null, t: 0 };
+      const draw = () => {
+        ti.textContent = WCards.calMes(y, m); body.textContent = '';
+        body.appendChild(WCards.calGrid(y, m, today));
+        hoje.disabled = y === today.getFullYear() && m === today.getMonth();
+      };
+      const go = (d) => { const n = new Date(y, m + d, 1); y = n.getFullYear(); m = n.getMonth(); draw(); };
+      prev.addEventListener('click', () => go(-1)); next.addEventListener('click', () => go(1));
+      hoje.addEventListener('click', () => { y = today.getFullYear(); m = today.getMonth(); draw(); });
+      cl.addEventListener('click', () => closePage());
+      back.addEventListener('pointerdown', (e) => { if (e.target === back) closePage(); });
+      back.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); closePage(); e.stopPropagation(); return; }
+        if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+        else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+        else if (e.key === 'Tab') {
+          const f = $$('button', dlg).filter((n) => !n.disabled), a = document.activeElement, i = f.indexOf(a);
+          if (f.length && e.shiftKey && (i <= 0 || !dlg.contains(a))) { e.preventDefault(); f[f.length - 1].focus(); }
+          else if (f.length && !e.shiftKey && (i === f.length - 1 || !dlg.contains(a))) { e.preventDefault(); f[0].focus(); }
+        }
+        e.stopPropagation();
+      });
+      draw();
+      bar.classList.remove('is-on'); handle.classList.remove('is-on');
+      requestAnimationFrame(() => back.classList.add('is-on'));
+      (hoje.disabled ? next : hoje).focus();
+      say('abrir calendário ' + it.id, 'mock'); recompute('abrir calendário');
+    }
+    /* a câmera vai até o calendário e o deixa no centro da área livre; só seleciona (não abre) */
+    function goCal(it) {
+      if (!it || !it.el || dead || pageEd) return;
+      R.clear(); WCards.select(it.el, true); sync();
+      const v = R.vpSize(), L = leftInset() / R.z;
+      R.setPan(it.x + it.w / 2 - (L + (v.w - L) / 2), it.y + (it.h || it.el.offsetHeight) / 2 - v.h / 2, true);
+      it.el.focus({ preventScroll: true });
+      it.el.classList.remove('is-pulse'); void it.el.offsetWidth; it.el.classList.add('is-pulse');
+      const el = it.el; later(() => el.classList.remove('is-pulse'), 500);
+    }
+    function schedDots() { if (!dotsRaf && !dead) dotsRaf = requestAnimationFrame(updateDots); }
+    function updateDots() {
+      dotsRaf = 0; if (dead) return;
+      const vw = vp.clientWidth, vh = vp.clientHeight, show = scope === 'raiz' && !pageEd && !fx;
+      const list = show ? R.items.filter((q) => q.kind === 'cal' && q.el && q.el.isConnected) : [];
+      const live = new Set();
+      list.forEach((q) => {
+        const h = q.h || q.el.offsetHeight, cx = (q.x + q.w / 2 - R.pan.x) * R.z, cy = (q.y + h / 2 - R.pan.y) * R.z;
+        if (cx > 0 && cx < vw && cy > 0 && cy < vh) return;   /* o centro do calendário está à vista: sem bolinha */
+        live.add(q.id);
+        let d = dotMap.get(q.id);
+        if (!d) {
+          d = mk('button', 'bf-cdot'); d.type = 'button'; d.innerHTML = ico('calendar', 22);
+          d.setAttribute('aria-label', 'Calendário fora da tela. Clique para ir até ele; duplo clique para abrir.');
+          const pop = mk('div', 'bf-cdot__pop'), card = WCards.cal({ w: 230, rot: 0 }); card.tabIndex = -1; card.removeAttribute('role'); card.removeAttribute('aria-pressed'); card.setAttribute('aria-hidden', 'true');
+          pop.appendChild(card); d.appendChild(pop);
+          const fresh = () => { if (card.isConnected) WCards.calFill(card); card.removeAttribute('aria-label'); };
+          d.addEventListener('pointerenter', fresh); d.addEventListener('focus', fresh);
+          d.addEventListener('click', () => goCal(q));
+          d.addEventListener('dblclick', (e) => { e.preventDefault(); goCal(q); openCal(q); });
+          dotsEl.appendChild(d); dotMap.set(q.id, d);
+          requestAnimationFrame(() => d.classList.add('is-on'));
+        }
+        d.style.top = clamp(cy, 72, Math.max(72, vh - 120)) + 'px';
+      });
+      dotMap.forEach((d, id) => { if (!live.has(id)) { dotMap.delete(id); d.classList.remove('is-on'); setTimeout(() => d.remove(), 200); } });
+    }
+
     function closePage(quiet) {
       const g = pageEd; if (!g) return; pageEd = null; unlater(g.t);
       const it = g.it, ed = g.ed;
@@ -1284,7 +1377,7 @@
       it.title = titleOf(it);
       const finish = () => {
         g.back.remove();
-        if (it.el) WCards.pageFill(it.el, it.spec);
+        if (it.el) { if (it.kind === 'cal') WCards.calFill(it.el); else WCards.pageFill(it.el, it.spec); }
         if (JSON.stringify(after) !== JSON.stringify(g.before)) {
           const set = (sp) => { it.spec = clone(sp); rebuild(sceneOf(it), it); };
           pushCmd({ undo: () => set(g.before), redo: () => set(after) });
@@ -1319,7 +1412,7 @@
       return { x: vr.left - wr.left + (it.x + it.w / 2 - sc0.pan.x) * sc0.z, y: vr.top - wr.top + (it.y + it.h / 2 - sc0.pan.y) * sc0.z, z: sc0.z };
     }
     function openFocus(it) {
-      if (fx || pageEd || dead || !it || !it.el || it.kind === 'diagram' || it.kind === 'page') return;
+      if (fx || pageEd || dead || !it || !it.el || it.kind === 'diagram' || it.kind === 'page' || it.kind === 'cal') return;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
       const card = it.el, sc0 = sceneOf(it), wr = win.getBoundingClientRect(), r = card.getBoundingClientRect();
@@ -1616,7 +1709,7 @@
     function barCfg(i) {
       const one = i.n === 1, kind = one ? (i.cards[0] ? i.cards[0].kind : i.folders[0] ? 'folder' : i.obj.type) : null;
       const label = one ? ({ folder: 'Pasta', pencil: 'Traço', shape: 'Forma' }[kind] || KIND[kind][0]) : i.n + ' selecionados';
-      return { label, open: one && kind === 'diagram', edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && !!i.folders[0], editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0 && scope === 'raiz', dup: true };
+      return { label, open: one && (kind === 'diagram' || kind === 'cal'), edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page' && kind !== 'cal') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && !!i.folders[0], editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0 && scope === 'raiz', dup: true };
     }
     function placeBar() {
       raf = 0; if (dead) return; const i = selInfo();
@@ -1661,7 +1754,7 @@
       else if (a === 'move') { mm().classList.contains('is-on') ? closeMoveMenu() : openMoveMenu(); }
       else if (a === 'del') deleteSel();
       else if (a === 'dup') dupSel();
-      else if (a === 'open') { if (i.cards[0]) openDiagram(i.cards[0]); }
+      else if (a === 'open') { if (i.cards[0]) { if (i.cards[0].kind === 'cal') openCal(i.cards[0]); else openDiagram(i.cards[0]); } }
       else if (a === 'view') { if (i.cards.length > 1) openGrid(i.cards); else if (i.cards[0]) openFocus(i.cards[0]); }
       else if (a === 'edit') { if (i.cards[0] && i.cards[0].kind === 'page') openPage(i.cards[0]); else if (editing) commitEdit(); else if (i.cards[0]) enterEdit(i.cards[0]); }
       else if (a === 'rename') { if (i.folders[0]) enterFolderEdit(i.folders[0]); }
@@ -1865,7 +1958,7 @@
       const mo = new MutationObserver(re); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null; if (mq && mq.addEventListener) mq.addEventListener('change', re);
       offs.push(() => { mo.disconnect(); if (mq && mq.removeEventListener) mq.removeEventListener('change', re); }); }
-    const schedMap = () => { saveSoon(); if (!mraf) mraf = requestAnimationFrame(renderMap); };
+    const schedMap = () => { saveSoon(); schedDots(); if (!mraf) mraf = requestAnimationFrame(renderMap); };
     function renderMap() {
       mraf = 0; if (dead) return;
       const show = !!(scope === 'raiz' && (R.count() || R.objs.length)); if (map.hidden === show) map.hidden = !show; if (!show) return;
@@ -2097,6 +2190,7 @@
       if (b.dataset.tool) { setTool(b.dataset.tool); return; }
       const a = b.dataset.act;
       if (a === 'page') createPage();
+      else if (a === 'cal') createCal();
       else if (a === 'image') $('[data-id="bt-f-image"]').click(); else if (a === 'file') $('[data-id="bt-f-file"]').click();
       else if (a === 'folder') {
         if (scope === 'pasta') return;   /* o botão fica desativado dentro de uma pasta: não há pasta dentro de pasta */
@@ -2147,6 +2241,7 @@
     });
 
     setTool('select', true); syncPanes(); refreshIcons(); layoutDock(); drawBlob(); viewUI(); histUI();
+    const dotsEl = mk('div', 'bf-cdots'); win.appendChild(dotsEl);
     recompute('início'); crumbsUpdate(); updateHint();
     /* gancho de depuração e de teste (não faz parte da API) */
     rootEl.__bf = { R, S, setTool, openMenu, undo, redo, enterEdit, pushCmd, get state() { return state; }, get scope() { return scope; }, get drag() { return drag; }, get hist() { return hist; }, newItem, createAt, createFolder,

@@ -285,3 +285,27 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-fx__prev { left: var(--s-4); } .bf-fx__next { right: var(--s-4); }
 .bf-fx__cap { position: absolute; left: 50%; bottom: var(--s-6); translate: -50% 0; margin: 0; padding: var(--s-2) var(--s-4); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-14); box-shadow: var(--e2); }
 @media (prefers-reduced-motion: reduce) { .bf-fx, .bf-fx > .wc-card, .bf-fx__big, .bf-fx__cell { transition-duration: 1ms !important; } }
+
+/* ── Calendário: bolinha na borda direita (quando o widget sai da tela) e modal ── */
+.bf-cdots { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.bf-cdot { position: absolute; right: var(--s-4); translate: 0 -50%; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--a-orange); color: #fff; box-shadow: var(--e2); cursor: pointer; pointer-events: auto; opacity: 0; scale: .6; transition: opacity var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out), top var(--dur-2) var(--ease-out); }
+.bf-cdot.is-on { opacity: 1; scale: 1; }
+.bf-cdot:hover { scale: 1.08; }
+.bf-cdot:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.bf-cdot__pop { position: absolute; right: calc(100% + var(--s-3)); top: 50%; translate: 8px -50%; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), visibility 0s var(--dur-2); }
+.bf-cdot:hover .bf-cdot__pop, .bf-cdot:focus-visible .bf-cdot__pop { opacity: 1; visibility: visible; translate: 0 -50%; transition-delay: 0s; }
+.bf-cdot__pop .wc-card { position: relative; width: 230px; --wc-w: 230px; rotate: 0deg; box-shadow: var(--e3); cursor: default; }
+.bf-cal__panel { width: min(640px, 100%); height: auto; max-height: min(90%, 760px); }
+.bf-cal__head { padding-bottom: 0; }
+.bf-cal__title { flex: 1; min-width: 0; margin: 0; font: 700 var(--fs-24, 24px)/1.2 var(--font-display); letter-spacing: var(--track-display); }
+.bf-cal__title::first-letter, .bf-cal__sub::first-letter { text-transform: uppercase; }
+.bf-cal__nav { display: flex; align-items: center; gap: var(--s-1); }
+.bf-cal__b { height: 44px; min-width: 44px; display: grid; place-items: center; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 600 var(--fs-14, 14px) var(--font-ui); cursor: pointer; }
+.bf-cal__b:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.bf-cal__b:disabled { opacity: .4; cursor: default; }
+.bf-cal__b:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bf-cal__sub { margin: 0; padding: 0 var(--s-6) var(--s-2); color: var(--ink-2); font: 500 var(--fs-14, 14px) var(--font-ui); }
+.bf-cal__body { --wc-w: 560px; --wc-u: calc(var(--wc-w) / 100); padding-top: var(--s-2); }
+.bf-cal__body .wc-cal__grid { grid-template-rows: auto repeat(6, calc(12 * var(--wc-u))); font-size: calc(4.6 * var(--wc-u)); }
+.bf-cal__body .wc-cal__d { max-width: calc(11 * var(--wc-u)); }
+@media (prefers-reduced-motion: reduce) { .bf-cdot, .bf-cdot__pop { transition-duration: 1ms !important; } }

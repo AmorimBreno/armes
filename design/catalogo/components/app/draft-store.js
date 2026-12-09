@@ -22,7 +22,7 @@
   /* ───────── conferência do formato (o arquivo é de fora: nunca confie nele) ───────── */
   const num = (v) => typeof v === "number" && isFinite(v);
   const obj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  const KINDS = ["doc", "note", "photo", "text", "copy", "diagram", "page"];
+  const KINDS = ["doc", "note", "photo", "text", "copy", "diagram", "page", "cal"];
   const SHAPES = ["rect", "ellipse", "diamond", "line", "arrow"];
   const COLORS = ["ink", "blue", "green", "orange", "red", "violet", "yellow"];
   const okItem = (q) => obj(q) && typeof q.id === "string" && KINDS.indexOf(q.kind) > -1 && obj(q.spec) && num(q.w) && num(q.x) && num(q.y) && num(q.rot)

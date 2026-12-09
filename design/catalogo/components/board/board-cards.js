@@ -187,6 +187,39 @@
     return c;
   }
 
+  /* ── Calendário: o mês de hoje, como o do Windows (miniatura do cartão e grade do modal) ── */
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const calDia = (d) => DIAS[d.getDay()] + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()];
+  const calMes = (y, m) => MESES[m] + ' de ' + y;
+  /* grade de 6 semanas (42 dias), começando no domingo; dias de fora do mês ficam apagados */
+  function calGrid(y, m, today) {
+    const g = el('div', 'wc-cal__grid'); g.setAttribute('role', 'grid');
+    ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].forEach((l, i) => { const h = el('span', 'wc-cal__wd', l); h.setAttribute('aria-hidden', 'true'); h.title = DIAS[i]; g.appendChild(h); });
+    const first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay());
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const isT = !!today && d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+      const c = el('span', 'wc-cal__d' + (d.getMonth() !== m ? ' is-out' : '') + (isT ? ' is-today' : ''), String(d.getDate()));
+      c.setAttribute('role', 'gridcell'); if (isT) c.setAttribute('aria-current', 'date');
+      g.appendChild(c);
+    }
+    return g;
+  }
+  function calFill(c) {
+    const now = new Date();
+    c.textContent = '';
+    c.appendChild(el('div', 'wc-cal__day', calDia(now)));
+    c.appendChild(el('div', 'wc-cal__month', calMes(now.getFullYear(), now.getMonth())));
+    const g = calGrid(now.getFullYear(), now.getMonth(), now); g.setAttribute('aria-hidden', 'true'); c.appendChild(g);
+    c.setAttribute('aria-label', 'Calendário: hoje é ' + calDia(now) + '. Duplo clique ou Enter abre o calendário.');
+    return c;
+  }
+  function cal(o) {
+    const c = base('wc-sheet wc-cal', o);
+    return calFill(c);
+  }
+
   /* ── seleção ── */
   function select(c, on) {
     on = on !== false;
@@ -269,5 +302,5 @@
     return { cards: all, clear: () => clearAll() };
   }
 
-  global.WCards = { doc, note, photo, text, copy, page, pageFill, pageTitle, art, select, draggable, board };
+  global.WCards = { doc, note, photo, text, copy, page, pageFill, pageTitle, cal, calFill, calGrid, calDia, calMes, art, select, draggable, board };
 })(window);
