@@ -97,6 +97,7 @@ function createWindow() {
     minHeight: process.env.ARMES_WINDOW_SIZE ? 300 : 700,
     show: false,
     title: "Armes",
+    frame: false, // sem a barra do sistema: o app desenha os próprios botões (minimizar, maximizar, fechar)
     icon: path.join(ROOT, "build", "armes.png"),
     backgroundColor: themeBg(),
     autoHideMenuBar: true,
@@ -127,6 +128,8 @@ function createWindow() {
     if (!win.isMaximized()) state.bounds = win.getBounds();
     saveState();
   };
+  win.on("maximize", () => { if (!win.isDestroyed()) win.webContents.send("armes:win:changed", { maximized: true }); });
+  win.on("unmaximize", () => { if (!win.isDestroyed()) win.webContents.send("armes:win:changed", { maximized: false }); });
   win.on("resize", remember); win.on("move", remember); win.on("maximize", remember); win.on("unmaximize", remember);
   win.on("closed", () => { win = null; });
 
@@ -298,6 +301,14 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     }));
     // "Fechar o Armes" na tela do núcleo parado
     ipcMain.on("armes:app:quit", (e) => { if (fromApp(e)) app.quit(); });
+    // botões da janela desenhados pela página (a janela não tem a barra do sistema)
+    ipcMain.on("armes:win", (e, acao) => {
+      if (!fromApp(e) || !win || win.isDestroyed()) return;
+      if (acao === "minimize") win.minimize();
+      else if (acao === "maximize") { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+      else if (acao === "close") win.close();
+    });
+    ipcMain.handle("armes:win:state", (e) => (fromApp(e) && win && !win.isDestroyed() ? { maximized: win.isMaximized() } : { maximized: false }));
     draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
     artefatos.register({ protocol, net, ipcMain, shell, dialog, getCore: () => core, getWindow: () => win, fromApp });

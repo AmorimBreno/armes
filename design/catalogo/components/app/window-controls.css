@@ -1,0 +1,10 @@
+/* Botões da janela e faixa de arrastar (app de desktop, janela sem a barra do sistema). */
+.has-wc { --wc-w: 140px; }
+.has-wc .top { right: calc(var(--s-4) + var(--wc-w)); -webkit-app-region: drag; }
+.has-wc .top > *, .has-wc .top button, .has-wc .top a, .has-wc .top input { -webkit-app-region: no-drag; }
+.has-wc body::before { content: ""; position: fixed; z-index: 29; top: 0; left: 0; right: 0; height: var(--s-4); -webkit-app-region: drag; }
+.wc { position: fixed; z-index: 60; top: var(--s-4); right: var(--s-4); height: 44px; display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--s-2); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); -webkit-app-region: no-drag; }
+.wc__b { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.wc__b:hover { background: var(--surface-2); }
+.wc__b--x:hover { background: #d92d20; color: #fff; }
+.wc__b:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

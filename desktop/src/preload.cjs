@@ -42,6 +42,12 @@ contextBridge.exposeInMainWorld("armesDesktop", {
   // "Reiniciar o núcleo": { ok, reload } (reload = a janela vai recarregar com o endereço novo). Só faz sentido com o núcleo parado.
   restartCore: () => ipcRenderer.invoke("armes:core:restart"),
   quit: () => ipcRenderer.send("armes:app:quit"),
+  // botões da janela (sem a barra do sistema): minimize | maximize (alterna) | close
+  win: {
+    do: (acao) => ipcRenderer.send("armes:win", acao),
+    state: () => ipcRenderer.invoke("armes:win:state"),
+    onChange: (fn) => { const h = (_e, s) => { try { fn(s); } catch (err) { /* erro de quem ouve */ } }; ipcRenderer.on("armes:win:changed", h); return () => ipcRenderer.removeListener("armes:win:changed", h); },
+  },
   // Avisos do núcleo: { state: "restarted" | "down", url }. Devolve a função que para de ouvir.
   onCoreStatus: (fn) => {
     const h = (_e, s) => { try { fn(s); } catch (err) { /* erro de quem ouve */ } };
