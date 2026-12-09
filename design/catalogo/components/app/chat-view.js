@@ -7,6 +7,8 @@
 (function (g) {
   const { ico, esc, blobHTML, pill } = g.Hz;
   const AD = g.AppData;
+  /* ícone do arquivo por tipo (file-icons.js); sem o módulo, o ícone genérico */
+  const fico = (path, size) => (g.FileIcons ? g.FileIcons.html(path, size) : ico("file", size));
   const reduce = () => g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
   const GHOST_MS = 60;   // tempo da cópia da aba fechada; as vizinhas esperam esse tempo para deslizar
