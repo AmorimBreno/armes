@@ -588,7 +588,11 @@
     const original = normalize(o.text == null ? "" : o.text);
     let shown = original, formatted = false, busy = false, dead = false, job = 0, ticket = 0, statusTimer = 0, copyTimer = 0, raf = 0;
     const el = document.createElement("div"); el.className = "cd"; el.setAttribute("data-lang", lang.id);
-    el.innerHTML = `<div class="cd-bar" role="group" aria-label="Ações do código"><span class="cd-lang"></span><span class="cd-status" data-st></span><button type="button" class="cd-btn" data-copy aria-label="Copiar o código">${ico("copy", 16)}<span class="cd-bl">Copiar</span></button><button type="button" class="cd-btn" data-fmt>${ico("code", 16)}<span class="cd-bl">Formatar</span></button><span class="cd-sr" role="status" aria-live="polite" data-live></span></div><pre class="cv-code cd-code${wrap ? " cv-code--wrap cd-wrap" : ""}" tabindex="0"></pre>`;
+    /* o.render (texto -> HTML seguro, ex.: markdown) liga o par "Código | Visualizar"; o.view = "preview" abre na visualização */
+    const canView = typeof o.render === "function";
+    let view = canView && o.view === "preview" ? "preview" : "code";
+    const seg = canView ? `<div class="cd-seg" role="group" aria-label="Como mostrar o arquivo"><button type="button" data-view="code" aria-pressed="false">${ico("code", 16)}<span>Código</span></button><button type="button" data-view="preview" aria-pressed="false">${ico("eye", 16)}<span>Visualizar</span></button></div>` : "";
+    el.innerHTML = `<div class="cd-bar" role="group" aria-label="Ações do código">${seg}<span class="cd-lang"></span><span class="cd-status" data-st></span><button type="button" class="cd-btn" data-copy aria-label="Copiar o código">${ico("copy", 16)}<span class="cd-bl">Copiar</span></button><button type="button" class="cd-btn" data-fmt>${ico("code", 16)}<span class="cd-bl">Formatar código</span></button><span class="cd-sr" role="status" aria-live="polite" data-live></span></div><pre class="cv-code cd-code${wrap ? " cv-code--wrap cd-wrap" : ""}" tabindex="0"></pre>${canView ? `<div class="cd-view md md--doc" tabindex="0" hidden></div>` : ""}`;
     el.querySelector(".cd-lang").textContent = lang.label;
     const pre = el.querySelector("pre"), stEl = el.querySelector("[data-st]"), live = el.querySelector("[data-live]");
     const bCopy = el.querySelector("[data-copy]"), bFmt = el.querySelector("[data-fmt]");
@@ -597,7 +601,7 @@
 
     /* formatar: só para os tipos que o Prettier conhece */
     const canFormat = !!lang.parser;
-    if (!canFormat) { bFmt.setAttribute("aria-disabled", "true"); bFmt.classList.add("is-off"); bFmt.title = "Sem formatador para este tipo"; bFmt.setAttribute("aria-label", "Formatar: sem formatador para este tipo"); }
+    if (!canFormat) { bFmt.setAttribute("aria-disabled", "true"); bFmt.classList.add("is-off"); bFmt.title = "Sem formatador para este tipo"; bFmt.setAttribute("aria-label", "Formatar código: sem formatador para este tipo"); }
     else bFmt.title = "Reindentar e organizar o código só na tela (o arquivo do projeto não muda)";
 
     const setStatus = (text, kind, ms) => {
@@ -665,7 +669,7 @@
       if (busy) return;
       if (!canFormat) { const m = "Sem formatador para arquivos " + lang.label + "."; setStatus(m, "", 4000); live.textContent = ""; live.textContent = m; return; }
       if (!formatted && original.length > FORMAT_MAX) { const m = "Arquivo grande demais para formatar na tela (" + splitLines(original).length + " linhas)."; setStatus(m, "", 5000); live.textContent = ""; live.textContent = m; return; }
-      if (formatted) { formatted = false; shown = original; bFmt.classList.remove("is-on"); setFmtLabel("Formatar"); setStatus("", ""); draw(shown); info(); return; }
+      if (formatted) { formatted = false; shown = original; bFmt.classList.remove("is-on"); setFmtLabel("Formatar código"); setStatus("", ""); draw(shown); info(); return; }
       busy = true; const my = ++ticket; setStatus("", "");
       setFmtLabel(g.prettier ? "Formatando…" : "Carregando…", true); bFmt.setAttribute("aria-disabled", "true");
       let out = null, err = null;
@@ -674,7 +678,7 @@
         out = await format(original, path, { onLoaded: async () => { if (!dead) { setFmtLabel("Formatando…", true); await nextPaint(); } } });
       } catch (e) { err = e; }
       busy = false; if (dead || my !== ticket) return;
-      bFmt.removeAttribute("aria-disabled"); setFmtLabel("Formatar");
+      bFmt.removeAttribute("aria-disabled"); setFmtLabel("Formatar código");
       if (err) {
         const loc = err.loc && err.loc.start ? ` (linha ${err.loc.start.line}, coluna ${err.loc.start.column})` : "";
         /* o exemplo do projeto traz só as primeiras linhas e termina com "… (arquivo continua)": o código fica cortado no meio e o Prettier não consegue ler */
@@ -684,7 +688,7 @@
       }
       out = normalize(out);
       if (out === original) { setStatus("Já está formatado.", "", 3000); live.textContent = ""; live.textContent = "Já está formatado."; return; }
-      formatted = true; shown = out; bFmt.classList.add("is-on"); setFmtLabel("Original"); draw(shown); info();
+      formatted = true; shown = out; bFmt.classList.add("is-on"); setFmtLabel("Ver original"); draw(shown); info();
     });
 
     /* Ctrl+A dentro do código seleciona só o código (e a calha de números não entra na cópia: é user-select:none e sem texto) */
@@ -694,7 +698,18 @@
       }
     });
 
-    draw(shown); info();
+    /* Código | Visualizar (markdown): a visualização é redesenhada do texto mostrado; Formatar só vale no modo Código */
+    const vEl = el.querySelector(".cd-view");
+    function setView(v, focus) {
+      if (!canView) return;
+      view = v; const pv = v === "preview";
+      if (pv) vEl.innerHTML = o.render(shown);
+      vEl.hidden = !pv; pre.hidden = pv; bFmt.hidden = pv;
+      el.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
+      if (focus) (pv ? vEl : pre).focus({ preventScroll: true });
+    }
+    if (canView) el.querySelector(".cd-seg").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b && b.dataset.view !== view) setView(b.dataset.view); });
+    draw(shown); info(); setView(view);
     return {
       el, getText: () => shown, isFormatted: () => formatted,
       destroy() { if (dead) return; dead = true; cancelAnimationFrame(raf); clearTimeout(statusTimer); clearTimeout(copyTimer); el.remove(); },

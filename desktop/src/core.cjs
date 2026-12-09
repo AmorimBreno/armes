@@ -58,6 +58,7 @@ function createCore(opts) {
   let url = null;
   let stopping = false;
   let restarts = 0;
+  let manual = null; // reinício pedido pela pessoa (botão "Reiniciar o núcleo"): enquanto corre, uma saída do filho não dispara o reinício automático
   let tail = []; // últimas linhas do stderr, para explicar uma falha
 
   const headers = (extra) => Object.assign({ "x-armes-token": token }, extra || {});
@@ -88,7 +89,13 @@ function createCore(opts) {
       ARMES_PROJECT: process.env.ARMES_PROJECT || path.join(data, "projeto"), // pasta dos agentes com ferramentas (fora da pasta do app)
       ARMES_CORE_TOKEN: token,
     });
-    delete env.ARMES_OPENROUTER_KEY; // a chave só segue por POST, nunca por variável herdada do app
+    // a chave só segue por POST, nunca por variável herdada do app: "remover a chave" desliga de fato o modo real.
+    // Tira também as chaves de provedores e ferramentas herdadas do ambiente do usuário (o núcleo ainda as ignora
+    // quando recebe ARMES_CORE_TOKEN; ver src/server/server.ts, providerEnv).
+    for (const k of Object.keys(env)) {
+      if (k === "ARMES_CORE_TOKEN") continue;
+      if (/^(ARMES_OPENROUTER_KEY|OPENROUTER_API_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GROQ_API_KEY|MISTRAL_API_KEY|DEEPSEEK_API_KEY|XAI_API_KEY|TAVILY_API_KEY|EXA_API_KEY|SERPER_API_KEY|BRAVE_API_KEY|PERPLEXITY_API_KEY|COHERE_API_KEY|TOGETHER_API_KEY|FIREWORKS_API_KEY|HF_TOKEN|HUGGINGFACE_API_KEY)$/i.test(k) || /_API_KEY$/i.test(k)) delete env[k];
+    }
     if (custom) delete env.ELECTRON_RUN_AS_NODE; else env.ELECTRON_RUN_AS_NODE = "1";
     const watchdog = path.join(__dirname, "core-watchdog.cjs");
     const args = ["--require", watchdog, ...loc.args];
@@ -145,7 +152,7 @@ function createCore(opts) {
   async function onExit(proc, code, signal) {
     if (proc !== child) return; // um processo antigo (já substituído)
     child = null;
-    if (stopping || !url) return; // saída pedida, ou ainda subindo (start() trata)
+    if (stopping || !url || manual) return; // saída pedida, ainda subindo (start() trata) ou reinício pedido pela pessoa (restart() trata)
     log("error", `caiu (código ${code}${signal ? ", sinal " + signal : ""}).` + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
     if (restarts >= 1) { emit({ state: "down", url, reason: "caiu de novo" }); return; }
     restarts++;
@@ -154,6 +161,42 @@ function createCore(opts) {
     const ok = await boot().catch(() => false);
     if (ok) { url = `http://127.0.0.1:${port}`; log("info", `reiniciado em ${url} (pid ${child && child.pid})`); emit({ state: "restarted", url }); }
     else { url = `http://127.0.0.1:${port}`; log("error", "não voltou depois de reiniciar."); emit({ state: "down", url, reason: "não reiniciou" }); }
+  }
+
+  /** Reinício pedido pela pessoa (o núcleo parou de vez ou nunca subiu). Tenta a mesma porta e o mesmo token (a página e a CSP
+      continuam valendo); se a porta estiver ocupada, sobe em outra e devolve moved: true (quem chamou recarrega a janela para a
+      CSP e o preload pegarem a porta nova). Repassa a chave do cofre (boot() chama pushKey). Zera a contagem do reinício automático.
+      Devolve { ok, url, moved, reason? }. Nunca lança. */
+  function restart() {
+    if (manual) return manual;
+    manual = (async () => {
+      const before = url;
+      try {
+        if (process.env.ARMES_NO_CORE === "1") return { ok: false, url, moved: false, reason: "desligado (ARMES_NO_CORE=1)" };
+        if (!loc || loc.error) loc = locate(app, appRoot);
+        if (loc.error) { emit({ state: last.state === "off" ? "off" : "down", url, reason: loc.error }); return { ok: false, url, moved: false, reason: loc.error }; }
+        stopping = false;
+        killChild();
+        if (!port) port = await freePort();
+        let ok = await boot().catch(() => false);
+        if (!ok) { port = await freePort(); ok = await boot().catch(() => false); }
+        if (ok) {
+          restarts = 0;
+          log("info", `reiniciado a pedido em ${url} (pid ${child && child.pid})`);
+          emit({ state: "restarted", url });
+          return { ok: true, url, moved: url !== before };
+        }
+        url = before;
+        log("error", "não voltou depois do reinício pedido." + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
+        emit({ state: before ? "down" : "off", url, reason: "não reiniciou" });
+        return { ok: false, url, moved: false, reason: "não reiniciou" };
+      } catch (e) {
+        killChild(); url = before;
+        emit({ state: before ? "down" : "off", url, reason: String(e && e.message) });
+        return { ok: false, url, moved: false, reason: String(e && e.message) };
+      } finally { manual = null; }
+    })();
+    return manual;
   }
 
   /** Repassa a chave do cofre ao núcleo (ou tira, se a pessoa removeu). Nunca registra a chave. */
@@ -184,7 +227,7 @@ function createCore(opts) {
   function emit(s) { last = s; for (const fn of listeners) try { fn(s); } catch { /* quem ouve não derruba o núcleo */ } }
 
   return {
-    start, stop, pushKey, token,
+    start, stop, restart, pushKey, token,
     get url() { return url; },
     get status() { return last; },
     get pid() { return child ? child.pid : null; },

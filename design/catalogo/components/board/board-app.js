@@ -432,7 +432,20 @@
     const sp = it.spec, all = window.AppData && projectId ? AppData.allDiagrams(projectId) : [];
     return all.find((d) => d.id === sp.diagramId) || sp.diagram || { id: sp.diagramId, title: sp.title, kind: sp.kind || 'architecture' };
   };
+  /* peça de artefato HTML (artefato-embed.js): a mesma peça do diagrama (kind 'diagram', spec.artefato), com a prévia do iframe isolado */
+  function buildArtefato(it) {
+    const a = it.spec.artefato, c = mk('div', 'wc-card wc-diagram wc-artefato');
+    c.tabIndex = 0; c.setAttribute('role', 'button'); c.setAttribute('aria-pressed', 'false');
+    c.setAttribute('aria-label', 'Artefato: ' + (a.titulo || 'sem título') + '. Duplo clique ou Enter abre.');
+    c.style.setProperty('--wc-w', it.w + 'px'); c.style.setProperty('--wc-rot', (it.rot || 0) + 'deg');
+    const head = mk('div', 'ba-dg__head'), ic = mk('span', 'ba-dg__ic'); ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = ico('monitor', 16);
+    head.appendChild(ic); head.appendChild(mk('h3', 'ba-dg__title', a.titulo || 'Artefato'));
+    const view = mk('div', 'ba-dg__view'); view.setAttribute('aria-hidden', 'true');
+    c.appendChild(head); c.appendChild(view);
+    return c;
+  }
   function buildDiagram(it) {
+    if (it.spec && it.spec.artefato) return buildArtefato(it);
     const d = diagOf(it), c = mk('div', 'wc-card wc-diagram');
     c.tabIndex = 0; c.setAttribute('role', 'button'); c.setAttribute('aria-pressed', 'false');
     c.setAttribute('aria-label', 'Diagrama: ' + (d.title || 'sem título') + '. Duplo clique ou Enter abre.');
@@ -449,6 +462,11 @@
   function attachEmbed(it, el) {
     if (it.kind !== 'diagram') return;
     const view = $('.ba-dg__view', el); if (!view) return;
+    if (it.spec && it.spec.artefato) {   // prévia ao vivo do artefato, sem interação (só carrega quando a peça aparece na tela)
+      if (!window.ArtefatoEmbed) { view.appendChild(mk('span', 'ba-dg__ph', 'Prévia indisponível')); return; }
+      if (!el.__embed) el.__embed = ArtefatoEmbed.mount(view, it.spec.artefato, { interactive: false, fit: true });
+      return;
+    }
     if (!window.DiagramEmbed) { view.appendChild(mk('span', 'ba-dg__ph', 'Prévia indisponível')); return; }
     embQ.push({ it, el, view }); if (!embT) embT = later(runEmbed, 0);
   }
@@ -1002,8 +1020,8 @@
         const [x, y] = wpt(e, c);
         if (t === 'select') { lasso(c, e); return; }
         if (t === 'hand') { panD = { sx: e.clientX, sy: e.clientY, ox: c.pan.x, oy: c.pan.y }; el.classList.add('is-pan'); el.setPointerCapture(e.pointerId); return; }
-        if (t === 'note') { e.preventDefault(); const k = ST.v.note.color; const it = newItem('note', { color: k, title: 'Nota', lines: [{ t: 'Toque duas vezes para editar' }] }); createAt(c, it, x, y, true); setTool('select', true); return; }
-        if (t === 'text') { e.preventDefault(); const it = newItem('text', { name: 'Texto novo', paragraphs: ['Texto novo'] }, { w: { 14: 170, 20: 220, 28: 290, 40: 370 }[ST.v.text.size], color: ST.v.text.color }); it.color = ST.v.text.color === 'ink' ? null : ST.v.text.color; createAt(c, it, x, y, true); later(() => setTool('select', true), 0); return; }
+        if (t === 'note') { e.preventDefault(); const k = ST.v.note.color; const it = newItem('note', { color: k, title: 'Nota', lines: [{ t: 'Clique duas vezes para editar' }] }); createAt(c, it, x, y, true); setTool('select', true); return; }
+        if (t === 'text') { e.preventDefault(); const it = newItem('text', { name: 'Texto novo', paragraphs: ['Texto novo'] }, { w: { 14: 170, 20: 220, 28: 290, 40: 370 }[ST.v.text.size], color: ST.v.text.color }); it.color = ST.v.text.color === 'ink' ? null : ST.v.text.color; setTool('select', true); createAt(c, it, x, y, true); return; }   // volta a Selecionar ANTES de criar: setTool() confirma a edição aberta, e o texto novo nasce já em edição (como o post-it)
         el.setPointerCapture(e.pointerId);
         if (t === 'eraser') { curD = { kind: 'erase', erased: [], last: null }; eraseTo(e.clientX, e.clientY); return; }
         const px = +x.toFixed(1), py = +y.toFixed(1);
@@ -1169,6 +1187,8 @@
       if (it && (it.kind === 'diagram' || it.kind === 'page') && !card.classList.contains('is-selected')) { c.clear(card); WCards.select(card, true); sync(); }
       if (it && it.kind === 'diagram') { openDiagram(it); return; }
       if (it && it.kind === 'page') { openPage(it); return; }
+      /* texto e post-it: o duplo clique edita ali mesmo, com o foco no trecho clicado */
+      if (it && (it.kind === 'text' || it.kind === 'note')) { e.preventDefault(); enterEdit(it, e.target.closest('[contenteditable],' + EDIT_SEL[it.kind].join(','))); return; }
       if (it) {
         const sn = c.snap;
         if (sn && Date.now() - sn.t < 700 && sn.list.length > 1 && sn.list.indexOf(it) > -1 && isPhotos(sn.list)) { openGrid(sn.list); return; }
@@ -2158,8 +2178,25 @@
       if (!o.quiet) say('diagrama na tela: ' + (d.title || d.id), 'mock');
       return it;
     }
+    /* artefato HTML: peça kind 'diagram' com spec.artefato (id 'art:<id>'); duplo clique abre o modal do ArtefatoEmbed */
+    function addArtefatoTile(a, o) {
+      o = o || {};
+      if (dead || !a || !a.id) return null;
+      const ex = findTile('art:' + a.id); if (ex) return ex.it;
+      const ref = { id: a.id, projectId: a.projectId || projectId, titulo: a.titulo || 'Artefato', versao: +a.versao || 0, benchId: a.benchId || null };
+      const it = newItem('diagram', { diagramId: 'art:' + a.id, title: ref.titulo, artefato: ref }, { rot: 0 });
+      R.items.push(it); R.mount(it, { drop: !o.quiet });
+      changed(); schedMap();
+      return it;
+    }
     function openDiagram(it) {
       if (modalH || dead) return;
+      if (it.spec && it.spec.artefato) {
+        if (!window.ArtefatoEmbed) { flash('O módulo de artefatos não está carregado.'); return; }
+        closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
+        modalH = ArtefatoEmbed.modal(it.spec.artefato, { onClose: () => { modalH = null; if (dead) return; coverSync(); if (it.el) it.el.focus({ preventScroll: true }); } }); coverSync();
+        return;
+      }
       const d = diagOf(it);
       if (!window.DiagramEmbed) { flash('O módulo de diagramas não está carregado.'); return; }
       closeTransient(); closeLink(); closeMenu(); closeMoveMenu();
@@ -2227,6 +2264,13 @@
     if (AD && projectId && !isDraft) {
       offs.push(AD.on('diagram', (e) => { if (e && e.projectId === projectId && e.diagram) { const t = addDiagramTile(Object.assign({ benchId: e.benchId }, e.diagram)); if (t) focusDiagram(e.diagram.id); } }));
       offs.push(AD.on('open-diagram', (e) => { if (e && e.projectId === projectId) focusDiagram(e.diagramId); }));
+      /* artefato HTML novo vira peça (prévia ao vivo); versão nova recarrega a prévia da peça que já existe */
+      offs.push(AD.on('artefato', (e) => {
+        if (!e || e.projectId !== projectId || !e.artefato) return;
+        const a = e.artefato, f = findTile('art:' + a.id);
+        if (f) { f.it.spec.artefato = Object.assign({}, f.it.spec.artefato, { versao: +a.versao || 0, titulo: a.titulo || f.it.spec.artefato.titulo }); if (f.it.el && f.it.el.__embed && f.it.el.__embed.setVersion) f.it.el.__embed.setVersion(0); changed(); return; }
+        if (addArtefatoTile(Object.assign({ projectId }, a))) focusDiagram('art:' + a.id);
+      }));
     }
     const prev = proj(); const seeded = false;   /* sem quadro de exemplo: projeto sem quadro gravado começa vazio */
     if (prev && prev.board && prev.board.v === 1) restore(prev.board);

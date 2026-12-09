@@ -128,6 +128,7 @@
 .gc-note__x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-chip); color: inherit; }
 .gc-note__x:hover { background: var(--surface-3); }
 .gm__from { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: var(--fs-12); font-weight: 500; }
+.gm--ai .gm__t.md { white-space: normal; }
 .gm--ai .gm__t--sys { color: var(--ink-2); font-size: var(--fs-12); }
 .gm__st { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 88%; color: var(--ink-3); font-size: var(--fs-12); }
 .gm__st.is-err { color: var(--st-error-fg); }

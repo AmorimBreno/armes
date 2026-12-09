@@ -102,7 +102,7 @@
     o = o || {};
     const c = base('wc-photo' + (o.wide ? ' wc-photo--wide' : ''), Object.assign({ label: 'Foto: ' + (o.alt || o.kind || 'imagem') }, o));
     if (o.src) {
-      const i = el('img'); i.alt = o.alt || ''; i.draggable = false;
+      const i = el('img'); i.alt = o.alt || ''; i.draggable = false; i.decoding = 'async';   // decodifica fora do quadro: abrir um quadro com muitas fotos não trava o primeiro desenho
       /* imagem que não carrega: no lugar do ícone quebrado do navegador, um aviso na própria foto */
       i.addEventListener('error', () => {
         if (!i.isConnected) return;

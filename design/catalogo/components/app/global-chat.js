@@ -30,6 +30,14 @@
   const NEXT = { opts: ["Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"], runs: ["arquitetura", "fluxo", "plano"] };
   const SUGGEST = ["Mostrar a arquitetura", "Resumir o andamento", "Mostrar o fluxo", "Qual a vibe do projeto?"];
   const SUGGEST_LIVE = ["Resumir o andamento", "Montar o plano de execução", "Explicar a estrutura do projeto", "O que falta fazer?"];
+  /* sugestões iniciais por tipo de projeto */
+  const SUGGEST_KIND = {
+    web: ["Resumir o andamento", "Mostrar as telas e o fluxo de uso", "Montar o plano de execução", "O que falta fazer?"],
+    mobile: ["Resumir o andamento", "Mostrar as telas do aplicativo", "Montar o plano de execução", "O que falta fazer?"],
+    hardware: ["Resumir o andamento", "Mostrar o esquema elétrico", "Planejar o firmware", "Montar a lista de materiais"],
+  };
+  /* resposta da IA: markdown seguro (markdown.js); sem o módulo, texto simples */
+  const mdOf = (t) => (g.ArmesMarkdown ? g.ArmesMarkdown.render(t, { headings: false }) : "<p>" + esc(t) + "</p>");
   const plural = (n, a, b) => n + " " + (n === 1 ? a : b);
   const STICK_PX = 48;   // a menos de 48 px do fim, a rolagem acompanha a resposta
   let seq = 0;
@@ -208,11 +216,12 @@
       }
       const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>" : "";
       if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
-      let h = from + (m.t ? '<p class="gm__t' + (m.system ? " gm__t--sys" : "") + '">' + esc(m.t) + "</p>" : "");
+      let h = from + (m.t ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(m.t) + "</p>" : '<div class="gm__t md">' + mdOf(m.t) + "</div>") : "");
       if (m.diagram) {
         const dg = findDiagram(m.diagram);
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
       }
+      if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato);   // artefato HTML: "Ver artefato" abre a aba (artefato-embed.js)
       if (m.ask) h += askHtml(m, pop);
       return h;
     }
@@ -292,7 +301,8 @@
     }
     function sugg() {
       const busy = !!(st.conv && st.conv.busy);
-      suggEl.innerHTML = (LIVE() ? SUGGEST_LIVE : SUGGEST).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (busy ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
+      const pk = proj() && proj().kind;
+      suggEl.innerHTML = (LIVE() ? SUGGEST_KIND[pk] || SUGGEST_LIVE : SUGGEST).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (busy ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
     }
     /* ── modo real: aviso único acima da caixa de mensagem (erro, ligação caída, aviso do núcleo, modo demonstração) ── */
     let noteKey = "";
@@ -309,7 +319,7 @@
       if (key === noteKey) return; noteKey = key;
       noteEl.hidden = !lvl; noteEl.className = "gc-note" + (lvl ? " is-" + lvl : "");
       noteEl.setAttribute("role", lvl === "err" ? "alert" : "status");
-      noteEl.innerHTML = lvl ? ico(lvl === "info" ? "info" : "warning", 14) + "<span>" + esc(txt) + "</span>" + act + (st.err ? '<button type="button" class="gc-note__x" data-note-x aria-label="Fechar aviso" title="Fechar aviso">' + ico("close", 12) + "</button>" : "") : "";
+      noteEl.innerHTML = lvl ? ico(lvl === "info" ? "info" : "warning", 14) + "<span>" + esc(txt) + (act ? " " + act : "") + "</span>" + (st.err ? '<button type="button" class="gc-note__x" data-note-x aria-label="Fechar aviso" title="Fechar aviso">' + ico("close", 12) + "</button>" : "") : "";
     }
     function liveErr(t) { st.err = t || null; paintNote(); }
     function say(t) { st.flash = t; paintNote(); clearTimeout(st.flashT); st.flashT = later(() => { st.flash = null; paintNote(); }, 5000); }

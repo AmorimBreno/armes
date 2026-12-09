@@ -9,12 +9,25 @@
   const AD = g.AppData;
   /* ícone do arquivo por tipo (file-icons.js); sem o módulo, o ícone genérico */
   const fico = (path, size) => (g.FileIcons ? g.FileIcons.html(path, size) : ico("file", size));
+  const fdico = (name, size) => (g.FileIcons ? g.FileIcons.folder(name, size) : ico("folder", size));
   const reduce = () => g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
   const GHOST_MS = 60;   // tempo da cópia da aba fechada; as vizinhas esperam esse tempo para deslizar
 
-  const BSTATE = { running: ["running", "Em andamento"], done: ["done", "Concluída"], waiting: ["waiting", "Aguardando você"], idle: ["draft", "Não iniciada"] };
-  const ST_LBL = { done: "concluída", now: "em andamento", todo: "não iniciada" };
+  const BSTATE = { running: ["running", "Em andamento"], done: ["done", "Concluída"], waiting: ["waiting", "Aguardando você"], idle: ["draft", "Não iniciada"], paused: ["paused", "Pausada"], same: ["done", "Concluída sem alterações"] };
+  const ST_LBL = { done: "concluída", now: "em andamento", paused: "pausada", todo: "não iniciada" };
+  /* estado exibido da bancada, derivado do estado do núcleo E do progresso: parada (idle) com passos feitos é "Pausada", não "Não iniciada";
+     todos os passos feitos é "Concluída"; concluída sem gravar nada (semAlteracoes) diz isso. Vale para cartão, régua, aba e aria-label. */
+  function bview(b) {
+    const d = b.progress ? b.progress.done : 0, n = b.progress ? b.progress.total : 0;
+    if (b.state === "running") return BSTATE.running;
+    if (b.state === "waiting") return BSTATE.waiting;
+    if (b.state === "done" || (n > 0 && d >= n)) return b.semAlteracoes ? BSTATE.same : BSTATE.done;
+    if (d > 0) return BSTATE.paused;
+    return BSTATE[b.state] || BSTATE.idle;
+  }
+  /* estado da etapa da régua: a etapa com bancada segue a bancada; sem bancada, o do núcleo */
+  const stepState = (s, b) => { if (!b) return s; const v = bview(b); return v === BSTATE.done || v === BSTATE.same ? "done" : v === BSTATE.running || v === BSTATE.waiting ? "now" : v === BSTATE.paused ? "paused" : "todo"; };
   const ACT = { working: ["code", "down", "programando"], thinking: ["search", "look", "pesquisando"], waiting: ["moon", "sleep", "dormindo, esperando outro agente"], ask: ["chat", "alert", "esperando você"], idle: ["moon", "sleep", "parado"], done: ["check", "sleep", "terminou"] };
   const KIND_LBL = { architecture: "Arquitetura", flow: "Fluxo", graph: "Plano" };
   const SUBS = { Escopo: ["Entender o pedido", "Definir o tipo de projeto", "Fechar o escopo inicial", "Aprovar com você"], Integração: ["Ligar as bancadas", "Rodar o fluxo completo", "Corrigir o que quebrou"], Entrega: ["Revisão final", "Empacotar os arquivos", "Publicar"] };
@@ -22,6 +35,9 @@
   /* texto só para leitor de tela (a classe hz-sr é ignorada pela auditoria de texto cortado) */
   const sr = (t) => `<span class="hz-sr cv-sr">${t}</span>`;
 
+  /* nome curto da etapa para a régua estreita: a primeira palavra que diz algo ("Provedores e permissões" → "Provedores");
+     o nome inteiro fica no title e no aria-label */
+  const shortName = (n) => { const w = String(n || "").split(/\s+/).filter(Boolean); return w.length <= 1 ? n : w[0].length >= 4 ? w[0] : w.slice(0, 2).join(" "); };
   const pct = (d, n) => (n ? Math.round(d / n * 100) : 0);
   const ticks = (p, label, text) => `<div class="cv-ticks" role="progressbar" aria-label="${esc(label)}" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${esc(text)}"><i style="--p:${p}%"></i></div>`;
   const agentState = (a, bench) => (a.state === "waiting" && bench.state === "waiting" ? "ask" : a.state);
@@ -41,6 +57,8 @@
     if (ext === "tsx") return "import { useState } from \"react\";\n\nexport default function " + (base.replace(/\W.*/, "") || "pagina").replace(/^./, (c) => c.toUpperCase()) + "() {\n  const [qtd, setQtd] = useState(1);\n  return (\n    <section>\n      <h1>" + pname.replace(/[<>{}]/g, "") + "</h1>\n      <button onClick={() => setQtd(qtd + 1)}>Adicionar ({qtd})</button>\n    </section>\n  );\n}\n";
     return "// " + pname + " · " + path + "\n// Conteúdo de exemplo: este arquivo ainda não tem pré-visualização real.\n";
   }
+  const IMG_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+  const BIN_RE = /\.(pdf|zip|gz|tgz|7z|rar|exe|dll|so|dylib|bin|wasm|db|sqlite|woff2?|ttf|otf|mp3|mp4|wav|ogg|mov|avi|webm|psd|ai|sketch|fig|docx?|xlsx?|pptx?)$/i;
   const nlines = (s) => (s ? s.split("\n").length - (s.endsWith("\n") ? 1 : 0) : 0);
 
   function mount(el, opts) {
@@ -59,7 +77,7 @@
       <section class="cv-col cv-col--chat" aria-label="Chat com a IA"><div class="cv-chat" data-chat></div></section>
       <section class="cv-col cv-col--main" aria-label="Projeto: abas">
         <h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1>
-        <div class="cv-tabsbar"><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do projeto" data-tabs></div></div></div>
+        <div class="cv-tabsbar"><button class="cv-side" type="button" data-side="chat" aria-expanded="false" aria-label="Abrir o chat do chefe do projeto" title="Chat do chefe do projeto">${ico("chat", 16)}<span>Chefe</span></button><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do projeto" data-tabs></div></div><button class="cv-side" type="button" data-side="files" aria-expanded="false" aria-label="Abrir os arquivos do projeto" title="Arquivos do projeto">${ico("folder", 16)}<span>Arquivos</span></button></div>
         <div class="cv-panels" data-panels></div>
       </section>
       <aside class="cv-col cv-col--files" aria-label="Arquivos do projeto"><h2 class="cv-files__h">Arquivos</h2><div class="cv-files__scroll"><ul class="cv-tree" role="tree" aria-label="Arquivos e pastas do projeto" data-tree></ul></div></aside>`;
@@ -100,7 +118,7 @@
       t.panel.setAttribute("role", "tabpanel");
       tabs.push(t); panelsEl.appendChild(t.panel);
       const w = document.createElement("div"); w.className = "cv-tab" + (activate && !booting && !reduce() ? " is-new" : ""); w.dataset.wrap = t.id;
-      w.innerHTML = `<button class="cv-tab__b" type="button" role="tab" id="${uid("tab")}" data-tab="${esc(t.id)}" aria-selected="false" aria-controls="${t.panel.id}" tabindex="-1" title="${esc(t.title)}"><span class="cv-tab__i" aria-hidden="true">${t.kind === "file" && t.icon === "file" ? fico(t.path, 16) : ico(t.icon, 16)}</span><span class="cv-tab__t">${esc(t.title)}</span></button>${t.closable ? `<button class="cv-tab__x" type="button" aria-label="Fechar aba ${esc(t.title)}" title="Fechar aba" tabindex="-1" data-close="${esc(t.id)}">${ico("close", 12)}</button>` : ""}`;
+      w.innerHTML = `<button class="cv-tab__b" type="button" role="tab" id="${uid("tab")}" data-tab="${esc(t.id)}" aria-selected="false" aria-controls="${t.panel.id}" tabindex="-1" title="${esc(t.title)}"><span class="cv-tab__i" aria-hidden="true">${t.kind === "file" ? fico(t.path, 16) : ico(t.icon, 16)}</span><span class="cv-tab__t">${esc(t.title)}</span></button>${t.closable ? `<button class="cv-tab__x" type="button" aria-label="Fechar aba ${esc(t.title)}" title="Fechar aba" tabindex="-1" data-close="${esc(t.id)}">${ico("close", 12)}</button>` : ""}`;
       tabsEl.appendChild(w);
       t.panel.setAttribute("aria-labelledby", w.querySelector("[role=tab]").id);
       if (w.classList.contains("is-new")) w.addEventListener("animationend", () => w.classList.remove("is-new"), { once: true });
@@ -110,7 +128,8 @@
 
     /* mostra a aba inteira na barra (só a barra rola, nunca a página) */
     function reveal(w) {
-      const l = w.offsetLeft, r = l + w.offsetWidth, v = tabsEl.scrollLeft, vw = tabsEl.clientWidth, pad = 28;
+      if (w.dataset.wrap === "summary") return;   // o Resumo fica sempre à vista (preso à esquerda)
+      const pin = Math.max(0, pinW), l = w.offsetLeft - pin, r = w.offsetLeft + w.offsetWidth, v = tabsEl.scrollLeft, vw = tabsEl.clientWidth, pad = 28;
       let to = v; if (l - pad < v) to = Math.max(0, l - pad); else if (r + pad > v + vw) to = r + pad - vw;
       if (Math.abs(to - v) > 1) tabsEl.scrollTo({ left: to, behavior: reduce() || booting ? "auto" : "smooth" });
     }
@@ -163,7 +182,10 @@
       }
     }
 
+    let pinW = -1;
     function edges() {
+      const pin = tabsEl.firstElementChild && tabsEl.firstElementChild.dataset.wrap === "summary" ? tabsEl.firstElementChild.offsetWidth : 0;
+      if (pin !== pinW) { pinW = pin; wrapEl.style.setProperty("--pin", pin + "px"); }
       wrapEl.classList.toggle("is-l", tabsEl.scrollLeft > 2);
       wrapEl.classList.toggle("is-r", tabsEl.scrollLeft + tabsEl.clientWidth < tabsEl.scrollWidth - 2);
     }
@@ -189,6 +211,11 @@
       else if (t.kind === "diagram") renderDiagram(t);
       else if (t.kind === "bench") renderBench(t);
       else if (t.kind === "file") renderFile(t);
+      else if (t.kind === "artefato") {   // artefato HTML isolado (artefato-embed.js): página interativa + Versões, Copiar, Exportar, Abrir no navegador
+        t.panel.classList.add("cv-panel--artefato");
+        if (g.ArtefatoEmbed) t.embed = g.ArtefatoEmbed.panel(t.panel, t.artefato);
+        else t.panel.innerHTML = `<p class="cv-empty">O módulo de artefatos ainda não está disponível.</p>`;
+      }
     }
 
     function renderDiagram(t) {
@@ -196,7 +223,8 @@
       t.panel.classList.add("cv-panel--diagram");
       t.panel.innerHTML = `<header class="cv-phead"><div><h2>${esc(d.title)}</h2><small>${esc(KIND_LBL[d.kind] || "Diagrama")}${d.benchName ? " · " + esc(d.benchName) : ""}</small></div></header><div class="cv-diagram" data-dg></div>`;
       const box = t.panel.querySelector("[data-dg]");
-      if (g.DiagramEmbed) t.embed = g.DiagramEmbed.mount(box, d, { interactive: true, fit: true });
+      /* zoom inicial nunca abaixo de 0,6: diagrama grande abre legível (texto ~8 px ou mais) alinhado à esquerda, e o resto se vê arrastando ou com "Ajustar" */
+      if (g.DiagramEmbed) t.embed = g.DiagramEmbed.mount(box, d, { interactive: true, fit: true, viewer: { minFit: 0.6 } });
       else box.innerHTML = `<p class="cv-empty">O módulo de diagramas ainda não está disponível.</p>`;
     }
 
@@ -228,6 +256,8 @@
     /* modo real: o arquivo vem do núcleo (GET /file?path=, texto até 256 KB); enquanto isso, só uma linha de estado */
     function renderLiveFile(t, name, head) {
       const cnt = (k) => `${k} ${k === 1 ? "linha" : "linhas"}`;
+      if (IMG_RE.test(name)) return renderLiveImage(t, name, head);
+      if (BIN_RE.test(name)) { t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + binNote(name); return; }
       t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<p class="cv-empty" role="status">Abrindo o arquivo.</p>`;
       t.reqs = (t.reqs || 0) + 1; const ask = t.reqs;
       AD.core.file(projectId, t.path).then((r) => {
@@ -238,13 +268,38 @@
         mountCode(t, t.panel.querySelector("[data-code]"), text, name, (i) => { const lc = t.panel.querySelector("[data-lc]"); if (lc) lc.textContent = cnt(i.lines) + (i.formatted ? " · formatado" : ""); });
       }, (err) => {
         if (dead || t.reqs !== ask || !t.panel.isConnected) return;
+        /* 415: o núcleo só entrega texto; "Tentar de novo" não mudaria nada */
+        if (err && (err.status === 415 || /bin[áa]rio/i.test(err.message || ""))) { t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + binNote(name); return; }
         t.panel.innerHTML = head(`Arquivo · ${esc(t.path)}`) + `<div class="cv-ferr" role="alert"><p>${ico("warning", 16)}<span>Não consegui abrir este arquivo. ${esc(err && err.message || "")}</span></p><button class="cv-go" type="button" data-reload>Tentar de novo</button></div>`;
         const b = t.panel.querySelector("[data-reload]"); if (b) b.onclick = () => { if (t.code) { t.code.destroy(); t.code = null; } renderLiveFile(t, name, head); };
       });
     }
+    /* imagem da pasta do projeto: vem da rota /asset do núcleo (core-link.js monta a URL com o token); cabe na aba, fundo neutro, nome, dimensões e tamanho */
+    const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+    function binNote(name) {
+      const ext = (name.split(".").pop() || "").toUpperCase();
+      return `<div class="cv-bin" role="note"><p>${ico("file", 18)}<span><b>Sem pré-visualização para ${ext && ext !== name.toUpperCase() ? "arquivos " + esc(ext) : "este arquivo"}.</b> O Armes mostra aqui imagens e arquivos de texto. O arquivo continua na pasta do projeto.</span></p></div>`;
+    }
+    function renderLiveImage(t, name, head) {
+      const B = AD.core && AD.core.boards, url = B && B.toUrl ? B.toUrl("armes-asset:" + projectId + "/" + t.path) : null;
+      t.panel.innerHTML = head(`Imagem · ${esc(t.path)} <span data-dim></span>`) + `<div class="cv-imgwrap cv-imgwrap--live"><figure class="cv-img"><img alt="${esc(name)}" decoding="async"></figure></div>`;
+      const img = t.panel.querySelector("img"), dim = t.panel.querySelector("[data-dim]");
+      const fail = () => { const f = img.closest(".cv-imgwrap"); if (f) f.innerHTML = `<p class="cv-empty" role="alert">Não consegui carregar esta imagem.</p>`; };
+      if (!url) return fail();
+      t.reqs = (t.reqs || 0) + 1; const ask = t.reqs;
+      fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => {
+        if (dead || t.reqs !== ask || !img.isConnected) return;
+        const obj = URL.createObjectURL(b);
+        img.addEventListener("load", () => { if (dim) dim.textContent = `· ${img.naturalWidth}×${img.naturalHeight} px · ${kb(b.size)}`; URL.revokeObjectURL(obj); }, { once: true });
+        img.addEventListener("error", () => { URL.revokeObjectURL(obj); fail(); }, { once: true });
+        img.src = obj;
+      }, () => { if (!dead && t.reqs === ask) fail(); });
+    }
     /* texto de arquivo: visualizador com cor, números de linha, Copiar e Formatar (code-view.js); sem ele, o <pre> simples de antes */
     function mountCode(t, host, text, name, onInfo) {
-      if (g.ArmesCode) { t.code = g.ArmesCode.mount(host, { path: t.path, text, label: "Conteúdo de " + name, onInfo }); return; }
+      /* markdown: alterna "Código" e "Visualizar" (markdown.js, seguro); abre em Visualizar */
+      const md = /\.(md|markdown)$/i.test(name) && g.ArmesMarkdown ? (s) => g.ArmesMarkdown.render(s) : null;
+      if (g.ArmesCode) { t.code = g.ArmesCode.mount(host, { path: t.path, text, label: "Conteúdo de " + name, onInfo, render: md, view: md ? "preview" : "code" }); return; }
       host.innerHTML = `<pre class="cv-code${/\.(md|markdown|txt)$/i.test(name) ? " cv-code--wrap" : ""}" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
       host.querySelector("pre").textContent = text;
     }
@@ -255,10 +310,10 @@
       const calcSteps = () => P.steps.map((s, i) => {
         const b = s.b && P.benches.find((x) => x.id === s.b), subs = b ? b.steps.map((q) => q.t) : (SUBS[s.n] || GENERIC);
         const done = b ? b.progress.done : s.s === "done" ? subs.length : s.s === "now" ? 2 : 0;
-        return { i, n: s.n, s: s.s, b: b || null, subs, done };
+        return { i, n: s.n, s: stepState(s.s, b), b: b || null, subs, done };
       });
-      const stLabel = (s) => (s.b ? (BSTATE[s.b.state] || BSTATE.idle)[1].toLowerCase() : ST_LBL[s.s]);
-      const rowHTML = (list) => list.map((s) => `<li><button class="cv-step is-${s.s}" type="button" data-s="${s.i}" title="${esc(s.n)}" aria-label="${esc(s.n)}, ${stLabel(s)}"${s.s === "now" ? ' aria-current="step"' : ""} aria-expanded="false"><i>${s.s === "done" ? ico("check", 14) : ""}</i><span>${esc(s.n)}</span></button></li>`).join("");
+      const stLabel = (s) => (s.b ? bview(s.b)[1].toLowerCase() : ST_LBL[s.s]);
+      const rowHTML = (list) => list.map((s) => `<li><button class="cv-step is-${s.s}" type="button" data-s="${s.i}" title="${esc(s.n)}" aria-label="${esc(s.n)}, ${stLabel(s)}"${s.s === "now" ? ' aria-current="step"' : ""} aria-expanded="false"><i>${s.s === "done" ? ico("check", 14) : ""}</i><span class="cv-step__full">${esc(s.n)}</span><span class="cv-step__short" aria-hidden="true">${esc(shortName(s.n))}</span></button></li>`).join("");
       let steps = calcSteps();
       const hid = uid("hs");
       t.panel.innerHTML = `<div class="cv-sum">
@@ -271,7 +326,7 @@
       const isOpen = () => sc.classList.contains("is-open");
       const cardHTML = (s) => {
         const b = s.b, done = b ? b.progress.done : s.done, total = b ? b.steps.length : s.subs.length, p = pct(done, total), next = b ? b.steps.findIndex((q) => !q.done) : done;
-        const st = b ? (BSTATE[b.state] || BSTATE.idle) : s.s === "done" ? ["done", "Concluída"] : s.s === "now" ? ["running", "Em andamento"] : ["draft", "Não iniciada"];
+        const st = b ? bview(b) : s.s === "done" ? ["done", "Concluída"] : s.s === "now" ? ["running", "Em andamento"] : ["draft", "Não iniciada"];
         const txt = `${done} de ${total} ${total === 1 ? "passo" : "passos"}`;
         return `<h3>${esc(s.n)} ${pill(st[0], st[1])}</h3>${ticks(p, "Progresso de " + s.n, txt)}<span class="cv-prog"><span><b>${done}</b> de ${total} ${total === 1 ? "passo" : "passos"}</span><span>${p}%</span></span><ul class="cv-subs">${s.subs.map((q, k) => { const dn = b && b.steps[k] ? b.steps[k].done : k < done, nx = b ? k === next : k === done; return `<li class="${dn ? "is-done" : nx ? "is-next" : ""}"><i>${dn ? ico("check", 12) : ""}</i><span>${esc(q)}${sr(dn ? ", feito" : nx ? ", próximo" : ", falta")}</span></li>`; }).join("")}</ul>${b ? `<button class="cv-go" type="button" data-b="${b.id}">Abrir bancada</button>` : ""}`;
       };
@@ -349,7 +404,7 @@
     }
 
     function benchCard(b) {
-      const [d, n] = [b.progress.done, b.progress.total], st = BSTATE[b.state] || BSTATE.idle, k = b.agents.length;
+      const [d, n] = [b.progress.done, b.progress.total], st = bview(b), k = b.agents.length;
       const label = `${b.name}, ${st[1].toLowerCase()}, ${d} de ${n} ${n === 1 ? "passo" : "passos"}, ${k} ${k === 1 ? "agente" : "agentes"}${k ? ": " + b.agents.map((a) => a.task + " " + (ACT[agentState(a, b)] || ACT.waiting)[2]).join("; ") : ""}`;
       /* nome e pílula dividem o espaço: lado a lado quando cabe, empilhados (nome inteiro, sem reticências) quando o cartão é estreito */
       return `<button class="cv-bsec" type="button" data-b="${b.id}" aria-label="${esc(label)}"><span class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></span>${b.state === "waiting" ? `<span class="cv-bsec__ask">${ico("chat", 14)}1 pergunta pendente</span>` : ""}${ticks(pct(d, n), "Progresso de " + b.name, d + " de " + n + " " + (n === 1 ? "passo" : "passos"))}<span class="cv-prog"><span><b>${d}</b> de ${n} ${n === 1 ? "passo" : "passos"}</span><span class="cv-agrow"><span>${k} ${k === 1 ? "agente" : "agentes"}</span>${b.agents.map((a) => agb(a, b)).join("")}</span></span></button>`;
@@ -361,7 +416,7 @@
       P = AD.get(projectId) || P;
       const b = P.benches.find((x) => x.id === t.benchId); if (!b) return;
       t.sub = t.sub || "plan";
-      const st = BSTATE[b.state] || BSTATE.idle, p = pct(b.progress.done, b.progress.total);
+      const st = bview(b), p = pct(b.progress.done, b.progress.total);
       if (!t.panel.querySelector(".cv-bench")) {
         t.panel.innerHTML = `<div class="cv-bench"><header class="cv-phead" data-bh></header>
           <div class="cv-subtabs" role="tablist" aria-label="Áreas da bancada ${esc(b.name)}">${SUBTABS.map(([k, l]) => `<button type="button" role="tab" data-sub="${k}" id="${uid("st")}"><span>${l}</span></button>`).join("")}</div>
@@ -403,7 +458,7 @@
         h = `<div class="cv-card">${ticks(p, "Progresso de " + b.name, b.progress.done + " de " + b.progress.total + " passos")}<span class="cv-prog"><span><b>${b.progress.done}</b> feitos · <b>${b.progress.total - b.progress.done}</b> faltam</span><span>${p}%</span></span>
           <ul class="cv-subs">${b.steps.map((s, k) => `<li class="${s.done ? "is-done" : k === next ? "is-next" : ""}"><i>${s.done ? ico("check", 12) : ""}</i><span>${esc(s.t)}${sr(s.done ? ", feito" : k === next ? ", próximo" : ", falta")}</span></li>`).join("")}</ul></div>`;
       } else if (t.sub === "files") {
-        h = b.files.length ? `<ul class="cv-list">${b.files.map((f) => `<li><button type="button" data-file="${esc(f)}"><span aria-hidden="true">${imageOf(f) ? ico("image", 18) : fico(f, 18)}</span><span class="cv-list__t">${esc(f)}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não gerou arquivos.</p>';
+        h = b.files.length ? `<ul class="cv-list">${b.files.map((f) => `<li><button type="button" data-file="${esc(f)}"><span aria-hidden="true">${fico(f, 18)}</span><span class="cv-list__t">${esc(f)}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não gerou arquivos.</p>';
       } else if (t.sub === "dec") {
         const pend = b.state === "waiting" ? `<li class="cv-qa cv-qa--open"><span class="cv-qa__q">${ico("chat", 14)}Pergunta pendente</span><span>Responda no chat à esquerda para a bancada continuar.</span></li>` : "";
         h = (b.decisions.length || pend) ? `<ul class="cv-qalist">${pend}${b.decisions.map((d) => `<li class="cv-qa"><span class="cv-qa__q">${esc(d.q)}</span><span class="cv-qa__a">${ico("check", 14)}${esc(d.a)}</span></li>`).join("")}</ul>` : '<p class="cv-empty">Nenhuma decisão registrada nesta bancada.</p>';
@@ -449,6 +504,11 @@
       const d = AD.allDiagrams(projectId).find((x) => x.id === did); if (!d) return null;
       return addTab({ id: "d:" + did, kind: "diagram", title: d.title, icon: "layout", closable: true, diagram: d, benchId: d.benchId }, activate !== false);
     }
+    function openArtefato(aid, activate, ref) {
+      const a = ref || ((P && P.artefatos) || []).find((x) => x.id === aid); if (!a) return null;
+      const art = Object.assign({ projectId }, a);
+      return addTab({ id: "a:" + aid, kind: "artefato", title: art.titulo || "Artefato", icon: "monitor", closable: true, artefato: art, benchId: art.benchId }, activate !== false);
+    }
     function openFile(path, activate) {
       return addTab({ id: "f:" + path, kind: "file", title: path.split("/").pop(), icon: imageOf(path) ? "image" : "file", closable: true, path }, activate !== false);
     }
@@ -458,6 +518,7 @@
       if (id.startsWith("b:")) return openBench(id.slice(2), true);
       if (id.startsWith("d:")) return openDiagram(id.slice(2), true);
       if (id.startsWith("f:")) return openFile(id.slice(2), true);
+      if (id.startsWith("a:")) return openArtefato(id.slice(2), true);
       return openDiagram(id, true) || openBench(id, true);
     }
 
@@ -472,7 +533,7 @@
     }
     function nodeHTML(n, base, level) {
       const path = base ? base + "/" + n.name : n.name, dir = n.type === "dir", isOpen = open.has(path);
-      return `<li role="treeitem" class="cv-titem${dir ? " is-dir" : ""}${isOpen ? " is-open" : ""}" style="--lvl:${level}" data-path="${esc(path)}" data-type="${n.type}" aria-level="${level}"${dir ? ` aria-expanded="${isOpen}"` : ""} aria-selected="${path === selPath}" tabindex="-1"><div class="cv-trow" role="presentation"><span class="cv-twist" aria-hidden="true">${dir ? ico("chevron-right", 14) : ""}</span><span class="cv-ticon" aria-hidden="true">${dir ? ico("folder", 18) : imageOf(path) ? ico("image", 18) : fico(path, 18)}</span><span class="cv-tname" title="${esc(n.name)}">${esc(n.name)}</span></div>${dir ? `<div class="cv-tkids"><ul role="group">${(n.children || []).map((c) => nodeHTML(c, path, level + 1)).join("")}</ul></div>` : ""}</li>`;
+      return `<li role="treeitem" class="cv-titem${dir ? " is-dir" : ""}${isOpen ? " is-open" : ""}" style="--lvl:${level}" data-path="${esc(path)}" data-type="${n.type}" aria-level="${level}"${dir ? ` aria-expanded="${isOpen}"` : ""} aria-selected="${path === selPath}" tabindex="-1"><div class="cv-trow" role="presentation"><span class="cv-twist" aria-hidden="true">${dir ? ico("chevron-right", 14) : ""}</span><span class="cv-ticon" aria-hidden="true">${dir ? fdico(n.name, 18) : fico(path, 18)}</span><span class="cv-tname" title="${esc(n.name)}">${esc(n.name)}</span></div>${dir ? `<div class="cv-tkids"><ul role="group">${(n.children || []).map((c) => nodeHTML(c, path, level + 1)).join("")}</ul></div>` : ""}</li>`;
     }
     function renderTree() {
       treeEl.innerHTML = (P.tree || []).length ? P.tree.map((n) => nodeHTML(n, "", 1)).join("") : '<li class="cv-empty" role="none">Nenhum arquivo ainda.</li>';
@@ -502,7 +563,7 @@
     function activate(li) {
       selectItem(li);
       if (li.classList.contains("is-dir")) setOpen(li, li.getAttribute("aria-expanded") !== "true");
-      else openFile(li.dataset.path, true);
+      else { openFile(li.dataset.path, true); if (sideOpen === "files") setSide(null); }   // na gaveta (janela estreita): fecha para o arquivo aparecer
     }
     treeEl.addEventListener("click", (e) => { const r = e.target.closest(".cv-trow"); if (!r) return; const li = r.parentElement; focusItem(li); activate(li); });
     treeEl.addEventListener("keydown", (e) => {
@@ -520,10 +581,34 @@
       if (handled) e.preventDefault();
     });
 
+    /* ── janela estreita (< 1280 px): chat e arquivos viram gavetas por cima da coluna do meio, abertas pelos botões da barra de abas ── */
+    const mq = g.matchMedia ? g.matchMedia("(max-width: 1279px)") : null;
+    const sides = { chat: el.querySelector(".cv-col--chat"), files: el.querySelector(".cv-col--files") };
+    let sideOpen = null;
+    function setSide(k, focus, back) {
+      const narrow = !!(mq && mq.matches); if (!narrow) k = null;
+      const was = sideOpen; sideOpen = k;
+      el.classList.toggle("is-narrow", narrow); el.classList.toggle("is-chat", k === "chat"); el.classList.toggle("is-files", k === "files");
+      el.querySelectorAll("[data-side]").forEach((b) => { const on = b.dataset.side === k; b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", (on ? "Fechar " : "Abrir ") + (b.dataset.side === "chat" ? "o chat do chefe do projeto" : "os arquivos do projeto")); });
+      Object.keys(sides).forEach((n) => { sides[n].inert = narrow && n !== k; });
+      if (focus && k) later(() => { const f = k === "chat" ? sides.chat.querySelector("textarea") : sides.files.querySelector("[role=treeitem][tabindex='0']") || sides.files; if (f && f.focus) f.focus({ preventScroll: true }); }, 60);
+      if (back && was && !k) { const b = el.querySelector(`[data-side="${was}"]`); if (b) b.focus({ preventScroll: true }); }
+    }
+    el.querySelector(".cv-tabsbar").addEventListener("click", (e) => { const b = e.target.closest("[data-side]"); if (b) setSide(sideOpen === b.dataset.side ? null : b.dataset.side, true); });
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen && sides[sideOpen].contains(e.target)) { e.stopPropagation(); setSide(null, false, true); } });
+    const outsideSide = (e) => { if (sideOpen && !sides[sideOpen].contains(e.target) && !e.target.closest("[data-side]")) setSide(null); };
+    el.addEventListener("pointerdown", outsideSide);
+    const onMq = () => setSide(null);
+    if (mq) { mq.addEventListener("change", onMq); cleanups.push(() => mq.removeEventListener("change", onMq)); }
+    setSide(null);
+
     /* ── eventos do app ── */
     const offs = [];
     offs.push(AD.on("diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId); openDiagram(ev.diagram.id, true); tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
     offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
+    /* artefato HTML: o novo abre como aba (como o diagrama); versão nova de um aberto atualiza a própria aba; "Ver artefato" no chat foca a aba */
+    offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
+    offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
     /* "Editar" no cartão de proposta: abre a bancada na aba Configurar, com a proposta em foco */
     offs.push(AD.on("open-proposal", (ev) => { if (!ev || ev.projectId !== projectId || !ev.benchId) return; const t = openBench(ev.benchId, true); if (!t) return; t.sub = "cfg"; t.proposalId = ev.proposalId; if (t.refresh) t.refresh(); else renderBench(t, true); }));
     /* a IA registrou uma decisão (e a bancada pode ter voltado a andar): Resumo e abas de bancada refletem na hora */
@@ -547,7 +632,7 @@
     renderTree();
     addTab({ id: "summary", kind: "summary", title: "Resumo", icon: "project", closable: false }, false);
     if (saved) {
-      saved.open.forEach((id) => { if (id === "summary") return; const t = id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
+      saved.open.forEach((id) => { if (id === "summary") return; const t = id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
       const seen = new Set(saved.seen || []);
       AD.allDiagrams(projectId).forEach((d) => { if (!seen.has(d.id)) openDiagram(d.id, false); });   // diagrama que chegou enquanto estava no whiteboard
     } else AD.allDiagrams(projectId).forEach((d) => openDiagram(d.id, false));
@@ -556,6 +641,8 @@
 
     return {
       el, chat: chatApi, openTab,
+      /* janela estreita: abre a gaveta do chat (o "C" e "Perguntar sobre isto" chamam antes de focar a caixa de mensagem) */
+      showChat() { if (mq && mq.matches) setSide("chat"); },
       destroy() {
         if (dead) return; dead = true;
         offs.forEach((f) => f && f()); cleanups.forEach((f) => f()); timers.forEach(clearTimeout); timers.length = 0;

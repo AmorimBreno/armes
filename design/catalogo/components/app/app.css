@@ -37,7 +37,9 @@ html, body { height: 100%; overflow: hidden; }
 
 /* contexto e custo (fiel a harness/project.html) */
 .usage { position: relative; }
-.usage__btn { display: inline-flex; align-items: center; gap: var(--s-3); height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); font-size: var(--fs-14); font-weight: 500; transition: box-shadow var(--dur-2) var(--ease-out); }
+.usage__btn { display: inline-flex; align-items: center; gap: var(--s-3); height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); font-size: var(--fs-14); font-weight: 500; white-space: nowrap; transition: box-shadow var(--dur-2) var(--ease-out); }
+/* janela estreita (1100–1279 px): o topo do projeto encolhe sem quebrar "Contexto 3,1%" nem o custo em duas linhas */
+@media (max-width: 1279px) { .usage__btn { gap: var(--s-2); padding: 0 var(--s-4); } .usage__btn .bar.mini { display: none; } }
 .usage__btn:hover { box-shadow: var(--e3); }
 .usage__btn .num, .usage__pop .num { font-family: var(--font-mono); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
 .pop { position: absolute; top: calc(100% + var(--s-2)); padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); display: grid; gap: var(--s-5); opacity: 0; visibility: hidden; transform: translateY(calc(var(--s-1) * -1)); pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), visibility var(--dur-2) var(--ease-out); }
@@ -227,6 +229,18 @@ html, body { height: 100%; overflow: hidden; }
 .errscr p { color: var(--ink-2); margin-inline: auto; max-width: 52ch; }
 .errscr__acts { display: flex; flex-wrap: wrap; gap: var(--s-3); justify-content: center; }
 .errscr .ico { width: 64px; height: 64px; border-radius: 50%; background: var(--surface); box-shadow: var(--e2); display: grid; place-items: center; }
+
+.errscr__err { display: inline-flex; align-items: flex-start; gap: var(--s-2); color: var(--st-error-fg) !important; font-size: var(--fs-14); }
+.errscr__err[hidden] { display: none; }
+.errscr__err svg { flex: none; margin-top: 3px; }
+/* núcleo parado de vez com uma tela aberta: aviso fixo embaixo, por cima da tela, com Reiniciar e Fechar */
+.deadbar { position: fixed; z-index: 90; left: 50%; bottom: var(--s-5); transform: translateX(-50%); width: min(760px, calc(100vw - 2 * var(--s-5))); display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-4) var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); animation: deadbar-in var(--dur-2) var(--ease-out) both; }
+.deadbar__ico { flex: none; display: inline-flex; color: var(--st-error-fg); }
+.deadbar__t { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--fs-14); }
+.deadbar__t span { color: var(--ink-2); font-size: var(--fs-12); line-height: 1.4; }
+.deadbar__acts { flex: none; display: flex; gap: var(--s-2); }
+@keyframes deadbar-in { from { opacity: 0; transform: translate(-50%, var(--s-2)); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .deadbar { animation: none; } }
 
 @media (min-width: 2200px) { .wrap { width: min(1760px, 100%); } }
 

@@ -6,6 +6,10 @@
 .bc pre { margin: 0; max-height: 280px; overflow: auto; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font-family: var(--font-mono); font-size: var(--fs-12); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .bc pre:focus-visible, .bc-prop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bc-yaml { max-height: 420px; }
+/* Salvar/Descartar sempre à vista: o rodapé gruda na base da área que rola enquanto o formulário passa por baixo */
+.bc .bc-save { position: sticky; bottom: var(--s-2); z-index: 2; box-shadow: var(--e2); padding-top: var(--s-4); padding-bottom: var(--s-4); }
+.bc .bc-save .sv-mute:focus { outline: none; }
+.bc .bc-save .sv-mute:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-control); }
 .bc-novo .sv-form { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .bc-skills { display: grid; gap: var(--s-2); }
 .bc-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }

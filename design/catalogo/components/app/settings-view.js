@@ -19,7 +19,9 @@
   const MODO = { default: "Padrão", acceptEdits: "Aceitar edições", plan: "Planejar", autonomous: "Autônomo" };
   const ACAO = { allow: "livre", ask: "pede aprovação", deny: "bloqueada" };
   const TIPO = { skill: "Skill", "tool-perfil": "Ferramentas", "perfil-agente": "Perfil de agente", verificador: "Verificador", fluxo: "Fluxo", comando: "Comando", mcp: "MCP" };
-  const ORIGEM = { embutida: "Armes", usuario: "Sua", ecc: "ECC" };
+  const ORIGEM = { embutida: "Vem com o Armes", usuario: "Sua", ecc: "ECC" };
+  /* nomes de papel que ainda chegam em inglês nos textos do núcleo (descrição de técnica): na tela, em português */
+  const ptPapel = (s) => String(s == null ? "" : s).replace(/\bPlanners?\b/g, "Planejador").replace(/\bImplementers?\b/g, "Implementador").replace(/\bVerifiers?\b/g, "Verificador");
   const MAX_MD = 16000;
 
   const money = (n) => (n == null ? "—" : "US$ " + (+n).toLocaleString("pt-BR", { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 }));
@@ -61,7 +63,7 @@
       tipos: [], issues: [],
       tecnicas: [
         { id: "perfil-v17", tipo: "perfil-agente", versao: "17", nome: "Perfil de agente v17", descricao: "Laço do agente com ferramentas medido no bench.", origem: "embutida", ativa: true, metricas: met(12, 0.92, 0.031, 7.5) },
-        { id: "plano-e-execucao", tipo: "fluxo", versao: "1", nome: "Planejar, aprovar e executar", descricao: "Planner, aprovação e Implementer.", origem: "embutida", ativa: true, metricas: met(5, 0.8, 0.012, 4) },
+        { id: "plano-e-execucao", tipo: "fluxo", versao: "1", nome: "Planejar, aprovar e executar", descricao: "Planejador, aprovação e Implementador.", origem: "embutida", ativa: true, metricas: met(5, 0.8, 0.012, 4) },
         { id: "verificar-antes-de-parar", tipo: "verificador", versao: "1", nome: "Verificar antes de parar", descricao: "Roda a checagem antes de encerrar.", origem: "embutida", ativa: true, metricas: met(12, 0.92, 0.031, 7.5) },
         { id: "padrao-de-commits", tipo: "skill", versao: "1", nome: "Padrão de commits", descricao: "Mensagens no imperativo.", origem: "usuario", ativa: true, metricas: met(0, 0, 0, 0) },
       ],
@@ -122,7 +124,7 @@
       }).join("");
       const val = (v) => (v == null ? "" : String(v));
       return `<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
-        <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o Planner, o Implementer e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
+        <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o planejador, o implementador e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
         <section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Teto de gasto</h2><p class="sub">Vazio = sem teto. Atingido o teto do projeto, nada novo começa nele (o que já rodou fica guardado). O teto por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.</p>
           <form class="sv-lim" data-form="limites" novalidate><label class="sv-field"><span class="sv-field__l">Por projeto (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="projetoUsd" data-k="lim-p" value="${esc(val(L.projetoUsd))}" placeholder="sem teto"${ro}></label>
             <label class="sv-field"><span class="sv-field__l">Por execução (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="execucaoUsd" data-k="lim-e" value="${esc(val(L.execucaoUsd))}" placeholder="${esc(String(L.execucaoPadrao ?? ""))}"${ro}></label>
@@ -188,7 +190,7 @@
       const issues = T.issues.length ? `<div class="sv-warn" role="status">${ico("warning", 16)}<div><strong>Técnicas recusadas</strong><ul>${T.issues.map((i) => `<li><span class="mono">${esc(i.tecnica)}</span>: ${esc(i.message)}</li>`).join("")}</ul></div></div>` : "";
       const rows = T.tecnicas.map((t) => {
         const id = esc(t.id), m = t.metricas || {}, isOpen = open.met === t.id;
-        return `<tr><th scope="row"><strong>${esc(t.nome)}</strong><br><small class="sv-mute">${esc(ORIGEM[t.origem] || t.origem)} · <span class="mono">${id}</span></small></th><td>${esc(TIPO[t.tipo] || t.tipo)}</td><td class="num mono">${esc(t.versao)}</td><td class="num">${m.amostras || 0}</td><td class="num">${pct(m.taxaSucesso)}</td><td class="num">${money(m.custoMedio)}</td>
+        return `<tr><th scope="row"><strong${t.descricao ? ` title="${esc(ptPapel(t.descricao))}"` : ""}>${esc(ptPapel(t.nome))}</strong><br><small class="sv-mute">${esc(ORIGEM[t.origem] || t.origem)} · <span class="mono">${id}</span></small></th><td>${esc(TIPO[t.tipo] || t.tipo)}</td><td class="num mono">${esc(t.versao)}</td><td class="num">${m.amostras || 0}</td><td class="num">${pct(m.taxaSucesso)}</td><td class="num">${money(m.custoMedio)}</td>
           <td>${sw(t.ativa, (t.ativa ? "Desligar" : "Ligar") + " a técnica " + t.nome, `data-act="tec-on" data-id="${id}" data-k="tec-${id}"`, !live)}</td><td><button type="button" class="sv-link" data-act="met" data-id="${id}" data-k="met-${id}" aria-expanded="${isOpen}">${isOpen ? "Fechar" : "Métricas"}</button></td></tr>
           ${isOpen ? `<tr class="sv-det"><td colspan="8">${live ? metRows(metCache[t.id]) : metRows({ amostras: m.amostras, porVersao: [Object.assign({ versao: t.versao }, m)], porModelo: m.amostras ? [Object.assign({ modelo: "anthropic/claude-sonnet-5.5" }, m)] : [] })}</td></tr>` : ""}`;
       }).join("");

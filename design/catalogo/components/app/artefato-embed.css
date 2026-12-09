@@ -1,0 +1,98 @@
+/* Armes · ArtefatoEmbed (artefato-embed.js). Só tokens de shared/tokens.css; claro e escuro vêm dos tokens. */
+
+.afe { position: relative; width: 100%; min-height: 0; border-radius: inherit; overflow: hidden; background: var(--surface-2); }
+.afe--fit { height: 100%; }
+/* fundo de página comum (como um navegador): o artefato sem estilo próprio continua legível no tema escuro do app */
+.afe__frame { display: block; width: 100%; border: 0; background: #fff; color-scheme: normal; }
+.afe--live.afe--fit .afe__frame { height: 100%; }
+.afe--auto .afe__frame { height: 320px; }
+.afe__wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-14); background: var(--surface-2); pointer-events: none; }
+.afe__wait[hidden] { display: none; }
+.afe__na { display: flex; align-items: center; gap: var(--s-2); height: 100%; min-height: 64px; padding: var(--s-4); color: var(--ink-2); font-size: var(--fs-14); line-height: var(--lh-body); }
+.afe__na svg { flex: none; }
+
+/* prévia silenciosa: a página é desenhada em 1024 px e reduzida (--afe-s); nada recebe ponteiro nem foco */
+.afe--preview, .afe--preview * { pointer-events: none !important; user-select: none; }
+.afe--preview .afe__frame { position: absolute; top: 0; left: 0; width: 1024px; height: calc(100% / var(--afe-s, 0.25)); transform: scale(var(--afe-s, 0.25)); transform-origin: 0 0; }
+
+/* barra de ações (modal e aba) */
+.afe-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; min-width: 0; }
+.afe-bar__msg { font-size: var(--fs-12); color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+.afe-btn {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-3); border-radius: var(--r-chip);
+  background: var(--surface-2); color: var(--ink); font: 500 var(--fs-12) var(--font-ui); cursor: pointer; white-space: nowrap;
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.afe-btn:hover:not(:disabled) { background: var(--surface-3); transform: translateY(-1px); }
+.afe-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.afe-btn:disabled { opacity: .45; cursor: default; }
+.afe-btn[aria-expanded="true"] { background: var(--ink); color: var(--ink-inverse); }
+.afe-btn--sm { height: 30px; padding: 0 var(--s-3); }
+.afe-btn svg { width: 16px; height: 16px; flex: none; }
+
+.afe-vers { margin: 0 var(--s-4) var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-card); background: var(--surface-2); max-height: 240px; overflow: auto; }
+.afe-vers[hidden] { display: none; }
+.afe-vers__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.afe-vers__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s-3); padding: var(--s-2) 0; }
+.afe-vers__n { font-size: var(--fs-14); font-weight: 500; }
+.afe-vers__list small { grid-column: 1; color: var(--ink-3); font-size: var(--fs-12); }
+.afe-vers__act { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; gap: var(--s-2); }
+.afe-vers__wait { margin: var(--s-2) 0; color: var(--ink-2); font-size: var(--fs-14); }
+.afe-vers__warn { display: flex; gap: var(--s-2); align-items: flex-start; margin: var(--s-2) 0 0; color: var(--ink-2); font-size: var(--fs-12); }
+
+/* modal: mesmo desenho e a mesma transição do modal de diagrama (opacity e transform), interrompível */
+.afe-modal {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--s-5);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(20px) saturate(1.05); -webkit-backdrop-filter: blur(20px) saturate(1.05);
+  opacity: 0; transition: opacity var(--dur-3) var(--ease-out);
+}
+.afe-modal.is-in { opacity: 1; }
+.afe-modal__card {
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr); width: min(100%, 2400px); height: 100%;
+  background: var(--surface); color: var(--ink); border-radius: var(--r-sheet); box-shadow: var(--e3); overflow: hidden; outline: none;
+  opacity: 0; transform: translateY(8px); transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out);
+}
+.afe-modal.is-in .afe-modal__card { opacity: 1; transform: none; }
+.afe-modal__head { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-3) var(--s-6); flex-wrap: wrap; }
+.afe-modal__tt { flex: 1; min-width: 200px; }
+.afe-modal__kind { display: block; font-size: var(--fs-12); color: var(--ink-3); }
+.afe-modal__title { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); letter-spacing: var(--track-display); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.afe-modal__card > .afe-vers { grid-row: 2; }
+.afe-modal__x {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-4); border-radius: var(--r-chip);
+  background: var(--surface-2); color: var(--ink); font: 500 var(--fs-14) var(--font-ui); cursor: pointer;
+  transition: transform var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out);
+}
+.afe-modal__x:hover { transform: translateY(-1px); background: var(--bg); }
+.afe-modal__x:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.afe-modal__x svg { width: 18px; height: 18px; fill: currentColor; }
+.afe-modal__body { grid-row: 3; position: relative; min-height: 0; margin: 0 var(--s-3) var(--s-3); border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); }
+@media (prefers-reduced-motion: reduce) { .afe-modal, .afe-modal__card, .afe-btn, .afe-modal__x { transition: none; } }
+
+/* aba da visão do projeto */
+.afe-phead { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.afe-phead > div:first-child { flex: 1; min-width: 160px; }
+.afe-pbody { position: relative; flex: 1; min-height: 360px; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); }
+.cv-panel--artefato { display: flex; flex-direction: column; gap: var(--s-3); overflow: hidden; }
+.cv-panel--artefato[hidden] { display: none; }
+.cv-panel--artefato .cv-phead { margin: 0; flex: none; }
+.cv-panel--artefato .afe-vers { margin: 0; flex: none; }
+
+/* cartão "Ver artefato" no chat */
+.afe-card { display: flex; flex-direction: column; width: 100%; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; }
+.afe-card__open { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; transition: background var(--dur-2) var(--ease-out); }
+.afe-card__open:hover { background: var(--surface-3); }
+.afe-card__open:focus-visible, .afe-card__pvb:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.afe-card__ico { color: var(--ink-2); display: grid; }
+.afe-card__t { flex: 1; min-width: 0; overflow: hidden; }
+.afe-card__t strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.afe-card__t span { font-size: var(--fs-12); color: var(--ink-2); }
+.afe-card__go { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s-3) 0 var(--s-4); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-size: var(--fs-12); font-weight: 500; flex: none; }
+.afe-card__pvb { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 30px; margin: 0 var(--s-3) var(--s-2); padding: 0 var(--s-3); border-radius: var(--r-chip); background: none; color: var(--ink-2); font: 500 var(--fs-12) var(--font-ui); cursor: pointer; }
+.afe-card__pvb:hover { background: var(--surface-3); color: var(--ink); }
+.afe-card__pv { position: relative; height: 180px; margin: 0 var(--s-3) var(--s-3); border-radius: var(--r-control); overflow: hidden; background: var(--surface-3); }
+.afe-card__pv[hidden] { display: none; }
+
+/* peça no whiteboard: a prévia ocupa a área de desenho da peça de diagrama */
+.ba-dg__view .afe { position: absolute; inset: 0; }

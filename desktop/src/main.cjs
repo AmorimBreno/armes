@@ -9,6 +9,7 @@ const { pathToFileURL } = require("node:url");
 const keystore = require("./keystore.cjs");
 const draft = require("./draft.cjs");
 const { createCore } = require("./core.cjs");
+const artefatos = require("./artefatos.cjs"); // protocolo armes-artefato:// (artefatos HTML isolados)
 
 const TEST = process.env.ARMES_TEST === "1";
 const ROOT = path.join(__dirname, "..");
@@ -33,6 +34,7 @@ if (TEST) {
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "armes", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  artefatos.PRIVILEGES,
 ]);
 
 /* ── Estado da janela e do tema (arquivo JSON em userData) ── */
@@ -51,13 +53,14 @@ function saveState() {
 
 let win = null;
 let core = null; // núcleo (servidor do harness) em processo filho: core.cjs
+let pageCore = null; // endereço do núcleo que a página aberta recebeu do preload (armes:core:info); muda só ao recarregar
 
 function pickBounds() {
   const wa = screen.getPrimaryDisplay().workArea;
   const size = (process.env.ARMES_WINDOW_SIZE || "").match(/^(\d+)x(\d+)$/);
   if (size) return { width: +size[1], height: +size[2] };
   const b = state.bounds;
-  if (b && b.width >= 900 && b.height >= 600) {
+  if (b && b.width >= 1100 && b.height >= 700) {
     const d = screen.getDisplayMatching(b).workArea;
     const fits = b.x >= d.x - 40 && b.y >= d.y - 40 && b.x + b.width <= d.x + d.width + 40 && b.y + b.height <= d.y + d.height + 40;
     if (fits) return b;
@@ -89,8 +92,9 @@ function createWindow() {
   win = new BrowserWindow({
     ...bounds,
     useContentSize: !!process.env.ARMES_WINDOW_SIZE, // nos testes, 1920x1080 é a área da página
+    // abaixo de 1100x700 a visão do projeto (3 colunas, régua de etapas, topo com nome e seletor) deixa de caber; nos testes, o tamanho pedido manda
     minWidth: process.env.ARMES_WINDOW_SIZE ? 400 : 1100,
-    minHeight: process.env.ARMES_WINDOW_SIZE ? 300 : 680,
+    minHeight: process.env.ARMES_WINDOW_SIZE ? 300 : 700,
     show: false,
     title: "Armes",
     icon: path.join(ROOT, "build", "armes.png"),
@@ -229,13 +233,15 @@ function registerProtocol() {
 /* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor) e do núcleo
    (GET /api/projects/:id/asset: imagens da pasta do projeto no quadro).
    connect-src libera só o núcleo (http://127.0.0.1:<porta>), conhecido depois de core.start(): a janela só carrega depois disso. */
-const csp = () => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:" + (core && core.url ? " " + core.url : "") + "; font-src 'self'; connect-src 'self'" + (core && core.url ? " " + core.url : "") + "; object-src 'none'; base-uri 'self'; form-action 'none'";
+const csp = () => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:" + (core && core.url ? " " + core.url : "") + "; font-src 'self'; connect-src 'self'" + (core && core.url ? " " + core.url : "") + "; frame-src armes-artefato:; object-src 'none'; base-uri 'self'; form-action 'none'"; // frame-src: só os artefatos isolados (artefatos.cjs)
 
 function setupSession() {
   const ses = session.defaultSession;
   // Só o que o app realmente usa: tela cheia (catálogo) e a área de transferência (colar no editor).
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(["fullscreen", "clipboard-sanitized-write", "clipboard-read"].includes(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => ["fullscreen", "clipboard-sanitized-write", "clipboard-read"].includes(permission));
+  // Artefatos (armes-artefato://, iframe isolado) não recebem permissão nenhuma.
+  const deArtefato = (u) => String(u || "").startsWith(artefatos.SCHEME + ":");
+  ses.setPermissionRequestHandler((_wc, permission, cb, d) => cb(!deArtefato(d && d.requestingUrl) && ["fullscreen", "clipboard-sanitized-write", "clipboard-read"].includes(permission)));
+  ses.setPermissionCheckHandler((_wc, permission, origin, d) => origin !== "null" && !deArtefato(origin) && !deArtefato(d && d.requestingUrl) && ["fullscreen", "clipboard-sanitized-write", "clipboard-read"].includes(permission));
   if (TEST) {
     // Registra tudo que sair do app: o design é offline, só imagens que o usuário cola por URL podem sair.
     ses.webRequest.onBeforeRequest((d, cb) => {
@@ -253,7 +259,8 @@ const fromAppFrame = (e) => {
   return u.startsWith(ORIGIN + "/");
 };
 ipcMain.on("armes:core:info", (e) => {
-  const ok = fromAppFrame(e) && core && core.url;
+  const app_ = fromAppFrame(e), ok = app_ && core && core.url;
+  if (app_) pageCore = ok ? core.url : null;
   e.returnValue = ok ? { url: core.url, token: core.token, state: core.status.state } : { url: null, token: null, state: core ? core.status.state : "off" };
 });
 if (TEST) {
@@ -280,15 +287,28 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     ipcMain.handle("armes:key:status", guard(() => keystore.status()));
     ipcMain.handle("armes:key:save", guard(async (raw, opts) => { const r = await keystore.save(raw, opts); if (r && r.ok && core) await core.pushKey(); return r; }));
     ipcMain.handle("armes:key:clear", guard(async () => { const r = keystore.clear(); if (r && r.ok && core) await core.pushKey(); return r; }));
+    // "Reiniciar o núcleo" (o núcleo parou de vez ou não subiu): mesmo token; se a porta mudou (ou não havia núcleo quando a página
+    // abriu), recarrega a janela para a CSP (connect-src) e o preload (armesDesktop.core) pegarem o endereço novo. A chave segue por pushKey.
+    ipcMain.handle("armes:core:restart", guard(async () => {
+      if (!core) return { ok: false, reason: "sem núcleo" };
+      const shown = win && !win.isDestroyed() ? pageCore : null;
+      const r = await core.restart();
+      if (r && r.ok && win && !win.isDestroyed() && r.url !== shown) setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 50);
+      return { ok: !!(r && r.ok), reload: !!(r && r.ok && r.url !== shown), reason: r && r.reason ? String(r.reason) : undefined };
+    }));
+    // "Fechar o Armes" na tela do núcleo parado
+    ipcMain.on("armes:app:quit", (e) => { if (fromApp(e)) app.quit(); });
     draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
+    artefatos.register({ protocol, net, ipcMain, shell, dialog, getCore: () => core, getWindow: () => win, fromApp });
     setupSession();
     buildMenu();
     // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre só com o aviso de ligação (sem dados de exemplo).
     core = createCore({ app, appRoot: ROOT, keystore });
     core.onStatus((s) => {
       if (win && !win.isDestroyed()) win.webContents.send("armes:core:status", { state: s.state, url: s.url });
-      if (s.state === "down" && !TEST) {
+      // com a janela aberta, a própria página mostra o aviso com "Reiniciar o núcleo" e "Fechar o Armes" (core-link.js + app.js)
+      if (s.state === "down" && !TEST && (!win || win.isDestroyed())) {
         dialog.showMessageBox({ type: "warning", title: "Armes", message: "O núcleo do Armes parou.", detail: "Ele caiu, foi reiniciado uma vez e caiu de novo. Feche e abra o Armes: os projetos e o histórico ficam salvos." }).catch(() => {});
       }
     });

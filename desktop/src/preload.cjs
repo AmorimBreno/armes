@@ -38,6 +38,10 @@ contextBridge.exposeInMainWorld("armesDesktop", {
   platform: process.platform,
   core: coreInfo.url || null,          // ex.: "http://127.0.0.1:53124"
   coreToken: coreInfo.token || null,   // aleatório, novo a cada abertura do app
+  coreState: coreInfo.state || null,   // estado do núcleo quando a página abriu: "up" | "restarted" | "down" (parou de vez) | "off" (não subiu)
+  // "Reiniciar o núcleo": { ok, reload } (reload = a janela vai recarregar com o endereço novo). Só faz sentido com o núcleo parado.
+  restartCore: () => ipcRenderer.invoke("armes:core:restart"),
+  quit: () => ipcRenderer.send("armes:app:quit"),
   // Avisos do núcleo: { state: "restarted" | "down", url }. Devolve a função que para de ouvir.
   onCoreStatus: (fn) => {
     const h = (_e, s) => { try { fn(s); } catch (err) { /* erro de quem ouve */ } };
@@ -57,6 +61,13 @@ contextBridge.exposeInMainWorld("armesDesktop", {
     clear: () => ipcRenderer.invoke("armes:draft:clear"),
     quarantine: () => ipcRenderer.invoke("armes:draft:quarantine"),
     flush: (board) => ipcRenderer.sendSync("armes:draft:flush", board),
+  },
+  // Artefatos HTML (desktop/src/artefatos.cjs): o app mostra em <iframe> pelo protocolo armes-artefato:// (protocol: true).
+  // ref = { projeto: id do projeto ou "global", id, versao? }. Abrir no navegador pergunta antes; exportar abre "Salvar como".
+  artefato: {
+    protocol: true,
+    abrirNoNavegador: (ref) => ipcRenderer.invoke("armes:artefato:abrir", ref),
+    exportar: (ref) => ipcRenderer.invoke("armes:artefato:exportar", ref),
   },
 });
 

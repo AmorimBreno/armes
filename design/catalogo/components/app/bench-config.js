@@ -20,12 +20,16 @@
   const TOOL = { read_file: "Ler arquivos", write_file: "Gravar arquivos", edit_file: "Editar arquivos", list_dir: "Listar pastas", bash: "Terminal" };
   const PROP = { skill: "Skill", agente: "Agente", comando: "Comando", mcp: "Servidor MCP" };
   const ESCOPO = { bancada: "nesta bancada", projeto: "neste projeto", global: "em todos os projetos" };
-  const ORIGEM = { embutida: "do Armes", usuario: "sua" };
+  const ORIGEM = { embutida: "vem com o Armes", usuario: "sua" };   // "API · do Armes" lia como "a API do Armes": a etiqueta diz de onde a definição vem
+  const ptPapel = (s) => String(s == null ? "" : s).replace(/\bPlanners?\b/g, "Planejador").replace(/\bImplementers?\b/g, "Implementador").replace(/\bVerifiers?\b/g, "Verificador");
   const money = (n) => "US$ " + (+n || 0).toLocaleString("pt-BR", { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: 4 });
   const secs = (ms) => (ms < 1000 ? ms + " ms" : (ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s");
   const lines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const TOOL_SPEC = (f) => (f === true ? "all" : f === "read" ? "read" : Array.isArray(f) ? "pick" : "default");
+  /* rascunhos não salvos, por bancada, enquanto o app está aberto: sair da aba Configurar (ou trocar de aba) não descarta
+     o que foi digitado; reabrir traz de volta com o aviso "Rascunho não salvo". Salvar ou Descartar apaga. */
+  const DRAFTS = new Map();
 
   function mount(el, o) {
     const AD = g.AppData || {};
@@ -33,7 +37,8 @@
     const call = (m, p, b) => AD.core.call(m, p, b);
     const pid = o.projectId, bid = o.benchId;
     const base = pid ? `/api/projects/${enc(pid)}/benches/${enc(bid)}` : null;
-    let data = null, draft = null, dirty = false, busy = false, dead = false;
+    let data = null, draft = null, dirty = false, busy = false, dead = false, restaurado = false;
+    const dkey = (pid || "") + "|" + (bid || o.defId || "");
     let conflito = null, erro = null, novo = null, yaml = false, colar = null, editP = null, teste = null, testando = false, focusP = o.proposalId || null;
     const saida = {}, confere = {};
     el.classList.add("sv", "bc");
@@ -62,6 +67,7 @@
       }
       if (dead) return;
       if (!dirty) { draft = clone(data.definicao.bancada); draft.tecnicas = draft.tecnicas || []; }
+      if (!dirty && DRAFTS.has(dkey)) { draft = DRAFTS.get(dkey); DRAFTS.delete(dkey); dirty = true; restaurado = true; }   // volta o que ficou sem salvar da última vez
       paint();
       if (focusP) focusProposal(focusP);
     }
@@ -80,7 +86,7 @@
     /* ───────── cabeçalho: de onde vem a definição, quem usa, duplicar, nova, YAML ───────── */
     function vHead() {
       const d = D(), n = d.projetosAfetados || 0;
-      const origem = d.origem === "usuario" ? (d.sobrepoe ? "Sua cópia, no lugar da bancada do Armes" : "Criada por você") : "Bancada do Armes: somente leitura. Ao salvar, o Armes grava a sua cópia, que passa a valer no lugar dela.";
+      const origem = d.origem === "usuario" ? (d.sobrepoe ? "Sua cópia, no lugar da bancada do Armes" : "Criada por você") : "Vem com o Armes e é somente leitura. Ao salvar, você cria a sua cópia, que passa a valer no lugar dela.";
       const fixa = data.bench && data.bench.versaoFixa != null ? `<p class="sv-where">Este projeto segue a versão ${data.bench.versaoFixa} desta bancada (escolhido ao criar uma versão nova).</p>` : "";
       const form = novo ? `<form class="sv-ed bc-novo" data-form="novo"><p class="sv-mute">${novo === "dup" ? `Cópia de <b>${esc(d.bancada.nome)}</b>, com os mesmos agentes e etapas.` : "Bancada em branco, com um agente principal."} Ela fica na sua biblioteca de bancadas.</p>
           <div class="sv-form">${field("Nome", `<input class="field" name="nome" data-k="novo-nome" required maxlength="80" value="${novo === "dup" ? esc(d.bancada.nome + " (cópia)") : ""}">`)}${field("Identificador", `<input class="field mono" name="id" data-k="novo-id" required pattern="[a-z0-9][a-z0-9\\-]{0,40}" placeholder="ex.: documentacao">`, false, "minúsculas, números e hífen")}</div>
@@ -138,7 +144,7 @@
         const run = base && t.tipo === "comando" && on && t.ativa && !dirtyTec(t.id) ? `<button type="button" data-act="run" data-id="${id}" data-k="run-${id}">${ico("play", 14)} Rodar</button>` : "";
         const ligar = !t.ativa ? `<button type="button" data-act="tec-ativa" data-id="${id}" data-k="ativa-${id}">Ligar no Armes</button>` : "";
         const out = r ? `<div class="bc-out" role="status"><p class="sv-mute">${r.ok ? "Terminou bem" : r.tempoEsgotado ? "Tempo esgotado" : "Falhou"}${r.exit != null ? " (código " + r.exit + ")" : ""} · ${secs(r.ms || 0)}${r.truncada ? " · saída cortada" : ""}</p><pre tabindex="0">${esc(r.saida || r.erro || "(sem saída)")}</pre></div>` : "";
-        return `<li class="sv-item${t.ativa ? "" : " is-off"}"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(t.nome)} <span class="tag">${esc(TIPO[t.tipo] || t.tipo)}</span></strong><p>${esc(t.descricao)}</p>${det}${t.ativa ? "" : `<p class="sv-where">Desligada no Armes: ligada aqui, só passa a valer depois de ligar no Armes.</p>`}</div>
+        return `<li class="sv-item${t.ativa ? "" : " is-off"}"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(ptPapel(t.nome))} <span class="tag">${esc(TIPO[t.tipo] || t.tipo)}</span></strong><p>${esc(ptPapel(t.descricao))}</p>${det}${t.ativa ? "" : `<p class="sv-where">Desligada no Armes: ligada aqui, só passa a valer depois de ligar no Armes.</p>`}</div>
           <div class="acts">${run}${ligar}${sw(on, (on ? "Desligar " : "Ligar ") + t.nome + " nesta bancada", `data-act="tec" data-id="${id}" data-k="tec-${id}"`)}</div></div>${out}</li>`;
       }).join("");
       const falta = (data.faltando || []).length ? `<p class="sv-warn" role="status">${ico("warning", 16)}<span>Técnicas ligadas que o Armes não encontrou: ${esc(data.faltando.join(", "))}.</span></p>` : "";
@@ -149,11 +155,13 @@
 
     /* ───────── salvar: N projetos afetados → aplicar a todos ou nova versão ───────── */
     function vSalvar() {
-      const n = D().projetosAfetados || 0;
-      const conf = conflito ? `<div class="sv-warn" role="alert">${ico("warning", 16)}<div><strong>${esc(conflito)}</strong><p>Aplicar a todos muda a bancada já. Nova versão sobe a versão; projetos que já rodaram esta bancada continuam na atual.</p>
-        <div class="acts"><button type="button" class="is-primary" data-act="salvar" data-aplicar="todos" data-k="ap-todos">Aplicar a todos</button><button type="button" data-act="salvar" data-aplicar="nova-versao" data-k="ap-nova">Criar nova versão</button><button type="button" data-act="conf-x">Cancelar</button></div></div></div>` : "";
+      const n = D().projetosAfetados || 0, varios = n > 1;
+      /* com um projeto só, nada de "aplicar a todos": a pergunta fica simples (Aplicar ou nova versão) */
+      const conf = conflito ? `<div class="sv-warn" role="alert">${ico("warning", 16)}<div><strong>${varios ? esc(conflito) : "Esta bancada já é usada por um projeto."}</strong><p>${varios ? "Aplicar a todos muda a bancada já, em todos eles. Nova versão sobe a versão; projetos que já rodaram esta bancada continuam na atual." : "Aplicar muda a bancada já, também nesse projeto. Nova versão sobe a versão; o projeto que já rodou esta bancada continua na atual."}</p>
+        <div class="acts"><button type="button" class="is-primary" data-act="salvar" data-aplicar="todos" data-k="ap-todos">${varios ? "Aplicar a todos" : "Aplicar"}</button><button type="button" data-act="salvar" data-aplicar="nova-versao" data-k="ap-nova">Criar nova versão</button><button type="button" data-act="conf-x">Cancelar</button></div></div></div>` : "";
+      const st = !dirty ? "Sem mudanças." : restaurado ? "Rascunho não salvo: voltou como você deixou." : "Há mudanças não salvas.";
       return `<section class="sec bc-save" aria-label="Salvar a bancada">${erro ? `<p class="sv-err" role="alert">${ico("warning", 16)}<span>${esc(erro)}</span></p>` : ""}${conf}
-        <div class="row"><p class="sv-mute" role="status">${dirty ? "Há mudanças não salvas." : "Sem mudanças."}${n ? ` Usada por ${n} ${n === 1 ? "projeto" : "projetos"}.` : ""}</p>
+        <div class="row"><p class="sv-mute" role="status">${st}${n ? ` Usada por ${n} ${n === 1 ? "projeto" : "projetos"}.` : ""}</p>
         <div class="acts"><button type="button" data-act="descartar" data-k="descartar"${dirty ? "" : " disabled"}>Descartar</button><button type="button" class="is-primary" data-act="salvar" data-k="salvar"${dirty ? "" : " disabled"}>Salvar bancada</button></div></div></section>`;
     }
 
@@ -205,7 +213,7 @@
       busy = true; if (btn) btn.disabled = true;
       try {
         await call("PUT", "/api/bancadas/" + enc(D().id), Object.assign({ bancada: limpo() }, aplicar ? { aplicar } : {}));
-        dirty = false; conflito = null; toast(aplicar === "nova-versao" ? "Nova versão da bancada salva." : "Bancada salva.");
+        dirty = false; restaurado = false; DRAFTS.delete(dkey); conflito = null; toast(aplicar === "nova-versao" ? "Nova versão da bancada salva." : "Bancada salva.");
         busy = false; await load(); return;
       } catch (e) {
         if (e.status === 409 && /projeto/.test(e.message)) conflito = e.message;
@@ -241,7 +249,7 @@
       if (a === "ag-rm") { draft.agentes.splice(i, 1); dirty = true; paint(); el.querySelector('[data-k="ag-add"]').focus(); return; }
       if (a === "principal") { draft.agentes.forEach((x, k) => (x.principal = k === i)); dirty = true; paint(); return; }
       if (a === "tec") { const s = new Set(draft.tecnicas || []); s.has(id) ? s.delete(id) : s.add(id); draft.tecnicas = Array.from(s); dirty = true; paint(); return; }
-      if (a === "descartar") { draft = clone(D().bancada); draft.tecnicas = draft.tecnicas || []; dirty = false; conflito = null; erro = null; paint(); return; }
+      if (a === "descartar") { draft = clone(D().bancada); draft.tecnicas = draft.tecnicas || []; dirty = false; restaurado = false; DRAFTS.delete(dkey); conflito = null; erro = null; paint(); const s = el.querySelector(".bc-save .sv-mute"); if (s) { s.tabIndex = -1; s.focus({ preventScroll: true }); } return; }   // Descartar fica desligado: o foco vai para o estado ("Sem mudanças."), não para o <body>
       if (a === "conf-x") { conflito = null; paint(); return; }
       if (a === "salvar") return salvar(b.dataset.aplicar, b);
       if (a === "colar") { colar = colar === i ? null : i; paint(); const f = el.querySelector(`[data-k="ag${i}-cn"]`); if (f) f.focus(); return; }
@@ -324,7 +332,7 @@
     load();
     return {
       el, benchId: bid, defId: o.defId || null, focusProposal(id) { focusP = id; focusProposal(id); }, reload: reloadKeep,
-      destroy() { if (dead) return; dead = true; if (off) off(); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange); el.removeEventListener("submit", onSubmit); el.innerHTML = ""; el.classList.remove("sv", "bc"); }
+      destroy() { if (dead) return; dead = true; if (dirty && draft && data) DRAFTS.set(dkey, clone(draft)); if (off) off(); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange); el.removeEventListener("submit", onSubmit); el.innerHTML = ""; el.classList.remove("sv", "bc"); }
     };
   }
 
@@ -348,7 +356,7 @@
         <div class="acts"><button type="button" data-ed="${esc(b.id)}" aria-label="Editar a bancada ${esc(b.nome)}">Editar</button></div></div></li>`).join("");
       const form = novo ? `<form class="sv-ed" data-form="lib-novo"><div class="sv-form"><label class="sv-field"><span class="sv-field__l">Nome</span><input class="field" name="nome" required maxlength="80" data-k="lib-nome"></label><label class="sv-field"><span class="sv-field__l">Identificador <small>minúsculas, números e hífen</small></span><input class="field mono" name="id" required pattern="[a-z0-9][a-z0-9\\-]{0,40}"></label>
         <label class="sv-field sv-field--wide"><span class="sv-field__l">Começar de</span><select class="field" name="de"><option value="">Em branco (um agente principal)</option>${list.map((b) => `<option value="${esc(b.id)}">Cópia de ${esc(b.nome)}</option>`).join("")}</select></label></div><div class="acts"><button type="submit" class="is-primary">Criar bancada</button><button type="button" data-lib="x">Cancelar</button></div></form>` : "";
-      el.innerHTML = `<div class="sv-body"><section class="sec" aria-labelledby="bl-h"><div class="row"><div><h2 id="bl-h">Bancadas</h2><p class="sub">Definições reutilizáveis: um projeto só referencia uma bancada. As do Armes são somente leitura; editar uma grava a sua cópia, que passa a valer no lugar dela (docs/BANCADAS.md).</p></div><div class="acts"><button type="button" class="is-primary" data-lib="novo" aria-expanded="${novo}">${ico("plus", 16)} Nova bancada</button></div></div>${form}<ul class="sv-list">${rows}</ul></section></div>`;
+      el.innerHTML = `<div class="sv-body"><section class="sec" aria-labelledby="bl-h"><div class="row"><div><h2 id="bl-h">Bancadas</h2><p class="sub">Definições reutilizáveis: um projeto só referencia uma bancada. As que vêm com o Armes (etiqueta "vem com o Armes") são somente leitura: editar uma cria a sua cópia, que passa a valer no lugar dela em todos os projetos.</p></div><div class="acts"><button type="button" class="is-primary" data-lib="novo" aria-expanded="${novo}">${ico("plus", 16)} Nova bancada</button></div></div>${form}<ul class="sv-list">${rows}</ul></section></div>`;
     }
     function open(id) {
       if (ed) ed.destroy();

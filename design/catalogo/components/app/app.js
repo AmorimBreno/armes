@@ -21,7 +21,7 @@
   /* ───────── utilidades ───────── */
   const setTitle = (t) => { document.title = t + " · Armes"; live.textContent = t; };
   function missing(host, nome, tag) {
-    host.insertAdjacentHTML("beforeend", `<div class="missing${tag ? " missing--tag" : ""}" role="status"><b>${esc(nome)} ainda não está disponível</b>${tag ? "" : "<p>Este pedaço do protótipo é montado por outro módulo. O resto do app continua funcionando.</p>"}</div>`);
+    host.insertAdjacentHTML("beforeend", `<div class="missing${tag ? " missing--tag" : ""}" role="status"><b>${esc(nome)} ainda não está disponível</b>${tag ? "" : "<p>Não consegui montar esta parte da tela. O resto do app continua funcionando; recarregue a janela (Ctrl+R) para tentar de novo.</p>"}</div>`);
   }
   function safeMount(host, nome, fn, tag) {
     try { const r = fn(); if (r) return r; } catch (e) { console.error(nome, e); }
@@ -60,14 +60,48 @@
   let gated = false;
   function gateScreen() {
     closePops(); teardown(); proj = null; gated = true;
-    const down = D.conn && D.conn.state === "down";
-    setTitle(down ? "Sem conexão com o núcleo" : "Conectando");
+    const down = D.conn && D.conn.state === "down", fatal = down && D.conn.fatal && D.core && D.core.restartCore;
+    setTitle(fatal ? "O núcleo parou" : down ? "Sem conexão com o núcleo" : "Conectando");
     $("#app").dataset.route = "error";
-    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1" aria-busy="${down ? "false" : "true"}"><span class="ico">${ico(down ? "warning" : "server", 28)}</span><h1>${down ? "Não consegui falar com o núcleo do Armes" : "Conectando ao núcleo do Armes"}</h1><p>${down ? esc(D.conn.error || "") + " Os projetos ficam guardados no computador e voltam assim que o núcleo responder." : "Carregando os seus projetos."}</p>${down ? `<div class="errscr__acts"><button class="fpill fpill--ink" type="button" id="gate-retry">${ico("retry", 18)} Tentar de novo</button></div>` : ""}</main>`;
+    /* fatal = o núcleo parou de vez (ou não subiu): "Tentar de novo" não adianta; reiniciar o núcleo ou fechar o app.
+       Sem ser fatal (núcleo não respondeu agora): "Tentar de novo" pede a carga outra vez. Título e texto não repetem a mesma frase. */
+    const detail = down ? String(D.conn.error || "").replace(/^Não consegui falar com o núcleo do Armes\.\s*/, "") : "";
+    const h1 = fatal ? "O núcleo do Armes parou" : down ? "Não consegui falar com o núcleo do Armes" : "Conectando ao núcleo do Armes";
+    const txt = fatal ? (/não subiu/.test(detail) ? "Ele não subiu quando o app abriu." : "Ele caiu, foi reiniciado uma vez sozinho e caiu de novo.") + " Os projetos e o histórico ficam guardados no computador."
+      : down ? (detail ? esc(detail) + " " : "") + "Os projetos ficam guardados no computador e voltam assim que o núcleo responder." : "Carregando os seus projetos.";
+    const acts = fatal ? `<button class="fpill fpill--ink" type="button" id="gate-restart">${ico("retry", 18)} Reiniciar o núcleo</button>${D.core.quitApp ? `<button class="fpill" type="button" id="gate-quit">${ico("close", 18)} Fechar o Armes</button>` : ""}`
+      : down ? `<button class="fpill fpill--ink" type="button" id="gate-retry">${ico("retry", 18)} Tentar de novo</button>` : "";
+    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1" aria-busy="${down ? "false" : "true"}"><span class="ico">${ico(down ? "warning" : "server", 28)}</span><h1>${h1}</h1><p id="gate-p">${txt}</p><p class="errscr__err" id="gate-err" role="alert" hidden></p>${acts ? `<div class="errscr__acts">${acts}</div>` : ""}</main>`;
     const b = $("#gate-retry"); if (b) b.onclick = () => { D.core.boot(); };
+    const rs = $("#gate-restart"); if (rs) rs.onclick = () => restartCore(rs, $("#gate-err"));
+    const q = $("#gate-quit"); if (q) q.onclick = () => D.core.quitApp();
     $("#main").focus({ preventScroll: true });
   }
-  D.on("conn", () => { if (!D.ready) { if (parse().name !== "draft") gateScreen(); } else if (gated) { gated = false; render(); } });
+  /* "Reiniciar o núcleo": o botão fica ocupado; se não voltar, a mensagem diz o que fazer (a janela recarrega sozinha se o endereço mudou) */
+  async function restartCore(btn, errEl) {
+    if (!D.core || !D.core.restartCore || btn.disabled) return;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true"); const old = btn.innerHTML; btn.innerHTML = '<span class="spin"></span> Reiniciando o núcleo';
+    if (errEl) errEl.hidden = true;
+    const r = await D.core.restartCore();
+    if (r && r.ok) { if (r.reload) return; if (btn.isConnected) { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.innerHTML = old; } toast("Núcleo reiniciado."); return; }
+    if (!btn.isConnected) return;
+    btn.disabled = false; btn.removeAttribute("aria-busy"); btn.innerHTML = old;
+    if (errEl) { errEl.innerHTML = `${ico("warning", 16)}<span>Não consegui reiniciar o núcleo. Feche e abra o Armes.</span>`; errEl.hidden = false; }
+    btn.focus({ preventScroll: true });
+  }
+  /* núcleo parado de vez com o app já aberto numa tela: aviso fixo (não derruba a tela de agora) com as mesmas duas saídas */
+  function deadBar() {
+    const fatal = D.ready && D.conn && D.conn.fatal && D.core && D.core.restartCore;
+    let bar = $("#core-dead");
+    if (!fatal) { if (bar) bar.remove(); return; }
+    if (bar) return;
+    bar = document.createElement("div"); bar.id = "core-dead"; bar.className = "deadbar"; bar.setAttribute("role", "alert");
+    bar.innerHTML = `<span class="deadbar__ico">${ico("warning", 18)}</span><div class="deadbar__t"><strong>O núcleo do Armes parou</strong><span id="dead-err">Ele caiu, foi reiniciado uma vez sozinho e caiu de novo. Nada do que já estava salvo se perdeu.</span></div><div class="deadbar__acts"><button class="fpill fpill--ink" type="button" id="dead-restart">${ico("retry", 16)} Reiniciar o núcleo</button>${D.core.quitApp ? `<button class="fpill" type="button" id="dead-quit">Fechar o Armes</button>` : ""}</div>`;
+    $("#app").appendChild(bar);
+    $("#dead-restart").onclick = () => restartCore($("#dead-restart"), null).then(() => { const e = $("#dead-err"); if (e && D.conn && D.conn.fatal) e.textContent = "Não consegui reiniciar o núcleo. Feche e abra o Armes."; });
+    const q = $("#dead-quit"); if (q) q.onclick = () => D.core.quitApp();
+  }
+  D.on("conn", () => { deadBar(); if (!D.ready) { if (parse().name !== "draft") gateScreen(); } else if (gated) { gated = false; render(); } });
   function render() {
     if (!D.ready && parse().name !== "draft") return gateScreen();   // o Rascunho não depende do núcleo: abre mesmo sem ele
     gated = false;
@@ -98,7 +132,7 @@
   const hzOf = (p) => ({ id: p.id, type: p.kind, agents: p.benches.flatMap((b) => b.agents.filter((a) => a.state === "working" || a.state === "thinking").map((a) => a.color)) });
   function cardHTML(p) {
     const n = hzOf(p).agents.length;
-    const st = p.status === "running" ? (n ? pill("running", `Executando ${n} ${n === 1 ? "agente" : "agentes"}`) : pill("running", "Em andamento")) : p.status === "waiting" ? pill("waiting", "Aguardando você") : p.status === "done" ? pill("done", "Concluído") : pill("draft", "Rascunho");
+    const st = p.status === "archived" || p.archived ? pill("skipped", "Arquivado") : p.status === "running" ? (n ? pill("running", `Executando ${n} ${n === 1 ? "agente" : "agentes"}`) : pill("running", "Em andamento")) : p.status === "waiting" ? pill("waiting", "Aguardando você") : p.status === "done" ? pill("done", "Concluído") : pill("draft", "Rascunho");
     const nb = p.benches.length;
     return `<article class="folder pa-host" data-id="${esc(p.id)}">${Hz.artHTML(hzOf(p))}<div class="folder__meta"><h3 class="folder__title"><a class="folder__select" href="#/p/${encodeURIComponent(p.id)}/chat" data-act="open" aria-label="Abrir projeto ${esc(p.name)}">${esc(p.name)}</a></h3><p class="folder__count">${nb} ${nb === 1 ? "bancada" : "bancadas"} · ${TYPES[p.kind] || ""} · <span class="cost">${usd(p.cost.total)}</span></p>${st}</div></article>`;
   }
@@ -117,7 +151,7 @@
         note.hidden = !down && !demo;
         note.classList.toggle("demo-note--warn", !!down);
         note.innerHTML = down ? `${ico("warning", 16)}<span>${esc(D.conn.error || "Sem conexão com o núcleo do Armes.")}</span>`
-          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, as respostas da IA são simuladas (modo demonstração). Adicione a chave para usar os modelos de verdade.</span><a class="demo-note__go" href="#/settings">Adicionar chave</a>` : "";
+          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, as respostas da IA são simuladas (modo demonstração). <a class="demo-note__go" href="#/settings">Adicionar chave</a></span>` : "";
       };
       paintNote(); cleanup.push(D.on("health", paintNote), D.on("conn", paintNote));
       D.core.refresh();
@@ -199,7 +233,7 @@
       e.preventDefault(); const v = $("#pname").value.replace(/\s+/g, " ").trim();
       if (!v) return nameErr("Dê um nome ao projeto.");
       if (D.projects.some((p) => p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
-      st.name = v; $("#sum-type").textContent = TYPES[st.type]; $("#sum-name").textContent = v;
+      st.name = v; $("#sum-type").textContent = (ProjectArt.META[st.type] && ProjectArt.META[st.type].name) || TYPES[st.type];   // o mesmo nome do cartão escolhido no passo 1 $("#sum-name").textContent = v;
       $("#sum-benches").innerHTML = D.benchSet(st.type).map((b) => `<li class="chip">${ico(b.icon, 14)}${esc(b.name)}</li>`).join("");
       step(3);
     });
@@ -222,6 +256,7 @@
     };
     const onKey = (e) => { if (e.key === "Escape" && st.step !== 4) go("#/"); };
     document.addEventListener("keydown", onKey); cleanup.push(() => document.removeEventListener("keydown", onKey));
+    $$("#presets input").forEach((i) => { i.checked = false; });   // tela nova começa sem tipo escolhido (o navegador pode restaurar o rádio da vez anterior)
     $("#main").focus({ preventScroll: true }); const f0 = $("#presets input"); if (f0) f0.focus({ preventScroll: true });
   }
 
@@ -481,7 +516,7 @@
   const composer = () => $("#slot textarea");
   function chatBtn() {
     if (!proj) return;
-    if (proj.view === "chat") { const c = composer(); if (c) c.focus(); return; }
+    if (proj.view === "chat") { if (proj.mod && proj.mod.showChat) proj.mod.showChat(); setTimeout(() => { const c = composer(); if (c) c.focus(); }, proj.mod && proj.mod.showChat ? 60 : 0); return; }
     if (!proj.chat) return;
     const open = chatIsOpen(); (open ? proj.chat.close : proj.chat.open).call(proj.chat); chatOpen = !open; syncChatBtn();
     if (chatOpen) setTimeout(() => proj.chat && proj.chat.focus && proj.chat.focus(), 120);
@@ -489,7 +524,8 @@
   function chatIsOpen() { return proj.chat && typeof proj.chat.isOpen === "function" ? !!proj.chat.isOpen() : chatOpen; }
   function syncChatBtn() {
     const b = $("#cbtn"); if (!b || !proj) return;
-    if (proj.view === "board") { const l = chatIsOpen() ? "Fechar o chat do chefe do projeto" : "Abrir o chat do chefe do projeto"; b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", l); b.title = l + " (C)"; }
+    /* botão de alternar: rótulo fixo e o estado em aria-pressed (o "Fechar" do próprio painel é o único com esse nome) */
+    if (proj.view === "board") { b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", "Chat do chefe do projeto"); b.title = (chatIsOpen() ? "Esconder" : "Mostrar") + " o chat do chefe do projeto (C)"; }
     else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Escrever para o chefe do projeto"); b.title = "Escrever para o chefe do projeto (C)"; }
   }
   function projectView(view, swap) {
@@ -613,7 +649,7 @@
     setTimeout(() => {
       if (!proj) return;
       if (proj.view === "board") { if (proj.chat && chatIsOpen() && proj.chat.focus) proj.chat.focus(); }
-      else { const c = composer(); if (c) c.focus({ preventScroll: true }); }
+      else { if (proj.mod && proj.mod.showChat) proj.mod.showChat(); const c = composer(); if (c) setTimeout(() => c.focus({ preventScroll: true }), 60); }
     }, 80);   // depois de o modal devolver o foco ao que estava antes
   });
   document.addEventListener("click", (e) => {

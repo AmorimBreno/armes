@@ -19,12 +19,16 @@
   AD.ready = false;
   AD.health = null;
   const base = DESK && typeof DESK.core === "string" && /^https?:\/\/[^/]+/.test(DESK.core) ? DESK.core.replace(/\/+$/, "") : null;
+  /* "Reiniciar o núcleo" e "Fechar o Armes" (só no app de desktop): o processo principal reinicia o núcleo com o mesmo token e repassa a chave;
+     se o endereço mudou, a janela recarrega sozinha. Devolve { ok, reload, reason? }. */
+  const restartCore = DESK && typeof DESK.restartCore === "function" ? () => DESK.restartCore().catch((e) => ({ ok: false, reason: String(e && e.message) })) : null;
+  const quitApp = DESK && typeof DESK.quit === "function" ? () => DESK.quit() : null;
   if (!base) {
-    /* sem núcleo: nenhum projeto; a tela de ligação explica e o "Tentar de novo" só repete o aviso */
-    const NO_CORE = "Esta janela não está ligada ao núcleo do Armes. Abra o Armes pelo atalho do aplicativo de desktop; se ele já estiver aberto, feche e abra de novo.";
-    AD.conn = { state: "down", error: NO_CORE };
+    /* sem núcleo: nenhum projeto. No app de desktop o núcleo não subiu (fatal: oferece reiniciar); fora dele (navegador), só o aviso */
+    const NO_CORE = DESK ? "O núcleo do Armes não subiu quando o app abriu." : "Esta janela não está ligada ao núcleo do Armes. Abra o Armes pelo atalho do aplicativo de desktop.";
+    AD.conn = { state: "down", error: NO_CORE, fatal: !!restartCore };
     const done = () => Promise.resolve(null);
-    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null, global: null };
+    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null, global: null, restartCore, quitApp };
     AD.global = { loaded: false, busy: false, messages: [], projetos: [], custo: 0, error: NO_CORE };
     return;
   }
@@ -132,13 +136,14 @@
     if (!p) { p = { id: raw.id, benches: [], messages: [], tree: [], steps: [] }; AD.trackSteps(p); }
     p.slug = raw.slug; p.name = raw.name; p.kind = raw.kind; p.status = raw.status || "draft"; p.summary = raw.summary || "";
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
-    p.archived = !!raw.archived; p.permissionMode = raw.permissionMode;
+    p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
     p.decisions = Array.isArray(raw.decisions) ? raw.decisions : p.decisions || [];
     (raw.benches || []).forEach((b) => mergeBench(p, b, !isNew));
     p.benches.splice(0, p.benches.length, ...(raw.benches || []).map((b) => p.benches.find((x) => x.id === b.id)));
     if (Array.isArray(raw.steps)) p.steps = raw.steps;
     if (Array.isArray(raw.tree)) p.tree = raw.tree;
     p.treeTruncated = !!raw.treeTruncated;
+    if (Array.isArray(raw.artefatos)) p.artefatos = raw.artefatos;   // artefatos HTML (resumos; artefato-embed.js)
     if (Array.isArray(raw.messages)) mergeMessages(p, raw.messages);
     setUsage(p, raw.ctx, raw.ctxParts, raw.cost);
     p._full = true;
@@ -149,7 +154,7 @@
   /** resumo da lista (GET /api/projects) → só o que muda no cartão */
   function adoptSummary(s) {
     const p = AD.get(s.id); if (!p) return null;
-    p.name = s.name; p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived;
+    p.name = s.name; p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived || s.status === "archived";
     p.createdTs = s.createdAt; p.createdAt = ago(s.createdAt);
     if (typeof s.ctx === "number" && !p._ctx) p.ctx = s.ctx;
     if (s.cost && typeof s.cost.total === "number") p.cost = Object.assign({ parts: [] }, p.cost, { total: s.cost.total });
@@ -159,11 +164,18 @@
   const sortProjects = () => AD.projects.sort((a, b) => (b.updatedTs || b.createdTs || 0) - (a.updatedTs || a.createdTs || 0));
 
   /* ───────── estado da ligação ───────── */
+  /* núcleo parado de vez (o processo principal avisou "down": caiu, foi reiniciado uma vez e caiu de novo). Enquanto isso, nenhum
+     aviso diz "tentando de novo": a mensagem é a do estado real e a tela oferece "Reiniciar o núcleo" (AD.core.restartCore). */
+  const DEAD_TXT = "O núcleo do Armes parou e não voltou sozinho.";
+  let dead = !!(DESK && DESK.coreState === "down");
   function setConn(state, error) {
-    if (AD.conn.state === state && AD.conn.error === (error || null)) return;
-    AD.conn = { state, error: error || null };
+    const fatal = dead && state !== "ok";
+    if (fatal) { state = "down"; error = DEAD_TXT; }
+    if (AD.conn.state === state && AD.conn.error === (error || null) && !!AD.conn.fatal === fatal) return;
+    AD.conn = { state, error: error || null, fatal };
     AD.emit("conn", AD.conn);
   }
+  if (dead) AD.conn = { state: "down", error: DEAD_TXT, fatal: true };
   async function health() {
     try { AD.health = await call("GET", "/api/health"); }
     catch (e) { AD.health = null; }
@@ -224,7 +236,7 @@
       if (e.seq) { if (e.seq <= (lastSeq[pid] || 0)) return; lastSeq[pid] = e.seq; }
       try { handle(pid, e); } catch (x) { console.error("[armes] evento do núcleo", e && e.type, x); }
     };
-    es.onerror = () => { setConn("down", "A conexão com o núcleo do Armes caiu. Tentando de novo sozinho."); retry(); };
+    es.onerror = () => { if (dead) { closeStream(); setConn("down"); return; } setConn("down", "A conexão com o núcleo do Armes caiu. Reconectando…"); retry(); };
   }
   function retry() {
     closeStream();
@@ -323,6 +335,15 @@
       case "tool":
         if (e.status === "ok" || e.path) refreshTree(pid);
         return;
+      case "artefato": {
+        /* artefato HTML apresentado ou com versão nova: atualiza a lista do projeto e avisa ('artefato': aba, peça do quadro, modal aberto) */
+        const a = e.artefato; if (!a || !a.id) return;
+        const old = (p.artefatos || []).find((x) => x.id === a.id);
+        if (old && (+old.versao || 0) >= (+a.versao || 0)) return;   // histórico do SSE ao abrir: o GET do projeto já trouxe esta versão
+        p.artefatos = (p.artefatos || []).filter((x) => x.id !== a.id); p.artefatos.unshift(a);
+        AD.emit("artefato", { projectId: pid, benchId: e.benchId || a.benchId || null, artefato: a });
+        return;
+      }
       case "diagram":
         addDiagram(p, e.benchId || e.bench, e.diagram, true);
         return;
@@ -423,7 +444,7 @@
 
   /* ───────── ações ───────── */
   const core = {
-    base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards,
+    base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
     async send(pid, text) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
@@ -532,7 +553,8 @@
   }
   function gLater() {
     if (ges) { ges.onmessage = ges.onerror = ges.onopen = null; ges.close(); ges = null; }
-    clearTimeout(gRetry); gRetry = setTimeout(gOpen, [1000, 2000, 4000, 8000, 15000][Math.min(gTries++, 4)]);
+    clearTimeout(gRetry); if (dead) return;   // núcleo parado de vez: volta a abrir quando ele reiniciar
+    gRetry = setTimeout(gOpen, [1000, 2000, 4000, 8000, 15000][Math.min(gTries++, 4)]);
   }
   async function gLoad() {
     try {
@@ -581,5 +603,17 @@
   AD.on("current", (id) => { if (AD.ready) openProject(id); });
   /* voltar à janela: confere se o núcleo continua de pé e se a chave mudou */
   g.addEventListener("focus", () => { if (AD.ready) health(); });
+  /* estado real do núcleo (processo principal): "down" = parou de vez (o reinício automático já foi gasto); "restarted" = voltou */
+  if (DESK && typeof DESK.onCoreStatus === "function") DESK.onCoreStatus((s) => {
+    if (!s) return;
+    if (s.state === "down") { dead = true; closeStream(); clearTimeout(gRetry); if (ges) { ges.onmessage = ges.onerror = ges.onopen = null; ges.close(); ges = null; } setConn("down"); }
+    else if (s.state === "restarted" || s.state === "up") {
+      const was = dead; dead = false; tries = 0; gTries = 0;
+      if (!AD.ready) { boot(); return; }
+      setConn("ok"); refresh(); health();
+      if (esPid && (was || !es)) openStream();
+      if (was && glob.loaded) { gLoad(); gOpen(); }
+    }
+  });
   boot();
 })(window);

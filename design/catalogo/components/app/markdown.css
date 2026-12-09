@@ -1,0 +1,34 @@
+/* Armes · texto em markdown (markdown.js): mensagens da IA (chefe e chat global) e "Visualizar" de arquivos .md. Só tokens; sem bordas decorativas. */
+.md { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-body, 1.5); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 var(--s-2); }
+.md strong { font-weight: 600; }
+.md em { font-style: italic; }
+.md del { color: var(--ink-3); }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.md a:hover { text-decoration-thickness: 2px; }
+.md a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.md ul, .md ol { margin: 0 0 var(--s-2); padding-left: var(--s-5); }
+.md li { margin: 2px 0; }
+.md li > ul, .md li > ol { margin: 2px 0 0; }
+.md code { font-family: var(--font-mono); font-size: .9em; padding: 1px 5px; border-radius: 6px; background: var(--surface-2); }
+.md .md-pre { margin: 0 0 var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); overflow-x: auto; font: 400 var(--fs-12)/1.55 var(--font-mono); white-space: pre; }
+.md .md-pre code { padding: 0; background: none; font-size: inherit; }
+.md .md-h { margin: var(--s-4) 0 var(--s-2); font-family: var(--font-display); font-weight: 600; line-height: 1.25; }
+.md h1.md-h { font-size: var(--fs-20); }
+.md h2.md-h { font-size: var(--fs-16); }
+.md h3.md-h, .md h4.md-h, .md h5.md-h, .md h6.md-h { font-size: var(--fs-14); }
+.md blockquote { margin: 0 0 var(--s-2); padding: var(--s-1) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); }
+.md hr { height: 1px; margin: var(--s-3) 0; border: 0; background: var(--surface-3); }
+.md .md-tbl { margin: 0 0 var(--s-2); overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--fs-14); }
+.md th, .md td { padding: var(--s-1) var(--s-3); text-align: left; vertical-align: top; }
+.md th { font-weight: 600; background: var(--surface-2); }
+.md tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+/* arquivo .md aberto em "Visualizar": página de leitura dentro do cartão do visualizador */
+.md--doc { padding: var(--s-5) var(--s-6) var(--s-6); font-size: var(--fs-14); max-width: 78ch; }
+.md--doc h1.md-h { font-size: var(--fs-28); margin-top: var(--s-2); }
+.md--doc h2.md-h { font-size: var(--fs-20); margin-top: var(--s-6); }
+.md--doc h3.md-h { font-size: var(--fs-16); }
+.md--doc p, .md--doc ul, .md--doc ol, .md--doc blockquote, .md--doc .md-pre, .md--doc .md-tbl { margin-bottom: var(--s-3); }

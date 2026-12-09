@@ -61,6 +61,38 @@ try {
     ok(await app.page.evaluate(() => document.getElementById("gp").classList.contains("is-open")), "atalho G abre");
     await app.page.keyboard.press("Escape"); await sleep(350);
   }
+  /* artefato HTML (docs/ARTEFATOS.md): o chefe (demo) apresenta o bloco que mandamos; ele abre numa aba, num iframe do protocolo
+     armes-artefato:// com sandbox sem allow-same-origin. Prova de isolamento: o script roda, mas a origem é opaca ("null"), não alcança
+     a página do app (parent.document), não tem localStorage e a CSP do protocolo bloqueia a rede (fetch externo + securitypolicyviolation). */
+  {
+    const ok = (c, msg) => { console.log(`  ${c ? "ok" : "!!"} artefato: ${msg}`); if (!c) bad++; };
+    await app.go(first || `#/p/${ARMES_ID}/chat`); await sleep(400); await app.settle(300);
+    ok(await app.page.evaluate(() => !!(window.ArtefatoEmbed && window.ArtefatoEmbed.available)), "protocolo armes-artefato disponível na ponte");
+    const probe = "```artefato Teste de isolamento\n<!doctype html><html><body><h1>Isolamento</h1><script>" +
+      "var r={script:true,origin:String(self.origin)};" +
+      "try{r.parent=!!parent.document.body}catch(e){r.parent=false}" +
+      "try{localStorage.setItem('x','1');r.storage=true}catch(e){r.storage=false}" +
+      "r.csp=[];document.addEventListener('securitypolicyviolation',function(e){r.csp.push(e.effectiveDirective||e.violatedDirective)});" +
+      "r.fetch='pendente';fetch('https://example.com/').then(function(){r.fetch='passou'},function(){r.fetch='bloqueado'});" +
+      "window.__iso=r;</script></body></html>\n```";
+    await app.page.evaluate((t) => { const i = document.querySelector(".gchat [data-input]"); i.value = t; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); }, probe);
+    await app.page.keyboard.press("Enter");
+    await app.page.waitForFunction(() => document.querySelector(".gchat [data-afe-card]") && document.querySelector('iframe.afe__frame[src^="armes-artefato:"]'), { timeout: 15000 }).catch(() => {});
+    ok(await app.page.evaluate(() => !!document.querySelector(".gchat [data-afe-card]")), "cartão Ver artefato no chat do chefe");
+    const attrs = await app.page.evaluate(() => { const f = document.querySelector('iframe.afe__frame[src^="armes-artefato:"]'); return f ? { sandbox: f.getAttribute("sandbox"), src: f.src } : null; });
+    ok(attrs && attrs.sandbox === "allow-scripts", `iframe na aba com sandbox="allow-scripts" (${attrs ? attrs.src : "não achei"})`);
+    let fr = null;
+    for (let i = 0; i < 40 && !fr; i++) { fr = app.page.frames().find((f) => f.url().startsWith("armes-artefato:")); if (!fr) await sleep(150); }
+    let iso = null;
+    for (let i = 0; fr && i < 30; i++) { iso = await fr.evaluate(() => window.__iso && window.__iso.fetch !== "pendente" ? window.__iso : null).catch(() => null); if (iso) break; await sleep(150); }
+    console.log("      isolamento:", JSON.stringify(iso));
+    ok(iso && iso.script === true, "o script do artefato roda");
+    ok(iso && iso.origin === "null", "origem opaca (null)");
+    ok(iso && iso.parent === false, "window.parent.document bloqueado");
+    ok(iso && iso.storage === false, "localStorage bloqueado");
+    ok(iso && iso.fetch === "bloqueado" && iso.csp.includes("connect-src"), "fetch externo bloqueado pela CSP (connect-src)");
+    await app.shot("artefato"); await check("artefato");
+  }
   const idle = await app.idle(4);
   console.log("repouso:", JSON.stringify(idle));
   console.log("rede:", app.mainLog.filter((l) => l.includes("[rede]")).join(" | ") || "nenhuma saída");

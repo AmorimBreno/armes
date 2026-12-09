@@ -57,6 +57,8 @@ const AUDIT = `(() => {
   const out = [];
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const a = items[i], b = items[j]; if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    // camadas opacas que cobrem o que está embaixo (painel do chat global; aba Resumo fixa): o texto coberto não está visível, não conta como sobreposição
+    const cobre = (e) => !!e.closest("[aria-labelledby=gp-t], .cv-tab[data-wrap=summary]"); if (cobre(a.el) !== cobre(b.el)) continue;
     const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
     if (ox > 3 && oy > 3 && ox * oy > 0.25 * Math.min(a.w * a.h, b.w * b.h)) out.push({ kind: "sobreposto", a: a.txt + " @" + path(a.el), b: b.txt + " @" + path(b.el), px: Math.round(ox) + "x" + Math.round(oy) });
   }

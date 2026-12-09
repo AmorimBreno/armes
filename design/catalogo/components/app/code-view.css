@@ -63,3 +63,13 @@
 .cd-h { color: var(--cd-kw); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { .cd-btn { transition: none; } }
+/* Código | Visualizar (arquivo .md): par de botões no começo da barra; a visualização rola dentro do cartão */
+.cd-seg { flex: none; display: inline-flex; gap: 2px; padding: 2px; margin-right: var(--s-2); border-radius: var(--r-chip); background: var(--surface-2); }
+.cd-seg button { display: inline-flex; align-items: center; gap: var(--s-1); height: 28px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 500 var(--fs-14)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.cd-seg button:hover { color: var(--ink); }
+.cd-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--e1); }
+.cd-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cd-view { flex: 0 1 auto; min-height: 0; overflow: auto; outline: none; }
+.cd-view:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cd [hidden] { display: none !important; }
+.cd-btn[data-fmt] { min-width: 10.5rem; }

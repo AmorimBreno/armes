@@ -14,7 +14,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ico = (n, s) => (g.ArmesIcons ? g.ArmesIcons.svg(n, { size: s || 20 }) : "");
   const usd = (n) => "US$ " + (+n || 0).toFixed(n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
-  const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"] };
+  const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"], archived: ["skipped", "Arquivado"] };
   const pill = (s) => { const x = STATUS[s] || STATUS.draft; return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
   const SUGG = ["Como estão os projetos?", "O que está esperando por mim?", "Quanto já gastei?"];
   const STICK = 48;
@@ -52,7 +52,17 @@
     input.addEventListener("input", fit);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
-    root.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } });
+    root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); return; }
+      /* Tab circula dentro do painel (o painel fica no fim da página: sem isso, o Tab seguinte voltaria para a tela de baixo
+         e "Fechar" só seria alcançado depois de percorrer a tela inteira) */
+      if (e.key !== "Tab") return;
+      const f = [...root.querySelectorAll('button, textarea, a[href], [tabindex="0"]')].filter((x) => !x.disabled && !x.hidden && x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     root.addEventListener("click", onClick);
     AD.on("global", onGlobal);
     AD.on("conn", () => { if (st.open) paint(); });
@@ -78,7 +88,17 @@
   }
   function msgHTML(m) {
     if (m.from === "me") return '<div class="gp-m__b">' + esc(m.t) + "</div>" + (m.failed ? '<span class="gp-m__err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span></span>" : "");
-    return '<span class="gp-m__from">Chat global</span>' + (m.t ? '<p class="gp-m__t' + (m.system ? " is-sys" : "") + '">' + esc(m.t) + "</p>" : "") + (m.ask ? askHTML(m) : "");
+    const body = m.system ? '<p class="gp-m__t is-sys">' + esc(m.t) + "</p>"
+      : '<div class="gp-m__t md">' + (g.ArmesMarkdown ? g.ArmesMarkdown.render(tidy(m.t), { headings: false }) : "<p>" + esc(tidy(m.t)) + "</p>") + "</div>";
+    return '<span class="gp-m__from">Chat global</span>' + (m.t ? body : "") + (m.artefato && g.ArtefatoEmbed ? g.ArtefatoEmbed.cardHtml(m.artefato, { preview: true }) : "") + (m.ask ? askHTML(m) : "");
+  }
+  /* texto do núcleo para a tela: sem o id interno do projeto ("(p-armes)"), valor em reais/dólares com vírgula ("US$ 0,00")
+     e sem o rótulo dobrado "Chefe: Chefe do projeto X" */
+  function tidy(t) {
+    return String(t || "")
+      .replace(/\s*\((?:id:?\s*)?p-[a-z0-9][\w-]*\)/gi, "")
+      .replace(/(US\$|R\$)\s?(\d+)\.(\d{2,4})(?!\d)/g, "$1 $2,$3")
+      .replace(/\bChefe:\s*(Chefe do projeto)/g, "$1");
   }
   const sig = (m) => (m.t || "").length + "|" + (m.ask ? m.ask.picked || "" : "") + (m.failed ? "f" : "") + (m.local ? "l" : "");
   function render() {
