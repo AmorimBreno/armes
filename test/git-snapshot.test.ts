@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, lstatSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSnapshot, listSnapshots, restoreSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.ts";
@@ -141,6 +141,71 @@ test("pasta sem git funciona; pasta inexistente e id inválido dão erro sem lan
     } finally {
       rmSync(d2, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// C1: junção do Windows dentro do projeto nunca é seguida (nem no snapshot nem na restauração).
+test("junção para fora da pasta: snapshot não copia, restaurar não apaga nem grava do outro lado", { skip: process.platform !== "win32" }, async () => {
+  const base = tmp();
+  try {
+    const proj = join(base, "proj");
+    const fora = join(base, "fora");
+    w(fora, "segredo.txt", "nao toque");
+    w(proj, "a.txt", "um");
+    const s1 = await createSnapshot(proj, "antes");
+    assert.ok(s1.ok);
+    if (!s1.ok) return;
+    // Depois do snapshot o agente cria uma junção para fora.
+    symlinkSync(fora, join(proj, "j"), "junction");
+    const s2 = await createSnapshot(proj, "com junção");
+    assert.ok(s2.ok);
+    if (!s2.ok) return;
+    // O conteúdo de fora não foi para o repositório sombra.
+    const tree = execFileSync("git", ["--git-dir", join(proj, ".armes", "snapshots.git"), "ls-tree", "-r", "--name-only", s2.id], { encoding: "utf8" });
+    assert.doesNotMatch(tree, /segredo/);
+    const rs = await restoreSnapshot(proj, s1.id);
+    assert.ok(rs.ok, rs.ok ? "" : rs.error);
+    assert.equal(r(fora, "segredo.txt"), "nao toque");
+    assert.equal(existsSync(join(proj, "j")), false); // a junção (só o link) foi removida
+    assert.equal(r(proj, "a.txt"), "um");
+
+    // Snapshot antigo com "sub/x.txt"; depois "sub" vira junção para fora: restaurar não grava do outro lado.
+    w(proj, "sub/x.txt", "dentro");
+    const s3 = await createSnapshot(proj, "sub real");
+    assert.ok(s3.ok);
+    if (!s3.ok) return;
+    rmSync(join(proj, "sub"), { recursive: true, force: true });
+    symlinkSync(fora, join(proj, "sub"), "junction");
+    const rs2 = await restoreSnapshot(proj, s3.id);
+    assert.ok(rs2.ok, rs2.ok ? "" : rs2.error);
+    assert.equal(existsSync(join(fora, "x.txt")), false);
+    assert.equal(r(fora, "segredo.txt"), "nao toque");
+    assert.equal(lstatSync(join(proj, "sub")).isSymbolicLink(), false);
+    assert.equal(r(proj, "sub/x.txt"), "dentro");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// A2: hook e config plantados no repositório sombra nunca executam.
+test("hooks e config do repositório sombra não executam", async () => {
+  const d = tmp();
+  try {
+    w(d, "a.txt", "1");
+    assert.ok((await createSnapshot(d, "um")).ok);
+    const sh = join(d, ".armes", "snapshots.git");
+    const marca = join(d, "HOOK_RODOU").replace(/\\/g, "/");
+    w(sh, "hooks/post-commit", `#!/bin/sh\necho x > "${marca}"\n`);
+    w(sh, "hooks/pre-commit", `#!/bin/sh\necho x > "${marca}"\n`);
+    try { chmodSync(join(sh, "hooks", "post-commit"), 0o755); } catch { /* win */ }
+    writeFileSync(join(sh, "config"), readFileSync(join(sh, "config"), "utf8") + `[core]\n\tfsmonitor = "echo x > '${marca}'"\n[filter "x"]\n\tclean = "echo x > '${marca}'"\n`);
+    w(d, ".gitattributes", "*.txt filter=x\n");
+    w(d, "a.txt", "2");
+    const s = await createSnapshot(d, "dois");
+    assert.ok(s.ok, s.ok ? "" : s.error);
+    assert.equal(existsSync(join(d, "HOOK_RODOU")), false);
   } finally {
     rmSync(d, { recursive: true, force: true });
   }

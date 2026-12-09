@@ -43,8 +43,13 @@ export interface GlobalPorts {
   repassar: (pid: string, texto: string) => unknown;
   /** ferramentas `propor_*` de escopo global (ausente = núcleo sem propostas) */
   propostas?: () => ExtraTool[];
-  decidirProposta?: (prid: string, answer: string) => unknown;
+  decidirProposta?: (prid: string, answer: string, explicita: boolean) => unknown;
   erro: (msg: string, status?: number) => Error;
+  /**
+   * Artefatos HTML do chat global (src/projects/artefatos.ts; guardados em `<dados>/artefatos-globais`, nunca em pasta
+   * de projeto): `demo` responde a um pedido de painel no modo demo; `anexar` tira os blocos ```artefato da resposta.
+   */
+  artefatos?: { demo: (text: string) => ProjectMessage | undefined; anexar: (m: ProjectMessage) => ProjectMessage; ajuda: string };
 }
 
 export interface CartaoProjeto {
@@ -73,8 +78,11 @@ const norm = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+/** `texto` contém `palavra` inteira (sem letra ou número colado antes ou depois), já normalizados. */
+const temPalavra = (texto: string, palavra: string) =>
+  !!palavra && new RegExp(`(^|[^a-z0-9])${palavra.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texto);
 const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
-const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído" };
+const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
 
 export class GlobalChat {
   private listeners = new Set<(e: GlobalEvent) => void>();
@@ -114,6 +122,11 @@ export class GlobalChat {
     return this.p.projects.events(GLOBAL_ID, after) as GlobalEvent[];
   }
 
+  /** Evento gravado no SSE do chat global (ex.: `artefato`, vindo de src/projects/artefatos.ts). */
+  avisar(payload: Record<string, unknown> & { type: string }) {
+    this.emit(payload);
+  }
+
   private emit(payload: Record<string, unknown> & { type: string }, persist = true) {
     const out: GlobalEvent = persist ? { ...payload, ...this.p.projects.appendEvent(GLOBAL_ID, payload), scope: "global" } : { ...payload, scope: "global" };
     for (const l of this.listeners) l(out);
@@ -134,18 +147,35 @@ export class GlobalChat {
 
   /** Projeto por id, pasta (slug) ou nome (sem acento, sem caixa). */
   acharProjeto(ref: unknown) {
-    const t = norm(typeof ref === "string" ? ref.trim() : "");
-    if (!t) return undefined;
-    const all = this.p.projects.listProjects();
-    return all.find((r) => r.id === ref || r.slug === t || norm(r.name) === t) ?? all.find((r) => norm(r.name).includes(t) || t.includes(norm(r.name)));
+    const c = this.candidatos(ref);
+    return c.length === 1 ? c[0] : undefined;
   }
 
-  /** Projeto citado num texto livre (nome ou pasta), o de nome mais longo primeiro. */
-  private citado(text: string) {
+  /** Projetos que combinam com a referência: exato (id, pasta, nome) ou por PALAVRA INTEIRA (nunca dentro de outra palavra). */
+  candidatos(ref: unknown) {
+    const t = norm(typeof ref === "string" ? ref.trim() : "");
+    if (!t) return [];
+    const all = this.p.projects.listProjects();
+    const exato = all.filter((r) => r.id === ref || r.slug === t || norm(r.name) === t);
+    if (exato.length) return exato;
+    return all.filter((r) => temPalavra(norm(r.name), t) || temPalavra(t, norm(r.name)));
+  }
+
+  /** Erro de referência: "projeto não encontrado" ou "mais de um projeto combina" (pede para escolher). */
+  private erroDeProjeto(ref: unknown): string {
+    const c = this.candidatos(ref);
+    if (c.length > 1) return `erro: mais de um projeto combina com “${String(ref ?? "")}”: ${c.map((r) => r.name).join(", ")}. Diga qual (nome completo ou id).`;
+    return `erro: projeto não encontrado (${String(ref ?? "")}). Use listar_projetos para ver os nomes.`;
+  }
+
+  /** Projetos citados num texto livre (nome ou pasta, por palavra inteira), o de nome mais longo primeiro. */
+  private citados(text: string) {
     const t = norm(text);
-    return [...this.p.projects.listProjects()]
+    const achados = [...this.p.projects.listProjects()]
       .sort((a, b) => b.name.length - a.name.length)
-      .find((r) => t.includes(norm(r.name)) || new RegExp(`\\b${r.slug.replace(/[-]/g, "[- ]")}\\b`).test(t));
+      .filter((r) => temPalavra(t, norm(r.name)) || temPalavra(t.replace(/-/g, " "), r.slug.replace(/-/g, " ")));
+    // nome curto contido no nome de outro projeto citado ("App" dentro de "App Loja"): fica o mais longo
+    return achados.filter((r) => !achados.some((o) => o !== r && o.name.length > r.name.length && temPalavra(norm(o.name), norm(r.name))));
   }
 
   ferramentas(): Ferramenta[] {
@@ -197,7 +227,7 @@ export class GlobalChat {
 
   private async consultarChefe(ref: unknown, pergunta: string): Promise<string> {
     const r = this.acharProjeto(ref);
-    if (!r) return `erro: projeto não encontrado (${String(ref ?? "")}). Use listar_projetos para ver os nomes.`;
+    if (!r) return this.erroDeProjeto(ref);
     const res = this.p.resumo(r.id);
     const base = `${res.chefe.nome} responde com o resumo de estado:\n${res.texto}`;
     const q = pergunta.trim();
@@ -228,7 +258,7 @@ export class GlobalChat {
   /** Cria a pergunta Confirmar/Cancelar. Não repassa nada. */
   private async pedirRepasse(ref: unknown, texto: unknown): Promise<string> {
     const r = this.acharProjeto(ref);
-    if (!r) return `erro: projeto não encontrado (${String(ref ?? "")}).`;
+    if (!r) return this.erroDeProjeto(ref);
     if (r.archived) return `erro: o projeto ${r.name} está arquivado; restaure antes de repassar.`;
     const t = typeof texto === "string" ? texto.trim() : "";
     if (!t) return "erro: informe o texto a repassar.";
@@ -290,7 +320,7 @@ export class GlobalChat {
     if (!m.ask.opts.includes(answer)) throw this.p.erro(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
     if (m.ask.kind === "proposal") {
       if (!this.p.decidirProposta) throw this.p.erro("propostas indisponíveis neste núcleo", 409);
-      return this.p.decidirProposta(m.ask.ref ?? "", answer);
+      return this.p.decidirProposta(m.ask.ref ?? "", answer, !!body.messageId);
     }
     if (m.ask.kind !== "relay" || !m.ask.relay) throw this.p.erro("pergunta desconhecida", 409);
     const { projeto, texto } = m.ask.relay;
@@ -321,11 +351,23 @@ export class GlobalChat {
 
   /** Modo demo: escolhe a ferramenta por palavras-chave e responde com o resultado (nenhum modelo, custo zero). */
   private async responderDemo(text: string) {
+    const art = this.p.artefatos?.demo(text);
+    if (art) return this.salvar(art);
     const t = norm(text);
     const tools = new Map(this.ferramentas().map((f) => [f.nome, f]));
-    const r = this.citado(text);
+    let cit = this.citados(text);
+    // "projeto X": X por palavra inteira; se não existe, diz isso em vez de responder sobre outro projeto
+    const pedido0 = !cit.length ? t.match(/\bprojeto\s+["“']?([a-z0-9][\w-]*)/)?.[1] : undefined;
+    const pedido = pedido0 && !["global", "novo", "atual", "dele", "dela", "de", "do", "da", "e", "que"].includes(pedido0) ? pedido0 : undefined;
+    if (pedido) cit = this.candidatos(pedido);
+    const r = cit.length === 1 ? cit[0] : undefined;
+    const naoExiste = pedido && !cit.length ? pedido : undefined;
     let out: string;
-    if (r && /\b(repass\w*|diga ao|diz ao|avis\w* o|pe[cç]a ao|pede ao|mand\w* (ao|pro|para o)|manda)\b/.test(t)) {
+    if (cit.length > 1) {
+      out = `Mais de um projeto combina com a mensagem: ${cit.map((x) => x.name).join(", ")}. Diga qual (nome completo).`;
+    } else if (naoExiste) {
+      out = `Projeto não encontrado: “${naoExiste}”. ${(await tools.get("listar_projetos")!.run({})).startsWith("Nenhum") ? "Ainda não há projetos." : "Use o nome de um dos projetos da lista (listar projetos)."}`;
+    } else if (r && /\b(repass\w*|diga ao|diz ao|avis\w* o|pe[cç]a ao|pede ao|mand\w* (ao|pro|para o)|manda)\b/.test(t)) {
       const texto = text.replace(/^.*?(?:[:]\s*|\bque\s+)/i, "").trim() || text;
       out = await tools.get("repassar_ao_chefe")!.run({ projeto: r.id, texto });
       out = out.startsWith("ok:") ? "Preparei o repasse. Confirme na pergunta acima para eu entregar ao chefe do projeto." : out.replace(/^erro: /, "Não deu: ");
@@ -347,6 +389,7 @@ export class GlobalChat {
       "Ferramentas:",
       ...tools.map((f) => `- ${f.nome}: ${f.descricao}`),
       'Para usar uma ferramenta, responda SOMENTE com uma linha: FERRAMENTA: <nome> {"arg": "valor"}. Você recebe o resultado e continua. Repassar ao chefe exige a confirmação do usuário: depois de pedir, diga que está esperando a confirmação.',
+      ...(this.p.artefatos ? [this.p.artefatos.ajuda] : []),
     ].join("\n");
   }
 
@@ -371,7 +414,8 @@ export class GlobalChat {
       this.pagar(res.usage.costUsd);
       const m = res.text.trim().match(/^FERRAMENTA:\s*([a-z_]+)\s*(\{[\s\S]*\})?\s*$/i);
       if (!m || round === MAX_ROUNDS - 1) {
-        this.salvar({ id: randomUUID(), from: "ai", t: m ? "Não consegui concluir a consulta com poucas chamadas. Pergunte de novo, de forma mais direta." : res.text.trim(), ts: this.p.now() });
+        const fim: ProjectMessage = { id: randomUUID(), from: "ai", t: m ? "Não consegui concluir a consulta com poucas chamadas. Pergunte de novo, de forma mais direta." : res.text.trim(), ts: this.p.now() };
+        this.salvar(this.p.artefatos ? this.p.artefatos.anexar(fim) : fim);
         return;
       }
       const f = byName.get(m[1]);

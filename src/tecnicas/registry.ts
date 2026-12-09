@@ -222,11 +222,38 @@ registrarTipo("fluxo", {
 /** Shells e interpretadores de comando: um comando/MCP nunca passa por eles (lista de argumentos, sem shell). */
 const SHELLS = /^(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh|wsl|bash\.exe|sh\.exe|cmd\.exe|powershell\.exe|pwsh\.exe|wsl\.exe)$/i;
 
+/** Padrões de VALOR de segredo (em qualquer posição do texto). */
+const PADROES_SEGREDO: [RegExp, string][] = [
+  [/[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i, "usuário e senha na URL"],
+  [/\bBearer\s+\S{6,}/i, "cabeçalho Bearer"],
+  [/(^|[^A-Za-z0-9])(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{10,}/, "token do GitHub"],
+  [/(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{10,}/, "chave sk-"],
+  [/(^|[^A-Za-z0-9])xox[abpr]-[A-Za-z0-9-]{10,}/, "token do Slack"],
+  [/(^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/, "chave da AWS"],
+  [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, "JWT"],
+];
+/** Opção que carrega segredo (`--token=x`, `--api-key x`, `--password=x`). */
+const OPCAO_SEGREDO = /^--?(api[-_]?key|access[-_]?token|auth[-_]?token|token|password|passwd|secret|client[-_]?secret)(=(.+))?$/i;
+
+/** Motivo se o texto (argumento ou valor de env) parece um segredo; `antes` é o argumento anterior. */
+export function pareceSegredo(s: string, antes?: string): string | undefined {
+  for (const [re, nome] of PADROES_SEGREDO) if (re.test(s)) return nome;
+  const o = OPCAO_SEGREDO.exec(s);
+  if (o?.[3]) return `opção ${o[1]}`;
+  if (antes && OPCAO_SEGREDO.exec(antes) && !OPCAO_SEGREDO.exec(antes)?.[3] && s && !s.startsWith("-")) return `valor de ${antes}`;
+  return undefined;
+}
+
 /** `[executável, ...argumentos]` sem shell: executável por nome (PATH) ou caminho relativo ao projeto. */
 function validarArgv(v: unknown, campo: string, bad: (m: string) => void): string[] | undefined {
   if (!Array.isArray(v) || !v.length || v.length > 40 || !v.every((x) => typeof x === "string" && x.length <= 300 && !x.includes("\0") && !/[\r\n]/.test(x))) {
     bad(`${campo} precisa ser uma lista [executável, ...argumentos] (até 40 itens de até 300 caracteres, sem quebra de linha)`);
     return undefined;
+  }
+  // segredo em argumento (`--token=ghp_...`, `https://user:senha@host`, `Bearer ...`): vai para o registro e o prompt
+  for (let i = 0; i < v.length; i++) {
+    const s = pareceSegredo(v[i] as string, i > 0 ? (v[i - 1] as string) : undefined);
+    if (s) bad(`${campo}[${i}] parece conter um segredo (${s}): segredos não vão para comandos nem MCP (o cofre do app ainda não guarda essas chaves); tire o valor e use uma variável de ambiente fora do Armes`);
   }
   const exe = (v[0] as string).trim();
   const base = exe.split(/[\\/]/).pop() ?? "";
@@ -270,7 +297,7 @@ registrarTipo("mcp", {
         for (const [k, v] of Object.entries(raw.env as Record<string, unknown>)) {
           if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k)) bad(`env: nome inválido: ${k}`);
           else if (typeof v !== "string" || v.length > 500) bad(`env.${k} precisa ser texto de até 500 caracteres`);
-          else if (ENV_SEGREDO.test(k) || VALOR_SEGREDO.test(v)) bad(`env.${k} parece um segredo: chaves de MCP não vão para o registro nem para o prompt (o cofre do app ainda não guarda segredos de MCP)`);
+          else if (ENV_SEGREDO.test(k) || VALOR_SEGREDO.test(v) || pareceSegredo(v)) bad(`env.${k} parece um segredo: chaves de MCP não vão para o registro nem para o prompt (o cofre do app ainda não guarda segredos de MCP)`);
           else env[k] = v;
         }
     }

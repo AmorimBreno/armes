@@ -160,7 +160,7 @@ test("ferramentas por papel: desligar tira do nó da bancada (e o writePaths som
   assert.deepEqual(tools, ["read_file", "write_file", "edit_file", "list_dir"]);
   let node = benchWorkflow(api, { ferramentas: tools }).nodes[0] as any;
   assert.deepEqual(node.tools, tools);
-  assert.deepEqual(node.writePaths, impl.gravarEm);
+  assert.deepEqual(node.writePaths, [...impl.gravarEm!, "artefatos/**"]); // + a pasta dos artefatos HTML (src/projects/artefatos.ts)
   a.patchTool("write_file", { ativa: false });
   a.patchTool("edit_file", { ativa: false });
   tools = a.ferramentas(impl.papel, ["read_file", "write_file", "edit_file", "list_dir", "bash"]);

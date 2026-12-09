@@ -19,10 +19,12 @@ import {
   type WorkflowDef,
 } from "../core/types.js";
 import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
-import { createSnapshot, restoreSnapshot } from "../workbench/git-snapshot.js";
+import { createSnapshot, restoreSnapshot, sameTree } from "../workbench/git-snapshot.js";
 import { carregarBiblioteca } from "../workbench/biblioteca.js";
 import { ConfigBancadas, testeSessionId, type AjusteBancada } from "./bancada-config.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
+import { ARTEFATO_HELP_BLOCO, ARTEFATO_HELP_FERRAMENTA, Artefatos, GLOBAL_ESCOPO, semArtefatoAoVivo } from "./artefatos.js";
+import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
@@ -78,6 +80,8 @@ export const slugify = (t: string) =>
     .replace(/^-+|-+$/g, "");
 
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
+/** Dólares com a precisão que o valor pede (teto de 0.001 não vira "US$ 0.00"). */
+export const fmtUsd = (n: number) => `US$ ${n >= 0.01 || n === 0 ? n.toFixed(2) : String(Number(n.toFixed(6)))}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 const listPt = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} e ${a[a.length - 1]}` : (a[0] ?? ""));
 
@@ -109,6 +113,8 @@ export interface ProjectManagerOptions {
   userBancadasDir?: string;
   /** arquivo das propostas dos agentes (`<dados>/propostas.json`); ausente = sem ferramentas propor_* */
   propostasFile?: string;
+  /** pasta dos artefatos do chat global (`<dados>/artefatos-globais`); padrão: ao lado da pasta dos projetos */
+  artefatosGlobaisDir?: string;
 }
 
 interface Handle {
@@ -141,6 +147,12 @@ interface Live {
   restoring?: boolean;
   /** agentes de cada execução em andamento (`<bancada|chat>:<runId>`): modelo, custo e turnos, para a medição */
   medidas: Map<string, Map<string, { model: string; cost: number; turns: number }>>;
+  /** bancadas "iniciando" (esperando o snapshot de antes): o Parar marca `cancelled` e o início é desfeito */
+  starting: Map<string, { cancelled: boolean }>;
+  /** snapshot "antes" da execução atual de cada bancada (para saber se ela mudou a pasta) */
+  antes: Map<string, string>;
+  /** gravações (write_file/edit_file ok) da execução atual de cada bancada */
+  writes: Map<string, number>;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -155,6 +167,8 @@ export class ProjectManager {
   readonly config: ConfigBancadas;
   /** chat global (fora dos projetos): consulta os chefes, só leitura; repasse só com confirmação */
   readonly global: GlobalChat;
+  /** artefatos HTML apresentados pelos agentes (src/projects/artefatos.ts) */
+  readonly artefatos: Artefatos;
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
@@ -185,9 +199,18 @@ export class ProjectManager {
         salvarBancada: (pid, b) => this.saveBench(pid, b),
         workflow: (d, a) => benchWorkflow(d, a),
         tarefa: (r, d, b, x) => benchTask(r, d, b, x),
+        salvarProjeto: (r) => this.o.projects.updateProject(r),
+        checarTeto: (r) => this.checkCap(r),
       },
       { ...(o.propostasFile ? { propostasFile: o.propostasFile } : {}) },
     );
+    this.artefatos = new Artefatos({
+      db: o.projects.conexao,
+      now: () => this.now(),
+      pastaDoProjeto: (pid, ativo) => this.dirOf(ativo ? this.active(pid) : this.row(pid)),
+      pastaGlobal: resolve(o.artefatosGlobaisDir ?? join(o.projectsDir, "..", "artefatos-globais")),
+      emitir: (escopo, payload) => (escopo === GLOBAL_ESCOPO ? this.global.avisar(payload) : this.emit(escopo, payload)),
+    });
     this.global = new GlobalChat({
       store: o.store,
       projects: o.projects,
@@ -205,9 +228,20 @@ export class ProjectManager {
       usage: () => this.usage(),
       repassar: (pid, texto) => this.send(pid, texto),
       ...(this.config.propostas
-        ? { propostas: () => this.config.toolsProposta(GLOBAL_ID, undefined, { global: true }), decidirProposta: (prid: string, answer: string) => this.config.decidirCartao(GLOBAL_ID, prid, answer) }
+        ? { propostas: () => this.config.toolsProposta(GLOBAL_ID, undefined, { global: true }), decidirProposta: (prid: string, answer: string, explicita: boolean) => this.config.decidirCartao(GLOBAL_ID, prid, answer, { explicita }) }
         : {}),
       erro: (m, st) => new ProjectError(m, st),
+      artefatos: {
+        ajuda: ARTEFATO_HELP_BLOCO,
+        anexar: (m) => this.artefatos.anexarDoTexto(GLOBAL_ESCOPO, m, { origem: "global" }),
+        // modo demo: "painel/tabela/gráfico/dashboard/artefato" no chat global vira um painel dos projetos
+        demo: (text) => {
+          if (!pedeArtefato(text)) return undefined;
+          const t = `Montei um painel com o estado e o custo dos projetos.\n\n\`\`\`artefato Painel dos projetos\n${htmlDemoGlobal(this.cartao())}\`\`\``;
+          const msg: ProjectMessage = { id: randomUUID(), from: "ai", t, ts: this.now() };
+          return this.artefatos.anexarDoTexto(GLOBAL_ESCOPO, msg, { origem: "global" });
+        },
+      },
     });
     o.ajustes?.usarBiblioteca(() => this.lib.bancadas);
     o.ajustes?.onChange(() => this.refreshSessions());
@@ -252,8 +286,14 @@ export class ProjectManager {
           b.definida = !!def;
           if (b.state === "idle") b.steps = (def?.etapas ?? []).map((t) => ({ t, done: false }));
           changed = true;
-        } else if (def && b.state === "idle" && b.steps.map((s) => s.t).join("\n") !== def.etapas.join("\n")) {
-          b.steps = def.etapas.map((t) => ({ t, done: false }));   // etapas editadas (aba Configurar) valem na bancada parada
+        } else if (def && (b.state === "idle" || b.state === "done") && b.steps.map((s) => s.t).join("\n") !== def.etapas.join("\n")) {
+          // etapas editadas (aba Configurar, "aplicar a todos") valem na bancada parada; concluída continua concluída
+          b.steps = def.etapas.map((t) => ({ t, done: b.state === "done" }));
+          changed = true;
+        }
+        // versão mostrada acompanha a definição que vale (bancada parada, sem versão presa)
+        if (def && b.versaoFixa === undefined && (b.state === "idle" || b.state === "done") && b.versao !== undefined && b.versao !== def.versao) {
+          b.versao = def.versao;
           changed = true;
         }
         if (changed) this.o.projects.saveBench(r.id, pos, b);
@@ -355,7 +395,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map() }));
     return l;
   }
 
@@ -506,6 +546,7 @@ export class ProjectManager {
       tree,
       ...(truncated ? { treeTruncated: true } : {}),
       messages: this.o.projects.messages(r.id),
+      artefatos: this.artefatos.lista(r.id),
     };
   }
 
@@ -620,6 +661,8 @@ export class ProjectManager {
   // ---------------------------------------------------------------- estado derivado
 
   private status(r: ProjectRow, benches: BenchRow[]): ProjectStatus {
+    // arquivado: o Parar já foi chamado; nunca aparece "rodando" nem "aguardando você"
+    if (r.archived) return "archived";
     const live = this.lives.get(r.id);
     if (benches.some((b) => b.state === "waiting") || live?.waiting.size) return "waiting";
     if (benches.some((b) => b.state === "running") || live?.chat?.session.isBusy) return "running";
@@ -676,7 +719,8 @@ export class ProjectManager {
     const recent = this.o.projects.messages(r.id, 40);
     const shown = new Set(recent.flatMap((m) => (m.diagrams ?? (m.diagram ? [m.diagram] : [])).map((d) => d.id)));
     const diagramChars = benches.flatMap((b) => b.diagrams).filter((d) => shown.has(d.id)).reduce((s, d) => s + JSON.stringify(d.data ?? {}).length, 0);
-    const conversa = recent.reduce((s, m) => s + m.t.length, 0) + diagramChars;
+    // o HTML de artefato escrito na própria resposta (bloco ```artefato do chefe) também está no histórico
+    const conversa = recent.reduce((s, m) => s + m.t.length, 0) + diagramChars + Artefatos.charsEmbutidos(recent);
     const parts = { sistema: pct(sistema), conversa: pct(conversa), arquivos: pct(r.filesChars), ferramentas: pct(r.toolsChars) };
     // nunca passa de 100%: o excesso sai da conversa, depois das ferramentas e dos arquivos
     for (const k of ["conversa", "ferramentas", "arquivos"] as const) {
@@ -779,9 +823,9 @@ export class ProjectManager {
     const aj = this.o.ajustes;
     const a = def.agentes.find((x) => x.principal)!;
     const cfg = aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier, ...(a.modelo ? { modelo: a.modelo } : {}) }) ?? this.o.cfg;
-    const ajuste = this.config.ajusteDe(def, a);
+    const ajuste = this.config.ajusteDe(def, a, pid);
     const dir = this.dirOf(r);
-    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => this.config.ferramentasDaBancada(pid, bid, def, dir) }));
+    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid)] }));
     live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
     s.recover();
     return s;
@@ -824,7 +868,7 @@ export class ProjectManager {
     ].join("\n");
     const estado = this.resumo(pid).texto.split("\n").slice(1).filter((l) => !l.startsWith("Bancadas:") && !l.startsWith("Decisões recentes:")).join("\n");
     const rest = `\n${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
-    return `${clip(head + rest, 2400)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.`;
+    return `${clip(head + rest, 2400)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
   }
 
   /** Ao subir: bancadas que ficaram "rodando" voltam a parado; sessões de projeto com execução aberta são recriadas (o núcleo retoma ou encerra). */
@@ -875,7 +919,7 @@ export class ProjectManager {
         const st = live.streams.get(key) ?? { acc: "", sent: 0 };
         st.acc += e.text;
         live.streams.set(key, st);
-        const vis = visibleWhileStreaming(st.acc);
+        const vis = semArtefatoAoVivo(visibleWhileStreaming(st.acc));
         if (vis.length <= st.sent) return;
         const text = vis.slice(st.sent);
         st.sent = vis.length;
@@ -902,7 +946,11 @@ export class ProjectManager {
         } else {
           live.streams.delete(`message:${e.id}`);
           const msg: ProjectMessage = { id: e.id, from: "ai", t: e.text, ts: this.now(), ...(bid ? { bench: bid } : {}), ...(e.role === "system" ? { system: true } : {}) };
-          if (e.role !== "system") this.attachDiagrams(pid, msg, bid, "chat");
+          if (e.role !== "system") {
+            // artefato antes do diagrama: o HTML do bloco ```artefato não passa pela leitura dos diagramas
+            this.artefatos.anexarDoTexto(pid, msg, { origem: bid ? "bancada" : "chefe", ...(bid ? { benchId: bid } : {}) });
+            this.attachDiagrams(pid, msg, bid, "chat");
+          }
           this.saveMessage(pid, msg);
         }
         break;
@@ -957,6 +1005,7 @@ export class ProjectManager {
         if (e.name === "read_file") r.filesChars += e.outputChars ?? 0;
         else r.toolsChars += e.outputChars ?? 0;
         this.o.projects.updateProject(r);
+        if (bid && (e.name === "write_file" || e.name === "edit_file") && e.status === "ok") live.writes.set(bid, (live.writes.get(bid) ?? 0) + 1);
         if (bid && (e.name === "write_file" || e.name === "edit_file") && e.status === "ok" && typeof e.path === "string") {
           const b = this.bench(pid, bid);
           if (!b.files.includes(e.path)) {
@@ -978,6 +1027,7 @@ export class ProjectManager {
         const key = bid ?? "chat";
         if (live.runs.get(key) !== run.id) {
           live.runs.set(key, run.id);
+          if (bid) live.writes.set(bid, 0);
           r.filesChars = 0;
           r.toolsChars = 0;
           this.o.projects.updateProject(r);
@@ -1042,7 +1092,16 @@ export class ProjectManager {
   private checkCap(r: ProjectRow) {
     const cap = this.o.ajustes?.limites().projetoUsd;
     if (cap !== undefined && this.cost(r).total >= cap)
-      throw new ProjectError(`o projeto chegou ao teto de gasto (US$ ${cap.toFixed(2)}): aumente ou tire o teto em Configurações > Modelos`, 409);
+      throw new ProjectError(`o projeto chegou ao teto de gasto (${fmtUsd(cap)}): aumente ou tire o teto em Configurações > Modelos`, 409);
+  }
+
+  /** O menu inicial ("Por onde você quer começar?") fecha no primeiro uso do chat ou quando o projeto avança. */
+  private closeMenus(pid: string) {
+    for (const m of this.o.projects.messages(pid, 300)) {
+      if (m.ask?.kind !== "menu" || m.ask.picked) continue;
+      m.ask = { ...m.ask, picked: "—", pending: false };
+      this.saveMessage(pid, m);
+    }
   }
 
   private closeAsk(pid: string, mid: string, picked: string, note?: string) {
@@ -1123,6 +1182,15 @@ export class ProjectManager {
     if (errors.length) this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Diagrama de ${name} recusado: ${errors.join("; ")}.`, ts: this.now() });
   }
 
+  /** `apresentar_artefato` do agente da bancada: registra artefatos/<id>/... e põe o cartão no chat (mensagem da bancada). */
+  private ferramentaArtefato(pid: string, bid: string) {
+    return this.artefatos.ferramenta(pid, bid, {
+      nomeBancada: () => this.bench(pid, bid).name,
+      salvarMensagem: (m) => this.saveMessage(pid, m),
+      id: () => randomUUID(),
+    });
+  }
+
   private diagramTitle(pid: string, ref: DiagramRef) {
     return this.o.projects.benches(pid).find((b) => b.id === ref.benchId)?.diagrams.find((d) => d.id === ref.id)?.title ?? "Diagrama";
   }
@@ -1190,17 +1258,41 @@ export class ProjectManager {
   private async onBenchEnd(pid: string, bid: string, run: RunInfo) {
     const r = this.o.projects.getProject(pid);
     if (!r) return;
+    const live = this.live(pid);
+    const antes = live.antes.get(bid);
+    live.antes.delete(bid);
+    const writes = live.writes.get(bid) ?? 0;
     const snap = await createSnapshot(this.dirOf(r), `depois: bancada ${bid} (${run.status})`);
+    // terminou "done" sem gravar nada (nenhuma gravação e a pasta igual ao snapshot de antes): não é "código entregue"
+    const igual = run.status === "done" && antes && snap.ok ? await sameTree(this.dirOf(r), antes, snap.id) : undefined;
+    const semAlteracoes = run.status === "done" && writes === 0 && igual !== false;
     const b = this.bench(pid, bid);
     if (snap.ok) b.snapshots = [...b.snapshots, { id: snap.id, label: snap.label, at: this.now() }].slice(-20);
-    b.lastRun = { id: run.id, status: run.status, ...(run.stopReason ? { reason: run.stopReason } : {}), ...(run.endedAt ? { endedAt: run.endedAt } : {}) };
+    b.lastRun = {
+      id: run.id,
+      status: run.status,
+      ...(semAlteracoes ? { reason: "concluída sem alterações" } : run.stopReason ? { reason: run.stopReason } : {}),
+      ...(run.endedAt ? { endedAt: run.endedAt } : {}),
+    };
     delete b.pending;
+    if (semAlteracoes) b.semAlteracoes = true;
+    else delete b.semAlteracoes;
     if (run.status === "done") {
       b.state = "done";
       b.steps = b.steps.map((s) => ({ ...s, done: true }));
     } else b.state = "idle";
-    b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: run.status === "done" ? "done" : "idle", task: run.status === "done" ? "Concluído" : "Parado" } : a));
+    const fim = run.status === "done" ? (semAlteracoes ? "Concluído sem alterações" : "Concluído") : "Parado";
+    b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: run.status === "done" ? "done" : "idle", task: fim } : a.state === "done" && semAlteracoes ? { ...a, task: fim } : a));
     this.saveBench(pid, b);
+    if (semAlteracoes)
+      this.saveMessage(pid, {
+        id: randomUUID(),
+        from: "ai",
+        system: true,
+        bench: bid,
+        t: `${b.name} terminou sem gravar nenhum arquivo (concluída sem alterações). Confira se o papel do agente tem ferramentas de escrita ligadas (Configurações > Ferramentas) e se o pedido pedia mudanças.`,
+        ts: this.now(),
+      });
     this.touch(pid);
   }
 
@@ -1228,6 +1320,9 @@ export class ProjectManager {
     this.checkCap(this.active(pid));
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
+    // restauração em andamento reescreve a pasta inteira: o chat (que pode gravar) espera
+    if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    this.closeMenus(pid);
     if (bench !== undefined && bench !== null) {
       // bancada aberta na tela (getContext().benchId do chat do projeto): vai no contexto do chefe e recebe os diagramas do chat
       if (typeof bench !== "string") throw new ProjectError("bench precisa ser o id da bancada");
@@ -1276,7 +1371,7 @@ export class ProjectManager {
 
     const ask = m.ask!;
     if (!ask.opts.includes(answer)) throw new ProjectError(`resposta fora das opções: ${ask.opts.join(", ")}`);
-    if (ask.kind === "proposal") return this.config.decidirCartao(pid, ask.ref ?? "", answer);
+    if (ask.kind === "proposal") return this.config.decidirCartao(pid, ask.ref ?? "", answer, { explicita: !!body.messageId });
     const live = this.live(pid);
     if (ask.kind === "approval") {
       const s = ask.bench ? live.benches.get(ask.bench)?.session : live.chat?.session;
@@ -1326,21 +1421,53 @@ export class ProjectManager {
     if (b.state === "running" || b.state === "waiting") throw new ProjectError("essa bancada já está rodando", 409);
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     this.checkCap(r);
+    const dir = this.dirOf(r);
+    if (!existsSync(dir)) throw new ProjectError("pasta do projeto ausente: ela foi apagada ou movida", 409);
     const principal = def.agentes.find((a) => a.principal)!;
 
     // marca antes de esperar o snapshot: dois pedidos seguidos não começam duas execuções
-    const prevState = b.state;
+    const prev = { state: b.state, agents: b.agents, steps: b.steps };
     b.state = "running";
     b.agents = [{ id: `${bid}-inicial`, color: COLORS[0], state: "working", task: "Começando" }];
-    if (b.steps.length !== def.etapas.length) b.steps = def.etapas.map((t) => ({ t, done: false }));
+    b.steps = def.etapas.map((t) => ({ t, done: false })); // execução nova: o progresso recomeça
     b.versao = def.versao;
+    delete b.semAlteracoes;
+    delete b.restaurado;
     this.saveBench(pid, b);
     this.activate(r);
+    this.closeMenus(pid);
     this.touch(pid);
+    // "iniciando": o Parar (e o arquivar) durante o snapshot cancela o início
+    const live = this.live(pid);
+    const ticket = { cancelled: false };
+    live.starting.set(bid, ticket);
+    const undo = (msg: string, status = 409): never => {
+      const cur = this.o.projects.benches(pid).find((x) => x.id === bid);
+      if (cur) {
+        cur.state = prev.state;
+        cur.agents = prev.agents;
+        cur.steps = prev.steps;
+        this.saveBench(pid, cur);
+      }
+      this.touch(pid);
+      throw new ProjectError(msg, status);
+    };
 
-    const dir = this.dirOf(r);
-    ensureGitignore(dir);
-    const snap = await createSnapshot(dir, `antes: bancada ${bid}`);
+    let snap: Awaited<ReturnType<typeof createSnapshot>>;
+    try {
+      ensureGitignore(dir);
+      snap = await createSnapshot(dir, `antes: bancada ${bid}`);
+    } catch {
+      live.starting.delete(bid);
+      return undo("pasta do projeto ausente: ela foi apagada ou movida");
+    } finally {
+      if (live.starting.get(bid) === ticket) live.starting.delete(bid);
+    }
+    // o mundo pode ter mudado durante o snapshot: Parar, arquivar ou restaurar
+    const now = this.o.projects.getProject(pid);
+    if (ticket.cancelled || !now || now.archived) return undo(now?.archived ? "projeto arquivado durante o início: a bancada não começou" : "parado antes de começar: a bancada não começou");
+    if (live.restoring) return undo("restaurando um snapshot do projeto: tente de novo em instantes");
+    if (!existsSync(dir)) return undo("pasta do projeto ausente: ela foi apagada ou movida");
     const text = benchTask(r, def, b, typeof task === "string" ? task.trim() : "");
     let ok = false;
     try {
@@ -1351,9 +1478,12 @@ export class ProjectManager {
     }
     const cur = this.bench(pid, bid);
     if (snap.ok) cur.snapshots = [...cur.snapshots, { id: snap.id, label: snap.label, at: this.now() }].slice(-20);
+    if (snap.ok) live.antes.set(bid, snap.id);
+    else live.antes.delete(bid);
     if (!ok) {
-      cur.state = prevState;
+      cur.state = prev.state;
       cur.agents = [];
+      cur.steps = prev.steps;
       this.saveBench(pid, cur);
       this.touch(pid);
       throw new ProjectError("não consegui iniciar a bancada (a sessão dela está ocupada)", 409);
@@ -1386,8 +1516,22 @@ export class ProjectManager {
       const res = await restoreSnapshot(dir, snap.id);
       if (!res.ok) throw new ProjectError("não consegui restaurar o snapshot", 500);
       ensureGitignore(dir);
+      // o disco voltou: arquivos de cada bancada = os que ainda existem; a bancada restaurada deixa de estar concluída
+      for (const x of this.o.projects.benches(pid)) {
+        const files = x.files.filter((f) => existsSync(join(dir, f)));
+        if (x.id === bid || files.length !== x.files.length) {
+          x.files = files;
+          if (x.id !== bid) this.saveBench(pid, x);
+        }
+      }
       const cur = this.bench(pid, bid);
       if (backup.ok) cur.snapshots = [...cur.snapshots, { id: backup.id, label: backup.label, at: this.now() }].slice(-20);
+      cur.files = cur.files.filter((f) => existsSync(join(dir, f)));
+      if (cur.state === "done") cur.state = "idle";
+      cur.steps = cur.steps.map((s) => ({ ...s, done: false }));
+      cur.agents = [];
+      delete cur.semAlteracoes;
+      cur.restaurado = { id: snap.id, label: snap.label, at: this.now() };
       this.saveBench(pid, cur);
       this.saveMessage(pid, {
         id: randomUUID(),
@@ -1409,6 +1553,7 @@ export class ProjectManager {
     this.row(pid);
     const live = this.lives.get(pid);
     let discarded = 0;
+    for (const t of live?.starting.values() ?? []) t.cancelled = true; // bancada ainda no snapshot de antes: não começa
     for (const h of [live?.chat, ...(live ? live.benches.values() : [])]) if (h) discarded += h.session.stop().discarded;
     return { ok: true, discarded };
   }
@@ -1586,6 +1731,8 @@ export function benchView(b: BenchRow) {
     ...(b.pending ? { pending: b.pending } : {}),
     snapshots: b.snapshots,
     ...(b.lastRun ? { lastRun: b.lastRun } : {}),
+    ...(b.semAlteracoes ? { semAlteracoes: true } : {}),
+    ...(b.restaurado ? { restaurado: b.restaurado } : {}),
   };
 }
 
@@ -1611,10 +1758,11 @@ export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferram
   const aj = (ajuste ?? {}) as AjusteBancada;
   const regra = aj.regra ? `\n\nAntes de encerrar (verificador da bancada): ${aj.regra}` : "";
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
-  const system = `${promptDoAgente(def, a.id, ajuste?.prompt)}${regra}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
   const base = toolsOf(a.ferramentas);
   const tools = !ajuste?.ferramentas || ajuste.ferramentas.length === base.length ? a.ferramentas : ajuste.ferramentas.length ? ajuste.ferramentas : undefined;
   const grava = tools !== undefined && toolsOf(tools).some((t) => t === "write_file" || t === "edit_file");
+  // artefatos HTML (src/projects/artefatos.ts): quem grava pode escrever em artefatos/** e chamar apresentar_artefato
+  const system = `${promptDoAgente(def, a.id, ajuste?.prompt)}${regra}\n\n${DIAGRAM_HELP}${grava ? `\n\n${ARTEFATO_HELP_FERRAMENTA}` : ""}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
   return normalizeGraph({
     name: `bancada-${def.id}`,
     description: `Bancada ${def.nome} (agente principal: ${a.id})`,
@@ -1631,7 +1779,7 @@ export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferram
         prompt: "{{task}}",
         writes: "saida",
         ...(tools !== undefined ? { tools } : {}),
-        ...(a.gravarEm && grava ? { writePaths: a.gravarEm } : {}),
+        ...(a.gravarEm && grava ? { writePaths: a.gravarEm.includes("artefatos/**") ? a.gravarEm : [...a.gravarEm, "artefatos/**"] } : {}),
         ...(tools !== undefined && aj.check ? { check: aj.check } : {}),
         ...(aj.perfil ? { perfil: aj.perfil } : {}),
         ...(aj.descricoes ? { descricoes: aj.descricoes } : {}),

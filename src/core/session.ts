@@ -127,6 +127,21 @@ const RESUME_STEP = "$retomar";
 const usd = (n: number, est = false) => `${est ? "~" : ""}US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.01 ? 4 : 3)}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n[…cortado]" : s);
 
+/**
+ * Nome amigável de uma tarefa para as mensagens de retomada/interrupção: o pedido montado de uma bancada
+ * (`Registre o plano...`, `Bancada X do projeto...`, `Pedido: ...`) vira "bancada X: <pedido>"; o resto, a primeira linha.
+ */
+export function taskLabel(task: string): string {
+  const one = (s: string, n = 80) => {
+    const t = s.replace(/\s+/g, " ").trim();
+    return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+  };
+  const bench = task.match(/(?:^|\n)Bancada (.+?) do projeto/)?.[1];
+  const pedido = task.match(/(?:^|\n)Pedido: (.+)/)?.[1];
+  if (bench) return one(pedido && !/^execute as etapas da bancada/.test(pedido) ? `bancada ${bench}: ${pedido}` : `bancada ${bench}`);
+  return one(task.split("\n").find((l) => l.trim()) ?? task);
+}
+
 const ROUTER_SYSTEM = `Você é o Commander do Armes, orquestrador de agentes de código. Responda em português, de forma curta e direta.
 REGRA: se a mensagem do usuário pedir um trabalho concreto (criar, implementar, corrigir, planejar ou projetar algo), responda SOMENTE com "TAREFA:" seguido de um resumo de uma linha, e nada mais.
 Para qualquer outra coisa (cumprimentos, perguntas, dúvidas, ideias, conversa), responda normalmente e NÃO abra tarefa.
@@ -146,6 +161,8 @@ export class Session {
   private busy = false;
   private commander!: AgentInfo;
   private runAgents = new Map<string, AgentInfo>();
+  /** gravações (write_file/edit_file ok) da execução atual: o resumo só diz "código entregue" se houve alguma */
+  private runWrites = 0;
   private convo: { role: "user" | "commander"; text: string }[] = [];
   private chatUsage: Usage = { input: 0, output: 0, costUsd: 0 };
   private now: () => number;
@@ -316,6 +333,7 @@ export class Session {
   }
 
   private emit(e: CoreEvent, persist = e.type !== "delta") {
+    if (e.type === "tool" && e.status === "ok" && (e.name === "write_file" || e.name === "edit_file")) this.runWrites++;
     const out = persist ? this.store.appendEvent(this.run?.id, e, this.sid) : { ...e, session: this.sid };
     for (const l of this.listeners) l(out);
   }
@@ -565,8 +583,8 @@ export class Session {
         this.say(
           "commander",
           r.confirm
-            ? `O app foi fechado no meio da execução “${clip(run.task, 80)}”.${this.lastActivity(run)} Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
-            : `Retomei a execução “${clip(run.task, 80)}”: o plano já está pronto e aguarda a sua aprovação. Nada foi gasto de novo.`,
+            ? `O app foi fechado no meio da execução “${taskLabel(run.task)}”.${this.lastActivity(run)} Posso retomar de onde parou (${cursorOf(r.checkpoint.root)}): o que já foi concluído não é refeito. Custo até aqui: ${usd(run.totalUsd, run.costEstimated)}. Aprove para retomar ou rejeite para encerrar.`
+            : `Retomei a execução “${taskLabel(run.task)}”: o plano já está pronto e aguarda a sua aprovação. Nada foi gasto de novo.`,
         );
         this.run = undefined;
         this.begin(() => this.execute(run.task, r));
@@ -659,7 +677,7 @@ export class Session {
   }
 
   private interruptedText(run: RunInfo) {
-    return `A execução “${clip(run.task, 80)}” foi interrompida porque o app foi fechado enquanto ela rodava.${this.lastActivity(run)} O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
+    return `A execução “${taskLabel(run.task)}” foi interrompida porque o app foi fechado enquanto ela rodava.${this.lastActivity(run)} O que já foi gerado ficou no histórico (custo até ali: ${usd(run.totalUsd, run.costEstimated)}). Envie a tarefa de novo para refazer.`;
   }
 
   // ---------------------------------------------------------------- conversa e roteamento
@@ -735,6 +753,7 @@ export class Session {
   private async execute(task: string, resume?: Resume) {
     this.abort = new AbortController();
     this.runAgents = new Map();
+    this.runWrites = 0;
     let runId: string;
 
     if (resume) {
@@ -1371,7 +1390,8 @@ export class Session {
         demoFacts: {
           agents: worked.map((a) => ({ name: a.name, model: a.model, cost: usd(a.usage.costUsd, a.usage.estimated) })),
           total: usd(total, anyEst),
-          outcome: "plano aprovado e código entregue",
+          // o resultado sai do que aconteceu de fato (nada gravado = "concluída sem alterações")
+          outcome: this.runWrites > 0 ? `${this.wf.nodes.some((n) => n.type === "approval") ? "plano aprovado e " : ""}código entregue (${this.runWrites} gravação(ões))` : "concluída sem alterações (nenhum arquivo gravado)",
         },
         signal: this.abort?.signal,
         onDelta: (t) => this.emit({ type: "delta", target: "message", id, text: t }),

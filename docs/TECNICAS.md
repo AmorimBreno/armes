@@ -55,7 +55,9 @@ Regras do carregador (a técnica é **recusada** com uma mensagem em `issues` se
 
 Hoje `skill` vale onde estiver ligada; `perfil-agente`, `tool-perfil`, `verificador`, `comando` e `mcp` valem por bancada, pelo campo `tecnicas` da definição (aba Configurar; regras em docs/API.md, "Configurar a bancada"). `fluxo` continua só registrado e medido (a bancada é um nó só). Todos os tipos são medidos, para que a versão nova de uma técnica possa ser comparada antes de virar padrão.
 
-Propostas dos agentes (`propor_skill`, `propor_comando`, `propor_mcp`): ficam pendentes em `<dados>/propostas.json`, fora destas pastas, e só viram técnica quando o usuário aprova; o autor gravado é "proposto pelo agente (…), aprovado por você". MCP aprovado nasce desligado. O cofre não guarda segredos de MCP: só servidores sem chave são aceitos.
+Propostas dos agentes (`propor_skill`, `propor_comando`, `propor_mcp`): ficam pendentes em `<dados>/propostas.json`, fora destas pastas, e só viram técnica quando o usuário aprova; o autor gravado é "proposto pelo agente (…), aprovado por você". MCP aprovado nasce desligado e, pelo cartão do chat, só com a opção explícita "Confirmar instalação do MCP" (o cartão mostra programa, argumentos, ambiente e ferramentas; a decisão sem `messageId` nunca instala MCP). O cofre não guarda segredos de MCP: só servidores sem chave são aceitos. O detector de segredo olha o nome e o valor do `env` **e** cada item de `comando` (comando e MCP): `://usuario:senha@`, `Bearer ...`, `ghp_`/`github_pat_`, `sk-...`, `xox?-`, `AKIA...`, JWT (`eyJ....eyJ...`) e opções `--token=`/`--api-key`/`--password` com valor; recusa com mensagem clara.
+
+Escopo da aprovação: `projeto` grava a técnica (ou skill) e a liga **só naquele projeto** (`projects.extras`: o agente principal das bancadas daquele projeto recebe o comando/MCP ou a skill; outros projetos com a mesma definição não); `bancada` liga na definição (compartilhada; sobe a versão se outros projetos a usam); `global` só quando pedido.
 
 ## Medições
 

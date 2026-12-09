@@ -236,7 +236,7 @@ test("bancada roda com o agente principal, grava só em gravarEm na pasta do pro
   assert.equal(planFileOf(def), "src/PLANO-api.md");
   const wf = benchWorkflow(def);
   const node = wf.nodes[0] as any;
-  assert.deepEqual(node.writePaths, def.agentes.find((a) => a.principal)!.gravarEm);
+  assert.deepEqual(node.writePaths, [...def.agentes.find((a) => a.principal)!.gravarEm!, "artefatos/**"]); // + artefatos HTML
   assert.match(node.system, /01-api-design-rest-openapi/, "índice das skills do agente no prompt");
   assert.match(benchTask({ name: "Pedidos", kind: "web", summary: "", decisions: [] } as any, def, { decisions: [{ q: "Pagamento", a: "Pix", at: 0 }] } as any, ""), /Pagamento: Pix/);
 

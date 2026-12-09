@@ -1,5 +1,6 @@
 /** Respostas simuladas do modo demonstração (sem chave, sem rede). */
 import { fauxText, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
+import { demoArtefatoReply } from "../projects/artefatos-demo.js";
 
 function topic(task: string): string {
   const t = task.trim().replace(/\s+/g, " ");
@@ -28,6 +29,9 @@ const TASK_VERB =
 /** Simula a decisão do orquestrador (chefe do projeto ou Commander): conversar ou abrir um plano de trabalho. */
 function route(msg: string, facts: DemoFacts = {}): string {
   const m = msg.trim();
+  // pedido de painel/tabela/gráfico no chat de um projeto: artefato HTML de exemplo (src/projects/artefatos-demo.ts)
+  const art = facts.context ? demoArtefatoReply(m, facts.context) : undefined;
+  if (art) return art;
   const dia = facts.context ? demoDiagramReply(m, facts.context) : undefined;
   if (dia) return dia;
   const words = m.split(/\s+/).filter(Boolean).length;
@@ -230,10 +234,8 @@ Os casos cobrem o caminho feliz e a entrada vazia citados no plano.`;
   return `Concluí a execução. Resumo:
 
 ${rows || "- (sem dados de agentes)"}
-- Custo total: ${facts.total ?? "—"}.
-- Resultado: ${facts.outcome ?? "ok"}.
-
-A parte cara (raciocínio) ficou só no planejamento; a implementação rodou no modelo barato.`;
+- Custo dos agentes (antes deste resumo): ${facts.total ?? "—"}.
+- Resultado: ${facts.outcome ?? "ok"}.`;
 }
 
 // ---------------------------------------------------------------- agente com ferramentas (L1), modo demo

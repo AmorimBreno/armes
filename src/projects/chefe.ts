@@ -52,7 +52,7 @@ export interface ResumoEstado {
 }
 
 const ESTADO_TXT: Record<string, string> = { idle: "parada", running: "rodando", waiting: "esperando você", done: "concluída" };
-const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído" };
+const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
 const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 
 /** Texto do resumo de estado, sem custo de modelo (tudo derivado do que o núcleo já guarda). */
@@ -60,7 +60,7 @@ export function textoDoResumo(r: Omit<ResumoEstado, "texto">): string {
   const nome = (id?: string) => (id ? (r.bancadas.find((b) => b.id === id)?.nome ?? id) : "");
   const fim = (t: string) => (/[.?!]$/.test(t) ? t : `${t}.`);
   const linhas = [
-    `Estado do projeto ${r.projeto.nome}: ${STATUS_TXT[r.projeto.status] ?? r.projeto.status}${r.projeto.arquivado ? " (arquivado)" : ""}${r.ocupado ? "; o chefe está trabalhando agora" : ""}.`,
+    `Estado do projeto ${r.projeto.nome}: ${STATUS_TXT[r.projeto.status] ?? r.projeto.status}${r.projeto.arquivado && r.projeto.status !== "archived" ? " (arquivado)" : ""}${r.ocupado ? "; o chefe está trabalhando agora" : ""}.`,
     `Bancadas: ${r.bancadas.length ? r.bancadas.map((b) => `${b.nome} ${ESTADO_TXT[b.estado] ?? b.estado} (${b.progresso.done} de ${b.progresso.total} passos)${b.definida ? "" : " sem definição"}`).join("; ") : "nenhuma"}.`,
     `Etapas: ${r.etapas.map((e) => `${e.n} ${e.s === "done" ? "feita" : e.s === "now" ? "em andamento" : "a fazer"}`).join(", ")}.`,
     r.pendencias.length ? fim(`Pendências (esperando o usuário): ${r.pendencias.map((p) => `${p.bancada ? `[${nome(p.bancada)}] ` : ""}${p.q}`).join("; ")}`) : "Pendências: nenhuma.",

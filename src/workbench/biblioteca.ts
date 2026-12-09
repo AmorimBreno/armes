@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
-import { ID_BANCADA, loadBancada, loadBancadas, PAPEIS_BANCADA, type BancadaDef, type BancadaIssue } from "./bancada.js";
+import { ID_BANCADA, loadBancada, loadBancadas, PAPEIS_BANCADA, TIPOS_PROJETO, type BancadaDef, type BancadaIssue } from "./bancada.js";
 
 /**
  * Biblioteca de bancadas com duas fontes (docs/BANCADAS.md, "Editor de bancadas"):
@@ -107,7 +107,7 @@ export function bancadaEmBranco(id: string, nome: string): Record<string, unknow
     icone: "bench",
     versao: 1,
     descricao: "",
-    tipos: [],
+    tipos: [...TIPOS_PROJETO], // serve a todos os tipos até o usuário restringir (senão não dá para anexar)
     etapas: ["Entender o pedido", "Executar", "Conferir o resultado"],
     agentes: [
       {

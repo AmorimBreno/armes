@@ -344,6 +344,29 @@ const OUTSIDE_VAR = /\$\{?(HOME|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|Pro
 /** `.git/hooks`, `.git/config` e `.git/info` executam código no próximo comando git: não podem ser tocados pelo bash. */
 const GIT_INTERNALS = /(^|\/)\.git\/(hooks|config|info)(\/|$)/;
 
+/**
+ * Normaliza um caminho relativo para comparar com nomes protegidos como o Windows compara:
+ * minúsculas, sem ponto/espaço no fim de cada segmento e sem fluxo NTFS (`.git::$INDEX_ALLOCATION`).
+ * `.GIT/hooks`, `.git./config` e `.Armes/x` viram `.git/hooks`, `.git/config` e `.armes/x`.
+ */
+export function normProtected(rel: string): string {
+  return rel
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((s) => s.toLowerCase().replace(/:.*$/, "").replace(/[. ]+$/, (m) => (s === "." || s === ".." ? m : "")))
+    .join("/");
+}
+/** `.armes/` (snapshots, histórico, hooks do repositório sombra) não pode ser tocado pelo agente. */
+const ARMES_DIR = /(^|\/)\.armes(\/|$)/;
+/** Motivo da recusa se `rel` (relativo à raiz) é interno do git ou do Armes; `write` protege o `.git` inteiro. */
+export function protectedPath(rel: string, write: boolean): string | null {
+  const n = normProtected(rel);
+  if (ARMES_DIR.test(n)) return "pasta interna do Armes (.armes)";
+  if (write && /(^|\/)\.git(\/|$)/.test(n)) return "escrita em .git";
+  if (GIT_INTERNALS.test(n)) return ".git/hooks, .git/config ou .git/info";
+  return null;
+}
+
 /** Chaves aceitas em `git -c chave=valor` e `git config chave valor` (o resto pode executar comandos: core.sshCommand, core.pager, alias.*...). */
 const GIT_SAFE_KEYS = /^(user\.(name|email)|color\.[\w.]+|advice\.\w+|init\.defaultbranch|core\.(quotepath|autocrlf|safecrlf|filemode|ignorecase|longpaths|precomposeunicode|eol|whitespace|abbrev)|commit\.(gpgsign|verbose|cleanup)|tag\.gpgsign|pull\.(rebase|ff)|merge\.(conflictstyle|ff)|rebase\.(autosquash|autostash)|diff\.(algorithm|renames|noprefix|mnemonicprefix|context|relative)|log\.(date|decorate|abbrevcommit)|format\.pretty|i18n\.\w+|gc\.auto|maintenance\.auto|fetch\.prune|push\.default|status\.(short|branch)|branch\.autosetuprebase)$/i;
 const GIT_NETWORK = new Set(["clone", "push", "pull", "fetch", "remote", "ls-remote", "submodule", "send-email", "request-pull", "lfs", "archive"]);
@@ -482,7 +505,8 @@ function checkPath(p: string, ctx: BashCtx, glob = true): string | null {
   for (const cwd of ctx.cwds) {
     let real: string;
     try { real = resolveFrom(ctx.rootReal, cwd, p); } catch { return `caminho fora do espaço de trabalho: ${p}`; }
-    if (GIT_INTERNALS.test(relative(ctx.rootReal, real).replace(/\\/g, "/"))) return `bash não pode tocar em .git/hooks, .git/config ou .git/info: ${p}`;
+    const prot = protectedPath(relative(ctx.rootReal, real), false);
+    if (prot) return `bash não pode tocar em ${prot}: ${p}`;
     if (hasGlob) {
       for (const m of expandGlob(cwd, p.replace(/\\/g, "/"))) {
         if (!existsSync(m)) continue;
@@ -755,7 +779,8 @@ export function decideTool(name: string, args: Record<string, unknown>, root: st
   if (name === "write_file" || name === "edit_file") {
     // não deixa o agente adulterar o próprio log de auditoria ou o git
     const rel = relative(realpathSync(root), resolveInside(root, String(args.path))).replace(/\\/g, "/");
-    if (/(^|\/)\.git(\/|$)/.test(rel)) return deny("escrita em .git");
+    const prot = protectedPath(rel, true);
+    if (prot) return deny(prot === "escrita em .git" ? prot : `escrita em ${prot}`);
     if (pol.writePaths && !matchWritePath(rel, pol.writePaths)) return deny(`escrita fora dos caminhos permitidos (${pol.writePaths.join(", ")})`);
   }
   return { action: base, reason: base === "ask" ? `${name} exige aprovação` : "ok" };

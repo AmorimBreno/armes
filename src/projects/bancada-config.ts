@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
@@ -59,8 +59,15 @@ export interface PortaManager {
   salvarBancada(pid: string, b: BenchRow): void;
   workflow(def: BancadaDef, ajuste?: AjusteBancada): WorkflowDef;
   tarefa(r: ProjectRow, def: BancadaDef, b: BenchRow, extra: string): string;
+  /** grava o projeto (extras de escopo `projeto`) */
+  salvarProjeto(r: ProjectRow): void;
+  /** recusa (409) se o projeto chegou ao teto de gasto */
+  checarTeto(r: ProjectRow): void;
   toolDriver?: SessionOptions["toolDriver"];
 }
+
+/** Opção do cartão de MCP: uma confirmação explícita, diferente do "Aprovar" dos outros tipos. */
+export const CONFIRMAR_MCP = "Confirmar instalação do MCP";
 
 const PERFIL_KEYS = ["truncateChars", "verifyBeforeStop", "defaultMaxTurns", "verifyResult", "stablePrefix", "richTools", "parity"] as const;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -85,10 +92,17 @@ export class ConfigBancadas {
   // ---------------------------------------------------------------- ajuste efetivo (o que vale na execução)
 
   /** Ferramentas, skills e técnicas (perfil, perfil de ferramentas, verificador) que valem para um agente da bancada. */
-  ajusteDe(def: BancadaDef, a: AgenteDef): AjusteBancada | undefined {
+  ajusteDe(def: BancadaDef, a: AgenteDef, pid?: string): AjusteBancada | undefined {
     const aj = this.p.ajustes;
     if (!aj) return undefined;
     const skills = aj.skillsDoAgente(def, a);
+    // skills aprovadas com escopo `projeto`: só neste projeto (ficam no projeto, não na definição compartilhada)
+    for (const sid of pid ? this.extrasDe(pid).skills ?? [] : []) {
+      const t = aj.registry.get(sid);
+      if (!t || t.tipo !== "skill" || !aj.ativa(t) || skills.ids.includes(sid)) continue;
+      skills.ids.push(sid);
+      (skills.extras ??= []).push({ nome: t.id, descricao: t.descricao, conteudo: String(t.dados.conteudo ?? "") });
+    }
     let ferramentas = aj.ferramentas(a.papel, toolsOf(a.ferramentas));
     const tb = aj.tecnicasDaBancada(def, a);
     const tp = tb.toolPerfil?.dados as { ferramentas?: ToolName[]; descricoes?: Partial<Record<ToolName, string>> } | undefined;
@@ -117,11 +131,32 @@ export class ConfigBancadas {
     if (aj) {
       const a = def.agentes.find((x) => x.principal);
       const tb = aj.tecnicasDaBancada(def, a);
-      if (tb.comandos.length) out.push(this.toolComando(tb.comandos, projeto));
-      for (const m of tb.mcps) out.push(this.toolMcp(m, projeto));
+      const proj = this.tecnicasDoProjeto(pid);
+      const comandos = [...tb.comandos, ...proj.filter((t) => t.tipo === "comando" && !tb.comandos.some((x) => x.id === t.id))];
+      const mcps = [...tb.mcps, ...proj.filter((t) => t.tipo === "mcp" && !tb.mcps.some((x) => x.id === t.id))];
+      if (comandos.length) out.push(this.toolComando(comandos, projeto));
+      for (const m of mcps) out.push(this.toolMcp(m, projeto));
     }
     if (o.propor !== false && this.propostas) out.push(...this.toolsProposta(pid, bid));
     return out;
+  }
+
+  /** Extras de escopo `projeto` (técnicas e skills aprovadas só para este projeto). */
+  private extrasDe(pid: string): NonNullable<ProjectRow["extras"]> {
+    try {
+      return this.p.projeto(pid).extras ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Comandos e MCP de escopo `projeto` que existem, estão ativos e servem a bancadas. */
+  private tecnicasDoProjeto(pid: string): Tecnica[] {
+    const aj = this.p.ajustes;
+    if (!aj) return [];
+    return (this.extrasDe(pid).tecnicas ?? [])
+      .map((id) => aj.registry.get(id))
+      .filter((t): t is Tecnica => !!t && (t.tipo === "comando" || t.tipo === "mcp") && aj.ativa(t) && t.escopo.includes("bancada"));
   }
 
   private toolComando(comandos: Tecnica[], projeto: string): ExtraTool {
@@ -227,13 +262,16 @@ export class ConfigBancadas {
     const dados = this.validarDados(tipo, args, pid, bancada);
     const pr = this.propostas.add({ tipo, agente: input.agente, escopo: tipo === "agente" ? "bancada" : escopo, projeto: pid, ...(bancada ? { bancada } : {}), motivo, dados }, this.p.now());
     const mid = `prop-${pr.id}`;
+    // MCP: confirmação explícita e distinta (o cartão mostra programa, argumentos e ambiente); skill: o conteúdo inteiro
+    const sim = tipo === "mcp" ? CONFIRMAR_MCP : "Aprovar";
+    const conteudo = tipo === "skill" ? `\n\nConteúdo da skill (leia antes de aprovar):\n\n${String(dados.conteudo ?? "")}` : "";
     this.p.salvarMensagem(pid, {
       id: mid,
       from: "ai",
-      t: `${input.agente} propõe ${this.descrever(pr)}\n\nMotivo: ${motivo}\n\nNada muda até você aprovar.`,
+      t: `${input.agente} propõe ${this.descrever(pr)}${conteudo}\n\nMotivo: ${motivo}\n\nNada muda até você ${tipo === "mcp" ? "confirmar a instalação" : "aprovar"}.`,
       ts: this.p.now(),
       ...(bancada ? { bench: bancada } : {}),
-      ask: { q: `Aprovar ${TIPO_TXT[tipo]} “${String(dados.nome ?? dados.id)}”?`, opts: input.global ? ["Aprovar", "Recusar"] : ["Aprovar", "Editar", "Recusar"], picked: null, kind: "proposal", ref: pr.id, ...(bancada ? { bench: bancada } : {}) },
+      ask: { q: `${tipo === "mcp" ? "Instalar" : "Aprovar"} ${TIPO_TXT[tipo]} “${String(dados.nome ?? dados.id)}”?`, opts: input.global ? [sim, "Recusar"] : [sim, "Editar", "Recusar"], picked: null, kind: "proposal", ref: pr.id, ...(bancada ? { bench: bancada } : {}) },
     } as ProjectMessage);
     pr.mensagem = mid;
     this.propostas.update(pr);
@@ -243,12 +281,25 @@ export class ConfigBancadas {
   /** Texto do cartão: o que muda (no MCP, tudo o que roda: comando, argumentos, ambiente e ferramentas liberadas). */
   private descrever(pr: Proposta): string {
     const d = pr.dados;
-    const onde = pr.escopo === "bancada" ? `na bancada ${pr.bancada}` : pr.escopo === "projeto" ? "neste projeto" : "em todos os projetos";
+    const onde = pr.escopo === "bancada" ? `na bancada ${pr.bancada}${this.usoDaDefinicao(pr)}` : pr.escopo === "projeto" ? "só neste projeto" : "em todos os projetos (global)";
     if (pr.tipo === "skill") return `a skill “${d.nome}” (${onde}): ${d.descricao}`;
     if (pr.tipo === "agente") return `o agente ${d.id} (${d.papel}) ${onde}${Array.isArray(d.gravarEm) ? `, gravando só em ${(d.gravarEm as string[]).join(", ")}` : ""}.`;
     if (pr.tipo === "comando") return `o comando “${d.nome}” (${onde}): \`${(d.comando as string[]).join(" ")}\` em ${d.cwd}, até ${Math.round(Number(d.timeoutMs) / 1000)} s, permissão ${d.permissao}.`;
     const env = Object.entries((d.env as Record<string, string>) ?? {});
     return `o servidor MCP “${d.nome}” (${onde}). Programa: \`${(d.comando as string[])[0]}\`; argumentos: ${(d.comando as string[]).slice(1).map((x) => `\`${x}\``).join(" ") || "nenhum"}; ambiente: ${env.length ? env.map(([k, v]) => `${k}=${v}`).join(", ") : "nenhum"}; ferramentas liberadas: ${(d.ferramentas as string[]).join(", ")}. Roda na pasta do projeto. Aprovado, fica gravado DESLIGADO: ligue depois na aba Configurar.`;
+  }
+
+  /** Escopo bancada edita a definição COMPARTILHADA: o cartão diz quantos projetos a usam e que a versão sobe. */
+  private usoDaDefinicao(pr: Proposta): string {
+    try {
+      const def = this.p.defDe(this.p.bancada(pr.projeto, pr.bancada!));
+      if (!def) return "";
+      const n = this.afetados(def.id).length;
+      const versao = pr.tipo === "skill" ? "" : `; aprovar grava a versão ${def.versao + 1} da definição`;
+      return ` (definição ${def.id}, usada por ${n} projeto${n === 1 ? "" : "s"}${versao})`;
+    } catch {
+      return "";
+    }
   }
 
   /** Valida os campos de cada tipo com o mesmo filtro da aprovação (sanitizador, validador de bancada, tipos do registro). */
@@ -341,23 +392,34 @@ export class ConfigBancadas {
     if (!aj) throw this.p.erro("configurações indisponíveis neste núcleo", 409);
     const d = pr.dados;
     const autor = `${AUTORIA_AGENTE} (${pr.agente}), aprovado por você`;
-    const defs = this.defsDoEscopo(pr);
+    // escopo projeto: NÃO toca na definição compartilhada; fica no registro do projeto (extras)
+    const doProjeto = pr.escopo === "projeto" && pr.tipo !== "agente";
+    const defs = doProjeto ? [] : this.defsDoEscopo(pr);
+    const guardarNoProjeto = (campo: "skills" | "tecnicas", id: string) => {
+      const r = this.p.projeto(pid);
+      const ex = { ...(r.extras ?? {}) };
+      ex[campo] = [...new Set([...(ex[campo] ?? []), id])];
+      r.extras = ex;
+      this.p.salvarProjeto(r);
+    };
     try {
       if (pr.tipo === "skill") {
-        const s = aj.criarSkill({ nome: d.nome, descricao: d.descricao, conteudo: d.conteudo, ...(defs ? { bancadas: defs } : {}) }, autor);
+        const s = aj.criarSkill({ nome: d.nome, descricao: d.descricao, conteudo: d.conteudo, ...(defs?.length ? { bancadas: defs } : {}) }, autor);
         pr.resultado = s.id;
-        if (!defs) aj.patchSkill(s.id, { bancadas: this.p.biblioteca().map((b) => b.id) });
+        if (doProjeto) guardarNoProjeto("skills", s.id);
+        else if (!defs) aj.patchSkill(s.id, { bancadas: this.p.biblioteca().map((b) => b.id) });
       } else if (pr.tipo === "agente") {
+        // agente edita a definição da bancada (compartilhada): como o editor, sobe a versão se outros projetos a usam
         const b = this.p.bancada(pid, pr.bancada!);
         const def = this.p.defDe(b)!;
         const raw = this.validarComAgente(def, d);
-        this.editor!.gravar(raw);
-        this.p.recarregar();
+        this.gravarDefinicao(def.id, raw);
         pr.resultado = `${def.id}/${String(d.id)}`;
       } else {
         const { id, nome, descricao, ...campos } = d;
         aj.registry.criarTecnica({ id, tipo: pr.tipo, versao: 1, nome, descricao, autor, ativa: pr.tipo !== "mcp", escopo: ["bancada"], ...campos }, {}, `${pr.tipo === "mcp" ? "MCP" : "Comando"} proposto pelo agente e aprovado no Armes (docs/TECNICAS.md).`);
-        for (const defId of defs ?? []) this.ligarTecnica(defId, String(id), true);
+        if (doProjeto) guardarNoProjeto("tecnicas", String(id));
+        else for (const defId of defs ?? []) this.ligarTecnica(defId, String(id), true, { novaVersao: true });
         aj.reload();
         pr.resultado = String(id);
       }
@@ -384,10 +446,16 @@ export class ConfigBancadas {
   }
 
   /** Resposta pelo cartão do chat (POST /decision): Aprovar, Recusar ou Editar (Editar não fecha o cartão). */
-  decidirCartao(pid: string, prid: string, answer: string) {
+  decidirCartao(pid: string, prid: string, answer: string, o: { explicita?: boolean } = { explicita: true }) {
     if (answer === "Editar") return { ok: true, editar: prid, bench: this.propostas?.get(prid)?.bancada ?? null };
-    const pr = answer === "Aprovar" ? this.aprovarProposta(pid, prid, { confirmar: true }) : this.recusarProposta(pid, prid);
-    return { ok: true, proposta: pr };
+    if (answer === "Recusar") return { ok: true, proposta: this.recusarProposta(pid, prid) };
+    const tipo = this.propostas?.get(prid)?.tipo;
+    if (tipo === "mcp") {
+      // MCP nunca é aprovado por "última pergunta aberta" nem pelo "Aprovar" genérico: só pela confirmação explícita do cartão
+      if (!o.explicita) throw this.p.erro("MCP: responda pelo cartão da proposta (messageId) com “Confirmar instalação do MCP”", 409);
+      if (answer !== CONFIRMAR_MCP) throw this.p.erro(`MCP: confira programa, argumentos e ambiente e escolha “${CONFIRMAR_MCP}”`, 409);
+    }
+    return { ok: true, proposta: this.aprovarProposta(pid, prid, { confirmar: tipo === "mcp" }) };
   }
 
   private fecharCartao(pr: Proposta, picked: string) {
@@ -511,15 +579,26 @@ export class ConfigBancadas {
   }
 
   /** Liga/desliga uma técnica numa bancada (edita `tecnicas` da definição; embutida vira cópia do usuário). */
-  ligarTecnica(defId: string, tid: string, on: boolean) {
+  ligarTecnica(defId: string, tid: string, on: boolean, o: { novaVersao?: boolean } = {}) {
     const d = this.def(defId);
     const { raw } = lerBancada(d);
     const cur = new Set((raw.tecnicas as string[] | undefined) ?? []);
     if (on) cur.add(tid);
     else cur.delete(tid);
+    if (o.novaVersao) return this.gravarDefinicao(defId, { ...raw, tecnicas: [...cur] });
     const v = this.validar({ ...raw, tecnicas: [...cur] });
     this.ed().gravar(v);
     this.p.recarregar();
+  }
+
+  /**
+   * Grava a definição como o editor faz ao aprovar uma proposta de escopo bancada: usada por projetos, sobe a versão
+   * (arquiva a atual e prende nela as bancadas em andamento); sem projetos, grava direto.
+   */
+  private gravarDefinicao(defId: string, raw: Record<string, unknown>) {
+    const usada = this.afetados(defId).length > 0;
+    const { id: _id, ...resto } = raw;
+    this.salvarBancada(defId, { bancada: resto, ...(usada ? { aplicar: "nova-versao" } : {}) });
   }
 
   /** Definição presa a uma versão arquivada (projeto que escolheu não seguir a nova versão). */
@@ -540,11 +619,12 @@ export class ConfigBancadas {
     const principal = def.agentes.find((a) => a.principal)!;
     const tb = aj?.tecnicasDaBancada(def, principal);
     const liga = new Set(def.tecnicas ?? []);
+    const doProjeto = new Set(this.extrasDe(pid).tecnicas ?? []);
     const tecnicas = (aj?.registry.list() ?? [])
       .filter((t) => ["comando", "mcp", "verificador", "perfil-agente", "tool-perfil"].includes(t.tipo))
       .map((t) => ({
         id: t.id, tipo: t.tipo, nome: t.nome, descricao: t.descricao, autor: t.autor, origem: t.origem, versao: t.versao,
-        ativa: aj!.ativa(t), ligada: liga.has(t.id), agentes: def.agentes.filter((a) => a.tecnicas?.includes(t.id)).map((a) => a.id),
+        ativa: aj!.ativa(t), ligada: liga.has(t.id), ...(doProjeto.has(t.id) ? { soNesteProjeto: true } : {}), agentes: def.agentes.filter((a) => a.tecnicas?.includes(t.id)).map((a) => a.id),
         vale: !!tb?.usadas.includes(t.id),
         ...(t.tipo === "comando" || t.tipo === "mcp" || t.tipo === "verificador" ? { dados: t.dados } : {}),
       }));
@@ -570,7 +650,7 @@ export class ConfigBancadas {
     if (!def) throw this.p.erro("esta bancada ainda não tem definição", 409);
     const t = this.p.ajustes?.registry.get(cid);
     if (!t || t.tipo !== "comando") throw this.p.erro("comando não encontrado", 404);
-    const ligados = this.p.ajustes!.tecnicasDaBancada(def, def.agentes.find((a) => a.principal)).comandos;
+    const ligados = [...this.p.ajustes!.tecnicasDaBancada(def, def.agentes.find((a) => a.principal)).comandos, ...this.tecnicasDoProjeto(pid)];
     if (!ligados.some((x) => x.id === cid)) throw this.p.erro("esse comando não está ligado (ou está desligado) nesta bancada", 409);
     return rodarComando(t, this.p.pasta(r), { audit: this.p.audit, decidedBy: "human", quem: "usuário (aba Configurar)" });
   }
@@ -586,6 +666,9 @@ export class ConfigBancadas {
     const def = this.p.defDe(b);
     if (!def) throw this.p.erro("esta bancada ainda não tem definição", 409);
     if (task !== undefined && (typeof task !== "string" || task.length > 4000)) throw this.p.erro("task precisa ser um texto de até 4000 caracteres");
+    this.p.checarTeto(r); // o teste gasta de verdade: respeita o teto do projeto
+    const origem = this.p.pasta(r);
+    if (!existsSync(origem)) throw this.p.erro("pasta do projeto ausente: ela foi apagada ou movida", 409);
     const key = `${pid}/${bid}`;
     if (this.testes.has(key)) throw this.p.erro("já existe um teste desta bancada rodando", 409);
     this.testes.add(key);
@@ -593,12 +676,27 @@ export class ConfigBancadas {
     const tmp = mkdtempSync(join(tmpdir(), "armes-teste-"));
     const pasta = join(tmp, "projeto");
     try {
-      cpSync(this.p.pasta(r), pasta, { recursive: true, filter: (src) => !["node_modules", ".armes", ".git"].includes(basename(src)) });
+      try {
+        // sem seguir links/junções (nem copiá-los): a cópia só tem o que é de fato da pasta do projeto
+        cpSync(origem, pasta, {
+          recursive: true,
+          filter: (src) => {
+            if (["node_modules", ".armes", ".git"].includes(basename(src).toLowerCase())) return false;
+            try {
+              return !lstatSync(src).isSymbolicLink();
+            } catch {
+              return false;
+            }
+          },
+        });
+      } catch {
+        throw this.p.erro("não consegui copiar a pasta do projeto para o teste", 409);
+      }
       const snap = await createSnapshot(pasta, `antes do teste: ${bid}`);
       const a = def.agentes.find((x) => x.principal)!;
       const aj = this.p.ajustes;
       const cfg = aj?.cfgPara(this.p.cfg, { papel: a.papel, tier: a.tier, ...(a.modelo ? { modelo: a.modelo } : {}) }) ?? this.p.cfg;
-      const s = new Session(cfg, this.p.workflow(def, this.ajusteDe(def, a)), this.p.makeLlm(cfg), this.p.store, {
+      const s = new Session(cfg, this.p.workflow(def, this.ajusteDe(def, a, pid)), this.p.makeLlm(cfg), this.p.store, {
         project: pasta,
         sessionId: testeSessionId(pid, bid),
         permissionMode: r.permissionMode,

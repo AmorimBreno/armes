@@ -12,6 +12,16 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 /** Pastas que nunca aparecem na árvore (nem são lidas por `readProjectFile`). */
 export const TREE_IGNORE = new Set([".git", ".armes", "node_modules"]);
 
+/** Nome como o Windows compara: minúsculas, sem ponto/espaço no fim e sem fluxo NTFS (`.ARMES.`, `.Git::$DATA`). */
+export function normName(name: string): string {
+  return name.toLowerCase().replace(/:.*$/, "").replace(/[. ]+$/, "");
+}
+/** `.git` em qualquer nível ou `.armes`/`node_modules` na raiz, sem diferenciar maiúsculas. */
+function isProtected(parts: string[]): boolean {
+  const n = parts.map(normName);
+  return TREE_IGNORE.has(n[0]) || n.includes(".git") || n.includes(".armes");
+}
+
 export interface TreeNode {
   name: string;
   type: "dir" | "file";
@@ -39,7 +49,7 @@ export function safeResolve(root: string, rel: string): { abs: string; rel: stri
   const parts = rel.split(/[\\/]+/).filter((p) => p && p !== ".");
   if (parts.some((p) => p === "..")) throw new ProjectFileError("caminho com .. não é aceito", 403);
   if (!parts.length) throw new ProjectFileError("informe o caminho do arquivo (path)");
-  if (TREE_IGNORE.has(parts[0]) || parts.includes(".git")) throw new ProjectFileError("pasta protegida", 403);
+  if (isProtected(parts)) throw new ProjectFileError("pasta protegida", 403);
   const base = resolve(root);
   let cur = base;
   for (const p of parts) {
@@ -51,6 +61,8 @@ export function safeResolve(root: string, rel: string): { abs: string; rel: stri
       throw new ProjectFileError("arquivo não encontrado", 404);
     }
     if (st.isSymbolicLink()) throw new ProjectFileError("links simbólicos não são seguidos", 403);
+    // link físico: o mesmo conteúdo pode estar fora da pasta (ex.: `mklink /H x C:\fora\segredo`)
+    if (st.isFile() && st.nlink > 1) throw new ProjectFileError("arquivo com link físico não é servido", 403);
   }
   // defesa extra (junções no Windows nem sempre aparecem como link): o caminho real precisa ficar dentro da pasta
   const real = realpathSync(cur);
@@ -76,7 +88,7 @@ export function listTree(root: string, opts: { maxDepth?: number; maxItems?: num
       return [];
     }
     entries = entries
-      .filter((e) => !TREE_IGNORE.has(e.name) && !e.isSymbolicLink() && (e.isDirectory() || e.isFile()))
+      .filter((e) => !TREE_IGNORE.has(normName(e.name)) && !e.isSymbolicLink() && (e.isDirectory() || e.isFile()))
       .sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
     const out: TreeNode[] = [];
     for (const e of entries) {

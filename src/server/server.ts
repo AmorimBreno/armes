@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, normalize, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { AuditLog } from "../agent/permissions.js";
 import { Ajustes, AjustesError } from "../ajustes/index.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
@@ -14,6 +15,7 @@ import { ProjectFileError } from "../projects/files.js";
 import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manager.js";
 import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
+import { artefatosApi } from "./artefatos-api.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -92,24 +94,80 @@ export function sameToken(given: string, expected: string): boolean {
 
 const isLoopback = (a: string | undefined) => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 
+/** Chaves de provedores e ferramentas que NÃO valem quando o núcleo roda com token local (a chave só vem pelo POST). */
+const PROVIDER_KEY = /(_API_KEY|_APIKEY)$|^(ARMES_OPENROUTER_KEY|HF_TOKEN|HUGGINGFACE_TOKEN)$/i;
+export function providerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (!PROVIDER_KEY.test(k)) out[k] = v;
+  return out;
+}
+
+/** Sessão sem o caminho absoluto da pasta do projeto (`project` vira só o nome da pasta). */
+const hidePath = <T extends { project?: string }>(s: T): Omit<T, "project"> & { projectName?: string } => {
+  const { project, ...rest } = s;
+  return { ...rest, ...(project ? { projectName: basename(project) } : {}) };
+};
+
+/** Corpo JSON: o tipo de mídia (antes do `;`) precisa ser exatamente application/json (`application/jsonXX` não vale). */
+export const isJsonType = (ct: unknown) => String(ct ?? "").split(";")[0].trim().toLowerCase() === "application/json";
+
+/**
+ * Abre o banco para conferir se é legível. Ilegível (corrompido, não é SQLite): move para `<arquivo>.corrompido-<ts>`
+ * (com -wal/-shm) e devolve o aviso; o núcleo cria um banco novo e sobe. `:memory:` e arquivo novo passam direto.
+ */
+export function abrirOuRecuperarBanco(dbPath: string, now = Date.now()): string | undefined {
+  if (dbPath === ":memory:" || !existsSync(dbPath)) return undefined;
+  try {
+    const db = new DatabaseSync(dbPath);
+    try {
+      const r = db.prepare("PRAGMA quick_check").get() as Record<string, unknown> | undefined;
+      const v = r ? String(Object.values(r)[0]) : "ok";
+      if (v !== "ok") throw new Error(v);
+    } finally {
+      db.close();
+    }
+    return undefined;
+  } catch (e) {
+    const dest = `${dbPath}.corrompido-${now}`;
+    try {
+      renameSync(dbPath, dest);
+      for (const ext of ["-wal", "-shm"]) if (existsSync(dbPath + ext)) renameSync(dbPath + ext, dest + ext);
+    } catch (e2) {
+      throw new Error(`banco ilegível e não consegui movê-lo: ${e2 instanceof Error ? e2.message : String(e2)}`);
+    }
+    const msg = `o banco estava ilegível (${e instanceof Error ? e.message : String(e)}) e foi guardado como ${basename(dest)}; um banco novo foi criado (projetos e histórico antigos ficam no arquivo guardado)`;
+    console.error(`[armes] ${msg}`);
+    return msg;
+  }
+}
+
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
   if (opts.workflow) cfg.workflow = opts.workflow;
   const wf = loadWorkflow(cfg);
   const mode = opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined);
-  // a chave do OpenRouter fica só nesta variável (memória); o Llm a recebe como ambiente próprio, sem tocar no process.env
+  const coreToken = (opts.coreToken ?? process.env.ARMES_CORE_TOKEN ?? "").trim() || undefined;
+  // a chave do OpenRouter fica só nesta variável (memória); o Llm a recebe como ambiente próprio, sem tocar no process.env.
+  // Com token local (app de desktop), chaves de provedor herdadas do ambiente são IGNORADAS: a chave só vem pelo POST,
+  // então "remover a chave" desliga o modo real de verdade.
+  const baseEnv = coreToken ? providerEnv(process.env) : process.env;
   let apiKey = opts.openrouterKey ?? process.env.ARMES_OPENROUTER_KEY ?? undefined;
-  const envWithKey = (k: string | undefined) => (k ? { ...process.env, OPENROUTER_API_KEY: k } : process.env);
+  const envWithKey = (k: string | undefined) => (k ? { ...baseEnv, OPENROUTER_API_KEY: k } : baseEnv);
+  // hasKey = há uma chave que o modelo de fato usa: a do app (POST) ou, sem token e fora do demo, a do ambiente
+  const hasKey = () => !!apiKey || (llmMode !== "demo" && !!baseEnv.OPENROUTER_API_KEY);
   const llm = new Llm(cfg, mode, { env: envWithKey(apiKey) });
   let llmMode = llm.mode;
   const dbPath = opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db");
+  // banco corrompido não derruba a subida: vai para armes.db.corrompido-<ts> e um banco novo nasce (aviso em /api/health)
+  const avisos: string[] = [];
+  const aviso = abrirOuRecuperarBanco(dbPath);
+  if (aviso) avisos.push(aviso);
   const store = new Store(dbPath);
   // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
   const audit = new AuditLog(dbPath);
   const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
   session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
-  const coreToken = (opts.coreToken ?? process.env.ARMES_CORE_TOKEN ?? "").trim() || undefined;
 
   // configurações do usuário (modelos, ferramentas, skills, técnicas) e medições das execuções
   const dataDir = resolve(opts.dataDir ?? process.env.ARMES_DATA_DIR ?? (dbPath === ":memory:" ? resolve(ROOT, ".armes") : dirname(dbPath)));
@@ -128,6 +186,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
     userBancadasDir: resolve(dataDir, "bancadas"),
     propostasFile: resolve(dataDir, "propostas.json"),
+    artefatosGlobaisDir: resolve(dataDir, "artefatos-globais"),
     chatWorkflow: loadGraphFile(resolve(ROOT, opts.projectWorkflow ?? process.env.ARMES_PROJECT_WORKFLOW ?? "workflows/plan-and-build.yaml")),
     audit,
     ...(opts.askTimeoutMs !== undefined ? { askTimeoutMs: opts.askTimeoutMs } : {}),
@@ -178,7 +237,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (!/^\/api\/(projects|bancadas|usage|health|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
-      if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
+      if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
       return readJson(req);
     };
     const only = (...m: string[]) => {
@@ -187,7 +246,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
     if (p === "/api/health") {
       only("GET");
-      json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: !!apiKey, projects: projects.list(true).length });
+      json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: hasKey(), projects: projects.list(true).length, ...(avisos.length ? { avisos } : {}) });
       return true;
     }
     if (p === "/api/config/key") {
@@ -201,10 +260,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           const plain = new Llm(cfg, mode, { env: envWithKey(undefined) });
           llmMode = plain.mode;
           session.setLlm(plain);
-          json(res, 200, { ok: true, mode: llmMode, hasKey: false });
+          json(res, 200, { ok: true, mode: llmMode, hasKey: hasKey() });
         } catch (e) {
           // ARMES_MODE=live sem chave: o núcleo fica sem modelo até a chave voltar
-          json(res, 200, { ok: true, hasKey: false, warning: e instanceof Error ? e.message : String(e) });
+          json(res, 200, { ok: true, hasKey: hasKey(), warning: e instanceof Error ? e.message : String(e) });
         }
         return true;
       }
@@ -230,6 +289,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       return true;
     }
     if (await bancadasApi({ method, p, res, projects, body, json })) return true;
+    if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (p === "/api/bancadas") {
       only("GET");
       json(res, 200, projects.library());
@@ -305,7 +365,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         only("GET", "PUT");
         if (method === "GET") json(res, 200, projects.board(id));
         else {
-          if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
+          if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
           json(res, 200, projects.saveBoard(id, await readJson(req, BOARD_BODY_LIMIT)));
         }
         return true;
@@ -426,9 +486,15 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const origin = req.headers.origin;
+    // Host válido = 127.0.0.1:<porta> ou localhost:<porta>. Sem token, outro Host (DNS rebinding: evil.com resolvendo
+    // para 127.0.0.1) é recusado; com ou sem token, "mesma origem" só vale com Host válido.
+    const myPort = (server.address() as { port?: number } | null)?.port;
+    const host = String(req.headers.host ?? "").toLowerCase();
+    const hostOk = host === `127.0.0.1:${myPort}` || host === `localhost:${myPort}`;
+    if (!coreToken && !hostOk) return json(res, 403, { error: "cabeçalho Host não permitido (use 127.0.0.1 ou localhost com a porta do núcleo)" });
     // Só aceita a própria página (mesma origem), o app Electron (sem Origin) ou o Vite em dev.
     if (origin) {
-      const same = origin === `http://${req.headers.host}`;
+      const same = hostOk && origin === `http://${host}`;
       if (!same && !DEV_ORIGIN.test(origin) && origin !== DESKTOP_ORIGIN) return json(res, 403, { error: "origem não permitida" });
       res.setHeader("access-control-allow-origin", origin);
       res.setHeader("access-control-allow-headers", "content-type, last-event-id, x-armes-token");
@@ -460,7 +526,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     try {
       if (url.pathname === "/api/info") return json(res, 200, session.info());
 
-      if (req.method === "GET" && url.pathname === "/api/sessions") return json(res, 200, session.sessions());
+      // rotas antigas: sem o caminho absoluto da pasta (só o nome dela)
+      if (req.method === "GET" && url.pathname === "/api/sessions") return json(res, 200, session.sessions().map(hidePath));
 
       if (url.pathname === "/events") {
         // ?session=<id>: só os eventos dessa sessão, com `seq` (e `id:`) numerado dentro dela; sem ele, o log global
@@ -492,7 +559,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
 
       if (req.method === "POST") {
-        if (!String(req.headers["content-type"] ?? "").startsWith("application/json"))
+        if (!isJsonType(req.headers["content-type"]))
           return json(res, 415, { error: "use application/json" });
         const body = await readBody(req);
         if (url.pathname === "/api/message") {
@@ -530,12 +597,14 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         const resume = url.pathname.match(/^\/api\/sessions\/([^/]+)\/resume$/);
         if (resume) {
           const r = session.resumeSession(decodeURIComponent(resume[1]));
-          if (r.ok) return json(res, 200, r);
+          if (r.ok) return json(res, 200, { ...r, session: hidePath(r.session) });
           return json(res, r.reason === "busy" ? 409 : 404, { ok: false, error: r.reason === "busy" ? "há uma execução em andamento" : "sessão não encontrada" });
         }
         return json(res, 404, { error: "não encontrado" });
       }
 
+      // /api/* que não existe: 404 em JSON (nunca o HTML do app com 200)
+      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return json(res, 404, { error: "rota não encontrada" });
       // arquivos estáticos da UI
       const rel = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
       let file = join(uiDir, rel);

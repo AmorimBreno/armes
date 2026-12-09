@@ -40,6 +40,22 @@ O app de desktop (`desktop/`) sobe o núcleo do Armes (`src/server/main.ts`, doc
 
 Já consome `armesDesktop.core` / `coreToken` (trabalho do front: `design/catalogo/components/app/core-link.js`).
 
+### 6. Artefatos HTML: protocolo `armes-artefato://` (`desktop/src/artefatos.cjs`)
+
+Desenho completo: `docs/ARTEFATOS.md`.
+
+- **Registro**: `armes-artefato` é registrado como esquema privilegiado (`standard`, `secure`) no mesmo `registerSchemesAsPrivileged` do `armes`. O `protocol.handle` é ligado depois do `armes`.
+- **Endereço**: `armes-artefato://<projeto>.<id>/[?v=n]`, ou `global.<id>` para o chat global.
+- **Caminho do conteúdo**: o processo principal busca `GET /api/(projects/<projeto>|global)/artefatos/<id>/conteudo` no núcleo com `x-armes-token`. A página e o artefato nunca veem o token.
+- **Resposta do protocolo**: CSP sem rede (idêntica a `CSP_ARTEFATO` do núcleo, conferido por teste) mais `sandbox allow-scripts`, `nosniff`, `no-referrer` e `no-store`. O protocolo injeta a ponte de altura, que manda só `postMessage({ armesArtefato: 1, tipo: "altura", altura })`.
+- **CSP da página principal**: ganhou `frame-src armes-artefato:`. Os pedidos de permissão (câmera, notificações...) vindos desses quadros, inclusive de origem `null`, são negados.
+- **Preload**: `armesDesktop.artefato = { protocol: true, abrirNoNavegador(ref), exportar(ref) }`, com `ref = { projeto, id, versao? }`.
+  - IPC `armes:artefato:abrir`: aviso, cópia temporária com a CSP numa `<meta>`, `shell.openPath`.
+  - IPC `armes:artefato:exportar`: diálogo de salvar.
+  - Os dois só respondem à página `armes://app/`.
+- **No front**: o `<iframe sandbox="allow-scripts">` fica sem `allow-same-origin`, logo com origem opaca (`artefato-embed.js`).
+- **Verificação**: `node tools\smoke.mjs` (demo, sem chaves) apresenta um artefato de teste e mede de dentro do quadro: o script roda, a origem é `null`, `parent.document` e `localStorage` falham, e o `fetch` externo é barrado pela CSP (`connect-src`).
+
 ## Como verificar
 
 ```powershell

@@ -10,7 +10,7 @@ Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `al
 |---|---|
 | Ação por ferramenta | `tools.read_file / list_dir / write_file / edit_file / bash`: `allow`, `ask` ou `deny` |
 | Caminhos das ferramentas de arquivo | `resolveInside`: resolve com `realpath` do ancestral existente mais próximo, então link simbólico ou junção para fora é barrado; rejeita byte nulo, `..` que escapa, outra unidade do Windows e, em **qualquer SO**, caminho no estilo Windows (`C:\`, `C:/`, `\\servidor`) |
-| Escrita | só dentro do espaço de trabalho; `.git` (inclusive em subpastas) é protegido |
+| Escrita | só dentro do espaço de trabalho; `.git` (inclusive em subpastas) e **todo `.armes/**`** são protegidos. A comparação é a do Windows: sem diferenciar maiúsculas, sem ponto/espaço no fim do segmento e sem fluxo NTFS (`.GIT/hooks`, `.git./config`, `.Armes/x`, `.git::$INDEX_ALLOCATION` caem na mesma regra; `normProtected`/`protectedPath` em `src/agent/permissions.ts`) |
 | `bash`: tokenização | divide em comandos simples por `;`, `&&`, `\|\|`, `\|`, quebra de linha, `( )` e `{ }`; respeita aspas simples, duplas e ANSI-C (`$'\x2f'` é decodificado); trata here-doc (`<<EOF`, `<<'EOF'`, `<<-EOF`), here-string (`<<<`), redirecionamentos (`>`, `>>`, `>\|`, `&>`, `2>`, `<`, `<>`), `$(...)`, crase e `<(...)` (o conteúdo vira comando próprio) |
 | `bash`: normalização | expansão de chaves (`{cat,/etc/passwd}`), substituição de variáveis atribuídas no próprio comando (`a=cu; b=rl; $a$b`), NFKC para homóglifos de compatibilidade (`／etc`, `ｃｕｒｌ`, `．．`) e remoção de caracteres invisíveis; comando com letra não ASCII (`сurl` cirílico) e controle bidirecional são barrados |
 | `bash`: caminhos | toda palavra (e o valor de `--opcao=`, `-o/x`, `VAR=a:b`) precisa cair dentro do espaço de trabalho, a partir da raiz **e** de cada destino de `cd`/`pushd` do comando; globs (`lin*/x`, `.e*`) são expandidos como o shell faria e cada resultado é checado (pega link simbólico e `.env`); caminho do Windows é barrado em qualquer SO; `~`, `$HOME`, `$TMPDIR`, `%VAR%`, `cd` sem destino e `cd -` são barrados; `$VAR/...` ou `$(...)/...` desconhecido também |
@@ -18,11 +18,19 @@ Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `al
 | `bash`: rede | desligada por padrão: `curl`, `wget`, `nc`, `ssh`, `certutil`, `/dev/tcp`, `git clone/push/pull/fetch/ls-remote/submodule`, `npm/pnpm/yarn/bun install/view/exec/config`, `pip install`, `python -m pip/http.server`, `npx -y` e `npx pacote@versão`, `uv`, `go get`, `cargo install` |
 | `bash`: código inline | `node -e/-p`, `python -c`, `perl -e`, `ruby -e`, `php -r`, `awk` e código pela entrada padrão (here-doc, here-string) são analisados por padrões: rede, `child_process`/`subprocess`/`os.system`, leitura do ambiente, `eval`/`exec`/`__import__`, decodificação (`b64decode`, `fromCharCode`, `\x..`); literais de caminho no código (`'/root/x'`, `'../x'`, `'.env'`) passam pela mesma regra de caminhos; código mandado por pipe para um interpretador sem script é barrado; script gravado e executado no mesmo comando é analisado como código inline |
 | `bash`: ofuscação | `$(...)` com `base64`, `printf`, `rev`, `tr`, `sed`, `xxd` etc. (texto transformado vira argumento) é barrado; `base64 ... \| sh`, `$IFS`, `${!X}` também |
-| `bash`: git | `git -c` só com chaves inofensivas (`user.name`, `color.*`...); `core.sshCommand`, `core.pager`, `core.fsmonitor`, `alias.*` e o resto são barrados; `git config` de chave perigosa, `--global`/`--system`; `rebase -x`, `bisect run`, `difftool`, `credential`, transporte `ext::`; o bash não pode tocar `.git/hooks`, `.git/config` nem `.git/info` |
+| `bash`: git | `git -c` só com chaves inofensivas (`user.name`, `color.*`...); `core.sshCommand`, `core.pager`, `core.fsmonitor`, `alias.*` e o resto são barrados; `git config` de chave perigosa, `--global`/`--system`; `rebase -x`, `bisect run`, `difftool`, `credential`, transporte `ext::`; o bash não pode tocar `.git/hooks`, `.git/config`, `.git/info` nem nada em `.armes/` (mesma comparação sem maiúsculas/ponto final da escrita): `printf ... > .armes/snapshots.git/hooks/post-commit` é barrado |
 | `bash`: variáveis | atribuir `LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS`, `GIT_SSH_COMMAND` (e outras `GIT_*`), `PYTHONSTARTUP`, `CDPATH`, `HOME`, `*_PROXY`, `npm_config_*` é barrado; `GIT_PAGER`/`PAGER`/`EDITOR` só aceitam `cat`/`less`/`true` |
 | `bash`: outros | `find -exec` tem o subcomando analisado; `sed` com `e`/`w`/`r`; `tar --to-command`, `-P`, `-I`; `ps e` (ambiente dos processos); `rm -rf` amplo |
 | Segredos | variáveis `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` (e minúsculas `_key`, `_token`) no comando e arquivos `.env*`, `.ssh`, `id_rsa`, `.npmrc`, `.netrc`, `.aws`, `.kube/config`, `.pem` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
 | Limites | tempo (padrão 25 s, depois `SIGKILL`) e saída (1 MB, cortada) |
+
+### Snapshots (repositório sombra `.armes/snapshots.git`)
+
+O git dos snapshots (`src/workbench/git-snapshot.ts`) roda no processo do núcleo, então nada que o agente consiga plantar ali pode executar código:
+
+- `-c core.hooksPath=NUL` (`/dev/null` fora do Windows), `-c core.fsmonitor=false`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=NUL` e todas as outras `GIT_*` do ambiente removidas: nenhum hook nem config global/do sistema vale.
+- O `config` do repositório sombra é **regravado** com um conteúdo fixo a cada uso (filtros `clean`/`smudge`, `fsmonitor`, aliases plantados somem).
+- Links simbólicos e junções do Windows (pontos de reparse) **nunca são seguidos**: o snapshot os exclui (o conteúdo de fora não entra no repositório sombra); a restauração os remove sem entrar (só o link; o destino não é tocado), confere cada segmento com `lstat` antes de apagar ou reescrever e recusa caminho cujo pai real saia da pasta do projeto. Teste com junção real em `test/git-snapshot.test.ts`.
 
 Duas políticas prontas:
 - `DEFAULT_POLICY`: `rm`, `mv`, `cp`, `git`, `npm`, `npx`, `pnpm`, `yarn` e `pip` pedem aprovação (`ask`).
@@ -85,6 +93,7 @@ Verificados à mão; todos passam como `allow` hoje:
 - **Opções que mudam o diretório** (`git -C src`, `make -C`, `tar -C`): o destino é checado, mas os caminhos relativos seguintes continuam sendo avaliados a partir da raiz.
 - **Corrida (TOCTOU)**: a checagem acontece antes da execução; um processo em segundo plano pode trocar um arquivo por link entre a checagem e o uso.
 - `cd src && cd ..` é barrado (falso bloqueio aceito: a política avalia `..` também a partir da raiz).
+- **Nome curto 8.3 do Windows** (`GIT~1`, `ARMES~1`) não é normalizado pela regra de `.git`/`.armes`; o `config` regravado e os hooks desligados do repositório sombra continuam valendo como segunda camada.
 - Sem namespace de rede, sem cgroups e sem sistema de arquivos virtual.
 
 ## Sandbox de SO: item futuro (avaliação, não implementado)

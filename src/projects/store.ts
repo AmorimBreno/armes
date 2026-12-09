@@ -10,7 +10,7 @@ import type { TipoProjeto } from "../workbench/bancada.js";
  * sessões do `Store` (`projeto:<id>:chat`, `projeto:<id>:bancada:<bid>`); aqui fica o que é do projeto.
  */
 
-export type ProjectStatus = "draft" | "running" | "waiting" | "done";
+export type ProjectStatus = "draft" | "running" | "waiting" | "done" | "archived";
 export type BenchState = "idle" | "running" | "waiting" | "done";
 
 export interface ProjectRow {
@@ -32,6 +32,11 @@ export interface ProjectRow {
   toolsChars: number;
   /** chefe do projeto: instruções do usuário somadas ao prompt padrão do chefe (src/projects/chefe.ts) */
   chefe?: { instrucoes?: string };
+  /**
+   * Técnicas e skills aprovadas com escopo `projeto` (propostas dos agentes): valem só para as bancadas DESTE projeto.
+   * Ficam aqui, não na definição da bancada (que é compartilhada com outros projetos).
+   */
+  extras?: { tecnicas?: string[]; skills?: string[] };
 }
 
 /** Pergunta aberta: aprovação do plano, permissão de ferramenta, menu de próximos passos ou pergunta simples. */
@@ -68,6 +73,8 @@ export interface ProjectMessage {
   /** diagrama apresentado nesta mensagem (o front mostra o cartão "Ver diagrama"); `diagrams` quando há mais de um */
   diagram?: DiagramRef;
   diagrams?: DiagramRef[];
+  /** artefato HTML apresentado nesta mensagem (cartão "Ver artefato"; src/projects/artefatos.ts) */
+  artefato?: { id: string; projectId: string; titulo: string; versao: number; benchId?: string; chars?: number };
 }
 
 export interface DiagramRef {
@@ -106,6 +113,10 @@ export interface BenchRow {
   lastRun?: { id: string; status: string; reason?: string; endedAt?: number };
   /** presa a uma versão arquivada da definição (o usuário editou a bancada criando uma nova versão; ver ConfigBancadas) */
   versaoFixa?: number;
+  /** a última execução terminou `done` sem gravar nada (nenhuma gravação e a pasta igual ao snapshot de antes) */
+  semAlteracoes?: boolean;
+  /** a pasta foi restaurada para este snapshot depois da última execução (estado e progresso voltaram a "não concluída") */
+  restaurado?: { id: string; label: string; at: number };
 }
 
 const J = (v: unknown) => JSON.stringify(v);
@@ -120,6 +131,11 @@ const P = <T>(s: string | null | undefined, d: T): T => {
 
 export class ProjectStore {
   private db: DatabaseSync;
+
+  /** A mesma conexão, para módulos com tabelas próprias no arquivo dos projetos (src/projects/artefatos.ts). */
+  get conexao(): DatabaseSync {
+    return this.db;
+  }
 
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -146,10 +162,12 @@ export class ProjectStore {
       );
     `);
     // coluna do chefe do projeto: bancos antigos ganham a coluna (já existente = erro ignorado)
-    try {
-      this.db.exec("ALTER TABLE projects ADD COLUMN chefe TEXT");
-    } catch {
-      /* já existe */
+    for (const col of ["chefe", "extras"]) {
+      try {
+        this.db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
+      } catch {
+        /* já existe */
+      }
     }
   }
 
@@ -208,9 +226,9 @@ export class ProjectStore {
   updateProject(p: ProjectRow) {
     this.db
       .prepare(
-        `UPDATE projects SET name=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=? WHERE id=?`,
+        `UPDATE projects SET name=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=? WHERE id=?`,
       )
-      .run(p.name, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars, p.chefe ? J(p.chefe) : null, p.id);
+      .run(p.name, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars, p.chefe ? J(p.chefe) : null, p.extras ? J(p.extras) : null, p.id);
   }
 
   getProject(id: string): ProjectRow | undefined {
@@ -242,6 +260,7 @@ export class ProjectStore {
       filesChars: r.files_chars ?? 0,
       toolsChars: r.tools_chars ?? 0,
       ...(r.chefe ? { chefe: P(r.chefe, {}) } : {}),
+      ...(r.extras ? { extras: P(r.extras, {}) } : {}),
     };
   }
 

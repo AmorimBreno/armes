@@ -100,10 +100,13 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 
 ## Regras gerais
 
-- Corpo JSON (`content-type: application/json`, senão 415), objeto, até 64 KB (senão 413). Mensagem do chat: até 20 mil caracteres.
-- Erros: `{ "error": "mensagem em português" }` com 400 (entrada), 403 (caminho recusado, chave fora do processo local), 404, 405 (método), 409 (estado: arquivado, bancada rodando, pergunta já respondida), 413, 415, 500 (`erro interno`, sem detalhes).
-- Nenhuma resposta traz caminho absoluto da máquina: o projeto aparece pelo `slug` (a pasta é `<ARMES_PROJECTS_DIR>/<slug>`).
+- Corpo JSON (`content-type: application/json`, com `; charset=...` opcional; o tipo precisa ser **exatamente** esse, `application/jsonXX` dá 415), objeto, até 64 KB (senão 413). Mensagem do chat: até 20 mil caracteres.
+- Erros: `{ "error": "mensagem em português" }` com 400 (entrada), 403 (caminho recusado, chave fora do processo local, Host inválido), 404, 405 (método), 409 (estado: arquivado, bancada rodando, pergunta já respondida, restauração em andamento, pasta do projeto ausente, teto de gasto), 413, 415, 500 (`erro interno`, sem detalhes).
+- `/api/*` que não existe: **404 JSON** `{ "error": "rota não encontrada" }` (nunca o HTML do app).
+- Nenhuma resposta traz caminho absoluto da máquina: o projeto aparece pelo `slug` (a pasta é `<ARMES_PROJECTS_DIR>/<slug>`). As rotas antigas `GET /api/sessions` e `POST /api/sessions/:id/resume` trazem só `projectName` (o nome da pasta), não o caminho.
+- **Host** (contra DNS rebinding): sem token, só `127.0.0.1:<porta>` e `localhost:<porta>` são aceitos (outro Host: 403). Com ou sem token, "mesma origem" só vale com Host válido.
 - Origem aceita: a própria página, o Vite em dev e `armes://app` (app de desktop). Sem `Origin` (processo local) também.
+- Banco ilegível na subida (corrompido, não é SQLite): é movido para `armes.db.corrompido-<ts>` (com `-wal`/`-shm`), um banco novo é criado e o aviso sai em `GET /api/health` (`avisos`).
 
 ## Projetos
 
@@ -116,13 +119,13 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | `DELETE /api/projects/:id` | arquiva (para o que estiver rodando; nada é apagado) → `{ ok, archived: true, project }` |
 | `GET /api/projects/:id/tree` | `{ tree, truncated, count }` |
 | `GET /api/projects/:id/file?path=src/x.ts` | `{ path, size, content, truncated }` (texto, até 256 KB) |
-| `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link, `.git`/`.armes`: 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
+| `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link simbólico/junção, arquivo com link físico (`nlink > 1`), `.git`/`.armes`/`node_modules` sem diferenciar maiúsculas nem ponto/espaço final (`.ARMES/x`, `sub/.Git./config`): 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
 | `GET /api/projects/:id/board` | quadro (whiteboard) do projeto: `{ board, updatedAt, rev }`; `board: null` (rev 0) enquanto nada foi gravado. Arquivado também lê |
 | `PUT /api/projects/:id/board` | `{ board }` com o JSON que o BoardApp serializa (`{ v: 1, n, pan: {x,y}, z, items[], folders[], objs[], ... }`) → `{ ok, updatedAt, rev }`; `{ board: null }` limpa. Confere só a forma de cima (versão, listas, vista, `id`/`kind`/`spec`/`x`/`y` dos itens); o resto é do front. Corpo até 5 MB (413). 400 forma inválida ou JSON quebrado; 415 sem `application/json`; 404 projeto; 409 arquivado. A gravação troca a linha inteira numa instrução do SQLite (tabela `project_boards`): nunca fica meio escrita. Sem evento SSE |
 | `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe) |
 | `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões) |
-| `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }` |
-| `POST /api/projects/:id/benches/:bid/restore` | `{ snapshotId }` (um dos `benches[].snapshots[].id` desta bancada) → 200 `{ ok, restored, removed, backup?, bench }`. Volta a **pasta inteira** do projeto para o snapshot; antes tira o snapshot `antes de restaurar: …` (`backup`; restaurar ele desfaz). 400 sem `snapshotId`; 404 projeto, bancada ou snapshot (de outra bancada também é 404); 409 projeto arquivado, bancada rodando/esperando, outra bancada ou o chat ocupado, ou outra restauração em andamento; 500 se o git falhar |
+| `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }`. A execução nova zera o progresso (etapas). 409: bancada rodando, restauração em andamento, teto de gasto, **pasta do projeto ausente** (sem caminho na mensagem) e **Parar/arquivar durante o snapshot de antes** (o início é desfeito: a bancada volta ao estado anterior e nenhuma sessão começa) |
+| `POST /api/projects/:id/benches/:bid/restore` | `{ snapshotId }` (um dos `benches[].snapshots[].id` desta bancada) → 200 `{ ok, restored, removed, backup?, bench }`. Volta a **pasta inteira** do projeto para o snapshot; antes tira o snapshot `antes de restaurar: …` (`backup`; restaurar ele desfaz). 400 sem `snapshotId`; 404 projeto, bancada ou snapshot (de outra bancada também é 404); 409 projeto arquivado, bancada rodando/esperando, outra bancada ou o chat ocupado, ou outra restauração em andamento; 500 se o git falhar. Durante a restauração, `POST .../messages` e `.../start` dão 409. Depois dela: `files` de cada bancada = os que ainda existem no disco; a bancada restaurada volta a `idle` (se estava `done`), com o progresso zerado e `restaurado: { id, label, at }`. Links e junções da pasta nunca são seguidos: são removidos (só o link) e nada é gravado ou apagado do outro lado (docs/PERMISSOES.md) |
 | `POST /api/projects/:id/stop` | para chat e bancadas do projeto → `{ ok, discarded }` |
 | `GET /api/projects/:id/events` | SSE do projeto (abaixo) |
 
@@ -131,7 +134,7 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 ```json
 {
   "id": "p-1a2b3c4d", "slug": "loja-da-ana", "name": "Loja da Ana", "kind": "web",
-  "status": "draft|running|waiting|done", "summary": "...", "createdAt": 1765200000000, "updatedAt": 1765200000000,
+  "status": "draft|running|waiting|done|archived", "summary": "...", "createdAt": 1765200000000, "updatedAt": 1765200000000,
   "archived": false, "permissionMode": "acceptEdits",
   "ctx": 4.2, "ctxParts": { "sistema": 0.4, "conversa": 0.1, "arquivos": 2.5, "ferramentas": 1.2 },
   "cost": { "total": 0.0123, "parts": [["API", 0.0101], ["Chat", 0.0022]] },
@@ -143,7 +146,8 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
     "decisions": [{ "q": "Como o cliente paga?", "a": "Pix" }], "files": ["src/PLANO-api.md"], "diagrams": [],
     "pending": { "q": "Permitir write_file em db/x.sql?", "opts": ["Permitir", "Negar"], "kind": "permission", "ref": "…", "work": "…" },
     "snapshots": [{ "id": "…", "label": "antes: bancada api", "at": 1765200000000 }],
-    "lastRun": { "id": "a1b2c3d4", "status": "done" }
+    "lastRun": { "id": "a1b2c3d4", "status": "done" },
+    "semAlteracoes": true, "restaurado": { "id": "…", "label": "antes: bancada api", "at": 1765200000000 }
   }],
   "steps": [{ "n": "Escopo", "s": "done" }, { "n": "API", "s": "now", "b": "api" }, { "n": "Integração", "s": "todo" }, { "n": "Entrega", "s": "todo" }],
   "decisions": [{ "q": "Aprovar o plano antes de executar no projeto?", "a": "Aprovar" }],
@@ -153,6 +157,10 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 ```
 
 - `benches`: as do tipo (web: Front-end, Banco de dados, API; mobile: Interface, API, Publicação; hardware: Esquemático, Firmware, Placa). Todas têm definição na biblioteca `bancadas/` (`definida: true`, etapas da definição). A **Interface** do mobile usa a definição `front-end` (id da instância `interface`, nome "Interface"; mapeamento em `BANCADAS_DO_TIPO`, `src/projects/manager.ts`). Sem definição (biblioteca alterada) → `definida: false`, sem etapas, e iniciar responde 409; ao subir, instâncias de projetos antigos acompanham a biblioteca (ganham ou perdem a definição; as etapas só mudam se a bancada está parada).
+- `status`: `archived` para projeto arquivado (o Parar já foi chamado: nunca aparece `running`/`waiting`).
+- `benches[].semAlteracoes`: a última execução terminou `done` sem gravar nada (nenhum `write_file`/`edit_file` e a pasta igual ao snapshot de antes); `lastRun.reason` = "concluída sem alterações", os agentes ficam "Concluído sem alterações" e o chat ganha um aviso. `benches[].restaurado`: a pasta voltou para esse snapshot depois da última execução.
+- `benches[].versao` e `steps` acompanham a definição quando a bancada está parada ou concluída (ex.: "aplicar a todos" no editor); bancada concluída continua com as etapas marcadas.
+- O menu inicial ("Por onde você quer começar?") fecha (`picked: "—"`) no primeiro uso do chat ou quando uma bancada começa; não fica como pendência eterna.
 - `steps` é derivado das bancadas (regra de `app-data.js` `stepsOf`): Escopo, uma por bancada, Integração, Entrega.
 - `cost`: gasto **real** das sessões do núcleo (`runs` + conversa) de cada bancada que já rodou e do Chat.
 - `ctx`: estimativa por caracteres (~4 por token, janela de 200 mil tokens); arquivos e ferramentas contam só a execução atual.
@@ -191,7 +199,7 @@ Cada projeto tem o seu **chefe** (o chat do projeto); o **chat global** fica for
 | `GET /api/global` | `{ id, busy, messages, projetos: [{ id, nome, status, arquivado, chefe, bancadas, rodando, pendencias, custo }], custo }` (o cartão de estado do painel) |
 | `GET /api/global/messages` (ou `/chat`) | mensagens do chat global |
 | `POST /api/global/messages` (ou `/chat`) | `{ text }` → 202; a resposta chega pelo SSE. 409 se já está respondendo. |
-| `POST /api/global/decision` | `{ messageId?, answer }`: responde a pergunta aberta (repasse: `Confirmar`/`Cancelar`; proposta global: `Aprovar`/`Recusar`) |
+| `POST /api/global/decision` | `{ messageId?, answer }`: responde a pergunta aberta (repasse: `Confirmar`/`Cancelar`; proposta global: `Aprovar`/`Recusar`; MCP: `Confirmar instalação do MCP`/`Recusar`, **só com `messageId`**: sem ele, 409) |
 | `POST /api/global/stop` | interrompe a resposta em curso |
 | `GET /api/global/events` | SSE (`Last-Event-ID` ou `?after=`): `message` (gravado, com `seq`), `state` `{ busy }` e `usage` `{ custo }`; todos com `scope: "global"` |
 
@@ -203,7 +211,7 @@ Sessão própria (id fixo `projeto:$global:chat`, mensagens guardadas sob o pseu
 - `repassar_ao_chefe(projeto, texto)`: **não repassa direto**: abre uma pergunta Confirmar/Cancelar. Só com Confirmar o texto vai ao chat daquele projeto como `Do chat global: <texto>` (o chefe sabe que veio de fora).
 - `propor_*` do chat global: só escopo `global` (sem bancada, sem `propor_agente`) e a proposta fica sempre pendente.
 
-No modo real, o modelo do chat global pede ferramentas em texto (`FERRAMENTA: nome {json}`, até 4 rodadas). O custo real entra em `GET /api/usage` numa parte `global` (somada ao total). O projeto se acha por id, slug ou nome.
+No modo real, o modelo do chat global pede ferramentas em texto (`FERRAMENTA: nome {json}`, até 4 rodadas). O custo real entra em `GET /api/usage` numa parte `global` (somada ao total). O projeto se acha por id, slug ou nome, exato ou por **palavra inteira** (o projeto "App" não casa dentro de "aplicativo"); mais de um candidato → pede para escolher; nenhum → "projeto não encontrado".
 
 ```bash
 curl -s localhost:4317/api/projects/p-1a2b3c4d/resumo
@@ -227,6 +235,23 @@ curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application
 | `tool` | `bench?`, `name`, `status`, `path?`, `ms` (ferramenta terminou) |
 | `delta` | ao vivo, sem `seq`: `bench?`, `target` (`message`\|`agent`), `id`, `text` (`start: true` abre uma resposta); nunca traz o bloco do diagrama |
 | `diagram` | `projectId`, `benchId`, `diagram` (contrato no topo deste arquivo) |
+| `artefato` | `projectId`, `benchId?`, `artefato` (resumo: `id`, `titulo`, `versao`, `origem`, `tamanho`, `avisos?`...); também no SSE do global (`projectId: "$global"`). Ver "Artefatos HTML" abaixo |
+
+## Artefatos HTML
+
+Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem rede no app. Desenho completo, segurança e limites: `docs/ARTEFATOS.md`. Código: `src/projects/artefatos.ts`, `src/server/artefatos-api.ts`. As mesmas rotas existem em `/api/projects/:id/artefatos…` e em `/api/global/artefatos…`:
+
+| Rota | Resposta |
+|---|---|
+| `GET …/artefatos` | `{ artefatos: [...] }` (resumos, mais recente primeiro) |
+| `GET …/artefatos/:aid` | o resumo + `versoes: [{ versao, criadoEm, tamanho, restauradaDe? }]` |
+| `GET …/artefatos/:aid/conteudo[?v=n]` | `text/html` com `content-security-policy` (CSP do artefato + `sandbox allow-scripts`), `nosniff`, `no-referrer`, `no-store`, `x-armes-artefato-versao` |
+| `POST …/artefatos/:aid/restaurar` | `{ versao }` → `{ artefato }` (versão nova com aquele conteúdo; 409 se já é a atual, 404 se não existe) |
+| `GET …/artefatos/:aid/exportar[?v=n]` | o HTML como anexo (`<id>-v<n>.html`) |
+
+- `GET /api/projects/:id` traz `artefatos` (resumos). Mensagens com artefato trazem `artefato: { id, projectId, titulo, versao, benchId?, chars? }`.
+- Como chegam: ferramenta `apresentar_artefato(caminho, titulo)` nas bancadas que gravam (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chefe e do chat global. O bloco sai do texto e nunca aparece nos `delta`.
+- Erros: 400 (caminho ou HTML inválido), 404, 405, 409 (limite de 50 por projeto, projeto arquivado, restaurar a atual), 413 (acima de 2 MB depois de embutir CSS/JS/imagens/bibliotecas).
 
 ## Biblioteca, uso, saúde e chave
 
@@ -234,7 +259,7 @@ curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application
 |---|---|
 | `GET /api/bancadas` | `{ bancadas: [{ id, nome, nomeCurto, icone, descricao, versao, origem, sobrepoe?, tecnicas?, projetos, tipos, etapas, skills?, agentes: [{ id, papel, principal, tier, modelo?, ferramentas, gravarEm?, skills? }] }], issues }` |
 | `GET /api/usage` | `{ total, nucleo, global, projects: [{ id, name, archived, total, parts }] }` (`nucleo` = sessão principal, fora dos projetos; `global` = chat global, só custo real) |
-| `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, projects }` (nunca a chave) |
+| `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, projects, avisos? }` (nunca a chave). `hasKey` = há uma chave que o modelo de fato usa: a enviada pelo app ou, **sem** token e fora do demo, a do ambiente. Com token (app de desktop), chaves de provedor herdadas do ambiente (`OPENROUTER_API_KEY`, `*_API_KEY`...) são ignoradas: a chave só vem pelo POST, e "remover a chave" desliga de fato o modo real. `avisos`: ex. banco corrompido guardado na subida |
 | `POST /api/config/key` | `{ key: "sk-or-..." }` só de 127.0.0.1 e **sem** `Origin` (processo principal do app); guarda só em memória → `{ ok, mode, hasKey }` |
 | `DELETE /api/config/key` | mesma regra; esquece a chave (a pessoa removeu do cofre) → `{ ok, mode, hasKey: false }` |
 
@@ -264,21 +289,26 @@ Código: `src/projects/bancada-config.ts` (`ProjectManager.config`), rotas em `s
 | `PUT /api/bancadas/:id` | `{ bancada, aplicar?: "todos"\|"nova-versao" }`. Validada pelo carregador (o mesmo da biblioteca), gravada de forma atômica em `<dados>/bancadas/<id>/bancada.yaml` e recarregada (sessões ociosas se refazem). Usada por N projetos e sem `aplicar` → 409 com `projetosAfetados`. `nova-versao` sobe `versao`, arquiva a atual em `<dados>/bancadas/<id>/versoes/<n>/` e prende nela as instâncias que já rodaram (`versaoFixa`) |
 | `GET /api/projects/:id/benches/:bid/config` | tudo da aba: `bench`, `definicao` (como o GET acima), `catalogo`, `papeis`, `ferramentas`, `skills` (com os agentes desta bancada), `tecnicas` (comando, mcp, verificador, perfil-agente, tool-perfil: `ativa`, `ligada`, `vale`, `dados`), `faltando`, `propostas`, `ultimoTeste` |
 | `POST /api/projects/:id/benches/:bid/comandos/:cid` | roda um comando ligado e ativo (o clique é a aprovação; auditado como humano) → `{ ok, exit, saida, truncada, tempoEsgotado, ms }` |
-| `POST /api/projects/:id/benches/:bid/testar` | `{ task? }`: "Testar esta bancada" → `{ ok, status, custo, ms, arquivos, resultado, snapshot, tarefa }`; um teste por bancada por vez (409) |
+| `POST /api/projects/:id/benches/:bid/testar` | `{ task? }`: "Testar esta bancada" → `{ ok, status, custo, ms, arquivos, resultado, snapshot, tarefa }`; um teste por bancada por vez (409); 409 também com o teto de gasto do projeto atingido (o valor sai com a precisão certa: `US$ 0.001`, não `US$ 0.00`) e com a pasta do projeto ausente |
 | `GET /api/projects/:id/propostas` | `{ propostas }` (pendentes primeiro) |
 | `PATCH /api/projects/:id/propostas/:prid` | `{ dados }`: edita uma pendente (mesma validação da proposta) |
-| `POST /api/projects/:id/propostas/:prid/aprovar` | `{ dados?, confirmar? }`: MCP exige `confirmar: true` (400 sem ele) |
+| `POST /api/projects/:id/propostas/:prid/aprovar` | `{ dados?, confirmar? }`: MCP exige `confirmar: true` (400 sem ele). Pelo cartão do chat, o MCP tem a opção própria **“Confirmar instalação do MCP”** (no lugar de “Aprovar”) e o cartão mostra programa, argumentos, ambiente e ferramentas; `POST .../decision` (projeto ou global) **sem `messageId`** nunca instala MCP (409) |
 | `POST /api/projects/:id/propostas/:prid/recusar` | `{ motivo? }` |
 
 **Embutida × sua**: as bancadas do repositório (`bancadas/`) são somente leitura. Salvar uma (ou ligar uma técnica nela) grava a cópia do usuário com o mesmo id em `<dados>/bancadas`, que passa a valer no lugar dela (`sobrepoe: true`); apagar a pasta da cópia volta à do Armes. `skills.dir` relativo de uma cópia resolve na biblioteca embutida.
 
 **Comandos** (`tipo: comando`, docs/TECNICAS.md): o Armes roda, não o modelo. O agente principal recebe a ferramenta `rodar_comando({ id })` (só os comandos ligados e ativos da bancada). Permissão: modo planejar nega; `permissao: livre` ou modo autônomo rodam; nos outros casos o pedido vira pergunta de permissão no chat ("Permitir tool: …"). Sem shell, `cwd` dentro do projeto, ambiente sem variáveis com cara de chave, tempo limite com término da árvore de processos, saída cortada (16 000 caracteres, começo e fim) e uma linha `rodar_comando` na auditoria por execução. No Windows, `.cmd`/`.bat` (ex.: `npm`) não rodam sem shell: use `node <script>` ou o executável.
 
-**Propostas**: o chat do projeto e o agente principal de cada bancada têm `propor_skill`, `propor_agente`, `propor_comando` e `propor_mcp`. Cada uma grava uma proposta `pendente` em `<dados>/propostas.json` (fora do registro: pendente nunca vale), com autoria "proposto pelo agente", escopo `bancada`\|`projeto`\|`global` (padrão: o menor, onde a conversa acontece) e um cartão Aprovar/Editar/Recusar no chat (`ask.kind: "proposal"`, `ref` = id da proposta; "Editar" deixa o cartão aberto e devolve `{ editar, bench }`, o app abre a aba Configurar). Aprovar: skill passa pelo sanitizador e é ligada nas bancadas do escopo; agente passa pelo validador da bancada (nunca principal, nunca `chefe`, `gravarEm` só dentro do que o principal já grava ou `.scratch/**`) e entra na definição; comando é gravado ativo e ligado nas bancadas do escopo; MCP é gravado **desligado** (ligar é outro passo: `PATCH /api/tecnicas/:id { ativa: true }` ou "Ligar no Armes" na aba).
+**Propostas**: o chat do projeto e o agente principal de cada bancada têm `propor_skill`, `propor_agente`, `propor_comando` e `propor_mcp`. Cada uma grava uma proposta `pendente` em `<dados>/propostas.json` (fora do registro: pendente nunca vale), com autoria "proposto pelo agente", escopo `bancada`\|`projeto`\|`global` (padrão: o menor, onde a conversa acontece) e um cartão Aprovar/Editar/Recusar no chat (`ask.kind: "proposal"`, `ref` = id da proposta; "Editar" deixa o cartão aberto e devolve `{ editar, bench }`, o app abre a aba Configurar). Aprovar: skill passa pelo sanitizador; agente passa pelo validador da bancada (nunca principal, nunca `chefe`, `gravarEm` só dentro do que o principal já grava ou `.scratch/**`) e entra na definição; comando é gravado ativo; MCP é gravado **desligado** (ligar é outro passo: `PATCH /api/tecnicas/:id { ativa: true }` ou "Ligar no Armes" na aba). O cartão da skill mostra o conteúdo inteiro antes de aprovar.
 
-**MCP**: só servidores stdio locais e sem segredos. `env` com nome ou valor com cara de chave e qualquer `segredos` são recusados: o cofre do app guarda só a chave do OpenRouter, então não há onde guardar chaves de MCP (lacuna conhecida). Aprovado e ligado, o agente principal recebe `mcp_<id>({ ferramenta, argumentos })`, que sobe o servidor na pasta do projeto, com ambiente mínimo, e só chama as ferramentas liberadas (`StdioMcpRunner`, `src/tecnicas/mcp.ts`, atrás da interface `McpRunner`). Modo planejar nega.
+**Escopo** (onde a aprovação vale):
+- `projeto`: vale **só naquele projeto**. A skill/o comando/o MCP vai para o registro do projeto (`projects.extras`), nunca para a definição da bancada, que é compartilhada; outro projeto com a mesma definição não recebe. Na aba Configurar a técnica aparece com `soNesteProjeto: true`.
+- `bancada`: edita a **definição** (vale para todo projeto que a usa). O cartão diz “definição X, usada por N projetos; aprovar grava a versão V+1” e a aprovação sobe a versão como o editor (`aplicar: "nova-versao"`: arquiva a atual e prende nela as bancadas em andamento). O agente proposto é sempre deste escopo.
+- `global`: só quando pedido explicitamente (o chat global só propõe global): skill em todas as bancadas; comando/MCP gravado sem ligar em nenhuma.
 
-**Testar esta bancada**: copia a pasta do projeto (sem `node_modules`, `.git`, `.armes`) para uma pasta temporária, tira snapshot dela, roda o agente principal lá com o ajuste atual (sessão `projeto:<id>:teste:<bid>`, pedidos de permissão negados na hora, sem `propor_*`) e apaga a cópia. O projeto não muda; o custo entra como "Teste: <bancada>" no custo do projeto.
+**MCP**: só servidores stdio locais e sem segredos. `env` com nome ou valor com cara de chave, qualquer `segredos` e, em comando e MCP, argumento com segredo (`://usuario:senha@`, `Bearer ...`, `ghp_...`, `sk-...`, JWT `eyJ...`, `--token=...`/`--api-key x`) são recusados com mensagem clara: o cofre do app guarda só a chave do OpenRouter, então não há onde guardar chaves de MCP (lacuna conhecida). Aprovado e ligado, o agente principal recebe `mcp_<id>({ ferramenta, argumentos })`, que sobe o servidor na pasta do projeto, com ambiente mínimo, e só chama as ferramentas liberadas (`StdioMcpRunner`, `src/tecnicas/mcp.ts`, atrás da interface `McpRunner`). Modo planejar nega.
+
+**Testar esta bancada**: copia a pasta do projeto (sem `node_modules`, `.git`, `.armes`, e sem seguir nem copiar links simbólicos e junções: um link para fora não vira 500 nem traz conteúdo de fora) para uma pasta temporária, tira snapshot dela, roda o agente principal lá com o ajuste atual (sessão `projeto:<id>:teste:<bid>`, pedidos de permissão negados na hora, sem `propor_*`) e apaga a cópia. O projeto não muda; o custo entra como "Teste: <bancada>" no custo do projeto.
 
 **Técnicas por bancada**: `tecnicas: [ids]` na definição liga comando, MCP, verificador, perfil de agente e perfil de ferramentas àquela bancada. Perfil de agente e de ferramentas: o ligado na bancada; sem nenhum ligado, o primeiro ativo do registro (padrão global, hoje `perfil-v17`). O perfil muda turnos, corte de saída, verificação antes de parar, prefixo estável e ferramentas ricas do agente principal; o perfil de ferramentas restringe as ferramentas e troca as descrições. Verificador: só o ligado; `comando` vira o `check` do nó (rodado pelo núcleo ao fim, com `maxTentativas`) e `regra` entra no `system`. `fluxo` continua só registrado e medido (a bancada é um nó só; trocar o grafo por bancada fica para depois). `defaultReasoning` do perfil é ignorado.
 
