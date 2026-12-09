@@ -9,6 +9,7 @@ const { pathToFileURL } = require("node:url");
 const keystore = require("./keystore.cjs");
 const draft = require("./draft.cjs");
 const { createCore } = require("./core.cjs");
+const updater = require("./updater.cjs"); // atualizações pelo GitHub Releases (confere SHA-256; só instala com o clique do usuário)
 const artefatos = require("./artefatos.cjs"); // protocolo armes-artefato:// (artefatos HTML isolados)
 
 const TEST = process.env.ARMES_TEST === "1";
@@ -311,6 +312,7 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     ipcMain.handle("armes:win:state", (e) => (fromApp(e) && win && !win.isDestroyed() ? { maximized: win.isMaximized() } : { maximized: false }));
     draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
+    updater.register({ app, net, ipcMain, shell, getWindow: () => win, fromApp, test: TEST });
     artefatos.register({ protocol, net, ipcMain, shell, dialog, getCore: () => core, getWindow: () => win, fromApp });
     setupSession();
     buildMenu();

@@ -279,6 +279,10 @@
   }
   /* a seção da chave só existe no app de desktop (o preload do Electron expõe window.armesDesktop); a página nunca lê a chave de volta */
   const keyApi = () => (window.armesDesktop && window.armesDesktop.key) || null;
+  /* atualizações: só no app instalado (o preload expõe armesDesktop.update; em desenvolvimento o estado é "off") */
+  const updApi = () => (window.armesDesktop && window.armesDesktop.update) || null;
+  const updSection = () => (!updApi() ? "" : `<section class="sec" aria-labelledby="h-upd"><h2 id="h-upd">Atualizações</h2><p class="sub">O Armes procura versões novas sozinho, mas só instala quando você mandar. Seus projetos e a chave não são tocados.</p>
+        <div class="row"><div><strong id="upd-st" role="status">Verificando…</strong><small id="upd-sm"></small></div><div class="acts"><button type="button" id="upd-ck">Verificar agora</button><button type="button" id="upd-go" hidden>Baixar e instalar</button></div></div></section>`);
   const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
         <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
         <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? A IA deixa de responder até você adicionar outra chave.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
@@ -320,7 +324,7 @@
   }
   function geralTab(panel, clean) {
     panel.innerHTML = `<section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
-      ${keySection()}
+      ${keySection()}${updSection()}
       <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o chat global (fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
       <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p>
         <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
@@ -357,6 +361,20 @@
       return show;
     };
     /* chave do OpenRouter: estado, trocar (abre o modal da primeira abertura) e remover com confirmação em linha */
+    if (updApi()) {
+      let gone2 = false; clean.push(() => { gone2 = true; });
+      const paintUpd = (s) => {
+        if (gone2 || !$("#upd-st") || !s) return;
+        const T = { off: ["Atualizações desligadas nesta versão.", "Só o app instalado se atualiza."], idle: ["Versão " + s.current, ""], checking: ["Procurando versão nova…", ""], current: ["Você está na versão mais recente (" + s.current + ").", ""], available: ["Nova versão " + s.version + " disponível", "Você está na " + s.current + "."], downloading: ["Baixando a versão " + s.version + "…", s.progress ? Math.round(s.progress * 100) + "%" : ""], ready: ["Abrindo o instalador…", "O Armes fecha e volta já atualizado."], error: ["Não consegui atualizar.", s.error || ""] };
+        const t = T[s.state] || T.idle; $("#upd-st").textContent = t[0]; $("#upd-sm").textContent = t[1];
+        $("#upd-ck").disabled = s.state === "off" || s.state === "checking" || s.state === "downloading" || s.state === "ready";
+        $("#upd-go").hidden = s.state !== "available";
+      };
+      clean.push(updApi().onStatus(paintUpd));
+      updApi().status().then(paintUpd).catch(() => {});
+      $("#upd-ck").onclick = () => { updApi().check().then(paintUpd).catch(() => {}); };
+      $("#upd-go").onclick = () => { $("#upd-go").hidden = true; updApi().install().catch(() => {}); };
+    }
     let askKey = null;
     if (keyApi()) {
       let gone = false, hasKey = false; clean.push(() => { gone = true; });
@@ -365,7 +383,7 @@
         let s = null; try { s = await keyApi().status(); } catch (e) { s = null; }
         if (gone || !$("#key-st")) return;
         hasKey = !!(s && s.hasKey);
-        $("#key-st").textContent = !s ? "Não consegui ler o estado da chave." : hasKey ? `Chave salva, termina em ${s.last4}` : s.available === false ? "O Windows não liberou o cofre de senhas." : "Sem chave: as respostas da IA são simuladas";
+        $("#key-st").textContent = !s ? "Não consegui ler o estado da chave." : hasKey ? `Chave salva, termina em ${s.last4}` : s.available === false ? "O Windows não liberou o cofre de senhas." : "Sem chave: a IA não responde";
         $("#key-sm").textContent = !s ? "" : hasKey ? (s.verified ? "Conferida no OpenRouter." : "Salva sem conferir: não havia internet na hora.") : s.available === false ? "Sem o cofre, a chave não pode ser guardada com segurança." : "Adicione a chave para o Armes conversar com os modelos.";
         const ch = $("#key-ch"); ch.disabled = !s || s.available === false; ch.textContent = hasKey ? "Trocar chave…" : "Adicionar chave…";
         const rm = $("#key-rm"); rm.hidden = !hasKey; if (!hasKey) { $("#key-c").hidden = true; }
