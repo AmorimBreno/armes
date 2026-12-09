@@ -1,4 +1,6 @@
-/* Armes · GlobalChat: o único chat com a IA (protótipo, IA mockada por palavras-chave).
+/* Armes · GlobalChat: o chat do CHEFE DO PROJETO (cada projeto tem o seu; o nome do módulo ficou por compatibilidade).
+   O chat global de verdade (fora dos projetos, consulta os chefes) é outro módulo: global-panel.js (ArmesGlobal).
+   Sem núcleo (protótipo), a IA é mockada por palavras-chave.
    Requer: app/app-data.js. Usa se existirem: shared/icons.js (ArmesIcons), agents/agents-kit.js (ArmesAgents, blob do
    assistente), diagrams/diagram-embed.js (DiagramEmbed, mini prévia). CSS: global-chat.css.
 
@@ -122,19 +124,19 @@
     const floating = o.mode === "floating", uid = ++seq;
     const root = document.createElement("section");
     root.className = "gchat " + (floating ? "gchat--floating is-boot" : "gchat--docked");
-    root.setAttribute("aria-label", "Chat com a IA");
+    root.setAttribute("aria-label", "Chat com o chefe do projeto");
     root.innerHTML =
       '<div class="gc-head"><span class="gc-blob" data-blob></span>' +
-      '<div class="gc-title"><strong data-name></strong><span>Assistente</span></div>' +
+      '<div class="gc-title"><strong data-name></strong><span data-gc-role>Chefe do projeto</span></div>' +
       '<button class="gc-stop" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar o chat e as bancadas deste projeto">' + ico("stop", 16) + "<span>Parar</span></button>" +
       '<button class="gc-ib" type="button" data-new aria-label="Nova conversa" title="Nova conversa" aria-expanded="false" aria-controls="gcn-' + uid + '"' + (LIVE() ? " hidden" : "") + ">" + ico("plus") + "</button>" +
-      (floating ? '<button class="gc-ib" type="button" data-close aria-label="Fechar chat" title="Fechar (Esc)">' + ico("close") + "</button>" : "") + "</div>" +
+      (floating ? '<button class="gc-ib" type="button" data-close aria-label="Fechar o chat do chefe do projeto" title="Fechar (Esc)">' + ico("close") + "</button>" : "") + "</div>" +
       '<div class="gc-confirm" id="gcn-' + uid + '" data-confirm hidden role="group" aria-label="Confirmar nova conversa"><span>Começar uma nova conversa? A conversa atual será apagada.</span><div class="gc-confirm__acts"><button type="button" class="is-primary" data-new-yes>Apagar e começar</button><button type="button" data-new-no>Cancelar</button></div></div>' +
       '<div class="gc-log" role="log" aria-live="polite" aria-label="Mensagens" tabindex="0" data-log></div>' +
       '<div class="gc-note" data-note role="status" hidden></div>' +
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
-      '<textarea rows="1" data-input placeholder="Pergunte ou peça algo" aria-label="Mensagem para a IA"></textarea>' +
+      '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
       '<div class="gc-row"><span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>' +
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form></div>";
     host.appendChild(root);
@@ -273,10 +275,10 @@
       const p = proj(), c = st.conv, msgs = p ? p.messages : [], want = [];
       const lt = liveTyping();
       if (LIVE()) {
-        if (!msgs.length && !lt) { emptyEl.innerHTML = "<h3>Como posso ajudar" + (p ? " em " + esc(p.name) : "") + "?</h3><p>Peça um plano, uma explicação ou uma mudança no projeto. A resposta aparece aqui.</p>"; want.push(emptyEl); }
+        if (!msgs.length && !lt) { emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>"; want.push(emptyEl); }
         else { msgs.forEach((m) => want.push(nodeFor(m))); if (lt) { typEl.textContent = lt; want.push(typEl); } }
       } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
-        emptyEl.innerHTML = "<h3>Como posso ajudar" + (p ? " em " + esc(p.name) : "") + "?</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
+        emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
         want.push(emptyEl);
       } else {
         msgs.forEach((m) => want.push(nodeFor(m)));
@@ -332,6 +334,9 @@
       const p = proj(), busy = !!(st.conv && st.conv.busy);
       if (LIVE()) stopBtn.hidden = !(p && AD.core.busy(p.id));
       $("[data-name]").textContent = p ? p.name : "Sem projeto";
+      /* com quem se fala: rótulo visível e nome acessível (o chat global é outro painel, com o rótulo "Chat global") */
+      $("[data-gc-role]").textContent = p ? "Chefe do projeto · " + p.name : "Chefe do projeto";
+      root.setAttribute("aria-label", p ? "Chat com o chefe do projeto " + p.name : "Chat com o chefe do projeto");
       newBtn.disabled = busy || !(p && p.messages.length);
       if (newBtn.disabled && !confirmEl.hidden) askNew(false);
       sugg();

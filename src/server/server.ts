@@ -175,7 +175,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   /** Rotas novas (projetos, bancadas, uso, saúde, chave). Devolve false se a rota não é delas. */
   async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const p = url.pathname;
-    if (!/^\/api\/(projects|bancadas|usage|health|config|settings|tecnicas)(\/|$)/.test(p)) return false;
+    if (!/^\/api\/(projects|bancadas|usage|health|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
       if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
@@ -235,6 +235,28 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       json(res, 200, projects.library());
       return true;
     }
+    if (p === "/api/global" || p.startsWith("/api/global/")) {
+      // chat global (fora dos projetos): consulta os chefes; nunca escreve em pasta de projeto (docs/API.md)
+      const g = projects.global;
+      if (p === "/api/global") {
+        only("GET");
+        json(res, 200, g.view());
+      } else if (p === "/api/global/messages" || p === "/api/global/chat") {
+        only("GET", "POST");
+        if (method === "GET") json(res, 200, { messages: g.messages(), busy: g.isBusy });
+        else json(res, 202, g.send((await body()).text));
+      } else if (p === "/api/global/decision") {
+        only("POST");
+        json(res, 200, g.decide(await body()));
+      } else if (p === "/api/global/stop") {
+        only("POST");
+        json(res, 200, g.stop());
+      } else if (p === "/api/global/events") {
+        only("GET");
+        sse(req, res, (after) => g.history(after), (fn) => g.subscribe(fn));
+      } else throw new HttpError(404, "rota não encontrada");
+      return true;
+    }
     if (p === "/api/usage") {
       only("GET");
       json(res, 200, projects.usage());
@@ -246,7 +268,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|benches\/([^/]+)\/(start|restore)))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|benches|benches\/([^/]+)\/(start|restore)))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -301,6 +323,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "stop":
         only("POST");
         json(res, 200, projects.stop(id));
+        return true;
+      case "resumo":
+        // resumo de estado do chefe do projeto (derivado, sem custo de modelo)
+        only("GET");
+        json(res, 200, projects.resumo(id));
+        return true;
+      case "benches":
+        // anexa uma bancada da biblioteca ao projeto ({ id }), com a validação do tipo
+        only("POST");
+        json(res, 201, projects.addBench(id, await body()));
         return true;
       case "events":
         only("GET");

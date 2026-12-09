@@ -169,15 +169,26 @@ test("importador do Armes: monta o seed, grava num banco temporário, é idempot
   assert.ok(existsSync(join(r.dir, "referencias", "01-blob-toolbar.png")));
   assert.match(readFileSync(join(r.dir, ".gitignore"), "utf8"), /\.armes\//);
 
-  assert.equal(importArmes({ db }).status, "ja-existe");
+  // definições das bancadas do Armes criadas na biblioteca do usuário (<dados>/bancadas = pasta do banco)
+  assert.ok(r.definicoes.includes("nucleo") && r.definicoes.includes("harness"));
+  assert.ok(existsSync(join(dir, "dados", "bancadas", "nucleo", "bancada.yaml")));
+  assert.ok(!existsSync(join(ROOT, "bancadas", "nucleo")), "a biblioteca embutida não é tocada");
+  const again0 = importArmes({ db });
+  assert.equal(again0.status, "ja-existe");
+  assert.deepEqual(again0.definicoes, [], "idempotente: nada a criar");
 
   // visão do núcleo: bancadas, diagramas com dados, mensagens, custo zerado e nada "rodando"
   const cfg = loadConfig();
   const store = new Store(":memory:");
   const projects = new ProjectStore(db);
-  const m = new ProjectManager({ cfg, store, projects, makeLlm: () => new Llm(cfg, "demo"), projectsDir: join(dir, "dados", "projetos"), bancadasDir: resolve(ROOT, "bancadas"), chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")), audit: new AuditLog() });
+  const m = new ProjectManager({ cfg, store, projects, makeLlm: () => new Llm(cfg, "demo"), projectsDir: join(dir, "dados", "projetos"), bancadasDir: resolve(ROOT, "bancadas"), userBancadasDir: join(dir, "dados", "bancadas"), chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")), audit: new AuditLog() });
   try {
     const v = m.view(ARMES_ID);
+    // com as definições, as bancadas do Armes ficam definidas sem perder as etapas feitas (aba Configurar sem 409)
+    assert.ok(v.benches.every((b) => b.definida), "todas as bancadas do Armes têm definição");
+    assert.ok(v.benches.some((b) => b.steps.some((x) => x.done)), "as etapas feitas continuam feitas");
+    assert.deepEqual(m.library().issues.filter((i) => r.definicoes.includes(i.bancada)), []);
+    assert.equal(m.config.view(ARMES_ID, "nucleo").bench.id, "nucleo");
     assert.equal(v.name, "Armes");
     assert.equal(v.kind, "web");
     assert.equal(v.benches.length, r.benches);

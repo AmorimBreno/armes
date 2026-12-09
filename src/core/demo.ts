@@ -18,12 +18,14 @@ export interface DemoFacts {
   verdict?: string;
   /** Contexto do projeto dado ao roteador (chat de um projeto): habilita os diagramas do modo demo. */
   context?: string;
+  /** Nome do orquestrador (nos projetos, "Chefe do projeto X"); sem ele, "Commander". */
+  persona?: string;
 }
 
 const TASK_VERB =
   /\b(cri[ae]r?|cri[ae]m|fa[çc]a|fazer|implement\w*|adicion\w*|planej\w*|constru\w*|corrij\w*|corrig\w*|desenvolv\w*|escrev\w*|escrit\w*|ger[ae]r?|gere|refator\w*|migr\w*|projet\w*|arquitet\w*|monte|montar|configur\w*|instal\w*|integr\w*|otimiz\w*|build|create|add|implement|fix|write)\b/i;
 
-/** Simula a decisão do Commander: conversar ou abrir um plano de trabalho. */
+/** Simula a decisão do orquestrador (chefe do projeto ou Commander): conversar ou abrir um plano de trabalho. */
 function route(msg: string, facts: DemoFacts = {}): string {
   const m = msg.trim();
   const dia = facts.context ? demoDiagramReply(m, facts.context) : undefined;
@@ -34,7 +36,7 @@ function route(msg: string, facts: DemoFacts = {}): string {
     return `TAREFA: ${topic(m)}`;
   }
   if (/^(oi|ol[aá]|e a[ií]|bom dia|boa tarde|boa noite|hey|hello|hi)\b/.test(lower))
-    return "Olá! Sou o Commander. Posso conversar sobre ideias, ou, quando você descrever uma tarefa concreta, montar um plano, pedir sua aprovação e implementar com o modelo certo para cada etapa.";
+    return `Olá! Sou o ${facts.persona ?? "Commander"}. Posso conversar sobre ideias, ou, quando você descrever uma tarefa concreta, montar um plano, pedir sua aprovação e implementar com o modelo certo para cada etapa.`;
   if (/obrigad|valeu|thanks/.test(lower)) return "De nada! Quando quiser, descreva a próxima tarefa.";
   if (/(o que|oque).*(faz|pode)|quem (é|e) voc|ajuda|help|como funciona/.test(lower))
     return "Eu coordeno os agentes: o **Planner** (modelo pesado) faz o plano, você aprova, e o **Implementer** (modelo leve) escreve o código. Conversar comigo custa pouco; o fluxo completo só começa quando você descreve uma tarefa, como “criar uma CLI de tarefas em TypeScript”.";

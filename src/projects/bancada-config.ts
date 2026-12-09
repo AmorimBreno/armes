@@ -171,21 +171,24 @@ export class ConfigBancadas {
   // ---------------------------------------------------------------- propostas (o agente propõe, o usuário aprova)
 
   /** Ferramentas `propor_*` do chat do projeto (sem `bid`) ou do agente principal de uma bancada. */
-  toolsProposta(pid: string, bid?: string): ExtraTool[] {
-    const escopo = { type: "string", enum: [...ESCOPOS_PROPOSTA], description: `onde vale: bancada, projeto ou global (padrão: ${bid ? "bancada" : "projeto"})` };
+  toolsProposta(pid: string, bid?: string, o: { global?: boolean } = {}): ExtraTool[] {
+    // chat global (src/projects/global.ts): só escopo global, sem agente (agente é sempre de uma bancada)
+    const escopo = o.global
+      ? { type: "string", enum: ["global"], description: "sempre global (o chat global não propõe nada para um projeto ou bancada)" }
+      : { type: "string", enum: [...ESCOPOS_PROPOSTA], description: `onde vale: bancada, projeto ou global (padrão: ${bid ? "bancada" : "projeto"})` };
     const motivo = { type: "string", description: "por que isso ajuda (uma ou duas frases)" };
     const mk = (tipo: TipoProposta, description: string, props: Record<string, unknown>, required: string[]): ExtraTool => ({
-      tool: { name: `propor_${tipo}`, description, parameters: { type: "object", properties: { ...props, escopo, motivo, ...(bid ? {} : { bancada: { type: "string", description: "id da bancada (escopo bancada)" } }) }, required: [...required, "motivo"] } as never },
+      tool: { name: `propor_${tipo}`, description, parameters: { type: "object", properties: { ...props, escopo, motivo, ...(bid || o.global ? {} : { bancada: { type: "string", description: "id da bancada (escopo bancada)" } }) }, required: [...required, "motivo"] } as never },
       run: async (args, ctx) => {
         try {
-          const pr = this.propor(pid, { tipo, args, agente: ctx.agent, bancada: bid });
+          const pr = this.propor(pid, { tipo, args, agente: ctx.agent, bancada: bid, ...(o.global ? { global: true } : {}) });
           return `ok: proposta ${pr.id} registrada como pendente (${pr.tipo}, escopo ${pr.escopo}). Ela só vale depois que o usuário aprovar no chat ou na aba Configurar; não conte com ela nesta execução.`;
         } catch (e) {
           return `erro: proposta recusada: ${(e as Error).message}`;
         }
       },
     });
-    return [
+    const todas = [
       mk("skill", "Propõe uma skill nova (texto em markdown para os agentes). Fica pendente até o usuário aprovar.", { nome: { type: "string" }, descricao: { type: "string" }, conteudo: { type: "string", description: "markdown, até 110 linhas" } }, ["nome", "descricao", "conteudo"]),
       mk(
         "agente",
@@ -206,13 +209,15 @@ export class ConfigBancadas {
         ["id", "nome", "descricao", "comando", "ferramentas"],
       ),
     ];
+    return o.global ? todas.filter((t) => t.tool.name !== "propor_agente") : todas;
   }
 
   /** Pré-valida e grava uma proposta pendente; o chat ganha um cartão Aprovar/Editar/Recusar. */
-  propor(pid: string, input: { tipo: TipoProposta; args: Record<string, unknown>; agente: string; bancada?: string }): Proposta {
+  propor(pid: string, input: { tipo: TipoProposta; args: Record<string, unknown>; agente: string; bancada?: string; global?: boolean }): Proposta {
     if (!this.propostas) throw new Error("propostas indisponíveis neste núcleo");
     const { tipo, args } = input;
-    const escopo = (str(args.escopo) || (input.bancada ? "bancada" : "projeto")) as EscopoProposta;
+    if (input.global && (tipo === "agente" || (str(args.escopo) && str(args.escopo) !== "global") || str(args.bancada))) throw new Error("o chat global só propõe com escopo global (skill, comando ou MCP)");
+    const escopo = (input.global ? "global" : str(args.escopo) || (input.bancada ? "bancada" : "projeto")) as EscopoProposta;
     if (!ESCOPOS_PROPOSTA.includes(escopo)) throw new Error(`escopo inválido: use ${ESCOPOS_PROPOSTA.join(", ")}`);
     const bancada = input.bancada ?? (str(args.bancada) || undefined);
     if (bancada) this.p.bancada(pid, bancada);
@@ -228,7 +233,7 @@ export class ConfigBancadas {
       t: `${input.agente} propõe ${this.descrever(pr)}\n\nMotivo: ${motivo}\n\nNada muda até você aprovar.`,
       ts: this.p.now(),
       ...(bancada ? { bench: bancada } : {}),
-      ask: { q: `Aprovar ${TIPO_TXT[tipo]} “${String(dados.nome ?? dados.id)}”?`, opts: ["Aprovar", "Editar", "Recusar"], picked: null, kind: "proposal", ref: pr.id, ...(bancada ? { bench: bancada } : {}) },
+      ask: { q: `Aprovar ${TIPO_TXT[tipo]} “${String(dados.nome ?? dados.id)}”?`, opts: input.global ? ["Aprovar", "Recusar"] : ["Aprovar", "Editar", "Recusar"], picked: null, kind: "proposal", ref: pr.id, ...(bancada ? { bench: bancada } : {}) },
     } as ProjectMessage);
     pr.mensagem = mid;
     this.propostas.update(pr);

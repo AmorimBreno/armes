@@ -1,0 +1,388 @@
+import { randomUUID } from "node:crypto";
+import type { Llm } from "../core/llm.js";
+import { LlmAbortError } from "../core/llm.js";
+import { PROJECT_SESSION_PREFIX, type Store } from "../core/store.js";
+import type { ExtraTool } from "../core/session.js";
+import type { ProjectMessage, ProjectStore } from "./store.js";
+
+/**
+ * Chat global (docs/API.md, "Chefe do projeto e chat global"): uma conversa FORA de qualquer projeto, com id fixo,
+ * sempre disponível no app. Não é o orquestrador de nenhum projeto: cada projeto tem o seu chefe (src/projects/chefe.ts),
+ * e o global conversa com os chefes para saber o estado dos projetos e responder dúvidas.
+ *
+ * - Ferramentas somente leitura: `listar_projetos`, `consultar_chefe(projeto, pergunta)` e `consultar_custos`.
+ * - `repassar_ao_chefe(projeto, texto)` não age: mostra uma pergunta Confirmar/Cancelar; só a confirmação do usuário
+ *   (POST /api/global/decision) entrega o texto ao chefe do projeto, como mensagem no chat dele.
+ * - `propor_skill` / `propor_comando` / `propor_mcp`: só escopo global, sempre pendentes (o usuário aprova no cartão).
+ * - Nunca escreve em pasta de projeto: não tem ferramentas de arquivo, não abre workflow, não cria sessão de projeto.
+ *
+ * Mensagens e eventos ficam nas tabelas dos projetos com o id `$global` (sem linha em `projects`: não aparece na lista).
+ * O custo real (modo live) vai para a sessão `projeto:$global:chat` do núcleo (o prefixo esconde da sessão principal da
+ * UI antiga) e aparece em GET /api/usage como `global`. No modo demo nada chama modelo: a resposta sai do resumo de estado.
+ */
+
+export const GLOBAL_ID = "$global";
+export const GLOBAL_SESSION_ID = `${PROJECT_SESSION_PREFIX}${GLOBAL_ID}:chat`;
+const MAX_TEXT = 20_000;
+const MAX_ROUNDS = 4;
+
+/** O que o chat global precisa do gerente de projetos (só leitura, mais o repasse confirmado). */
+export interface GlobalPorts {
+  store: Store;
+  projects: ProjectStore;
+  now: () => number;
+  llm: () => Llm;
+  /** projetos (inclui arquivados) com o resumo curto do cartão */
+  cartao: () => CartaoProjeto[];
+  /** resumo de estado do projeto (texto e campos), sem custo de modelo */
+  resumo: (pid: string) => { texto: string; chefe: { nome: string }; projeto: { nome: string; arquivado: boolean } };
+  /** instruções do chefe + resumo, para perguntar ao chefe por um modelo (modo live) */
+  contextoDoChefe: (pid: string) => { nome: string; system: string; contexto: string };
+  usage: () => { total: number; nucleo: number; global: number; projects: { id: string; name: string; archived: boolean; total: number; parts: [string, number][] }[] };
+  /** entrega o texto ao chefe do projeto (mensagem no chat dele); só chamado depois da confirmação */
+  repassar: (pid: string, texto: string) => unknown;
+  /** ferramentas `propor_*` de escopo global (ausente = núcleo sem propostas) */
+  propostas?: () => ExtraTool[];
+  decidirProposta?: (prid: string, answer: string) => unknown;
+  erro: (msg: string, status?: number) => Error;
+}
+
+export interface CartaoProjeto {
+  id: string;
+  nome: string;
+  status: string;
+  arquivado: boolean;
+  chefe: string;
+  bancadas: number;
+  rodando: number;
+  pendencias: number;
+  custo: number;
+}
+
+type GlobalEvent = Record<string, unknown> & { type: string; seq?: number };
+
+interface Ferramenta {
+  nome: string;
+  descricao: string;
+  run(args: Record<string, unknown>): Promise<string>;
+}
+
+const norm = (t: string) =>
+  String(t)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído" };
+
+export class GlobalChat {
+  private listeners = new Set<(e: GlobalEvent) => void>();
+  private busy = false;
+  private abort?: AbortController;
+
+  constructor(private p: GlobalPorts) {
+    if (!p.store.getSession(GLOBAL_SESSION_ID)) p.store.createSession(GLOBAL_SESSION_ID, p.now());
+    // pergunta de repasse que ficou aberta quando o app fechou continua valendo (nada foi repassado ainda)
+  }
+
+  get isBusy() {
+    return this.busy;
+  }
+
+  // ---------------------------------------------------------------- leitura e eventos
+
+  messages(): ProjectMessage[] {
+    return this.p.projects.messages(GLOBAL_ID);
+  }
+
+  view() {
+    return { id: GLOBAL_ID, busy: this.busy, messages: this.messages(), projetos: this.p.cartao(), custo: this.custo() };
+  }
+
+  custo() {
+    const s = this.p.store.getSession(GLOBAL_SESSION_ID);
+    return Math.round(((s?.chatUsd ?? 0) + (s?.runsUsd ?? 0)) * 1e6) / 1e6;
+  }
+
+  subscribe(fn: (e: GlobalEvent) => void) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  history(after = 0): GlobalEvent[] {
+    return this.p.projects.events(GLOBAL_ID, after) as GlobalEvent[];
+  }
+
+  private emit(payload: Record<string, unknown> & { type: string }, persist = true) {
+    const out: GlobalEvent = persist ? { ...payload, ...this.p.projects.appendEvent(GLOBAL_ID, payload), scope: "global" } : { ...payload, scope: "global" };
+    for (const l of this.listeners) l(out);
+  }
+
+  /** Grava (ou atualiza) uma mensagem do chat global e avisa no SSE. Também usado pelos cartões de proposta. */
+  salvar(m: ProjectMessage) {
+    this.p.projects.saveMessage(GLOBAL_ID, m);
+    this.emit({ type: "message", message: m });
+  }
+
+  private setBusy(v: boolean) {
+    this.busy = v;
+    this.emit({ type: "state", busy: v }, false);
+  }
+
+  // ---------------------------------------------------------------- ferramentas
+
+  /** Projeto por id, pasta (slug) ou nome (sem acento, sem caixa). */
+  acharProjeto(ref: unknown) {
+    const t = norm(typeof ref === "string" ? ref.trim() : "");
+    if (!t) return undefined;
+    const all = this.p.projects.listProjects();
+    return all.find((r) => r.id === ref || r.slug === t || norm(r.name) === t) ?? all.find((r) => norm(r.name).includes(t) || t.includes(norm(r.name)));
+  }
+
+  /** Projeto citado num texto livre (nome ou pasta), o de nome mais longo primeiro. */
+  private citado(text: string) {
+    const t = norm(text);
+    return [...this.p.projects.listProjects()]
+      .sort((a, b) => b.name.length - a.name.length)
+      .find((r) => t.includes(norm(r.name)) || new RegExp(`\\b${r.slug.replace(/[-]/g, "[- ]")}\\b`).test(t));
+  }
+
+  ferramentas(): Ferramenta[] {
+    const list: Ferramenta[] = [
+      {
+        nome: "listar_projetos",
+        descricao: "Lista os projetos com estado, bancadas, pendências e custo (somente leitura). Argumentos: {}.",
+        run: async () => this.textoDaLista(),
+      },
+      {
+        nome: "consultar_chefe",
+        descricao: 'Consulta o chefe de um projeto: devolve o resumo de estado e, se houver pergunta, a resposta do chefe (somente leitura). Argumentos: {"projeto": "nome ou id", "pergunta": "..."}.',
+        run: async (a) => this.consultarChefe(a.projeto, typeof a.pergunta === "string" ? a.pergunta : ""),
+      },
+      {
+        nome: "consultar_custos",
+        descricao: "Custo real por projeto, do chat global e total (somente leitura). Argumentos: {}.",
+        run: async () => this.textoDosCustos(),
+      },
+      {
+        nome: "repassar_ao_chefe",
+        descricao: 'Pede ao usuário confirmação para repassar um texto ao chefe de um projeto. Nada é enviado sem o usuário confirmar. Argumentos: {"projeto": "nome ou id", "texto": "..."}.',
+        run: async (a) => this.pedirRepasse(a.projeto, a.texto),
+      },
+    ];
+    for (const t of this.p.propostas?.() ?? []) {
+      list.push({
+        nome: t.tool.name,
+        descricao: `${t.tool.description} Só escopo global. Argumentos: ${JSON.stringify((t.tool.parameters as { properties?: object }).properties ?? {})}.`,
+        run: (a) => t.run(a, { agent: "Chat global", permissionMode: "plan", autorizar: async () => ({ ok: false, erro: "o chat global não executa nada", humano: false }) }),
+      });
+    }
+    return list;
+  }
+
+  private textoDaLista(): string {
+    const c = this.p.cartao().filter((x) => !x.arquivado);
+    if (!c.length) return "Nenhum projeto ainda.";
+    return c
+      .map((x) => `- ${x.nome} (${x.id}): ${STATUS_TXT[x.status] ?? x.status}; ${x.bancadas} bancadas${x.rodando ? `, ${x.rodando} rodando` : ""}${x.pendencias ? `; ${x.pendencias} ${x.pendencias === 1 ? "pendência" : "pendências"}` : ""}; ${usd(x.custo)}. Chefe: ${x.chefe}.`)
+      .join("\n");
+  }
+
+  private textoDosCustos(): string {
+    const u = this.p.usage();
+    const linhas = u.projects.filter((x) => !x.archived || x.total > 0).map((x) => `- ${x.name}: ${usd(x.total)}`);
+    return [`Custo real total: ${usd(u.total)}.`, ...linhas, `- Chat global: ${usd(u.global)}`, ...(u.nucleo ? [`- Sessão principal (fora dos projetos): ${usd(u.nucleo)}`] : [])].join("\n");
+  }
+
+  private async consultarChefe(ref: unknown, pergunta: string): Promise<string> {
+    const r = this.acharProjeto(ref);
+    if (!r) return `erro: projeto não encontrado (${String(ref ?? "")}). Use listar_projetos para ver os nomes.`;
+    const res = this.p.resumo(r.id);
+    const base = `${res.chefe.nome} responde com o resumo de estado:\n${res.texto}`;
+    const q = pergunta.trim();
+    const llm = this.p.llm();
+    // demo, ou pergunta que o resumo já cobre: sem modelo
+    if (!q || llm.mode === "demo" || /^(como (est[aá]|vai|anda)|qual (o )?(estado|status|andamento)|status|andamento|resumo|o que falta|pend[eê]ncia)/i.test(norm(q))) return base;
+    const ctx = this.p.contextoDoChefe(r.id);
+    try {
+      const out = await llm.run({
+        agent: `${ctx.nome} (consulta do chat global)`,
+        role: "commander",
+        tier: "medium",
+        system: `${ctx.system}\nAgora quem pergunta é o chat global do Armes (não o usuário no chat do projeto). Responda só com o que o estado mostra; não abra tarefa.`,
+        prompt: `${ctx.contexto}\n\nPergunta do chat global: ${q}`,
+        signal: this.abort?.signal,
+      });
+      this.pagar(out.usage.costUsd);
+      return `${base}\n\nResposta do chefe: ${out.text.trim()}`;
+    } catch (e) {
+      if (e instanceof LlmAbortError) {
+        this.pagar(e.partial.usage.costUsd);
+        throw e;
+      }
+      return `${base}\n\n(O chefe não respondeu: ${e instanceof Error ? e.message : String(e)})`;
+    }
+  }
+
+  /** Cria a pergunta Confirmar/Cancelar. Não repassa nada. */
+  private async pedirRepasse(ref: unknown, texto: unknown): Promise<string> {
+    const r = this.acharProjeto(ref);
+    if (!r) return `erro: projeto não encontrado (${String(ref ?? "")}).`;
+    if (r.archived) return `erro: o projeto ${r.name} está arquivado; restaure antes de repassar.`;
+    const t = typeof texto === "string" ? texto.trim() : "";
+    if (!t) return "erro: informe o texto a repassar.";
+    if (t.length > 4000) return "erro: texto longo demais (máximo 4000 caracteres).";
+    const chefe = this.p.resumo(r.id).chefe.nome;
+    this.salvar({
+      id: `relay-${randomUUID().slice(0, 8)}`,
+      from: "ai",
+      t: `Posso repassar ao ${chefe}: “${clip(t, 600)}”. Nada é enviado sem a sua confirmação.`,
+      ts: this.p.now(),
+      ask: { q: `Repassar ao ${chefe}?`, opts: ["Confirmar", "Cancelar"], picked: null, kind: "relay", relay: { projeto: r.id, texto: t } },
+    });
+    return `ok: pedido de confirmação mostrado ao usuário (repassar ao ${chefe}). Nada foi enviado ainda; diga isso ao usuário.`;
+  }
+
+  private pagar(costUsd: number) {
+    if (!costUsd) return;
+    this.p.store.addSessionChatUsd(GLOBAL_SESSION_ID, costUsd);
+    this.emit({ type: "usage", custo: this.custo() }, false);
+  }
+
+  // ---------------------------------------------------------------- ações
+
+  send(text: unknown) {
+    if (typeof text !== "string" || !text.trim()) throw this.p.erro("informe o texto da mensagem (text)");
+    if (text.length > MAX_TEXT) throw this.p.erro(`mensagem longa demais (máximo ${MAX_TEXT} caracteres)`, 413);
+    if (this.busy) throw this.p.erro("o chat global ainda está respondendo: espere ou pare (POST /api/global/stop)", 409);
+    const t = text.trim();
+    this.salvar({ id: randomUUID(), from: "me", t, ts: this.p.now() });
+    this.setBusy(true);
+    this.abort = new AbortController();
+    void this.responder(t)
+      .catch((e) => {
+        if (e instanceof LlmAbortError) this.salvar({ id: randomUUID(), from: "ai", system: true, t: "_(interrompido)_", ts: this.p.now() });
+        else this.salvar({ id: randomUUID(), from: "ai", system: true, t: `Não consegui responder: ${e instanceof Error ? e.message : String(e)}`, ts: this.p.now() });
+      })
+      .finally(() => {
+        this.abort = undefined;
+        this.setBusy(false);
+      });
+    return { ok: true };
+  }
+
+  stop() {
+    const was = this.busy;
+    this.abort?.abort();
+    return { ok: true, stopped: was };
+  }
+
+  /** Resposta a uma pergunta do chat global: repasse (Confirmar/Cancelar) ou proposta (Aprovar/Recusar). */
+  decide(body: { messageId?: unknown; answer?: unknown }) {
+    const answer = typeof body.answer === "string" ? body.answer.trim() : "";
+    if (!answer) throw this.p.erro("informe a resposta escolhida (answer)");
+    if (body.messageId !== undefined && typeof body.messageId !== "string") throw this.p.erro("messageId precisa ser texto");
+    const open = this.messages().filter((m) => m.ask && !m.ask.picked);
+    const m = body.messageId ? this.p.projects.getMessage(GLOBAL_ID, body.messageId as string) : open[open.length - 1];
+    if (!m?.ask) throw this.p.erro(body.messageId ? "pergunta não encontrada" : "não há pergunta aberta no chat global", body.messageId ? 404 : 409);
+    if (m.ask.picked) throw this.p.erro("essa pergunta já foi respondida", 409);
+    if (!m.ask.opts.includes(answer)) throw this.p.erro(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
+    if (m.ask.kind === "proposal") {
+      if (!this.p.decidirProposta) throw this.p.erro("propostas indisponíveis neste núcleo", 409);
+      return this.p.decidirProposta(m.ask.ref ?? "", answer);
+    }
+    if (m.ask.kind !== "relay" || !m.ask.relay) throw this.p.erro("pergunta desconhecida", 409);
+    const { projeto, texto } = m.ask.relay;
+    if (answer === "Confirmar") {
+      // o chefe recebe o texto como mensagem no chat do projeto; erro (arquivado, teto) volta como erro e a pergunta fica aberta
+      this.p.repassar(projeto, `Do chat global: ${texto}`);
+    }
+    m.ask = { ...m.ask, picked: answer, pending: false };
+    this.salvar(m);
+    const r = this.p.projects.getProject(projeto);
+    const chefe = r ? this.p.resumo(r.id).chefe.nome : "chefe do projeto";
+    this.salvar({
+      id: randomUUID(),
+      from: "ai",
+      t: answer === "Confirmar" ? `Repassei ao ${chefe}. A resposta dele aparece no chat do projeto${r ? ` ${r.name}` : ""}.` : "Cancelado: nada foi repassado.",
+      ts: this.p.now(),
+    });
+    return { ok: true, relayed: answer === "Confirmar", project: projeto };
+  }
+
+  // ---------------------------------------------------------------- resposta
+
+  private async responder(text: string) {
+    const llm = this.p.llm();
+    if (llm.mode === "demo") return this.responderDemo(text);
+    return this.responderLive(text, llm);
+  }
+
+  /** Modo demo: escolhe a ferramenta por palavras-chave e responde com o resultado (nenhum modelo, custo zero). */
+  private async responderDemo(text: string) {
+    const t = norm(text);
+    const tools = new Map(this.ferramentas().map((f) => [f.nome, f]));
+    const r = this.citado(text);
+    let out: string;
+    if (r && /\b(repass\w*|diga ao|diz ao|avis\w* o|pe[cç]a ao|pede ao|mand\w* (ao|pro|para o)|manda)\b/.test(t)) {
+      const texto = text.replace(/^.*?(?:[:]\s*|\bque\s+)/i, "").trim() || text;
+      out = await tools.get("repassar_ao_chefe")!.run({ projeto: r.id, texto });
+      out = out.startsWith("ok:") ? "Preparei o repasse. Confirme na pergunta acima para eu entregar ao chefe do projeto." : out.replace(/^erro: /, "Não deu: ");
+    } else if (/custo|gasto|quanto|pre[cç]o|dinheiro/.test(t)) {
+      out = await tools.get("consultar_custos")!.run({});
+    } else if (r) {
+      out = await tools.get("consultar_chefe")!.run({ projeto: r.id, pergunta: text });
+    } else {
+      const lista = await tools.get("listar_projetos")!.run({});
+      out = `Sou o chat global: fico fora dos projetos e consulto os chefes de cada um. ${lista === "Nenhum projeto ainda." ? "Ainda não há projetos." : `Projetos agora:\n${lista}\n\nPergunte por um projeto pelo nome para eu consultar o chefe dele.`}`;
+    }
+    this.salvar({ id: randomUUID(), from: "ai", t: out, ts: this.p.now() });
+  }
+
+  private systemLive(tools: Ferramenta[]) {
+    return [
+      "Você é o chat global do Armes. Fica fora dos projetos: não é o chefe de nenhum deles, não abre tarefas e nunca mexe em arquivos.",
+      "Cada projeto tem o seu chefe de projeto; você consulta os chefes para saber o estado dos projetos e responder dúvidas. Responda em português, curto e direto.",
+      "Ferramentas:",
+      ...tools.map((f) => `- ${f.nome}: ${f.descricao}`),
+      'Para usar uma ferramenta, responda SOMENTE com uma linha: FERRAMENTA: <nome> {"arg": "valor"}. Você recebe o resultado e continua. Repassar ao chefe exige a confirmação do usuário: depois de pedir, diga que está esperando a confirmação.',
+    ].join("\n");
+  }
+
+  /** Modo live: laço curto de ferramentas por texto (FERRAMENTA: nome {json}), no máximo MAX_ROUNDS chamadas. */
+  private async responderLive(text: string, llm: Llm) {
+    const tools = this.ferramentas();
+    const byName = new Map(tools.map((f) => [f.nome, f]));
+    const recent = this.messages()
+      .filter((m) => !m.system && !m.ask)
+      .slice(-9, -1)
+      .map((m) => `${m.from === "me" ? "Usuário" : "Chat global"}: ${clip(m.t, 600)}`)
+      .join("\n");
+    let prompt = `Projetos agora:\n${this.textoDaLista()}\n\n${recent ? `Conversa recente:\n${recent}\n\n` : ""}Mensagem do usuário: ${text}`;
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      let res;
+      try {
+        res = await llm.run({ agent: "Chat global", role: "commander", tier: "medium", system: this.systemLive(tools), prompt, signal: this.abort?.signal });
+      } catch (e) {
+        if (e instanceof LlmAbortError) this.pagar(e.partial.usage.costUsd);
+        throw e;
+      }
+      this.pagar(res.usage.costUsd);
+      const m = res.text.trim().match(/^FERRAMENTA:\s*([a-z_]+)\s*(\{[\s\S]*\})?\s*$/i);
+      if (!m || round === MAX_ROUNDS - 1) {
+        this.salvar({ id: randomUUID(), from: "ai", t: m ? "Não consegui concluir a consulta com poucas chamadas. Pergunte de novo, de forma mais direta." : res.text.trim(), ts: this.p.now() });
+        return;
+      }
+      const f = byName.get(m[1]);
+      let args: Record<string, unknown> = {};
+      try {
+        args = m[2] ? JSON.parse(m[2]) : {};
+      } catch {
+        /* argumentos ruins: a ferramenta recusa */
+      }
+      const out = f ? await f.run(args && typeof args === "object" ? args : {}) : `erro: ferramenta desconhecida (${m[1]}); use: ${tools.map((x) => x.nome).join(", ")}`;
+      prompt += `\n\n${res.text.trim()}\nResultado de ${m[1]}:\n${clip(out, 6000)}`;
+    }
+  }
+}

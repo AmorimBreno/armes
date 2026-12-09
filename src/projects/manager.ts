@@ -24,11 +24,15 @@ import { carregarBiblioteca } from "../workbench/biblioteca.js";
 import { ConfigBancadas, testeSessionId, type AjusteBancada } from "./bancada-config.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
+import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
+import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
 
 /**
  * Camada de projetos (docs/API.md): projetos com pasta própria, instâncias projeto × bancada, chat do projeto e
- * execução das bancadas. Cada projeto tem uma `Session` do núcleo para o chat (`projeto:<id>:chat`) e uma por
+ * execução das bancadas. O chat do projeto é a conversa com o CHEFE DO PROJETO (src/projects/chefe.ts): cada projeto
+ * tem o seu, persistente, com identidade, instruções e o resumo de estado no contexto. O chat global (fora dos
+ * projetos, src/projects/global.ts) só consulta os chefes. Cada projeto tem uma `Session` do núcleo para o chat (`projeto:<id>:chat`) e uma por
  * bancada (`projeto:<id>:bancada:<bid>`), criadas sob demanda, com `project` = pasta do projeto. Os gastos reais
  * vêm dessas sessões (tabelas `runs` e `sessions` do `Store`).
  */
@@ -149,6 +153,8 @@ export class ProjectManager {
   private makeLlm: (cfg?: ArmesConfig) => Llm;
   /** aba Configurar, editor de bancadas, comandos, propostas e teste (src/projects/bancada-config.ts) */
   readonly config: ConfigBancadas;
+  /** chat global (fora dos projetos): consulta os chefes, só leitura; repasse só com confirmação */
+  readonly global: GlobalChat;
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
@@ -174,13 +180,35 @@ export class ProjectManager {
         bancada: (pid, bid) => this.bench(pid, bid),
         defDe: (b) => this.defOf(b),
         pasta: (r) => this.dirOf(r),
-        salvarMensagem: (pid, m) => this.saveMessage(pid, m),
+        // o chat global usa o mesmo cartão de proposta, gravado na conversa dele
+        salvarMensagem: (pid, m) => (pid === GLOBAL_ID ? this.global.salvar(m) : this.saveMessage(pid, m)),
         salvarBancada: (pid, b) => this.saveBench(pid, b),
         workflow: (d, a) => benchWorkflow(d, a),
         tarefa: (r, d, b, x) => benchTask(r, d, b, x),
       },
       { ...(o.propostasFile ? { propostasFile: o.propostasFile } : {}) },
     );
+    this.global = new GlobalChat({
+      store: o.store,
+      projects: o.projects,
+      now: () => this.now(),
+      llm: () => {
+        const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+        return this.makeLlm(cfg);
+      },
+      cartao: () => this.cartao(),
+      resumo: (pid) => this.resumo(pid),
+      contextoDoChefe: (pid) => {
+        const r = this.row(pid);
+        return { nome: nomeDoChefe(r.name), system: systemDoChefe(r), contexto: this.contextText(pid) };
+      },
+      usage: () => this.usage(),
+      repassar: (pid, texto) => this.send(pid, texto),
+      ...(this.config.propostas
+        ? { propostas: () => this.config.toolsProposta(GLOBAL_ID, undefined, { global: true }), decidirProposta: (prid: string, answer: string) => this.config.decidirCartao(GLOBAL_ID, prid, answer) }
+        : {}),
+      erro: (m, st) => new ProjectError(m, st),
+    });
     o.ajustes?.usarBiblioteca(() => this.lib.bancadas);
     o.ajustes?.onChange(() => this.refreshSessions());
     this.syncDefinitions();
@@ -468,6 +496,7 @@ export class ProjectManager {
       updatedAt: r.updatedAt,
       archived: r.archived,
       permissionMode: r.permissionMode,
+      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
       cost: this.cost(r, benches),
@@ -480,9 +509,9 @@ export class ProjectManager {
     };
   }
 
-  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown }) {
+  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown; chefe?: unknown }) {
     const r = this.row(id);
-    const known = ["name", "summary", "permissionMode", "archived"];
+    const known = ["name", "summary", "permissionMode", "archived", "chefe"];
     const extra = Object.keys(patch).filter((k) => !known.includes(k));
     if (extra.length) throw new ProjectError(`campos não aceitos: ${extra.join(", ")} (use ${known.join(", ")})`);
     if (patch.archived !== undefined) {
@@ -494,7 +523,16 @@ export class ProjectManager {
       const name = typeof patch.name === "string" ? patch.name.replace(/\s+/g, " ").trim() : "";
       if (!name) throw new ProjectError("o nome não pode ficar vazio");
       if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
+      if (name !== r.name) this.renewChat(id); // o chefe muda de nome junto com o projeto
       r.name = name; // a pasta (slug) não muda: os caminhos dos arquivos continuam valendo
+    }
+    if (patch.chefe !== undefined) {
+      const c = patch.chefe as { instrucoes?: unknown } | null;
+      if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => k !== "instrucoes")) throw new ProjectError("chefe aceita só { instrucoes: texto }");
+      if (c.instrucoes !== undefined && typeof c.instrucoes !== "string") throw new ProjectError("chefe.instrucoes precisa ser texto");
+      const ins = ((c.instrucoes as string | undefined) ?? "").trim();
+      if (ins.length > MAX_INSTRUCOES) throw new ProjectError(`instruções do chefe longas demais (máximo ${MAX_INSTRUCOES} caracteres)`);
+      r.chefe = ins ? { instrucoes: ins } : undefined;
     }
     if (patch.summary !== undefined) {
       if (typeof patch.summary !== "string") throw new ProjectError("summary precisa ser texto");
@@ -617,18 +655,18 @@ export class ProjectManager {
       const v = usd(testeSessionId(r.id, b.id));
       if (v) parts.push([`Teste: ${b.name}`, r6(v)]);
     }
-    parts.push(["Chat", r6(usd(chatSessionId(r.id)) ?? 0)]);
+    parts.push(["Chat", r6(usd(chatSessionId(r.id)) ?? 0)]); // a conversa com o chefe do projeto (nome mantido: o front e os testes leem "Chat")
     return { total: r6(parts.reduce((s, p) => s + p[1], 0)), parts };
   }
 
   /**
    * Contexto (0-100) em quatro partes, estimado por caracteres (~4 por token, janela de 200 mil tokens):
-   * sistema (prompts fixos do Commander e dos agentes das bancadas), conversa (mensagens recentes), arquivos (lidos
+   * sistema (prompts fixos do chefe do projeto e dos agentes das bancadas), conversa (mensagens recentes), arquivos (lidos
    * por read_file na execução atual) e ferramentas (saídas das outras ferramentas na execução atual).
    */
   private ctx(r: ProjectRow, benches: BenchRow[]) {
     const pct = (chars: number) => (chars / 4 / CTX_TOKENS) * 100;
-    let sistema = 1200; // instruções do Commander e das ferramentas
+    let sistema = 1200; // instruções do chefe do projeto e das ferramentas
     for (const b of benches) {
       const d = b.definida ? this.defOf(b) : undefined;
       const a = d?.agentes.find((x) => x.principal);
@@ -716,10 +754,19 @@ export class ProjectManager {
     const r = this.row(pid);
     const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
     const propor = this.config.propostas ? { extraTools: () => this.config.toolsProposta(pid) } : {};
-    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid), ...propor }));
+    const persona = { nome: nomeDoChefe(r.name), system: () => systemDoChefe(this.o.projects.getProject(pid) ?? r) };
+    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid), persona, ...propor }));
     live.chat = { session: s, off: s.subscribe((e) => this.onEvent(pid, undefined, e)) };
     s.recover();
     return s;
+  }
+
+  /** O chefe mudou de identidade (nome do projeto): a sessão do chat é refeita quando ficar livre. */
+  private renewChat(pid: string) {
+    const live = this.lives.get(pid);
+    if (!live?.chat) return;
+    live.chat.stale = true;
+    this.dropStale(pid);
   }
 
   /** Sessão da instância `bid` (o id da instância, não o da definição: a Interface do mobile usa a definição front-end). */
@@ -760,9 +807,9 @@ export class ProjectManager {
   }
 
   /**
-   * Contexto do projeto para o roteador do Commander (o chat único do projeto; não existe "chefe" separado, CONTRATO.md):
-   * projeto, bancadas (com os ids para o campo `bench` dos diagramas), bancada em foco, decisões e resumo, mais a
-   * instrução dos diagramas. A ordem importa: o corte de tamanho pega o resumo, nunca a linha das bancadas.
+   * Contexto do chefe do projeto (vai junto do pedido ao roteador dele): projeto, bancadas (com os ids para o campo
+   * `bench` dos diagramas), bancada em foco, o resumo de estado (etapas, pendências, decisões, execuções, custo) e o
+   * resumo do projeto, mais a instrução dos diagramas. A ordem importa: o corte de tamanho pega o fim, nunca a linha das bancadas.
    */
   private contextText(pid: string): string {
     const r = this.o.projects.getProject(pid);
@@ -775,8 +822,9 @@ export class ProjectManager {
       `Bancadas: ${benches.map((b) => `${b.name} (${b.state})`).join(", ")}.`,
       `Ids das bancadas: ${benches.map((b) => `${b.name} = ${b.id}`).join(", ")}.${focus ? ` Em foco: ${focus}.` : ""}`,
     ].join("\n");
-    const rest = `${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
-    return `${clip(head + rest, 1500)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.`;
+    const estado = this.resumo(pid).texto.split("\n").slice(1).filter((l) => !l.startsWith("Bancadas:") && !l.startsWith("Decisões recentes:")).join("\n");
+    const rest = `\n${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
+    return `${clip(head + rest, 2400)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.`;
   }
 
   /** Ao subir: bancadas que ficaram "rodando" voltam a parado; sessões de projeto com execução aberta são recriadas (o núcleo retoma ou encerra). */
@@ -1175,13 +1223,13 @@ export class ProjectManager {
 
   // ---------------------------------------------------------------- ações
 
-  /** Mensagem no chat do projeto: o Commander responde ou abre o workflow na pasta do projeto. */
+  /** Mensagem no chat do projeto: o chefe do projeto responde ou abre o workflow na pasta do projeto. */
   send(pid: string, text: unknown, bench?: unknown) {
     this.checkCap(this.active(pid));
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
     if (bench !== undefined && bench !== null) {
-      // bancada aberta na tela (getContext().benchId do chat global): vai no contexto do Commander e recebe os diagramas do chat
+      // bancada aberta na tela (getContext().benchId do chat do projeto): vai no contexto do chefe e recebe os diagramas do chat
       if (typeof bench !== "string") throw new ProjectError("bench precisa ser o id da bancada");
       this.bench(pid, bench);
       this.live(pid).focus = bench;
@@ -1374,7 +1422,113 @@ export class ProjectManager {
         .filter((s) => !s.id.startsWith(PROJECT_SESSION_PREFIX))
         .reduce((s, x) => s + x.runsUsd + x.chatUsd, 0),
     );
-    return { total: r6(projects.reduce((s, p) => s + p.total, 0) + nucleo), nucleo, projects };
+    const g = this.o.store.getSession(GLOBAL_SESSION_ID);
+    const global = r6(g ? g.runsUsd + g.chatUsd : 0);
+    return { total: r6(projects.reduce((s, p) => s + p.total, 0) + nucleo + global), nucleo, global, projects };
+  }
+
+  // ---------------------------------------------------------------- chefe do projeto: resumo de estado
+
+  /**
+   * Resumo de estado do projeto, mantido pelo núcleo e montado na hora a partir do que já está guardado (bancadas,
+   * etapas, decisões, perguntas abertas, custo real, última execução de cada bancada). Não chama modelo. Vai no
+   * contexto do chefe e é o que o chat global consulta (GET /api/projects/:id/resumo).
+   */
+  resumo(pid: string): ResumoEstado {
+    const r = this.row(pid);
+    const benches = this.o.projects.benches(pid);
+    const status = this.status(r, benches);
+    const msgs = this.o.projects.messages(pid, 300);
+    const pendencias: ResumoEstado["pendencias"] = msgs
+      .filter((m) => m.ask && !m.ask.picked)
+      .map((m) => ({ q: m.ask!.q, opts: m.ask!.opts, tipo: m.ask!.kind, ...(m.ask!.bench ? { bancada: m.ask!.bench } : {}) }));
+    for (const b of benches) if (b.pending && !pendencias.some((p) => p.bancada === b.id && p.q === b.pending!.q)) pendencias.push({ q: b.pending.q, opts: b.pending.opts, tipo: b.pending.kind, bancada: b.id });
+    const decisoes = [...r.decisions.map((d) => ({ ...d })), ...benches.flatMap((b) => b.decisions.map((d) => ({ ...d, bancada: b.id })))].sort((a, b) => a.at - b.at).slice(-8);
+    const ultimasExecucoes = benches
+      .filter((b) => b.lastRun)
+      .map((b) => ({ bancada: b.name, status: b.lastRun!.status, ...(b.lastRun!.reason ? { motivo: b.lastRun!.reason } : {}), ...(b.lastRun!.endedAt ? { fim: b.lastRun!.endedAt } : {}) }))
+      .sort((a, b) => (b.fim ?? 0) - (a.fim ?? 0))
+      .slice(0, 5);
+    const base: Omit<ResumoEstado, "texto"> = {
+      projeto: { id: r.id, nome: r.name, tipo: r.kind, status, arquivado: r.archived, resumo: r.summary },
+      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
+      etapas: this.steps(r, benches, status),
+      bancadas: benches.map((b) => ({
+        id: b.id,
+        nome: b.name,
+        estado: b.state,
+        progresso: progress(b),
+        definida: b.definida,
+        agentesTrabalhando: b.agents.filter((a) => a.state === "working").length,
+        ...(b.pending ? { pendente: b.pending.q } : {}),
+        ...(b.lastRun ? { ultimaExecucao: { status: b.lastRun.status, ...(b.lastRun.reason ? { motivo: b.lastRun.reason } : {}), ...(b.lastRun.endedAt ? { fim: b.lastRun.endedAt } : {}) } } : {}),
+      })),
+      decisoes,
+      pendencias,
+      custo: this.cost(r, benches),
+      ultimasExecucoes,
+      ocupado: !!this.lives.get(pid)?.chat?.session.isBusy,
+      atualizadoEm: this.now(),
+    };
+    return { ...base, texto: textoDoResumo(base) };
+  }
+
+  /** Cartão curto de cada projeto para o chat global (estado, bancadas, pendências, custo). */
+  cartao(): CartaoProjeto[] {
+    return this.o.projects.listProjects().map((r) => {
+      const benches = this.o.projects.benches(r.id);
+      const abertas = this.o.projects.messages(r.id, 300).filter((m) => m.ask && !m.ask.picked).length;
+      return {
+        id: r.id,
+        nome: r.name,
+        status: this.status(r, benches),
+        arquivado: r.archived,
+        chefe: nomeDoChefe(r.name),
+        bancadas: benches.length,
+        rodando: benches.filter((b) => b.state === "running").length,
+        pendencias: Math.max(abertas, benches.filter((b) => b.state === "waiting").length),
+        custo: this.cost(r, benches).total,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- anexar bancada da biblioteca
+
+  /**
+   * Anexa uma bancada da biblioteca a um projeto existente (POST /api/projects/:id/benches { id }). A definição precisa
+   * existir e servir ao tipo do projeto (`tipos` da definição); a instância usa o id da definição e começa parada.
+   */
+  addBench(pid: string, body: { id?: unknown }) {
+    const r = this.active(pid);
+    const id = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!id) throw new ProjectError("informe o id da bancada da biblioteca (id)");
+    const def = this.def(id);
+    if (!def) throw new ProjectError(`a bancada ${id} não está na biblioteca`, 404);
+    if (!def.tipos.includes(r.kind)) throw new ProjectError(`a bancada ${def.nome} não serve a projetos do tipo ${r.kind} (serve a: ${def.tipos.join(", ") || "nenhum tipo"})`, 422);
+    const benches = this.o.projects.benches(pid);
+    if (benches.some((b) => b.id === id || (b.def ?? b.id) === id)) throw new ProjectError(`o projeto já tem a bancada ${def.nome}`, 409);
+    const b: BenchRow = {
+      id,
+      name: def.nome,
+      short: def.nomeCurto,
+      icon: def.icone,
+      definida: true,
+      versao: def.versao,
+      state: "idle",
+      steps: def.etapas.map((t) => ({ t, done: false })),
+      agents: [],
+      decisions: [],
+      files: [],
+      diagrams: [],
+      snapshots: [],
+    };
+    this.o.projects.saveBench(pid, benches.length, b);
+    this.emit(pid, { type: "bench", bench: benchView(b) });
+    this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: id, t: `Bancada ${def.nome} adicionada ao projeto.`, ts: this.now() });
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+    this.touch(pid, true);
+    return { ok: true, bench: benchView(b), project: this.view(pid) };
   }
 
   /** Para todas as sessões (ao fechar o servidor). */

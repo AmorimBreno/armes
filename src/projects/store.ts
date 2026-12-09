@@ -30,6 +30,8 @@ export interface ProjectRow {
   /** caracteres lidos por read_file e devolvidos pelas outras ferramentas (estimativa de contexto) */
   filesChars: number;
   toolsChars: number;
+  /** chefe do projeto: instruções do usuário somadas ao prompt padrão do chefe (src/projects/chefe.ts) */
+  chefe?: { instrucoes?: string };
 }
 
 /** Pergunta aberta: aprovação do plano, permissão de ferramenta, menu de próximos passos ou pergunta simples. */
@@ -38,7 +40,7 @@ export interface Ask {
   opts: string[];
   picked: string | null;
   /** proposal = cartão Aprovar/Editar/Recusar de uma proposta de agente (`ref` = id da proposta; src/projects/propostas.ts) */
-  kind: "menu" | "approval" | "permission" | "question" | "proposal";
+  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay";
   bench?: string;
   /** a bancada está parada esperando esta resposta */
   pending?: boolean;
@@ -46,6 +48,8 @@ export interface Ask {
   ref?: string;
   /** menu: texto enviado ao chat para cada opção */
   runs?: string[];
+  /** relay (chat global): projeto e texto que vão para o chefe do projeto se o usuário confirmar */
+  relay?: { projeto: string; texto: string };
 }
 
 export interface ProjectMessage {
@@ -141,6 +145,12 @@ export class ProjectStore {
         project_id TEXT PRIMARY KEY, payload TEXT, updated_at INTEGER, rev INTEGER DEFAULT 0
       );
     `);
+    // coluna do chefe do projeto: bancos antigos ganham a coluna (já existente = erro ignorado)
+    try {
+      this.db.exec("ALTER TABLE projects ADD COLUMN chefe TEXT");
+    } catch {
+      /* já existe */
+    }
   }
 
   // ---------------------------------------------------------------- quadro (whiteboard) do projeto
@@ -198,9 +208,9 @@ export class ProjectStore {
   updateProject(p: ProjectRow) {
     this.db
       .prepare(
-        `UPDATE projects SET name=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=? WHERE id=?`,
+        `UPDATE projects SET name=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=? WHERE id=?`,
       )
-      .run(p.name, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars, p.id);
+      .run(p.name, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars, p.chefe ? J(p.chefe) : null, p.id);
   }
 
   getProject(id: string): ProjectRow | undefined {
@@ -231,6 +241,7 @@ export class ProjectStore {
       decisions: P(r.decisions, []),
       filesChars: r.files_chars ?? 0,
       toolsChars: r.tools_chars ?? 0,
+      ...(r.chefe ? { chefe: P(r.chefe, {}) } : {}),
     };
   }
 

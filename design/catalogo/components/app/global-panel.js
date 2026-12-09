@@ -1,0 +1,208 @@
+/* Armes · Chat global (fora dos projetos). Requer: app/app-data.js, app/core-link.js (AD.core.global, AD.global), harness.js (Hz).
+   Não é o chat de um projeto: cada projeto tem o seu chefe (o chat do projeto, global-chat.js). O chat global consulta os chefes
+   para responder sobre o estado dos projetos e só repassa uma instrução a um chefe depois de o usuário confirmar.
+
+   ArmesGlobal.button()        -> HTML do botão "Chat global" (o app põe no topo de TODAS as telas: projetos, projeto, whiteboard, configurações)
+   ArmesGlobal.toggle(opener)  -> abre/fecha o painel por cima da tela atual (não troca de rota); opener recebe o foco ao fechar
+   ArmesGlobal.open(opener) / close() / isOpen()
+   Atalho: G (fora de campos de texto), ligado pelo app.js. Esc fecha. O painel é um só (montado em #app, fora de #screen):
+   a conversa, o rascunho e a rolagem continuam iguais ao trocar de tela. Cartão curto com o estado dos projetos no começo da conversa. */
+(function (g) {
+  "use strict";
+  const AD = g.AppData;
+  if (!AD) return;
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ico = (n, s) => (g.ArmesIcons ? g.ArmesIcons.svg(n, { size: s || 20 }) : "");
+  const usd = (n) => "US$ " + (+n || 0).toFixed(n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
+  const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"] };
+  const pill = (s) => { const x = STATUS[s] || STATUS.draft; return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
+  const SUGG = ["Como estão os projetos?", "O que está esperando por mim?", "Quanto já gastei?"];
+  const STICK = 48;
+
+  let root = null, log = null, input = null, sendBtn = null, stopBtn = null, noteEl = null, whereEl = null, suggEl = null;
+  const st = { open: false, opener: null, loaded: false, stick: true, err: null, settle: 0, els: new Map() };
+
+  function build() {
+    if (root) return root;
+    const host = document.getElementById("app") || document.body;
+    root = document.createElement("section");
+    root.className = "gp";
+    root.id = "gp";
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-modal", "false");
+    root.setAttribute("aria-labelledby", "gp-t");
+    root.setAttribute("aria-describedby", "gp-d");
+    root.inert = true;
+    root.innerHTML =
+      '<header class="gp-head"><span class="gp-ico" aria-hidden="true">' + ico("chat", 20) + "</span>" +
+      '<div class="gp-title"><strong id="gp-t">Chat global</strong><span id="gp-d">Fora dos projetos. Consulta os chefes de cada projeto.</span></div>' +
+      '<button class="gp-stop" type="button" data-gp-stop hidden aria-label="Parar a resposta do chat global">' + ico("stop", 16) + "<span>Parar</span></button>" +
+      '<button class="gp-ib" type="button" data-gp-close aria-label="Fechar o chat global" title="Fechar (Esc)">' + ico("close", 20) + "</button></header>" +
+      '<p class="gp-where" data-where hidden></p>' +
+      '<div class="gp-log" role="log" aria-live="polite" aria-label="Conversa do chat global" tabindex="0" data-log></div>' +
+      '<div class="gp-note" data-note role="status" hidden></div>' +
+      '<div class="gp-sugg" role="group" aria-label="Sugestões para o chat global" data-sugg></div>' +
+      '<form class="gp-comp" data-form><label class="gp-vh" for="gp-in">Mensagem para o chat global</label>' +
+      '<textarea id="gp-in" rows="1" placeholder="Pergunte sobre os projetos" data-in></textarea>' +
+      '<button class="gp-send" type="submit" data-send aria-label="Enviar ao chat global" disabled>' + ico("send", 20) + "</button></form>";
+    host.appendChild(root);
+    const $ = (s) => root.querySelector(s);
+    log = $("[data-log]"); input = $("[data-in]"); sendBtn = $("[data-send]"); stopBtn = $("[data-gp-stop]"); noteEl = $("[data-note]"); whereEl = $("[data-where]"); suggEl = $("[data-sugg]");
+    log.addEventListener("scroll", () => { st.stick = log.scrollHeight - log.scrollTop - log.clientHeight < STICK; }, { passive: true });
+    input.addEventListener("input", fit);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
+    $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
+    root.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } });
+    root.addEventListener("click", onClick);
+    AD.on("global", onGlobal);
+    AD.on("conn", () => { if (st.open) paint(); });
+    g.addEventListener("hashchange", () => { if (st.open) where(); });
+    return root;
+  }
+
+  /* ── desenho ── */
+  function cardHTML() {
+    const G = AD.global || {}, list = (G.projetos || []).filter((p) => !p.arquivado);
+    const rows = list.length
+      ? "<ul>" + list.map((p) => '<li><span class="gp-card__n" title="' + esc(p.nome) + '">' + esc(p.nome) + "</span>" + pill(p.status) +
+          '<span class="gp-card__m">' + (p.pendencias ? p.pendencias + (p.pendencias === 1 ? " pendência" : " pendências") + " · " : "") + '<span class="gp-num">' + usd(p.custo) + "</span></span></li>").join("") + "</ul>"
+      : '<p class="gp-card__e">Nenhum projeto ainda. Crie um em Novo projeto.</p>';
+    return '<section class="gp-card" aria-labelledby="gp-card-t"><h3 id="gp-card-t">Estado dos projetos agora</h3>' + rows + "</section>";
+  }
+  function askHTML(m) {
+    const a = m.ask;
+    if (a.picked) return '<div class="gp-ask"><span class="gp-ask__q">' + esc(a.q) + '</span><span class="gp-ask__done">' + (a.picked === "—" ? "Pergunta encerrada sem resposta." : "Você escolheu: <strong>" + esc(a.picked) + "</strong>") + "</span></div>";
+    const qid = "gpq-" + esc(m.id);
+    return '<div class="gp-ask"><span class="gp-ask__q" id="' + qid + '">' + esc(a.q) + '</span><div class="gp-ask__acts" role="group" aria-labelledby="' + qid + '">' +
+      a.opts.map((o, i) => '<button type="button" data-ans="' + esc(o) + '"' + (i === 0 ? ' class="is-primary"' : "") + ">" + esc(o) + "</button>").join("") + "</div></div>";
+  }
+  function msgHTML(m) {
+    if (m.from === "me") return '<div class="gp-m__b">' + esc(m.t) + "</div>" + (m.failed ? '<span class="gp-m__err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span></span>" : "");
+    return '<span class="gp-m__from">Chat global</span>' + (m.t ? '<p class="gp-m__t' + (m.system ? " is-sys" : "") + '">' + esc(m.t) + "</p>" : "") + (m.ask ? askHTML(m) : "");
+  }
+  const sig = (m) => (m.t || "").length + "|" + (m.ask ? m.ask.picked || "" : "") + (m.failed ? "f" : "") + (m.local ? "l" : "");
+  function render() {
+    if (!root || !st.open) return;
+    const G = AD.global || { messages: [] }, want = [];
+    let card = log.querySelector(".gp-cardwrap");
+    if (!card) { card = document.createElement("div"); card.className = "gp-cardwrap"; }
+    const ch = cardHTML(); if (card._h !== ch) { card._h = ch; card.innerHTML = ch; }   // só redesenha se mudou (o log é aria-live)
+    want.push(card);
+    const alive = new Set();
+    G.messages.forEach((m) => {
+      alive.add(m);
+      let el = st.els.get(m);
+      if (!el || el._sig !== sig(m)) {
+        const fresh = !el;
+        if (!el) { el = document.createElement("div"); st.els.set(m, el); el._m = m; }
+        el._sig = sig(m);
+        el.className = "gp-m " + (m.from === "me" ? "gp-m--me" : "gp-m--ai") + (fresh && st.loaded ? " is-new" : "");
+        el.innerHTML = msgHTML(m);
+      }
+      want.push(el);
+    });
+    st.els.forEach((el, m) => { if (!alive.has(m)) st.els.delete(m); });
+    if (G.busy) { let t = log.querySelector(".gp-typing"); if (!t) { t = document.createElement("div"); t.className = "gp-typing"; t.setAttribute("role", "status"); t.textContent = "Consultando os chefes"; } want.push(t); log.setAttribute("aria-busy", "true"); }
+    else log.removeAttribute("aria-busy");
+    want.forEach((n, i) => { if (log.childNodes[i] !== n) log.insertBefore(n, log.childNodes[i] || null); });
+    while (log.childNodes.length > want.length) log.lastChild.remove();
+    if (st.stick) log.scrollTop = log.scrollHeight;
+  }
+  function paint() {
+    if (!root) return;
+    const G = AD.global || {}, core = AD.core && AD.core.global;
+    stopBtn.hidden = !G.busy;
+    let txt = "", lvl = "";
+    if (!core) { lvl = "err"; txt = G.error || "Sem ligação com o núcleo do Armes."; }
+    else if (st.err) { lvl = "err"; txt = st.err; }
+    else if (AD.conn && AD.conn.state === "down") { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
+    else if (AD.health && AD.health.mode === "demo") { lvl = "info"; txt = "Modo demonstração: o chat global responde pelo resumo de estado de cada projeto, sem usar modelo."; }
+    noteEl.hidden = !lvl; noteEl.className = "gp-note" + (lvl ? " is-" + lvl : ""); noteEl.setAttribute("role", lvl === "err" ? "alert" : "status");
+    noteEl.innerHTML = lvl ? ico(lvl === "err" ? "warning" : "info", 14) + "<span>" + esc(txt) + "</span>" : "";
+    suggEl.innerHTML = (G.messages && G.messages.length ? [] : SUGG).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (G.busy || !core ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
+    suggEl.hidden = !!(G.messages && G.messages.length);
+    fit();
+    render();
+  }
+  function where() {
+    const m = (location.hash || "").match(/^#\/p\/([^/]+)\//), p = m && AD.get && AD.get(decodeURIComponent(m[1]));
+    whereEl.hidden = !p;
+    whereEl.innerHTML = p ? ico("info", 14) + "<span>Você está no projeto <strong>" + esc(p.name) + "</strong>. Aqui é o chat global; para falar só com o chefe deste projeto, use o chat do projeto.</span>" : "";
+  }
+  function fit() {
+    if (!input) return;
+    input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    const G = AD.global || {};
+    sendBtn.disabled = !input.value.trim() || !!G.busy || !(AD.core && AD.core.global);
+  }
+
+  /* ── ações ── */
+  function send(text) {
+    text = String(text || "").trim();
+    const core = AD.core && AD.core.global, G = AD.global || {};
+    if (!text || !core || G.busy) return;
+    input.value = ""; st.err = null; st.stick = true; fit();
+    core.send(text).catch((e) => { st.err = (e && e.message) || "Não consegui enviar."; paint(); });
+    paint();
+  }
+  function onClick(e) {
+    const t = e.target, core = AD.core && AD.core.global;
+    let x;
+    if ((x = t.closest("[data-gp-close]"))) { close(); return; }
+    if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
+    if ((x = t.closest("[data-gp-stop]")) && core) { x.disabled = true; core.stop().then(() => { x.disabled = false; }, () => { x.disabled = false; }); return; }
+    if ((x = t.closest("[data-ans]")) && core) {
+      const el = x.closest(".gp-m"), m = el && el._m; if (!m) return;
+      x.closest(".gp-ask__acts").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      st.stick = true;
+      core.decide(m, x.dataset.ans).then(() => { input.focus({ preventScroll: true }); }, (err) => { st.err = (err && err.message) || "Não consegui enviar a resposta."; paint(); });
+    }
+  }
+  function onGlobal(d) {
+    if (!root) return;
+    if (d && d.kind === "message" && d.msg && d.msg.from === "ai") st.err = null;
+    paint();
+  }
+
+  /* ── abrir e fechar (por cima da tela atual; a rota não muda) ── */
+  function syncBtns() {
+    document.querySelectorAll("[data-global-btn]").forEach((b) => {
+      b.setAttribute("aria-expanded", String(st.open));
+      b.setAttribute("aria-label", st.open ? "Fechar o chat global" : "Abrir o chat global (fora dos projetos)");
+      b.title = (st.open ? "Fechar o chat global" : "Chat global: pergunte sobre todos os projetos") + " (G)";
+    });
+  }
+  function open(opener) {
+    build();
+    if (st.open) { input.focus({ preventScroll: true }); return; }
+    st.open = true; st.opener = opener || (root.contains(document.activeElement) ? null : document.activeElement);
+    clearTimeout(st.settle);
+    root.inert = false; root.classList.add("is-open");
+    where(); syncBtns(); paint();
+    const core = AD.core && AD.core.global;
+    if (core) core[st.loaded ? "refresh" : "open"]().then(() => { st.loaded = true; paint(); });
+    setTimeout(() => { if (st.open) input.focus({ preventScroll: true }); }, 30);
+  }
+  function close(force) {
+    if (!root || !st.open) return;
+    const had = force === true || root.contains(document.activeElement) || document.activeElement === document.body;
+    st.open = false; root.classList.remove("is-open"); root.inert = true; syncBtns();
+    const back = st.opener && st.opener.isConnected ? st.opener : document.querySelector("[data-global-btn]");
+    if (had && back && back.focus) back.focus({ preventScroll: true });
+  }
+  function toggle(opener) { st.open ? close() : open(opener); }
+  function button() {
+    return '<button class="gp-btn" type="button" data-global-btn aria-controls="gp" aria-expanded="' + st.open + '" aria-keyshortcuts="G" aria-label="' + (st.open ? "Fechar o chat global" : "Abrir o chat global (fora dos projetos)") + '" title="Chat global: pergunte sobre todos os projetos (G)">' + ico("chat", 18) + "<span>Chat global</span></button>";
+  }
+  /* o botão é desenhado por cada tela (app.js); um clique em qualquer um deles abre ou fecha o painel */
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-global-btn]"); if (b) { e.preventDefault(); toggle(b); } });
+  /* Esc também fecha com o foco fora do painel (ex.: a tela de baixo trocou e o foco foi para ela), se nada mais tratou a tecla */
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !st.open || e.defaultPrevented) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest("[role=dialog], [aria-modal=true], .pop, [data-sc]") && !root.contains(a)) return;
+    close(true);
+  });
+
+  g.ArmesGlobal = { button, open, close, toggle, isOpen: () => st.open, syncButtons: syncBtns };
+})(window);

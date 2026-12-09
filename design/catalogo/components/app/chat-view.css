@@ -178,3 +178,19 @@
 .cv-ferr { display: grid; gap: var(--s-3); justify-items: start; padding: var(--s-5); }
 .cv-ferr p { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--st-error-fg); font-size: var(--fs-14); }
 .cv-ferr svg { flex: none; margin-top: 3px; }
+
+/* Resumo: "Adicionar bancada" (lista da biblioteca filtrada pelo tipo do projeto) */
+.cv-sechead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.cv-sechead h2 { margin: 0; }
+.cv-addb { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-4) 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: var(--surface); color: var(--ink); box-shadow: var(--e1); font: 500 var(--fs-14)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-2) var(--ease-out); }
+.cv-addb:hover, .cv-addb[aria-expanded="true"] { background: var(--surface-2); }
+.cv-addb:focus-visible, .cv-addpick__it:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cv-addpick { display: grid; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-card); background: var(--surface-2); }
+.cv-addpick[hidden] { display: none; }
+.cv-addpick__it { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-3); border: 0; border-radius: var(--r-control); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background var(--dur-2) var(--ease-out); }
+.cv-addpick__it:hover { background: var(--surface-3); }
+.cv-addpick__it[disabled] { opacity: .45; pointer-events: none; }
+.cv-addpick__it b { display: block; font-weight: 600; }
+.cv-addpick__it small { display: block; color: var(--ink-3); font-size: var(--fs-12); }
+.cv-addpick__msg { margin: 0; color: var(--ink-2); font-size: var(--fs-14); }
+.cv-addpick__msg.is-err { color: var(--st-error-fg); }

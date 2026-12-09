@@ -32,6 +32,8 @@
   /* tema efetivo (claro/escuro) e botão do topo: o ícone e o rótulo dizem o tema de agora e o que o clique faz */
   const effTheme = () => { const t = document.documentElement.dataset.theme; return t === "dark" || t === "light" ? t : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); };
   const themeLabel = () => (effTheme() === "dark" ? "Tema escuro. Alternar para o claro" : "Tema claro. Alternar para o escuro");
+  /* botão do chat global (global-panel.js): fica no topo de todas as telas; abre o painel por cima, sem trocar de tela */
+  const gBtn = () => (window.ArmesGlobal ? ArmesGlobal.button() : "");
   const themeBtn = () => `<button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="${themeLabel()}" title="${themeLabel()}">${ico(effTheme() === "dark" ? "moon" : "sun", 22)}</button>`;
   function paintThemeBtns() {
     const dark = effTheme() === "dark";
@@ -105,7 +107,7 @@
     const dWhere = window.ArmesDraft ? ArmesDraft.status().where : "computador";
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="fpill fpill--ink" id="new" href="#/new">${ico("plus", 18)} Novo projeto</a>${window.ArmesDraft ? `<a class="fpill" id="draft" href="#/rascunho" aria-label="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}" title="Abrir o rascunho: um quadro livre, salvo neste ${dWhere}">${ico("pencil", 18)} Rascunho</a>` : ""}</div>
       <label class="search">${ico("search", 18)}<span class="hz-sr">Buscar projetos</span><input id="q" type="search" placeholder="Buscar projetos" autocomplete="off" aria-controls="grid"><kbd aria-hidden="true">/</kbd></label>
-      <div class="top__r">${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn()}</div></div>
+      <div class="top__r">${gBtn()}${iconBtn("cfg", "settings", "Configurações", 'title="Configurações"')}${themeBtn()}</div></div>
       <main class="scroller" id="main" tabindex="-1" aria-label="Todos os projetos"><div class="wrap"><div class="hd"><h1>Projetos</h1><p id="count" role="status"></p></div><p class="demo-note" id="demo-note" hidden></p><div id="grid" class="pgrid"></div></div></main>`;
     const grid = $("#grid"), q = $("#q");
     if (D.live) {   // modo real: no lugar do aviso de demonstração, o estado da chave e da ligação com o núcleo
@@ -150,7 +152,7 @@
     /* o nome acessível é só o nome do tipo; a descrição lista as bancadas (a arte e o "Escolher/Selecionado" são decoração para o leitor de tela) */
     const ptype = (k) => { const m = ProjectArt.META[k], did = "ptd-" + k;
       return `<label class="ptype ptype--${k} pa-host"><input type="radio" name="ptype" value="${k}" aria-label="${esc(m.name)}" aria-describedby="${did}"><span class="hz-sr" id="${did}">${esc(m.desc)} Bancadas: ${m.elements.map((e) => esc(e[0])).join(", ")}.</span><span class="ptype__art" aria-hidden="true">${ProjectArt.svg(k, { scale: 1 })}</span><span class="ptype__name">${m.name}</span><ul class="ptype__els" aria-hidden="true">${m.elements.map((e) => `<li class="chip">${ico(e[1], 14)}${e[0]}</li>`).join("")}</ul><span class="ptype__act" aria-hidden="true"><span class="ptype__idle">Escolher</span><span class="ptype__sel">Selecionado</span><span class="ptype__go"><span class="ptype__idle">${ico("arrow-up-right", 16)}</span><span class="ptype__sel">${ico("check", 16)}</span></span></span></label>`; };
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="#/">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${themeBtn()}</div></div>
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="#/">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${gBtn()}${themeBtn()}</div></div>
       <main class="nw" id="main" tabindex="-1" aria-label="Novo projeto"><div class="flowcard" id="flow">
         <section class="nstep is-on" data-step="1" aria-labelledby="s1"><div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div><h2 id="s1">Que tipo de projeto vai ser?</h2><p class="nstep__sub">Clique no tipo para seguir. Você pode mudar as bancadas depois.</p><fieldset class="presets" id="presets"><legend class="hz-sr">Tipo de projeto</legend>${["web", "mobile", "hardware"].map(ptype).join("")}</fieldset></section>
         <section class="nstep" data-step="2" aria-labelledby="s2"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div><h2 id="s2">Qual é o nome do projeto?</h2><p class="nstep__sub">Algo curto que você reconheça de relance.</p>
@@ -252,7 +254,7 @@
   function settingsScreen(r) {
     setTitle("Configurações");
     const tabs = ST_TABS();
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${themeBtn()}</div></div>
+    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${gBtn()}${themeBtn()}</div></div>
       <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1>
       <div class="st-tabs" role="tablist" aria-label="Seções das configurações" id="st-tabs">${tabs.map((t) => `<button type="button" role="tab" id="st-tab-${t[0]}" data-tab="${t[0]}" aria-controls="st-panel" aria-selected="false" tabindex="-1">${ico(t[2], 16)}${t[1]}</button>`).join("")}</div>
       <div class="st-panel" id="st-panel" role="tabpanel" tabindex="-1"></div></div></main>`;
@@ -284,7 +286,7 @@
   function geralTab(panel, clean) {
     panel.innerHTML = `<section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
       ${keySection()}
-      <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat. Na visão de chat, foca a mensagem</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
+      <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o chat global (fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
       <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p>
         <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
       <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir.</p><ul class="rows" id="arch-l"></ul></section>`;
@@ -366,7 +368,7 @@
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a>
         <div class="dr-id"><h1 class="dr-h">Rascunho</h1><span class="dr-sub" id="dr-sub"></span></div></div><span></span>
       <div class="top__r dr-top-r"><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
-          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${themeBtn()}</div></div>
+          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${gBtn()}${themeBtn()}</div></div>
       <main class="pbody pbody--board" id="main" tabindex="-1" aria-label="Quadro do rascunho" aria-busy="true"><div class="mount" id="mount"></div></main>`;
     if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; return; }
     let mod = null, gone = false, prevState = "ok";
@@ -440,7 +442,7 @@
             <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div></div></div>
         </div></div>
       <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
-      <div class="top__r"><div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
+      <div class="top__r">${gBtn()}<div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
           <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
             <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div></div></div></div>
     </div><div id="slot"></div>`;
@@ -487,8 +489,8 @@
   function chatIsOpen() { return proj.chat && typeof proj.chat.isOpen === "function" ? !!proj.chat.isOpen() : chatOpen; }
   function syncChatBtn() {
     const b = $("#cbtn"); if (!b || !proj) return;
-    if (proj.view === "board") { b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", chatIsOpen() ? "Fechar o chat" : "Abrir o chat"); b.title = (chatIsOpen() ? "Fechar o chat" : "Abrir o chat") + " (C)"; }
-    else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Ir para a mensagem"); b.title = "Ir para a mensagem (C)"; }
+    if (proj.view === "board") { const l = chatIsOpen() ? "Fechar o chat do chefe do projeto" : "Abrir o chat do chefe do projeto"; b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", l); b.title = l + " (C)"; }
+    else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Escrever para o chefe do projeto"); b.title = "Escrever para o chefe do projeto (C)"; }
   }
   function projectView(view, swap) {
     const p = proj.p, label = view === "chat" ? "Chat" : "Whiteboard";
@@ -629,6 +631,7 @@
     const r = parse().name;
     if (e.key === "/" && r === "home") { const q = $("#q"); if (q) { e.preventDefault(); q.focus(); } }
     else if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
+    else if ((e.key === "g" || e.key === "G") && window.ArmesGlobal && r !== "error") { e.preventDefault(); ArmesGlobal.toggle(document.querySelector("[data-global-btn]")); }
   });
   /* conteúdo adicionado pelos módulos pode trazer <i data-icon>: mantém os ícones montados */
   if (window.ArmesIcons) new MutationObserver((recs) => {

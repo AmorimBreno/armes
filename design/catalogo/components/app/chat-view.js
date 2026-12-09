@@ -262,7 +262,8 @@
       t.panel.innerHTML = `<div class="cv-sum">
         <section class="cv-card cv-card--steps" aria-labelledby="${hid}"><h2 class="hz-sr cv-sr" id="${hid}">Etapas</h2><ol class="cv-steps" data-steps>${rowHTML(steps)}</ol>
           <div class="cv-stepcard" role="group" aria-label="Status da etapa" tabindex="-1" inert data-sc></div></section>
-        <section class="cv-sec"><h2>Bancadas${AD.live ? "" : ' <span class="tag tag--mock">mock</span>'}</h2><div class="cv-bgrid" data-bgrid></div></section></div>`;
+        <section class="cv-sec"><div class="cv-sechead"><h2>Bancadas${AD.live ? "" : ' <span class="tag tag--mock">mock</span>'}</h2>${AD.core && AD.core.addBench ? `<button class="cv-addb" type="button" data-addb aria-expanded="false" aria-controls="${hid}-add">${ico("plus", 16)}<span>Adicionar bancada</span></button>` : ""}</div>
+          <div class="cv-addpick" id="${hid}-add" role="group" aria-label="Bancadas da biblioteca que servem para este projeto" hidden data-addpick></div><div class="cv-bgrid" data-bgrid></div></section></div>`;
       const grid = t.panel.querySelector("[data-bgrid]"), stepsEl = t.panel.querySelector("[data-steps]");
       const sc = t.panel.querySelector("[data-sc]"), box = t.panel.querySelector(".cv-card--steps"); let opener = null, flip = null;
       const isOpen = () => sc.classList.contains("is-open");
@@ -317,6 +318,32 @@
       });
       t.panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && isOpen()) { e.stopPropagation(); closeSc(true); } });
       t.panel.addEventListener("click", (e) => { const go = e.target.closest("[data-b]"); if (go) openBench(go.dataset.b, true); });
+      /* Adicionar bancada: lista as definições da biblioteca que servem para o tipo do projeto e ainda não estão nele.
+         O núcleo confere de novo (POST /api/projects/:id/benches: 422 se o tipo não bate, 409 se já existe). */
+      const addBtn = t.panel.querySelector("[data-addb]"), pick = t.panel.querySelector("[data-addpick]");
+      if (addBtn) {
+        const closePick = (refocus) => { pick.hidden = true; addBtn.setAttribute("aria-expanded", "false"); if (refocus) addBtn.focus(); };
+        const say = (txt, err) => { pick.innerHTML = `<p class="cv-addpick__msg${err ? " is-err" : ""}" role="${err ? "alert" : "status"}">${esc(txt)}</p>`; };
+        addBtn.addEventListener("click", async () => {
+          if (!pick.hidden) return closePick(false);
+          pick.hidden = false; addBtn.setAttribute("aria-expanded", "true"); say("Lendo a biblioteca de bancadas…");
+          try {
+            const lib = await AD.core.library(); P = AD.get(projectId) || P;
+            const have = new Set(P.benches.map((b) => b.id));
+            const list = (lib.bancadas || []).filter((d) => !have.has(d.id) && (!d.tipos || !d.tipos.length || !P.kind || d.tipos.includes(P.kind)));
+            if (!list.length) return say("Nenhuma outra bancada da biblioteca serve para este tipo de projeto.");
+            pick.innerHTML = list.map((d) => `<button type="button" class="cv-addpick__it" data-addid="${esc(d.id)}"><span class="cv-bsec__ico">${ico(d.icone || "bench", 18)}</span><span><b>${esc(d.nome)}</b>${d.descricao ? `<small>${esc(d.descricao)}</small>` : ""}</span></button>`).join("");
+            pick.querySelector("button").focus();
+          } catch (err) { say((err && err.message) || "Não consegui ler a biblioteca.", true); }
+        });
+        pick.addEventListener("click", async (e) => {
+          const it = e.target.closest("[data-addid]"); if (!it) return;
+          pick.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+          try { await AD.core.addBench(projectId, it.dataset.addid); closePick(true); t.refresh(); }
+          catch (err) { say((err && err.message) || "Não consegui adicionar a bancada.", true); }
+        });
+        pick.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closePick(true); } });
+      }
     }
 
     function benchCard(b) {

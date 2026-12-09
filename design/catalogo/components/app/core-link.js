@@ -24,7 +24,8 @@
     const NO_CORE = "Esta janela não está ligada ao núcleo do Armes. Abra o Armes pelo atalho do aplicativo de desktop; se ele já estiver aberto, feche e abra de novo.";
     AD.conn = { state: "down", error: NO_CORE };
     const done = () => Promise.resolve(null);
-    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null };
+    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null, global: null };
+    AD.global = { loaded: false, busy: false, messages: [], projetos: [], custo: 0, error: NO_CORE };
     return;
   }
   const token = DESK && typeof DESK.coreToken === "string" && DESK.coreToken ? DESK.coreToken : null;
@@ -473,6 +474,14 @@
       if (p && r && r.bench) { mergeBench(p, r.bench, true); AD.emit("bench", { projectId: pid, benchId: bid }); AD.emit("projects", p); }
       return r;
     },
+    /** biblioteca de bancadas (GET /api/bancadas) */
+    library() { return call("GET", "/api/bancadas"); },
+    /** anexa uma bancada da biblioteca ao projeto (POST /api/projects/:id/benches { id }); o núcleo confere o tipo */
+    async addBench(pid, id) {
+      const r = await call("POST", pathOf(pid, "/benches"), { id });
+      if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid, benchId: id }); AD.emit("projects", p); }
+      return r;
+    },
     async stop(pid) {
       const r = await call("POST", pathOf(pid, "/stop"), {});
       const p = AD.get(pid); if (p) think(p, null);
@@ -492,6 +501,68 @@
     busy(pid) { const p = AD.get(pid); if (!p) return false; return !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p)); },
   };
   AD.core = core;
+
+  /* ───────── chat global (fora dos projetos: GET/POST /api/global/*, SSE /api/global/events) ─────────
+     AD.global guarda a conversa (sobrevive à troca de tela: o painel lê daqui). O SSE só abre quando o painel abre pela
+     primeira vez e continua aberto (retoma com ?after= o último seq visto). Evento do barramento: 'global' ({ kind, msg? }). */
+  const glob = AD.global = { loaded: false, busy: false, messages: [], projetos: [], custo: 0, error: null };
+  let ges = null, gSeq = 0, gTries = 0, gRetry = 0;
+  const gEmit = (kind, msg) => AD.emit("global", { kind, msg });
+  function gUpsert(m) {
+    if (!m || !m.id) return null;
+    let o = glob.messages.find((x) => x.id === m.id);
+    if (!o && m.from === "me") o = glob.messages.find((x) => x.local && x.t === m.t);
+    if (o) { Object.keys(o).forEach((k) => { if (!(k in m)) delete o[k]; }); Object.assign(o, m); }
+    else { o = m; glob.messages.push(o); }
+    return o;
+  }
+  function gOpen() {
+    if (ges) return;
+    const q = new URLSearchParams(); if (gSeq) q.set("after", String(gSeq)); if (token) q.set("token", token);
+    try { ges = new EventSource(base + "/api/global/events?" + q.toString()); } catch (e) { return gLater(); }
+    ges.onopen = () => { gTries = 0; };
+    ges.onmessage = (ev) => {
+      let e; try { e = JSON.parse(ev.data); } catch (x) { return; }
+      if (e.seq) { if (e.seq <= gSeq) return; gSeq = e.seq; }
+      if (e.type === "message") { const o = gUpsert(e.message); if (o) gEmit("message", o); }
+      else if (e.type === "state") { glob.busy = !!e.busy; gEmit("state"); if (!e.busy) gLoad(); }   // terminou: relê o cartão dos projetos
+      else if (e.type === "usage") { glob.custo = +e.custo || 0; gEmit("state"); }
+    };
+    ges.onerror = () => { gLater(); };
+  }
+  function gLater() {
+    if (ges) { ges.onmessage = ges.onerror = ges.onopen = null; ges.close(); ges = null; }
+    clearTimeout(gRetry); gRetry = setTimeout(gOpen, [1000, 2000, 4000, 8000, 15000][Math.min(gTries++, 4)]);
+  }
+  async function gLoad() {
+    try {
+      const v = await call("GET", "/api/global");
+      glob.projetos = Array.isArray(v.projetos) ? v.projetos : []; glob.busy = !!v.busy; glob.custo = +v.custo || 0;
+      const local = glob.messages.filter((m) => m.local);
+      glob.messages.length = 0; (v.messages || []).forEach((m) => glob.messages.push(m)); local.forEach((m) => { if (!glob.messages.some((x) => x.from === "me" && x.t === m.t)) glob.messages.push(m); });
+      glob.loaded = true; glob.error = null;   // o SSE que abrir depois repassa o histórico: upsert por id, nada duplica
+    } catch (e) { glob.error = e.message; if (e.offline) setConn("down", e.message); }
+    gEmit("sync");
+    return glob;
+  }
+  core.global = {
+    /** primeira abertura do painel: carrega a conversa e liga o SSE */
+    async open() { const r = await gLoad(); gOpen(); return r; },
+    refresh: gLoad,
+    async send(text) {
+      const m = { from: "me", t: text, local: true, ts: Date.now() };
+      glob.messages.push(m); glob.busy = true; gEmit("message", m);
+      try { return await call("POST", "/api/global/messages", { text }); }
+      catch (e) { m.failed = true; m.error = e.message; glob.busy = false; gEmit("message", m); throw e; }
+    },
+    async decide(m, answer) {
+      const a = m && m.ask; if (!a) return null;
+      const before = a.picked; a.picked = answer; gEmit("message", m);
+      try { return await call("POST", "/api/global/decision", { messageId: m.id, answer }); }
+      catch (e) { a.picked = before; gEmit("message", m); throw e; }
+    },
+    stop() { return call("POST", "/api/global/stop", {}); },
+  };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
   AD.create = async function ({ name, kind, summary }) {

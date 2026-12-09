@@ -170,7 +170,7 @@ test("árvore e arquivo: ignora .git/.armes/node_modules, limita profundidade e 
   }
 });
 
-test("mensagem no modo demo: o Commander responde no chat do projeto e o custo real entra na parte Chat", async () => {
+test("mensagem no modo demo: o chefe do projeto responde no chat do projeto e o custo real entra na parte Chat", async () => {
   const { m, store } = setup();
   const p = m.create({ name: "Conversa", kind: "web" });
   const after = lastSeq(m, p.id);
@@ -178,7 +178,7 @@ test("mensagem no modo demo: o Commander responde no chat do projeto e o custo r
   const me = m.view(p.id).messages.find((x) => x.from === "me");
   assert.equal(me?.t, "oi");
   const reply = await waitFor(m, p.id, (e) => e.type === "message" && e.message.from === "ai" && !e.message.system && !e.message.ask, after);
-  assert.match(reply.message.t, /Commander|Olá/);
+  assert.match(reply.message.t, /Sou o Chefe do projeto Conversa/);
   await waitFor(m, p.id, (e) => e.type === "usage" && e.cost.total > 0, after);
   const v = m.view(p.id);
   const chat = v.cost.parts.find(([k]) => k === "Chat")!;
@@ -200,7 +200,7 @@ test("decisão: menu apresenta o diagrama, tarefa abre o plano, aprovação vira
   let after = lastSeq(m, p.id);
   m.decide(p.id, { messageId: kickoff.id, answer: "Mapear o fluxo de uso" });
   assert.equal(m.view(p.id).messages[0].ask?.picked, "Mapear o fluxo de uso");
-  // o menu do front pede diagramas: no modo demo o Commander apresenta o fluxo (sem abrir tarefa)
+  // o menu do front pede diagramas: no modo demo o chefe do projeto apresenta o fluxo (sem abrir tarefa)
   const dg = await waitFor(m, p.id, (e) => e.type === "diagram", after);
   assert.equal(dg.diagram.kind, "flow");
   await waitFor(m, p.id, (e) => e.type === "message" && e.message.diagram?.id === dg.diagram.id, after);

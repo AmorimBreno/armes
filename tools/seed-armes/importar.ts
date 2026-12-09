@@ -12,6 +12,12 @@
  * Grava pelas classes do núcleo (ProjectStore): projeto web, bancadas (estado, etapas, decisões, arquivos, diagramas),
  * mensagens, quadro (whiteboard) e, na pasta do projeto, os arquivos de texto do seed e as imagens de referência.
  * Custos: nenhum. O gasto vem das sessões reais do núcleo, e o projeto importado começa em US$ 0.
+ *
+ * Definições das bancadas: as bancadas do Armes (nucleo, harness, provedores...) não existem na biblioteca embutida.
+ * O importador grava as que faltam em `<dados>/bancadas/<id>/bancada.yaml` (a biblioteca do usuário, a mesma do editor de
+ * bancadas; `<dados>` = `--dados` ou a pasta do banco) e marca as instâncias como definidas, mantendo as etapas feitas.
+ * Assim a aba Configurar e o "Iniciar bancada" funcionam no projeto importado. Definição que já existe (embutida ou do
+ * usuário) não é tocada. Também roda quando o projeto já existe ("ja-existe"): completa o que faltar.
  */
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -22,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { boardShapeError, ensureGitignore, slugify } from "../../src/projects/manager.js";
 import { ProjectStore, type BenchRow, type BenchState, type ProjectMessage, type ProjectRow } from "../../src/projects/store.js";
+import { stringify } from "yaml";
 
 export const ARMES_ID = "p-armes";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +39,10 @@ const SEED_FILES = ["armes-arquivos.js", "armes-estudos.js", "armes-estrutura.js
 
 export interface ImportOptions {
   db: string;
+  /** pasta de dados do usuário (onde fica `bancadas/`); padrão: a pasta do banco, como no núcleo */
+  dados?: string;
+  /** biblioteca embutida (só para saber o que já existe); padrão: bancadas/ do repositório */
+  embutidas?: string;
   projectsDir?: string;
   dryRun?: boolean;
   force?: boolean;
@@ -50,6 +61,8 @@ export interface ImportResult {
   boardItems: number;
   files: number;
   images: number;
+  /** definições de bancada criadas em <dados>/bancadas nesta execução */
+  definicoes: string[];
 }
 
 /** Banco padrão do app de desktop (userData do Electron, productName "Armes"). */
@@ -112,6 +125,69 @@ function messagesOf(seed: any, pid: string, now: number): ProjectMessage[] {
   });
 }
 
+/** Pasta de cada bancada do Armes no repositório (o agente principal grava só ali e em .scratch/). */
+const PASTA_DA_BANCADA: Record<string, string[]> = {
+  nucleo: ["src/**", "test/**", "docs/**"],
+  harness: ["src/**", "bench/**", "docs/**"],
+  provedores: ["src/**", "test/**", "docs/**"],
+  estudos: ["bench/**", "docs/**"],
+  interface: ["desktop/**", "design/**", "docs/**"],
+  design: ["design/**", "docs/**"],
+  bancadas: ["bancadas/**", "docs/**"],
+};
+
+/** YAML de uma bancada do Armes a partir da instância do seed (nome, ícone, etapas), no formato de docs/BANCADAS.md. */
+export function definicaoDaBancada(b: BenchRow): Record<string, unknown> {
+  return {
+    id: b.id,
+    nome: b.name,
+    nomeCurto: b.short,
+    icone: b.icon,
+    versao: 1,
+    descricao: `Bancada ${b.name} do projeto Armes (criada pelo importador do projeto Armes).`,
+    tipos: ["web"],
+    etapas: b.steps.map((s) => s.t),
+    agentes: [
+      {
+        id: "implementador",
+        papel: "implementador",
+        principal: true,
+        gravarEm: [...(PASTA_DA_BANCADA[b.id] ?? ["docs/**"]), ".scratch/**"],
+        prompt: `Você cuida da bancada ${b.name} do projeto Armes. Siga as etapas na ordem, registre o andamento no arquivo de plano e grave só nos caminhos permitidos.`,
+      },
+    ],
+  };
+}
+
+/** Ids de bancada que já existem numa biblioteca (pastas com bancada.yaml). */
+function idsDaBiblioteca(dir: string): Set<string> {
+  if (!existsSync(dir)) return new Set();
+  return new Set(readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "bancada.yaml"))).map((e) => e.name));
+}
+
+/**
+ * Cria em `<dados>/bancadas` as definições que faltam e marca as instâncias como definidas (versão 1), sem mexer nas
+ * etapas feitas: o núcleo, ao abrir, vê a definição e não zera o progresso (mesmas etapas, `definida` já igual).
+ */
+function garantirDefinicoes(benches: BenchRow[], dados: string, embutidas: string): string[] {
+  const usuario = join(dados, "bancadas");
+  const ja = new Set([...idsDaBiblioteca(embutidas), ...idsDaBiblioteca(usuario)]);
+  const criadas: string[] = [];
+  for (const b of benches) {
+    if (!ja.has(b.id)) {
+      const dir = join(usuario, b.id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "bancada.yaml"), `# Bancada do projeto Armes, criada pelo importador (tools/seed-armes/importar.ts). Edite no Armes (aba Configurar).
+${stringify(definicaoDaBancada(b))}`);
+      criadas.push(b.id);
+      ja.add(b.id);
+    }
+    b.definida = true;
+    b.versao ??= 1;
+  }
+  return criadas;
+}
+
 /** Itens do quadro (soltos e dentro das pastas). */
 const boardItems = (b: any) => (b?.items?.length ?? 0) + (b?.folders ?? []).reduce((n: number, f: any) => n + (f.items?.length ?? 0), 0);
 
@@ -153,12 +229,26 @@ export function importArmes(opts: ImportOptions): ImportResult {
     images: images.length,
   };
 
+  const dados = resolve(opts.dados ?? dirname(db));
+  const embutidas = resolve(opts.embutidas ?? join(HERE, "..", "..", "bancadas"));
   const prev = existing(db);
-  if (prev && !opts.force) return { status: "ja-existe", slug: prev.slug, dir: join(projectsDir, prev.slug), ...base };
   if (opts.dryRun) {
     const slug = prev?.slug ?? slugify(String(seed.name || "Armes"));
-    return { status: "simulado", slug, dir: join(projectsDir, slug), ...base };
+    return { status: prev && !opts.force ? "ja-existe" : "simulado", slug, dir: join(projectsDir, slug), ...base, definicoes: [] };
   }
+  if (prev && !opts.force) {
+    // projeto já importado: só completa as definições que faltam (as instâncias gravadas ganham "definida")
+    const store = new ProjectStore(db);
+    try {
+      const atuais = store.benches(ARMES_ID);
+      const definicoes = garantirDefinicoes(atuais, dados, embutidas);
+      atuais.forEach((b, i) => store.saveBench(ARMES_ID, i, b));
+      return { status: "ja-existe", slug: prev.slug, dir: join(projectsDir, prev.slug), ...base, definicoes };
+    } finally {
+      store.close();
+    }
+  }
+  const definicoes = garantirDefinicoes(benches, dados, embutidas);
 
   const store = new ProjectStore(db);
   try {
@@ -207,7 +297,7 @@ export function importArmes(opts: ImportOptions): ImportResult {
     benches.forEach((b, i) => store.saveBench(ARMES_ID, i, b));
     for (const m of messages) store.saveMessage(ARMES_ID, m);
     if (board) store.saveBoard(ARMES_ID, JSON.stringify(board), now);
-    return { status: prev ? "recriado" : "criado", slug, dir, ...base };
+    return { status: prev ? "recriado" : "criado", slug, dir, ...base, definicoes };
   } finally {
     store.close();
   }
@@ -224,13 +314,13 @@ function main(argv: string[]) {
     return v;
   };
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log("uso: npm run seed:armes -- [--db <armes.db>] [--projects <pasta>] [--dry-run] [--force] [--json]");
+    console.log("uso: npm run seed:armes -- [--db <armes.db>] [--projects <pasta>] [--dados <pasta>] [--dry-run] [--force] [--json]");
     return 0;
   }
-  const known = new Set(["--db", "--projects", "--dry-run", "--force", "--json"]);
-  const bad = argv.filter((a, i) => a.startsWith("--") && !known.has(a) && !(i > 0 && ["--db", "--projects"].includes(argv[i - 1])));
+  const known = new Set(["--db", "--projects", "--dados", "--dry-run", "--force", "--json"]);
+  const bad = argv.filter((a, i) => a.startsWith("--") && !known.has(a) && !(i > 0 && ["--db", "--projects", "--dados"].includes(argv[i - 1])));
   if (bad.length) throw new Error(`opção desconhecida: ${bad.join(" ")} (use --help)`);
-  const r = importArmes({ db: val("--db") ?? defaultDb(), projectsDir: val("--projects"), dryRun: argv.includes("--dry-run"), force: argv.includes("--force") });
+  const r = importArmes({ db: val("--db") ?? defaultDb(), projectsDir: val("--projects"), dados: val("--dados"), dryRun: argv.includes("--dry-run"), force: argv.includes("--force") });
   if (argv.includes("--json")) {
     console.log(JSON.stringify(r));
     return 0;
@@ -245,6 +335,7 @@ function main(argv: string[]) {
   console.log(`  banco:    ${r.db}`);
   console.log(`  pasta:    ${r.dir}`);
   console.log(`  id:       ${r.id}`);
+  if (r.definicoes.length) console.log(`  bancadas: definições criadas em <dados>/bancadas: ${r.definicoes.join(", ")}`);
   console.log(`  conteúdo: ${r.benches} bancadas, ${r.messages} mensagens, ${r.diagrams} diagramas, ${r.boardItems} itens no quadro, ${r.files} arquivos de texto, ${r.images} imagens`);
   return 0;
 }

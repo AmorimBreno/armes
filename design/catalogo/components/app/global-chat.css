@@ -1,4 +1,4 @@
-/* Armes · GlobalChat (chat único com a IA). Só tokens de shared/tokens.css.
+/* Armes · GlobalChat (o chat do chefe do projeto; o chat global fora dos projetos é global-panel.css). Só tokens de shared/tokens.css.
    Variáveis do hospedeiro (modo flutuante): --gc-left, --gc-top, --gc-bottom, --gc-width. */
 .gchat { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-14); line-height: 1.5; }
 .gchat *, .gchat *::before, .gchat *::after { box-sizing: border-box; }
@@ -110,7 +110,7 @@
 .gchat .gc-send[disabled] { opacity: .35; pointer-events: none; }
 
 .gchat .gc-title strong { display: none; }
-.gchat .gc-title span { font-size: var(--fs-14); color: var(--ink); font-weight: 600; }
+.gchat .gc-title span { font-size: var(--fs-14); color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── modo real (núcleo): parar, aviso único, origem da mensagem, envio que falhou ── */
 .gc-stop { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font-size: var(--fs-12); font-weight: 600; flex: none; transition: background var(--dur-2) var(--ease-out); }

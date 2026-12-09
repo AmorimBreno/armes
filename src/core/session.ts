@@ -69,8 +69,14 @@ export interface SessionOptions {
    * `Session` é a principal e ignora as sessões dos projetos (prefixo `projeto:`).
    */
   sessionId?: string;
-  /** contexto fixo (ex.: nome, tipo e resumo do projeto) acrescentado ao pedido do roteador do Commander */
+  /** contexto fixo (ex.: nome, tipo, resumo e estado do projeto) acrescentado ao pedido do roteador do orquestrador */
   context?: () => string;
+  /**
+   * Identidade do orquestrador desta sessão. Nos projetos é o chefe do projeto (src/projects/chefe.ts): nome que aparece
+   * no chat e nos agentes, e o prompt do roteador (as instruções do chefe). Sem ela, o orquestrador da sessão principal
+   * (nome interno "Commander", prompt ROUTER_SYSTEM). O id do agente ("commander") e o papel do evento continuam os mesmos.
+   */
+  persona?: { nome: string; system?: () => string };
   /**
    * Ferramentas além das cinco do perfil, oferecidas aos nós com `tools` (src/projects: `rodar_comando`, `propor_*`,
    * MCP aprovado). Quem executa é o núcleo (o `run`), não o modelo; pedidos de aprovação passam por `ctx.autorizar`.
@@ -169,6 +175,7 @@ export class Session {
   /** `Llm` novo esperando o trabalho atual terminar (setLlm) */
   private nextLlm?: Llm;
   private extraTools?: SessionOptions["extraTools"];
+  private persona?: SessionOptions["persona"];
 
   constructor(
     private cfg: ArmesConfig,
@@ -187,6 +194,7 @@ export class Session {
     this.toolDriver = opts.toolDriver;
     this.context = opts.context;
     this.extraTools = opts.extraTools;
+    this.persona = opts.persona;
     if (opts.sessionId) {
       this.pinned = opts.sessionId;
       this.sid = opts.sessionId;
@@ -198,6 +206,11 @@ export class Session {
       this.sid = last.id;
       if (last.project && !opts.project) this.project = last.project;
     } else this.openSession();
+  }
+
+  /** Nome do orquestrador no chat ("Commander" na sessão principal; "Chefe do projeto ..." nos projetos). */
+  private get chefe() {
+    return this.persona?.nome ?? "Commander";
   }
 
   /** A sessão pertence a esta `Session`? (a principal não enxerga as dos projetos; a fixa só enxerga a dela) */
@@ -654,7 +667,7 @@ export class Session {
   /** O Commander lê a mensagem: conversa (barato) ou abre o fluxo do workflow. */
   private async handle(text: string) {
     this.abort = new AbortController();
-    const history = this.convo.map((m) => `${m.role === "user" ? "Usuário" : "Commander"}: ${m.text}`).join("\n");
+    const history = this.convo.map((m) => `${m.role === "user" ? "Usuário" : this.chefe}: ${m.text}`).join("\n");
     this.remember("user", text);
     const context = this.context?.() ?? "";
     const id = randomUUID();
@@ -673,10 +686,10 @@ export class Session {
       const res = await this.call({
         agent: "Commander-router",
         tier: "medium",
-        system: ROUTER_SYSTEM,
+        system: this.persona?.system?.() ?? ROUTER_SYSTEM,
         prompt: `${context ? `${context}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
         demoTask: text,
-        ...(context ? { demoFacts: { context } } : {}),
+        ...(context || this.persona ? { demoFacts: { ...(context ? { context } : {}), ...(this.persona ? { persona: this.persona.nome } : {}) } } : {}),
         signal: this.abort.signal,
         onDelta: (d) => {
           acc += d;
@@ -751,7 +764,7 @@ export class Session {
         session: this.sid,
       };
       this.setRun({});
-      this.commander = this.newAgent(runId, "commander", "Commander", "orquestrador", "medium", "orquestrador");
+      this.commander = this.newAgent(runId, "commander", this.chefe, "orquestrador", "medium", "orquestrador");
       this.setAgent(this.commander, { status: "running", startedAt: this.now() });
       const route = this.wf.nodes
         .flatMap((n) => (n.type === "task" ? [[n.agent, n.tier] as const] : n.type === "join" && n.agent ? [[n.agent, n.tier ?? "medium"] as const] : []))
@@ -1352,7 +1365,7 @@ export class Session {
     try {
       const res = await this.call({
         ...base,
-        system: "Você é o Commander do Armes. Resuma a execução em português, curto (até 6 linhas), citando os modelos e custos de cada agente e o total, usando só os dados informados.",
+        system: `Você é o ${this.chefe} no Armes. Resuma a execução em português, curto (até 6 linhas), citando os modelos e custos de cada agente e o total, usando só os dados informados.`,
         prompt: `Tarefa: ${task}\n\n${facts}\n\n${sections}`,
         demoTask: task,
         demoFacts: {

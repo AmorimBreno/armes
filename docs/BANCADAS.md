@@ -20,7 +20,7 @@ Papéis de `agents-kit.js`. O papel define nível, modelo e ferramentas padrão;
 | verificador | medium | claude-sonnet-5-5 | completas |
 | pesquisador | light | claude-haiku-5-5 | leitura |
 | revisor | medium | claude-sonnet-5-5 | leitura |
-| chefe | — | — | **não entra em bancada**: orquestra no nível do projeto |
+| chefe | — | — | **não entra em bancada**: é o chefe do projeto (um por projeto, o chat do projeto; ver API.md, "Chefe do projeto e chat global") |
 
 Regras: um agente principal por bancada; cada agente carrega só as skills listadas para ele; `gravarEm` limita onde ele escreve (via `writePaths`; o bash não é restringido por isso). Começar com um principal; especialistas extras e delegação só depois de medir. O verificador independente é o caso mais forte.
 
@@ -43,6 +43,8 @@ Mapeamento tipo → bancadas: `BANCADAS_DO_TIPO` em `src/projects/manager.ts` (`
 ## Instância e execução (src/projects)
 
 A instância projeto × bancada mora na tabela `project_benches` (estado, etapas, agentes, decisões, arquivos, diagramas, pergunta pendente, snapshots). Bancadas do tipo sem definição na biblioteca entram com `definida: false` e não iniciam. Iniciar uma bancada (`POST /api/projects/:id/benches/:bid/start`) roda o agente principal numa sessão própria do núcleo, com `system` = `promptDoAgente`, ferramentas do papel e `writePaths` = `gravarEm`, e tira snapshot da pasta do projeto antes e depois (restaurar: `POST .../benches/:bid/restore`). O agente pode apresentar diagramas com um bloco ```diagrama na saída (instrução no `system`). Detalhes: docs/API.md.
+
+Para pôr mais uma bancada num projeto que já existe: `POST /api/projects/:id/benches { id }` (botão "Adicionar bancada" no Resumo do projeto). Só aceita definições da biblioteca cujos `tipos` incluem o tipo do projeto (422 se não), e recusa a que o projeto já tem (409). O projeto só referencia a definição; ela continua fora dele.
 
 ## Editar, criar e versionar (aba Configurar e Configurações > Bancadas)
 

@@ -89,7 +89,7 @@ Quando a IA apresenta um diagrama, o SSE do projeto (`GET /api/projects/:id/even
 ```
 
 - `kind`: `"architecture" | "flow" | "graph"`; `data` no formato JSON do kit (`design/catalogo/components/diagrams/diagram-kit.js`): `nodes` (1 a 60, `id` texto único), `edges` opcional (até 120, `from`/`to` existentes), `groups` opcional; até 32 KB.
-- `source`: `"chat"` (Commander do projeto) ou o id do agente da bancada que apresentou.
+- `source`: `"chat"` (chefe do projeto) ou o id do agente da bancada que apresentou.
 - Mesmo `kind` e `title` de um diagrama da IA que já existe naquela bancada = **atualização**: mesmo `id`, o evento chega de novo com os dados novos (o front troca o conteúdo da aba/peça em vez de criar outra).
 - Na mesma resposta chegam também: `bench` (a bancada com o diagrama em `diagrams`) e `message` com `diagram: { id, benchId, projectId }` (o cartão "Ver diagrama"; `diagrams: [...]` quando a resposta apresenta mais de um). O texto da mensagem já vem **sem** o bloco do diagrama, e os `delta` ao vivo também nunca mostram o bloco.
 - O diagrama fica em `benches[].diagrams` no `GET /api/projects/:id` (mesmos campos de `diagram`).
@@ -119,7 +119,7 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link, `.git`/`.armes`: 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
 | `GET /api/projects/:id/board` | quadro (whiteboard) do projeto: `{ board, updatedAt, rev }`; `board: null` (rev 0) enquanto nada foi gravado. Arquivado também lê |
 | `PUT /api/projects/:id/board` | `{ board }` com o JSON que o BoardApp serializa (`{ v: 1, n, pan: {x,y}, z, items[], folders[], objs[], ... }`) → `{ ok, updatedAt, rev }`; `{ board: null }` limpa. Confere só a forma de cima (versão, listas, vista, `id`/`kind`/`spec`/`x`/`y` dos itens); o resto é do front. Corpo até 5 MB (413). 400 forma inválida ou JSON quebrado; 415 sem `application/json`; 404 projeto; 409 arquivado. A gravação troca a linha inteira numa instrução do SQLite (tabela `project_boards`): nunca fica meio escrita. Sem evento SSE |
-| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do Commander e recebe os diagramas do chat (404 se não existe) |
+| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe) |
 | `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões) |
 | `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }` |
 | `POST /api/projects/:id/benches/:bid/restore` | `{ snapshotId }` (um dos `benches[].snapshots[].id` desta bancada) → 200 `{ ok, restored, removed, backup?, bench }`. Volta a **pasta inteira** do projeto para o snapshot; antes tira o snapshot `antes de restaurar: …` (`backup`; restaurar ele desfaz). 400 sem `snapshotId`; 404 projeto, bancada ou snapshot (de outra bancada também é 404); 409 projeto arquivado, bancada rodando/esperando, outra bancada ou o chat ocupado, ou outra restauração em andamento; 500 se o git falhar |
@@ -175,10 +175,44 @@ curl -s -X POST localhost:4317/api/projects/p-1a2b3c4d/decision -H 'content-type
 
 ## Execução
 
-- **Chat do projeto (único)**: uma `Session` do núcleo por projeto (`projeto:<id>:chat`), criada sob demanda, com `project` = pasta do projeto, modo de permissão do projeto e o workflow `workflows/plan-and-build.yaml` (Planner lê a pasta, você aprova, Implementer grava com ferramentas). O roteador é o Commander e recebe nome, tipo, bancadas (com ids), bancada em foco, decisões, resumo e a instrução dos diagramas. Não existe "chefe do projeto" (CONTRATO.md: um só chat): nada no roteador depende de `chefe`; o papel `chefe` só aparece na validação das bancadas, que o recusa (`o orquestrador (chefe) é do projeto, não de uma bancada`).
+- **Chat do projeto = chefe do projeto**: uma `Session` do núcleo por projeto (`projeto:<id>:chat`), criada sob demanda, com `project` = pasta do projeto, modo de permissão do projeto e o workflow `workflows/plan-and-build.yaml` (Planner lê a pasta, você aprova, Implementer grava com ferramentas). O roteador é o **chefe do projeto** (`src/projects/chefe.ts`: nome "Chefe do projeto <nome>", prompt próprio + instruções do projeto) e recebe nome, tipo, bancadas (com ids), bancada em foco, decisões, o **resumo de estado** e a instrução dos diagramas. Por compatibilidade, o agente interno e o `role` dos eventos continuam `commander`. O papel `chefe` continua recusado dentro de uma bancada (`o orquestrador (chefe) é do projeto, não de uma bancada`).
 - **Bancada**: `POST .../benches/:bid/start` cria (sob demanda) a sessão `projeto:<id>:bancada:<bid>` com um workflow de um nó: o agente principal da definição, `system` = `promptDoAgente` (prompt + índice das skills do agente), ferramentas do papel e `writePaths` = `gravarEm`. O pedido traz o arquivo de plano (`<primeiro gravarEm de pasta>/PLANO-<bid>.md`), o projeto, as etapas, as decisões e o `task` opcional. Antes e depois: snapshot da pasta (`src/workbench/git-snapshot.ts`, repositório sombra em `.armes/snapshots.git`); `.armes/` entra no `.gitignore` do projeto.
 - Resiliência: valem as do núcleo (checkpoint do grafo e do laço, fila offline). Ao subir, bancadas que estavam "rodando"/"esperando" voltam a parado (agentes "Parado: o app foi fechado", pendência limpa), perguntas de permissão/aprovação abertas fecham com `picked: "—"`, e as sessões de projeto com execução aberta são recriadas: o núcleo retoma (com checkpoint: pede confirmação e a bancada fica `waiting` com a aprovação de retomada) ou encerra como `interrupted` (`lastRun.status`, aviso no chat). O custo não é cobrado de novo: as execuções guardam o gasto até a queda e nada é refeito sem confirmação (teste em `test/projetos-recursos.test.ts`).
 - Modo demo (sem chave) roda tudo de ponta a ponta com respostas simuladas.
+
+## Chefe do projeto e chat global
+
+Cada projeto tem o seu **chefe** (o chat do projeto); o **chat global** fica fora dos projetos e só conversa com os chefes. O chat global nunca grava na pasta de um projeto.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/projects/:id/resumo` | resumo de estado derivado pelo núcleo, **sem modelo**: `{ projeto, chefe, etapas, bancadas[{ id, nome, estado, progresso, definida, agentesTrabalhando, pendente?, ultimaExecucao? }], decisoes, pendencias, custo, ultimasExecucoes, ocupado, atualizadoEm, texto }`. O `texto` entra no contexto do chefe. |
+| `PATCH /api/projects/:id` | aceita `chefe: { instrucoes }` (até 4000 caracteres): instruções fixas do chefe. `GET /api/projects/:id` devolve `chefe: { nome, instrucoes? }`. |
+| `GET /api/global` | `{ id, busy, messages, projetos: [{ id, nome, status, arquivado, chefe, bancadas, rodando, pendencias, custo }], custo }` (o cartão de estado do painel) |
+| `GET /api/global/messages` (ou `/chat`) | mensagens do chat global |
+| `POST /api/global/messages` (ou `/chat`) | `{ text }` → 202; a resposta chega pelo SSE. 409 se já está respondendo. |
+| `POST /api/global/decision` | `{ messageId?, answer }`: responde a pergunta aberta (repasse: `Confirmar`/`Cancelar`; proposta global: `Aprovar`/`Recusar`) |
+| `POST /api/global/stop` | interrompe a resposta em curso |
+| `GET /api/global/events` | SSE (`Last-Event-ID` ou `?after=`): `message` (gravado, com `seq`), `state` `{ busy }` e `usage` `{ custo }`; todos com `scope: "global"` |
+
+Sessão própria (id fixo `projeto:$global:chat`, mensagens guardadas sob o pseudo-projeto `$global`), só conversa, sem ferramentas de arquivo. Ferramentas, todas de leitura:
+
+- `listar_projetos`: o cartão de cada projeto.
+- `consultar_chefe(projeto, pergunta)`: responde a partir do resumo de estado do chefe daquele projeto (no modo demo, sem modelo nenhum).
+- `consultar_custos`: custo por projeto e do próprio chat global.
+- `repassar_ao_chefe(projeto, texto)`: **não repassa direto**: abre uma pergunta Confirmar/Cancelar. Só com Confirmar o texto vai ao chat daquele projeto como `Do chat global: <texto>` (o chefe sabe que veio de fora).
+- `propor_*` do chat global: só escopo `global` (sem bancada, sem `propor_agente`) e a proposta fica sempre pendente.
+
+No modo real, o modelo do chat global pede ferramentas em texto (`FERRAMENTA: nome {json}`, até 4 rodadas). O custo real entra em `GET /api/usage` numa parte `global` (somada ao total). O projeto se acha por id, slug ou nome.
+
+```bash
+curl -s localhost:4317/api/projects/p-1a2b3c4d/resumo
+curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application/json' -d '{"text":"Como estão os projetos?"}'
+```
+
+### Adicionar bancada a um projeto
+
+`POST /api/projects/:id/benches` `{ id }` (id de uma definição da biblioteca, `GET /api/bancadas`) → 201 `{ ok, bench, project }`. 400 sem id, 404 se não existe na biblioteca, 422 se a definição não serve para o tipo do projeto (`tipos`), 409 se o projeto já tem essa bancada. O app tem o botão "Adicionar bancada" no Resumo.
 
 ## SSE do projeto
 
@@ -199,7 +233,7 @@ curl -s -X POST localhost:4317/api/projects/p-1a2b3c4d/decision -H 'content-type
 | Rota | O que faz |
 |---|---|
 | `GET /api/bancadas` | `{ bancadas: [{ id, nome, nomeCurto, icone, descricao, versao, origem, sobrepoe?, tecnicas?, projetos, tipos, etapas, skills?, agentes: [{ id, papel, principal, tier, modelo?, ferramentas, gravarEm?, skills? }] }], issues }` |
-| `GET /api/usage` | `{ total, nucleo, projects: [{ id, name, archived, total, parts }] }` (`nucleo` = sessão principal, fora dos projetos) |
+| `GET /api/usage` | `{ total, nucleo, global, projects: [{ id, name, archived, total, parts }] }` (`nucleo` = sessão principal, fora dos projetos; `global` = chat global, só custo real) |
 | `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, projects }` (nunca a chave) |
 | `POST /api/config/key` | `{ key: "sk-or-..." }` só de 127.0.0.1 e **sem** `Origin` (processo principal do app); guarda só em memória → `{ ok, mode, hasKey }` |
 | `DELETE /api/config/key` | mesma regra; esquece a chave (a pessoa removeu do cofre) → `{ ok, mode, hasKey: false }` |
@@ -269,7 +303,7 @@ Escolhas feitas sem decisão explícita do usuário (o padrão mais simples); mu
 
 ## Diagramas (como a IA apresenta)
 
-O agente apresenta um diagrama escrevendo, na resposta, um bloco cercado com a linguagem `diagrama` e um JSON `{ title, kind, data, bench? }` dentro (instrução `DIAGRAM_HELP` em `src/projects/diagrams.ts`, dada ao Commander do projeto no contexto e aos agentes das bancadas no `system`):
+O agente apresenta um diagrama escrevendo, na resposta, um bloco cercado com a linguagem `diagrama` e um JSON `{ title, kind, data, bench? }` dentro (instrução `DIAGRAM_HELP` em `src/projects/diagrams.ts`, dada ao chefe do projeto no contexto e aos agentes das bancadas no `system`):
 
 ```text
 ```diagrama
@@ -277,9 +311,9 @@ O agente apresenta um diagrama escrevendo, na resposta, um bloco cercado com a l
 ```
 ```
 
-Bloco e não ferramenta: o Commander do chat não tem ferramentas, o mesmo formato serve ao laço com ferramentas das bancadas e ao modo demo, e o perfil de ferramentas do núcleo não muda.
+Bloco e não ferramenta: o chefe do projeto não tem ferramentas, o mesmo formato serve ao laço com ferramentas das bancadas e ao modo demo, e o perfil de ferramentas do núcleo não muda.
 
-- **Chat**: o bloco sai da resposta do Commander; o diagrama vai para `bench` do bloco, senão a bancada em foco (`POST messages` com `bench`), senão a que está rodando, senão a primeira.
+- **Chat**: o bloco sai da resposta do chefe do projeto; o diagrama vai para `bench` do bloco, senão a bancada em foco (`POST messages` com `bench`), senão a que está rodando, senão a primeira.
 - **Bancada**: o bloco sai da saída final do agente; o diagrama fica na bancada dele e o chat ganha uma mensagem da bancada com o cartão.
 - **Inválido** (tipo fora da lista, `nodes` vazio ou acima de 60, aresta para nó inexistente, id repetido, mais de 32 KB, JSON quebrado, bloco sem fechamento, bancada desconhecida, mais de 3 por resposta): não vira diagrama; a mensagem ganha `_(diagrama recusado: motivo)_` (bancada: aviso do sistema no chat).
 - **Custo e contexto**: o custo é o real da chamada que escreveu o bloco (já na parte Chat ou na da bancada; nada estimado à parte). O JSON dos diagramas apresentados pelas últimas 40 mensagens entra em `ctxParts.conversa`.
