@@ -258,3 +258,11 @@ html, body { height: 100%; overflow: hidden; }
 .dr-pop { right: 0; width: min(340px, 92vw); gap: var(--s-4); }
 .dr-pop > span { font-size: var(--fs-14); color: var(--ink-2); line-height: 1.5; }
 .dr-top-r { align-items: flex-start; }
+
+/* Topo: todos os controles têm a mesma altura (44px) e ficam alinhados pelo centro */
+.top { align-items: center; }
+.top__l, .top__r { align-items: center; }
+.top .fpill, .top .search, .top .gp-btn, .top .pj-cbtn, .top .usage__btn { height: 44px; box-sizing: border-box; }
+.top .ico-btn, .top .ico-btn--lg { --ib: 44px; width: 44px; height: 44px; border-radius: var(--r-chip); }
+.top .ico-btn, .top .ico-btn--lg { background: var(--surface); box-shadow: var(--e2); color: var(--ink); }
+.top .ico-btn:hover { background: var(--surface-2); }
