@@ -1,0 +1,334 @@
+/* Armes · abas de Configurações que falam com o núcleo: Modelos, Skills, Ferramentas e Técnicas (#/settings/<aba>).
+   SettingsView.mount(el, { tab }) -> { el, destroy() }   (tab: "modelos" | "skills" | "ferramentas" | "tecnicas")
+   SettingsView.TABS = [[id, rótulo, ícone], ...]
+
+   Modo real (window.armesDesktop.core + core-link.js): lê GET /api/settings e muda por PUT/PATCH/POST/DELETE com o token
+   (AppData.core.call). Sem o núcleo (navegador, catálogo): mostra dados de exemplo, somente leitura, com uma nota.
+   Contrato das rotas: docs/API.md, seção "Configurações". Cada aba é uma função de desenho + um manipulador de eventos
+   por delegação: para acrescentar uma aba, some uma entrada em TABS e uma em VIEWS. */
+(function (g) {
+  "use strict";
+  const H = g.Hz || {};
+  const ico = H.ico || ((n) => "");
+  const esc = H.esc || ((s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
+  const toast = (t) => (H.toast ? H.toast(esc(t)) : null);
+
+  const TABS = [["modelos", "Modelos", "sparkle"], ["skills", "Skills", "list"], ["ferramentas", "Ferramentas", "code"], ["tecnicas", "Técnicas", "bench"]];
+  const NIVEL = { heavy: ["Pesado", "planejar, arquitetar"], medium: ["Médio", "orquestrar, implementar, revisar"], light: ["Leve", "código mecânico, pesquisa"] };
+  const PAPEL = { planejador: "Planejador", implementador: "Implementador", verificador: "Verificador", pesquisador: "Pesquisador", revisor: "Revisor", orquestrador: "Orquestrador do chat" };
+  const MODO = { default: "Padrão", acceptEdits: "Aceitar edições", plan: "Planejar", autonomous: "Autônomo" };
+  const ACAO = { allow: "livre", ask: "pede aprovação", deny: "bloqueada" };
+  const TIPO = { skill: "Skill", "tool-perfil": "Ferramentas", "perfil-agente": "Perfil de agente", verificador: "Verificador", fluxo: "Fluxo" };
+  const ORIGEM = { embutida: "Armes", usuario: "Sua", ecc: "ECC" };
+  const MAX_MD = 16000;
+
+  const money = (n) => (n == null ? "—" : "US$ " + (+n).toLocaleString("pt-BR", { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 }));
+  const price = (m) => (m && m.entrada != null ? `${money(m.entrada)} / ${money(m.saida)}` : "preço não tabelado");
+  const pct = (x) => (x == null ? "—" : Math.round(x * 100) + "%");
+
+  /* ───────── dados de exemplo (modo mock): mesmo formato do GET /api/settings ───────── */
+  const CAT = [
+    { id: "anthropic/claude-opus-5.5", nome: "Claude Opus 5.5", entrada: 4, saida: 20, nivelSugerido: "heavy" },
+    { id: "anthropic/claude-sonnet-5.5", nome: "Claude Sonnet 5.5", entrada: 2, saida: 10, nivelSugerido: "medium" },
+    { id: "anthropic/claude-haiku-5.5", nome: "Claude Haiku 5.5", entrada: 0.1, saida: 0.5, nivelSugerido: "light" },
+    { id: "deepseek/deepseek-v4.1-flash", nome: "Deepseek V4.1 Flash", entrada: 0.0507, saida: 0.2028, nivelSugerido: "light" },
+  ];
+  const nv = (m) => ({ padrao: m, escolhido: null, atual: m });
+  const met = (n, ok, c, t) => ({ amostras: n, custoTotal: c * n, custoMedio: c, taxaSucesso: n ? ok : null, turnosMedios: t });
+  const allow = (a, b, c, d) => ({ default: a, acceptEdits: b, plan: c, autonomous: d });
+  const SAMPLE = {
+    modelos: {
+      provedor: "openrouter", asOf: "2026-12-03", catalogo: CAT,
+      niveis: { heavy: nv(CAT[0].id), medium: nv(CAT[1].id), light: nv(CAT[3].id) },
+      papeis: { planejador: { nivel: "heavy", escolhido: null, atual: CAT[0].id }, implementador: { nivel: "medium", escolhido: null, atual: CAT[1].id }, verificador: { nivel: "medium", escolhido: null, atual: CAT[1].id }, pesquisador: { nivel: "light", escolhido: null, atual: CAT[3].id }, revisor: { nivel: "medium", escolhido: null, atual: CAT[1].id }, orquestrador: { nivel: null, escolhido: null, atual: null } },
+    },
+    limites: { projetoUsd: null, execucaoUsd: null, execucaoPadrao: 0.5 },
+    papeis: Object.keys(PAPEL),
+    bancadas: [{ id: "api", nome: "API", agentes: [{ id: "implementador", papel: "implementador", principal: true }, { id: "revisor", papel: "revisor", principal: false }] }, { id: "front-end", nome: "Front-end", agentes: [{ id: "implementador", papel: "implementador", principal: true }, { id: "revisor", papel: "revisor", principal: false }] }],
+    tools: [
+      { name: "read_file", descricao: "Lê um arquivo de texto. Leia um arquivo antes de editá-lo.", permissao: allow("allow", "allow", "allow", "allow"), papeis: {}, padrao: ["planejador", "implementador", "verificador", "pesquisador", "revisor"], ativa: true },
+      { name: "write_file", descricao: "Grava (cria ou sobrescreve) um arquivo inteiro.", permissao: allow("ask", "allow", "deny", "allow"), papeis: {}, padrao: ["implementador", "verificador"], ativa: true },
+      { name: "edit_file", descricao: "Substitui um trecho de um arquivo.", permissao: allow("ask", "allow", "deny", "allow"), papeis: {}, padrao: ["implementador", "verificador"], ativa: true },
+      { name: "list_dir", descricao: "Lista um diretório.", permissao: allow("allow", "allow", "allow", "allow"), papeis: {}, padrao: ["planejador", "implementador", "verificador", "pesquisador", "revisor"], ativa: true },
+      { name: "bash", descricao: "Executa um comando no espaço de trabalho (bash).", permissao: allow("allow", "allow", "deny", "allow"), papeis: {}, padrao: ["implementador", "verificador"], ativa: true },
+    ].map((t) => Object.assign(t, { papeis: Object.fromEntries(Object.keys(PAPEL).map((p) => [p, true])) })),
+    skills: [
+      { id: "01-api-design-rest-openapi", nome: "Design de APIs REST e Contrato OpenAPI 3.1", descricao: "Contrato primeiro: rotas, esquemas e erros antes do código.", origem: "ecc", versao: "cd9764fc", ativa: true, bancadas: ["api"], agentes: ["api/implementador"] },
+      { id: "08-code-review-anti-slop", nome: "Revisão de código sem marcas de geração", descricao: "Lista curta e priorizada do que corrigir.", origem: "ecc", versao: "d2c5c858", ativa: true, bancadas: ["api", "front-end"], agentes: ["api/revisor", "front-end/revisor"] },
+      { id: "padrao-de-commits", nome: "Padrão de commits", descricao: "Mensagens no imperativo, curtas, em português.", origem: "usuario", versao: "1", ativa: true, bancadas: ["api"], agentes: ["api/implementador", "api/revisor"] },
+    ],
+    tecnicas: {
+      tipos: [], issues: [],
+      tecnicas: [
+        { id: "perfil-v17", tipo: "perfil-agente", versao: "17", nome: "Perfil de agente v17", descricao: "Laço do agente com ferramentas medido no bench.", origem: "embutida", ativa: true, metricas: met(12, 0.92, 0.031, 7.5) },
+        { id: "plano-e-execucao", tipo: "fluxo", versao: "1", nome: "Planejar, aprovar e executar", descricao: "Planner, aprovação e Implementer.", origem: "embutida", ativa: true, metricas: met(5, 0.8, 0.012, 4) },
+        { id: "verificar-antes-de-parar", tipo: "verificador", versao: "1", nome: "Verificar antes de parar", descricao: "Roda a checagem antes de encerrar.", origem: "embutida", ativa: true, metricas: met(12, 0.92, 0.031, 7.5) },
+        { id: "padrao-de-commits", tipo: "skill", versao: "1", nome: "Padrão de commits", descricao: "Mensagens no imperativo.", origem: "usuario", ativa: true, metricas: met(0, 0, 0, 0) },
+      ],
+    },
+    avisos: [],
+  };
+
+  /* ───────── utilidades de desenho ───────── */
+  const sw = (on, label, attrs, disabled) => `<button type="button" class="sv-sw" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${attrs || ""}${disabled ? " disabled" : ""}><span class="sv-sw__track" aria-hidden="true"><span class="sv-sw__knob"></span></span><span class="sv-sw__t">${on ? "Ligada" : "Desligada"}</span></button>`;
+  const modelOpts = (cat, sel, first) => first + cat.map((m) => `<option value="${esc(m.id)}"${m.id === sel ? " selected" : ""}>${esc(m.nome)} · ${esc(price(m))}</option>`).join("");
+  const nomeModelo = (cat, id) => { const m = cat.find((x) => x.id === id); return m ? m.nome : id || "—"; };
+
+  function mount(el, opts) {
+    const AD = g.AppData || {};
+    const live = !!(AD.live && AD.core && AD.core.call);
+    let tab = TABS.some((t) => t[0] === (opts && opts.tab)) ? opts.tab : "modelos";
+    let data = null, dead = false, busy = false;
+    const open = { where: null, rm: null, met: null };   // editor aberto (skill), confirmação de remoção, métricas abertas
+    const metCache = {};
+    el.classList.add("sv");
+    el.innerHTML = `<div class="sv-body" aria-busy="true"><p class="sv-load">Carregando a configuração…</p></div>`;
+
+    const call = (m, p, b) => AD.core.call(m, p, b);
+    async function load() {
+      if (!live) { data = JSON.parse(JSON.stringify(SAMPLE)); return paint(); }
+      try { data = await call("GET", "/api/settings"); }
+      catch (e) { if (dead) return; el.innerHTML = `<div class="sv-body"><div class="sec"><p class="sv-err" role="alert">${ico("warning", 16)}<span>${esc(e.message || "Não consegui ler a configuração do núcleo.")}</span></p><div class="acts"><button type="button" data-act="retry">Tentar de novo</button></div></div></div>`; return; }
+      if (!dead) paint();
+    }
+
+    /* redesenha mantendo o foco no mesmo controle (data-k) */
+    function paint() {
+      if (dead || !data) return;
+      const a = document.activeElement, k = a && el.contains(a) && a.dataset ? a.dataset.k : null;
+      const note = live ? "" : `<p class="demo-note">${ico("info", 16)}<span>Exemplo somente leitura. No app de desktop, com o núcleo do Armes ligado, esta página mostra e muda a configuração de verdade.</span></p>`;
+      const avisos = (data.avisos || []).length ? `<div class="sv-warn" role="status">${ico("warning", 16)}<ul>${data.avisos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+      el.innerHTML = `<div class="sv-body">${note}${avisos}${VIEWS[tab]()}</div>`;
+      if (k) { const f = el.querySelector(`[data-k="${CSS.escape(k)}"]`); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+    }
+    const ro = live ? "" : " disabled";
+
+    /* ───────── Modelos ───────── */
+    function viewModelos() {
+      const M = data.modelos, cat = M.catalogo || [], L = data.limites || {};
+      const niveis = Object.keys(NIVEL).map((t) => {
+        const n = M.niveis[t], cur = cat.find((m) => m.id === n.atual);
+        return `<label class="sv-field"><span class="sv-field__l">${NIVEL[t][0]} <small>${NIVEL[t][1]}</small></span>
+          <select class="field" data-k="nivel-${t}" data-nivel="${t}"${ro}>${modelOpts(cat, n.escolhido, `<option value=""${n.escolhido ? "" : " selected"}>Padrão: ${esc(nomeModelo(cat, n.padrao))}</option>`)}</select>
+          <small class="sv-price">${esc(nomeModelo(cat, n.atual))} · ${esc(price(cur))} por 1M tokens</small></label>`;
+      }).join("");
+      const papeis = Object.keys(PAPEL).filter((p) => M.papeis[p]).map((p) => {
+        const x = M.papeis[p], seg = x.nivel ? `Segue o nível ${NIVEL[x.nivel][0].toLowerCase()}` : "Segue o nível de cada pedido";
+        const cur = cat.find((m) => m.id === x.atual);
+        return `<label class="sv-field"><span class="sv-field__l">${PAPEL[p]}${x.nivel ? ` <small>nível ${NIVEL[x.nivel][0].toLowerCase()}</small>` : ""}</span>
+          <select class="field" data-k="papel-${p}" data-papel="${p}"${ro}>${modelOpts(cat, x.escolhido, `<option value=""${x.escolhido ? "" : " selected"}>${esc(seg)}</option>`)}</select>
+          <small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Conforme o nível de cada pedido"}</small></label>`;
+      }).join("");
+      const val = (v) => (v == null ? "" : String(v));
+      return `<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
+        <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o Planner, o Implementer e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
+        <section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Teto de gasto</h2><p class="sub">Vazio = sem teto. Atingido o teto do projeto, nada novo começa nele (o que já rodou fica guardado). O teto por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.</p>
+          <form class="sv-lim" data-form="limites" novalidate><label class="sv-field"><span class="sv-field__l">Por projeto (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="projetoUsd" data-k="lim-p" value="${esc(val(L.projetoUsd))}" placeholder="sem teto"${ro}></label>
+            <label class="sv-field"><span class="sv-field__l">Por execução (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="execucaoUsd" data-k="lim-e" value="${esc(val(L.execucaoUsd))}" placeholder="${esc(String(L.execucaoPadrao ?? ""))}"${ro}></label>
+            <div class="acts"><button type="submit" class="is-primary" data-k="lim-s"${ro}>Salvar tetos</button></div></form><p class="sv-err" id="sv-lim-err" role="alert" hidden></p></section>
+        <section class="sec" aria-labelledby="sv-h-cat"><h2 id="sv-h-cat">Catálogo</h2><table class="tbl"><thead><tr><th scope="col">Modelo</th><th scope="col">Nível sugerido</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Saída</th></tr></thead><tbody>${cat.map((m) => `<tr><td>${esc(m.nome)}<br><small class="mono sv-mute">${esc(m.id)}</small></td><td>${NIVEL[m.nivelSugerido][0]}</td><td class="num">${money(m.entrada)}</td><td class="num">${money(m.saida)}</td></tr>`).join("")}</tbody></table></section>`;
+    }
+
+    /* ───────── Skills ───────── */
+    const nomeBancada = (id) => { const b = (data.bancadas || []).find((x) => x.id === id); return b ? b.nome : id; };
+    function onde(s) {
+      if (!s.bancadas.length) return "Não está em nenhuma bancada.";
+      return "Usada em: " + s.bancadas.map((b) => { const ag = s.agentes.filter((x) => x.startsWith(b + "/")).map((x) => x.split("/")[1]); return `${nomeBancada(b)}${ag.length ? ` (${ag.join(", ")})` : ""}`; }).join("; ") + ".";
+    }
+    function editorOnde(s) {
+      return `<div class="sv-ed" role="group" aria-label="Onde usar ${esc(s.nome)}">${(data.bancadas || []).map((b) => {
+        const onB = s.bancadas.includes(b.id);
+        return `<fieldset class="sv-ed__b"><legend><label><input type="checkbox" data-eb="${esc(b.id)}"${onB ? " checked" : ""}> ${esc(b.nome)}</label></legend><div class="sv-ed__ag">${b.agentes.map((a) => `<label><input type="checkbox" data-ea="${esc(b.id)}/${esc(a.id)}"${s.agentes.includes(b.id + "/" + a.id) ? " checked" : ""}${onB ? "" : " disabled"}> ${esc(a.id)}${a.principal ? ' <small class="sv-mute">principal</small>' : ""}</label>`).join("")}</div></fieldset>`;
+      }).join("")}<div class="acts"><button type="button" class="is-primary" data-act="where-save" data-id="${esc(s.id)}" data-k="ws-${esc(s.id)}">Salvar</button><button type="button" data-act="where-reset" data-id="${esc(s.id)}">Voltar ao padrão</button><button type="button" data-act="where" data-id="${esc(s.id)}">Cancelar</button></div></div>`;
+    }
+    function viewSkills() {
+      const list = data.skills || [];
+      const add = `<section class="sec" aria-labelledby="sv-h-add"><h2 id="sv-h-add">Adicionar skill</h2><p class="sub">Uma skill é um texto em markdown que entra no prompt dos agentes das bancadas onde você ligar. Passa pelo mesmo filtro das skills do ECC: sem front-matter executável, sem comentários HTML, até 110 linhas.</p>
+        <form class="sv-form" data-form="skill" novalidate>
+          <label class="sv-field"><span class="sv-field__l">Nome</span><input class="field" name="nome" maxlength="120" autocomplete="off" data-k="sk-nome" placeholder="Ex.: Padrão de commits"${ro}></label>
+          <label class="sv-field"><span class="sv-field__l">Descrição <small>uma linha: é o que o agente lê no índice</small></span><input class="field" name="descricao" maxlength="300" autocomplete="off" data-k="sk-desc"${ro}></label>
+          <label class="sv-field sv-field--wide"><span class="sv-field__l">Conteúdo <small>cole o markdown; um front-matter com name e description preenche os campos acima</small></span><textarea class="field mono sv-md" name="conteudo" maxlength="${MAX_MD}" rows="8" data-k="sk-md" aria-describedby="sv-md-c"${ro}></textarea><small class="sv-price" id="sv-md-c">0 de ${MAX_MD.toLocaleString("pt-BR")} caracteres</small></label>
+          <fieldset class="sv-chips sv-field--wide"><legend>Ligar nas bancadas</legend>${(data.bancadas || []).map((b) => `<label class="sv-chk"><input type="checkbox" name="bancadas" value="${esc(b.id)}"${ro}> ${esc(b.nome)}</label>`).join("")}</fieldset>
+          <p class="sv-err sv-field--wide" id="sv-sk-err" role="alert" hidden></p>
+          <div class="acts sv-field--wide"><button type="submit" class="is-primary" data-k="sk-add"${ro}>${ico("plus", 16)} Adicionar skill</button></div></form></section>`;
+      const items = list.map((s) => {
+        const user = s.origem === "usuario", id = esc(s.id);
+        return `<li class="sv-item${s.ativa ? "" : " is-off"}"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(s.nome)}</strong> <span class="tag">${user ? "Sua" : "ECC"}</span><small class="mono sv-mute">${id} · ${/^d/.test(s.versao || "") ? "v" : "versão "}${esc(s.versao || "")}</small><p>${esc(s.descricao)}</p><p class="sv-where">${esc(onde(s))}</p></div>
+          <div class="acts">${sw(s.ativa, (s.ativa ? "Desligar" : "Ligar") + " a skill " + s.nome, `data-act="skill-on" data-id="${id}" data-k="son-${id}"`, !live)}<button type="button" data-act="where" data-id="${id}" data-k="wh-${id}" aria-expanded="${open.where === s.id}"${ro}>Onde usar…</button>${user ? `<button type="button" data-act="rm" data-id="${id}" data-k="rm-${id}"${ro}>Remover…</button>` : ""}</div></div>
+          ${open.where === s.id ? editorOnde(s) : ""}
+          ${open.rm === s.id ? `<div class="row row--ask"><span>Remover a skill ${esc(s.nome)}? A pasta dela sai dos dados do Armes e isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" data-act="rm-yes" data-id="${id}" data-k="rmy-${id}">Remover</button><button type="button" data-act="rm-no" data-id="${id}">Cancelar</button></div></div>` : ""}</li>`;
+      }).join("");
+      return `<section class="sec" aria-labelledby="sv-h-sk"><h2 id="sv-h-sk">Skills <span class="tag">${list.length}</span></h2><p class="sub">As do ECC vêm curadas com o Armes e podem ser desligadas ou levadas a outras bancadas; as suas podem também ser removidas.</p><ul class="rows sv-list">${items || '<li class="sv-mute">Nenhuma skill.</li>'}</ul></section>` + add;
+    }
+
+    /* ───────── Ferramentas ───────── */
+    function viewTools() {
+      const papeis = data.papeis || Object.keys(PAPEL);
+      const items = (data.tools || []).map((t) => {
+        const perm = Object.keys(MODO).map((m) => `${MODO[m]}: ${ACAO[t.permissao[m]] || t.permissao[m]}`).join(" · ");
+        return `<li class="sv-item${t.ativa ? "" : " is-off"}"><div class="sv-item__hd"><div class="sv-item__tx"><strong class="mono">${esc(t.name)}</strong><p>${esc(t.descricao)}</p><p class="sv-where">Permissão por modo: ${esc(perm)}${t.name === "bash" ? ". Comandos como rm, git e npm pedem aprovação; rede, privilégio e segredos são bloqueados." : "."}</p></div>
+          <div class="acts">${sw(t.ativa, (t.ativa ? "Desligar" : "Ligar") + " " + t.name + " para todos os papéis", `data-act="tool-on" data-tool="${esc(t.name)}" data-k="ton-${esc(t.name)}"`, !live)}</div></div>
+          <div class="sv-papeis" role="group" aria-label="Papéis que podem usar ${esc(t.name)}"><span class="sv-mute">Por papel:</span>${papeis.map((p) => { const on = !!t.papeis[p]; return `<button type="button" class="sv-chip" role="switch" aria-checked="${on}" data-act="tool-papel" data-tool="${esc(t.name)}" data-papel="${p}" data-k="tp-${esc(t.name)}-${p}"${!live || !t.ativa ? " disabled" : ""}>${on ? ico("check", 14) : ico("close", 14)}${esc(PAPEL[p] || p)}</button>`; }).join("")}</div>
+          <small class="sv-mute">Na definição das bancadas: ${t.padrao.length ? esc(t.padrao.map((p) => (PAPEL[p] || p).toLowerCase()).join(", ")) : "nenhum papel"}.</small></li>`;
+      }).join("");
+      return `<section class="sec" aria-labelledby="sv-h-tl"><h2 id="sv-h-tl">Ferramentas</h2><p class="sub">O que os agentes podem usar. Desligar vale para as próximas execuções (o que está rodando termina como começou). Ligar de novo devolve o que a definição da bancada dá ao papel: nada é acrescentado além dela.</p><ul class="rows sv-list">${items}</ul></section>`;
+    }
+
+    /* ───────── Técnicas ───────── */
+    function metRows(m) {
+      const t = (rows, k, lab) => `<table class="tbl sv-mt"><thead><tr><th scope="col">${lab}</th><th scope="col" class="num">Execuções</th><th scope="col" class="num">Sucesso</th><th scope="col" class="num">Custo médio</th><th scope="col" class="num">Turnos</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="mono">${esc(r[k])}</td><td class="num">${r.amostras}</td><td class="num">${pct(r.taxaSucesso)}</td><td class="num">${money(r.custoMedio)}</td><td class="num">${(+r.turnosMedios).toLocaleString("pt-BR")}</td></tr>`).join("")}</tbody></table>`;
+      if (!m) return `<p class="sv-mute">Carregando as métricas…</p>`;
+      if (!m.amostras) return `<p class="sv-mute">Ainda sem execuções medidas com esta técnica ativa.</p>`;
+      return `<div class="sv-met">${metRows.ver(m.porVersao)}${t(m.porVersao, "versao", "Versão")}${t(m.porModelo, "modelo", "Modelo")}</div>`;
+    }
+    metRows.ver = (vs) => (vs.length > 1 ? `<p class="sv-where">Compare a versão nova com a anterior antes de promover (docs/TECNICAS.md).</p>` : "");
+    function viewTecnicas() {
+      const T = data.tecnicas || { tecnicas: [], issues: [] };
+      const issues = T.issues.length ? `<div class="sv-warn" role="status">${ico("warning", 16)}<div><strong>Técnicas recusadas</strong><ul>${T.issues.map((i) => `<li><span class="mono">${esc(i.tecnica)}</span>: ${esc(i.message)}</li>`).join("")}</ul></div></div>` : "";
+      const rows = T.tecnicas.map((t) => {
+        const id = esc(t.id), m = t.metricas || {}, isOpen = open.met === t.id;
+        return `<tr><th scope="row"><strong>${esc(t.nome)}</strong><br><small class="sv-mute">${esc(ORIGEM[t.origem] || t.origem)} · <span class="mono">${id}</span></small></th><td>${esc(TIPO[t.tipo] || t.tipo)}</td><td class="num mono">${esc(t.versao)}</td><td class="num">${m.amostras || 0}</td><td class="num">${pct(m.taxaSucesso)}</td><td class="num">${money(m.custoMedio)}</td>
+          <td>${sw(t.ativa, (t.ativa ? "Desligar" : "Ligar") + " a técnica " + t.nome, `data-act="tec-on" data-id="${id}" data-k="tec-${id}"`, !live)}</td><td><button type="button" class="sv-link" data-act="met" data-id="${id}" data-k="met-${id}" aria-expanded="${isOpen}">${isOpen ? "Fechar" : "Métricas"}</button></td></tr>
+          ${isOpen ? `<tr class="sv-det"><td colspan="8">${live ? metRows(metCache[t.id]) : metRows({ amostras: m.amostras, porVersao: [Object.assign({ versao: t.versao }, m)], porModelo: m.amostras ? [Object.assign({ modelo: "anthropic/claude-sonnet-5.5" }, m)] : [] })}</td></tr>` : ""}`;
+      }).join("");
+      return `<section class="sec" aria-labelledby="sv-h-tc"><div class="row"><div><h2 id="sv-h-tc">Técnicas</h2><p class="sub">Peças que melhoram o sistema: skills, perfis de agente, ferramentas, verificadores e fluxos. Para acrescentar uma, solte a pasta dela em <span class="mono">tecnicas/</span> na pasta de dados do Armes e recarregue. Cada execução mede custo, sucesso e turnos de cada técnica ativa.</p></div><div class="acts"><button type="button" data-act="reload" data-k="reload"${ro}>${ico("retry", 16)} Recarregar</button></div></div>${issues}
+        <div class="sv-scroll"><table class="tbl sv-tt"><thead><tr><th scope="col">Técnica</th><th scope="col">Tipo</th><th scope="col" class="num">Versão</th><th scope="col" class="num">Execuções</th><th scope="col" class="num">Sucesso</th><th scope="col" class="num">Custo médio</th><th scope="col">Ativa</th><th scope="col"><span class="hz-sr">Métricas</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    }
+
+    const VIEWS = { modelos: viewModelos, skills: viewSkills, ferramentas: viewTools, tecnicas: viewTecnicas };
+
+    /* ───────── ações ───────── */
+    async function act(fn, okMsg, btn) {
+      if (busy || !live) return null;
+      busy = true; if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+      try { const r = await fn(); if (okMsg) toast(typeof okMsg === "function" ? okMsg(r) : okMsg); return r; }
+      catch (e) { toast(e.message || "O núcleo recusou o pedido."); return null; }
+      finally { busy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute("aria-busy"); } }
+    }
+    const reread = async () => { data = await call("GET", "/api/settings"); };
+
+    async function onChange(e) {
+      const s = e.target;
+      if (s.matches("select[data-nivel]")) {
+        const t = s.dataset.nivel, v = s.value || null;
+        const r = await act(() => call("PUT", "/api/settings/models", { niveis: { [t]: v } }), () => `Nível ${NIVEL[t][0]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
+        if (r) data = r; paint();
+      } else if (s.matches("select[data-papel]")) {
+        const p = s.dataset.papel, v = s.value || null;
+        const r = await act(() => call("PUT", "/api/settings/models", { papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
+        if (r) data = r; paint();
+      } else if (s.matches("[data-eb]")) {
+        const fs = s.closest("fieldset"); fs.querySelectorAll("[data-ea]").forEach((c) => { c.disabled = !s.checked; if (s.checked && !fs.querySelector("[data-ea]:checked")) fs.querySelectorAll("[data-ea]").forEach((x) => { x.checked = true; }); });
+      }
+    }
+    function onInput(e) {
+      const t = e.target;
+      if (t.name === "conteudo") {
+        const c = el.querySelector("#sv-md-c"); if (c) c.textContent = `${t.value.length.toLocaleString("pt-BR")} de ${MAX_MD.toLocaleString("pt-BR")} caracteres`;
+        const f = t.form, fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t.value);
+        if (fm && f) {
+          const get = (k) => { const m = new RegExp("^" + k + "\\s*:\\s*(.+)$", "mi").exec(fm[1]); return m ? m[1].trim().replace(/^['"]|['"]$/g, "") : ""; };
+          if (!f.nome.value && get("name")) f.nome.value = get("name");
+          if (!f.descricao.value && get("description")) f.descricao.value = get("description");
+        }
+      }
+    }
+    async function onSubmit(e) {
+      e.preventDefault();
+      const f = e.target;
+      if (f.dataset.form === "limites") {
+        const err = el.querySelector("#sv-lim-err"); err.hidden = true;
+        const num = (v) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+        const body = { projetoUsd: num(f.projetoUsd.value), execucaoUsd: num(f.execucaoUsd.value) };
+        for (const [k, v] of Object.entries(body)) if (v !== null && !(v > 0)) { err.textContent = "Use um valor em US$ maior que zero, ou deixe vazio para não ter teto."; err.hidden = false; f[k].setAttribute("aria-invalid", "true"); f[k].focus(); return; }
+        const r = await act(() => call("PUT", "/api/settings/models", { limites: body }), "Tetos de gasto salvos.", f.querySelector("[type=submit]"));
+        if (r) { data = r; paint(); }
+      } else if (f.dataset.form === "skill") {
+        const err = el.querySelector("#sv-sk-err"); err.hidden = true;
+        const bad = (t, field) => { err.textContent = t; err.hidden = false; if (field) { field.setAttribute("aria-invalid", "true"); field.focus(); } };
+        f.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
+        const nome = f.nome.value.trim(), descricao = f.descricao.value.trim(), conteudo = f.conteudo.value;
+        if (!nome) return bad("Dê um nome à skill.", f.nome);
+        if (!descricao) return bad("Escreva uma descrição de uma linha: é o que o agente lê para decidir usar a skill.", f.descricao);
+        if (!conteudo.trim()) return bad("Cole o conteúdo da skill (markdown).", f.conteudo);
+        const bancadas = [...f.querySelectorAll('[name="bancadas"]:checked')].map((x) => x.value);
+        const btn = f.querySelector("[type=submit]");
+        let made = null;
+        busy = true; btn.disabled = true;
+        try { made = await call("POST", "/api/settings/skills", { nome, descricao, conteudo, ...(bancadas.length ? { bancadas } : {}) }); }
+        catch (x) { bad(x.message || "Não consegui adicionar a skill."); }
+        finally { busy = false; if (btn.isConnected) btn.disabled = false; }
+        if (!made) return;
+        await reread(); paint();
+        toast(`Skill ${made.nome} adicionada${made.bancadas.length ? "" : ". Ligue-a numa bancada para os agentes usarem"}.`);
+        const f2 = el.querySelector(`[data-k="son-${CSS.escape(made.id)}"]`); if (f2) f2.focus({ preventScroll: true });
+      }
+    }
+    async function onClick(e) {
+      const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+      const a = b.dataset.act, id = b.dataset.id;
+      if (a === "retry") return load();
+      if (a === "skill-on") {
+        const s = data.skills.find((x) => x.id === id), on = !s.ativa;
+        const r = await act(() => call("PATCH", "/api/settings/skills/" + encodeURIComponent(id), { ativa: on }), `Skill ${s.nome} ${on ? "ligada" : "desligada"}.`, b);
+        if (r) { await reread(); paint(); }
+      } else if (a === "where") { open.where = open.where === id ? null : id; paint(); const f = el.querySelector(open.where ? `[data-eb]` : `[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
+      else if (a === "where-save" || a === "where-reset") {
+        let body = { bancadas: null, agentes: null };
+        if (a === "where-save") {
+          const ed = b.closest(".sv-ed"), bancadas = [], agentes = [];
+          ed.querySelectorAll("fieldset").forEach((fs) => {
+            const cb = fs.querySelector("[data-eb]"), ags = [...fs.querySelectorAll("[data-ea]")], on = ags.filter((x) => x.checked);
+            if (!cb.checked || !on.length) return;
+            bancadas.push(cb.dataset.eb);
+            if (on.length < ags.length) on.forEach((x) => agentes.push(x.dataset.ea));
+          });
+          body = { bancadas, agentes: agentes.length ? agentes : null };
+        }
+        const r = await act(() => call("PATCH", "/api/settings/skills/" + encodeURIComponent(id), body), a === "where-save" ? "Bancadas da skill salvas." : "A skill voltou às bancadas padrão.", b);
+        if (r) { open.where = null; await reread(); paint(); const f = el.querySelector(`[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
+      } else if (a === "rm") { open.rm = id; paint(); const y = el.querySelector(`[data-k="rmy-${CSS.escape(id)}"]`); if (y) y.focus({ preventScroll: true }); }
+      else if (a === "rm-no") { open.rm = null; paint(); const f = el.querySelector(`[data-k="rm-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
+      else if (a === "rm-yes") {
+        const s = data.skills.find((x) => x.id === id);
+        const r = await act(() => call("DELETE", "/api/settings/skills/" + encodeURIComponent(id)), `Skill ${s ? s.nome : id} removida.`, b);
+        if (r) { open.rm = null; await reread(); paint(); const f = el.querySelector(".sv-list [data-act]") || el.querySelector('[data-k="sk-nome"]'); if (f) f.focus({ preventScroll: true }); }
+      } else if (a === "tool-on") {
+        const t = data.tools.find((x) => x.name === b.dataset.tool), on = !t.ativa;
+        const r = await act(() => call("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { ativa: on }), `${t.name} ${on ? "ligada" : "desligada"} para os agentes.`, b);
+        if (r) { await reread(); paint(); }
+      } else if (a === "tool-papel") {
+        const t = data.tools.find((x) => x.name === b.dataset.tool), p = b.dataset.papel, on = !t.papeis[p];
+        const r = await act(() => call("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { papeis: { [p]: on ? null : false } }), `${t.name} ${on ? "liberada" : "tirada"} do papel ${(PAPEL[p] || p).toLowerCase()}.`, b);
+        if (r) { await reread(); paint(); }
+      } else if (a === "tec-on") {
+        const t = data.tecnicas.tecnicas.find((x) => x.id === id), on = !t.ativa;
+        const r = await act(() => call("PATCH", "/api/tecnicas/" + encodeURIComponent(id), { ativa: on }), `Técnica ${t.nome} ${on ? "ligada" : "desligada"}.`, b);
+        if (r) { await reread(); paint(); }
+      } else if (a === "met") {
+        open.met = open.met === id ? null : id; paint();
+        if (open.met && live && !metCache[id]) {
+          try { metCache[id] = await call("GET", "/api/tecnicas/" + encodeURIComponent(id) + "/metricas"); } catch (x) { metCache[id] = { amostras: 0 }; toast(x.message || "Não consegui ler as métricas."); }
+          paint();
+        }
+      } else if (a === "reload") {
+        const r = await act(() => call("POST", "/api/tecnicas/reload"), (x) => `Técnicas recarregadas: ${x.tecnicas.length}${x.issues.length ? `, ${x.issues.length} recusada${x.issues.length > 1 ? "s" : ""}` : ""}.`, b);
+        if (r) { Object.keys(metCache).forEach((k) => delete metCache[k]); await reread(); paint(); }
+      }
+    }
+    function onKey(e) {
+      if (e.key !== "Escape") return;
+      if (open.rm) { const id = open.rm; open.rm = null; paint(); const f = el.querySelector(`[data-k="rm-${CSS.escape(id)}"]`); if (f) f.focus(); e.stopPropagation(); }
+      else if (open.where) { const id = open.where; open.where = null; paint(); const f = el.querySelector(`[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus(); e.stopPropagation(); }
+    }
+    el.addEventListener("change", onChange); el.addEventListener("input", onInput); el.addEventListener("submit", onSubmit); el.addEventListener("click", onClick); el.addEventListener("keydown", onKey);
+    load();
+    return {
+      el,
+      setTab(t) { if (!VIEWS[t]) return; tab = t; open.where = open.rm = open.met = null; paint(); },
+      destroy() { dead = true; el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
+    };
+  }
+
+  g.SettingsView = { TABS, mount, SAMPLE };
+})(window);

@@ -1,8 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { AuditLog } from "../agent/permissions.js";
+import { Ajustes, AjustesError } from "../ajustes/index.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
 import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
@@ -46,12 +47,18 @@ export interface ServerOptions {
    * o cabeçalho `x-armes-token` ou `?token=`; sem ele, 401. Indefinido: sem exigência (comportamento antigo).
    */
   coreToken?: string;
+  /**
+   * Pasta de dados do usuário (padrão: ARMES_DATA_DIR ou a pasta do banco): `config.json` (Configurações) e
+   * `tecnicas/` (técnicas do usuário). No app de desktop é o userData (a pasta do armes.db).
+   */
+  dataDir?: string;
 }
 
 export interface RunningServer {
   server: Server;
   session: Session;
   projects: ProjectManager;
+  ajustes: Ajustes;
   port: number;
   close(): Promise<void>;
 }
@@ -101,13 +108,18 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
   const coreToken = (opts.coreToken ?? process.env.ARMES_CORE_TOKEN ?? "").trim() || undefined;
 
+  // configurações do usuário (modelos, ferramentas, skills, técnicas) e medições das execuções
+  const dataDir = resolve(opts.dataDir ?? process.env.ARMES_DATA_DIR ?? (dbPath === ":memory:" ? resolve(ROOT, ".armes") : dirname(dbPath)));
+  const ajustes = new Ajustes({ cfg, dataDir, dbPath, repoTecnicasDir: resolve(ROOT, "tecnicas"), eccDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas"), "ecc") });
+
   // projetos: tabelas próprias no mesmo arquivo SQLite; uma Session do núcleo por projeto e por bancada
   const projectStore = new ProjectStore(dbPath);
   const projects = new ProjectManager({
     cfg,
     store,
     projects: projectStore,
-    makeLlm: () => new Llm(cfg, mode, { env: envWithKey(apiKey) }),
+    makeLlm: (c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }),
+    ajustes,
     projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
     bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
@@ -158,7 +170,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   /** Rotas novas (projetos, bancadas, uso, saúde, chave). Devolve false se a rota não é delas. */
   async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const p = url.pathname;
-    if (!/^\/api\/(projects|bancadas|usage|health|config)(\/|$)/.test(p)) return false;
+    if (!/^\/api\/(projects|bancadas|usage|health|config|settings|tecnicas)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
       if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
@@ -179,7 +191,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (!isLoopback(req.socket.remoteAddress) || req.headers.origin) throw new HttpError(403, "a chave só pode ser enviada pelo processo local do app");
       if (method === "DELETE") {
         apiKey = undefined;
-        projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
+        projects.setLlmFactory((c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }));
         try {
           const plain = new Llm(cfg, mode, { env: envWithKey(undefined) });
           llmMode = plain.mode;
@@ -204,8 +216,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       llmMode = next.mode;
       // a sessão principal (UI antiga) também passa a usar a chave: já, se livre; senão quando o trabalho atual terminar
       session.setLlm(next);
-      projects.setLlmFactory(() => new Llm(cfg, mode, { env: envWithKey(apiKey) }));
+      projects.setLlmFactory((c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }));
       json(res, 200, { ok: true, mode: llmMode, hasKey: true });
+      return true;
+    }
+    if (/^\/api\/(settings|tecnicas)(\/|$)/.test(p)) {
+      await settingsApi(res, method, p, body, only);
       return true;
     }
     if (p === "/api/bancadas") {
@@ -282,6 +298,56 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     }
   }
 
+  /** Configurações e técnicas (docs/API.md, seção "Configurações"). Tudo sob o token, como o resto de /api. */
+  async function settingsApi(res: ServerResponse, method: string, p: string, body: () => Promise<any>, only: (...m: string[]) => void) {
+    const dec = (x: string) => {
+      try {
+        return decodeURIComponent(x);
+      } catch {
+        throw new HttpError(400, "id inválido");
+      }
+    };
+    let m: RegExpMatchArray | null;
+    if (p === "/api/settings") {
+      only("GET");
+      return json(res, 200, ajustes.view());
+    }
+    if (p === "/api/settings/models") {
+      only("PUT");
+      return json(res, 200, ajustes.setModelos(await body()));
+    }
+    if ((m = p.match(/^\/api\/settings\/tools\/([^/]+)$/))) {
+      only("PATCH");
+      return json(res, 200, ajustes.patchTool(dec(m[1]), await body()));
+    }
+    if (p === "/api/settings/skills") {
+      only("POST");
+      return json(res, 201, ajustes.criarSkill(await body()));
+    }
+    if ((m = p.match(/^\/api\/settings\/skills\/([^/]+)$/))) {
+      only("PATCH", "DELETE");
+      if (method === "DELETE") return json(res, 200, ajustes.removerSkill(dec(m[1])));
+      return json(res, 200, ajustes.patchSkill(dec(m[1]), await body()));
+    }
+    if (p === "/api/tecnicas") {
+      only("GET");
+      return json(res, 200, ajustes.tecnicasView());
+    }
+    if (p === "/api/tecnicas/reload") {
+      only("POST");
+      return json(res, 200, ajustes.reload());
+    }
+    if ((m = p.match(/^\/api\/tecnicas\/([^/]+)\/metricas$/))) {
+      only("GET");
+      return json(res, 200, ajustes.metricasDe(dec(m[1])));
+    }
+    if ((m = p.match(/^\/api\/tecnicas\/([^/]+)$/))) {
+      only("PATCH");
+      return json(res, 200, ajustes.patchTecnica(dec(m[1]), await body()));
+    }
+    throw new HttpError(404, "rota não encontrada");
+  }
+
   const json = (res: ServerResponse, code: number, body: unknown) => {
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
@@ -312,7 +378,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (!same && !DEV_ORIGIN.test(origin) && origin !== DESKTOP_ORIGIN) return json(res, 403, { error: "origem não permitida" });
       res.setHeader("access-control-allow-origin", origin);
       res.setHeader("access-control-allow-headers", "content-type, last-event-id, x-armes-token");
-      res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+      res.setHeader("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -332,7 +398,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     try {
       if (await projectApi(req, res, url)) return;
     } catch (e) {
-      if (e instanceof HttpError || e instanceof ProjectError || e instanceof ProjectFileError) return json(res, e.status, { error: e.message });
+      if (e instanceof HttpError || e instanceof ProjectError || e instanceof ProjectFileError || e instanceof AjustesError) return json(res, e.status, { error: e.message });
       console.error("[armes] erro na rota", url.pathname, e instanceof Error ? e.message : e);
       return json(res, 500, { error: "erro interno" });
     }
@@ -440,6 +506,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     server,
     session,
     projects,
+    ajustes,
     port,
     close: () =>
       new Promise((ok) => {
@@ -447,6 +514,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         server.close(() => {
           projects.close();
           projectStore.close();
+          ajustes.close();
           store.close();
           audit.close();
           ok();

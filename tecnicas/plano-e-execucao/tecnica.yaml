@@ -1,0 +1,10 @@
+# Técnica embutida (docs/TECNICAS.md): o workflow do chat do projeto (workflows/plan-and-build.yaml).
+id: plano-e-execucao
+tipo: fluxo
+versao: 1
+nome: Planejar, aprovar e executar
+descricao: O Planner lê a pasta e escreve o plano, você aprova, o Implementer grava com ferramentas.
+autor: Armes
+ativa: true
+escopo: [chat]
+workflow: plan-and-build

@@ -220,18 +220,52 @@ export const bancadasDoTipo = (todas: BancadaDef[], tipo: TipoProjeto) => todas.
  * Prompt do agente: o texto dele mais o índice curto das skills que ele usa (corpo sob demanda pelo carregador).
  * É o que faz o agente "saber usar as skills" sem carregar as da bancada inteira.
  */
-export function promptDoAgente(b: BancadaDef, agenteId: string): string {
+export function promptDoAgente(b: BancadaDef, agenteId: string, opts: PromptOpts = {}): string {
   const a = b.agentes.find((x) => x.id === agenteId);
   if (!a) throw new Error(`agente desconhecido na bancada ${b.id}: ${agenteId}`);
   let out = a.prompt.trimEnd();
+  const lines: string[] = [];
+  const seen = new Set<string>();
   if (b.skills) {
     const loader = createSkillLoader({ dir: b.skills.dir });
     const pool = a.skills ?? b.skills.usar;
-    const lines = loader.index().filter((e) => !pool || pool.includes(e.name)).map((e) => `- ${e.name}: ${e.description}`);
-    if (lines.length) out += `\n\nSkills desta bancada (peça o conteúdo pelo nome quando precisar):\n${lines.join("\n")}`;
+    for (const e of loader.index()) {
+      if ((pool && !pool.includes(e.name)) || (opts.filtro && !opts.filtro(e.name))) continue;
+      lines.push(`- ${e.name}: ${e.description}`);
+      seen.add(e.name);
+    }
   }
+  const extras = (opts.extras ?? []).filter((x) => !seen.has(x.nome));
+  for (const x of extras) if (x.conteudo === undefined) lines.push(`- ${x.nome}: ${x.descricao}`);
+  if (lines.length) out += `\n\nSkills desta bancada (peça o conteúdo pelo nome quando precisar):\n${lines.join("\n")}`;
+  // skills do usuário vão inteiras (já sanitizadas no registro), até um orçamento fixo
+  let budget = MAX_USER_SKILLS_CHARS;
+  const user: string[] = [];
+  for (const x of extras) {
+    if (x.conteudo === undefined) continue;
+    const block = `### ${x.nome}\n${x.descricao}\n\n${x.conteudo.trim()}`;
+    if (block.length > budget) {
+      if (budget > 200) user.push(`${block.slice(0, budget - 15)}\n...[truncado]`);
+      budget = 0;
+      break;
+    }
+    user.push(block);
+    budget -= block.length;
+  }
+  if (user.length) out += `\n\nSkills do usuário (siga quando o pedido tocar no assunto):\n\n${user.join("\n\n")}`;
   return out;
 }
+
+/** Ajustes do prompt vindos da configuração do usuário (src/ajustes): skills desligadas e skills acrescentadas. */
+export interface PromptOpts {
+  /** false = a skill da definição fica fora do índice deste agente */
+  filtro?: (nome: string) => boolean;
+  /** skills ligadas nesta bancada além das da definição: sem `conteudo` entram no índice; com `conteudo` (do usuário) entram inteiras */
+  extras?: { nome: string; descricao: string; conteudo?: string }[];
+}
+
+/** Orçamento das skills do usuário no prompt de um agente (caracteres). */
+export const MAX_USER_SKILLS_CHARS = 12_000;
 
 /** Caminho relativo de uma bancada dentro da biblioteca, para mensagens. */
 export const relBancada = (root: string, b: BancadaDef) => relative(root, b.pasta).split(sep).join("/");

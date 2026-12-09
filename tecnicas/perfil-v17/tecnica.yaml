@@ -1,0 +1,19 @@
+# Técnica embutida (docs/TECNICAS.md). Espelha AGENT_PROFILE_V17 (src/agent/profile.ts), o perfil medido no bench
+# e usado hoje por todo agente com ferramentas. Uma versão nova deste perfil entra como outra técnica (ex.: perfil-v18)
+# e é medida contra esta antes de virar o padrão.
+id: perfil-v17
+tipo: perfil-agente
+versao: 17
+nome: Perfil de agente v17
+descricao: Laço do agente com ferramentas medido no bench (até 30 turnos, saída cortada em 30 mil caracteres, verificação antes de parar).
+autor: Armes
+ativa: true
+escopo: [bancada, chat]
+parametros:
+  richTools: true
+  parity: true
+  truncateChars: 30000
+  verifyBeforeStop: 4
+  stablePrefix: true
+  defaultReasoning: medium
+  defaultMaxTurns: 30

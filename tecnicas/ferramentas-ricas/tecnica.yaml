@@ -1,0 +1,12 @@
+# Técnica embutida (docs/TECNICAS.md): as descrições ricas das ferramentas com os parâmetros de paridade
+# (PARITY_RICH_TOOLS em src/agent/profile.ts). O texto de cada ferramenta aparece na aba Ferramentas.
+id: ferramentas-ricas
+tipo: tool-perfil
+versao: 1
+nome: Ferramentas com descrições ricas
+descricao: As cinco ferramentas (ler, gravar, editar, listar, bash) com instruções de uso e parâmetros timeout_ms e replace_all.
+autor: Armes
+ativa: true
+escopo: [bancada, chat]
+ferramentas: [read_file, write_file, edit_file, list_dir, bash]
+fonte: src/agent/profile.ts (PARITY_RICH_TOOLS)

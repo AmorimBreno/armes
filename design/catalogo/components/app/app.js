@@ -46,7 +46,8 @@
     let m;
     if (h === "/") return { name: "home" };
     if (h === "/new") return { name: "new" };
-    if (h === "/settings") return { name: "settings" };
+    if (h === "/settings") return { name: "settings", tab: "geral" };
+    if ((m = h.match(/^\/settings\/(geral|modelos|skills|ferramentas|tecnicas)$/))) return { name: "settings", tab: m[1] };
     if (h === "/rascunho") return { name: "draft" };
     if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
     if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
@@ -71,6 +72,7 @@
     const r = parse();
     if (r.name === "redirect") { history.replaceState(null, "", r.to); return render(); }
     if (r.name === "project" && proj && proj.id === r.id && D.get(r.id) && screen.querySelector(".pbody")) { closePops(); return projectView(r.view, true); }
+    if (r.name === "settings" && stTab && screen.querySelector("#st-tabs")) return stTab(r.tab, true);   // troca de aba sem remontar a tela
     closePops(); teardown(); proj = null;
     $("#app").dataset.route = r.name;
     screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
@@ -244,11 +246,44 @@
   const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
         <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
         <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? ${D.live ? "As respostas da IA voltam a ser simuladas." : "O Armes volta a mostrar só os projetos de exemplo."}</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
-  function settingsScreen() {
+  /* abas: Geral (tema, chave, atalhos, uso, arquivados) e as do núcleo (settings-view.js: Modelos, Skills, Ferramentas, Técnicas).
+     Rota #/settings/<aba>; trocar de aba não remonta a tela (o foco fica na aba). */
+  const ST_TABS = () => [["geral", "Geral", "settings"]].concat(window.SettingsView ? SettingsView.TABS : []);
+  let stTab = null;
+  function settingsScreen(r) {
     setTitle("Configurações");
+    const tabs = ST_TABS();
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar aos projetos">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${themeBtn()}</div></div>
       <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1>
-      <section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
+      <div class="st-tabs" role="tablist" aria-label="Seções das configurações" id="st-tabs">${tabs.map((t) => `<button type="button" role="tab" id="st-tab-${t[0]}" data-tab="${t[0]}" aria-controls="st-panel" aria-selected="false" tabindex="-1">${ico(t[2], 16)}${t[1]}</button>`).join("")}</div>
+      <div class="st-panel" id="st-panel" role="tabpanel" tabindex="-1"></div></div></main>`;
+    let cur = null;
+    const tabClean = [];
+    const dropTab = () => tabClean.splice(0).forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+    stTab = (t) => {
+      if (!tabs.some((x) => x[0] === t)) t = "geral";
+      if (t === cur) return;
+      dropTab(); cur = t;
+      $$("#st-tabs [role=tab]").forEach((b) => { const on = b.dataset.tab === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+      const panel = $("#st-panel"); panel.setAttribute("aria-labelledby", "st-tab-" + t); panel.innerHTML = "";
+      const lab = tabs.find((x) => x[0] === t)[1];
+      setTitle(t === "geral" ? "Configurações" : "Configurações · " + lab);
+      if (t === "geral") geralTab(panel, tabClean);
+      else { const v = safeMount(panel, "A aba " + lab, () => SettingsView.mount(panel, { tab: t })); if (v) tabClean.push(() => v.destroy()); }
+    };
+    cleanup.push(() => { dropTab(); stTab = null; });
+    const tl = $("#st-tabs");
+    tl.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b && b.dataset.tab !== cur) go("#/settings/" + b.dataset.tab); });
+    tl.addEventListener("keydown", (e) => {
+      const l = $$("#st-tabs [role=tab]"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key];
+      if (to == null || i < 0) return;
+      e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); go("#/settings/" + b.dataset.tab);
+    });
+    stTab(r && r.tab);
+    $("#main").focus({ preventScroll: true });
+  }
+  function geralTab(panel, clean) {
+    panel.innerHTML = `<section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
       ${keySection()}
       <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat. Na visão de chat, foca a mensagem</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
       <section class="sec" aria-labelledby="h-us"><h2 id="h-us">${D.live ? "Uso" : `Contas e uso <span class="tag tag--mock">mock</span>`}</h2>${D.live ? `<p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p>` : `<div class="row"><div><strong>Conta pessoal</strong><small>Plano de protótipo · sem cobrança</small></div></div>`}
@@ -258,7 +293,7 @@
         <div class="row"><div><strong>Limpar dados de exemplo</strong><small>Remove todos os projetos desta sessão. O Rascunho não é afetado: para apagá-lo, use "Apagar rascunho" dentro dele.</small></div><div class="acts"><button type="button" id="clr">Limpar…</button></div></div>
         <div class="row row--ask" id="clr-c" hidden><span>Remover todos os projetos de exemplo? Dá para restaurar abaixo.</span><div class="acts"><button type="button" class="is-primary" id="clr-y">Remover</button><button type="button" id="clr-n">Cancelar</button></div></div>
         <div class="row"><div><strong>Restaurar dados de exemplo</strong><small>Recarrega o protótipo com os projetos de exemplo originais. Projetos criados por você se perdem; o Rascunho continua como está.</small></div><div class="acts"><button type="button" id="rst">Restaurar…</button></div></div>
-        <div class="row row--ask" id="rst-c" hidden><span>Voltar aos projetos de exemplo originais? O que você criou nesta sessão será descartado.</span><div class="acts"><button type="button" class="is-primary" id="rst-y">Restaurar</button><button type="button" id="rst-n">Cancelar</button></div></div></section></div></main>`;
+        <div class="row row--ask" id="rst-c" hidden><span>Voltar aos projetos de exemplo originais? O que você criou nesta sessão será descartado.</span><div class="acts"><button type="button" class="is-primary" id="rst-y">Restaurar</button><button type="button" id="rst-n">Cancelar</button></div></div></section>`;
     const paintUse = () => {
       $("#tb").innerHTML = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${Math.round(p.ctx)}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
       $("#tf").textContent = usd(D.projects.reduce((a, p) => a + p.cost.total, 0));
@@ -288,7 +323,7 @@
       const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (to == null || i < 0) return;
       e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
     });
-    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); cleanup.push(() => mo.disconnect());
+    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); clean.push(() => mo.disconnect());
     /* confirmações em linha: abrir leva o foco para a ação; cancelar (botão ou Esc) devolve o foco ao gatilho */
     const ask = (open, row, yes, no) => {
       const show = (v, refocus) => { $(row).hidden = !v; if (v) $(yes).focus(); else if (refocus) $(open).focus(); };
@@ -299,7 +334,7 @@
     /* chave do OpenRouter: estado, trocar (abre o modal da primeira abertura) e remover com confirmação em linha */
     let askKey = null;
     if (keyApi()) {
-      let gone = false, hasKey = false; cleanup.push(() => { gone = true; });
+      let gone = false, hasKey = false; clean.push(() => { gone = true; });
       askKey = ask("#key-rm", "#key-c", "#key-y", "#key-n");
       const paintKey = async () => {
         let s = null; try { s = await keyApi().status(); } catch (e) { s = null; }
@@ -327,11 +362,11 @@
     }
     $("#clr-y").onclick = () => { D.projects.length = 0; D.emit("projects", null); paintUse(); paintArch(); askClr(false); toast("Dados de exemplo removidos."); $("#clr").focus(); };
     $("#rst-y").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
-    $("#main").addEventListener("keydown", (e) => {
+    const onEsc = (e) => {
       if (e.key !== "Escape") return;
       if (!$("#clr-c").hidden) { askClr(false, true); e.stopPropagation(); } else if (!$("#rst-c").hidden) { askRst(false, true); e.stopPropagation(); } else if (askKey && !$("#key-c").hidden) { askKey(false, true); e.stopPropagation(); }
-    });
-    $("#main").focus({ preventScroll: true });
+    };
+    panel.addEventListener("keydown", onEsc); clean.push(() => panel.removeEventListener("keydown", onEsc));
   }
 
   /* ───────── Rascunho: o whiteboard solto, um só, guardado neste computador até a pessoa apagar ─────────

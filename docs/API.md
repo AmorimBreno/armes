@@ -4,6 +4,56 @@ O núcleo (`src/server/server.ts`, `npm run serve`) escuta só em `127.0.0.1` (p
 
 Código: `src/projects/store.ts` (tabelas), `src/projects/manager.ts` (regras e execução), `src/projects/files.ts` (árvore e leitura segura), `src/projects/diagrams.ts` (diagramas da IA). Testes: `test/projetos.test.ts`, `test/projetos-recursos.test.ts`.
 
+## Configurações (modelos, skills, ferramentas, técnicas)
+
+Tela: `#/settings/<aba>` do app (`design/catalogo/components/app/settings-view.js`). Código: `src/ajustes/` (config.json e regras), `src/tecnicas/` (registro e medições; formato em `docs/TECNICAS.md`). Testes: `test/config-registro.test.ts`.
+
+- **Onde fica**: `<dados>/config.json` e `<dados>/tecnicas/`, com `<dados>` = `ARMES_DATA_DIR` ou a pasta do `ARMES_DB` (no desktop, `%APPDATA%\Armes`). Gravação atômica (arquivo temporário + rename). Arquivo corrompido ou com valor inválido não derruba o núcleo: o valor ruim é ignorado e vira um texto em `avisos`.
+- **Padrão = comportamento de antes**: sem `config.json` (ou com tudo no padrão), modelos, ferramentas e skills são os da definição das bancadas e do `armes.config.yaml`.
+- **Quando vale**: na próxima execução (bancada ou mensagem de chat). O que está rodando termina como começou.
+- Todas as rotas exigem o token (seção abaixo), respondem JSON e erram com `{ "error": "<mensagem em português>" }`: **400** corpo ou valor inválido (campo desconhecido, modelo fora do catálogo, teto ≤ 0 ou > 10000), **403** remover skill que não é do usuário, **404** ferramenta, skill ou técnica desconhecida, **405** método errado, **409** skill com id repetido.
+
+| Rota | Corpo | Resposta |
+|---|---|---|
+| `GET /api/settings` | | visão completa (abaixo) |
+| `PUT /api/settings/models` | `{ niveis?: { heavy?, medium?, light? }, papeis?: { planejador?, implementador?, verificador?, pesquisador?, revisor?, orquestrador? }, limites?: { projetoUsd?, execucaoUsd? } }`; valores são ids do `catalogo` (ou US$ nos limites); `null` volta ao padrão; o que não vier fica como está | visão completa |
+| `PATCH /api/settings/tools/:name` | `{ ativa?: boolean, papeis?: { <papel>: false \| true \| null } }` | a ferramenta (item de `tools`) |
+| `POST /api/settings/skills` | `{ nome, descricao, conteudo, id?, bancadas?: string[], agentes?: ["bancada/agente"] }` (id gerado do nome se faltar) | **201** a skill (item de `skills`) |
+| `PATCH /api/settings/skills/:id` | `{ ativa?, bancadas?: string[] \| null, agentes?: string[] \| null }` | a skill |
+| `DELETE /api/settings/skills/:id` | | `{ ok: true, removed }` (só `origem: "usuario"`) |
+| `GET /api/tecnicas` | | `{ tipos, tecnicas, issues }` |
+| `POST /api/tecnicas/reload` | | `{ tipos, tecnicas, issues }` relidas do disco |
+| `PATCH /api/tecnicas/:id` | `{ ativa: boolean }` | `{ tipos, tecnicas, issues }` |
+| `GET /api/tecnicas/:id/metricas` | | `{ id, tipo, versao, ativa, amostras, custoTotal, custoMedio, taxaSucesso, turnosMedios, porVersao: [{ versao, ... }], porModelo: [{ modelo, ... }], ultimas }` |
+
+Visão completa (`GET /api/settings`):
+
+```jsonc
+{
+  "modelos": {
+    "provedor": "openrouter", "asOf": "2026-12-03",
+    "catalogo": [{ "id": "anthropic/claude-opus-5.5", "nome": "Claude Opus 5.5", "entrada": 4, "saida": 20, "nivelSugerido": "heavy" }],  // US$ por 1M tokens
+    "niveis": { "heavy": { "padrao": "…", "escolhido": null, "atual": "…" }, "medium": {…}, "light": {…} },
+    "papeis": { "planejador": { "nivel": "heavy", "escolhido": null, "atual": "…" }, "orquestrador": { "nivel": null, … } }
+  },
+  "limites": { "projetoUsd": null, "execucaoUsd": null, "execucaoPadrao": 0.5 },
+  "tools": [{ "name": "bash", "descricao": "…", "permissao": { "default": "allow", "acceptEdits": "allow", "plan": "deny", "autonomous": "allow" },
+              "papeis": { "planejador": true, … }, "padrao": ["implementador", "verificador"], "usadaPor": ["api/implementador"], "ativa": true }],
+  "skills": [{ "id": "…", "nome": "…", "descricao": "…", "origem": "ecc" | "usuario", "versao": "…", "ativa": true, "bancadas": ["api"], "agentes": ["api/implementador"] }],
+  "papeis": ["planejador", "implementador", "verificador", "pesquisador", "revisor", "orquestrador"],
+  "bancadas": [{ "id": "api", "nome": "API", "agentes": [{ "id": "implementador", "papel": "implementador", "principal": true }] }],
+  "tecnicas": { "tipos": [...], "tecnicas": [{ "id", "tipo", "versao", "nome", "descricao", "origem", "escopo", "ativa", "metricas": { "amostras", "custoMedio", "taxaSucesso", … } }], "issues": [{ "tecnica", "origem", "message" }] },
+  "avisos": []
+}
+```
+
+Regras que o front precisa saber:
+
+- **Modelos**: papel com modelo próprio ganha do nível. Nas bancadas vale o papel do agente principal; no chat, `planejador` → Planner, `implementador` → Implementer, `orquestrador` → roteador/comandante.
+- **Tetos**: `projetoUsd` atingido faz `POST /api/projects/:id/messages` e `POST /api/projects/:id/benches/:bid/start` responderem **409** "o projeto chegou ao teto de gasto…"; `execucaoUsd` substitui o `stop.maxUsd` (sem ele, `execucaoPadrao`).
+- **Ferramentas**: o config só **tira** ferramentas da definição da bancada (`padrao`); ligar de novo não acrescenta nada além dela. `papeis[p]` reflete `ativa && não desligada no papel`.
+- **Skills**: as do usuário nascem desligadas de todas as bancadas, a menos que venham com `bancadas`; ligadas, entram com o texto inteiro no prompt. `bancadas` explícita substitui o padrão; `agentes` limita uma bancada só quando ela aparece na lista.
+
 ## Contratos para o front e a ponte (exatos)
 
 ### Token local

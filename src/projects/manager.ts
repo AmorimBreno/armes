@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
+import type { Ajustes } from "../ajustes/index.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
 import type { Llm } from "../core/llm.js";
 import { Session, type SessionOptions } from "../core/session.js";
+import { toolsOf } from "../core/tool-events.js";
 import { PROJECT_SESSION_PREFIX, type Store } from "../core/store.js";
 import {
   FINAL_RUN,
@@ -13,9 +15,10 @@ import {
   type ArmesConfig,
   type PermissionMode,
   type RunInfo,
+  type ToolName,
   type WorkflowDef,
 } from "../core/types.js";
-import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type TipoProjeto } from "../workbench/bancada.js";
+import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
 import { createSnapshot, restoreSnapshot } from "../workbench/git-snapshot.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
 import { listTree, readProjectFile } from "./files.js";
@@ -80,8 +83,8 @@ export interface ProjectManagerOptions {
   /** Store do núcleo: sessões, execuções e gastos */
   store: Store;
   projects: ProjectStore;
-  /** um `Llm` por sessão (no modo demo o provedor falso guarda uma resposta por vez) */
-  makeLlm: () => Llm;
+  /** um `Llm` por sessão (no modo demo o provedor falso guarda uma resposta por vez); recebe a config efetiva da sessão */
+  makeLlm: (cfg?: ArmesConfig) => Llm;
   /** pasta onde nascem as pastas dos projetos (`<dir>/<slug>`) */
   projectsDir: string;
   /** biblioteca de bancadas (`bancadas/`) */
@@ -94,13 +97,17 @@ export interface ProjectManagerOptions {
   now?: () => number;
   /** modo de permissão de projetos novos (padrão: acceptEdits) */
   defaultPermissionMode?: PermissionMode;
+  /** configurações do usuário (modelos, ferramentas, skills, técnicas e medições; src/ajustes). Ausente = padrão. */
+  ajustes?: Ajustes;
 }
 
 interface Handle {
   session: Session;
   off: () => void;
-  /** a chave mudou: recriar quando ficar livre */
+  /** a chave ou a configuração mudou: recriar quando ficar livre */
   stale?: boolean;
+  /** skills efetivas do agente quando a sessão foi criada (para as medições) */
+  skills?: string[];
 }
 
 interface Live {
@@ -120,6 +127,8 @@ interface Live {
   diagramsRead: Set<string>;
   /** restauração de snapshot em andamento (bloqueia outra e o início de bancadas) */
   restoring?: boolean;
+  /** agentes de cada execução em andamento (`<bancada|chat>:<runId>`): modelo, custo e turnos, para a medição */
+  medidas: Map<string, Map<string, { model: string; cost: number; turns: number }>>;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -129,13 +138,15 @@ export class ProjectManager {
   private listeners = new Map<string, Set<(e: ProjectEvent) => void>>();
   private lib: { bancadas: BancadaDef[]; issues: BancadaIssue[] };
   private now: () => number;
-  private makeLlm: () => Llm;
+  private makeLlm: (cfg?: ArmesConfig) => Llm;
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
     this.makeLlm = o.makeLlm;
     mkdirSync(o.projectsDir, { recursive: true });
     this.lib = loadBancadas(o.bancadasDir);
+    o.ajustes?.usarBiblioteca(() => this.lib.bancadas);
+    o.ajustes?.onChange(() => this.refreshSessions());
     this.syncDefinitions();
     this.reconcile();
   }
@@ -213,8 +224,13 @@ export class ProjectManager {
   // ---------------------------------------------------------------- chave (troca do Llm)
 
   /** Nova fábrica de `Llm` (ex.: a chave chegou). Sessões livres são refeitas na próxima vez; as ocupadas, quando terminarem. */
-  setLlmFactory(make: () => Llm) {
+  setLlmFactory(make: (cfg?: ArmesConfig) => Llm) {
     this.makeLlm = make;
+    this.refreshSessions();
+  }
+
+  /** Sessões livres são descartadas (a próxima chamada cria outra com a chave e a configuração de agora); as ocupadas, quando terminarem. */
+  refreshSessions() {
     for (const live of this.lives.values()) {
       for (const [k, h] of [["chat", live.chat] as const, ...[...live.benches].map(([bid, h]) => [bid, h] as const)]) {
         if (!h) continue;
@@ -266,7 +282,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map() }));
     return l;
   }
 
@@ -604,7 +620,8 @@ export class ProjectManager {
     if (live.chat && !(live.chat.stale && !live.chat.session.isBusy)) return live.chat.session;
     live.chat?.off();
     const r = this.row(pid);
-    const s = new Session(this.o.cfg, this.o.chatWorkflow, this.makeLlm(), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid) }));
+    const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid) }));
     live.chat = { session: s, off: s.subscribe((e) => this.onEvent(pid, undefined, e)) };
     s.recover();
     return s;
@@ -617,10 +634,34 @@ export class ProjectManager {
     if (h && !(h.stale && !h.session.isBusy)) return h.session;
     h?.off();
     const r = this.row(pid);
-    const s = new Session(this.o.cfg, benchWorkflow(def), this.makeLlm(), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid)));
-    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)) });
+    const aj = this.o.ajustes;
+    const a = def.agentes.find((x) => x.principal)!;
+    const cfg = aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier }) ?? this.o.cfg;
+    const skills = aj?.skillsDoAgente(def, a);
+    const ajuste = aj ? { ferramentas: aj.ferramentas(a.papel, toolsOf(a.ferramentas)), ...(skills ? { prompt: skills } : {}) } : undefined;
+    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid)));
+    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), ...(skills ? { skills: skills.ids } : {}) });
     s.recover();
     return s;
+  }
+
+  /** Workflow do chat com as ferramentas desligadas na configuração tiradas de cada nó (pelo papel do agente). */
+  private chatFlow(): WorkflowDef {
+    const aj = this.o.ajustes;
+    const wf = this.o.chatWorkflow;
+    if (!aj) return wf;
+    let changed = false;
+    const nodes = wf.nodes.map((n) => {
+      const node = n as typeof n & { tools?: unknown; agent?: string; writePaths?: string[] };
+      if (!node.tools) return n;
+      const base = toolsOf(node.tools);
+      const t = aj.ferramentas(aj.papelDoAgente(node.agent), base);
+      if (t.length === base.length) return n;
+      changed = true;
+      const { tools: _t, writePaths, ...rest } = node;
+      return { ...rest, ...(t.length ? { tools: t } : {}), ...(writePaths && t.some((x) => x === "write_file" || x === "edit_file") ? { writePaths } : {}) } as typeof n;
+    });
+    return changed ? { ...wf, nodes } : wf;
   }
 
   /**
@@ -784,6 +825,7 @@ export class ProjectManager {
         break;
       }
       case "agent": {
+        this.trackAgent(pid, bid, e.agent as AgentInfo);
         if (!bid || e.agent.id === "commander") return;
         this.onBenchAgent(pid, bid, e.agent as AgentInfo);
         return;
@@ -808,11 +850,56 @@ export class ProjectManager {
             }
           }
         }
-        if (FINAL_RUN.includes(run.status)) this.dropStale(pid);
+        if (FINAL_RUN.includes(run.status)) {
+          this.medir(pid, bid, run);
+          this.dropStale(pid);
+        }
         break;
       }
     }
     this.touch(pid);
+  }
+
+  /** Guarda modelo, custo e turnos dos agentes de cada execução (a medição sai quando a execução termina). */
+  private trackAgent(pid: string, bid: string | undefined, a: AgentInfo) {
+    if (!this.o.ajustes || !a?.runId) return;
+    const live = this.live(pid);
+    const key = `${bid ?? "chat"}:${a.runId}`;
+    let m = live.medidas.get(key);
+    if (!m) live.medidas.set(key, (m = new Map()));
+    m.set(a.id, { model: a.model, cost: a.usage?.costUsd ?? 0, turns: a.turns ?? 1 });
+  }
+
+  /** Medição da execução que terminou (custo real, sucesso, turnos, modelo principal e técnicas ativas com a versão). */
+  private medir(pid: string, bid: string | undefined, run: RunInfo) {
+    const aj = this.o.ajustes;
+    if (!aj) return;
+    const live = this.live(pid);
+    const key = `${bid ?? "chat"}:${run.id}`;
+    const ags = [...(live.medidas.get(key)?.values() ?? [])];
+    live.medidas.delete(key);
+    const top = [...ags].sort((a, b) => b.cost - a.cost)[0];
+    const skills = bid ? (live.benches.get(bid)?.skills ?? []) : [];
+    aj.registrar({
+      run: run.id,
+      origem: bid ? "bancada" : "chat",
+      projeto: pid,
+      ...(bid ? { bancada: bid } : {}),
+      modelo: top?.model ?? "desconhecido",
+      custo: run.totalUsd,
+      sucesso: run.status === "done",
+      turnos: ags.reduce((s, a) => s + a.turns, 0),
+      status: run.status,
+      tecnicas: aj.tecnicasDaExecucao(bid ? "bancada" : "chat", skills),
+      ts: this.now(),
+    });
+  }
+
+  /** Teto de gasto do projeto (Configurações): nada novo começa depois de atingido. */
+  private checkCap(r: ProjectRow) {
+    const cap = this.o.ajustes?.limites().projetoUsd;
+    if (cap !== undefined && this.cost(r).total >= cap)
+      throw new ProjectError(`o projeto chegou ao teto de gasto (US$ ${cap.toFixed(2)}): aumente ou tire o teto em Configurações > Modelos`, 409);
   }
 
   private closeAsk(pid: string, mid: string, picked: string, note?: string) {
@@ -995,7 +1082,7 @@ export class ProjectManager {
 
   /** Mensagem no chat do projeto: o Commander responde ou abre o workflow na pasta do projeto. */
   send(pid: string, text: unknown, bench?: unknown) {
-    this.active(pid);
+    this.checkCap(this.active(pid));
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
     if (bench !== undefined && bench !== null) {
@@ -1094,6 +1181,7 @@ export class ProjectManager {
     if (!def) throw new ProjectError(`a definição da bancada ${b.name} não está mais na biblioteca`, 409);
     if (b.state === "running" || b.state === "waiting") throw new ProjectError("essa bancada já está rodando", 409);
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    this.checkCap(r);
     const principal = def.agentes.find((a) => a.principal)!;
 
     // marca antes de esperar o snapshot: dois pedidos seguidos não começam duas execuções
@@ -1242,11 +1330,17 @@ export function ensureGitignore(dir: string) {
   writeFileSync(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}.armes/\n`);
 }
 
-/** Workflow de uma bancada: um nó com ferramentas, o agente principal, `writePaths` = `gravarEm`. */
-export function benchWorkflow(def: BancadaDef): WorkflowDef {
+/**
+ * Workflow de uma bancada: um nó com ferramentas, o agente principal, `writePaths` = `gravarEm`. `ajuste` vem da
+ * configuração do usuário (src/ajustes): as ferramentas que sobram para o papel e as skills efetivas do agente.
+ */
+export function benchWorkflow(def: BancadaDef, ajuste?: { ferramentas?: ToolName[]; prompt?: PromptOpts }): WorkflowDef {
   const a = def.agentes.find((x) => x.principal)!;
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
-  const system = `${promptDoAgente(def, a.id)}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
+  const system = `${promptDoAgente(def, a.id, ajuste?.prompt)}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
+  const base = toolsOf(a.ferramentas);
+  const tools = !ajuste?.ferramentas || ajuste.ferramentas.length === base.length ? a.ferramentas : ajuste.ferramentas.length ? ajuste.ferramentas : undefined;
+  const grava = tools !== undefined && toolsOf(tools).some((t) => t === "write_file" || t === "edit_file");
   return normalizeGraph({
     name: `bancada-${def.id}`,
     description: `Bancada ${def.nome} (agente principal: ${a.id})`,
@@ -1262,8 +1356,8 @@ export function benchWorkflow(def: BancadaDef): WorkflowDef {
         system,
         prompt: "{{task}}",
         writes: "saida",
-        tools: a.ferramentas,
-        ...(a.gravarEm ? { writePaths: a.gravarEm } : {}),
+        ...(tools !== undefined ? { tools } : {}),
+        ...(a.gravarEm && grava ? { writePaths: a.gravarEm } : {}),
       },
     ],
   });

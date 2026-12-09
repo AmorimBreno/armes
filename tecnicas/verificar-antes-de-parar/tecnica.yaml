@@ -1,0 +1,12 @@
+# Técnica embutida (docs/TECNICAS.md). O registro nunca executa o comando: ele é declarativo e só vale quando um
+# workflow o liga a um nó (`check`), passando pela política do bash.
+id: verificar-antes-de-parar
+tipo: verificador
+versao: 1
+nome: Verificar antes de parar
+descricao: Antes de encerrar, o agente roda os testes ou a checagem do projeto e só para com o resultado conferido.
+autor: Armes
+ativa: true
+escopo: [bancada]
+regra: Rodar a verificação do projeto (testes ou checagem própria) e ler a saída inteira antes de dar a tarefa por feita.
+maxTentativas: 3
