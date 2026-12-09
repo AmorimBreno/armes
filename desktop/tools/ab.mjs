@@ -25,11 +25,6 @@ export const ROUTES = [
   ["home", "components/app/app.html#/"],
   ["novo", "components/app/app.html#/new"],
   ["config", "components/app/app.html#/settings"],
-  ["chat-loja", "components/app/app.html#/p/loja/chat"],
-  ["board-loja", "components/app/app.html#/p/loja/board"],
-  ["chat-estufa", "components/app/app.html#/p/estufa/chat"],
-  ["chat-diario", "components/app/app.html#/p/diario/chat"],
-  ["board-estufa", "components/app/app.html#/p/estufa/board"],
   ["rota-invalida", "components/app/app.html#/xyz"],
 ];
 

@@ -13,12 +13,12 @@
   const esc = H.esc || ((s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const toast = (t) => (H.toast ? H.toast(esc(t)) : null);
 
-  const TABS = [["modelos", "Modelos", "sparkle"], ["skills", "Skills", "list"], ["ferramentas", "Ferramentas", "code"], ["tecnicas", "Técnicas", "bench"]];
+  const TABS = [["modelos", "Modelos", "sparkle"], ["skills", "Skills", "list"], ["ferramentas", "Ferramentas", "code"], ["tecnicas", "Técnicas", "bench"], ["bancadas", "Bancadas", "layout"]];
   const NIVEL = { heavy: ["Pesado", "planejar, arquitetar"], medium: ["Médio", "orquestrar, implementar, revisar"], light: ["Leve", "código mecânico, pesquisa"] };
   const PAPEL = { planejador: "Planejador", implementador: "Implementador", verificador: "Verificador", pesquisador: "Pesquisador", revisor: "Revisor", orquestrador: "Orquestrador do chat" };
   const MODO = { default: "Padrão", acceptEdits: "Aceitar edições", plan: "Planejar", autonomous: "Autônomo" };
   const ACAO = { allow: "livre", ask: "pede aprovação", deny: "bloqueada" };
-  const TIPO = { skill: "Skill", "tool-perfil": "Ferramentas", "perfil-agente": "Perfil de agente", verificador: "Verificador", fluxo: "Fluxo" };
+  const TIPO = { skill: "Skill", "tool-perfil": "Ferramentas", "perfil-agente": "Perfil de agente", verificador: "Verificador", fluxo: "Fluxo", comando: "Comando", mcp: "MCP" };
   const ORIGEM = { embutida: "Armes", usuario: "Sua", ecc: "ECC" };
   const MAX_MD = 16000;
 
@@ -75,6 +75,7 @@
   const nomeModelo = (cat, id) => { const m = cat.find((x) => x.id === id); return m ? m.nome : id || "—"; };
 
   function mount(el, opts) {
+    if (opts && opts.tab === "bancadas" && g.BenchConfig) return g.BenchConfig.library(el);   // biblioteca e editor de bancadas (bench-config.js)
     const AD = g.AppData || {};
     const live = !!(AD.live && AD.core && AD.core.call);
     let tab = TABS.some((t) => t[0] === (opts && opts.tab)) ? opts.tab : "modelos";
@@ -86,7 +87,7 @@
 
     const call = (m, p, b) => AD.core.call(m, p, b);
     async function load() {
-      if (!live) { data = JSON.parse(JSON.stringify(SAMPLE)); return paint(); }
+      if (!live) { el.innerHTML = `<div class="sv-body"><p class="sv-load">Sem ligação com o núcleo do Armes: a configuração não pôde ser carregada.</p></div>`; return; }   // sem dados de exemplo no app
       try { data = await call("GET", "/api/settings"); }
       catch (e) { if (dead) return; el.innerHTML = `<div class="sv-body"><div class="sec"><p class="sv-err" role="alert">${ico("warning", 16)}<span>${esc(e.message || "Não consegui ler a configuração do núcleo.")}</span></p><div class="acts"><button type="button" data-act="retry">Tentar de novo</button></div></div></div>`; return; }
       if (!dead) paint();

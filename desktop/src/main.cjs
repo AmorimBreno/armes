@@ -226,9 +226,10 @@ function registerProtocol() {
   });
 }
 
-/* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor).
+/* Política de conteúdo: só o que é do app. Imagens podem vir de https (o usuário cola imagens por URL no editor) e do núcleo
+   (GET /api/projects/:id/asset: imagens da pasta do projeto no quadro).
    connect-src libera só o núcleo (http://127.0.0.1:<porta>), conhecido depois de core.start(): a janela só carrega depois disso. */
-const csp = () => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'" + (core && core.url ? " " + core.url : "") + "; object-src 'none'; base-uri 'self'; form-action 'none'";
+const csp = () => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:" + (core && core.url ? " " + core.url : "") + "; font-src 'self'; connect-src 'self'" + (core && core.url ? " " + core.url : "") + "; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 function setupSession() {
   const ses = session.defaultSession;
@@ -283,7 +284,7 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     registerProtocol();
     setupSession();
     buildMenu();
-    // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre em modo demonstração.
+    // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre só com o aviso de ligação (sem dados de exemplo).
     core = createCore({ app, appRoot: ROOT, keystore });
     core.onStatus((s) => {
       if (win && !win.isDestroyed()) win.webContents.send("armes:core:status", { state: s.state, url: s.url });

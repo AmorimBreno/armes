@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 import type { Tier, ToolName } from "../core/types.js";
 import { validToolsSpec } from "../core/tool-events.js";
@@ -43,6 +43,8 @@ export interface AgenteDef {
   ferramentas: true | "read" | ToolName[];
   /** onde write_file e edit_file podem gravar (ver PermissionPolicy.writePaths) */
   gravarEm?: string[];
+  /** técnicas (ids do registro: comando, verificador, perfil-agente, tool-perfil, mcp) só deste agente; somam-se às da bancada */
+  tecnicas?: string[];
 }
 
 export interface BancadaDef {
@@ -61,8 +63,25 @@ export interface BancadaDef {
   skills?: { dir: string; usar?: string[] };
   agentes: AgenteDef[];
   workflow?: string;
+  /** técnicas do registro ativas nesta bancada (comandos, verificador, perfil de agente, perfil de ferramentas, MCP) */
+  tecnicas?: string[];
   /** pasta da definição, absoluta */
   pasta: string;
+  /** embutida (biblioteca do repositório, só leitura) ou do usuário (`<dados>/bancadas`); ver src/workbench/biblioteca.ts */
+  origem?: "embutida" | "usuario";
+  /** cópia do usuário que sobrepõe uma embutida de mesmo id */
+  sobrepoe?: boolean;
+}
+
+/** Opções do carregador. */
+export interface LoadBancadaOpts {
+  /**
+   * Outras bibliotecas onde `skills.dir` relativo também é procurado, como se a bancada morasse nelas (a cópia do
+   * usuário de uma embutida aponta `../ecc/skills`, que só existe na biblioteca do repositório).
+   */
+  raizes?: string[];
+  /** id esperado no lugar do nome da pasta (versões arquivadas: `<id>/versoes/<n>/bancada.yaml`) */
+  idEsperado?: string;
 }
 
 export interface BancadaIssue {
@@ -71,6 +90,10 @@ export interface BancadaIssue {
 }
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+/** mesmo padrão dos ids de técnica (src/tecnicas/registry.ts) */
+const ID_TEC = /^[a-z0-9][a-z0-9-]{0,60}$/;
+export const MAX_PROMPT = 8000;
+export const ID_BANCADA = ID;
 const TIERS: Tier[] = ["heavy", "medium", "light"];
 
 const asStr = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -83,9 +106,9 @@ const safeRel = (p: string) => p.trim() !== "" && !p.includes("..") && !/^([a-zA
  * Lê e valida `bancada.yaml`. Devolve a definição e os problemas (lista vazia = válida).
  * As skills são conferidas contra o índice real da pasta (nomes que não existem são erro).
  */
-export function loadBancada(dir: string, libraryRoot = dirname(dir)): { bancada?: BancadaDef; issues: BancadaIssue[] } {
+export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadBancadaOpts = {}): { bancada?: BancadaDef; issues: BancadaIssue[] } {
   const file = join(dir, "bancada.yaml");
-  const id0 = basename(dir);
+  const id0 = opts.idEsperado ?? basename(dir);
   const issues: BancadaIssue[] = [];
   const bad = (message: string) => issues.push({ bancada: id0, message });
   if (!existsSync(file)) return { issues: [{ bancada: id0, message: "bancada.yaml não encontrado" }] };
@@ -122,9 +145,13 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir)): { bancada?
     if (!sdir) bad("skills.dir ausente");
     else {
       try {
-        const abs = realpathSync(resolve(dir, sdir));
-        const lib = realpathSync(libraryRoot);
-        if (relative(lib, abs).startsWith("..") || relative(lib, abs) === "") throw new Error("skills.dir sai da biblioteca de bancadas");
+        // a pasta precisa existir dentro da própria biblioteca ou (cópia do usuário) dentro de uma das `raizes`
+        const cands: [string, string][] = [[resolve(dir, sdir), libraryRoot], ...(opts.raizes ?? []).map((r): [string, string] => [resolve(r, "_", sdir), r])];
+        const hit = cands.find(([p, r]) => existsSync(p) && existsSync(r)) ?? cands[0];
+        const abs = realpathSync(hit[0]);
+        const lib = realpathSync(hit[1]);
+        const rel = relative(lib, abs);
+        if (rel.startsWith("..") || rel === "" || isAbsolute(rel)) throw new Error("skills.dir sai da biblioteca de bancadas");
         const manifestRoot = existsSync(join(abs, "..", "manifest.json")) ? resolve(abs, "..") : undefined;
         loader = createSkillLoader({ dir: abs, ...(manifestRoot ? { manifestRoot } : {}) });
         skillNames = new Set(loader.index().map((e) => e.name));
@@ -170,10 +197,14 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir)): { bancada?
       if (a.skills !== undefined && !askills) ab("skills precisa ser uma lista de nomes");
       for (const n of askills ?? []) if (!skillNames.has(n)) ab(`skill fora da bancada: ${n}`);
       if (askills?.length && !loader) ab("skills do agente exigem skills na bancada");
+      const atec = a.tecnicas === undefined || a.tecnicas === null ? undefined : asList(a.tecnicas);
+      if (a.tecnicas !== undefined && a.tecnicas !== null && (!atec || !atec.every((x) => ID_TEC.test(x)))) ab("tecnicas precisa ser uma lista de ids de técnicas");
+      if (a.principal !== undefined && typeof a.principal !== "boolean") ab("principal precisa ser true ou false");
+      if (prompt.length > MAX_PROMPT) ab(`prompt longo demais (máximo ${MAX_PROMPT} caracteres)`);
       agentes.push({
         id: asStr(a.id), papel: papel as PapelBancada, principal: a.principal === true, tier,
         ...(asStr(a.modelo) ? { modelo: asStr(a.modelo) } : {}), prompt, ferramentas,
-        ...(askills ? { skills: askills } : {}), ...(gravarEm ? { gravarEm } : {}),
+        ...(askills ? { skills: askills } : {}), ...(gravarEm ? { gravarEm } : {}), ...(atec?.length ? { tecnicas: atec } : {}),
       });
     }
     const principais = agentes.filter((x) => x.principal).length;
@@ -182,26 +213,30 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir)): { bancada?
 
   const workflow = asStr(raw.workflow) || undefined;
   if (workflow && !safeRel(workflow)) bad("workflow inválido");
+  const tecnicas = raw.tecnicas === undefined || raw.tecnicas === null ? undefined : asList(raw.tecnicas);
+  if (raw.tecnicas !== undefined && raw.tecnicas !== null && (!tecnicas || !tecnicas.every((x) => ID_TEC.test(x)))) bad("tecnicas precisa ser uma lista de ids de técnicas");
+  if (nome.length > 80) bad("nome longo demais (máximo 80 caracteres)");
+  if (etapas.some((e) => !e.trim() || e.length > 200)) bad("cada etapa precisa ser um texto de 1 a 200 caracteres");
 
   if (issues.length) return { issues };
   return {
     issues,
     bancada: {
       id, nome, nomeCurto: asStr(raw.nomeCurto) || nome, icone, descricao: asStr(raw.descricao), versao: versao as number,
-      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(workflow ? { workflow } : {}), pasta: dir,
+      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(workflow ? { workflow } : {}), ...(tecnicas?.length ? { tecnicas } : {}), pasta: dir,
     },
   };
 }
 
 /** Todas as bancadas da biblioteca (`bancadas/*`/bancada.yaml). Pastas sem `bancada.yaml` (ex.: `ecc`, só skills) são ignoradas. */
-export function loadBancadas(root: string): { bancadas: BancadaDef[]; issues: BancadaIssue[] } {
+export function loadBancadas(root: string, opts: Pick<LoadBancadaOpts, "raizes"> = {}): { bancadas: BancadaDef[]; issues: BancadaIssue[] } {
   const bancadas: BancadaDef[] = [];
   const issues: BancadaIssue[] = [];
   if (!existsSync(root)) return { bancadas, issues };
   for (const e of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const dir = join(root, e.name);
     if (!e.isDirectory() || !statSync(dir).isDirectory() || !existsSync(join(dir, "bancada.yaml"))) continue;
-    const r = loadBancada(dir, root);
+    const r = loadBancada(dir, root, opts);
     issues.push(...r.issues);
     if (r.bancada) bancadas.push(r.bancada);
   }

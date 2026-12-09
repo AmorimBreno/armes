@@ -37,7 +37,8 @@ export interface Ask {
   q: string;
   opts: string[];
   picked: string | null;
-  kind: "menu" | "approval" | "permission" | "question";
+  /** proposal = cartão Aprovar/Editar/Recusar de uma proposta de agente (`ref` = id da proposta; src/projects/propostas.ts) */
+  kind: "menu" | "approval" | "permission" | "question" | "proposal";
   bench?: string;
   /** a bancada está parada esperando esta resposta */
   pending?: boolean;
@@ -99,6 +100,8 @@ export interface BenchRow {
   pending?: { q: string; opts: string[]; kind: Ask["kind"]; ref?: string; work?: string };
   snapshots: { id: string; label: string; at: number }[];
   lastRun?: { id: string; status: string; reason?: string; endedAt?: number };
+  /** presa a uma versão arquivada da definição (o usuário editou a bancada criando uma nova versão; ver ConfigBancadas) */
+  versaoFixa?: number;
 }
 
 const J = (v: unknown) => JSON.stringify(v);
@@ -134,7 +137,51 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS project_events (
         project_id TEXT, seq INTEGER, ts INTEGER, payload TEXT, PRIMARY KEY (project_id, seq)
       );
+      CREATE TABLE IF NOT EXISTS project_boards (
+        project_id TEXT PRIMARY KEY, payload TEXT, updated_at INTEGER, rev INTEGER DEFAULT 0
+      );
     `);
+  }
+
+  // ---------------------------------------------------------------- quadro (whiteboard) do projeto
+
+  /** Quadro gravado (JSON do BoardApp) ou undefined. `rev` sobe a cada gravação. */
+  getBoard(projectId: string): { board: unknown; updatedAt: number; rev: number } | undefined {
+    const r = this.db.prepare("SELECT payload, updated_at, rev FROM project_boards WHERE project_id = ?").get(projectId) as any;
+    if (!r) return undefined;
+    return { board: P(r.payload, null), updatedAt: r.updated_at, rev: r.rev ?? 0 };
+  }
+
+  /** Grava o quadro numa instrução só (o SQLite troca a linha inteira ou nada: nunca fica meio escrito). */
+  saveBoard(projectId: string, json: string, at: number): { updatedAt: number; rev: number } {
+    this.db
+      .prepare(
+        `INSERT INTO project_boards (project_id, payload, updated_at, rev) VALUES (?,?,?,1)
+         ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at, rev=project_boards.rev + 1`,
+      )
+      .run(projectId, json, at);
+    const r = this.db.prepare("SELECT rev FROM project_boards WHERE project_id = ?").get(projectId) as { rev: number };
+    return { updatedAt: at, rev: r.rev };
+  }
+
+  deleteBoard(projectId: string) {
+    this.db.prepare("DELETE FROM project_boards WHERE project_id = ?").run(projectId);
+  }
+
+  /**
+   * Apaga o projeto e tudo o que é dele nestas tabelas (bancadas, mensagens, eventos, quadro), numa transação.
+   * Só o importador opcional usa (`--force`); a API arquiva, nunca apaga. A pasta do projeto não é tocada aqui.
+   */
+  deleteProject(id: string) {
+    this.db.exec("BEGIN");
+    try {
+      for (const t of ["project_benches", "project_messages", "project_events", "project_boards"]) this.db.prepare(`DELETE FROM ${t} WHERE project_id = ?`).run(id);
+      this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   // ---------------------------------------------------------------- projetos

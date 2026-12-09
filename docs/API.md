@@ -2,7 +2,7 @@
 
 O núcleo (`src/server/server.ts`, `npm run serve`) escuta só em `127.0.0.1` (porta `ARMES_PORT`, padrão 4317). As rotas antigas (`/api/info`, `/api/message`, `/events`, `/api/sessions`...) continuam iguais e servem a UI antiga; as rotas abaixo servem o app novo (`design/catalogo/components/app`), com o mesmo modelo de dados do `AppData` (CONTRATO.md), mas persistido e com agentes de verdade.
 
-Código: `src/projects/store.ts` (tabelas), `src/projects/manager.ts` (regras e execução), `src/projects/files.ts` (árvore e leitura segura), `src/projects/diagrams.ts` (diagramas da IA). Testes: `test/projetos.test.ts`, `test/projetos-recursos.test.ts`.
+Código: `src/projects/store.ts` (tabelas), `src/projects/manager.ts` (regras e execução), `src/projects/files.ts` (árvore e leitura segura), `src/projects/diagrams.ts` (diagramas da IA). Testes: `test/projetos.test.ts`, `test/projetos-recursos.test.ts`, `test/projetos-board.test.ts` (quadro, `/asset` e importador do Armes).
 
 ## Configurações (modelos, skills, ferramentas, técnicas)
 
@@ -94,6 +94,10 @@ Quando a IA apresenta um diagrama, o SSE do projeto (`GET /api/projects/:id/even
 - Na mesma resposta chegam também: `bench` (a bancada com o diagrama em `diagrams`) e `message` com `diagram: { id, benchId, projectId }` (o cartão "Ver diagrama"; `diagrams: [...]` quando a resposta apresenta mais de um). O texto da mensagem já vem **sem** o bloco do diagrama, e os `delta` ao vivo também nunca mostram o bloco.
 - O diagrama fica em `benches[].diagrams` no `GET /api/projects/:id` (mesmos campos de `diagram`).
 
+### Quadro no front e imagens da pasta do projeto
+
+O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../board` antes de montar o whiteboard e grava com `PUT` depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos), na hora ao sair do quadro, ao esconder a janela e ao fechar (`keepalive` quando o corpo cabe). Se o `GET` falhar, o quadro abre vazio com aviso e **nada** é gravado por cima. Fotos que apontam para a pasta do projeto ficam gravadas como `armes-asset:<id do projeto>/<caminho>`; na tela viram `…/api/projects/<id>/asset?path=…&token=…` e voltam ao formato estável ao gravar (o token muda a cada abertura do app). A CSP do app libera o núcleo em `img-src`.
+
 ## Regras gerais
 
 - Corpo JSON (`content-type: application/json`, senão 415), objeto, até 64 KB (senão 413). Mensagem do chat: até 20 mil caracteres.
@@ -112,6 +116,9 @@ Quando a IA apresenta um diagrama, o SSE do projeto (`GET /api/projects/:id/even
 | `DELETE /api/projects/:id` | arquiva (para o que estiver rodando; nada é apagado) → `{ ok, archived: true, project }` |
 | `GET /api/projects/:id/tree` | `{ tree, truncated, count }` |
 | `GET /api/projects/:id/file?path=src/x.ts` | `{ path, size, content, truncated }` (texto, até 256 KB) |
+| `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link, `.git`/`.armes`: 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
+| `GET /api/projects/:id/board` | quadro (whiteboard) do projeto: `{ board, updatedAt, rev }`; `board: null` (rev 0) enquanto nada foi gravado. Arquivado também lê |
+| `PUT /api/projects/:id/board` | `{ board }` com o JSON que o BoardApp serializa (`{ v: 1, n, pan: {x,y}, z, items[], folders[], objs[], ... }`) → `{ ok, updatedAt, rev }`; `{ board: null }` limpa. Confere só a forma de cima (versão, listas, vista, `id`/`kind`/`spec`/`x`/`y` dos itens); o resto é do front. Corpo até 5 MB (413). 400 forma inválida ou JSON quebrado; 415 sem `application/json`; 404 projeto; 409 arquivado. A gravação troca a linha inteira numa instrução do SQLite (tabela `project_boards`): nunca fica meio escrita. Sem evento SSE |
 | `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do Commander e recebe os diagramas do chat (404 se não existe) |
 | `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões) |
 | `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }` |
@@ -191,7 +198,7 @@ curl -s -X POST localhost:4317/api/projects/p-1a2b3c4d/decision -H 'content-type
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/bancadas` | `{ bancadas: [{ id, nome, nomeCurto, icone, descricao, versao, tipos, etapas, skills?, agentes: [{ id, papel, principal, tier, modelo?, ferramentas, gravarEm?, skills? }] }], issues }` |
+| `GET /api/bancadas` | `{ bancadas: [{ id, nome, nomeCurto, icone, descricao, versao, origem, sobrepoe?, tecnicas?, projetos, tipos, etapas, skills?, agentes: [{ id, papel, principal, tier, modelo?, ferramentas, gravarEm?, skills? }] }], issues }` |
 | `GET /api/usage` | `{ total, nucleo, projects: [{ id, name, archived, total, parts }] }` (`nucleo` = sessão principal, fora dos projetos) |
 | `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, projects }` (nunca a chave) |
 | `POST /api/config/key` | `{ key: "sk-or-..." }` só de 127.0.0.1 e **sem** `Origin` (processo principal do app); guarda só em memória → `{ ok, mode, hasKey }` |
@@ -204,11 +211,42 @@ A chave também pode vir de `startServer({ openrouterKey })` ou `ARMES_OPENROUTE
 | Variável / opção | Padrão |
 |---|---|
 | `ARMES_PROJECTS_DIR` / `projectsDir` | `.armes/projetos` |
-| `ARMES_BANCADAS_DIR` / `bancadasDir` | `bancadas/` |
+| `ARMES_BANCADAS_DIR` / `bancadasDir` | `bancadas/` (embutidas, somente leitura) |
+| bancadas do usuário | `<dados>/bancadas` (editor; sobrepõem as embutidas de mesmo id) |
+| propostas dos agentes | `<dados>/propostas.json` |
 | `ARMES_PROJECT_WORKFLOW` / `projectWorkflow` | `workflows/plan-and-build.yaml` |
 | `ARMES_OPENROUTER_KEY` / `openrouterKey` | sem chave (modo demo, a não ser que `OPENROUTER_API_KEY` exista) |
 | `ARMES_DB` / `dbPath` | `.armes/armes.db` (núcleo e projetos no mesmo arquivo) |
 | `ARMES_CORE_TOKEN` / `coreToken` | sem token (nenhuma rota exige; ver "Token local") |
+
+## Configurar a bancada (editor, comandos, propostas, teste)
+
+Código: `src/projects/bancada-config.ts` (`ProjectManager.config`), rotas em `src/server/bancadas-api.ts`, front em `design/catalogo/components/app/bench-config.js` (aba **Configurar** de cada bancada e Configurações > **Bancadas**). Erros seguem o formato `{ error }`; 409 de projetos afetados traz `projetosAfetados` e `projetos`, 400 de bancada inválida traz `issues`.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/bancadas/:id` | `{ id, origem: "embutida"\|"usuario", sobrepoe, versao, bancada (YAML estruturado), yaml (texto), projetosAfetados, projetos }` |
+| `POST /api/bancadas` | `{ id, nome, de? }`: nova em branco (um agente principal) ou cópia de `de` (duplicar) → 201; id repetido → 409 |
+| `PUT /api/bancadas/:id` | `{ bancada, aplicar?: "todos"\|"nova-versao" }`. Validada pelo carregador (o mesmo da biblioteca), gravada de forma atômica em `<dados>/bancadas/<id>/bancada.yaml` e recarregada (sessões ociosas se refazem). Usada por N projetos e sem `aplicar` → 409 com `projetosAfetados`. `nova-versao` sobe `versao`, arquiva a atual em `<dados>/bancadas/<id>/versoes/<n>/` e prende nela as instâncias que já rodaram (`versaoFixa`) |
+| `GET /api/projects/:id/benches/:bid/config` | tudo da aba: `bench`, `definicao` (como o GET acima), `catalogo`, `papeis`, `ferramentas`, `skills` (com os agentes desta bancada), `tecnicas` (comando, mcp, verificador, perfil-agente, tool-perfil: `ativa`, `ligada`, `vale`, `dados`), `faltando`, `propostas`, `ultimoTeste` |
+| `POST /api/projects/:id/benches/:bid/comandos/:cid` | roda um comando ligado e ativo (o clique é a aprovação; auditado como humano) → `{ ok, exit, saida, truncada, tempoEsgotado, ms }` |
+| `POST /api/projects/:id/benches/:bid/testar` | `{ task? }`: "Testar esta bancada" → `{ ok, status, custo, ms, arquivos, resultado, snapshot, tarefa }`; um teste por bancada por vez (409) |
+| `GET /api/projects/:id/propostas` | `{ propostas }` (pendentes primeiro) |
+| `PATCH /api/projects/:id/propostas/:prid` | `{ dados }`: edita uma pendente (mesma validação da proposta) |
+| `POST /api/projects/:id/propostas/:prid/aprovar` | `{ dados?, confirmar? }`: MCP exige `confirmar: true` (400 sem ele) |
+| `POST /api/projects/:id/propostas/:prid/recusar` | `{ motivo? }` |
+
+**Embutida × sua**: as bancadas do repositório (`bancadas/`) são somente leitura. Salvar uma (ou ligar uma técnica nela) grava a cópia do usuário com o mesmo id em `<dados>/bancadas`, que passa a valer no lugar dela (`sobrepoe: true`); apagar a pasta da cópia volta à do Armes. `skills.dir` relativo de uma cópia resolve na biblioteca embutida.
+
+**Comandos** (`tipo: comando`, docs/TECNICAS.md): o Armes roda, não o modelo. O agente principal recebe a ferramenta `rodar_comando({ id })` (só os comandos ligados e ativos da bancada). Permissão: modo planejar nega; `permissao: livre` ou modo autônomo rodam; nos outros casos o pedido vira pergunta de permissão no chat ("Permitir tool: …"). Sem shell, `cwd` dentro do projeto, ambiente sem variáveis com cara de chave, tempo limite com término da árvore de processos, saída cortada (16 000 caracteres, começo e fim) e uma linha `rodar_comando` na auditoria por execução. No Windows, `.cmd`/`.bat` (ex.: `npm`) não rodam sem shell: use `node <script>` ou o executável.
+
+**Propostas**: o chat do projeto e o agente principal de cada bancada têm `propor_skill`, `propor_agente`, `propor_comando` e `propor_mcp`. Cada uma grava uma proposta `pendente` em `<dados>/propostas.json` (fora do registro: pendente nunca vale), com autoria "proposto pelo agente", escopo `bancada`\|`projeto`\|`global` (padrão: o menor, onde a conversa acontece) e um cartão Aprovar/Editar/Recusar no chat (`ask.kind: "proposal"`, `ref` = id da proposta; "Editar" deixa o cartão aberto e devolve `{ editar, bench }`, o app abre a aba Configurar). Aprovar: skill passa pelo sanitizador e é ligada nas bancadas do escopo; agente passa pelo validador da bancada (nunca principal, nunca `chefe`, `gravarEm` só dentro do que o principal já grava ou `.scratch/**`) e entra na definição; comando é gravado ativo e ligado nas bancadas do escopo; MCP é gravado **desligado** (ligar é outro passo: `PATCH /api/tecnicas/:id { ativa: true }` ou "Ligar no Armes" na aba).
+
+**MCP**: só servidores stdio locais e sem segredos. `env` com nome ou valor com cara de chave e qualquer `segredos` são recusados: o cofre do app guarda só a chave do OpenRouter, então não há onde guardar chaves de MCP (lacuna conhecida). Aprovado e ligado, o agente principal recebe `mcp_<id>({ ferramenta, argumentos })`, que sobe o servidor na pasta do projeto, com ambiente mínimo, e só chama as ferramentas liberadas (`StdioMcpRunner`, `src/tecnicas/mcp.ts`, atrás da interface `McpRunner`). Modo planejar nega.
+
+**Testar esta bancada**: copia a pasta do projeto (sem `node_modules`, `.git`, `.armes`) para uma pasta temporária, tira snapshot dela, roda o agente principal lá com o ajuste atual (sessão `projeto:<id>:teste:<bid>`, pedidos de permissão negados na hora, sem `propor_*`) e apaga a cópia. O projeto não muda; o custo entra como "Teste: <bancada>" no custo do projeto.
+
+**Técnicas por bancada**: `tecnicas: [ids]` na definição liga comando, MCP, verificador, perfil de agente e perfil de ferramentas àquela bancada. Perfil de agente e de ferramentas: o ligado na bancada; sem nenhum ligado, o primeiro ativo do registro (padrão global, hoje `perfil-v17`). O perfil muda turnos, corte de saída, verificação antes de parar, prefixo estável e ferramentas ricas do agente principal; o perfil de ferramentas restringe as ferramentas e troca as descrições. Verificador: só o ligado; `comando` vira o `check` do nó (rodado pelo núcleo ao fim, com `maxTentativas`) e `regra` entra no `system`. `fluxo` continua só registrado e medido (a bancada é um nó só; trocar o grafo por bancada fica para depois). `defaultReasoning` do perfil é ignorado.
 
 ## Decisões assumidas
 
@@ -224,7 +262,7 @@ Escolhas feitas sem decisão explícita do usuário (o padrão mais simples); mu
 8. **Progresso das etapas**: sem marcação por etapa ainda; ao concluir a execução todas as etapas ficam feitas.
 9. **Contexto (`ctx`) é estimado** por caracteres; não é a contagem do provedor.
 10. **Projeto novo ganha `README.md`** com nome e resumo e a primeira mensagem do orquestrador (texto fixo, sem chamar modelo, como no front).
-11. **`modelo` fixo de um agente da bancada é ignorado** na execução: o modelo vem do nível (`tier`) na configuração.
+11. **`modelo` fixo de um agente da bancada vale** quando está no catálogo de modelos (Configurações > Modelos); fora do catálogo, o modelo vem do nível (`tier`). Mudou com a aba Configurar (antes era sempre ignorado).
 12. **Interface do mobile = definição Front-end** (uma definição para telas web e de celular; o prompt cobre os dois). Se um dia as telas de celular precisarem de outra skill ou outro `gravarEm`, basta criar `bancadas/interface/` e trocar o terceiro campo em `BANCADAS_DO_TIPO`; as instâncias acompanham ao subir.
 13. **Diagrama repetido atualiza**: mesmo `kind` e `title` na mesma bancada mantém o `id` (o mock do front reabria o existente).
 14. **Restaurar vale para a pasta inteira** (o snapshot é da pasta do projeto, não da bancada), por isso recusa com qualquer trabalho rodando no projeto.
@@ -253,4 +291,5 @@ Bloco e não ferramenta: o Commander do chat não tem ferramentas, o mesmo forma
 - Especialistas extras da bancada (verificador, revisor) e delegação: só o agente principal roda (os outros agentes das definições já estão descritos para quando houver).
 - Marcação de etapa por etapa durante a execução (todas ficam feitas ao concluir).
 - A seleção do whiteboard (`board-selection`) ainda não vai ao núcleo: só a bancada em foco (`bench`) entra no contexto.
-- O app chama esta API quando roda no Electron (ponte aplicada, ver docs/PONTE-DESKTOP.md); sem o núcleo, a página cai no mock.
+- O app chama esta API quando roda no Electron (ponte aplicada, ver docs/PONTE-DESKTOP.md). Não há mais dados de exemplo no front: sem o núcleo, a página mostra só o aviso de ligação ("Tentar de novo"); o Rascunho continua abrindo.
+- Imagens importadas por arrastar no quadro de um **projeto** ainda viram endereços `blob:` (somem ao fechar o app); só o Rascunho as converte em data URL. Imagens que moram na pasta do projeto (como as do importador do Armes) persistem pela rota `/asset`.

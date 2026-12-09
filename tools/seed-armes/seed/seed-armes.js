@@ -1,7 +1,8 @@
-/* Armes · projeto "Armes" (o próprio harness) como exemplo real dentro do app.
-   Junta os quatro pedaços de dados (estrutura, arquivos, diagramas, estudos) num projeto do AppData
-   e monta o quadro (whiteboard) já com as anotações dos estudos, os diagramas e a pasta de referências.
-   Carregado DEPOIS de app-data.js. Se faltar algum pedaço, o que existir é usado e o resto é ignorado. */
+/* Armes · projeto "Armes" (o próprio harness), montado a partir dos quatro pedaços de dados (estrutura, arquivos, diagramas, estudos).
+   Só o importador opcional (tools/seed-armes/importar.ts) roda este arquivo, numa caixa isolada (vm) com um AppData mínimo
+   ({ projects: [] }); o app não carrega nada daqui. Monta o quadro (whiteboard) já com as anotações dos estudos, os diagramas e a
+   pasta de referências. As fotos apontam para `armes-asset:<id do projeto>/referencias/<arquivo>`: o importador grava as imagens na
+   pasta do projeto e o app troca esse endereço pela rota GET /api/projects/:id/asset do núcleo. */
 (function (g) {
   "use strict";
   const AD = g.AppData, S = g.ArmesSeed;
@@ -20,7 +21,7 @@
   let n = 0; const id = () => "it-" + ++n;
   const RO = [-1.5, 1, -0.8, 1.6, -1.1, 0.7];
   const item = (kind, spec, x, y, w, extra) => Object.assign({ id: id(), kind, spec, w, x, y, rot: RO[n % RO.length], packed: false, color: null, fmt: null, corner: null }, extra || {});
-  const ref = (name) => "../../assets/armes/referencias/" + name;
+  const ref = (name) => "armes-asset:" + (g.ARMES_SEED_PID || "p-armes") + "/referencias/" + name;
   const IMG = A.images || {};
   const imgAlt = (name) => (IMG["referencias/" + name] && IMG["referencias/" + name].alt) || name;
   /* legenda curta e acentuada de cada referência (a que aparece no leque da pasta); sem mapa, usa a primeira oração da descrição */

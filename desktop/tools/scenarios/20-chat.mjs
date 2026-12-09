@@ -18,21 +18,21 @@ async function tour(app) {
   const p = app.page;
   await click(app, '.cv-step[data-s="1"]'); await sleep(350);
   await p.keyboard.press("Escape"); await sleep(300);
-  await click(app, '.cv-bsec[data-b="front"]'); await sleep(350);
+  await click(app, '.cv-bsec[data-b="nucleo"]'); await sleep(350);
   await p.focus('[data-sub="plan"]');
   for (let i = 0; i < 5; i++) { await p.keyboard.press("ArrowRight"); await sleep(160); }
   await click(app, '[data-sub="files"]'); await sleep(200);
-  await click(app, '[data-file="src/styles/tokens.css"]'); await sleep(450);          // abre o arquivo e revela na árvore
-  for (const path of ["src/pages", "src/components", "src/pages", "src/components"]) { await click(app, `[data-path="${path}"] > .cv-trow`); await sleep(120); }  // abre/fecha pastas, inclusive rápido
+  await click(app, '[data-file="src/server/server.ts"]'); await sleep(450);          // abre o arquivo e revela na árvore
+  for (const path of ["src/core", "src/agent", "src/core", "src/agent"]) { await click(app, `[data-path="${path}"] > .cv-trow`); await sleep(120); }  // abre/fecha pastas, inclusive rápido
   await sleep(300);
   await p.focus('[data-path="src"]');
   for (const k of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowDown", "ArrowLeft", "End", "Home"]) { await p.keyboard.press(k); await sleep(70); }
-  await click(app, '[data-tab="d:d-loja-arq"]'); await sleep(900);                    // diagrama interativo
-  await click(app, '[data-tab="d:d-loja-fluxo"]'); await sleep(700);
-  await p.focus('[data-tab="d:d-loja-fluxo"]');
+  await click(app, '[data-tab="d:d-armes-camadas"]'); await sleep(900);                    // diagrama interativo
+  await click(app, '[data-tab="d:d-armes-fluxo-uso"]'); await sleep(700);
+  await p.focus('[data-tab="d:d-armes-fluxo-uso"]');
   for (const k of ["ArrowLeft", "Home", "End", "ArrowRight"]) { await p.keyboard.press(k); await sleep(120); }
-  for (const id of ["d:d-loja-fluxo", "d:d-loja-arq", "b:front"]) { const x = await p.$(`[data-close="${id}"]`); if (x) { await x.click(); await sleep(60); } }   // fecha várias seguidas
-  const f = await p.$('[data-close="f:src/styles/tokens.css"]'); if (f) await f.click();
+  for (const id of ["d:d-armes-fluxo-uso", "d:d-armes-camadas", "b:nucleo"]) { const x = await p.$(`[data-close="${id}"]`); if (x) { await x.click(); await sleep(60); } }   // fecha várias seguidas
+  const f = await p.$('[data-close="f:src/server/server.ts"]'); if (f) await f.click();
   await sleep(450);
   await click(app, '[data-tab="summary"]'); await sleep(250);
 }
@@ -40,8 +40,9 @@ async function tour(app) {
 /** conversa: pergunta pendente da API, arquitetura, mesma arquitetura (reuso), fluxo, plano, resumo, vibe + Confirmar, "+" */
 async function conversa(app) {
   const p = app.page;
-  const pend = await p.$('.gask [data-o="Pix"]');
-  if (pend) { await pend.click(); await click(app, ".gask__ok"); await idle(app); await sleep(250); }
+  // pergunta aberta do projeto (a do Armes importado tem opções): escolhe a primeira visível e confirma, pelo DOM (pode estar fora da rolagem)
+  const answer = () => p.evaluate(() => { const vis = (e) => e && e.offsetParent !== null; const o = [...document.querySelectorAll(".gask [data-o]")].find(vis); if (!o) return false; o.click(); const ok = o.closest(".gask").querySelector(".gask__ok"); if (ok) ok.click(); return true; });
+  if (await answer()) { await idle(app); await sleep(250); }
   await say(app, "Mostrar a arquitetura");
   await click(app, '[data-tab="summary"]'); await sleep(150);
   await say(app, "arquitetura");                                                     // reutiliza e foca a aba existente
@@ -49,7 +50,7 @@ async function conversa(app) {
   await say(app, "plano de execução");
   await say(app, "Resumir o andamento");
   await say(app, "qual a vibe?");
-  await p.click('.gask [data-o="Calma"]'); await sleep(120); await click(app, ".gask__ok"); await idle(app); await sleep(250);
+  if (await answer()) { await idle(app); await sleep(250); }   // pergunta com opções, se a resposta trouxer uma
   // Shift+Enter, caixa crescendo e enviar com Enter durante a resposta (deve ser ignorado)
   await p.click(".gchat textarea"); await p.keyboard.type("linha 1");
   await p.keyboard.down("Shift"); await p.keyboard.press("Enter"); await p.keyboard.up("Shift"); await p.keyboard.type("linha 2"); await sleep(150);
@@ -58,17 +59,17 @@ async function conversa(app) {
   await idle(app); await sleep(250);
   await p.evaluate(() => { const t = document.querySelector(".gchat textarea"); t.value = ""; t.dispatchEvent(new Event("input")); });
   // chips do quadro como contexto
-  await p.evaluate(() => AppData.emit("board-selection", { projectId: "loja", items: [{ id: "n1", title: "Nota" }, { id: "n2", title: "Foto" }] }));
+  await p.evaluate(() => AppData.emit("board-selection", { projectId: "p-armes", items: [{ id: "n1", title: "Nota" }, { id: "n2", title: "Foto" }] }));
   await say(app, "o que acha?");
-  await p.evaluate(() => AppData.emit("board-selection", { projectId: "loja", items: [] }));
-  await click(app, "[data-new]"); await sleep(300);                                  // nova conversa: estado vazio
+  await p.evaluate(() => AppData.emit("board-selection", { projectId: "p-armes", items: [] }));
+  await p.evaluate(() => { const b = document.querySelector("[data-new]"); if (b) b.click(); }); await sleep(300);                                  // nova conversa: estado vazio
 }
 
 /** 220 mensagens: volta à tela, rola para cima e para baixo, envia uma nova */
 async function longo(app) {
   const p = app.page;
-  await p.evaluate(() => { const m = AppData.get("diario").messages; for (let i = 0; i < 220; i++) m.push({ from: i % 2 ? "ai" : "me", t: "Mensagem número " + i + " " + "texto ".repeat(i % 17) }); });
-  await app.go("#/p/diario/board"); await sleep(400); await app.go("#/p/diario/chat"); await sleep(900);
+  await p.evaluate(() => { const m = AppData.get("p-armes").messages; for (let i = 0; i < 220; i++) m.push({ from: i % 2 ? "ai" : "me", t: "Mensagem número " + i + " " + "texto ".repeat(i % 17) }); });
+  await app.go("#/p/p-armes/board"); await sleep(400); await app.go("#/p/p-armes/chat"); await sleep(900);
   for (let i = 0; i < 30; i++) { await p.mouse.move(300, 500); await p.mouse.wheel({ deltaY: i % 2 ? 700 : -700 }); await sleep(16); }
   await p.evaluate(() => { const l = document.querySelector(".gc-log"); l.scrollTop = l.scrollHeight; });
   await say(app, "Resumir o andamento");
@@ -83,7 +84,7 @@ async function flutuante(app) {
   await sleep(500);
   const isOpen = () => p.evaluate(() => document.querySelector(".gchat").classList.contains("is-open"));
   if (!(await isOpen())) { await click(app, "#cbtn"); await sleep(500); }
-  await p.evaluate(() => AppData.emit("board-selection", { projectId: "loja", items: [{ id: "n1", title: "Nota" }] }));
+  await p.evaluate(() => AppData.emit("board-selection", { projectId: "p-armes", items: [{ id: "n1", title: "Nota" }] }));
   await say(app, "Mostrar a arquitetura");
   await p.keyboard.press("Escape"); await sleep(450);
   if (!(await isOpen())) { await click(app, "#cbtn"); await sleep(450); }
@@ -94,8 +95,8 @@ async function flutuante(app) {
 async function troca(app) {
   const p = app.page;
   await p.click(".gchat textarea"); await p.keyboard.type("Mostrar o fluxo"); await p.keyboard.press("Enter"); await sleep(350);
-  await app.go("#/p/loja/chat"); await sleep(900);
-  await app.go("#/p/loja/board"); await sleep(1000);
+  await app.go("#/p/p-armes/chat"); await sleep(900);
+  await app.go("#/p/p-armes/board"); await sleep(1000);
 }
 
 export const __segments = { tour, conversa, longo, flutuante, troca };   // para depurar um trecho isolado
@@ -103,11 +104,11 @@ export const __segments = { tour, conversa, longo, flutuante, troca };   // para
 export async function run(app) {
   const p = app.page;
   const segments = [], growth = [];
-  await app.go("#/p/loja/chat"); await sleep(900);
+  await app.go("#/p/p-armes/chat"); await sleep(900);
   segments.push(await app.measure("visão de chat: abas, bancada, árvore", () => tour(app)));
   segments.push(await app.measure("chat global: conversa completa", () => conversa(app)));
   segments.push(await app.measure("chat com 220 mensagens", () => longo(app)));
-  await app.go("#/p/loja/board"); await sleep(1500);   // o quadro monta fora da medição: aqui se mede só o chat flutuante
+  await app.go("#/p/p-armes/board"); await sleep(1500);   // o quadro monta fora da medição: aqui se mede só o chat flutuante
   segments.push(await app.measure("chat flutuante no whiteboard", () => flutuante(app)));
   segments.push(await app.measure("troca Chat ⇄ Whiteboard no meio da resposta", () => troca(app)));
 
@@ -122,11 +123,11 @@ export async function run(app) {
     const on = AppData.on; AppData.on = (ev, fn) => { I.subs++; const off = on(ev, fn); let done = false; return () => { if (!done) { done = true; I.subs--; } off(); }; };
   });
   const cycle = async (i) => {
-    await app.go("#/p/estufa/chat"); await sleep(350);
+    await app.go("#/p/p-armes/chat"); await sleep(350);
     await p.click(".gchat textarea"); await p.keyboard.type(i % 2 ? "Mostrar o fluxo" : "qual a vibe"); await p.keyboard.press("Enter"); await sleep(500);
     await p.click('[data-tab="summary"]'); await sleep(200); // as abas abertas são lembradas por projeto: volta ao Resumo antes de escolher a bancada
-    await p.click('.cv-bsec[data-b="schem"]'); await sleep(250); await p.click('[data-sub="dec"]'); await sleep(150);
-    await app.go("#/p/estufa/board"); await sleep(500);
+    await p.click('.cv-bsec[data-b="harness"]'); await sleep(250); await p.click('[data-sub="dec"]'); await sleep(150);
+    await app.go("#/p/p-armes/board"); await sleep(500);
     await p.keyboard.press("c"); await sleep(300); await p.keyboard.press("c"); await sleep(300);
     await app.go("#/");
     await sleep(700);

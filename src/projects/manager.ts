@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
@@ -20,8 +20,10 @@ import {
 } from "../core/types.js";
 import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
 import { createSnapshot, restoreSnapshot } from "../workbench/git-snapshot.js";
+import { carregarBiblioteca } from "../workbench/biblioteca.js";
+import { ConfigBancadas, testeSessionId, type AjusteBancada } from "./bancada-config.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
-import { listTree, readProjectFile } from "./files.js";
+import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
 
 /**
@@ -99,6 +101,10 @@ export interface ProjectManagerOptions {
   defaultPermissionMode?: PermissionMode;
   /** configurações do usuário (modelos, ferramentas, skills, técnicas e medições; src/ajustes). Ausente = padrão. */
   ajustes?: Ajustes;
+  /** biblioteca de bancadas do usuário (`<dados>/bancadas`): criadas/editadas pelo editor; sobrepõem as embutidas de mesmo id */
+  userBancadasDir?: string;
+  /** arquivo das propostas dos agentes (`<dados>/propostas.json`); ausente = sem ferramentas propor_* */
+  propostasFile?: string;
 }
 
 interface Handle {
@@ -108,6 +114,8 @@ interface Handle {
   stale?: boolean;
   /** skills efetivas do agente quando a sessão foi criada (para as medições) */
   skills?: string[];
+  /** técnicas ligadas à bancada que valeram na sessão (para as medições) */
+  usadas?: string[];
 }
 
 interface Live {
@@ -139,12 +147,40 @@ export class ProjectManager {
   private lib: { bancadas: BancadaDef[]; issues: BancadaIssue[] };
   private now: () => number;
   private makeLlm: (cfg?: ArmesConfig) => Llm;
+  /** aba Configurar, editor de bancadas, comandos, propostas e teste (src/projects/bancada-config.ts) */
+  readonly config: ConfigBancadas;
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
     this.makeLlm = o.makeLlm;
     mkdirSync(o.projectsDir, { recursive: true });
-    this.lib = loadBancadas(o.bancadasDir);
+    this.lib = carregarBiblioteca(o.bancadasDir, o.userBancadasDir);
+    this.config = new ConfigBancadas(
+      {
+        cfg: o.cfg,
+        store: o.store,
+        projects: o.projects,
+        ...(o.ajustes ? { ajustes: o.ajustes } : {}),
+        ...(o.audit ? { audit: o.audit } : {}),
+        ...(o.toolDriver ? { toolDriver: o.toolDriver } : {}),
+        makeLlm: (c) => this.makeLlm(c),
+        now: () => this.now(),
+        embutidas: o.bancadasDir,
+        ...(o.userBancadasDir ? { usuario: o.userBancadasDir } : {}),
+        biblioteca: () => this.lib.bancadas,
+        recarregar: () => this.reloadLibrary(),
+        erro: (m, st) => new ProjectError(m, st),
+        projeto: (pid, ativo) => (ativo ? this.active(pid) : this.row(pid)),
+        bancada: (pid, bid) => this.bench(pid, bid),
+        defDe: (b) => this.defOf(b),
+        pasta: (r) => this.dirOf(r),
+        salvarMensagem: (pid, m) => this.saveMessage(pid, m),
+        salvarBancada: (pid, b) => this.saveBench(pid, b),
+        workflow: (d, a) => benchWorkflow(d, a),
+        tarefa: (r, d, b, x) => benchTask(r, d, b, x),
+      },
+      { ...(o.propostasFile ? { propostasFile: o.propostasFile } : {}) },
+    );
     o.ajustes?.usarBiblioteca(() => this.lib.bancadas);
     o.ajustes?.onChange(() => this.refreshSessions());
     this.syncDefinitions();
@@ -154,8 +190,9 @@ export class ProjectManager {
   // ---------------------------------------------------------------- biblioteca
 
   reloadLibrary() {
-    this.lib = loadBancadas(this.o.bancadasDir);
+    this.lib = carregarBiblioteca(this.o.bancadasDir, this.o.userBancadasDir);
     this.syncDefinitions();
+    this.refreshSessions();
   }
 
   private def(id: string): BancadaDef | undefined {
@@ -164,7 +201,8 @@ export class ProjectManager {
 
   /** Definição de uma instância (a própria id ou a mapeada em `BANCADAS_DO_TIPO`, ex.: interface → front-end). */
   private defOf(b: BenchRow): BancadaDef | undefined {
-    return this.def(b.def ?? b.id);
+    const d = this.def(b.def ?? b.id);
+    return this.config ? this.config.versaoFixa(b, d) : d;
   }
 
   /**
@@ -186,6 +224,9 @@ export class ProjectManager {
           b.definida = !!def;
           if (b.state === "idle") b.steps = (def?.etapas ?? []).map((t) => ({ t, done: false }));
           changed = true;
+        } else if (def && b.state === "idle" && b.steps.map((s) => s.t).join("\n") !== def.etapas.join("\n")) {
+          b.steps = def.etapas.map((t) => ({ t, done: false }));   // etapas editadas (aba Configurar) valem na bancada parada
+          changed = true;
         }
         if (changed) this.o.projects.saveBench(r.id, pos, b);
       });
@@ -203,6 +244,10 @@ export class ProjectManager {
         icone: b.icone,
         descricao: b.descricao,
         versao: b.versao,
+        origem: b.origem ?? "embutida",
+        ...(b.sobrepoe ? { sobrepoe: true } : {}),
+        ...(b.tecnicas ? { tecnicas: b.tecnicas } : {}),
+        projetos: this.config.afetados(b.id).length,
         tipos: b.tipos,
         etapas: b.etapas,
         ...(b.skills ? { skills: b.skills.usar ?? "todas" } : {}),
@@ -489,6 +534,51 @@ export class ProjectManager {
     return readProjectFile(this.dirOf(r), typeof path === "string" ? path : "");
   }
 
+  // ---------------------------------------------------------------- quadro (whiteboard)
+
+  /** Quadro do projeto: `{ board: null }` enquanto ninguém gravou (o front começa vazio). Arquivado também lê. */
+  board(id: string): { board: unknown; updatedAt: number | null; rev: number } {
+    const r = this.row(id);
+    const b = this.o.projects.getBoard(r.id);
+    return b ? { board: b.board, updatedAt: b.updatedAt, rev: b.rev } : { board: null, updatedAt: null, rev: 0 };
+  }
+
+  /**
+   * Grava o quadro inteiro (o JSON que o BoardApp serializa). Confere só a forma de cima (v 1, listas, vista) e o
+   * tamanho; o conteúdo dos itens é do front. `board: null` apaga. Projeto arquivado recusa (409).
+   */
+  saveBoard(id: string, body: { board?: unknown }) {
+    const r = this.active(id);
+    if (!body || !("board" in body)) throw new ProjectError("envie { board: {...} } (ou board: null para limpar)");
+    if (body.board === null) {
+      this.o.projects.deleteBoard(r.id);
+      return { ok: true, board: null, updatedAt: null, rev: 0 };
+    }
+    const why = boardShapeError(body.board);
+    if (why) throw new ProjectError(`quadro inválido: ${why}`);
+    const json = JSON.stringify(body.board);
+    if (json.length > BOARD_MAX_CHARS) throw new ProjectError(`quadro grande demais (máximo ${Math.round(BOARD_MAX_CHARS / 1024 / 1024)} MB)`, 413);
+    const saved = this.o.projects.saveBoard(r.id, json, this.now());
+    return { ok: true, ...saved };
+  }
+
+  /**
+   * Imagem da pasta do projeto (para o quadro mostrar referências gravadas no disco, como as do importador do Armes).
+   * Só extensões de imagem rasterizada (SVG fica de fora: pode carregar script), mesmo `safeResolve` da leitura de arquivos.
+   */
+  asset(id: string, path: unknown): { abs: string; mime: string; size: number } {
+    const r = this.row(id);
+    const rel = typeof path === "string" ? path : "";
+    const ext = (rel.match(/\.([a-z0-9]+)$/i)?.[1] ?? "").toLowerCase();
+    const mime = ASSET_MIME[ext];
+    if (!mime) throw new ProjectFileError("só imagens (png, jpg, gif, webp, avif, bmp) são servidas por esta rota", 415);
+    const { abs } = safeResolve(this.dirOf(r), rel);
+    const st = statSync(abs);
+    if (!st.isFile()) throw new ProjectFileError("não é um arquivo comum", 403);
+    if (st.size > ASSET_MAX_BYTES) throw new ProjectFileError("imagem grande demais (máximo 20 MB)", 413);
+    return { abs, mime, size: st.size };
+  }
+
   // ---------------------------------------------------------------- estado derivado
 
   private status(r: ProjectRow, benches: BenchRow[]): ProjectStatus {
@@ -522,6 +612,10 @@ export class ProjectManager {
     for (const b of benches) {
       const v = usd(benchSessionId(r.id, b.id));
       if (v !== undefined) parts.push([b.name, r6(v)]);
+    }
+    for (const b of benches) {
+      const v = usd(testeSessionId(r.id, b.id));
+      if (v) parts.push([`Teste: ${b.name}`, r6(v)]);
     }
     parts.push(["Chat", r6(usd(chatSessionId(r.id)) ?? 0)]);
     return { total: r6(parts.reduce((s, p) => s + p[1], 0)), parts };
@@ -621,7 +715,8 @@ export class ProjectManager {
     live.chat?.off();
     const r = this.row(pid);
     const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
-    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid) }));
+    const propor = this.config.propostas ? { extraTools: () => this.config.toolsProposta(pid) } : {};
+    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid), ...propor }));
     live.chat = { session: s, off: s.subscribe((e) => this.onEvent(pid, undefined, e)) };
     s.recover();
     return s;
@@ -636,11 +731,11 @@ export class ProjectManager {
     const r = this.row(pid);
     const aj = this.o.ajustes;
     const a = def.agentes.find((x) => x.principal)!;
-    const cfg = aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier }) ?? this.o.cfg;
-    const skills = aj?.skillsDoAgente(def, a);
-    const ajuste = aj ? { ferramentas: aj.ferramentas(a.papel, toolsOf(a.ferramentas)), ...(skills ? { prompt: skills } : {}) } : undefined;
-    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid)));
-    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), ...(skills ? { skills: skills.ids } : {}) });
+    const cfg = aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier, ...(a.modelo ? { modelo: a.modelo } : {}) }) ?? this.o.cfg;
+    const ajuste = this.config.ajusteDe(def, a);
+    const dir = this.dirOf(r);
+    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => this.config.ferramentasDaBancada(pid, bid, def, dir) }));
+    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
     s.recover();
     return s;
   }
@@ -890,7 +985,7 @@ export class ProjectManager {
       sucesso: run.status === "done",
       turnos: ags.reduce((s, a) => s + a.turns, 0),
       status: run.status,
-      tecnicas: aj.tecnicasDaExecucao(bid ? "bancada" : "chat", skills),
+      tecnicas: aj.tecnicasDaExecucao(bid ? "bancada" : "chat", skills, bid ? (live.benches.get(bid)?.usadas ?? []) : undefined),
       ts: this.now(),
     });
   }
@@ -1133,6 +1228,7 @@ export class ProjectManager {
 
     const ask = m.ask!;
     if (!ask.opts.includes(answer)) throw new ProjectError(`resposta fora das opções: ${ask.opts.join(", ")}`);
+    if (ask.kind === "proposal") return this.config.decidirCartao(pid, ask.ref ?? "", answer);
     const live = this.live(pid);
     if (ask.kind === "approval") {
       const s = ask.bench ? live.benches.get(ask.bench)?.session : live.chat?.session;
@@ -1291,6 +1387,28 @@ export class ProjectManager {
 
 // ---------------------------------------------------------------- auxiliares
 
+/** Teto do quadro gravado (o corpo do PUT tem o mesmo limite). */
+export const BOARD_MAX_CHARS = 5 * 1024 * 1024;
+const ASSET_MAX_BYTES = 20 * 1024 * 1024;
+const ASSET_MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp" };
+
+/** Forma de cima do quadro do BoardApp (`{ v: 1, n, pan, z, items, folders, objs }`). Devolve o motivo ou null. */
+export function boardShapeError(b: unknown): string | null {
+  const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  if (!obj(b)) return "precisa ser um objeto";
+  if (b.v !== 1) return "versão desconhecida (v precisa ser 1)";
+  if (!obj(b.n)) return "falta n (contadores)";
+  if (!obj(b.pan) || !num(b.pan.x) || !num(b.pan.y)) return "pan precisa ter x e y numéricos";
+  if (!num(b.z) || (b.z as number) <= 0) return "z precisa ser um número positivo";
+  for (const k of ["items", "folders", "objs"] as const) if (!Array.isArray(b[k])) return `${k} precisa ser uma lista`;
+  const okItem = (q: unknown) => obj(q) && typeof q.id === "string" && typeof q.kind === "string" && obj(q.spec) && num(q.x) && num(q.y);
+  if (!(b.items as unknown[]).every(okItem)) return "item sem id, kind, spec, x ou y";
+  if (!(b.folders as unknown[]).every((f) => obj(f) && typeof f.id === "string" && Array.isArray(f.items) && f.items.every(okItem))) return "pasta sem id ou com itens inválidos";
+  if (!(b.objs as unknown[]).every(obj)) return "traço inválido";
+  return null;
+}
+
 function progress(b: BenchRow) {
   return { done: b.steps.filter((s) => s.done).length, total: b.steps.length };
 }
@@ -1334,10 +1452,12 @@ export function ensureGitignore(dir: string) {
  * Workflow de uma bancada: um nó com ferramentas, o agente principal, `writePaths` = `gravarEm`. `ajuste` vem da
  * configuração do usuário (src/ajustes): as ferramentas que sobram para o papel e as skills efetivas do agente.
  */
-export function benchWorkflow(def: BancadaDef, ajuste?: { ferramentas?: ToolName[]; prompt?: PromptOpts }): WorkflowDef {
+export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferramentas?: ToolName[]; prompt?: PromptOpts }): WorkflowDef {
   const a = def.agentes.find((x) => x.principal)!;
+  const aj = (ajuste ?? {}) as AjusteBancada;
+  const regra = aj.regra ? `\n\nAntes de encerrar (verificador da bancada): ${aj.regra}` : "";
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
-  const system = `${promptDoAgente(def, a.id, ajuste?.prompt)}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
+  const system = `${promptDoAgente(def, a.id, ajuste?.prompt)}${regra}\n\n${DIAGRAM_HELP}`.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
   const base = toolsOf(a.ferramentas);
   const tools = !ajuste?.ferramentas || ajuste.ferramentas.length === base.length ? a.ferramentas : ajuste.ferramentas.length ? ajuste.ferramentas : undefined;
   const grava = tools !== undefined && toolsOf(tools).some((t) => t === "write_file" || t === "edit_file");
@@ -1358,6 +1478,9 @@ export function benchWorkflow(def: BancadaDef, ajuste?: { ferramentas?: ToolName
         writes: "saida",
         ...(tools !== undefined ? { tools } : {}),
         ...(a.gravarEm && grava ? { writePaths: a.gravarEm } : {}),
+        ...(tools !== undefined && aj.check ? { check: aj.check } : {}),
+        ...(aj.perfil ? { perfil: aj.perfil } : {}),
+        ...(aj.descricoes ? { descricoes: aj.descricoes } : {}),
       },
     ],
   });

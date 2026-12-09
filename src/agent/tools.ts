@@ -81,7 +81,18 @@ export class Workspace {
     const stop = opts.signal;
     if (stop?.aborted) return "erro: interrompido";
     const d = decideTool(name, args, this.root, this.policy);
-    if (d.action === "deny") { this.record(name, args, d, t0); return `erro: bloqueado pela política (${d.reason})`; }
+    const a = await this.autorizar(name, args, d, stop);
+    if (!a.ok) return a.erro!;
+    return name === "bash" ? this.bashAsync(String(args.command), stop, bashTimeout(args.timeout_ms, this.policy.bash.timeoutMs)) : this.run(name, args);
+  }
+
+  /**
+   * Aplica uma decisão da política (de `decideTool` ou de outra regra, como a dos comandos da bancada): `deny` recusa,
+   * `ask` espera o humano (mesmo caminho, tempo limite e Parar de execAsync), `allow` passa. Sempre registra na auditoria.
+   */
+  async autorizar(name: string, args: Record<string, unknown>, d: Decision, stop?: AbortSignal): Promise<{ ok: boolean; by: DecidedBy; erro?: string }> {
+    const t0 = Date.now();
+    if (d.action === "deny") { this.record(name, args, d, t0); return { ok: false, by: "policy", erro: `erro: bloqueado pela política (${d.reason})` }; }
     if (d.action === "ask") {
       const req = this.request(name, args, d.reason);
       let by: DecidedBy = "human";
@@ -106,9 +117,11 @@ export class Workspace {
         finally { clearTimeout(timer); if (onStop) stop?.removeEventListener("abort", onStop); }
       }
       this.record(name, args, d, t0, { approved: ok, decidedBy: by, askId: req.id, waitMs: Date.now() - req.createdAt });
-      if (!ok) return by === "aborted" ? "erro: interrompido" : Workspace.refusal(d.reason, by, req.timeoutMs);
-    } else this.record(name, args, d, t0);
-    return name === "bash" ? this.bashAsync(String(args.command), stop, bashTimeout(args.timeout_ms, this.policy.bash.timeoutMs)) : this.run(name, args);
+      if (!ok) return { ok, by, erro: by === "aborted" ? "erro: interrompido" : Workspace.refusal(d.reason, by, req.timeoutMs) };
+      return { ok, by };
+    }
+    this.record(name, args, d, t0);
+    return { ok: true, by: "policy" };
   }
 
   /**

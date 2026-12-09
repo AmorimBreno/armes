@@ -22,7 +22,7 @@ import { launch, line, sleep } from "../tools/harness.mjs";   // de scripts em d
 const app = await launch({ size: [1920, 1080], route: "components/app/app.html#/", theme: "light", label: "minha-area" }); // theme: "light" | "dark"
 try {
   app.page            // Page do puppeteer: page.click, page.mouse.move/down/up/wheel, page.keyboard.press/type, page.evaluate, page.$ ...
-  await app.go("#/p/loja/board");    // troca de rota e espera assentar
+  await app.go("#/p/p-armes/board");    // troca de rota e espera assentar
   await app.settle();                // espera animações CSS acabarem e o DOM ficar quieto
   await app.shot("nome");            // PNG da janela inteira -> devolve o caminho; ABRA com a ferramenta Read para ver a imagem
   await app.slowmo(0.1); await app.filmstrip("abrir-menu", 8, 40);   // câmera lenta de transições CSS + várias capturas seguidas (meio da animação)
@@ -37,7 +37,7 @@ Cada `launch` usa pasta de dados e porta de depuração próprias: pode haver v�
 Para testar "fechar o app e abrir de novo" (dados que ficam no disco, como o Rascunho): `launch({ userData: "C:\\pasta\\fixa" })` usa essa pasta e **não** a apaga no `close()`; `await app.closeGraceful()` fecha como Alt+F4 (WM_CLOSE) e devolve `true` se o app saiu sozinho (descarrega o que estava pendente), e aí um segundo `launch` com a mesma `userData` mostra o que sobrou.
 Se a janela de teste for minimizada por outro programa (um jogo em tela cheia faz isso), o app de teste segue "visível" para a página (`backgroundThrottling` desligado só em teste), mas a captura de tela não funciona: `shot()` avisa em vez de travar. `launch` reabre o app (até 3 vezes) se a janela nascer escondida.
 Scripts descartáveis vão em `desktop/.scratch/` (fora do git). Capturas ficam em `desktop/.scratch/shots/<label>/`.
-A página tem os globais `AppData` (dados mock), `Hz`, `ArmesIcons`, `ArmesMotion`, `ArmesAgents`, `DiagramEmbed`, `BoardApp`, `GlobalChat`, `ChatView`: dá para chamar via `page.evaluate`.
+A página tem os globais `AppData` (projetos do núcleo; o perfil de teste já vem com o projeto "Armes" importado, id `p-armes`), `Hz`, `ArmesIcons`, `ArmesMotion`, `ArmesAgents`, `DiagramEmbed`, `BoardApp`, `GlobalChat`, `ChatView`: dá para chamar via `page.evaluate`.
 
 ## O que "correto" significa aqui
 O visual do design não muda: mesmos tokens (`shared/tokens.css`), mesmas formas, cores, espaços, tipografia. Você corrige **defeitos**, não redesenha. Defeito é:

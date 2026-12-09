@@ -1,7 +1,8 @@
-/* Armes · ligação do app com o núcleo (modo real).
-   Carregado DEPOIS de app-data.js e do seed. Só liga quando o app de desktop diz onde o núcleo está
-   (window.armesDesktop.core = "http://127.0.0.1:<porta>"); sem isso (navegador, catálogo, testes antigos) nada muda e o
-   AppData continua no modo de exemplo (mock), como sempre.
+/* Armes · ligação do app com o núcleo.
+   Carregado DEPOIS de app-data.js. O app depende do núcleo: o app de desktop diz onde ele está
+   (window.armesDesktop.core = "http://127.0.0.1:<porta>"). Sem isso (navegador, núcleo que não subiu) não há dados de exemplo:
+   a tela mostra só o aviso de ligação com "Tentar de novo" (o Rascunho continua abrindo, porque não depende do núcleo).
+   O quadro (whiteboard) de cada projeto é carregado e gravado no núcleo (GET/PUT /api/projects/:id/board, AppData.core.boards).
 
    Modo real: AppData.projects passa a vir de GET /api/projects (+ GET /api/projects/:id), o projeto aberto recebe os eventos
    do SSE (/api/projects/:id/events) e as ações (mensagem, decisão, iniciar bancada, parar, renomear, arquivar) vão para a API.
@@ -14,20 +15,20 @@
   "use strict";
   const AD = g.AppData, DESK = g.armesDesktop;
   if (!AD) return;
-  AD.live = false;
-  const base = DESK && typeof DESK.core === "string" && /^https?:\/\/[^/]+/.test(DESK.core) ? DESK.core.replace(/\/+$/, "") : null;
-  if (!base) return;
-  const token = DESK && typeof DESK.coreToken === "string" && DESK.coreToken ? DESK.coreToken : null;
-
-  /* ───────── modo real: some o que é de exemplo ───────── */
   AD.live = true;
-  AD.demo = false;
   AD.ready = false;
-  AD.projects.length = 0;                     // projetos de exemplo e o "Armes" do seed só existem no modo mock
-  AD.isCreatedId = () => false;
-  AD.account = function () {};               // custo e contexto vêm do núcleo; nada é somado aqui
-  AD.conn = { state: "loading", error: null };
   AD.health = null;
+  const base = DESK && typeof DESK.core === "string" && /^https?:\/\/[^/]+/.test(DESK.core) ? DESK.core.replace(/\/+$/, "") : null;
+  if (!base) {
+    /* sem núcleo: nenhum projeto; a tela de ligação explica e o "Tentar de novo" só repete o aviso */
+    const NO_CORE = "Esta janela não está ligada ao núcleo do Armes. Abra o Armes pelo atalho do aplicativo de desktop; se ele já estiver aberto, feche e abra de novo.";
+    AD.conn = { state: "down", error: NO_CORE };
+    const done = () => Promise.resolve(null);
+    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null };
+    return;
+  }
+  const token = DESK && typeof DESK.coreToken === "string" && DESK.coreToken ? DESK.coreToken : null;
+  AD.conn = { state: "loading", error: null };
 
   /* ───────── pedidos ───────── */
   class CoreError extends Error {
@@ -46,7 +47,7 @@
     if (token) headers["x-armes-token"] = token;
     if (body !== undefined) headers["content-type"] = "application/json";
     let r;
-    try { r = await fetch(base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: "no-store" }); }
+    try { r = await fetch(base + path, { method, headers, body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined, cache: "no-store" }); }   // texto = JSON já pronto (quadro)
     catch (e) { throw new CoreError(0, OFFLINE_TXT, true); }
     let data = null;
     try { data = await r.json(); } catch (e) { data = null; }
@@ -343,9 +344,85 @@
     return dg;
   }
 
+  /* ───────── quadro do projeto (GET/PUT /api/projects/:id/board) ─────────
+     Abrir o whiteboard: load(pid) traz o quadro do núcleo para p.board antes de o BoardApp montar. O BoardApp grava em p.board a cada ~350 ms de
+     mudança e avisa 'board-saved'; aqui o PUT sai depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos mexendo) e na hora ao sair do
+     quadro (flush), ao esconder a janela e ao fechar (pagehide, com keepalive quando cabe). Se o quadro salvo não abriu, nada é gravado por cima.
+     Imagens da pasta do projeto: no núcleo ficam como `armes-asset:<id>/<caminho>`; na tela viram a rota /asset (com ?token=, porque <img> não manda
+     cabeçalho) e voltam ao formato estável ao gravar. */
+  const B_DELAY = 700, B_MAXWAIT = 4000, B_RETRY = 5000;
+  const bst = {};                                   // pid → { loaded, failed, board, sent, t, tMax, running, hold }
+  const ASSET_RE = /^armes-asset:([^/]+)\/(.+)$/;
+  const toUrl = (src) => { const m = typeof src === "string" && src.match(ASSET_RE); return m ? base + pathOf(m[1], "/asset?path=" + encodeURIComponent(m[2]) + (token ? "&token=" + encodeURIComponent(token) : "")) : src; };
+  const fromUrl = (src) => {
+    if (typeof src !== "string" || src.slice(0, base.length + 14) !== base + "/api/projects/") return src;
+    try { const u = new URL(src), m = u.pathname.match(/^\/api\/projects\/([^/]+)\/asset$/), p = u.searchParams.get("path"); return m && p ? "armes-asset:" + decodeURIComponent(m[1]) + "/" + p : src; } catch (e) { return src; }
+  };
+  const eachItem = (b, fn) => { (b.items || []).forEach(fn); (b.folders || []).forEach((f) => (f.items || []).forEach(fn)); };
+  const boardJson = (b) => JSON.stringify({ board: b }, (k, v) => (k === "src" ? fromUrl(v) : v));
+  const bState = (pid) => bst[pid] || (bst[pid] = { loaded: false, failed: false, board: null, sent: null, t: 0, tMax: 0, running: null, hold: false });
+  const bStatus = (pid, state, error) => AD.emit("board-status", { projectId: pid, state, error: error || null });
+  async function loadBoard(pid) {
+    const s = bState(pid), p = AD.get(pid);
+    try {
+      const r = await call("GET", pathOf(pid, "/board"));
+      const b = r && r.board && r.board.v === 1 ? r.board : null;
+      if (b) eachItem(b, (q) => { if (q && q.spec && typeof q.spec.src === "string") q.spec.src = toUrl(q.spec.src); });
+      if (p) p.board = b;
+      s.loaded = true; s.failed = false; s.hold = false; s.board = b; s.sent = b ? boardJson(b) : null;
+      return { ok: true };
+    } catch (e) {
+      s.loaded = false; s.failed = true;
+      if (e.offline) setConn("down", e.message);
+      return { ok: false, error: e.message };
+    }
+  }
+  function bCancel(s) { clearTimeout(s.t); clearTimeout(s.tMax); s.t = s.tMax = 0; }
+  function bSchedule(pid) {
+    const s = bState(pid); clearTimeout(s.t); s.t = setTimeout(() => bRun(pid), B_DELAY);
+    if (!s.tMax) s.tMax = setTimeout(() => bRun(pid), B_MAXWAIT);
+  }
+  function bRun(pid) {
+    const s = bState(pid); bCancel(s);
+    if (s.running) return s.running;
+    if (!s.loaded || s.hold || !s.board) return Promise.resolve();
+    const json = boardJson(s.board);
+    if (json === s.sent) return Promise.resolve();
+    s.running = call("PUT", pathOf(pid, "/board"), json).then(() => { s.sent = json; bStatus(pid, "ok"); }, (e) => {
+      if (e.status === 409 || e.status === 413 || e.status === 400) s.hold = true;   // arquivado, grande demais, forma recusada: só uma mudança da pessoa tenta de novo
+      else if (!s.t) s.t = setTimeout(() => bRun(pid), B_RETRY);                     // sem núcleo agora: tenta de novo sozinho
+      if (e.offline) setConn("down", e.message);
+      bStatus(pid, "failed", e.status === 413 ? "O quadro passou de 5 MB e não foi salvo. Tire algumas imagens grandes." : e.message);
+    }).then(() => { s.running = null; });
+    return s.running;
+  }
+  async function flushBoard(pid) {
+    const ids = pid ? [pid] : Object.keys(bst);
+    for (const id of ids) { const s = bst[id]; if (!s) continue; bCancel(s); if (s.running) await s.running; await bRun(id); }
+  }
+  /** fechar a janela: não há "depois"; manda o que falta sem esperar (keepalive só aceita corpos pequenos) */
+  function flushBoardsSync() {
+    Object.keys(bst).forEach((pid) => {
+      const s = bst[pid]; bCancel(s);
+      if (!s.loaded || s.hold || !s.board) return;
+      const json = boardJson(s.board); if (json === s.sent) return;
+      const headers = { "content-type": "application/json" }; if (token) headers["x-armes-token"] = token;
+      try { fetch(base + pathOf(pid, "/board"), { method: "PUT", headers, body: json, keepalive: json.length < 60000 }).catch(() => {}); s.sent = json; } catch (e) { /* segue */ }
+    });
+  }
+  AD.on("board-saved", (e) => {
+    if (!e || e.draft || !e.projectId || e.projectId === AD.draft.id || !e.board) return;
+    const s = bState(e.projectId); if (!s.loaded) return;   // o quadro salvo não abriu: não grava por cima
+    s.board = e.board; s.hold = false; bSchedule(e.projectId);
+  });
+  g.addEventListener("pagehide", flushBoardsSync);
+  g.addEventListener("beforeunload", flushBoardsSync);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushBoard(); });
+  const boards = { load: loadBoard, flush: flushBoard, loaded: (pid) => !!(bst[pid] && bst[pid].loaded), failed: (pid) => !!(bst[pid] && bst[pid].failed), toUrl, fromUrl };
+
   /* ───────── ações ───────── */
   const core = {
-    base, call, boot, refresh, health, openProject, refreshTree, CoreError,
+    base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
     async send(pid, text) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
@@ -381,6 +458,7 @@
         const r = await call("POST", pathOf(pid, "/decision"), body);
         if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !a.bench)) think(p, "Pensando");
         AD.emit("decision", { projectId: pid, benchId: a.bench });
+        if (a.kind === "proposal" && r && r.editar) { a.picked = null; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); AD.emit("open-proposal", { projectId: pid, benchId: r.bench, proposalId: r.editar }); }   // Editar: o cartão fica aberto e a aba Configurar abre
         return r;
       } catch (e) {
         a.picked = before;

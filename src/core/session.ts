@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { defaultOnlineProbe } from "../providers/failure.js";
-import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill } from "../agent/profile.js";
+import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill, profileTools } from "../agent/profile.js";
 import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
@@ -71,6 +71,25 @@ export interface SessionOptions {
   sessionId?: string;
   /** contexto fixo (ex.: nome, tipo e resumo do projeto) acrescentado ao pedido do roteador do Commander */
   context?: () => string;
+  /**
+   * Ferramentas além das cinco do perfil, oferecidas aos nós com `tools` (src/projects: `rodar_comando`, `propor_*`,
+   * MCP aprovado). Quem executa é o núcleo (o `run`), não o modelo; pedidos de aprovação passam por `ctx.autorizar`.
+   */
+  extraTools?: (node: { id: string; agent: string }) => ExtraTool[];
+}
+
+/** Ferramenta extra de um nó com ferramentas (ver `SessionOptions.extraTools`). */
+export interface ExtraTool {
+  tool: Tool;
+  run(args: Record<string, unknown>, ctx: ExtraToolCtx): Promise<string>;
+}
+
+export interface ExtraToolCtx {
+  signal?: AbortSignal;
+  agent: string;
+  permissionMode: PermissionMode;
+  /** aplica uma decisão (allow, ask ou deny) pelo mesmo caminho das ferramentas: `ask` vira evento `permission` e espera o humano */
+  autorizar(args: Record<string, unknown>, d: { action: "allow" | "ask" | "deny"; reason: string }): Promise<{ ok: boolean; erro?: string; humano: boolean }>;
 }
 
 /** Recursos do protocolo que este núcleo entrega (`/api/info` → `features`). */
@@ -149,6 +168,7 @@ export class Session {
   private context?: () => string;
   /** `Llm` novo esperando o trabalho atual terminar (setLlm) */
   private nextLlm?: Llm;
+  private extraTools?: SessionOptions["extraTools"];
 
   constructor(
     private cfg: ArmesConfig,
@@ -166,6 +186,7 @@ export class Session {
     this.audit = opts.audit ?? new AuditLog();
     this.toolDriver = opts.toolDriver;
     this.context = opts.context;
+    this.extraTools = opts.extraTools;
     if (opts.sessionId) {
       this.pinned = opts.sessionId;
       this.sid = opts.sessionId;
@@ -937,6 +958,9 @@ export class Session {
   private async toolTask(req: TaskRequest, runId: string, task: string): Promise<TaskResult> {
     const node = req.node.type === "task" ? req.node : undefined;
     const names = toolsOf(node?.tools);
+    // perfil do laço: o padrão (v17) com o que a técnica perfil-agente da bancada mudar
+    const prof = { ...PROFILE, ...(node?.perfil ?? {}) };
+    const extras = this.extraTools?.({ id: req.node.id, agent: req.agent }) ?? [];
     const why = this.guardCheck();
     if (why) return { kind: "stopped", reason: why };
     const b = req.budget.check();
@@ -1001,16 +1025,21 @@ export class Session {
         {
           system,
           prompt: req.prompt,
-          tools: toolSchemas(names),
-          maxTurns: node?.maxTurns ?? PROFILE.defaultMaxTurns,
+          tools: [
+            ...(node?.perfil || node?.descricoes
+              ? profileTools(names, { richTools: prof.richTools, parity: prof.parity }).map((t) => (node?.descricoes?.[t.name as ToolName] ? { ...t, description: node.descricoes[t.name as ToolName]! } : t))
+              : toolSchemas(names)),
+            ...extras.map((x) => x.tool),
+          ],
+          maxTurns: node?.maxTurns ?? prof.defaultMaxTurns,
           maxUsd: Number.POSITIVE_INFINITY, // o teto em US$ é do StopGuard e do orçamento do ramo
           repeatWindow: this.cfg.stop.repeatWindow,
-          truncateChars: PROFILE.truncateChars,
+          truncateChars: prof.truncateChars,
           // testar antes de parar só faz sentido se o agente grava (nós de leitura encerram direto)
-          ...(canWrite ? { verifyBeforeStop: PROFILE.verifyBeforeStop, requireWrite: false } : {}),
+          ...(canWrite ? { verifyBeforeStop: prof.verifyBeforeStop, requireWrite: false, ...(prof.verifyResult ? { verifyResult: true } : {}) } : {}),
           pruneKeep: 0,
           pruneAboveTokens: 0,
-          stablePrefix: PROFILE.stablePrefix,
+          stablePrefix: prof.stablePrefix,
           signal: req.signal,
           ...(resume ? { resume } : {}),
           onlineProbe: defaultOnlineProbe(),
@@ -1040,6 +1069,23 @@ export class Session {
             this.emit(toolEvent(c, { status: "running" }));
           },
           exec: async (c, signal) => {
+            const x = extras.find((e) => e.tool.name === c.name);
+            if (x) {
+              const args = (c.arguments ?? {}) as Record<string, unknown>;
+              try {
+                return await x.run(args, {
+                  signal,
+                  agent: req.agent,
+                  permissionMode: node?.mode ?? this.permMode,
+                  autorizar: async (a, d) => {
+                    const r = await ws.autorizar(c.name, a, d, signal);
+                    return { ok: r.ok, humano: r.by === "human", ...(r.erro ? { erro: r.erro } : {}) };
+                  },
+                });
+              } catch (e) {
+                return `erro: ${e instanceof Error ? e.message : String(e)}`;
+              }
+            }
             if (!names.includes(c.name as ToolName)) return `erro: ferramenta ${c.name} não está disponível para este agente (${names.join(", ")})`;
             return ws.execAsync(c.name, c.arguments as Record<string, unknown>, { signal });
           },
@@ -1058,7 +1104,7 @@ export class Session {
         return { kind: "aborted" };
       }
       if (r.status === "stopped") {
-        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? PROFILE.defaultMaxTurns} turnos` : `${req.agent}: ${r.stopReason}`);
+        const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? prof.defaultMaxTurns} turnos` : `${req.agent}: ${r.stopReason}`);
         this.setAgent(agent, { status: "stopped", error: reason, endedAt: this.now() });
         return { kind: halt?.kind ?? "stopped", reason };
       }

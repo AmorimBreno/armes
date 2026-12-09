@@ -51,7 +51,7 @@ export async function run(app) {
   const settleBoard = async (ms = 500) => { await sleep(ms); await app.settle(200, 2500); };
   const noteTypes = (t) => kb.type(t, { delay: 0 });
 
-  await app.go("#/p/loja/board"); await sleep(1400); await app.settle(300);
+  await app.go("#/p/p-armes/board"); await sleep(1400); await app.settle(300);
   await m.click(1000, 520); await kb.press("c"); await sleep(700);   // fecha o chat flutuante: o quadro ocupa a tela
   await click('[data-z="reset"]'); await settleBoard(700);
 
@@ -149,12 +149,12 @@ export async function run(app) {
   // ───────── 5. diagrama: peça, modal, foco ─────────
   segments.push(await app.measure("diagrama: criar peça, abrir o modal e fechar (6x)", async () => {
     await kb.press("Escape"); await sleep(100);
-    await ev(() => AppData.addDiagram("loja", "api", { title: "Fluxo do Pix", kind: "flow" })); await sleep(1500);
+    await ev(() => AppData.addDiagram("p-armes", "harness", { title: "Fluxo do Pix", kind: "flow" })); await sleep(1500);
     for (let i = 0; i < 6; i++) {
-      await ev(() => AppData.emit("open-diagram", { projectId: "loja", diagramId: "d-loja-arq" })); await sleep(900);
+      await ev(() => AppData.emit("open-diagram", { projectId: "p-armes", diagramId: "d-armes-camadas" })); await sleep(900);
       await kb.press("Enter"); await sleep(900);
       await kb.press("Escape"); await sleep(600);
-      const tl = await ev(() => { const R = document.querySelector(".ba-root").__bf.R, it = R.items.find((q) => q.spec.diagramId === "d-loja-arq"); if (!it || !it.el) return null; const r = it.el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 30 }; });
+      const tl = await ev(() => { const R = document.querySelector(".ba-root").__bf.R, it = R.items.find((q) => q.spec.diagramId === "d-armes-camadas"); if (!it || !it.el) return null; const r = it.el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 30 }; });
       if (tl && i % 2) { await m.click(tl.x, tl.y, { clickCount: 2 }); await sleep(900); await kb.press("Escape"); await sleep(600); }
     }
     await kb.press("Escape"); await sleep(150);
@@ -232,7 +232,7 @@ export async function run(app) {
 
   // sair para o chat e voltar: serializa e remonta tudo (a troca que o chat mediu em ~100 ms)
   segments.push(await app.measure(`${nBefore.items} itens: voltar do chat ao quadro (restaurar) 6x`, async () => {
-    for (let i = 0; i < 6; i++) { await app.go("#/p/loja/chat"); await sleep(500); await app.go("#/p/loja/board"); await sleep(900); }
+    for (let i = 0; i < 6; i++) { await app.go("#/p/p-armes/chat"); await sleep(500); await app.go("#/p/p-armes/board"); await sleep(900); }
   }));
   const back = await st();
   if (back.items < nBefore.items) throw new Error(`o quadro voltou com ${back.items} itens, tinha ${nBefore.items}`);
@@ -247,13 +247,13 @@ export async function run(app) {
     await click('[data-z="fit"]'); await sleep(600);
   }));
   segments.push(await app.measure(`${n300.items} itens: voltar do chat ao quadro (restaurar) 6x`, async () => {
-    for (let i = 0; i < 6; i++) { await app.go("#/p/loja/chat"); await sleep(500); await app.go("#/p/loja/board"); await sleep(900); }
+    for (let i = 0; i < 6; i++) { await app.go("#/p/p-armes/chat"); await sleep(500); await app.go("#/p/p-armes/board"); await sleep(900); }
   }));
   const back2 = await st();
   if (back2.items < n300.items) throw new Error(`o quadro voltou com ${back2.items} itens, tinha ${n300.items}`);
 
   // ───────── vazamentos ─────────
-  await app.go("#/p/loja/board"); await sleep(900); await click('[data-z="fit"]'); await sleep(600);
+  await app.go("#/p/p-armes/board"); await sleep(900); await click('[data-z="fit"]'); await sleep(600);
   const leak = async (title, times, fn) => {
     await fn(); await sleep(300);                       // aquece (caches e estilos entram uma vez)
     const heapBefore = await app.heapMB(), nodesBefore = await app.nodeCount();
@@ -271,7 +271,7 @@ export async function run(app) {
   });
   await leak("modal do diagrama aberto e fechado 30x", 30, async () => {
     await kb.press("Escape"); await sleep(40);
-    await ev(() => AppData.emit("open-diagram", { projectId: "loja", diagramId: "d-loja-arq" })); await sleep(350);
+    await ev(() => AppData.emit("open-diagram", { projectId: "p-armes", diagramId: "d-armes-camadas" })); await sleep(350);
     await kb.press("Enter"); await sleep(450); await kb.press("Escape"); await sleep(300);
   });
   await leak("blob, campo de link e ferramentas 30x", 30, async () => {
@@ -289,7 +289,7 @@ export async function run(app) {
     for (let i = 0; i < 6; i++) await m.wheel({ deltaX: 80, deltaY: 80 }); await kb.press("1"); await sleep(380);
   });
   await leak("chat ⇄ quadro (restaurar 300 itens) 10x", 10, async () => {
-    await app.go("#/p/loja/chat"); await sleep(300); await app.go("#/p/loja/board"); await sleep(500);
+    await app.go("#/p/p-armes/chat"); await sleep(300); await app.go("#/p/p-armes/board"); await sleep(500);
   });
 
   // estado final de repouso: quadro inteiro à vista, nada selecionado, ferramenta Selecionar

@@ -9,7 +9,7 @@
 //   ARMES_EXE=dist\Armes-win32-x64\Armes.exe node tools/core-check.mjs   (o executável empacotado)
 //   node tools/core-check.mjs --no-crash     (pula o passo 5)
 import { spawnSync } from "node:child_process";
-import { launch, sleep } from "./harness.mjs";
+import { ARMES_ID, launch, sleep } from "./harness.mjs";
 
 process.env.ARMES_MODE ||= "demo";
 const noCrash = process.argv.includes("--no-crash");
@@ -59,6 +59,15 @@ try {
   ok(r.badTok.status === 401, "fetch a /api/projects com token errado → 401", r.badTok.status ? `${r.badTok.status}` : r.badTok.error);
   ok(!!r.other.error, "outra porta de 127.0.0.1 barrada pela CSP", r.other.error || r.other.status);
   ok(r.sse.comToken === "aberto" && r.sse.semToken === "recusado", "EventSource: com ?token= abre, sem token é recusado", r.sse);
+  // projeto "Armes" importado no perfil de teste: quadro pelo núcleo e imagem da pasta do projeto pela CSP (img-src libera o núcleo)
+  const bd = await app.page.evaluate(async (pid) => {
+    const { core, coreToken } = window.armesDesktop;
+    let board = null; try { board = await (await fetch(core + "/api/projects/" + pid + "/board", { headers: { "x-armes-token": coreToken } })).json(); } catch (e) { board = { error: String(e) }; }
+    const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = core + "/api/projects/" + pid + "/asset?path=referencias%2F01-blob-toolbar.png&token=" + encodeURIComponent(coreToken); });
+    return { items: board && board.board ? board.board.items.length : 0, rev: board && board.rev, img };
+  }, ARMES_ID);
+  ok(bd.items > 0 && bd.rev >= 1, "GET /api/projects/:id/board do projeto importado", bd);
+  ok(bd.img > 0, "imagem da pasta do projeto carrega num <img> (rota /asset sob a CSP)", bd.img);
   const cspErr = app.errors.filter((e) => /Content Security Policy/i.test(e));
   ok(cspErr.length > 0 && !cspErr.some((e) => e.includes(coreUrl + "/")), "a CSP só barrou o pedido de propósito (outra porta), nunca o núcleo", cspErr.length + " aviso(s)");
 

@@ -16,8 +16,8 @@ async function home(app) {
   const p = app.page;
   await app.go("#/"); await sleep(700);
   await press(app, "/"); await sleep(120);
-  await p.keyboard.type("lo", { delay: 30 }); await sleep(200);
-  await p.keyboard.type("ja", { delay: 30 }); await sleep(250);
+  await p.keyboard.type("ar", { delay: 30 }); await sleep(200);
+  await p.keyboard.type("mes", { delay: 30 }); await sleep(250);
   await press(app, "Escape"); await sleep(250);                    // limpa
   await p.keyboard.type("zzzz", { delay: 30 }); await sleep(300);  // nada encontrado
   await press(app, "Escape"); await sleep(250);
@@ -41,7 +41,7 @@ async function newProject(app) {
   await click(app, "#b1"); await sleep(500);                       // Voltar ao tipo
   await p.focus(".ptype--web input"); await press(app, "Enter"); await sleep(700);   // tipo por teclado
   await press(app, "Enter"); await sleep(350);                     // nome vazio: erro
-  await p.keyboard.type("Loja da Ana", { delay: 18 }); await press(app, "Enter"); await sleep(400);   // duplicado
+  await p.keyboard.type("Armes", { delay: 18 }); await press(app, "Enter"); await sleep(400);   // duplicado
   await p.evaluate(() => { const i = document.querySelector("#pname"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); });
   await p.keyboard.type("Projeto do cenário", { delay: 18 }); await sleep(150);
   await press(app, "Enter"); await sleep(700);                     // resumo
@@ -60,9 +60,6 @@ async function settings(app) {
   await p.focus('#seg [aria-checked="true"]');
   for (const k of ["ArrowRight", "ArrowRight", "ArrowRight", "End", "Home"]) { await press(app, k); await sleep(380); }
   await click(app, '#seg [data-t="light"]'); await sleep(350);
-  await click(app, "#clr"); await sleep(250); await press(app, "Escape"); await sleep(250);
-  await click(app, "#clr"); await sleep(250); await click(app, "#clr-n"); await sleep(250);
-  await click(app, "#rst"); await sleep(250); await press(app, "Escape"); await sleep(250);
   await p.evaluate(() => document.querySelector("#main").scrollTo({ top: 99999 })); await sleep(300);
   await p.evaluate(() => document.querySelector("#main").scrollTo({ top: 0 })); await sleep(300);
 }
@@ -70,7 +67,7 @@ async function settings(app) {
 /** Barra do projeto (visão de chat): popover do nome (ler, editar, cancelar), uso e custo (barras, legenda hover e foco), compactar */
 async function projectPops(app) {
   const p = app.page;
-  await app.go("#/p/loja/chat"); await sleep(900);
+  await app.go("#/p/p-armes/chat"); await sleep(900);
   await click(app, "#p-btn"); await sleep(350);
   await click(app, "#i-edit"); await sleep(300);
   await p.keyboard.type(" 2", { delay: 20 }); await sleep(150);
@@ -87,7 +84,7 @@ async function projectPops(app) {
 
 /** Chat ⇄ Whiteboard (indicador deslizante), tecla C, botão do chat e voltar. A montagem do whiteboard vem do quadro, não da casca. */
 async function projectModes(app) {
-  await app.go("#/p/loja/chat"); await sleep(700);
+  await app.go("#/p/p-armes/chat"); await sleep(700);
   await click(app, "#m-board"); await until(app, () => /\/board$/.test(location.hash)); await sleep(1500);
   await press(app, "c"); await sleep(600);
   await press(app, "c"); await sleep(600);
@@ -99,7 +96,7 @@ async function projectModes(app) {
 
 /** Saltos entre todas as rotas, inclusive inválida e de projeto inexistente */
 async function hops(app) {
-  for (const h of ["#/new", "#/settings", "#/", "#/p/estufa/chat", "#/p/estufa/board", "#/p/diario/chat", "#/nada/aqui", "#/p/nao-existe/chat", "#/p/loja", "#/"]) { await app.go(h); await sleep(380); }
+  for (const h of ["#/new", "#/settings", "#/", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/nada/aqui", "#/p/nao-existe/chat", "#/p/p-armes", "#/"]) { await app.go(h); await sleep(380); }
 }
 
 export async function run(app) {
@@ -122,7 +119,7 @@ export async function run(app) {
   growth.push({ name: "12 ciclos de Novo projeto (tipo, Voltar, Esc)", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });
 
   // vazamento 2: popovers e Chat ⇄ Whiteboard dentro do projeto, repetidos
-  await app.go("#/p/loja/chat"); await sleep(700);
+  await app.go("#/p/p-armes/chat"); await sleep(700);
   heapBefore = await app.heapMB(); nodesBefore = await app.nodeCount();
   for (let i = 0; i < 10; i++) {
     await hardClick(app, "#p-btn"); await sleep(140); await press(app, "Escape"); await sleep(120);
@@ -136,7 +133,7 @@ export async function run(app) {
   // vazamento 3: volta por todas as telas, repetida
   await app.go("#/"); await sleep(400);
   heapBefore = await app.heapMB(); nodesBefore = await app.nodeCount();
-  for (let i = 0; i < 12; i++) for (const h of ["#/new", "#/settings", "#/p/loja/chat", "#/p/loja/board", "#/p/estufa/chat", "#/p/nao-existe", "#/"]) { await app.go(h); await sleep(110); }
+  for (let i = 0; i < 12; i++) for (const h of ["#/new", "#/settings", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/p/nao-existe", "#/"]) { await app.go(h); await sleep(110); }
   await sleep(500);
   growth.push({ name: "12 voltas por todas as telas", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });
   return { segments, growth };

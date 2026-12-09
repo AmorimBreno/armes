@@ -1,0 +1,24 @@
+/* Armes · aba Configurar da bancada (bench-config.js). Reaproveita settings-view.css (.sv-*) e app.css (.sec, .row, .acts); só tokens. */
+.bc { padding: var(--s-2) 0 var(--s-6); }
+.bc .sec { box-shadow: var(--e1); }
+.bc-ta { min-height: 64px; resize: vertical; font-size: var(--fs-14); line-height: 1.5; }
+.bc .sv-md { resize: vertical; }
+.bc pre { margin: 0; max-height: 280px; overflow: auto; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font-family: var(--font-mono); font-size: var(--fs-12); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.bc pre:focus-visible, .bc-prop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bc-yaml { max-height: 420px; }
+.bc-novo .sv-form { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.bc-skills { display: grid; gap: var(--s-2); }
+.bc-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.bc-tags .sv-chip { padding-right: var(--s-1); }
+.bc-x { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--ink-2); }
+.bc-x:hover { background: var(--surface); color: var(--ink); }
+.bc-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.bc .acts select.field { height: 36px; width: auto; max-width: 260px; font-size: var(--fs-14); }
+.bc-out { display: grid; gap: var(--s-2); }
+.bc-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-5); margin: 0; font-size: var(--fs-14); }
+.bc-dl dt { color: var(--ink-3); }
+.bc-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.bc-prop .sv-item__tx p { margin: 0; }
+.bc .sv-item .acts { flex-wrap: wrap; justify-content: flex-end; }
+.bc-ag > .sv-field--wide { display: grid; }
+@media (max-width: 640px) { .bc .sv-form { grid-template-columns: 1fr; } .bc-dl { grid-template-columns: 1fr; } }

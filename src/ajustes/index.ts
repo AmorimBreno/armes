@@ -57,6 +57,11 @@ export interface AjustesOptions {
 const ROLE_DO_PAPEL: Partial<Record<PapelConfig, Role>> = { planejador: "planner", implementador: "implementer", revisor: "reviewer", verificador: "verifier", orquestrador: "commander" };
 const PAPEL_DA_ROLE: Partial<Record<Role, PapelConfig>> = { planner: "planejador", implementer: "implementador", reviewer: "revisor", verifier: "verificador", commander: "orquestrador" };
 
+/** tipos de técnica que se ligam por bancada/agente (docs/TECNICAS.md) */
+export const TIPOS_POR_BANCADA = ["comando", "mcp", "verificador", "perfil-agente", "tool-perfil"];
+/** destes, os que valem como padrão global quando a bancada não liga nenhum do tipo */
+const PADRAO_GLOBAL = ["perfil-agente", "tool-perfil"];
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -139,9 +144,11 @@ export class Ajustes {
    * Chat (sem papel): os níveis e, por papel do núcleo (Planner, Implementer, Commander...), o modelo do papel no
    * perfil principal. Também troca o teto por execução (`stop.maxUsd`) e o preço do modo demo do nível pelo do modelo.
    */
-  cfgPara(base: ArmesConfig, alvo?: { papel: PapelBancada; tier: Tier }): ArmesConfig {
+  cfgPara(base: ArmesConfig, alvo?: { papel: PapelBancada; tier: Tier; modelo?: string }): ArmesConfig {
     const { niveis, papeis } = this.s.modelos;
-    if (!Object.keys(niveis).length && !Object.keys(papeis).length && this.s.limites.execucaoUsd === undefined) return base;
+    // modelo fixo do agente (editor da bancada) só vale se estiver no catálogo; fora dele, segue papel/nível
+    const fixo = alvo?.modelo && this.ids().has(alvo.modelo) ? alvo.modelo : undefined;
+    if (!fixo && !Object.keys(niveis).length && !Object.keys(papeis).length && this.s.limites.execucaoUsd === undefined) return base;
     const cfg = clone(base);
     const profile = profilesOf(cfg)[cfg.provider];
     const setTier = (t: Tier, model: string) => {
@@ -152,7 +159,7 @@ export class Ajustes {
     };
     for (const t of TIERS) if (niveis[t]) setTier(t, niveis[t]!);
     if (alvo) {
-      const m = papeis[alvo.papel];
+      const m = fixo ?? papeis[alvo.papel];
       if (m) setTier(alvo.tier, m);
     } else if (profile && cfg.providers?.[cfg.provider]) {
       for (const [papel, model] of Object.entries(papeis)) {
@@ -218,13 +225,50 @@ export class Ajustes {
     return { filtro: (n) => on.has(n), extras, ids };
   }
 
-  /** Técnicas ativas de uma execução (com a versão): as skills do agente e as ativas dos outros tipos no escopo. */
-  tecnicasDaExecucao(escopo: Escopo, skillIds: string[] = []): { id: string; versao: string }[] {
+  /**
+   * Técnicas ativas de uma execução (com a versão): as skills do agente, as da bancada (`ligadas`, de
+   * `tecnicasDaBancada`) e as ativas dos outros tipos no escopo. Tipos que se ligam por bancada (comando, mcp,
+   * verificador, perfil-agente, tool-perfil) só contam quando ligados, ou como padrão global quando a bancada não
+   * liga nenhum do tipo (perfil-agente e tool-perfil).
+   */
+  tecnicasDaExecucao(escopo: Escopo, skillIds: string[] = [], ligadas?: string[]): { id: string; versao: string }[] {
     const out: { id: string; versao: string }[] = [];
+    const lig = ligadas ? new Set(ligadas) : undefined;
+    const tiposLigados = new Set(this.registry.list().filter((t) => lig?.has(t.id)).map((t) => t.tipo));
     for (const t of this.registry.list()) {
-      if (t.tipo === "skill" ? skillIds.includes(t.id) : this.ativa(t) && t.escopo.includes(escopo)) out.push({ id: t.id, versao: t.versao });
+      let on: boolean;
+      if (t.tipo === "skill") on = skillIds.includes(t.id);
+      else if (lig && TIPOS_POR_BANCADA.includes(t.tipo)) on = lig.has(t.id) || (!tiposLigados.has(t.tipo) && PADRAO_GLOBAL.includes(t.tipo) && this.ativa(t) && t.escopo.includes(escopo)) || (t.tipo === "verificador" && !tiposLigados.has(t.tipo) && this.ativa(t) && t.escopo.includes(escopo));
+      else on = this.ativa(t) && t.escopo.includes(escopo);
+      if (on) out.push({ id: t.id, versao: t.versao });
     }
     return out;
+  }
+
+  /**
+   * Técnicas que valem para um agente de bancada: as ligadas a ele (`agente.tecnicas`) e à bancada (`tecnicas`), só
+   * as que existem no registro, estão ativas e têm o escopo bancada. Perfil de agente e perfil de ferramentas: vale o
+   * primeiro ligado; sem nenhum ligado, o primeiro ativo do registro (o padrão global). Verificador: o primeiro ligado.
+   * Comandos e MCP: todos os ligados. `faltando` = ids citados que não existem ou estão desligados.
+   */
+  tecnicasDaBancada(def: BancadaDef, a?: AgenteDef) {
+    const ids = [...new Set([...(a?.tecnicas ?? []), ...(def.tecnicas ?? [])])];
+    const faltando: string[] = [];
+    const ligadas: Tecnica[] = [];
+    for (const id of ids) {
+      const t = this.registry.get(id);
+      if (!t || t.tipo === "skill" || !this.ativa(t) || !t.escopo.includes("bancada")) faltando.push(id);
+      else ligadas.push(t);
+    }
+    const primeiro = (tipo: string, padrao: boolean) =>
+      ligadas.find((t) => t.tipo === tipo) ?? (padrao ? this.registry.list(tipo).find((t) => this.ativa(t) && t.escopo.includes("bancada")) : undefined);
+    const perfil = primeiro("perfil-agente", true);
+    const toolPerfil = primeiro("tool-perfil", true);
+    const verificador = primeiro("verificador", false);
+    const comandos = ligadas.filter((t) => t.tipo === "comando");
+    const mcps = ligadas.filter((t) => t.tipo === "mcp");
+    const usadas = [perfil, toolPerfil, verificador, ...comandos, ...mcps].filter((t): t is Tecnica => !!t).map((t) => t.id);
+    return { perfil, toolPerfil, verificador, comandos, mcps, faltando, usadas };
   }
 
   registrar(m: Medicao) {
@@ -438,7 +482,7 @@ export class Ajustes {
   }
 
   /** POST /api/settings/skills `{ id?, nome, descricao, conteudo, bancadas?, agentes? }` → skill do usuário. */
-  criarSkill(body: Record<string, unknown>) {
+  criarSkill(body: Record<string, unknown>, autor?: string) {
     const extra = Object.keys(body).filter((k) => !["id", "nome", "descricao", "conteudo", "bancadas", "agentes"].includes(k));
     if (extra.length) throw new AjustesError(`campos não aceitos: ${extra.join(", ")}`);
     const nome = typeof body.nome === "string" ? body.nome.replace(/\s+/g, " ").trim() : "";
@@ -453,7 +497,7 @@ export class Ajustes {
     const lugares = this.checkLugares(body);
     let t: Tecnica;
     try {
-      t = this.registry.criarSkill({ id, nome, descricao, conteudo: body.conteudo });
+      t = this.registry.criarSkill({ id, nome, descricao, conteudo: body.conteudo as string, ...(autor ? { autor } : {}) });
     } catch (e) {
       throw new AjustesError((e as Error).message, /já existe/.test((e as Error).message) ? 409 : 400);
     }

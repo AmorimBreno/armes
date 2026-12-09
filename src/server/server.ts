@@ -11,8 +11,9 @@ import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
 import { PROTOCOL_VERSION } from "../core/types.js";
 import { ProjectFileError } from "../projects/files.js";
-import { ProjectError, ProjectManager } from "../projects/manager.js";
+import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manager.js";
 import { ProjectStore } from "../projects/store.js";
+import { bancadasApi } from "./bancadas-api.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -70,6 +71,8 @@ const DESKTOP_ORIGIN = "armes://app";
 const OPENROUTER_KEY = /^sk-or-[A-Za-z0-9_-]{16,}$/;
 /** limite do corpo nas rotas de projetos (o texto da mensagem tem limite próprio, 20 mil caracteres) */
 const PROJECT_BODY_LIMIT = 64 * 1024;
+/** PUT /api/projects/:id/board: o quadro inteiro (até 5 MB) mais o envelope { board } */
+const BOARD_BODY_LIMIT = BOARD_MAX_CHARS + 1024;
 
 class HttpError extends Error {
   constructor(
@@ -123,6 +126,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
     bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
+    userBancadasDir: resolve(dataDir, "bancadas"),
+    propostasFile: resolve(dataDir, "propostas.json"),
     chatWorkflow: loadGraphFile(resolve(ROOT, opts.projectWorkflow ?? process.env.ARMES_PROJECT_WORKFLOW ?? "workflows/plan-and-build.yaml")),
     audit,
     ...(opts.askTimeoutMs !== undefined ? { askTimeoutMs: opts.askTimeoutMs } : {}),
@@ -224,6 +229,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       await settingsApi(res, method, p, body, only);
       return true;
     }
+    if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (p === "/api/bancadas") {
       only("GET");
       json(res, 200, projects.library());
@@ -240,7 +246,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|messages|decision|stop|events|benches\/([^/]+)\/(start|restore)))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|benches\/([^/]+)\/(start|restore)))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -264,6 +270,22 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "file":
         only("GET");
         json(res, 200, projects.file(id, url.searchParams.get("path") ?? ""));
+        return true;
+      case "asset": {
+        // imagem da pasta do projeto (o quadro usa <img src>: o token vai em ?token=, como no SSE)
+        only("GET");
+        const a = projects.asset(id, url.searchParams.get("path") ?? "");
+        res.writeHead(200, { "content-type": a.mime, "content-length": String(a.size), "x-content-type-options": "nosniff", "cache-control": "private, max-age=300" });
+        res.end(readFileSync(a.abs));
+        return true;
+      }
+      case "board":
+        only("GET", "PUT");
+        if (method === "GET") json(res, 200, projects.board(id));
+        else {
+          if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "use application/json");
+          json(res, 200, projects.saveBoard(id, await readJson(req, BOARD_BODY_LIMIT)));
+        }
         return true;
       case "messages":
         only("POST");

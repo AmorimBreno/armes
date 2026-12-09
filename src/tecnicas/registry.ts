@@ -13,7 +13,9 @@ import { createSkillLoader } from "../workbench/loader.js";
  * (`bancadas/ecc`, skills curadas). O registro só LÊ e valida texto: nunca executa nada (pasta com script é recusada).
  *
  * Ponto de extensão: `registrarTipo(tipo, handler)`. Cada tipo valida os próprios campos e devolve `dados`
- * normalizados; o núcleo decide onde aplicar cada tipo (hoje: `skill` entra no prompt dos agentes).
+ * normalizados; o núcleo decide onde aplicar cada tipo: `skill` entra no prompt dos agentes; `perfil-agente`,
+ * `tool-perfil`, `verificador`, `comando` e `mcp` valem por bancada (campo `tecnicas` da definição; ConfigBancadas em
+ * src/projects/bancada-config.ts). Comando e MCP só rodam pelo núcleo (src/tecnicas/comandos.ts e mcp.ts), nunca aqui.
  */
 
 export type OrigemTecnica = "embutida" | "usuario" | "ecc";
@@ -217,6 +219,84 @@ registrarTipo("fluxo", {
   },
 });
 
+/** Shells e interpretadores de comando: um comando/MCP nunca passa por eles (lista de argumentos, sem shell). */
+const SHELLS = /^(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh|wsl|bash\.exe|sh\.exe|cmd\.exe|powershell\.exe|pwsh\.exe|wsl\.exe)$/i;
+
+/** `[executável, ...argumentos]` sem shell: executável por nome (PATH) ou caminho relativo ao projeto. */
+function validarArgv(v: unknown, campo: string, bad: (m: string) => void): string[] | undefined {
+  if (!Array.isArray(v) || !v.length || v.length > 40 || !v.every((x) => typeof x === "string" && x.length <= 300 && !x.includes("\0") && !/[\r\n]/.test(x))) {
+    bad(`${campo} precisa ser uma lista [executável, ...argumentos] (até 40 itens de até 300 caracteres, sem quebra de linha)`);
+    return undefined;
+  }
+  const exe = (v[0] as string).trim();
+  const base = exe.split(/[\\/]/).pop() ?? "";
+  if (!exe) bad(`${campo}: o executável está vazio`);
+  else if (SHELLS.test(base)) bad(`${campo}: shell não é aceito (${base}); informe o programa e os argumentos direto, em lista`);
+  else if (/^([a-zA-Z]:|[\\/~])/.test(exe) || exe.includes("..")) bad(`${campo}: use o nome do programa (procurado no PATH) ou um caminho relativo ao projeto, sem ..`);
+  return v as string[];
+}
+
+export const PERMISSOES_COMANDO = ["livre", "perguntar"] as const;
+
+registrarTipo("comando", {
+  descricao: "Comando que o Armes roda (não o modelo) na pasta do projeto: programa e argumentos em lista, sem shell, com tempo limite e saída cortada.",
+  validar(raw, { bad }) {
+    const comando = validarArgv(raw.comando, "comando", bad);
+    const cwd = asStr(raw.cwd) || ".";
+    if (cwd !== "." && !safeRel(cwd)) bad("cwd precisa ser um caminho relativo à pasta do projeto, sem ..");
+    let timeoutMs = 60_000;
+    if (raw.timeoutMs !== undefined) {
+      if (!Number.isInteger(raw.timeoutMs) || (raw.timeoutMs as number) < 100 || (raw.timeoutMs as number) > 600_000) bad("timeoutMs precisa ser um inteiro de 100 a 600000");
+      else timeoutMs = raw.timeoutMs as number;
+    }
+    const permissao = asStr(raw.permissao) || "perguntar";
+    if (!(PERMISSOES_COMANDO as readonly string[]).includes(permissao)) bad(`permissao precisa ser ${PERMISSOES_COMANDO.join(" ou ")}`);
+    return { comando, cwd, timeoutMs, permissao };
+  },
+});
+
+/** Nome de variável que parece segredo: não vai para o registro (nem para o prompt). */
+const ENV_SEGREDO = /(KEY|TOKEN|SECRET|SENHA|PASS|AUTH|CRED|COOKIE|SESSION|PRIVATE)/i;
+const VALOR_SEGREDO = /^(sk-|ghp_|gho_|xox[abp]-|AKIA|eyJ)|^[A-Za-z0-9_\-+/=]{32,}$/;
+
+registrarTipo("mcp", {
+  descricao: "Servidor MCP local (stdio) aprovado pelo usuário: roda na pasta do projeto e o agente recebe só as ferramentas liberadas.",
+  validar(raw, { bad }) {
+    const comando = validarArgv(raw.comando, "comando", bad);
+    const env: Record<string, string> = {};
+    if (raw.env !== undefined && raw.env !== null) {
+      if (!raw.env || typeof raw.env !== "object" || Array.isArray(raw.env)) bad("env precisa ser um mapa NOME → valor");
+      else
+        for (const [k, v] of Object.entries(raw.env as Record<string, unknown>)) {
+          if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k)) bad(`env: nome inválido: ${k}`);
+          else if (typeof v !== "string" || v.length > 500) bad(`env.${k} precisa ser texto de até 500 caracteres`);
+          else if (ENV_SEGREDO.test(k) || VALOR_SEGREDO.test(v)) bad(`env.${k} parece um segredo: chaves de MCP não vão para o registro nem para o prompt (o cofre do app ainda não guarda segredos de MCP)`);
+          else env[k] = v;
+        }
+    }
+    if (raw.segredos !== undefined && !(Array.isArray(raw.segredos) && !raw.segredos.length))
+      bad("MCP com segredo ainda não é aceito: o cofre do app não guarda segredos arbitrários (docs/TECNICAS.md, MCP)");
+    const ferramentas = raw.ferramentas;
+    if (!Array.isArray(ferramentas) || !ferramentas.length || ferramentas.length > 50 || !ferramentas.every((x) => typeof x === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(x)))
+      bad("ferramentas precisa ser a lista das ferramentas do servidor liberadas para o agente (nomes de até 64 caracteres)");
+    let timeoutMs = 30_000;
+    if (raw.timeoutMs !== undefined) {
+      if (!Number.isInteger(raw.timeoutMs) || (raw.timeoutMs as number) < 100 || (raw.timeoutMs as number) > 300_000) bad("timeoutMs precisa ser um inteiro de 100 a 300000");
+      else timeoutMs = raw.timeoutMs as number;
+    }
+    return { comando, env, ferramentas, timeoutMs };
+  },
+});
+
+/** Valida só os campos de um tipo (sem pasta: serve para comando, mcp, verificador, perfis). Devolve os problemas. */
+export function validarCampos(tipo: string, raw: Record<string, unknown>): { dados: Record<string, unknown>; problemas: string[] } {
+  const h = HANDLERS.get(tipo);
+  if (!h) return { dados: {}, problemas: [`tipo desconhecido: ${tipo}`] };
+  const problemas: string[] = [];
+  const dados = h.validar(raw, { pasta: "", origem: "usuario", bad: (m) => problemas.push(m) });
+  return { dados, problemas };
+}
+
 // ---------------------------------------------------------------- carregador
 
 export interface FonteTecnicas {
@@ -376,9 +456,20 @@ export class TecnicaRegistry {
    */
   criarSkill(input: { id: string; nome: string; descricao: string; conteudo: string; autor?: string }): Tecnica {
     const { id, nome, descricao, conteudo } = input;
+    const s = sanitizarSkill("SKILL.md", conteudo);
+    const manifest = { id, tipo: "skill", versao: 1, nome, descricao, autor: input.autor || "você", ativa: true, escopo: ["bancada"], arquivo: "SKILL.md" };
+    return this.criarTecnica(manifest, { "SKILL.md": `${s.clean}\n` }, "Skill criada pela página de Configurações do Armes (docs/TECNICAS.md).");
+  }
+
+  /**
+   * Cria uma técnica do usuário de qualquer tipo: `<dados>/tecnicas/<id>/tecnica.yaml` (+ arquivos de texto). Grava
+   * numa pasta temporária e renomeia; depois valida com o carregador (inválida = pasta apagada e erro).
+   */
+  criarTecnica(manifest: Record<string, unknown>, arquivos: Record<string, string> = {}, comentario = "Técnica criada pelo Armes (docs/TECNICAS.md)."): Tecnica {
+    const id = String(manifest.id ?? "");
     if (!ID_TECNICA.test(id)) throw new Error(`id inválido: "${id}" (minúsculas, números e hífen, até 61)`);
     if (this.items.has(id)) throw new Error(`já existe uma técnica com o id ${id}`);
-    const s = sanitizarSkill("SKILL.md", conteudo);
+    for (const rel of Object.keys(arquivos)) if (!safeRel(rel) || rel.includes("/") || rel.includes("\\") || isBlockedEccArtifact(rel).blocked) throw new Error(`arquivo não aceito: ${rel}`);
     const root = this.userDir();
     mkdirSync(root, { recursive: true });
     const dest = join(root, id);
@@ -386,9 +477,8 @@ export class TecnicaRegistry {
     const tmp = join(root, `.novo-${id}-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
-      const manifest = { id, tipo: "skill", versao: 1, nome, descricao, autor: input.autor || "você", ativa: true, escopo: ["bancada"], arquivo: "SKILL.md" };
-      writeFileSync(join(tmp, "tecnica.yaml"), `# Skill criada pela página de Configurações do Armes (docs/TECNICAS.md).\n${stringify(manifest)}`);
-      writeFileSync(join(tmp, "SKILL.md"), `${s.clean}\n`);
+      writeFileSync(join(tmp, "tecnica.yaml"), `# ${comentario}\n${stringify(manifest)}`);
+      for (const [rel, txt] of Object.entries(arquivos)) writeFileSync(join(tmp, rel), txt);
       // a validação completa vem depois do rename (o id precisa bater com o nome da pasta)
       renameSync(tmp, dest);
     } catch (e) {

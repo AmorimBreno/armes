@@ -24,7 +24,8 @@ Objetivo: a pessoa baixa **um arquivo**, dá dois cliques, cola a chave do OpenR
 ## O núcleo do Armes (vai dentro do instalador)
 - O instalador leva o núcleo (o servidor do harness) em `resources\core` e o app o sobe sozinho ao abrir, com o Node que já vem dentro do Electron (Node 24, com `node:sqlite`): a pessoa não instala Node.
 - O núcleo escuta só em `127.0.0.1`, numa porta livre escolhida a cada abertura, e exige um token aleatório que só o app conhece. Dados em `%APPDATA%\Armes`: `armes.db` (histórico, execuções, checkpoints), `projetos\` (pastas dos projetos) e `projeto\`. Atualizar ou desinstalar não apaga essa pasta.
-- Se o núcleo não subir, o app abre mesmo assim, em modo demonstração. Se cair durante o uso, o app reinicia uma vez; caindo de novo, avisa para fechar e abrir o Armes. Fechar o app no meio de uma execução: o núcleo grava checkpoint e, ao abrir de novo, a execução volta pedindo confirmação.
+- O instalador não traz projetos de exemplo: o app abre com a lista vazia ("Nenhum projeto ainda"). Quem quiser o projeto "Armes" (só para o dono do repositório) roda, com o app fechado, `npm run seed:armes` na raiz do repositório (ver `tools/seed-armes/LEIA-ME.md`); ele não faz parte do instalador nem do núcleo empacotado.
+- Se o núcleo não subir, o app abre só com o aviso de ligação ("Tentar de novo"); o Rascunho continua disponível. Se cair durante o uso, o app reinicia uma vez; caindo de novo, avisa para fechar e abrir o Armes. Fechar o app no meio de uma execução: o núcleo grava checkpoint e, ao abrir de novo, a execução volta pedindo confirmação.
 - Com o núcleo, o pacote cresce ~78 MB (sem compactar); o instalador fica maior que os ~110 MB de antes.
 
 ## Gerar o instalador (quem desenvolve)

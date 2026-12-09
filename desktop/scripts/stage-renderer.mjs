@@ -37,14 +37,8 @@ for (const f of files) {
   mkdirSync(dirname(to), { recursive: true });
   cpSync(f, to);
 }
-// Imagens que os dados do app referenciam por JS (ex.: as referências do projeto Armes): não aparecem no HTML, então copia a pasta inteira.
-const ASSETS = join(SRC, "assets");
-let assetCount = 0;
-if (existsSync(ASSETS)) {
-  cpSync(ASSETS, join(OUT, "assets"), { recursive: true });
-  const count = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? count(join(d, e.name)) : 1), 0);
-  assetCount = count(join(OUT, "assets"));
-}
+// O app não leva dados de exemplo: o projeto "Armes" (seed e imagens de referência) mora em tools/seed-armes/, fora do design,
+// e só entra num banco pelo importador opcional (npm run seed:armes). Nada de assets/ aqui.
 // Bibliotecas de terceiros carregadas sob demanda por JS (Prettier standalone, só no 1º "Formatar"): não aparecem no HTML, então copia a pasta vendor/ inteira.
 const VENDOR = join(SRC, "vendor");
 let vendorCount = 0;
@@ -53,4 +47,4 @@ if (existsSync(VENDOR)) {
   const countV = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countV(join(d, e.name)) : 1), 0);
   vendorCount = countV(join(OUT, "vendor"));
 }
-console.log(`renderer/ pronto para empacotar: ${files.size} arquivos do app + ${assetCount} imagens + ${vendorCount} arquivos de vendor/ (sem catálogo nem páginas de estudo).`);
+console.log(`renderer/ pronto para empacotar: ${files.size} arquivos do app + ${vendorCount} arquivos de vendor/ (sem catálogo nem páginas de estudo).`);

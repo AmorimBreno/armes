@@ -39,19 +39,23 @@ Regras do carregador (a técnica é **recusada** com uma mensagem em `issues` se
 - Pasta com arquivo bloqueado (o mesmo filtro do ECC: scripts, hooks, binários, `package.json`, `.env`...).
 - Campos do tipo inválidos (abaixo).
 
-**Execução zero**: nenhuma técnica roda código ao ser carregada. Os campos são lidos como dados; o comando de um verificador é só declarado e só seria executado por um nó de workflow, passando pela política do bash (`docs/PERMISSOES.md`).
+**Execução zero**: nenhuma técnica roda código ao ser carregada (comandos e MCP só rodam quando ligados, ativos e pedidos, sempre pelo núcleo). Os campos são lidos como dados; o comando de um verificador é só declarado e só seria executado por um nó de workflow, passando pela política do bash (`docs/PERMISSOES.md`).
 
 ### Campos por tipo
 
 | Tipo | Campos | O que o núcleo faz hoje |
 |---|---|---|
 | `skill` | `arquivo` (padrão `SKILL.md`), markdown de até 16 000 caracteres / 110 linhas, sanitizado como o ECC (sem front-matter executável, sem comentários HTML) | Entra no prompt dos agentes das bancadas onde estiver ligada. Skills do usuário entram com o texto inteiro (seção "Skills do usuário", até 12 000 caracteres somados); as do ECC entram no índice. |
-| `tool-perfil` | `ferramentas` (lista de `read_file`, `write_file`, `edit_file`, `list_dir`, `bash`), `descricoes` opcional | Registrada e medida. O liga/desliga por ferramenta e por papel é o do `config.json` (aba Ferramentas). |
-| `perfil-agente` | `parametros` com só estas chaves: `truncateChars`, `verifyBeforeStop`, `defaultMaxTurns`, `defaultReasoning`, `richTools`, `parity`, `stablePrefix`, `verifyResult` | Registrada e medida (a embutida `perfil-v17` espelha o perfil em uso). |
-| `verificador` | `regra` (obrigatória), `comando` e `maxTentativas` opcionais | Registrada e medida; declarativa. |
+| `tool-perfil` | `ferramentas` (lista de `read_file`, `write_file`, `edit_file`, `list_dir`, `bash`), `descricoes` opcional | Ligada numa bancada (ou, sem nenhuma ligada, a primeira ativa): restringe as ferramentas do agente principal e troca as descrições. O liga/desliga por ferramenta e por papel do `config.json` (aba Ferramentas) continua valendo antes. |
+| `perfil-agente` | `parametros` com só estas chaves: `truncateChars`, `verifyBeforeStop`, `defaultMaxTurns`, `defaultReasoning`, `richTools`, `parity`, `stablePrefix`, `verifyResult` | Ligado numa bancada (ou, sem nenhum ligado, o primeiro ativo, hoje `perfil-v17`): muda o laço do agente principal daquela bancada. `defaultReasoning` é ignorado. |
+| `verificador` | `regra` (obrigatória), `comando` e `maxTentativas` opcionais | Só quando ligado numa bancada: `regra` entra no `system` do agente principal; `comando` vira o `check` do nó (o núcleo roda ao fim, pela política do bash, até `maxTentativas`). |
+| `comando` | `comando` (programa + argumentos em lista; sem shell, sem caminho absoluto, sem `..`), `cwd` relativo ao projeto (padrão `.`), `timeoutMs` (100 a 600 000, padrão 60 000), `permissao` (`livre`|`perguntar`, padrão `perguntar`) | Ligado e ativo numa bancada: o agente principal pede com `rodar_comando({ id })` e o Armes roda (permissão do modo do projeto, saída cortada, auditado); o usuário tem o botão Rodar na aba Configurar. |
+| `mcp` | `comando` (servidor stdio local), `env` sem segredos, `ferramentas` liberadas (obrigatória), `timeoutMs` (padrão 30 000); `segredos` recusado | Ligado e ativo numa bancada: o agente principal recebe `mcp_<id>({ ferramenta, argumentos })`; o servidor sobe na pasta do projeto, com ambiente mínimo, e só as ferramentas liberadas são chamadas. Criado pelas propostas, nasce desligado. |
 | `fluxo` | `arquivo` (YAML na pasta) **ou** `workflow` (nome em `workflows/<nome>.yaml`), validado com o carregador de grafos | Registrada e medida. |
 
-Hoje só `skill` altera o comportamento diretamente; os outros tipos ficam registrados, visíveis e medidos, para que a versão nova de um perfil, fluxo ou verificador possa ser comparada antes de virar código padrão. Ligar um desses tipos ao comportamento é o próximo passo de cada um (ver "Estender").
+Hoje `skill` vale onde estiver ligada; `perfil-agente`, `tool-perfil`, `verificador`, `comando` e `mcp` valem por bancada, pelo campo `tecnicas` da definição (aba Configurar; regras em docs/API.md, "Configurar a bancada"). `fluxo` continua só registrado e medido (a bancada é um nó só). Todos os tipos são medidos, para que a versão nova de uma técnica possa ser comparada antes de virar padrão.
+
+Propostas dos agentes (`propor_skill`, `propor_comando`, `propor_mcp`): ficam pendentes em `<dados>/propostas.json`, fora destas pastas, e só viram técnica quando o usuário aprova; o autor gravado é "proposto pelo agente (…), aprovado por você". MCP aprovado nasce desligado. O cofre não guarda segredos de MCP: só servidores sem chave são aceitos.
 
 ## Medições
 

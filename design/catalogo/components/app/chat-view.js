@@ -327,7 +327,7 @@
     }
 
     /* Bancada: sub-abas */
-    const SUBTABS = [["plan", "Plano"], ["files", "Arquivos"], ["dec", "Decisões"], ["ag", "Agentes"], ["dg", "Diagramas"]];
+    const SUBTABS = [["plan", "Plano"], ["files", "Arquivos"], ["dec", "Decisões"], ["ag", "Agentes"], ["dg", "Diagramas"], ["cfg", "Configurar"]];
     function renderBench(t, animate) {
       P = AD.get(projectId) || P;
       const b = P.benches.find((x) => x.id === t.benchId); if (!b) return;
@@ -359,6 +359,14 @@
       const sp = t.panel.querySelector("[data-sp]");
       const act = t.panel.querySelector(`[data-sub="${t.sub}"]`); if (act) sp.setAttribute("aria-labelledby", act.id);
       let h = "";
+      /* Configurar (bench-config.js): monta uma vez e fica (tem formulário); os eventos da bancada não o redesenham */
+      if (t.sub === "cfg") {
+        if (!t.embed || t.embed.benchId !== b.id || !sp.contains(t.embed.el)) { if (t.embed) t.embed.destroy(); sp.innerHTML = ""; const box = document.createElement("div"); sp.appendChild(box); t.embed = g.BenchConfig ? g.BenchConfig.mount(box, { projectId, benchId: b.id, proposalId: t.proposalId }) : null; t.proposalId = null; }
+        else if (t.proposalId) { t.embed.focusProposal(t.proposalId); t.proposalId = null; }
+        if (animate && !reduce()) sp.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
+        return;
+      }
+      if (t.embed) { t.embed.destroy(); t.embed = null; }
       if (t.sub === "plan" && AD.live && !b.steps.length) {
         h = `<p class="cv-empty">${b.definida === false ? "Esta bancada ainda não tem etapas: falta a definição dela na biblioteca do Armes." : "Esta bancada ainda não tem etapas."}</p>`;
       } else if (t.sub === "plan") {
@@ -487,6 +495,8 @@
     const offs = [];
     offs.push(AD.on("diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId); openDiagram(ev.diagram.id, true); tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
     offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
+    /* "Editar" no cartão de proposta: abre a bancada na aba Configurar, com a proposta em foco */
+    offs.push(AD.on("open-proposal", (ev) => { if (!ev || ev.projectId !== projectId || !ev.benchId) return; const t = openBench(ev.benchId, true); if (!t) return; t.sub = "cfg"; t.proposalId = ev.proposalId; if (t.refresh) t.refresh(); else renderBench(t, true); }));
     /* a IA registrou uma decisão (e a bancada pode ter voltado a andar): Resumo e abas de bancada refletem na hora */
     offs.push(AD.on("decision", (ev) => { if (!ev || ev.projectId !== projectId) return; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
 

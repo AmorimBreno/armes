@@ -17,6 +17,7 @@
     "ui:dev": "vite --config ui/vite.config.ts",
     "app": "npm run build && electron .",
     "test": "tsx --test test/*.test.ts",
+    "seed:armes": "tsx tools/seed-armes/importar.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit"
   },
   "dependencies": {

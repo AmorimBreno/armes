@@ -75,7 +75,7 @@
       <dt>Módulo</dt>
       <dd><code>BoardApp.mount(el, { projectId })</code> devolve <code>{ el, destroy(), addDiagramTile(diagrama), focusDiagram(id) }</code>. O quadro preenche 100% da largura e da altura do contêiner, não usa IDs globais (várias montagens convivem) e <code>destroy()</code> remove ouvintes, peças e prévias. Sem guia, sem legenda e sem IA: o chat é da casca, que o coloca como coluna flutuante; por isso o topo, nos dois cantos, fica livre e a barra de ferramentas fica embaixo, centralizada.</dd>
       <dt>Estado por projeto</dt>
-      <dd>O quadro (itens, pastas, traços, vista) é gravado em memória em <code>project.board</code> do <code>AppData</code> a cada mudança e ao desmontar; ir e voltar entre telas devolve o quadro como estava (o histórico de desfazer não volta). Projeto novo começa vazio, com a dica "Quadro vazio". A loja de exemplo nasce com post-its, um documento, uma foto e uma pasta.</dd>
+      <dd>O quadro (itens, pastas, traços, vista) é gravado em memória em <code>project.board</code> do <code>AppData</code> a cada mudança e ao desmontar; ir e voltar entre telas devolve o quadro como estava (o histórico de desfazer não volta). Projeto novo começa vazio, com a dica "Quadro vazio". No app, o quadro de cada projeto é gravado no núcleo (<code>GET</code>/<code>PUT /api/projects/:id/board</code>).</dd>
       <dt>Peça de diagrama</dt>
       <dd>Cada diagrama do projeto (os que já existem em <code>AppData.allDiagrams</code> ao montar e os que chegam por <code>AppData.on('diagram')</code>) vira um cartão com título e a prévia ao vivo do <code>DiagramEmbed</code> (sem interação, estilo vídeo). Arrasta, seleciona, redimensiona pela alça, duplica e apaga como os outros itens. Duplo clique, Enter com a peça selecionada ou "Abrir" na barra da seleção abrem o modal interativo e devolvem o foco à peça ao fechar. <code>open-diagram</code> seleciona a peça, leva a vista até ela com um pulso curto, ou cria a peça se ainda não existir.</dd>
       <dt>Seleção para o chat</dt>
@@ -124,6 +124,7 @@
 <script src="../../shared/icons.js"></script>
 <script src="../chrome/blackhole.js"></script>
 <script src="../app/app-data.js"></script>
+<script src="../app/exemplo-catalogo.js"></script>
 <script src="../diagrams/diagram-embed.js"></script>
 <script src="board-cards.js"></script>
 <script src="board-stacks.js"></script>

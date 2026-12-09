@@ -100,11 +100,11 @@ export async function run(app) {
   }
 
   // ───── 3. abas de diagrama no chat ─────
-  await app.go("#/p/loja/chat"); await sleep(700);
-  segments.push(await app.measure("abas: Arquitetura e Fluxo da loja, 4 voltas", async () => {
-    for (let i = 0; i < 4; i++) { await tab("Arquitetura da loja"); await sleep(900); await tab("Fluxo de compra"); await sleep(900); await tab("Resumo"); await sleep(400); }
+  await app.go("#/p/p-armes/chat"); await sleep(700);
+  segments.push(await app.measure("abas: Camadas e Fluxo de uso do Armes, 4 voltas", async () => {
+    for (let i = 0; i < 4; i++) { await tab("Camadas do aplicativo"); await sleep(900); await tab("Fluxo de uso"); await sleep(900); await tab("Resumo"); await sleep(400); }
   }));
-  await tab("Arquitetura da loja"); await sleep(1800);
+  await tab("Camadas do aplicativo"); await sleep(1800);
   {
     const idle = await app.idle(5), k = await viewK();
     const seg = await app.measure("aba de arquitetura parada (3 s)", async () => { await sleep(3000); });
@@ -113,7 +113,7 @@ export async function run(app) {
     if (idle.cpuPct > Math.max(LIVE_IDLE_MAX, baseCpu + 1.6)) flag(seg, `aba de arquitetura parada gasta ${idle.cpuPct}% de CPU`);
     segments.push(seg);
   }
-  await tab("Fluxo de compra"); await sleep(1800);
+  await tab("Fluxo de uso"); await sleep(1800);
   {
     const idle = await app.idle(4);
     const seg = await app.measure("aba de fluxo parada (3 s)", async () => { await sleep(3000); });
@@ -123,13 +123,13 @@ export async function run(app) {
   }
 
   // ───── 4. troca Chat⇄Whiteboard com abas de diagrama abertas (o caso das quadros longos) ─────
-  await tab("Arquitetura da loja"); await sleep(800);
+  await tab("Camadas do aplicativo"); await sleep(800);
   segments.push(await app.measure("troca Chat⇄Whiteboard com diagrama aberto (8 voltas)", async () => {
-    for (let i = 0; i < 8; i++) { await app.go("#/p/loja/board"); await sleep(350); await app.go("#/p/loja/chat"); await sleep(350); if (i % 2) await tab("Fluxo de compra"); else await tab("Arquitetura da loja"); await sleep(300); }
+    for (let i = 0; i < 8; i++) { await app.go("#/p/p-armes/board"); await sleep(350); await app.go("#/p/p-armes/chat"); await sleep(350); if (i % 2) await tab("Fluxo de uso"); else await tab("Camadas do aplicativo"); await sleep(300); }
   }));
 
   // ───── 5. interação na aba: zoom, pan, teclado, seleção, Esc ─────
-  await tab("Arquitetura da loja"); await sleep(1500);
+  await tab("Camadas do aplicativo"); await sleep(1500);
   {
     const seg = await app.measure("aba: zoom, pan, teclado e seleção", async () => {
       const st = await box(".cv-diagram .dg__svg"); if (!st) throw new Error("aba de arquitetura sem .dg__svg visível");
@@ -145,7 +145,7 @@ export async function run(app) {
       if (!n) throw new Error("nó api não encontrado");
       await p.mouse.click(n.cx, n.cy + 10); await sleep(300);
       const last = await ev(() => window.__sel.slice(-1)[0]);
-      if (!last || !last.items || last.items[0].id !== "dg:d-loja-arq:api") throw new Error("seleção não virou referência do chat: " + JSON.stringify(last));
+      if (!last || !last.items || last.items[0].id !== "dg:d-armes-camadas:api") throw new Error("seleção não virou referência do chat: " + JSON.stringify(last));
       const chip = await ev(() => [...document.querySelectorAll(".gc-chip")].map((c) => c.textContent.trim()).join("|"));
       if (!/1 item/.test(chip)) throw new Error("chip de contexto não apareceu: " + chip);
       await p.keyboard.press("Escape"); await sleep(300);
@@ -156,32 +156,38 @@ export async function run(app) {
     segments.push(seg);
   }
 
-  // ───── 6. grafo vivo (estufa): gaveta do agente, aprovar, rodar até o fim ─────
-  await app.go("#/p/estufa/chat"); await sleep(700); await tab("Plano do esquemático"); await sleep(1800);
+  // ───── 6. grafo vivo (execução do harness): gaveta do agente, aprovar, rodar até o fim ─────
+  await app.go("#/p/p-armes/chat"); await sleep(700); await tab("Execução do harness"); await sleep(1800);
   {
-    let txt0 = "", txt1 = "";
+    let txt0 = "", txt1 = "", simulated = false;
     const seg = await app.measure("grafo vivo: gaveta, aprovar e executar até o fim (12 s)", async () => {
-      const nd = await box(".cv-diagram .dgn[data-id='approve']"); if (!nd) throw new Error("nó approve não encontrado");
+      const nd = await box(".cv-diagram .dgn[data-id='g-aprova']"); if (!nd) throw new Error("nó de aprovação (g-aprova) não encontrado");
       txt0 = await ev(() => { const e = [...document.querySelectorAll(".dgsum__txt, .dgsum")].find((x) => x.getBoundingClientRect().width > 0); return e ? e.textContent.trim().slice(0, 80) : ""; });
       await p.mouse.click(nd.cx, nd.cy); await sleep(500);
       const ok = await ev(() => { const b = [...document.querySelectorAll("button")].find((x) => x.getBoundingClientRect().width > 0 && x.textContent.trim() === "Aprovar"); if (b) b.click(); return !!b; });
-      if (!ok) throw new Error("botão Aprovar da gaveta não apareceu");
-      await sleep(12000);
+      // o grafo do Armes importado é um retrato (sem simulador): a gaveta abre, mas só um grafo em simulação tem "Aprovar"
+      const drawer = await ev(() => [...document.querySelectorAll(".dgdrawer")].some((x) => x.getBoundingClientRect().width > 0));
+      if (!drawer) throw new Error("gaveta do nó não abriu");
+      simulated = ok;
+      if (ok) await sleep(12000); else await sleep(600);
       txt1 = await ev(() => { const e = [...document.querySelectorAll(".dgsum__txt, .dgsum")].find((x) => x.getBoundingClientRect().width > 0); return e ? e.textContent.trim().slice(0, 80) : ""; });
     });
     console.log(`    grafo: antes "${txt0}" | depois "${txt1}"`);
-    if (txt0 === txt1) flag(seg, "o resumo do grafo não mudou depois de aprovar: " + txt1);
+    if (simulated && txt0 === txt1) flag(seg, "o resumo do grafo não mudou depois de aprovar: " + txt1);
     segments.push(seg);
   }
 
   // ───── 7. pedidos ao chat: peças novas com prévia no chat e aba interativa ─────
-  await app.go("#/p/loja/chat"); await sleep(700);
+  await app.go("#/p/p-armes/chat"); await sleep(700);
   {
     const res = [];
     const seg = await app.measure("pedidos ao chat: arquitetura, fluxo e plano", async () => {
       for (const [phrase, tabHint] of [["mostrar a arquitetura", "Arquitetura de"], ["mostrar o fluxo", "Fluxo de"], ["mostrar o plano de execução", "Plano de execução de"]]) {
         const before = await ev(() => document.querySelectorAll(".gdg__pv .dge--preview, .gc-diagram .dge--preview, .dge--preview").length);
-        await sendChat(phrase); await sleep(4200);
+        await sendChat(phrase);
+        // a resposta vem do núcleo (modo demo): espera a aba da peça pedida ficar ativa (até 15 s) em vez de um tempo fixo
+        await p.waitForFunction((hint) => [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some((t) => t.getBoundingClientRect().width > 0 && t.textContent.includes(hint)), { timeout: 15000, polling: 100 }, tabHint).catch(() => {});
+        await sleep(600);
         const st = await ev((hint) => {
           const vis = (e) => e.getBoundingClientRect().width > 0;
           const active = [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].filter(vis).map((t) => t.textContent.trim())[0] || "";
@@ -200,11 +206,11 @@ export async function run(app) {
   }
 
   // ───── 8. whiteboard: tile do diagrama e modal por duplo clique ─────
-  await app.go("#/p/loja/board"); await sleep(800);
+  await app.go("#/p/p-armes/board"); await sleep(800);
   {
     const seg = await app.measure("whiteboard: tile do diagrama e modal por duplo clique (3x)", async () => {
-      const d = await ev(() => AppData.allDiagrams("loja").map((x) => ({ id: x.id, benchId: x.benchId })));
-      await ev((d) => { AppData.emit("open-diagram", { projectId: "loja", benchId: d[0].benchId, diagramId: d[0].id }); }, d);
+      const d = await ev(() => AppData.allDiagrams("p-armes").map((x) => ({ id: x.id, benchId: x.benchId })));
+      await ev((d) => { AppData.emit("open-diagram", { projectId: "p-armes", benchId: d[0].benchId, diagramId: d[0].id }); }, d);
       await sleep(1500);
       for (let i = 0; i < 3; i++) {
         const tile = await ev(() => { const e = document.querySelector(".wc-diagram"); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, preview: !!e.querySelector(".dge--preview"), nodes: e.querySelectorAll(".dgn").length }; });
@@ -226,7 +232,7 @@ export async function run(app) {
   {
     const seg = await app.measure("modal: foco, Esc, Fechar, fundo e retorno de foco", async () => {
       const hid0 = await hidNow();
-      await ev(() => { let b = document.getElementById("dgx-opener"); if (!b) { b = document.createElement("button"); b.id = "dgx-opener"; b.textContent = "abrir"; b.style.cssText = "position:fixed;left:4px;bottom:4px;z-index:5"; document.body.appendChild(b); } b.focus(); window.__d0 = AppData.allDiagrams("loja")[0]; window.__m = DiagramEmbed.modal(window.__d0, {}); });
+      await ev(() => { let b = document.getElementById("dgx-opener"); if (!b) { b = document.createElement("button"); b.id = "dgx-opener"; b.textContent = "abrir"; b.style.cssText = "position:fixed;left:4px;bottom:4px;z-index:5"; document.body.appendChild(b); } b.focus(); window.__d0 = AppData.allDiagrams("p-armes")[0]; window.__m = DiagramEmbed.modal(window.__d0, {}); });
       await sleep(700);
       const a = await ev(() => { const m = window.__m, r = m.el; return { open: !!r.querySelector(".dge--live .dgn"), role: r.getAttribute("role") || r.querySelector("[role=dialog]")?.getAttribute("role") || "", modalAttr: r.querySelector("[aria-modal]")?.getAttribute("aria-modal") || r.getAttribute("aria-modal"), label: !!(r.getAttribute("aria-label") || r.getAttribute("aria-labelledby") || r.querySelector("[aria-labelledby],[aria-label]")), fundoEscondido: [...document.body.children].filter((x) => x !== r && x.getAttribute("aria-hidden") === "true").length, inert: document.querySelectorAll("[inert]").length }; });
       if (!a.open) throw new Error("modal sem diagrama vivo");
@@ -262,7 +268,7 @@ export async function run(app) {
     let info = {};
     const seg = await app.measure("modal: abre e fecha simétrico e interrompível", async () => {
       info = await ev(() => new Promise((resolve) => {
-        const d = AppData.allDiagrams("loja")[0], out = {}, hidN = () => [...document.body.children].filter((x) => x.getAttribute("aria-hidden") === "true").length, sample = (ms, f) => new Promise((r) => { const s = [], t0 = performance.now(); (function tk() { const t = performance.now() - t0; f(s, t); if (t < ms) requestAnimationFrame(tk); else r(s); })(); });
+        const d = AppData.allDiagrams("p-armes")[0], out = {}, hidN = () => [...document.body.children].filter((x) => x.getAttribute("aria-hidden") === "true").length, sample = (ms, f) => new Promise((r) => { const s = [], t0 = performance.now(); (function tk() { const t = performance.now() - t0; f(s, t); if (t < ms) requestAnimationFrame(tk); else r(s); })(); });
         const op = (root) => root ? +getComputedStyle(root).opacity : null;
         (async () => {
           // curva completa: abre, espera, fecha
@@ -375,7 +381,7 @@ export async function run(app) {
       const snap = () => ev(() => { const I = window.__dgi; return { raf: I.raf.size, ro: I.ro, io: I.io, mo: I.mo, tm: I.tm.size, iv: I.iv.size, ls: { ...I.ls } }; });
       await sleep(1500); const a = await snap();
       await mountMany(9, { gap: 80 }); await mountMany(3, { live: true, w: 951, h: 600, gap: 120 }); await sleep(900);
-      await ev(() => { window.__d0 = AppData.allDiagrams("loja")[0]; });
+      await ev(() => { window.__d0 = AppData.allDiagrams("p-armes")[0]; });
       for (let i = 0; i < 3; i++) { await ev(() => { window.__m = DiagramEmbed.modal(window.__d0, {}); }); await sleep(700); await ev(() => window.__m.close()); await sleep(450); }
       const mid = await snap();
       await clearMany(); await sleep(1800);
@@ -414,7 +420,7 @@ export async function run(app) {
     }
   }, 18);
   const modalCycle = () => ev(async (n) => {
-    const d = AppData.allDiagrams("loja")[0];
+    const d = AppData.allDiagrams("p-armes")[0];
     for (let i = 0; i < n; i++) { const m = DiagramEmbed.modal(d, {}); await new Promise((r) => setTimeout(r, 380)); m.close(); await new Promise((r) => setTimeout(r, 400)); }
   }, 30);
   const leak = async (title, warm, fn) => {
@@ -429,11 +435,11 @@ export async function run(app) {
   await app.go("#/"); await sleep(400);
   await leak("50 prévias montadas e desmontadas (2 rodadas, 100 no total)", async () => { await previewCycle(); }, async () => { await previewCycle(); await previewCycle(); });
   await leak("18 abas interativas montadas e desmontadas (2 rodadas)", async () => { await liveCycle(); }, async () => { await liveCycle(); await liveCycle(); });
-  await app.go("#/p/loja/board"); await sleep(600);
+  await app.go("#/p/p-armes/board"); await sleep(600);
   await leak("30 aberturas e fechamentos do modal (2 rodadas, 60 no total)", async () => { await modalCycle(); }, async () => { await modalCycle(); await modalCycle(); });
-  await app.go("#/p/loja/chat"); await sleep(600); await tab("Arquitetura da loja"); await sleep(600);
-  await leak("12 voltas de rotas chat/whiteboard/home com diagramas", async () => { for (const h of ["#/p/loja/chat", "#/p/loja/board", "#/"]) { await app.go(h); await sleep(120); } }, async () => {
-    for (let i = 0; i < 12; i++) for (const h of ["#/p/loja/chat", "#/p/loja/board", "#/"]) { await app.go(h); await sleep(100); }
+  await app.go("#/p/p-armes/chat"); await sleep(600); await tab("Camadas do aplicativo"); await sleep(600);
+  await leak("12 voltas de rotas chat/whiteboard/home com diagramas", async () => { for (const h of ["#/p/p-armes/chat", "#/p/p-armes/board", "#/"]) { await app.go(h); await sleep(120); } }, async () => {
+    for (let i = 0; i < 12; i++) for (const h of ["#/p/p-armes/chat", "#/p/p-armes/board", "#/"]) { await app.go(h); await sleep(100); }
   });
 
   // ───── fim: nada de diagrama vivo, para o repouso do perf.mjs valer ─────

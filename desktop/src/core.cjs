@@ -123,19 +123,19 @@ function createCore(opts) {
 
   /** Sobe o núcleo e espera /api/health. Devolve true se subiu. Nunca lança. */
   async function start() {
-    if (process.env.ARMES_NO_CORE === "1") { log("info", "desligado (ARMES_NO_CORE=1): app em modo demonstração"); emit({ state: "off", url: null }); return false; }
+    if (process.env.ARMES_NO_CORE === "1") { log("info", "desligado (ARMES_NO_CORE=1): app abre sem o núcleo (só o aviso de ligação)"); emit({ state: "off", url: null }); return false; }
     try {
       loc = locate(app, appRoot);
-      if (loc.error) { log("error", "não vou subir o núcleo: " + loc.error + ". O app abre em modo demonstração."); emit({ state: "off", url: null, reason: loc.error }); return false; }
+      if (loc.error) { log("error", "não vou subir o núcleo: " + loc.error + ". O app abre só com o aviso de ligação."); emit({ state: "off", url: null, reason: loc.error }); return false; }
       port = await freePort();
       const t0 = Date.now();
       const ok = await boot();
       if (ok) { log("info", `no ar em ${url} (pid ${child && child.pid}, ${Date.now() - t0} ms)`); emit({ state: "up", url }); return true; }
-      log("error", "o núcleo não respondeu em /api/health; o app abre em modo demonstração (sem núcleo)." + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
+      log("error", "o núcleo não respondeu em /api/health; o app abre sem núcleo (só o aviso de ligação)." + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
       emit({ state: "off", url: null, reason: "sem resposta" });
       return false;
     } catch (e) {
-      log("error", "falha ao subir o núcleo: " + (e && e.message) + ". O app abre em modo demonstração.");
+      log("error", "falha ao subir o núcleo: " + (e && e.message) + ". O app abre só com o aviso de ligação.");
       killChild(); url = null;
       emit({ state: "off", url: null, reason: String(e && e.message) });
       return false;

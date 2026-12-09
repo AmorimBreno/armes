@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import puppeteer from "puppeteer-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -67,6 +67,19 @@ const AUDIT = `(() => {
   return { overlaps: out.slice(0, 40), clipped: clipped.slice(0, 20), offscreen: off, textCount: items.length };
 })()`;
 
+/** id do projeto "Armes" que o importador (tools/seed-armes/importar.ts) grava no perfil de teste */
+export const ARMES_ID = "p-armes";
+const ROOT = resolve(DESKTOP, "..");
+/** Roda o importador do Armes contra <userData>/armes.db (idempotente). Usa o tsx da raiz, como o núcleo em desenvolvimento. */
+export function seedArmes(userData) {
+  const loader = join(ROOT, "node_modules", "tsx", "dist", "loader.mjs");
+  const script = join(ROOT, "tools", "seed-armes", "importar.ts");
+  const r = spawnSync(process.execPath, ["--no-warnings", "--import", pathToFileURL(loader).href, script, "--db", join(userData, "armes.db"), "--json"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, ARMES_MODE: "demo" } });
+  if (r.status !== 0) throw new Error("O importador do Armes falhou no perfil de teste:\n" + (r.stderr || r.stdout || "").slice(-2000));
+  const line = String(r.stdout).trim().split(/\r?\n/).pop();
+  return JSON.parse(line);
+}
+
 export async function launch(opts = {}) {
   const { size = [1920, 1080], route = "components/app/app.html#/", theme, dsf = 1, label = "run", visible = true, extraArgs = [] } = opts;
   const port = await freePort();
@@ -74,9 +87,14 @@ export async function launch(opts = {}) {
   const ownData = !opts.userData;
   const userData = opts.userData ? resolve(opts.userData) : mkdtempSync(join(tmpdir(), "armes-test-"));
   mkdirSync(userData, { recursive: true });
+  // O app não tem projetos de exemplo: o perfil de teste recebe o projeto "Armes" pelo importador opcional (id ARMES_ID). opts.seed === false pula.
+  if (opts.seed !== false) seedArmes(userData);
   const exe = opts.exe || process.env.ARMES_EXE; // ARMES_EXE aponta para o Armes.exe empacotado: testa o executável de verdade
   const electron = exe || require("electron"); // caminho do binário
   const env = { ...process.env, ARMES_TEST: "1", ARMES_USER_DATA: userData, ARMES_WINDOW_SIZE: `${size[0]}x${size[1]}`, ARMES_ROUTE: route, ARMES_DSF: String(dsf) };
+  // Teste nunca gasta API: o núcleo roda em modo demonstração e não herda chave nenhuma do ambiente.
+  env.ARMES_MODE = "demo";
+  for (const k of ["OPENROUTER_API_KEY", "ARMES_OPENROUTER_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) delete env[k];
   // opts.offscreen (ou ARMES_OFFSCREEN=1 no ambiente): renderiza fora da tela, sem janela de verdade. Para testes de lógica/layout quando outro programa (um jogo em tela cheia) minimiza as janelas;
   // NÃO serve para medir desempenho (sem GPU/composição reais).
   if (opts.offscreen) env.ARMES_OFFSCREEN = "1";

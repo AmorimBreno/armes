@@ -44,6 +44,16 @@ Mapeamento tipo → bancadas: `BANCADAS_DO_TIPO` em `src/projects/manager.ts` (`
 
 A instância projeto × bancada mora na tabela `project_benches` (estado, etapas, agentes, decisões, arquivos, diagramas, pergunta pendente, snapshots). Bancadas do tipo sem definição na biblioteca entram com `definida: false` e não iniciam. Iniciar uma bancada (`POST /api/projects/:id/benches/:bid/start`) roda o agente principal numa sessão própria do núcleo, com `system` = `promptDoAgente`, ferramentas do papel e `writePaths` = `gravarEm`, e tira snapshot da pasta do projeto antes e depois (restaurar: `POST .../benches/:bid/restore`). O agente pode apresentar diagramas com um bloco ```diagrama na saída (instrução no `system`). Detalhes: docs/API.md.
 
+## Editar, criar e versionar (aba Configurar e Configurações > Bancadas)
+
+- **Duas bibliotecas**: as embutidas (`bancadas/` do repositório, somente leitura) e as do usuário (`<dados>/bancadas`, gravadas pelo editor). Uma bancada do usuário com o mesmo id de uma embutida a **sobrepõe**: editar uma bancada do Armes grava a sua cópia e é ela que vale dali em diante, para todos os projetos que referenciam o id. Para voltar à do Armes, apague a pasta da cópia em `<dados>/bancadas/<id>` (o app relê ao subir).
+- **Criar**: "Nova bancada" (em branco, com um agente principal implementador gravando em `src/**` e `test/**`) ou "Duplicar" (cópia com outro id, versão 1). Uma bancada nova fica na biblioteca; os projetos usam as do mapeamento `BANCADAS_DO_TIPO`, então uma nova só entra num projeto quando o mapeamento (ou um id sobreposto) aponta para ela.
+- **Validar**: o editor grava numa pasta temporária e passa pelo mesmo carregador da biblioteca (um principal, sem `chefe`, `gravarEm` relativo, prompts até 8000 caracteres, etapas de 1 a 200 caracteres, campos desconhecidos recusados). Só depois troca o arquivo, de forma atômica.
+- **Versões**: editar uma bancada usada por projetos pede a escolha: aplicar a todos (vale já) ou criar uma nova versão (`versao` + 1; a anterior vai para `versoes/<n>/` e as instâncias que já rodaram ficam presas nela, `versaoFixa`). Instâncias ainda paradas seguem a nova.
+- **Agentes**: papel, nível, modelo fixo (vale se estiver no catálogo), ferramentas (padrão do papel, todas, só leitura ou escolhidas), `gravarEm`, principal e prompt. Skills por agente são do registro (Configurações > Skills) e valem na hora.
+- **Técnicas por bancada** (`tecnicas: [ids]`): comandos, MCP, verificador, perfil de agente e perfil de ferramentas. Regras em docs/API.md, "Configurar a bancada".
+- **Propostas**: o agente principal pode propor um especialista (`propor_agente`); aprovado, entra na definição pelo mesmo validador, nunca como principal, com `gravarEm` dentro do que o principal já grava (ou `.scratch/**`).
+
 ## Segurança da biblioteca
 
 `skills.dir` precisa ficar dentro da biblioteca; o manifesto ECC adulterado recusa a bancada; ids, caminhos e `gravarEm` são validados com mensagem clara.

@@ -29,13 +29,13 @@ export async function run(app) {
     await sleep(3200);
     await app.page.click("[data-input]"); await app.page.keyboard.type("oi"); await app.page.keyboard.press("Enter"); await sleep(2200);
   };
-  await app.go("#/p/loja/chat"); await sleep(600);
+  await app.go("#/p/p-armes/chat"); await sleep(600);
   // a 1a mensagem com diagrama da sessão paga estilo/layout a frio (quadros de ~170 ms SEM script, medidos com
   // long-animation-frame, iguais com os blobs pausados): é do chat/diagrama, não dos blobs. Passa uma vez antes, só
   // para registrar (não entra nos limites); a medição que vale é a seguinte, a quente.
   const frio = await app.measure("chat a frio", conversa);
   console.log(`    chat a frio (informativo, fora dos limites: custo do 1o diagrama do chat, sem script, igual com blobs pausados): quadro máx ${frio.frames.maxMs} ms, >50 ms: ${frio.frames.over50ms}, perdidos ${frio.frames.dropPct}%`);
-  await app.go("#/"); await sleep(400); await app.go("#/p/loja/chat"); await sleep(600);
+  await app.go("#/"); await sleep(400); await app.go("#/p/p-armes/chat"); await sleep(600);
   segments.push(await app.measure("chat: blob pensa, digita e volta a parar", conversa));
   const labels = await ev(() => [...document.querySelectorAll(".ab")].map((e) => e.getAttribute("aria-label")));
   if (labels.length !== 2 || labels.some((l) => !/, /.test(l || ""))) flag(segments[segments.length - 1], "blobs do chat sem rótulo acessível: " + JSON.stringify(labels));
@@ -59,7 +59,7 @@ export async function run(app) {
   if (difMed > 1) flag(segChat, `os 2 blobs do chat parado somam ${difMed} ponto(s) de CPU sobre a mesma página sem o laço (diferenças: ${dif.join(", ")})`);
   segments.push(segChat);
 
-  await app.go("#/p/loja/board"); await sleep(600);
+  await app.go("#/p/p-armes/board"); await sleep(600);
   segments.push(await app.measure("whiteboard: botão do chat abre e fecha 6x", async () => {
     for (let i = 0; i < 6; i++) { await app.page.click("#cbtn"); await sleep(420); }
   }));
@@ -180,7 +180,7 @@ export async function run(app) {
     await sleep(350); await clear(); await sleep(80);
   }
   // e o ciclo de rotas do app (cada rota monta e destrói blobs do chat)
-  for (let i = 0; i < 12; i++) for (const h of ["#/p/loja/chat", "#/p/loja/board", "#/"]) { await app.go(h); await sleep(90); }
+  for (let i = 0; i < 12; i++) for (const h of ["#/p/p-armes/chat", "#/p/p-armes/board", "#/"]) { await app.go(h); await sleep(90); }
   await sleep(600);
   const fst = await stats();
   growth.push({ name: "8 x criar e destruir 100 blobs + 12 voltas de rotas", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });

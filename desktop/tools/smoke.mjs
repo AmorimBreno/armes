@@ -2,7 +2,7 @@
 //   node tools/smoke.mjs            (1920x1080, tema claro)
 //   node tools/smoke.mjs --dark     (tema escuro)
 //   node tools/smoke.mjs --size=2560x1440
-import { launch, line, sleep } from "./harness.mjs";
+import { ARMES_ID, launch, line, sleep } from "./harness.mjs";
 
 const argv = process.argv.slice(2);
 const dark = argv.includes("--dark");
@@ -25,7 +25,7 @@ try {
   await app.shot("home"); await check("home");
   const first = await app.page.evaluate(() => document.querySelector(".folder__select")?.getAttribute("href"));
   console.log("  primeiro projeto:", first);
-  for (const [name, hash] of [["novo", "#/new"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["cfg-ferramentas", "#/settings/ferramentas"], ["cfg-tecnicas", "#/settings/tecnicas"], ["chat", first || "#/p/loja/chat"], ["whiteboard", (first || "#/p/loja/chat").replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
+  for (const [name, hash] of [["novo", "#/new"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["cfg-ferramentas", "#/settings/ferramentas"], ["cfg-tecnicas", "#/settings/tecnicas"], ["chat", first || `#/p/${ARMES_ID}/chat`], ["whiteboard", (first || `#/p/${ARMES_ID}/chat`).replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
     await app.go(hash); await sleep(400); await app.settle(400);
     await app.shot(name); await check(name);
   }

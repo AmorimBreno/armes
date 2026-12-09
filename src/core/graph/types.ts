@@ -70,6 +70,10 @@ export interface TaskNode extends NodeBase {
   writePaths?: string[];
   /** conferência automática: ao encerrar, o Armes roda `command` na pasta do projeto; se falhar, devolve a saída ao agente (até `maxAttempts`, padrão 3) */
   check?: { command: string; maxAttempts?: number };
+  /** parâmetros do laço vindos de uma técnica `perfil-agente` (docs/TECNICAS.md); ausentes = AGENT_PROFILE_V17 */
+  perfil?: { truncateChars?: number; verifyBeforeStop?: number; defaultMaxTurns?: number; verifyResult?: boolean; stablePrefix?: boolean; richTools?: boolean; parity?: boolean };
+  /** descrições das ferramentas vindas de uma técnica `tool-perfil` (substituem as do perfil) */
+  descricoes?: Partial<Record<ToolName, string>>;
   next?: string | null;
 }
 

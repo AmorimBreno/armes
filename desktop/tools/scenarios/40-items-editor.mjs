@@ -10,7 +10,7 @@ export async function run(app) {
   const mod = async (key, shift) => { await kb.down("Control"); if (shift) await kb.down("Shift"); await kb.press(key); if (shift) await kb.up("Shift"); await kb.up("Control"); };
   const shiftArrows = async (n, key = "ArrowRight") => { await kb.down("Shift"); for (let i = 0; i < n; i++) await kb.press(key); await kb.up("Shift"); };
 
-  await app.go("#/p/loja/board"); await sleep(1200); await app.settle();
+  await app.go("#/p/p-armes/board"); await sleep(1200); await app.settle();
 
   // ───────── prepara: a anotação do quadro recebe um documento de 260 blocos ─────────
   const nBlocks = await P.evaluate(() => {

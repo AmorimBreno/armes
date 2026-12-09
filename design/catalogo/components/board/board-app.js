@@ -4,7 +4,8 @@
    imagens importadas viram data URL reduzida em vez de blob: e cada salvamento avisa AppData 'board-saved' para o draft-store.js gravar no disco).
    Preenche 100% do contêiner. Sem IDs globais (várias montagens possíveis); destroy() remove listeners e peças.
    Depende (globais, carregados antes): ArmesMotion, ArmesIcons, ArmesBlackhole, WCards, WStacks; opcionais: AppData, DiagramEmbed.
-   Estado por projeto em memória: AppData.get(projectId).board. Eventos: ouve AppData 'diagram' e 'open-diagram';
+   Estado por projeto: AppData.get(projectId).board (o app carrega e grava no núcleo: core-link.js, GET/PUT /api/projects/:id/board;
+   cada salvamento avisa AppData 'board-saved' { projectId, board, draft }). Eventos: ouve AppData 'diagram' e 'open-diagram';
    emite AppData 'board-selection' {projectId, items:[{id,title}]}. Barra de ferramentas embaixo, cantos de cima livres.
    Barra de ferramentas = a de components/chrome/toolbar-blob-menu.html (cópia, prefixo bt-). Sem rede, sem IA. */
 (function () {
@@ -1203,7 +1204,6 @@
 
     /* ════════ Anotação: editor em painel centrado (NotionEditor + NotionFormat) ════════ */
     const emptyPageDoc = () => (window.NotionEditor && NotionEditor.emptyDoc ? NotionEditor.emptyDoc() : { blocks: [{ id: 'b-' + Date.now().toString(36), type: 'p', html: '' }] });
-    function sampleDocFor() { return window.NotionEditor && NotionEditor.sampleDoc ? NotionEditor.sampleDoc() : { blocks: [{ id: 'b1', type: 'h1', html: 'Plano de lançamento' }, { id: 'b2', type: 'p', html: 'Reunir as fotos, fechar o frete e publicar a vitrine.' }] }; }
     function createPage() {
       if (pageEd) return;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
@@ -2208,7 +2208,7 @@
     function save() {
       clearTimeout(saveT); saveT = 0; const p = proj(); if (!p || dead) return;
       p.board = serialize();
-      if (isDraft && AD) AD.emit('board-saved', { projectId, board: p.board });   /* o draft-store.js leva para o disco */
+      if (AD) AD.emit('board-saved', { projectId, board: p.board, draft: isDraft });   /* Rascunho: draft-store.js leva para o disco; projeto: core-link.js leva para o núcleo (PUT /api/projects/:id/board) */
     }
     function saveSoon() { if (dead || saveT || !proj()) return; saveT = setTimeout(save, 350); }
     const mkItem = (sv) => { const it = { id: sv.id, kind: sv.kind, spec: clone(sv.spec), w: sv.w, h: 0, x: sv.x, y: sv.y, rot: sv.rot, el: null, packed: sv.packed, color: sv.color || null, fmt: sv.fmt || null, corner: sv.corner || null }; it.title = titleOf(it); return it; };
@@ -2224,25 +2224,12 @@
       b.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(R, so.type, clone(so.p), g); o.dx = so.dx; o.dy = so.dy; renderObj(o); });
       R.setView(b.pan.x, b.pan.y, b.z);
     }
-    /* projeto de exemplo (loja): alguns itens para o quadro não nascer vazio */
-    function seed() {
-      const z = winZoom(), ox = Math.max(70, (vp.clientWidth - 1020 * z) / 2), oy = 90;
-      const put = (kind, spec, x, y, over) => { const it = newItem(kind, spec, over); it.x = ox + x * z; it.y = oy + y * z; R.items.push(it); R.mount(it, { keep: true }); return it; };
-      put('note', { color: 'yellow', title: 'Para a vitrine', lines: [{ t: 'Fotografar as canecas', done: true }, { t: 'Definir o frete' }, { t: 'Escrever as descrições' }] }, 0, 10, { rot: -2 });
-      put('note', { color: 'green', title: 'Pagamento', lines: [{ t: 'Pix na finalização' }, { t: 'Cartão: depois' }] }, 20, 215, { rot: 1.5 });
-      put('doc', { title: 'Briefing da loja', sub: 'Cerâmica artesanal', lines: ['Público: quem [[valoriza peças feitas à mão]].', 'Entrega para todo o Brasil.'], footer: 'Briefing', tag: '1 pág' }, 270, 0, { rot: 1 });
-      put('photo', { kind: 'meadow', alt: 'Ateliê ao fim do dia' }, 530, 30, { rot: -1.5 });
-      put('page', { title: 'Plano de lançamento', doc: sampleDocFor() }, 270, 340, { rot: -1 });
-      const f = createFolder({ at: { x: ox + 770 * z, y: oy + 200 * z }, items: [newItem('photo', { kind: 'cat', alt: 'Gato do ateliê' }), newItem('doc', { title: 'Lista de preços', sub: 'Rascunho', lines: ['Caneca: R$ 48', 'Prato: R$ 72'], footer: 'Preços', tag: '1 pág' })] });
-      f.titulo = 'Referências'; f.el.wsUpdate({ titulo: f.titulo, subtitulo: subtitle(f), itens: f.items.map(stackItem), bump: false });
-    }
-
     if (AD && projectId && !isDraft) {
       offs.push(AD.on('diagram', (e) => { if (e && e.projectId === projectId && e.diagram) { const t = addDiagramTile(Object.assign({ benchId: e.benchId }, e.diagram)); if (t) focusDiagram(e.diagram.id); } }));
       offs.push(AD.on('open-diagram', (e) => { if (e && e.projectId === projectId) focusDiagram(e.diagramId); }));
     }
-    const prev = proj(); let seeded = false;
-    if (prev && prev.board && prev.board.v === 1) restore(prev.board); else if (prev && projectId === 'loja') { seed(); seeded = true; }
+    const prev = proj(); const seeded = false;   /* sem quadro de exemplo: projeto sem quadro gravado começa vazio */
+    if (prev && prev.board && prev.board.v === 1) restore(prev.board);
     if (AD && projectId && !isDraft) AD.allDiagrams(projectId).forEach((d) => addDiagramTile(d, { quiet: true, auto: true }));
     if (seeded) { R.fit(); R.world.classList.remove('is-fly'); }
     /* quadro novo (semeado, ou só com as peças de diagrama do projeto) e ainda sem mão do usuário: o chat, quando aberto, reenquadra uma vez na área livre */
