@@ -1,96 +1,56 @@
-/* Armes · ícones por tipo de arquivo (árvore, lista de arquivos da bancada e abas de arquivo).
-   Cada tipo é uma folha preenchida com a cantoneira dobrada, na cor da família e com a sigla do tipo.
-   Só usa os tokens de cor do design (--a-*, --on-accent); a sigla fica em --on-accent, que o design já garante legível sobre elas.
+/* Armes · ícones de arquivo e de pasta (árvore, lista de arquivos da bancada, abas).
+   Usa o Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme, MIT), vendorizado em
+   design/catalogo/vendor/material-icons (veja o LEIA-ME de lá). O mapa extensão/nome → ícone é material-map.js, gerado por
+   tools/material-icons/gerar.mjs. Mesma ordem de busca do tema: nome exato do arquivo, depois a extensão mais longa
+   ("a.test.ts" tenta "test.ts" e depois "ts"), senão o ícone de arquivo padrão. Pastas: nome exato (src, test, docs...) ou a pasta padrão.
    API:
-     FileIcons.html(caminho, tamanho = 18) → string SVG (aria-hidden; o nome do arquivo continua ao lado)
-     FileIcons.kind(caminho)              → { id, rotulo, sigla, cor } (rotulo em português, para dicas e testes)
-   Para um tipo novo: acrescente uma linha em TIPOS (extensões) ou em NOMES (nomes exatos, minúsculos). */
+     FileIcons.html(caminho, tamanho = 18)  → <img> do arquivo (decorativo; o nome do arquivo continua ao lado)
+     FileIcons.folder(nome, tamanho = 18)   → par de <img> da pasta (fechada e aberta); o CSS mostra o certo pela classe .is-open do item
+     FileIcons.kind(caminho)                → { icone } nome do ícone do Material (para testes)
+     FileIcons.folderKind(nome)             → { fechada, aberta }
+   Sem material-map.js carregado, devolve um ícone neutro em vez de quebrar. */
 (function (g) {
   "use strict";
 
-  const COR = { azul: "--a-blue", verde: "--a-green", laranja: "--a-orange", vermelho: "--a-red", violeta: "--a-violet", amarelo: "--a-yellow" };
+  const script = document.currentScript;
+  const BASE = script && script.src ? new URL("../../vendor/material-icons/icons/", script.src).href : "../../vendor/material-icons/icons/";
+  const M = () => g.MaterialMap || null;
 
-  /* id → [rótulo, sigla, cor ("neutro" usa o cinza dos botões de ícone), extensões] */
-  const TIPOS = {
-    markdown: ["Markdown", "MD", "azul", ["md", "markdown", "mdx"]],
-    javascript: ["JavaScript", "JS", "amarelo", ["js", "mjs", "cjs", "jsx"]],
-    typescript: ["TypeScript", "TS", "azul", ["ts", "tsx", "mts", "cts"]],
-    python: ["Python", "PY", "verde", ["py", "pyw", "pyi", "ipynb"]],
-    json: ["JSON", "{}", "laranja", ["json", "jsonc", "json5", "geojson"]],
-    html: ["HTML", "HTML", "laranja", ["html", "htm"]],
-    css: ["CSS", "CSS", "violeta", ["css", "scss", "sass", "less"]],
-    yaml: ["YAML", "YML", "vermelho", ["yml", "yaml"]],
-    config: ["Configuração", "CFG", "neutro", ["toml", "ini", "cfg", "conf", "env", "properties", "editorconfig"]],
-    shell: ["Script de shell", "SH", "neutro", ["sh", "bash", "zsh", "ps1", "bat", "cmd", "fish"]],
-    sql: ["SQL", "SQL", "violeta", ["sql", "psql"]],
-    banco: ["Banco de dados", "DB", "violeta", ["db", "sqlite", "sqlite3", "mdb"]],
-    go: ["Go", "GO", "azul", ["go", "mod", "sum"]],
-    rust: ["Rust", "RS", "laranja", ["rs"]],
-    java: ["Java", "JV", "vermelho", ["java", "kt", "kts", "gradle"]],
-    c: ["C e C++", "C", "azul", ["c", "h", "cpp", "hpp", "cc", "cxx", "ino"]],
-    csharp: ["C#", "C#", "violeta", ["cs", "csproj", "sln"]],
-    php: ["PHP", "PHP", "violeta", ["php"]],
-    ruby: ["Ruby", "RB", "vermelho", ["rb", "gemspec", "rake"]],
-    swift: ["Swift", "SW", "laranja", ["swift"]],
-    texto: ["Texto", "TXT", "neutro", ["txt", "text", "rtf"]],
-    log: ["Registro", "LOG", "neutro", ["log"]],
-    csv: ["Planilha", "CSV", "verde", ["csv", "tsv", "xlsx", "xls", "ods"]],
-    pdf: ["PDF", "PDF", "vermelho", ["pdf"]],
-    imagem: ["Imagem", "IMG", "verde", ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"]],
-    dados: ["Dados", "XML", "laranja", ["xml", "xsd", "plist", "csproj"]],
-    hardware: ["Projeto de placa", "PCB", "verde", ["kicad_pro", "kicad_sch", "kicad_pcb", "sch", "brd", "gbr", "bom"]],
-    compactado: ["Arquivo compactado", "ZIP", "neutro", ["zip", "tar", "gz", "tgz", "7z", "rar"]],
-    trava: ["Trava de dependências", "LOCK", "neutro", ["lock"]]
-  };
-  /* nomes exatos (minúsculos) que valem mais que a extensão */
-  const NOMES = {
-    "package.json": ["Dependências do Node", "NPM", "vermelho"],
-    "package-lock.json": ["Trava de dependências", "LOCK", "neutro"],
-    "tsconfig.json": ["Configuração do TypeScript", "TS", "azul"],
-    "dockerfile": ["Docker", "DK", "azul"],
-    "docker-compose.yml": ["Docker", "DK", "azul"],
-    "docker-compose.yaml": ["Docker", "DK", "azul"],
-    ".gitignore": ["Git", "GIT", "laranja"],
-    ".gitattributes": ["Git", "GIT", "laranja"],
-    "readme.md": ["Leia-me", "MD", "azul"],
-    "license": ["Licença", "LIC", "neutro"],
-    "licence": ["Licença", "LIC", "neutro"],
-    "makefile": ["Makefile", "MK", "neutro"],
-    ".env": ["Variáveis de ambiente", "ENV", "neutro"]
-  };
-  const PADRAO = ["Arquivo", "", "neutro"];
-  const PASTA_PADRAO = ["Pasta", "", "neutro"];
-
-  const porExt = {};
-  Object.keys(TIPOS).forEach((id) => TIPOS[id][3].forEach((e) => { if (!porExt[e]) porExt[e] = id; }));
-
-  function kind(caminho) {
-    const nome = String(caminho || "").split(/[\\/]/).pop().toLowerCase();
-    if (NOMES[nome]) { const n = NOMES[nome]; return { id: "nome:" + nome, rotulo: n[0], sigla: n[1], cor: n[2] }; }
-    const partes = nome.split(".");
-    // ".env.local" e "algo.test.ts": vale a última extensão; arquivos só com ponto no início (".env") caem em NOMES ou na extensão
-    const ext = partes.length > 1 ? partes[partes.length - 1] : (nome.startsWith(".") ? nome.slice(1) : "");
-    const id = porExt[ext];
-    if (id) { const t = TIPOS[id]; return { id, rotulo: t[0], sigla: t[1], cor: t[2] }; }
-    return { id: "arquivo", rotulo: PADRAO[0], sigla: PADRAO[1], cor: PADRAO[2] };
-  }
-
-  const corCss = (c) => (c === "neutro" ? "var(--icon-btn-fg)" : "var(--a-" + { azul: "blue", verde: "green", laranja: "orange", vermelho: "red", violeta: "violet", amarelo: "yellow" }[c] + ")");
+  const arquivoDe = (id) => { const m = M(); return (m && m.arquivos && m.arquivos[id]) || id; };
+  const url = (id) => BASE + encodeURIComponent(arquivoDe(id)) + ".svg";
   const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  /* Folha 24×24: corpo arredondado com a quina superior direita cortada e a cantoneira dobrada em tom mais escuro. */
-  function html(caminho, tamanho) {
-    const k = kind(caminho), s = tamanho || 18, cor = corCss(k.cor);
-    const neutro = k.cor === "neutro";
-    const texto = neutro ? "var(--ink-inverse)" : "var(--on-accent)";
-    const sig = k.sigla;
-    const fs = sig.length <= 2 ? 8.6 : sig.length === 3 ? 6.9 : 5.6;
-    return '<svg class="fi fi--' + escAttr(k.id.replace(/[^a-z0-9-]/g, "-")) + '" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-      + '<path d="M6 2.5h8.2c.4 0 .8.16 1.06.44l4.8 4.8c.28.28.44.66.44 1.06V19.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z" fill="' + cor + '"/>'
-      + '<path d="M14.2 2.5v4.3a2 2 0 0 0 2 2h4.3" fill="#000" fill-opacity=".22"/>'
-      + (sig ? '<text x="12" y="17.2" text-anchor="middle" font-family="var(--font-mono, ui-monospace, monospace)" font-size="' + fs + '" font-weight="800" fill="' + texto + '">' + escAttr(sig) + '</text>' : "")
-      + "</svg>";
+  function kind(caminho) {
+    const m = M();
+    if (!m) return { icone: "file" };
+    const nome = String(caminho || "").split(/[\\/]/).pop().toLowerCase();
+    if (m.fileNames[nome]) return { icone: m.fileNames[nome] };
+    const partes = nome.split(".");
+    for (let i = 1; i < partes.length; i++) {
+      const ext = partes.slice(i).join(".");
+      if (m.fileExtensions[ext]) return { icone: m.fileExtensions[ext] };
+    }
+    return { icone: m.file };
   }
 
-  g.FileIcons = { html, kind, tipos: Object.keys(TIPOS) };
+  function folderKind(nome) {
+    const m = M();
+    if (!m) return { fechada: "folder", aberta: "folder-open" };
+    const n = String(nome || "").toLowerCase();
+    return { fechada: m.folderNames[n] || m.folder, aberta: m.folderNamesOpen[n] || m.folderOpen };
+  }
+
+  const img = (id, s, cls) => '<img class="fi ' + cls + '" src="' + escAttr(url(id)) + '" width="' + s + '" height="' + s + '" alt="" decoding="async" draggable="false">';
+
+  function html(caminho, tamanho) {
+    const s = tamanho || 18, k = kind(caminho);
+    return img(k.icone, s, "fi--arquivo");
+  }
+
+  function folder(nome, tamanho) {
+    const s = tamanho || 18, k = folderKind(nome);
+    return img(k.fechada, s, "fi--pasta-fechada") + img(k.aberta, s, "fi--pasta-aberta");
+  }
+
+  g.FileIcons = { html, folder, kind, folderKind, url };
 })(window);

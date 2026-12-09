@@ -1,0 +1,4 @@
+/* Armes · ícones de arquivo e de pasta (file-icons.js). A pasta traz duas imagens; a classe .is-open do item escolhe a certa. */
+.fi { display: inline-block; flex: none; vertical-align: middle; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.cv-titem:not(.is-open) > .cv-trow .fi--pasta-aberta,
+.cv-titem.is-open > .cv-trow .fi--pasta-fechada { display: none; }
