@@ -147,11 +147,11 @@
     if (D.live) {   // modo real: no lugar do aviso de demonstração, o estado da chave e da ligação com o núcleo
       const note = $("#demo-note");
       const paintNote = () => {
-        const down = D.conn && D.conn.state === "down", h = D.health, demo = h && h.mode === "demo";
+        const down = D.conn && D.conn.state === "down", h = D.health, demo = h && h.semChave === true;
         note.hidden = !down && !demo;
         note.classList.toggle("demo-note--warn", !!down);
         note.innerHTML = down ? `${ico("warning", 16)}<span>${esc(D.conn.error || "Sem conexão com o núcleo do Armes.")}</span>`
-          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, as respostas da IA são simuladas (modo demonstração). <a class="demo-note__go" href="#/settings">Adicionar chave</a></span>` : "";
+          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, a IA não responde. <a class="demo-note__go" href="#/settings">Adicionar chave</a></span>` : "";
       };
       paintNote(); cleanup.push(D.on("health", paintNote), D.on("conn", paintNote));
       D.core.refresh();
@@ -281,7 +281,7 @@
   const keyApi = () => (window.armesDesktop && window.armesDesktop.key) || null;
   const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
         <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
-        <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? As respostas da IA voltam a ser simuladas.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
+        <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? A IA deixa de responder até você adicionar outra chave.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
   /* abas: Geral (tema, chave, atalhos, uso, arquivados) e as do núcleo (settings-view.js: Modelos, Skills, Ferramentas, Técnicas).
      Rota #/settings/<aba>; trocar de aba não remonta a tela (o foco fica na aba). */
   const ST_TABS = () => [["geral", "Geral", "settings"]].concat(window.SettingsView ? SettingsView.TABS : []);
@@ -374,7 +374,7 @@
       $("#key-ch").onclick = async () => {
         const FR = window.ArmesFirstRun; if (!FR) return;
         const btn = $("#key-ch"); await FR.open({ replace: hasKey }); await paintKey();
-        if (D.live) D.core.health();   // o processo principal repassa a chave ao núcleo: o aviso de "respostas simuladas" acompanha
+        if (D.live) D.core.health();   // o processo principal repassa a chave ao núcleo: o aviso de chave ausente acompanha
         if (!gone && document.activeElement === document.body) (btn.isConnected ? btn : $("#main")).focus({ preventScroll: true });
       };
       $("#key-y").onclick = async () => {

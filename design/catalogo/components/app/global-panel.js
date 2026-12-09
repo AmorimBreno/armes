@@ -136,7 +136,7 @@
     if (!core) { lvl = "err"; txt = G.error || "Sem ligação com o núcleo do Armes."; }
     else if (st.err) { lvl = "err"; txt = st.err; }
     else if (AD.conn && AD.conn.state === "down") { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
-    else if (AD.health && AD.health.mode === "demo") { lvl = "info"; txt = "Modo demonstração: o chat global responde pelo resumo de estado de cada projeto, sem usar modelo."; }
+    else if (AD.health && AD.health.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde. Adicione a chave nas Configurações."; }
     noteEl.hidden = !lvl; noteEl.className = "gp-note" + (lvl ? " is-" + lvl : ""); noteEl.setAttribute("role", lvl === "err" ? "alert" : "status");
     noteEl.innerHTML = lvl ? ico(lvl === "err" ? "warning" : "info", 14) + "<span>" + esc(txt) + "</span>" : "";
     suggEl.innerHTML = (G.messages && G.messages.length ? [] : SUGG).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (G.busy || !core ? " disabled" : "") + ">" + esc(s) + "</button>").join("");

@@ -59,7 +59,7 @@
       if (closing) return; closing = true;
       root.classList.remove("is-in");
       document.removeEventListener("keydown", onKey, true);
-      if (result === "saved" && g.AppData && g.AppData.core) setTimeout(() => g.AppData.core.health(), 400);   // modo real: o aviso de respostas simuladas some quando o núcleo recebe a chave
+      if (result === "saved" && g.AppData && g.AppData.core) setTimeout(() => g.AppData.core.health(), 400);   // modo real: o aviso de chave ausentes some quando o núcleo recebe a chave
       setTimeout(() => { root.remove(); current = null; try { if (prevFocus && prevFocus.focus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true }); } catch (e) {} done(result); }, g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
     };
     const finish = (result) => { if (result === "skipped" && !replace) { try { localStorage.setItem(SKIP, "1"); } catch (e) {} } close(result); };

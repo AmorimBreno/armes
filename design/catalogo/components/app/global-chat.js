@@ -314,7 +314,7 @@
       else if (down) { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
       else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
-      else if (h && h.mode === "demo") { lvl = "info"; txt = "Respostas simuladas: sem a chave do OpenRouter, o Armes roda em modo demonstração."; act = '<a href="#/settings">Adicionar chave</a>'; }
+      else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
       const key = lvl + "|" + txt + "|" + act;
       if (key === noteKey) return; noteKey = key;
       noteEl.hidden = !lvl; noteEl.className = "gc-note" + (lvl ? " is-" + lvl : "");

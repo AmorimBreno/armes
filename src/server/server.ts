@@ -157,6 +157,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const hasKey = () => !!apiKey || (llmMode !== "demo" && !!baseEnv.OPENROUTER_API_KEY);
   const llm = new Llm(cfg, mode, { env: envWithKey(apiKey) });
   let llmMode = llm.mode;
+  // Sem chave e sem pedir o demo de propósito (ARMES_MODE=demo), o núcleo NÃO simula respostas: o que precisa de modelo recusa com 409.
+  // O demo explícito segue valendo para testes e demonstrações.
+  const demoExplicito = mode === "demo";
+  const semChave = () => !demoExplicito && !hasKey();
+  const exigeModelo = () => { if (semChave()) throw new HttpError(409, "Adicione a chave do OpenRouter nas Configurações para o Armes responder."); };
   const dbPath = opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db");
   // banco corrompido não derruba a subida: vai para armes.db.corrompido-<ts> e um banco novo nasce (aviso em /api/health)
   const avisos: string[] = [];
@@ -246,7 +251,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
     if (p === "/api/health") {
       only("GET");
-      json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: hasKey(), projects: projects.list(true).length, ...(avisos.length ? { avisos } : {}) });
+      json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: hasKey(), semChave: semChave(), projects: projects.list(true).length, ...(avisos.length ? { avisos } : {}) });
       return true;
     }
     if (p === "/api/config/key") {
@@ -288,6 +293,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       await settingsApi(res, method, p, body, only);
       return true;
     }
+    if (method === "POST" && /^\/api\/projects\/[^/]+\/benches\/[^/]+\/testar$/.test(p)) exigeModelo();
     if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (p === "/api/bancadas") {
@@ -304,7 +310,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       } else if (p === "/api/global/messages" || p === "/api/global/chat") {
         only("GET", "POST");
         if (method === "GET") json(res, 200, { messages: g.messages(), busy: g.isBusy });
-        else json(res, 202, g.send((await body()).text));
+        else { exigeModelo(); json(res, 202, g.send((await body()).text)); }
       } else if (p === "/api/global/decision") {
         only("POST");
         json(res, 200, g.decide(await body()));
@@ -372,6 +378,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "messages":
         only("POST");
         {
+          exigeModelo();
           const b = await body();
           json(res, 202, projects.send(id, b.text, b.bench));
         }
@@ -406,6 +413,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return true;
         }
         const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
+        exigeModelo();
         json(res, 202, await projects.startBench(id, bid!, b.task));
         return true;
       }
@@ -563,6 +571,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return json(res, 415, { error: "use application/json" });
         const body = await readBody(req);
         if (url.pathname === "/api/message") {
+          if (semChave()) return json(res, 409, { error: "Adicione a chave do OpenRouter nas Configurações para o Armes responder." });
           const r = session.send(String(body.text ?? ""));
           return json(res, 202, { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) });
         }

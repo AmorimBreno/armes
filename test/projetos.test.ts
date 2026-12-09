@@ -323,7 +323,7 @@ test("HTTP: rotas de projetos, SSE com Last-Event-ID, chave só local, saúde, b
     assert.equal((await call("GET", "/api/info")).status, 200);
 
     const health = await call("GET", "/api/health");
-    assert.deepEqual(health.body, { ok: true, protocol: 1, mode: "demo", hasKey: false, projects: 0 });
+    assert.deepEqual(health.body, { ok: true, protocol: 1, mode: "demo", hasKey: false, semChave: false, projects: 0 });
 
     const lib = await call("GET", "/api/bancadas");
     assert.deepEqual(lib.body.bancadas.map((b: any) => b.id).sort(), ["api", "banco-de-dados", "esquematico", "firmware", "front-end", "placa", "publicacao"]);
