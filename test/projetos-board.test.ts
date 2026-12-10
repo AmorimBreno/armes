@@ -143,6 +143,13 @@ test("HTTP: GET /api/projects/:id/asset serve imagens da pasta do projeto (token
     assert.equal((await call("GET", `/api/projects/${p.id}/asset?path=../x.png`, undefined, H)).status, 403);
     assert.equal((await call("GET", `/api/projects/${p.id}/asset?path=ref/nada.png`, undefined, H)).status, 404);
     assert.equal((await call("GET", `/api/projects/nao/asset?path=ref/a.png`, undefined, H)).status, 404);
+    // POST: imagem anexada a um cartão da descoberta vai para referencias/ (tipo pelos bytes) e volta pelo GET
+    const up = await call("POST", `/api/projects/${p.id}/asset`, { nome: "Tela inicial.png", dados: png.toString("base64") }, H);
+    assert.equal(up.status, 201);
+    assert.equal(up.body.caminho, "referencias/Tela-inicial.png");
+    assert.equal((await call("GET", `/api/projects/${p.id}/asset?path=${up.body.caminho}`, undefined, H)).status, 200);
+    assert.equal((await call("POST", `/api/projects/${p.id}/asset`, { nome: "x.svg", dados: Buffer.from("<svg/>").toString("base64") }, H)).status, 415);
+    assert.equal((await call("POST", `/api/projects/${p.id}/asset`, { nome: "x.png", dados: png.toString("base64") })).status, 401);
   } finally {
     await srv.close();
   }

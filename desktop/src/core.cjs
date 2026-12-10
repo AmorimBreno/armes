@@ -88,7 +88,7 @@ function createCore(opts) {
       ARMES_PROJECTS_DIR: path.join(data, "projetos"),
       ARMES_PROJECT: process.env.ARMES_PROJECT || path.join(data, "projeto"), // pasta dos agentes com ferramentas (fora da pasta do app)
       ARMES_CORE_TOKEN: token,
-    });
+    }, typeof opts.env === "function" ? opts.env() : {});   // ex.: ARMES_CAPTURA_URL e ARMES_CAPTURA_TOKEN (captura.cjs)
     // a chave só segue por POST, nunca por variável herdada do app: "remover a chave" desliga de fato o modo real.
     // Tira também as chaves de provedores e ferramentas herdadas do ambiente do usuário (o núcleo ainda as ignora
     // quando recebe ARMES_CORE_TOKEN; ver src/server/server.ts, providerEnv).

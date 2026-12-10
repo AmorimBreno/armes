@@ -12,6 +12,7 @@ import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
 import { PROTOCOL_VERSION } from "../core/types.js";
 import { ProjectFileError } from "../projects/files.js";
+import { REFERENCIA_BODY_LIMIT } from "../projects/imagens.js";
 import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manager.js";
 import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
@@ -361,7 +362,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return true;
       case "asset": {
         // imagem da pasta do projeto (o quadro usa <img src>: o token vai em ?token=, como no SSE)
-        only("GET");
+        only("GET", "POST");
+        if (method === "POST") {
+          // imagem anexada a um cartão da descoberta em fases: { nome, dados (base64) } → referencias/<nome>
+          if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
+          json(res, 201, projects.salvarReferencia(id, await readJson(req, REFERENCIA_BODY_LIMIT)));
+          return true;
+        }
         const a = projects.asset(id, url.searchParams.get("path") ?? "");
         res.writeHead(200, { "content-type": a.mime, "content-length": String(a.size), "x-content-type-options": "nosniff", "cache-control": "private, max-age=300" });
         res.end(readFileSync(a.abs));

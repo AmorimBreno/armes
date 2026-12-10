@@ -11,6 +11,7 @@ const draft = require("./draft.cjs");
 const { createCore } = require("./core.cjs");
 const updater = require("./updater.cjs"); // atualizações pelo GitHub Releases (confere SHA-256; só instala com o clique do usuário)
 const artefatos = require("./artefatos.cjs"); // protocolo armes-artefato:// (artefatos HTML isolados)
+const captura = require("./captura.cjs"); // capturar_tela do verificador de design: janela escondida, só para o núcleo
 
 const TEST = process.env.ARMES_TEST === "1";
 const ROOT = path.join(__dirname, "..");
@@ -54,6 +55,7 @@ function saveState() {
 
 let win = null;
 let core = null; // núcleo (servidor do harness) em processo filho: core.cjs
+let cap = null; // servidor de captura de tela (captura.cjs), ou null
 let pageCore = null; // endereço do núcleo que a página aberta recebeu do preload (armes:core:info); muda só ao recarregar
 
 function pickBounds() {
@@ -317,7 +319,8 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     setupSession();
     buildMenu();
     // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre só com o aviso de ligação (sem dados de exemplo).
-    core = createCore({ app, appRoot: ROOT, keystore });
+    cap = await captura.iniciar({ BrowserWindow, session }).catch(() => null);
+    core = createCore({ app, appRoot: ROOT, keystore, env: () => (cap ? { ARMES_CAPTURA_URL: cap.url, ARMES_CAPTURA_TOKEN: cap.token } : {}) });
     core.onStatus((s) => {
       if (win && !win.isDestroyed()) win.webContents.send("armes:core:status", { state: s.state, url: s.url });
       // com a janela aberta, a própria página mostra o aviso com "Reiniciar o núcleo" e "Fechar o Armes" (core-link.js + app.js)
@@ -331,6 +334,6 @@ if (!TEST && !app.requestSingleInstanceLock()) {
   });
   app.on("window-all-closed", () => app.quit());
   // Fechou o app: o núcleo vai junto (se o app morrer sem passar aqui, o core-watchdog.cjs fecha o núcleo pelo stdin).
-  app.on("will-quit", () => { if (core) core.stop(); });
+  app.on("will-quit", () => { if (core) core.stop(); if (cap) cap.stop(); });
   process.on("exit", () => { if (core) core.stop(); });
 }

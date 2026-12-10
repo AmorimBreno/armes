@@ -76,6 +76,16 @@
 .gask__rev[open] summary { color: var(--ink); }
 .gask__rev .md { max-height: 280px; overflow: auto; padding: 0 var(--s-4) var(--s-3); overflow-wrap: anywhere; }
 .gask__said { display: block; margin-top: var(--s-1); color: var(--ink-2); white-space: pre-wrap; }
+.gask__att { display: flex; flex-direction: column; gap: var(--s-2); }
+.gask__attbtn { position: relative; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); cursor: pointer; transition: background var(--dur-2) var(--ease-out); }
+.gask__attbtn:hover { background: var(--surface-3); }
+.gask__attbtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.gask__attbtn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gask__files { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.gask__files:empty { display: none; }
+.gask__file { max-width: 100%; padding: var(--s-1) var(--s-3); border-radius: var(--r-chip); background: var(--surface); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gask__file.is-up { color: var(--ink-2); }
+.gask__file.is-err { color: var(--st-error-fg); white-space: normal; }
 
 /* cartão de diagrama */
 .gdg { display: flex; flex-direction: column; width: 100%; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; text-align: left; transition: background var(--dur-2) var(--ease-out); }

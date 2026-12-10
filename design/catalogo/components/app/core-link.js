@@ -493,6 +493,8 @@
         throw e;
       }
     },
+    /** imagem anexada a um cartão da descoberta: grava em referencias/ e devolve { caminho } para ir em anexos */
+    anexarReferencia(pid, nome, dados) { return call("POST", pathOf(pid, "/asset"), { nome, dados }); },
     async startBench(pid, bid, task) {
       const r = await call("POST", pathOf(pid, "/benches/" + encodeURIComponent(bid) + "/start"), task ? { task } : {});
       const p = AD.get(pid);

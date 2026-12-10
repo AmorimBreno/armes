@@ -206,7 +206,8 @@
       const extra = (a.resumo ? '<div class="gask__sum md">' + mdOf(a.resumo) + "</div>" : "") +
         (a.parecer ? '<details class="gask__rev"><summary>' + ico("check", 14) + "Parecer do verificador de design</summary>" + '<div class="md">' + mdOf(a.parecer) + "</div></details>" : "");
       const head = '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q) + "</span>" + extra;
-      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + "</span></div>";
+      const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
+      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
       const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
       return '<div class="' + cls + (a.kind === "phase" ? " is-phase" : "") + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
         a.opts.map((x) => {
@@ -214,6 +215,7 @@
           return '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '"' + (rec ? ' class="is-rec"' : "") + ">" + esc(x) + (rec ? '<span class="gask__rec">recomendada</span>' : "") + "</button>";
         }).join("") + "</div>" +
         (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="' + (a.kind === "phase" ? "O que ajustar? (opcional para aprovar)" : "Outra resposta…") + '" aria-label="Resposta livre"></textarea>' : "") +
+        (a.anexos ? '<div class="gask__att"><label class="gask__attbtn">' + ico("attach", 16) + '<span>Anexar imagens</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple data-att></label><ul class="gask__files" data-files aria-live="polite"></ul></div>' : "") +
         '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
     }
     function msgInner(m, pop) {
@@ -370,7 +372,28 @@
     const hidden = () => floating && !st.open;
     log.addEventListener("scroll", () => { st.stick = log.scrollHeight - log.scrollTop - log.clientHeight < STICK_PX; }, { passive: true });
     const ro = g.ResizeObserver ? new ResizeObserver(() => { if (st.stick && !hidden()) toEnd(); }) : null; if (ro) ro.observe(log);
-    function syncAsks() { const busy = !!(st.conv && st.conv.busy); log.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"); b.disabled = busy || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim())); }); }
+    /* imagens anexadas a um cartão (descoberta em fases): enviadas na hora para referencias/, os caminhos vão em anexos */
+    const ANEXO_MAX = 8 * 1024 * 1024, ANEXOS_MAX = 6, anexosEl = new WeakMap();
+    const anexosDe = (card) => { let a = anexosEl.get(card); if (!a) { a = { caminhos: [], subindo: 0 }; anexosEl.set(card, a); } return a; };
+    function anexar(card, files) {
+      const p = proj(), a = anexosDe(card), ul = card.querySelector("[data-files]");
+      const item = (nome, st) => { const li = document.createElement("li"); li.className = "gask__file" + (st ? " is-" + st : ""); li.textContent = nome; ul.appendChild(li); return li; };
+      [...files].forEach((f) => {
+        if (a.caminhos.length + a.subindo >= ANEXOS_MAX) { item(f.name + ": no máximo " + ANEXOS_MAX + " imagens", "err"); return; }
+        if (f.size > ANEXO_MAX) { item(f.name + ": maior que 8 MB", "err"); return; }
+        const li = item(f.name + " · enviando…", "up");
+        if (!LIVE() || !p) { a.caminhos.push("referencias/" + f.name); li.textContent = f.name; li.className = "gask__file"; syncAsks(); return; }   // catálogo: só mostra
+        a.subindo++; syncAsks();
+        const rd = new FileReader();
+        rd.onload = () => AD.core.anexarReferencia(p.id, f.name, String(rd.result)).then(
+          (r) => { a.caminhos.push(r.caminho); li.textContent = f.name; li.className = "gask__file"; li.title = r.caminho; },
+          (err) => { li.textContent = f.name + ": " + ((err && err.message) || "não consegui enviar"); li.className = "gask__file is-err"; }
+        ).finally(() => { a.subindo--; syncAsks(); });
+        rd.onerror = () => { a.subindo--; li.textContent = f.name + ": não consegui ler"; li.className = "gask__file is-err"; syncAsks(); };
+        rd.readAsDataURL(f);
+      });
+    }
+    function syncAsks() { const busy = !!(st.conv && st.conv.busy); log.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
     function onConv(kind) {
@@ -430,10 +453,11 @@
         const card = x.closest(".gask"), picks = [...card.querySelectorAll('[data-o][aria-pressed="true"]')].map((b) => b.dataset.o), m = msgOf(card);
         const txtEl = card.querySelector("[data-txt]"), texto = txtEl ? txtEl.value.trim() : "";
         const pick = picks.length ? { dataset: { o: picks.join("; ") } } : null;
-        if (!p || !c || !m || (!pick && !texto) || c.busy) return;
+        if (!p || !c || !m || (!pick && !texto && !anexosDe(card).caminhos.length) || c.busy) return;
         if (LIVE()) {   // modo real: POST /decision (menu envia o pedido ao chat; aprovação e permissão destravam o núcleo)
           x.disabled = true; st.stick = true;
-          const extra = m.ask.multipla || m.ask.livre ? { texto: texto || undefined } : null;
+          const att = anexosDe(card), extra = m.ask.multipla || m.ask.livre || m.ask.anexos ? { texto: texto || undefined, anexos: att.caminhos } : null;
+          if (att.subindo) { x.disabled = false; return; }
           AD.core.decide(p.id, m, m.ask.multipla ? picks : (picks[0] || ""), extra).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); });
           return;
         }
@@ -470,6 +494,7 @@
       if (t.closest("[data-close]")) { api.close(); return; }
       if (t.closest("[data-ctx-rm]")) { st.selection = []; renderCtx(); input.focus(); }
     });
+    log.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
     log.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
     input.addEventListener("input", () => { if (st.conv) st.conv.draft = input.value; fit(); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });

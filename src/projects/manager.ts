@@ -46,6 +46,7 @@ import {
   type PerguntaArgs,
 } from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
+import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, salvarReferencia } from "./imagens.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
@@ -882,7 +883,8 @@ export class ProjectManager {
     const ajuste = this.config.ajusteDe(def, a, pid);
     const dir = this.dirOf(r);
     const fases = temFases(def) && a.papel !== "verificador" ? ferramentasDaFase(this.cbDaFase(pid, bid), { tarefas: def.fases!.some((f) => f.agente === a.id && f.tipo === "descoberta") }) : [];
-    const s = new Session(cfg, benchWorkflow(def, ajuste, a.id), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid), ...fases] }));
+    const imagens = temFases(def) ? this.ferramentasDeImagem(pid, bid) : [];
+    const s = new Session(cfg, benchWorkflow(def, ajuste, a.id), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid), ...fases, ...imagens] }));
     live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), agente: a.id, ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
     s.recover();
     return s;
@@ -1271,6 +1273,39 @@ export class ProjectManager {
   }
 
   /** `apresentar_artefato` do agente da bancada: registra artefatos/<id>/... e põe o cartão no chat (mensagem da bancada). */
+  /** ver_imagem (referências e capturas) e, com a ponte do app de desktop, capturar_tela (src/projects/imagens.ts) */
+  private ferramentasDeImagem(pid: string, bid: string) {
+    const dir = () => this.dirOf(this.row(pid));
+    const c = capturaDoAmbiente();
+    return [
+      ferramentaVerImagem(dir),
+      ...(c
+        ? [
+            ferramentaCapturarTela(c, {
+              dir,
+              htmlDoArtefato: (id) => {
+                const a = this.artefatos.get(pid, id);
+                if (!a || a.benchId !== bid) return null;
+                try {
+                  return this.artefatos.conteudo(pid, id).html;
+                } catch {
+                  return null;
+                }
+              },
+            }),
+          ]
+        : []),
+    ];
+  }
+
+  /** POST /api/projects/:id/asset: imagem anexada a um cartão da descoberta, gravada em referencias/ */
+  salvarReferencia(id: string, body: Record<string, unknown>) {
+    const r = this.row(id);
+    const out = salvarReferencia(this.dirOf(r), body.nome, body.dados);
+    this.touch(id);
+    return { ok: true, ...out };
+  }
+
   private ferramentaArtefato(pid: string, bid: string) {
     return this.artefatos.ferramenta(pid, bid, {
       nomeBancada: () => this.bench(pid, bid).name,
@@ -1456,7 +1491,7 @@ export class ProjectManager {
       ...(def.modeloPlano ? { modelo: ler(def.modeloPlano).replace(/\{\{projeto\}\}/g, r.name) } : {}),
       guias,
       ...(passo.tipo === "verificar"
-        ? { artefatos: this.artefatos.lista(r.id).filter((a) => a.benchId === b.id).map((a) => `${a.id} — “${a.titulo}” (versão ${a.versao})`), arquivos: b.files, captura: false }
+        ? { artefatos: this.artefatos.lista(r.id).filter((a) => a.benchId === b.id).map((a) => `${a.id} — “${a.titulo}” (versão ${a.versao})`), arquivos: b.files, captura: !!capturaDoAmbiente() }
         : {}),
       ...(ag?.gravarEm ? { gravarEm: ag.gravarEm } : {}),
     });
@@ -1513,7 +1548,7 @@ export class ProjectManager {
     if (!def || !temFases(def) || !b.fase) throw new ProjectError("essa bancada não tem descoberta em fases", 409);
     const answer = escolhas.join("; ");
     const cur = this.o.projects.getMessage(pid, m.id) ?? m;
-    cur.ask = { ...cur.ask!, picked: answer || "Outra resposta", pending: false, ...(texto ? { texto } : {}), ...(anexos.length ? { anexados: anexos } : {}) };
+    cur.ask = { ...cur.ask!, picked: answer || (texto ? "Outra resposta" : "Imagens anexadas"), pending: false, ...(texto ? { texto } : {}), ...(anexos.length ? { anexados: anexos } : {}) };
     this.saveMessage(pid, cur);
     const a = [answer, texto, anexos.length ? `imagens: ${anexos.join(", ")}` : ""].filter(Boolean).join(" — ");
     b.decisions.push({ q: clip(ask.q, 300), a: clip(a, 2000), at: this.now() });
@@ -1733,7 +1768,7 @@ export class ProjectManager {
     if (body.messageId !== undefined && typeof body.messageId === "string") {
       const q = this.o.projects.getMessage(pid, body.messageId);
       if (q?.ask && !q.ask.picked && (q.ask.kind === "question" || q.ask.kind === "phase") && q.ask.bench && this.defOf(this.bench(pid, q.ask.bench))?.fases?.length) {
-        if (!escolhas.length && !(texto && q.ask.livre)) throw new ProjectError(q.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
+        if (!escolhas.length && !(texto && q.ask.livre) && !(anexos.length && q.ask.anexos)) throw new ProjectError(q.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
         if (escolhas.length > 1 && !q.ask.multipla) throw new ProjectError("essa pergunta aceita uma opção só");
         const fora = escolhas.filter((x) => !q.ask!.opts.includes(x));
         if (fora.length) throw new ProjectError(`resposta fora das opções: ${q.ask.opts.join(", ")}`);

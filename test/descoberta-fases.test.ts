@@ -171,6 +171,40 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   assert.match(el.pedidos.at(-1)!.prompt, /Leia o plano antes de tudo/);
 });
 
+test("referências anexadas: a imagem vai para referencias/, a resposta só com imagens vale e o designer olha com ver_imagem", async () => {
+  const { m, projects, el } = setup();
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Não tenho"], anexos: true }));
+  el.add(
+    "designer",
+    (ctx) => {
+      assert.match(String((ctx.messages[0] as any).content), /imagens: referencias\/notion\.png/);
+      return fauxToolCall("ver_imagem", { caminho: "referencias/notion.png" });
+    },
+    (ctx) => {
+      const r = ctx.messages.at(-1) as any;
+      assert.equal(r.role, "toolResult");
+      assert.deepEqual(r.content.find((c: any) => c.type === "image"), { type: "image", data: PNG, mimeType: "image/png" });
+      return fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências\n- notion.png: tipografia\n" });
+    },
+    () => {
+      return fauxToolCall("concluir_fase", { resumo: "Do Notion: tipografia e espaço em branco." });
+    },
+  );
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
+  await m.startBench(p.id, "front-end");
+  const q = await cartao(projects, p.id, (x) => x.ask!.kind === "question");
+  const up = m.salvarReferencia(p.id, { nome: "notion.png", dados: PNG });
+  assert.equal(up.caminho, "referencias/notion.png");
+  assert.throws(() => m.decide(p.id, { messageId: q.id, answer: "", anexos: ["src/x.png"] }), /referencias\//);
+  m.decide(p.id, { messageId: q.id, answer: "", anexos: [up.caminho] });
+  const respondida = projects.getMessage(p.id, q.id)!;
+  assert.equal(respondida.ask!.picked, "Imagens anexadas");
+  assert.deepEqual(respondida.ask!.anexados, ["referencias/notion.png"]);
+  const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  assert.match(f.ask!.resumo!, /Notion/);
+});
+
 test("verificador de design: exige outro provedor (cartão de modelo), pede correção ao autor e o cartão da fase leva o parecer", async () => {
   const { m, projects, el } = setup();
   const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
