@@ -85,6 +85,35 @@ test("validação: o básico passa e cada erro tem mensagem clara", () => {
   assert.match(problems(BASE.replace("prompt: faz }", "prompt: faz, skills: [04-api-security-owasp] }")), /skill fora da bancada/);
 });
 
+test("descoberta em fases: a do Front-end carrega com fases, guias e verificador de outro provedor", () => {
+  const fe = loadBancadas(ROOT).bancadas.find((b) => b.id === "front-end")!;
+  assert.deepEqual(fe.fases?.map((f) => f.id), ["referencias", "design-system", "animacoes", "fluxo", "infra", "resumo", "layout", "elementos", "animacoes-ui", "detalhes"]);
+  assert.equal(fe.plano, "plano/front-end.md");
+  assert.equal(fe.modeloPlano, "modelo-plano.md");
+  assert.equal(fe.fases!.find((f) => f.id === "infra")!.agente, "infra-front");
+  assert.equal(fe.fases!.find((f) => f.id === "layout")!.tipo, "implementacao");
+  assert.deepEqual(fe.agentes.find((a) => a.id === "verificador-design")!.outroProvedorQue, ["designer", "implementador"]);
+  assert.equal(fe.etapas.length, fe.fases!.length);
+});
+
+test("descoberta em fases: validação das fases, do plano e de outroProvedorQue", () => {
+  const F = (fase: string, extra = "") => `${BASE}${extra}fases:\n  - ${fase}\n`;
+  const root = lib(F("{ id: a, nome: A, agente: impl, objetivo: x, guias: [guia.md] }"));
+  writeFileSync(join(root, "api", "guia.md"), "# guia");
+  assert.deepEqual(loadBancadas(root).issues, []);
+  assert.match(problems(F("{ id: a, nome: A, agente: ninguem, objetivo: x }")), /agente desconhecido: ninguem/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl, objetivo: x, tipo: outro }")), /tipo inválido/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl, objetivo: x, guias: [nao.md] }")), /arquivo não encontrado/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl, objetivo: x, guias: ['../fora.md'] }")), /caminho inválido/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl, objetivo: x, verificar: true }")), /papel verificador/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl }")), /objetivo/);
+  assert.match(problems(F("{ id: a, nome: A, agente: impl, objetivo: x }", "plano: ../plano.md\n")), /plano precisa/);
+  assert.match(problems(BASE.replace("prompt: faz }", "prompt: faz, outroProvedorQue: [fantasma] }")), /outroProvedorQue cita/);
+  // sem etapas, as fases dão as etapas
+  const sem = lib(F("{ id: a, nome: Fase A, agente: impl, objetivo: x }").replace("etapas: [a]\n", ""));
+  assert.deepEqual(loadBancadas(sem).bancadas[0].etapas, ["Fase A"]);
+});
+
 test("manifesto ECC adulterado recusa a bancada que usa as skills", () => {
   const root = lib(BASE);
   writeFileSync(join(root, "ecc", "skills", "01-api-design-rest-openapi.md"), "---\nid: 01-api-design-rest-openapi\n---\nadulterado\n");

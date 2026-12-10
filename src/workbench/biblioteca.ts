@@ -23,8 +23,8 @@ export interface Biblioteca {
 }
 
 /** Campos aceitos no YAML de uma bancada (o editor recusa o resto, para não gravar lixo na biblioteca). */
-export const CAMPOS_BANCADA = ["id", "nome", "nomeCurto", "icone", "versao", "descricao", "tipos", "etapas", "skills", "agentes", "tecnicas", "workflow"] as const;
-export const CAMPOS_AGENTE = ["id", "papel", "principal", "tier", "modelo", "prompt", "skills", "ferramentas", "gravarEm", "tecnicas"] as const;
+export const CAMPOS_BANCADA = ["id", "nome", "nomeCurto", "icone", "versao", "descricao", "tipos", "etapas", "skills", "agentes", "tecnicas", "workflow", "fases", "plano", "modeloPlano"] as const;
+export const CAMPOS_AGENTE = ["id", "papel", "principal", "tier", "modelo", "prompt", "skills", "ferramentas", "gravarEm", "tecnicas", "outroProvedorQue"] as const;
 
 export function carregarBiblioteca(embutidas: string, usuario?: string): Biblioteca {
   const emb = loadBancadas(embutidas);

@@ -45,6 +45,35 @@ export interface AgenteDef {
   gravarEm?: string[];
   /** técnicas (ids do registro: comando, verificador, perfil-agente, tool-perfil, mcp) só deste agente; somam-se às da bancada */
   tecnicas?: string[];
+  /**
+   * ids de agentes da bancada cujo provedor de modelo (fabricante) este agente NÃO pode compartilhar: o verificador de
+   * design roda em outro provedor que o designer e o implementador, para não ter os mesmos vícios (docs/BANCADAS.md).
+   */
+  outroProvedorQue?: string[];
+}
+
+export const TIPOS_FASE = ["descoberta", "implementacao"] as const;
+export type TipoFase = (typeof TIPOS_FASE)[number];
+
+/**
+ * Fase da descoberta em fases (docs/BANCADAS.md, "Descoberta em fases"). Cada fase roda o seu agente, uma execução por
+ * passo: o agente pergunta (`perguntar`) ou entrega para aprovação (`concluir_fase`) e encerra; a resposta do usuário
+ * começa a execução seguinte. Fases de implementação rodam as tarefas registradas com `definir_tarefas`, uma por execução.
+ */
+export interface FaseDef {
+  id: string;
+  nome: string;
+  /** id do agente que conduz a fase */
+  agente: string;
+  tipo: TipoFase;
+  objetivo: string;
+  entrega?: string;
+  /** guias da fase (relativos à pasta da bancada), embutidos no pedido */
+  guias?: string[];
+  /** roda o verificador da bancada depois de cada entrega da fase */
+  verificar?: boolean;
+  /** agente verificador (padrão: o primeiro de papel verificador) */
+  verificador?: string;
 }
 
 export interface BancadaDef {
@@ -65,6 +94,12 @@ export interface BancadaDef {
   workflow?: string;
   /** técnicas do registro ativas nesta bancada (comandos, verificador, perfil de agente, perfil de ferramentas, MCP) */
   tecnicas?: string[];
+  /** descoberta em fases (ausente = a bancada roda o agente principal de uma vez, como antes) */
+  fases?: FaseDef[];
+  /** arquivo do plano na pasta do projeto (ex.: plano/front-end.md); padrão: `planFileOf` */
+  plano?: string;
+  /** modelo do plano (relativo à pasta da bancada) */
+  modeloPlano?: string;
   /** pasta da definição, absoluta */
   pasta: string;
   /** embutida (biblioteca do repositório, só leitura) ou do usuário (`<dados>/bancadas`); ver src/workbench/biblioteca.ts */
@@ -93,6 +128,8 @@ const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 /** mesmo padrão dos ids de técnica (src/tecnicas/registry.ts) */
 const ID_TEC = /^[a-z0-9][a-z0-9-]{0,60}$/;
 export const MAX_PROMPT = 8000;
+/** tamanho máximo de um guia ou do modelo do plano (vão inteiros no pedido da fase) */
+export const MAX_GUIA = 20_000;
 export const ID_BANCADA = ID;
 const TIERS: Tier[] = ["heavy", "medium", "light"];
 
@@ -132,8 +169,9 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
   if (!Number.isInteger(versao) || (versao as number) < 1) bad("versao precisa ser um inteiro a partir de 1");
   const tipos = asList(raw.tipos) ?? [];
   for (const t of tipos) if (!(TIPOS_PROJETO as readonly string[]).includes(t)) bad(`tipo de projeto desconhecido: ${t}`);
-  const etapas = asList(raw.etapas) ?? [];
-  if (!etapas.length) bad("etapas ausentes (lista de textos)");
+  let etapas = asList(raw.etapas) ?? [];
+  const temFases = Array.isArray(raw.fases) && raw.fases.length > 0;
+  if (!etapas.length && !temFases) bad("etapas ausentes (lista de textos)");
 
   // skills: a pasta precisa ficar dentro da biblioteca de bancadas
   let skills: BancadaDef["skills"];
@@ -201,12 +239,16 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
       if (a.tecnicas !== undefined && a.tecnicas !== null && (!atec || !atec.every((x) => ID_TEC.test(x)))) ab("tecnicas precisa ser uma lista de ids de técnicas");
       if (a.principal !== undefined && typeof a.principal !== "boolean") ab("principal precisa ser true ou false");
       if (prompt.length > MAX_PROMPT) ab(`prompt longo demais (máximo ${MAX_PROMPT} caracteres)`);
+      const outro = a.outroProvedorQue === undefined || a.outroProvedorQue === null ? undefined : asList(a.outroProvedorQue);
+      if (a.outroProvedorQue !== undefined && a.outroProvedorQue !== null && (!outro || !outro.length)) ab("outroProvedorQue precisa ser uma lista de ids de agentes");
       agentes.push({
         id: asStr(a.id), papel: papel as PapelBancada, principal: a.principal === true, tier,
         ...(asStr(a.modelo) ? { modelo: asStr(a.modelo) } : {}), prompt, ferramentas,
         ...(askills ? { skills: askills } : {}), ...(gravarEm ? { gravarEm } : {}), ...(atec?.length ? { tecnicas: atec } : {}),
+        ...(outro?.length ? { outroProvedorQue: outro } : {}),
       });
     }
+    for (const a of agentes) for (const o of a.outroProvedorQue ?? []) if (o === a.id || !agentes.some((x) => x.id === o)) bad(`agente ${a.id}: outroProvedorQue cita um agente que não existe na bancada (${o})`);
     const principais = agentes.filter((x) => x.principal).length;
     if (agentes.length && principais !== 1) bad(`precisa de exatamente um agente principal (há ${principais})`);
   }
@@ -218,12 +260,64 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
   if (nome.length > 80) bad("nome longo demais (máximo 80 caracteres)");
   if (etapas.some((e) => !e.trim() || e.length > 200)) bad("cada etapa precisa ser um texto de 1 a 200 caracteres");
 
+  // descoberta em fases: plano, modelo e fases
+  const plano = raw.plano === undefined ? undefined : asStr(raw.plano);
+  if (plano !== undefined && (!safeRel(plano) || !/\.md$/i.test(plano))) bad("plano precisa ser um caminho relativo de arquivo .md (ex.: plano/front-end.md)");
+  const arquivoDaBancada = (rel: string, campo: string) => {
+    if (!safeRel(rel)) return bad(`${campo}: caminho inválido (${rel})`);
+    const abs = resolve(dir, rel);
+    const dentro = relative(dir, abs);
+    if (dentro.startsWith("..") || isAbsolute(dentro) || !existsSync(abs) || !statSync(abs).isFile()) return bad(`${campo}: arquivo não encontrado na pasta da bancada (${rel})`);
+    if (statSync(abs).size > MAX_GUIA) bad(`${campo}: arquivo grande demais (${rel}; máximo ${MAX_GUIA / 1000} mil caracteres)`);
+  };
+  const modeloPlano = raw.modeloPlano === undefined ? undefined : asStr(raw.modeloPlano);
+  if (modeloPlano !== undefined) arquivoDaBancada(modeloPlano, "modeloPlano");
+  let fases: FaseDef[] | undefined;
+  if (raw.fases !== undefined && raw.fases !== null) {
+    if (!Array.isArray(raw.fases) || !raw.fases.length) bad("fases precisa ser uma lista");
+    else {
+      fases = [];
+      const vistas = new Set<string>();
+      for (const [i, f0] of (raw.fases as unknown[]).entries()) {
+        const f = (f0 ?? {}) as Record<string, unknown>;
+        const fid = asStr(f.id) || `#${i + 1}`;
+        const fb = (m: string) => bad(`fase ${fid}: ${m}`);
+        if (!ID.test(asStr(f.id))) fb("id inválido");
+        if (vistas.has(fid)) fb("id repetido");
+        vistas.add(fid);
+        const fnome = asStr(f.nome);
+        if (!fnome || fnome.length > 80) fb("nome precisa ter de 1 a 80 caracteres");
+        const ag = asStr(f.agente);
+        if (!agentes.some((x) => x.id === ag)) fb(`agente desconhecido: ${ag || "(vazio)"}`);
+        const tipo = (asStr(f.tipo) || "descoberta") as TipoFase;
+        if (!(TIPOS_FASE as readonly string[]).includes(tipo)) fb(`tipo inválido: ${tipo} (use ${TIPOS_FASE.join(", ")})`);
+        const objetivo = asStr(f.objetivo);
+        if (!objetivo || objetivo.length > 2000) fb("objetivo precisa ter de 1 a 2000 caracteres");
+        const entrega = asStr(f.entrega);
+        if (entrega.length > 500) fb("entrega longa demais (máximo 500 caracteres)");
+        const guias = f.guias === undefined ? undefined : asList(f.guias);
+        if (f.guias !== undefined && !guias) fb("guias precisa ser uma lista de caminhos");
+        for (const g of guias ?? []) arquivoDaBancada(g, `fase ${fid}, guia`);
+        if (f.verificar !== undefined && typeof f.verificar !== "boolean") fb("verificar precisa ser true ou false");
+        const verificador = asStr(f.verificador) || undefined;
+        if (verificador && !agentes.some((x) => x.id === verificador)) fb(`verificador desconhecido: ${verificador}`);
+        if (f.verificar === true && !verificador && !agentes.some((x) => x.papel === "verificador")) fb("verificar exige um agente de papel verificador na bancada");
+        fases.push({
+          id: asStr(f.id), nome: fnome, agente: ag, tipo, objetivo, ...(entrega ? { entrega } : {}), ...(guias?.length ? { guias } : {}),
+          ...(f.verificar === true ? { verificar: true } : {}), ...(verificador ? { verificador } : {}),
+        });
+      }
+    }
+  }
+  if (fases && !etapas.length) etapas = fases.map((f) => f.nome);
+
   if (issues.length) return { issues };
   return {
     issues,
     bancada: {
       id, nome, nomeCurto: asStr(raw.nomeCurto) || nome, icone, descricao: asStr(raw.descricao), versao: versao as number,
-      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(workflow ? { workflow } : {}), ...(tecnicas?.length ? { tecnicas } : {}), pasta: dir,
+      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(workflow ? { workflow } : {}), ...(tecnicas?.length ? { tecnicas } : {}),
+      ...(fases ? { fases } : {}), ...(plano ? { plano } : {}), ...(modeloPlano ? { modeloPlano } : {}), pasta: dir,
     },
   };
 }

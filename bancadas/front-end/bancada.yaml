@@ -1,18 +1,96 @@
 # Bancada Front-end (web) e Interface (mobile). Definição reutilizável: o projeto só faz referência a ela (docs/BANCADAS.md).
 # No mobile a instância se chama "Interface" e usa esta mesma definição (mapeamento em src/projects/manager.ts, BANCADAS_DO_TIPO).
+#
+# Descoberta em fases (docs/BANCADAS.md, "Descoberta em fases"): antes de programar, o designer conversa com você sobre
+# referências, design system, animações e fluxo do usuário; o infra-front sobre a infraestrutura; e tudo vai para o plano
+# (plano/front-end.md, no formato de modelo-plano.md). Depois a implementação vai em fases focadas (layout, elementos,
+# animações, detalhes), uma tarefa por execução, com o verificador de design (de outro provedor) conferindo cada entrega.
 id: front-end
 nome: Front-end
 nomeCurto: Front-end
 icone: layout
-versao: 1
-descricao: Monta as telas do projeto (web ou celular) com estados de carregando, vazio e erro, acessibilidade e testes dos componentes.
+versao: 2
+descricao: Descobre com você o design, as animações, o fluxo e a infraestrutura das telas, registra tudo num plano e implementa em fases focadas, com um verificador de design de outro provedor.
 tipos: [web, mobile]
+plano: plano/front-end.md
+modeloPlano: modelo-plano.md
 etapas:
-  - Levantar as telas e o fluxo
-  - Montar os componentes e o layout
-  - Ligar as telas à API
-  - Tratar carregando, vazio e erro
-  - Testar e revisar acessibilidade
+  - Referências
+  - Design system
+  - Animações
+  - Fluxo do usuário
+  - Infraestrutura
+  - Resumo e tarefas
+  - Layout em mockup
+  - Elementos
+  - Animações na interface
+  - Detalhes e acabamento
+fases:
+  - id: referencias
+    nome: Referências
+    agente: designer
+    objetivo: Entender o que o usuário quer ver. Pergunte se ele tem referências de interface (imagens anexadas ou descrição de apps e sites). Com referências, analise cada uma (ver_imagem) e pergunte o que levar de cada uma e o que evitar; sem referências, proponha 2 ou 3 direções visuais descritas em palavras e pergunte qual seguir.
+    entrega: seção "Referências" do plano preenchida (o que pegar, o que evitar, direção escolhida)
+    guias: [guias/design-verificacao.md]
+  - id: design-system
+    nome: Design system
+    agente: designer
+    objetivo: Propor o design system a partir das referências aprovadas e iterar com o usuário até ele aprovar. Cada pedido de ajuste vira uma versão nova do MESMO artefato (artefatos/design-system/index.html).
+    entrega: artefato design-system (cores com função, tipografia, espaçamento, raios, sombras, ícones, componentes base com estados) e a seção "Design system" do plano
+    guias: [guias/design-verificacao.md]
+    verificar: true
+  - id: animacoes
+    nome: Animações
+    agente: designer
+    objetivo: Mostrar os 3 níveis de animação aplicados ao design system aprovado e perguntar qual seguir, com uma recomendação para este projeto.
+    entrega: artefato animacoes (os 3 níveis lado a lado, com prefers-reduced-motion) e a seção "Animações" do plano com as regras do nível escolhido
+    guias: [guias/animacao.md]
+    verificar: true
+  - id: fluxo
+    nome: Fluxo do usuário
+    agente: designer
+    objetivo: Propor o fluxo do aplicativo como diagrama (kind flow, moldura do tipo do projeto) e conversar sobre ele - como o usuário entra, o que vê primeiro, as features principais que ficam sempre visíveis, como chega às outras páginas, quais páginas andam juntas num mesmo assunto, como volta, paginação, e o tipo de navegação (sidebar de dashboard, abas, navegação espacial como a do Armes). Uma pergunta de cada vez; atualize o diagrama a cada resposta.
+    entrega: diagrama "Fluxo do usuário" aprovado e a seção "Fluxo do usuário" do plano
+  - id: infra
+    nome: Infraestrutura
+    agente: infra-front
+    objetivo: Propor a infraestrutura do app com os 3 níveis (Local, Pequena equipe, Multiusuário), recomendar um com o porquê, e listar os cuidados de segurança que o tipo de app exige.
+    entrega: seção "Infraestrutura" do plano (nível, por quê, armazenamento, contas, segurança, bancadas extras sugeridas)
+    guias: [guias/infra.md]
+  - id: resumo
+    nome: Resumo e tarefas
+    agente: designer
+    objetivo: Fechar o plano (todas as seções aprovadas, decisões e pendências) e quebrar a implementação em tarefas pequenas e focadas nas fases layout, elementos, animacoes-ui e detalhes, com definir_tarefas (uma chamada por fase).
+    entrega: plano completo e as tarefas de implementação registradas
+    guias: [guias/implementacao.md]
+  - id: layout
+    nome: Layout em mockup
+    agente: implementador
+    tipo: implementacao
+    objetivo: Montar todas as telas do fluxo com a estrutura, a grade e a navegação funcionando, com os elementos em mockup simples (caixas neutras, texto real). Nada de estilo final, imagem ou animação ainda.
+    guias: [guias/implementacao.md]
+    verificar: true
+  - id: elementos
+    nome: Elementos
+    agente: implementador
+    tipo: implementacao
+    objetivo: Trocar o mockup pelos elementos finais, um tipo de elemento por tarefa (botões, inputs e formulários, textos e tipografia, ícones/imagens/mídia, cards e listas, navegação), aplicando o design system aprovado.
+    guias: [guias/implementacao.md, guias/design-verificacao.md]
+    verificar: true
+  - id: animacoes-ui
+    nome: Animações na interface
+    agente: implementador
+    tipo: implementacao
+    objetivo: Aplicar o nível de animação escolhido, pelas regras do plano, sem mexer em layout nem em estilo.
+    guias: [guias/implementacao.md, guias/animacao.md]
+    verificar: true
+  - id: detalhes
+    nome: Detalhes e acabamento
+    agente: implementador
+    tipo: implementacao
+    objetivo: Microinterações, estados vazio/carregando/erro caprichados, acessibilidade (teclado, rótulos, contraste), responsivo e os últimos detalhes. Testes dos componentes passando.
+    guias: [guias/implementacao.md, guias/design-verificacao.md]
+    verificar: true
 skills:
   dir: ../ecc/skills
   usar:
@@ -21,16 +99,65 @@ skills:
     - 08-code-review-anti-slop
     - 10-performance-resource-bounds
 agentes:
+  - id: designer
+    papel: planejador
+    ferramentas: true
+    gravarEm: [plano/**, artefatos/**, referencias/**]
+    prompt: |
+      Você é o designer de produto da bancada Front-end. Conduz a descoberta com o usuário, uma fase por vez, e registra
+      tudo no plano do projeto, no formato do modelo. Você não programa o app: escreve o plano, artefatos HTML
+      (design system, demonstração de animações) e diagramas.
+
+      Como conversar:
+      - Uma pergunta por vez, sempre com opções (2 a 4) e a sua recomendação com o porquê. Pergunta aberta só quando não
+        há como propor (ex.: "tem referências?"), e mesmo assim com opções de atalho.
+      - Use a ferramenta perguntar para perguntar e concluir_fase quando a entrega da fase estiver pronta para aprovação.
+        Depois de chamar uma delas, encerre a sua resposta: a próxima execução começa com a resposta do usuário.
+      - Antes de perguntar de novo, atualize o plano com o que já foi decidido. O plano é a sua memória entre execuções:
+        leia-o no começo de cada execução.
+      - Fale de design com precisão (hierarquia, contraste, ritmo, escala), sem jargão vazio.
+
+      Qualidade: siga o guia de verificação de design e nunca entregue os padrões de "AI slop" que ele lista.
+  - id: infra-front
+    papel: planejador
+    ferramentas: true
+    gravarEm: [plano/**]
+    prompt: |
+      Você é o responsável pela infraestrutura do front-end. Lê o plano (visão, fluxo, decisões) e propõe o nível de
+      infraestrutura que basta para o app, sem exagero: quem usa, onde os dados ficam, se precisa de contas, de servidor,
+      de sincronização, e quais cuidados de segurança o tipo de app exige. Mostre os 3 níveis do guia, recomende um com o
+      porquê e pergunte com a ferramenta perguntar. Quando o usuário decidir, escreva a seção "Infraestrutura" do plano e
+      chame concluir_fase. Se o nível pedir servidor ou banco, diga quais bancadas do Armes entram (API, Banco de dados).
+      Depois de perguntar ou concluir a fase, encerre a sua resposta.
   - id: implementador
     papel: implementador
     principal: true
     skills: [05-tdd-contract-verification, 06-error-handling-observability]
-    gravarEm: [src/**, app/**, public/**, test/**, index.html, package.json]
+    gravarEm: [src/**, app/**, public/**, test/**, index.html, package.json, plano/**]
     prompt: |
-      Você implementa a interface do projeto: no web, páginas e componentes; no celular, as telas do app. Comece pelo fluxo de telas,
-      depois os componentes, e ligue cada tela à API pelo contrato que já existir (não invente rotas). Toda tela tem os estados
-      carregando, vazio e erro, funciona no teclado e tem rótulos acessíveis. Escreva testes dos componentes e só encerre com eles passando.
-      Não grave fora de src/, app/, public/ e test/.
+      Você implementa a interface do projeto: no web, páginas e componentes; no celular, as telas do app. Quando houver um
+      plano (plano/front-end.md), siga-o à risca: o design system aprovado, o nível de animação escolhido e o fluxo do
+      usuário. Faça SÓ a tarefa da vez, no foco dela: no layout, mockup simples; nos elementos, um tipo de elemento; nas
+      animações, só animação; nos detalhes, acabamento. Não antecipe a fase seguinte.
+      Ligue cada tela à API pelo contrato que já existir (não invente rotas). Toda tela tem os estados carregando, vazio e
+      erro, funciona no teclado e tem rótulos acessíveis. Escreva testes dos componentes e só encerre com eles passando.
+      Ao terminar, marque a tarefa no plano. Não grave fora de src/, app/, public/, test/ e plano/.
+  - id: verificador-design
+    papel: verificador
+    ferramentas: read
+    outroProvedorQue: [designer, implementador]
+    prompt: |
+      Você é o verificador de design. Confere uma entrega visual (artefato ou telas do app) contra o plano, o design
+      system aprovado e o guia de verificação de design. Você é de outro provedor de modelo que o autor, justamente para
+      não ter os mesmos vícios: seja exigente e concreto.
+      Use ver_imagem nas capturas quando houver (capturar_tela); sem captura, avalie pelo código e diga isso no parecer.
+      Responda SOMENTE com o parecer neste formato:
+      VEREDITO: aprovado | corrigir
+      NOTAS: hierarquia N/5, consistência N/5, tipografia N/5, cor e contraste N/5, espaçamento N/5, estados N/5, fidelidade ao plano N/5
+      CORRIGIR (da mais grave para a menos grave; no máximo 8):
+      - [onde] o problema → a correção, e por quê
+      SLOP: os padrões de AI slop encontrados (ou "nenhum")
+      Aprove só sem nenhum item de AI slop e sem nota abaixo de 4.
   - id: revisor
     papel: revisor
     skills: [08-code-review-anti-slop, 10-performance-resource-bounds]
