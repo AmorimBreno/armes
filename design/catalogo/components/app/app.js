@@ -192,8 +192,8 @@
         <section class="nstep" data-step="2" aria-labelledby="s2"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div><h2 id="s2">Qual é o nome do projeto?</h2><p class="nstep__sub">Algo curto que você reconheça de relance.</p>
           <form class="formcol" id="nameform" novalidate><label for="pname">Nome do projeto</label><input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp"><div id="nhelp"><p class="count" id="ncount">0 de 60</p></div><div class="actions"><button class="btn btn--ghost" id="b1" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" type="submit">Continuar</button></div></form></section>
         <section class="nstep" data-step="3" aria-labelledby="s3"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div><h2 id="s3">Tudo certo para criar?</h2>
-          <div class="sum"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
-            <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div>
+          <div class="sum"><div class="sum__col"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
+            <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div></div>
             <div class="sum__row"><span class="sum__k" id="bk">Bancadas iniciais</span><div class="bpick-wrap"><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul><div class="bpick" id="bpick" hidden></div></div></div>
             <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat com a primeira pergunta. O resumo ajuda a IA a começar com menos perguntas. O projeto ganha uma pasta própria neste computador.</p></div>
           <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
@@ -212,6 +212,7 @@
       $$(".nstep").forEach((s) => { if (s !== cur) s.classList.remove("is-on", "is-out"); });
       if (cur) { const shown = cur.classList.contains("is-on"); cur.classList.remove("is-on"); if (shown && !reduce()) cur.classList.add("is-out"); }
       st.step = n;
+      { const nw = $("#main"); if (nw) nw.scrollTop = 0; }
       const cb = $("#cancel"); if (cb) cb.innerHTML = n === 4 ? `${ico("chevron-left", 16)} Ir para os projetos` : `${ico("close", 16)} Cancelar`;   // o projeto já foi criado: não há mais o que cancelar
       swapT = setTimeout(() => {
         $$(".nstep.is-out").forEach((s) => s.classList.remove("is-out"));
@@ -266,7 +267,7 @@
         $("#err-t").textContent = (e && e.message ? e.message + " " :"Não foi possível criar o projeto. ") + "Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; btn.focus({ preventScroll: true }); return;
       }
       if (dead) return;
-      $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [] })}</div>`;
+      $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [], noOpen: true })}</div>`;
       $("#born-go").onclick = () => { clearTimeout(timer); open(p.id); };
       setTitle("Projeto criado"); step(4);
       timer = setTimeout(() => open(p.id), reduce() ? 300 : 1500);

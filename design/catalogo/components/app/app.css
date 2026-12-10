@@ -172,7 +172,7 @@ html, body { height: 100%; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; } }
 .banner { width: min(520px, 100%); display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); }
 .born { display: grid; justify-items: center; gap: var(--s-5); padding-top: var(--s-5); text-align: center; }
-.born__stage { display: grid; place-items: end center; height: 240px; width: min(360px, 100%); animation: ap-in var(--dur-3) var(--ease-out) both; }
+.born__stage { display: grid; place-items: end center; min-height: 240px; margin-bottom: var(--s-4); width: min(360px, 100%); animation: ap-in var(--dur-3) var(--ease-out) both; }
 .born p { color: var(--ink-2); }
 .cancel { position: absolute; z-index: 5; }
 
@@ -192,7 +192,7 @@ html, body { height: 100%; overflow: hidden; }
   .ptype__act { margin-top: 0; }
   .sumtxt { min-height: 64px; }
   .sum { padding: var(--s-4); gap: var(--s-3); }
-  .born__stage { height: 180px; }
+  .born__stage { min-height: 180px; }
 }
 
 /* ── configurações ── */
@@ -300,10 +300,10 @@ html, body { height: 100%; overflow: hidden; }
 .bpick__new:hover { background: var(--surface-2); color: var(--ink); }
 /* Novo projeto, passo 3: duas colunas. Esquerda: tipo, nome e resumo. Direita: bancadas iniciais, uma coluna só */
 .sum { width: min(900px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-6); align-items: start; }
-.sum > * { grid-column: 1; }
-.sum > .sum__row:has(.bpick-wrap) { grid-column: 2; grid-row: 1 / span 3; display: grid; gap: var(--s-2); align-items: start; align-content: start; }
-.sum > p, .sum > .banner { grid-column: 1 / -1; }
-.bpick { grid-template-columns: 1fr; }
+.sum__col { display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
+.sum > .sum__row:has(.bpick-wrap) { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
+.sum > p { grid-column: 1 / -1; }
+.bpick { grid-template-columns: 1fr; max-height: 400px; overflow: auto; padding-right: var(--s-1); }
 .bpick__msg, .bpick__new { grid-column: auto; }
 .bpick__tx small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-@media (max-width: 760px) { .sum { grid-template-columns: 1fr; } .sum > .sum__row:has(.bpick-wrap) { grid-column: 1; grid-row: auto; } }
+@media (max-width: 760px) { .sum { grid-template-columns: 1fr; } }
