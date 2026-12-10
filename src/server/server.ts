@@ -1,8 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, normalize, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { AuditLog } from "../agent/permissions.js";
 import { Ajustes, AjustesError } from "../ajustes/index.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
@@ -10,6 +9,7 @@ import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
 import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
+import { abrirOuRecuperarBanco } from "../core/banco.js";
 import { PROTOCOL_VERSION } from "../core/types.js";
 import { ProjectFileError } from "../projects/files.js";
 import { REFERENCIA_BODY_LIMIT } from "../projects/imagens.js";
@@ -112,35 +112,8 @@ const hidePath = <T extends { project?: string }>(s: T): Omit<T, "project"> & { 
 /** Corpo JSON: o tipo de mídia (antes do `;`) precisa ser exatamente application/json (`application/jsonXX` não vale). */
 export const isJsonType = (ct: unknown) => String(ct ?? "").split(";")[0].trim().toLowerCase() === "application/json";
 
-/**
- * Abre o banco para conferir se é legível. Ilegível (corrompido, não é SQLite): move para `<arquivo>.corrompido-<ts>`
- * (com -wal/-shm) e devolve o aviso; o núcleo cria um banco novo e sobe. `:memory:` e arquivo novo passam direto.
- */
-export function abrirOuRecuperarBanco(dbPath: string, now = Date.now()): string | undefined {
-  if (dbPath === ":memory:" || !existsSync(dbPath)) return undefined;
-  try {
-    const db = new DatabaseSync(dbPath);
-    try {
-      const r = db.prepare("PRAGMA quick_check").get() as Record<string, unknown> | undefined;
-      const v = r ? String(Object.values(r)[0]) : "ok";
-      if (v !== "ok") throw new Error(v);
-    } finally {
-      db.close();
-    }
-    return undefined;
-  } catch (e) {
-    const dest = `${dbPath}.corrompido-${now}`;
-    try {
-      renameSync(dbPath, dest);
-      for (const ext of ["-wal", "-shm"]) if (existsSync(dbPath + ext)) renameSync(dbPath + ext, dest + ext);
-    } catch (e2) {
-      throw new Error(`banco ilegível e não consegui movê-lo: ${e2 instanceof Error ? e2.message : String(e2)}`);
-    }
-    const msg = `o banco estava ilegível (${e instanceof Error ? e.message : String(e)}) e foi guardado como ${basename(dest)}; um banco novo foi criado (projetos e histórico antigos ficam no arquivo guardado)`;
-    console.error(`[armes] ${msg}`);
-    return msg;
-  }
-}
+/** Conferência/recuperação do banco na subida e recusa da visão virtualizada do %APPDATA%: src/core/banco.ts. */
+export { abrirOuRecuperarBanco } from "../core/banco.js";
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
@@ -164,7 +137,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const semChave = () => !demoExplicito && !hasKey();
   const exigeModelo = () => { if (semChave()) throw new HttpError(409, "Adicione a chave do OpenRouter nas Configurações para o Armes responder."); };
   const dbPath = opts.dbPath ?? process.env.ARMES_DB ?? resolve(ROOT, ".armes/armes.db");
-  // banco corrompido não derruba a subida: vai para armes.db.corrompido-<ts> e um banco novo nasce (aviso em /api/health)
+  // banco ilegível não derruba a subida: os originais vão para armes.db.corrompido-<ts> e a subida recupera o que der do
+  // arquivo principal + WAL (aviso em /api/health). Processo vendo o %APPDATA% virtualizado (app empacotado): recusa.
   const avisos: string[] = [];
   const aviso = abrirOuRecuperarBanco(dbPath);
   if (aviso) avisos.push(aviso);

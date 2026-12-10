@@ -26,6 +26,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { erroVisaoVirtualizada, visaoVirtualizada } from "../../src/core/banco.js";
 import { boardShapeError, ensureGitignore, slugify } from "../../src/projects/manager.js";
 import { ProjectStore, type BenchRow, type BenchState, type ProjectMessage, type ProjectRow } from "../../src/projects/store.js";
 import { stringify } from "yaml";
@@ -206,6 +207,10 @@ function existing(dbPath: string): ProjectRow | null {
 
 export function importArmes(opts: ImportOptions): ImportResult {
   const db = resolve(opts.db);
+  // de dentro de um app empacotado (ex.: sessão do Claude) o %APPDATA% é uma mescla com a cópia privada do pacote:
+  // gravar ali corrompe o banco do app de verdade (src/core/banco.ts)
+  const virt = visaoVirtualizada(db);
+  if (virt) throw erroVisaoVirtualizada(db, virt);
   const projectsDir = resolve(opts.projectsDir ?? join(dirname(db), "projetos"));
   const now = opts.now ?? Date.now();
   const { project: seed, arquivos } = loadSeed(ARMES_ID);

@@ -106,7 +106,8 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 - Nenhuma resposta traz caminho absoluto da máquina: o projeto aparece pelo `slug` (a pasta é `<ARMES_PROJECTS_DIR>/<slug>`). As rotas antigas `GET /api/sessions` e `POST /api/sessions/:id/resume` trazem só `projectName` (o nome da pasta), não o caminho.
 - **Host** (contra DNS rebinding): sem token, só `127.0.0.1:<porta>` e `localhost:<porta>` são aceitos (outro Host: 403). Com ou sem token, "mesma origem" só vale com Host válido.
 - Origem aceita: a própria página, o Vite em dev e `armes://app` (app de desktop). Sem `Origin` (processo local) também.
-- Banco ilegível na subida (corrompido, não é SQLite): é movido para `armes.db.corrompido-<ts>` (com `-wal`/`-shm`), um banco novo é criado e o aviso sai em `GET /api/health` (`avisos`).
+- Banco ilegível na subida (corrompido, não é SQLite): a conferência é só leitura (não faz checkpoint do WAL); os arquivos originais vão intactos para `armes.db.corrompido-<ts>` (com `-wal`/`-shm`) e a subida recupera o arquivo principal mais as transações do WAL até a última que deixa o banco íntegro. Sem nada aproveitável, nasce um banco novo. O aviso sai em `GET /api/health` (`avisos`). Código: `src/core/banco.ts`.
+- Processo que vê o `%APPDATA%` pela virtualização de um app empacotado do Windows (MSIX, ex.: o app do Claude rodando `scripts/launch.mjs` ou `npm run seed:armes`): o núcleo e o importador **recusam** o banco, porque as gravações iriam para a cópia privada do pacote e o `-wal` real seria aplicado no arquivo errado ("malformed database schema ... orphan index"). Abra o Armes fora desse app.
 
 ## Projetos
 
