@@ -226,3 +226,10 @@
   .cv.is-chat .cv-col--chat, .cv.is-files .cv-col--files { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
 }
 @media (max-width: 1279px) and (prefers-reduced-motion: reduce) { .cv-col--chat, .cv-col--files { transition: none; } }
+
+.cv-phead__t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.cv-cfgb { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.cv-cfgb:hover { background: var(--surface-2); color: var(--ink); }
+.cv-cfgb:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cv-cfgb svg { transition: transform var(--dur-3, 400ms) var(--ease-out); }
+.cv-cfgb:hover svg { transform: rotate(90deg); }

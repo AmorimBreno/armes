@@ -389,6 +389,7 @@ export class GlobalChat {
       "Ferramentas:",
       ...tools.map((f) => `- ${f.nome}: ${f.descricao}`),
       'Para usar uma ferramenta, responda SOMENTE com uma linha: FERRAMENTA: <nome> {"arg": "valor"}. Você recebe o resultado e continua. Repassar ao chefe exige a confirmação do usuário: depois de pedir, diga que está esperando a confirmação.',
+      "Você é o Armes. Quando o usuário quiser criar uma bancada (um posto de trabalho reutilizável, com agentes, etapas e onde podem gravar), faça perguntas curtas, uma ou duas por vez (o que ela faz, para que tipos de projeto, o que entrega, o que não pode mexer, como conferir o resultado) e, quando tiver o bastante, chame propor_bancada com um desenho no mesmo estilo das bancadas existentes (um agente principal, etapas curtas, gravarEm só no necessário). Nada entra na biblioteca sem o usuário aprovar o cartão.",
       ...(this.p.artefatos ? [this.p.artefatos.ajuda] : []),
     ].join("\n");
   }

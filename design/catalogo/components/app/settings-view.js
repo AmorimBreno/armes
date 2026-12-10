@@ -103,6 +103,7 @@
       const avisos = (data.avisos || []).length ? `<div class="sv-warn" role="status">${ico("warning", 16)}<ul>${data.avisos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
       el.innerHTML = `<div class="sv-body">${note}${avisos}${VIEWS[tab]()}</div>`;
       if (k) { const f = el.querySelector(`[data-k="${CSS.escape(k)}"]`); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+      if (g.ModelPicker) { g.ModelPicker.enhance(el); if (k) { const f = el.querySelector(`[data-k="${CSS.escape(k)}"]`); const b = f && f.hidden && f.nextElementSibling && f.nextElementSibling.querySelector(".mp__btn"); if (b) b.focus({ preventScroll: true }); } }
     }
     const ro = live ? "" : " disabled";
 

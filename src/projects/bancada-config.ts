@@ -244,7 +244,20 @@ export class ConfigBancadas {
         ["id", "nome", "descricao", "comando", "ferramentas"],
       ),
     ];
-    return o.global ? todas.filter((t) => t.tool.name !== "propor_agente") : todas;
+    const bancadaNova = mk(
+      "bancada",
+      "Propõe uma bancada NOVA para a biblioteca (definição reutilizável, fora de qualquer projeto). Use só depois de entender com o usuário o que a bancada faz. Fica pendente até o usuário aprovar. agentes: lista com um principal (papel planejador, implementador, verificador, pesquisador ou revisor); gravarEm = caminhos relativos onde o principal pode gravar.",
+      {
+        id: { type: "string", description: "minúsculas, números e hífen" },
+        nome: { type: "string" },
+        descricao: { type: "string", description: "o que a bancada faz, em uma ou duas frases" },
+        icone: { type: "string", description: "nome de um ícone do Armes (ex.: bench, code, database, chat, folder)" },
+        etapas: { type: "array", items: { type: "string" }, description: "de 2 a 6 etapas curtas" },
+        agentes: { type: "array", items: { type: "object" }, description: "[{ id, papel, principal, prompt, gravarEm? }]" },
+      },
+      ["id", "nome", "descricao", "agentes"],
+    );
+    return o.global ? [...todas.filter((t) => t.tool.name !== "propor_agente"), bancadaNova] : todas;
   }
 
   /** Pré-valida e grava uma proposta pendente; o chat ganha um cartão Aprovar/Editar/Recusar. */
@@ -282,6 +295,10 @@ export class ConfigBancadas {
   private descrever(pr: Proposta): string {
     const d = pr.dados;
     const onde = pr.escopo === "bancada" ? `na bancada ${pr.bancada}${this.usoDaDefinicao(pr)}` : pr.escopo === "projeto" ? "só neste projeto" : "em todos os projetos (global)";
+    if (pr.tipo === "bancada") {
+      const raw = (d.raw ?? {}) as { etapas?: string[]; agentes?: { id?: string; papel?: string; principal?: boolean }[] };
+      return `a bancada nova “${d.nome}” na biblioteca (reutilizável por qualquer projeto): ${d.descricao}. Etapas: ${(raw.etapas ?? []).join(" → ")}. Agentes: ${(raw.agentes ?? []).map((x) => `${x.id} (${x.papel}${x.principal ? ", principal" : ""})`).join(", ")}.`;
+    }
     if (pr.tipo === "skill") return `a skill “${d.nome}” (${onde}): ${d.descricao}`;
     if (pr.tipo === "agente") return `o agente ${d.id} (${d.papel}) ${onde}${Array.isArray(d.gravarEm) ? `, gravando só em ${(d.gravarEm as string[]).join(", ")}` : ""}.`;
     if (pr.tipo === "comando") return `o comando “${d.nome}” (${onde}): \`${(d.comando as string[]).join(" ")}\` em ${d.cwd}, até ${Math.round(Number(d.timeoutMs) / 1000)} s, permissão ${d.permissao}.`;
@@ -311,6 +328,20 @@ export class ConfigBancadas {
       if (typeof args.conteudo !== "string") throw new Error("skill precisa de conteudo (markdown)");
       const s = sanitizarSkill("SKILL.md", args.conteudo);
       return { nome, descricao, conteudo: s.clean };
+    }
+    if (tipo === "bancada") {
+      const id = str(args.id);
+      if (!ID_BANCADA.test(id)) throw new Error('id inválido (minúsculas, números e hífen, até 41; ex.: "documentacao")');
+      if (!nome) throw new Error("informe o nome da bancada");
+      if (this.p.biblioteca().some((b) => b.id === id) || this.ed().temCopia(id)) throw new Error(`já existe uma bancada com o id ${id}`);
+      const base = bancadaEmBranco(id, nome);
+      const ags = Array.isArray(args.agentes) && args.agentes.length ? args.agentes : base.agentes;
+      const raw: Record<string, unknown> = { ...base, descricao, agentes: ags };
+      if (str(args.icone)) raw.icone = str(args.icone);
+      if (Array.isArray(args.etapas) && args.etapas.length) raw.etapas = args.etapas;
+      const v = this.ed().validar(raw);
+      if (!v.bancada) throw new Error(v.issues.map((i) => i.message).join("; "));
+      return { id, nome, descricao, raw: v.raw };
     }
     if (tipo === "agente") {
       const b = this.p.bancada(pid, bancada!);
@@ -408,6 +439,11 @@ export class ConfigBancadas {
         pr.resultado = s.id;
         if (doProjeto) guardarNoProjeto("skills", s.id);
         else if (!defs) aj.patchSkill(s.id, { bancadas: this.p.biblioteca().map((b) => b.id) });
+      } else if (pr.tipo === "bancada") {
+        const v = this.validar(d.raw);
+        this.ed().gravar(v);
+        this.p.recarregar();
+        pr.resultado = String(d.id);
       } else if (pr.tipo === "agente") {
         // agente edita a definição da bancada (compartilhada): como o editor, sobe a versão se outros projetos a usam
         const b = this.p.bancada(pid, pr.bancada!);
@@ -757,5 +793,5 @@ function apagarDepois(dir: string, tentativas = 10) {
 
 export const testeSessionId = (pid: string, bid: string) => `projeto:${pid}:teste:${bid}`;
 
-const TIPO_TXT: Record<TipoProposta, string> = { skill: "a skill", agente: "o agente", comando: "o comando", mcp: "o MCP" };
+const TIPO_TXT: Record<TipoProposta, string> = { skill: "a skill", agente: "o agente", comando: "o comando", mcp: "o MCP", bancada: "a bancada" };
 export { TIPOS_PROPOSTA };

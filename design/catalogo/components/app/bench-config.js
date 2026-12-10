@@ -337,6 +337,7 @@
   }
 
   /* Configurações > Bancadas: a biblioteca (do Armes e suas), "Nova bancada" e o editor de cada uma (mount com defId). */
+  const NOVA_BANCADA = "vamos criar uma bancada que é responsável por: ";
   function library(el) {
     const AD = g.AppData || {};
     const live = !!(AD.live && AD.core && AD.core.call);
@@ -356,7 +357,7 @@
         <div class="acts"><button type="button" data-ed="${esc(b.id)}" aria-label="Editar a bancada ${esc(b.nome)}">Editar</button></div></div></li>`).join("");
       const form = novo ? `<form class="sv-ed" data-form="lib-novo"><div class="sv-form"><label class="sv-field"><span class="sv-field__l">Nome</span><input class="field" name="nome" required maxlength="80" data-k="lib-nome"></label><label class="sv-field"><span class="sv-field__l">Identificador <small>minúsculas, números e hífen</small></span><input class="field mono" name="id" required pattern="[a-z0-9][a-z0-9\\-]{0,40}"></label>
         <label class="sv-field sv-field--wide"><span class="sv-field__l">Começar de</span><select class="field" name="de"><option value="">Em branco (um agente principal)</option>${list.map((b) => `<option value="${esc(b.id)}">Cópia de ${esc(b.nome)}</option>`).join("")}</select></label></div><div class="acts"><button type="submit" class="is-primary">Criar bancada</button><button type="button" data-lib="x">Cancelar</button></div></form>` : "";
-      el.innerHTML = `<div class="sv-body"><section class="sec" aria-labelledby="bl-h"><div class="row"><div><h2 id="bl-h">Bancadas</h2><p class="sub">Definições reutilizáveis: um projeto só referencia uma bancada. As que vêm com o Armes (etiqueta "vem com o Armes") são somente leitura: editar uma cria a sua cópia, que passa a valer no lugar dela em todos os projetos.</p></div><div class="acts"><button type="button" class="is-primary" data-lib="novo" aria-expanded="${novo}">${ico("plus", 16)} Nova bancada</button></div></div>${form}<ul class="sv-list">${rows}</ul></section></div>`;
+      el.innerHTML = `<div class="sv-body"><section class="sec" aria-labelledby="bl-h"><div class="row"><div><h2 id="bl-h">Bancadas</h2><p class="sub">Definições reutilizáveis: um projeto só referencia uma bancada. As que vêm com o Armes (etiqueta "vem com o Armes") são somente leitura: editar uma cria a sua cópia, que passa a valer no lugar dela em todos os projetos.</p></div><div class="acts"><button type="button" class="is-primary" data-lib="armes" title="O Armes pergunta o que a bancada faz e propõe o desenho">${ico("plus", 16)} Nova bancada</button><button type="button" data-lib="novo" aria-expanded="${novo}">Em branco</button></div></div>${form}<ul class="sv-list">${rows}</ul></section></div>`;
     }
     function open(id) {
       if (ed) ed.destroy();
@@ -369,7 +370,8 @@
       const b = e.target.closest("[data-lib],[data-ed]"); if (!b || !el.contains(b) || box.contains(b)) return;
       if (b.dataset.ed) return open(b.dataset.ed);
       const a = b.dataset.lib;
-      if (a === "novo") { novo = !novo; paint(); const f = el.querySelector('[data-k="lib-nome"]'); if (f) f.focus(); }
+      if (a === "armes") { if (g.ArmesGlobal) g.ArmesGlobal.open(b, NOVA_BANCADA); }
+      else if (a === "novo") { novo = !novo; paint(); const f = el.querySelector('[data-k="lib-nome"]'); if (f) f.focus(); }
       else if (a === "x") { novo = false; paint(); }
       else if (a === "voltar") { const id = ed && ed.defId; if (ed) { ed.destroy(); ed = null; } await load(id); }
     }

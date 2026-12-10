@@ -9,7 +9,7 @@ import { dirname } from "node:path";
  * técnica (ou o agente na bancada).
  */
 
-export const TIPOS_PROPOSTA = ["skill", "agente", "comando", "mcp"] as const;
+export const TIPOS_PROPOSTA = ["skill", "agente", "comando", "mcp", "bancada"] as const;
 export type TipoProposta = (typeof TIPOS_PROPOSTA)[number];
 export const ESCOPOS_PROPOSTA = ["bancada", "projeto", "global"] as const;
 export type EscopoProposta = (typeof ESCOPOS_PROPOSTA)[number];

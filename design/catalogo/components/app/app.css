@@ -266,3 +266,20 @@ html, body { height: 100%; overflow: hidden; }
 .top .ico-btn, .top .ico-btn--lg { --ib: 44px; width: 44px; height: 44px; border-radius: var(--r-chip); }
 .top .ico-btn, .top .ico-btn--lg { background: var(--surface); box-shadow: var(--e2); color: var(--ink); }
 .top .ico-btn:hover { background: var(--surface-2); }
+/* o ícone dos botões com texto tem o mesmo tamanho (22px) do dos botões só de ícone; o respiro entre ícone e texto é um pouco maior */
+.top :is(.fpill, .pj-cbtn, .gp-btn, .usage__btn) { gap: var(--s-3); }
+.top :is(.fpill, .pj-cbtn, .gp-btn, .usage__btn) > :is(svg, .ico) { width: 22px; height: 22px; flex: none; }
+
+/* ───────── animações dos ícones do topo (desligadas com "reduzir movimento") ───────── */
+@keyframes ico-spin-in { from { transform: rotate(-200deg) scale(0.4); opacity: 0; } 60% { transform: rotate(14deg) scale(1.12); opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ico-hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 30% { transform: translateY(-5px) scale(0.94, 1.08); } 55% { transform: translateY(0) scale(1.1, 0.9); } 75% { transform: translateY(-2px); } }
+@keyframes ico-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 60% { transform: rotate(10deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .top .ico-btn svg { transition: transform var(--dur-3, 420ms) var(--ease-out); }
+  .top .ico-btn:active svg { transform: scale(0.82); transition-duration: 90ms; }
+  .top .ico-btn[aria-label="Configurações"]:hover svg { transform: rotate(120deg); }
+  .top .ico-btn[data-theme-toggle] svg { animation: ico-spin-in 560ms var(--ease-out) both; }
+  .top .ico-btn[data-theme-toggle]:hover svg { animation: ico-wiggle 520ms var(--ease-out); }
+  .top .gp-btn:hover .gp-blob { animation: ico-hop 620ms var(--ease-out); }
+  .top .pj-back:hover svg, .top .pj-cbtn:hover svg, .top .fpill:hover svg { animation: ico-wiggle 480ms var(--ease-out); }
+}

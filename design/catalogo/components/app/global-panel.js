@@ -13,6 +13,8 @@
   if (!AD) return;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ico = (n, s) => (g.ArmesIcons ? g.ArmesIcons.svg(n, { size: s || 20 }) : "");
+  /* o Armes é o blob preto (o orquestrador): decorativo, o nome vem do texto ao lado */
+  const armesBlob = (size) => (g.Hz && g.Hz.blobHTML ? '<span class="gp-blob" aria-hidden="true">' + g.Hz.blobHTML("ink", { size, chief: true, label: "Armes" }) + "</span>" : ico("chat", 20));
   const usd = (n) => "US$ " + (+n || 0).toFixed(n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
   const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"], archived: ["skipped", "Arquivado"] };
   const pill = (s) => { const x = STATUS[s] || STATUS.draft; return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
@@ -34,17 +36,17 @@
     root.setAttribute("aria-describedby", "gp-d");
     root.inert = true;
     root.innerHTML =
-      '<header class="gp-head"><span class="gp-ico" aria-hidden="true">' + ico("chat", 20) + "</span>" +
-      '<div class="gp-title"><strong id="gp-t">Chat global</strong><span id="gp-d">Fora dos projetos. Consulta os chefes de cada projeto.</span></div>' +
-      '<button class="gp-stop" type="button" data-gp-stop hidden aria-label="Parar a resposta do chat global">' + ico("stop", 16) + "<span>Parar</span></button>" +
-      '<button class="gp-ib" type="button" data-gp-close aria-label="Fechar o chat global" title="Fechar (Esc)">' + ico("close", 20) + "</button></header>" +
+      '<header class="gp-head"><span class="gp-ico" aria-hidden="true">' + armesBlob(34) + "</span>" +
+      '<div class="gp-title"><strong id="gp-t">Armes</strong><span id="gp-d">Fora dos projetos. Consulta os chefes de cada projeto.</span></div>' +
+      '<button class="gp-stop" type="button" data-gp-stop hidden aria-label="Parar a resposta do Armes">' + ico("stop", 16) + "<span>Parar</span></button>" +
+      '<button class="gp-ib" type="button" data-gp-close aria-label="Fechar o Armes" title="Fechar (Esc)">' + ico("close", 20) + "</button></header>" +
       '<p class="gp-where" data-where hidden></p>' +
-      '<div class="gp-log" role="log" aria-live="polite" aria-label="Conversa do chat global" tabindex="0" data-log></div>' +
+      '<div class="gp-log" role="log" aria-live="polite" aria-label="Conversa com o Armes" tabindex="0" data-log></div>' +
       '<div class="gp-note" data-note role="status" hidden></div>' +
-      '<div class="gp-sugg" role="group" aria-label="Sugestões para o chat global" data-sugg></div>' +
-      '<form class="gp-comp" data-form><label class="gp-vh" for="gp-in">Mensagem para o chat global</label>' +
+      '<div class="gp-sugg" role="group" aria-label="Sugestões para o Armes" data-sugg></div>' +
+      '<form class="gp-comp" data-form><label class="gp-vh" for="gp-in">Mensagem para o Armes</label>' +
       '<textarea id="gp-in" rows="1" placeholder="Pergunte sobre os projetos" data-in></textarea>' +
-      '<button class="gp-send" type="submit" data-send aria-label="Enviar ao chat global" disabled>' + ico("send", 20) + "</button></form>";
+      '<button class="gp-send" type="submit" data-send aria-label="Enviar ao Armes" disabled>' + ico("send", 20) + "</button></form>";
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
     log = $("[data-log]"); input = $("[data-in]"); sendBtn = $("[data-send]"); stopBtn = $("[data-gp-stop]"); noteEl = $("[data-note]"); whereEl = $("[data-where]"); suggEl = $("[data-sugg]");
@@ -90,7 +92,7 @@
     if (m.from === "me") return '<div class="gp-m__b">' + esc(m.t) + "</div>" + (m.failed ? '<span class="gp-m__err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span></span>" : "");
     const body = m.system ? '<p class="gp-m__t is-sys">' + esc(m.t) + "</p>"
       : '<div class="gp-m__t md">' + (g.ArmesMarkdown ? g.ArmesMarkdown.render(tidy(m.t), { headings: false }) : "<p>" + esc(tidy(m.t)) + "</p>") + "</div>";
-    return '<span class="gp-m__from">Chat global</span>' + (m.t ? body : "") + (m.artefato && g.ArtefatoEmbed ? g.ArtefatoEmbed.cardHtml(m.artefato, { preview: true }) : "") + (m.ask ? askHTML(m) : "");
+    return '<span class="gp-m__from">Armes</span>' + (m.t ? body : "") + (m.artefato && g.ArtefatoEmbed ? g.ArtefatoEmbed.cardHtml(m.artefato, { preview: true }) : "") + (m.ask ? askHTML(m) : "");
   }
   /* texto do núcleo para a tela: sem o id interno do projeto ("(p-armes)"), valor em reais/dólares com vírgula ("US$ 0,00")
      e sem o rótulo dobrado "Chefe: Chefe do projeto X" */
@@ -147,7 +149,7 @@
   function where() {
     const m = (location.hash || "").match(/^#\/p\/([^/]+)\//), p = m && AD.get && AD.get(decodeURIComponent(m[1]));
     whereEl.hidden = !p;
-    whereEl.innerHTML = p ? ico("info", 14) + "<span>Você está no projeto <strong>" + esc(p.name) + "</strong>. Aqui é o chat global; para falar só com o chefe deste projeto, use o chat do projeto.</span>" : "";
+    whereEl.innerHTML = p ? ico("info", 14) + "<span>Você está no projeto <strong>" + esc(p.name) + "</strong>. Aqui é o Armes, fora dos projetos; para falar só com o chefe deste projeto, use o chat do projeto.</span>" : "";
   }
   function fit() {
     if (!input) return;
@@ -188,20 +190,27 @@
   function syncBtns() {
     document.querySelectorAll("[data-global-btn]").forEach((b) => {
       b.setAttribute("aria-expanded", String(st.open));
-      b.setAttribute("aria-label", st.open ? "Fechar o chat global" : "Abrir o chat global (fora dos projetos)");
-      b.title = (st.open ? "Fechar o chat global" : "Chat global: pergunte sobre todos os projetos") + " (G)";
+      b.setAttribute("aria-label", st.open ? "Fechar o Armes" : "Abrir o Armes (chat fora dos projetos)");
+      b.title = (st.open ? "Fechar o Armes" : "Armes: pergunte sobre todos os projetos") + " (G)";
     });
   }
-  function open(opener) {
+  /* texto pronto no campo (ex.: "vamos criar uma bancada que é responsável por: "); o cursor fica no fim para o usuário continuar */
+  function prefill(t) {
+    if (!t || !input) return;
+    input.value = t; input.dispatchEvent(new Event("input", { bubbles: true })); fit();
+    input.focus({ preventScroll: true }); input.setSelectionRange(t.length, t.length);
+  }
+  function open(opener, text) {
     build();
-    if (st.open) { input.focus({ preventScroll: true }); return; }
+    if (st.open) { if (text) prefill(text); else input.focus({ preventScroll: true }); return; }
     st.open = true; st.opener = opener || (root.contains(document.activeElement) ? null : document.activeElement);
     clearTimeout(st.settle);
     root.inert = false; root.classList.add("is-open");
     where(); syncBtns(); paint();
     const core = AD.core && AD.core.global;
     if (core) core[st.loaded ? "refresh" : "open"]().then(() => { st.loaded = true; paint(); });
-    setTimeout(() => { if (st.open) input.focus({ preventScroll: true }); }, 30);
+    if (text) prefill(text);
+    setTimeout(() => { if (st.open) { input.focus({ preventScroll: true }); if (text) input.setSelectionRange(input.value.length, input.value.length); } }, 30);
   }
   function close(force) {
     if (!root || !st.open) return;
@@ -212,7 +221,7 @@
   }
   function toggle(opener) { st.open ? close() : open(opener); }
   function button() {
-    return '<button class="gp-btn" type="button" data-global-btn aria-controls="gp" aria-expanded="' + st.open + '" aria-keyshortcuts="G" aria-label="' + (st.open ? "Fechar o chat global" : "Abrir o chat global (fora dos projetos)") + '" title="Chat global: pergunte sobre todos os projetos (G)">' + ico("chat", 18) + "<span>Chat global</span></button>";
+    return '<button class="gp-btn" type="button" data-global-btn aria-controls="gp" aria-expanded="' + st.open + '" aria-keyshortcuts="G" aria-label="' + (st.open ? "Fechar o Armes" : "Abrir o Armes (chat fora dos projetos)") + '" title="Armes: pergunte sobre todos os projetos (G)">' + armesBlob(32) + "<span>Armes</span></button>";
   }
   /* o botão é desenhado por cada tela (app.js); um clique em qualquer um deles abre ou fecha o painel */
   document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-global-btn]"); if (b) { e.preventDefault(); toggle(b); } });

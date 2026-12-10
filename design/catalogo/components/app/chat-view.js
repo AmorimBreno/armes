@@ -104,7 +104,7 @@
       const GC = (c && typeof c.mount === "function") ? c : g.GlobalChat;
       if (c && c.el && typeof c.mount !== "function") { box.appendChild(c.el); chatApi = c; }
       else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
-      else box.innerHTML = `<p class="cv-empty">O chat global ainda não está disponível.</p>`;
+      else box.innerHTML = `<p class="cv-empty">O Armes ainda não está disponível.</p>`;
     })();
 
     /* ── abas ── */
@@ -430,13 +430,14 @@
           if (to == null) return; e.preventDefault(); pick(keys[to], true);
         });
         t.panel.addEventListener("click", (e) => {
+          if (e.target.closest("[data-cfgb]")) { pick("cfg", false); const sp = t.panel.querySelector("[data-sp]"); if (sp) sp.focus({ preventScroll: true }); return; }
           const f = e.target.closest("[data-file]"); if (f) { openFile(f.dataset.file, true); return; }
           const d = e.target.closest("[data-dgm]"); if (d) openDiagram(d.dataset.dgm, true);
         });
         t.refresh = () => renderBench(t);
       }
       const runFocus = AD.live && document.activeElement && t.panel.contains(document.activeElement) && document.activeElement.matches("[data-run]");
-      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><h2>${esc(b.name)}</h2><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}${AD.live ? runHTML(b, t) : ""}`;
+      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><div class="cv-phead__t"><h2>${esc(b.name)}</h2>${AD.live ? `<button class="cv-cfgb" type="button" data-cfgb aria-label="Configurar a bancada ${esc(b.name)}" title="Configurar a bancada">${ico("settings", 18)}</button>` : ""}</div><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}${AD.live ? runHTML(b, t) : ""}`;
       if (AD.live) wireRun(b, t);
       if (runFocus) { const r = t.panel.querySelector("[data-run]"); (r && !r.disabled ? r : t.panel.querySelector("[data-sp]")).focus({ preventScroll: true }); }   // o botão foi redesenhado: o foco não cai no <body>
       t.panel.querySelectorAll("[data-sub]").forEach((x) => { const on = x.dataset.sub === t.sub; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; });

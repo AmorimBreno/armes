@@ -204,13 +204,18 @@ function createCore(opts) {
     if (!child || !port) return false;
     let key = null;
     try { key = keystore.getKey(); } catch { key = null; }
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/config/key`, key
-        ? { method: "POST", headers: headers({ "content-type": "application/json" }), body: JSON.stringify({ key }) }
-        : { method: "DELETE", headers: headers() });
-      if (!r.ok) log("error", `o núcleo recusou a ${key ? "chave" : "remoção da chave"} (HTTP ${r.status})`);
-      return r.ok;
-    } catch (e) { log("error", "não consegui repassar a chave: " + (e && e.message)); return false; }
+    /* até 3 tentativas: o núcleo recém-aberto às vezes ainda não aceita a chave, e sem ela a IA ficaria recusando até a pessoa digitar de novo */
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/config/key`, key
+          ? { method: "POST", headers: headers({ "content-type": "application/json" }), body: JSON.stringify({ key }) }
+          : { method: "DELETE", headers: headers() });
+        if (r.ok) return true;
+        log("error", `o núcleo recusou a ${key ? "chave" : "remoção da chave"} (HTTP ${r.status}), tentativa ${i + 1}`);
+      } catch (e) { log("error", "não consegui repassar a chave: " + (e && e.message)); }
+      await new Promise((ok) => setTimeout(ok, 400));
+    }
+    return false;
   }
 
   function killChild() {

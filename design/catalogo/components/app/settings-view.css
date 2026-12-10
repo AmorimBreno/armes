@@ -102,3 +102,17 @@
 .sv-item__tx .tag { justify-self: start; }
 .sv-tt th[scope="row"] { max-width: 260px; }
 .sv-tt .sv-sw__t { min-width: 0; }
+
+/* seletor de modelo com pesquisa (model-picker.js) */
+.mp { position: relative; }
+.mp__btn { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); width: 100%; text-align: left; cursor: pointer; }
+.mp__btn svg { flex: none; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+.mp__btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mp__cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp__pop { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + var(--s-1)); display: grid; gap: var(--s-2); padding: var(--s-2); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3, var(--e2, var(--e1))); }
+.mp__pop[hidden] { display: none; }
+.mp__list { margin: 0; padding: 0; list-style: none; max-height: 280px; overflow: auto; display: grid; gap: 2px; }
+.mp__list li { padding: var(--s-2) var(--s-3); border-radius: var(--r-control); font-size: var(--fs-14); cursor: pointer; overflow-wrap: anywhere; }
+.mp__list li.is-at { background: var(--surface-2); }
+.mp__list li[aria-selected="true"] { font-weight: 600; }
+.mp__none { margin: 0; padding: var(--s-2) var(--s-3); color: var(--ink-3); font-size: var(--fs-13, var(--fs-12)); }
