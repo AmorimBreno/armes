@@ -175,6 +175,8 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 2. Só `bench`: a pergunta aberta daquela bancada; sem pergunta aberta, `bench` + `q` + `answer` só registra a decisão.
 3. Nada: a última pergunta aberta do projeto.
 
+Descoberta em fases (cartões `question` e `phase` de uma bancada com `fases`, docs/BANCADAS.md): `answer` pode ser uma lista (pergunta com `multipla`), `texto` leva a resposta livre (até 2000 caracteres, quando `livre`) e `anexos` os caminhos de imagens já enviadas para `referencias/` (quando `anexos`). Basta uma das três. A resposta vira decisão da bancada e começa o passo seguinte; o cartão guarda `picked`, `texto` e `anexados`. Imagem anexada: `POST /api/projects/:id/asset { nome, dados }` (base64, png/jpg/gif/webp pelo tipo real dos bytes, até 8 MB) → `201 { caminho: "referencias/<nome>" }`.
+
 Efeito: `approval` → aprova/rejeita no núcleo; `permission` → libera/nega a ferramenta; `menu` → envia o pedido escolhido ao chat. Aprovação e permissão viram decisão (`{q, a}`) da bancada (ou do projeto, se veio do chat) e o chat ganha um "Anotado".
 
 ```bash
@@ -354,6 +356,7 @@ Bloco e não ferramenta: o chefe do projeto não tem ferramentas, o mesmo format
 - **Inválido** (tipo fora da lista, `nodes` vazio ou acima de 60, aresta para nó inexistente, id repetido, mais de 32 KB, JSON quebrado, bloco sem fechamento, bancada desconhecida, mais de 3 por resposta): não vira diagrama; a mensagem ganha `_(diagrama recusado: motivo)_` (bancada: aviso do sistema no chat).
 - **Custo e contexto**: o custo é o real da chamada que escreveu o bloco (já na parte Chat ou na da bancada; nada estimado à parte). O JSON dos diagramas apresentados pelas últimas 40 mensagens entra em `ctxParts.conversa`.
 - Até 20 diagramas por bancada (os mais antigos saem).
+- **Fluxo de telas** (`kind: "flow"`): `data.device` = `phone`, `browser` (barra com a rota do `sub`) ou `desktop`; sem ele, o app usa o tipo do projeto (web → navegador). Nós com `shape` = `start`/`end` (pílula), `process`, `decision` (losango), `io` (entrada/saída) ou `screen` (padrão) e `desc` (tooltip ao passar o mouse, até 300 caracteres). Telas: `screen.blocks` (`k` também `input`, `nav`, `image`; cada bloco com `id` e `desc`), `screen.overlay` (`popup`, `snackbar`, `sheet`, `toast`: elemento por cima da tela apagada) e `screen.ghost` (tela prevista, tracejada). Ligações: `answer` `sim`/`nao` (selo ✓/✕), `gesture`, `fromHot` (bloco de origem, com contorno tracejado), `main` e `desc`. Valor fora da lista recusa o diagrama com a mensagem do campo.
 - **Modo demo**: no chat de um projeto, pedido com "arquitetura"/"estrutura"/"camadas" (architecture), "fluxo"/"jornada" (flow) ou "plano"/"grafo" (graph), sem verbo de construir (implementar, criar, escrever...), recebe um diagrama montado com as bancadas do projeto, como o mock do front fazia. As três opções do menu inicial ("Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução") caem aqui. Para abrir o workflow no demo, peça algo concreto ("Implemente a página inicial").
 
 ## O que ainda não existe

@@ -188,6 +188,9 @@ interface Live {
   writes: Map<string, number>;
   /** texto final do agente da execução atual de cada bancada (parecer do verificador na descoberta em fases) */
   saidas: Map<string, string>;
+  /** descoberta em fases: bancadas cujo fim de execução (onBenchEnd) ainda está rodando, e as que já têm o próximo passo na fila */
+  terminando: Set<string>;
+  proximo: Set<string>;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -430,7 +433,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map(), terminando: new Set(), proximo: new Set() }));
     return l;
   }
 
@@ -1123,7 +1126,12 @@ export class ProjectManager {
           this.o.projects.updateProject(r);
         }
         if (bid) {
-          if (FINAL_RUN.includes(run.status)) void this.onBenchEnd(pid, bid, run);
+          if (FINAL_RUN.includes(run.status)) {
+            // marcado já aqui (antes dos awaits do snapshot): o passo seguinte da descoberta espera este fim terminar
+            const lv = this.live(pid);
+            lv.terminando.add(bid);
+            void this.onBenchEnd(pid, bid, run).finally(() => lv.terminando.delete(bid));
+          }
           else {
             const b = this.bench(pid, bid);
             const want = run.status === "waiting_approval" ? "waiting" : "running";
@@ -1521,9 +1529,12 @@ export class ProjectManager {
   private encadear(pid: string, bid: string, passo: Passo, extra = "") {
     const live = this.live(pid);
     let tries = 0;
+    live.proximo.add(bid);
     const go = () => {
       const h = live.benches.get(bid);
-      if (h?.session.isBusy && tries++ < 200) return void setTimeout(go, 25);
+      // espera a execução anterior acabar de vez: sessão livre e o fim dela (snapshot, estado) já gravado
+      if ((h?.session.isBusy || live.terminando.has(bid)) && tries++ < 400) return void setTimeout(go, 25);
+      live.proximo.delete(bid);
       this.startBench(pid, bid, extra, { passo }).catch((err) => {
         const b = this.o.projects.benches(pid).find((x) => x.id === bid);
         if (b && b.state === "running") {
@@ -1679,6 +1690,13 @@ export class ProjectManager {
     if (def && temFases(def) && b.fase?.passo) {
       // descoberta em fases: o passo acabou; o próximo é outro passo, o cartão da fase, a resposta do usuário ou parar
       delete b.semAlteracoes;
+      // a pergunta já foi respondida antes deste fim terminar: o próximo passo está na fila (encadear); nada de voltar a esperar
+      if (live.proximo.has(bid) && b.fase.passo.perguntou && run.status === "done") {
+        b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "done", task: "Passando para o próximo passo" } : a));
+        this.saveBench(pid, b);
+        this.touch(pid);
+        return;
+      }
       const d = this.depoisDoPassoDaFase(pid, bid, def, b, run);
       const espera = d.acao === "esperar" || d.acao === "cartao";
       if (!espera) delete b.pending;
