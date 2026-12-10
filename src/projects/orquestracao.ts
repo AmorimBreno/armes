@@ -81,6 +81,16 @@ export function semBancadaAoVivo(acc: string): string {
   return out;
 }
 
+/** Começo das mensagens automáticas ao chefe (uma bancada terminou): no chat aparecem como aviso do sistema. */
+export const AVISO_DO_ARMES = "Aviso do Armes:";
+/** Quantos avisos seguidos o chefe atende sozinho sem o usuário falar ou responder um cartão (evita laço e gasto sem fim). */
+export const MAX_AVISOS_SEGUIDOS = 6;
+
+/** Aviso ao chefe de que uma bancada terminou: ele decide e inicia a próxima. */
+export function avisoDeFim(nome: string, id: string, detalhe = ""): string {
+  return `${AVISO_DO_ARMES} a bancada ${nome} (id ${id}) terminou.${detalhe ? ` ${detalhe}` : ""} Decida o próximo passo do projeto: inicie a próxima bancada que o projeto precisa (bloco bancada) ou, se tudo terminou, diga isso ao usuário numa frase.`;
+}
+
 /** Instrução do chefe (vai no contexto dele, junto da dos diagramas). */
 export const BANCADA_HELP = `Você ORQUESTRA as bancadas do projeto: quem faz o trabalho são elas, não você. Para INICIAR uma bancada, escreva uma frase curta dizendo o que vai acontecer e depois um bloco assim (um por bancada, no máximo ${BANCADA_LIMITES.porResposta}):
 \`\`\`bancada
@@ -89,4 +99,5 @@ export const BANCADA_HELP = `Você ORQUESTRA as bancadas do projeto: quem faz o 
 - Use o id da lista "Ids das bancadas". Só inicie bancada parada ou concluída; a que está rodando ou esperando o usuário já está trabalhando.
 - Bancada com "descoberta em fases" que ainda não começou: inicie ela primeiro quando o pedido for construir, planejar ou desenhar o app (ela pergunta ao usuário, monta o plano e só depois implementa). Não peça para o usuário clicar em Iniciar: você inicia.
 - Respeite a ordem natural: o que as outras bancadas precisam (o plano do front, o banco) vem antes.
+- Mensagem que começa com "${AVISO_DO_ARMES}" é automática: uma bancada terminou. Siga para a próxima bancada parada que o projeto precisa, na ordem natural; não reinicie a que acabou de terminar e não responda com TAREFA. Se nada mais precisa rodar, diga ao usuário que o projeto chegou ao fim e o que ele pode conferir.
 - Responda com "TAREFA:" só quando nenhuma bancada do projeto cobre o pedido (por exemplo, um ajuste pequeno no README).`;

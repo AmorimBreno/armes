@@ -134,6 +134,8 @@ export interface BenchRow {
   versaoFixa?: number;
   /** a última execução terminou `done` sem gravar nada (nenhuma gravação e a pasta igual ao snapshot de antes) */
   semAlteracoes?: boolean;
+  /** iniciada pelo chefe do projeto (bloco bancada): quando terminar, o chefe segue sozinho para a próxima */
+  peloChefe?: boolean;
   /** a pasta foi restaurada para este snapshot depois da última execução (estado e progresso voltaram a "não concluída") */
   restaurado?: { id: string; label: string; at: number };
   /** descoberta em fases (definições com `fases`): fase atual, aprovadas, tarefas, passo em andamento */

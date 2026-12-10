@@ -64,11 +64,19 @@ export function demoBancadaReply(msg: string, context: string): string | undefin
   const estados = /Bancadas: ([^\n]*)/.exec(context)?.[1] ?? "";
   const bloco = (b: { nome: string; id: string }, pedido: string, frase: string) => `${frase}\n\n\`\`\`bancada\n${JSON.stringify({ bench: b.id, pedido })}\n\`\`\``;
   const lower = msg.toLowerCase();
+  const estadoDe = (nome: string) => estados.split(`${nome} (`)[1]?.split(")")[0] ?? "";
+  if (msg.startsWith("Aviso do Armes:")) {
+    // uma bancada terminou: segue para a próxima parada (com definição), na ordem do projeto
+    const acabou = /\(id ([^)]+)\) terminou/.exec(msg)?.[1];
+    const prox = lista.find((x) => x.id !== acabou && estadoDe(x.nome).startsWith("parada") && !estadoDe(x.nome).includes("sem definição"));
+    if (prox) return bloco(prox, `Continue o projeto: a bancada anterior terminou.`, `Sigo para a bancada ${prox.nome}.`);
+    return "Todas as bancadas terminaram: o projeto chegou ao fim. Confira os arquivos e o resumo de cada bancada.";
+  }
   if (/\b(inici\w*|comec\w*|começ\w*|rode|rodar)\b/.test(lower) && /bancada/.test(lower)) {
     const b = lista.find((x) => lower.includes(x.nome.toLowerCase()) || lower.includes(`id ${x.id}`));
     if (b) return bloco(b, msg, `Certo: vou iniciar a bancada ${b.nome}.`);
   }
-  const semDescoberta = lista.find((x) => estados.includes(`${x.nome} (`) && estados.split(`${x.nome} (`)[1]!.split(")")[0]!.includes("descoberta em fases ainda não começou"));
+  const semDescoberta = lista.find((x) => estadoDe(x.nome).includes("descoberta em fases ainda não começou"));
   if (semDescoberta && TASK_VERB.test(msg) && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
     return bloco(semDescoberta, msg, `Antes de construir, a bancada ${semDescoberta.nome} faz a descoberta com você (referências, design system, animações, fluxo e infraestrutura). Vou iniciá-la.`);
   }

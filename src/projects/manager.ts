@@ -47,7 +47,7 @@ import {
 } from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, salvarReferencia } from "./imagens.js";
-import { BANCADA_HELP, extrairBancadas, semBancadaAoVivo, type PedidoDeBancada } from "./orquestracao.js";
+import { AVISO_DO_ARMES, avisoDeFim, BANCADA_HELP, extrairBancadas, MAX_AVISOS_SEGUIDOS, semBancadaAoVivo, type PedidoDeBancada } from "./orquestracao.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
@@ -192,6 +192,8 @@ interface Live {
   /** descoberta em fases: bancadas cujo fim de execução (onBenchEnd) ainda está rodando, e as que já têm o próximo passo na fila */
   terminando: Set<string>;
   proximo: Set<string>;
+  /** avisos automáticos de fim de bancada mandados ao chefe desde a última fala ou resposta do usuário */
+  avisos: number;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -434,7 +436,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map(), terminando: new Set(), proximo: new Set() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map(), terminando: new Set(), proximo: new Set(), avisos: 0 }));
     return l;
   }
 
@@ -988,12 +990,34 @@ export class ProjectManager {
     return ok;
   }
 
+  /**
+   * Uma bancada terminou: o chefe recebe um aviso no chat dele e decide o próximo passo (em geral, iniciar a próxima
+   * bancada com o bloco ```bancada). Só bancada que o próprio chefe iniciou (a do botão Iniciar é do usuário). Até MAX_AVISOS_SEGUIDOS sem o usuário falar; projeto arquivado não recebe.
+   */
+  private avisarChefe(pid: string, bid: string, detalhe = "") {
+    const r = this.o.projects.getProject(pid);
+    if (!r || r.archived) return;
+    const b = this.o.projects.benches(pid).find((x) => x.id === bid);
+    if (!b || b.state !== "done" || !b.peloChefe) return;
+    const live = this.live(pid);
+    if (live.avisos >= MAX_AVISOS_SEGUIDOS) {
+      this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `${b.name} terminou. O chefe já seguiu sozinho ${MAX_AVISOS_SEGUIDOS} vezes seguidas; para continuar, diga no chat o que fazer.`, ts: this.now() });
+      return;
+    }
+    live.avisos++;
+    try {
+      this.chat(pid).send(avisoDeFim(b.name, b.id, detalhe));
+    } catch (err) {
+      this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `${b.name} terminou, mas não consegui avisar o chefe: ${err instanceof Error ? err.message : String(err)}`, ts: this.now() });
+    }
+  }
+
   /** Inicia as bancadas pedidas pelo chefe, uma de cada vez; o que não der certo vira aviso no chat. */
   private async iniciarPedidos(pid: string, pedidos: PedidoDeBancada[]) {
     for (const p of pedidos) {
       try {
         this.live(pid).focus = p.bench;
-        await this.startBench(pid, p.bench, p.pedido || undefined);
+        await this.startBench(pid, p.bench, p.pedido || undefined, { peloChefe: true });
       } catch (err) {
         const nome = this.o.projects.benches(pid).find((x) => x.id === p.bench)?.name ?? p.bench;
         this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: p.bench, t: `Não consegui iniciar ${nome}: ${err instanceof Error ? err.message : String(err)}`, ts: this.now() });
@@ -1076,6 +1100,12 @@ export class ProjectManager {
         if (e.role === "user") {
           if (bid) return; // o pedido montado para a bancada não vai para o chat
           const prev = this.o.projects.getMessage(pid, e.id);
+          if (typeof e.text === "string" && e.text.startsWith(AVISO_DO_ARMES)) {
+            // aviso automático ao chefe (uma bancada terminou): no chat é uma nota do sistema, não fala do usuário
+            const fim = /a bancada (.+?) \(id [^)]+\) terminou\.(.*?) Decida o próximo passo/.exec(e.text);
+            this.saveMessage(pid, { id: e.id, from: "ai", system: true, t: fim ? `${fim[1]} terminou.${fim[2]} O chefe do projeto vai decidir o próximo passo.` : e.text.slice(AVISO_DO_ARMES.length).trim(), ts: prev?.ts ?? this.now() });
+            break;
+          }
           this.saveMessage(pid, {
             id: e.id,
             from: "me",
@@ -1604,6 +1634,7 @@ export class ProjectManager {
    * seguinte. `answer` = opções escolhidas (várias com `multipla`); `texto` = resposta livre.
    */
   private decidirDescoberta(pid: string, m: ProjectMessage, escolhas: string[], texto: string, anexos: string[]) {
+    this.live(pid).avisos = 0;
     const ask = m.ask!;
     const bid = ask.bench!;
     const b = this.bench(pid, bid);
@@ -1634,6 +1665,8 @@ export class ProjectManager {
         this.saveBench(pid, b);
         this.saveMessage(pid, { id: randomUUID(), from: "ai", bench: bid, t: `${b.name}: todas as fases aprovadas. O plano está em \`${planoDe(def)}\`.`, ts: this.now() });
         this.touch(pid);
+        this.live(pid).avisos = 0;
+        queueMicrotask(() => this.avisarChefe(pid, bid, `Todas as fases foram aprovadas; o plano está em ${planoDe(def)}.`));
         return { ok: true, recorded: { bench: bid, q: ask.q, a } };
       }
       passo = r.passo;
@@ -1768,6 +1801,7 @@ export class ProjectManager {
       b.state = "done";
       b.steps = b.steps.map((s) => ({ ...s, done: true }));
     } else b.state = "idle";
+    if (run.status === "done") queueMicrotask(() => this.avisarChefe(pid, bid, semAlteracoes ? "Ela terminou sem gravar arquivos." : ""));
     const fim = run.status === "done" ? (semAlteracoes ? "Concluído sem alterações" : "Concluído") : "Parado";
     b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: run.status === "done" ? "done" : "idle", task: fim } : a.state === "done" && semAlteracoes ? { ...a, task: fim } : a));
     this.saveBench(pid, b);
@@ -1816,6 +1850,7 @@ export class ProjectManager {
       this.bench(pid, bench);
       this.live(pid).focus = bench;
     }
+    this.live(pid).avisos = 0;
     const r = this.chat(pid).send(text);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
   }
@@ -1922,7 +1957,7 @@ export class ProjectManager {
    * índice das skills, `writePaths` = `gravarEm`, ferramentas do papel) e o pedido montado com o projeto, as
    * etapas e as decisões. O snapshot "depois" e o estado final chegam quando a execução termina.
    */
-  async startBench(pid: string, bid: string, task?: unknown, opts: { passo?: Passo } = {}) {
+  async startBench(pid: string, bid: string, task?: unknown, opts: { passo?: Passo; peloChefe?: boolean } = {}) {
     const r = this.active(pid);
     const b0 = this.bench(pid, bid);
     if (task !== undefined && (typeof task !== "string" || task.length > MAX_MESSAGE)) throw new ProjectError(`task precisa ser texto de até ${MAX_MESSAGE} caracteres`);
@@ -1956,6 +1991,11 @@ export class ProjectManager {
     // execução nova: o progresso recomeça (na descoberta em fases o progresso é o das fases)
     b.steps = fases ? passosDaBancada(def, b.fase!) : def.etapas.map((t) => ({ t, done: false }));
     b.versao = def.versao;
+    // quem iniciou: o chefe (segue sozinho no fim) ou o usuário (Iniciar); os passos encadeados mantêm o que estava
+    if (!opts.passo) {
+      if (opts.peloChefe) b.peloChefe = true;
+      else delete b.peloChefe;
+    }
     delete b.semAlteracoes;
     delete b.restaurado;
     this.saveBench(pid, b);

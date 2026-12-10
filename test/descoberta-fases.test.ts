@@ -342,3 +342,23 @@ test("chefe inicia bancadas: o cartão inicial começa a descoberta sem clicar e
   assert.ok(!projects.messages(p2.id).some((x) => x.ask?.kind === "approval"), "não abriu o plano do chefe (Planner/Implementer)");
 
 });
+
+test("chefe segue sozinho: quando uma bancada termina, ele inicia a próxima; no fim avisa que acabou", async () => {
+  const { m, projects } = setup();
+  const p = m.create({ name: "Loja", kind: "web", summary: "Loja simples.", benches: ["banco-de-dados", "api"] });
+  m.send(p.id, "Inicie a bancada Banco de dados");
+  const st = (id: string) => projects.benches(p.id).find((b) => b.id === id)!.state;
+  for (const t0 = Date.now(); Date.now() - t0 < 60_000 && st("api") !== "done"; ) await sleep(30);
+  assert.equal(st("banco-de-dados"), "done");
+  assert.equal(st("api"), "done", "o chefe iniciou a API depois do banco, sem o usuário pedir");
+  for (const t0 = Date.now(); Date.now() - t0 < 30_000 && !projects.messages(p.id).some((x) => /chegou ao fim/.test(x.t)); ) await sleep(30);
+  const msgs = projects.messages(p.id);
+  assert.ok(msgs.some((x) => x.system && /^Banco de dados terminou\..*O chefe do projeto vai decidir/.test(x.t)), "o aviso aparece como nota do sistema");
+  assert.ok(!msgs.some((x) => x.from === "me" && x.t.startsWith("Aviso do Armes")), "o aviso não aparece como fala do usuário");
+  assert.ok(msgs.some((x) => /Sigo para a bancada API/.test(x.t)));
+  assert.ok(msgs.some((x) => /chegou ao fim/.test(x.t)), "no fim o chefe avisa que tudo terminou");
+  // limite de avisos seguidos: sem o usuário falar, o chefe para de encadear
+  (m as any).live(p.id).avisos = 6;
+  (m as any).avisarChefe(p.id, "api");
+  assert.ok(projects.messages(p.id).some((x) => x.system && /seguiu sozinho 6 vezes/.test(x.t)));
+});
