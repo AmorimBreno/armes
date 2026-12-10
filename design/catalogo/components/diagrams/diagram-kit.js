@@ -342,39 +342,55 @@
   }
 
   const SW = 136, SH = 248;
-  const BLK_H = { title: 10, text: 22, tiles: 0, cards: 0, list: 0, chips: 18, button: 26, graph: 66, bubbles: 0, toolbar: 24, canvas: 96, progress: 6, tabs: 16, hero: 58 };
-  function blockHeight(b) {
+  /* moldura da tela no app-flow (data.device): celular, navegador (barra de endereço com a rota) ou janela de desktop.
+     O padrão vem do tipo do projeto (diagram-embed.js: web → browser); sem nada, celular. */
+  const DEVICES = { phone: { w: SW, h: SH, r: 20, bar: 0 }, browser: { w: 272, h: 184, r: 10, bar: 20 }, desktop: { w: 288, h: 192, r: 10, bar: 20 } };
+  const DEVICE_NAMES = Object.keys(DEVICES);
+  const devOf = (spec) => (spec && DEVICES[spec.device] ? spec.device : "phone");
+  /* formas de fluxograma no app-flow (node.shape): pílula de início e fim, processo, decisão (losango), entrada/saída (paralelogramo) */
+  const SHAPES = ["screen", "start", "end", "process", "decision", "io"];
+  const SHAPE_PT = { screen: "Tela", start: "Início", end: "Fim", process: "Processo", decision: "Decisão", io: "Entrada/Saída" };
+  const OVERLAYS = ["popup", "snackbar", "sheet", "toast"];
+  const ANSWERS = { sim: "Sim", nao: "Não" };
+  const BLOCK_PT = { title: "Título", text: "Texto", tiles: "Blocos", cards: "Cartões", list: "Lista", chips: "Filtros", button: "Botão", graph: "Gráfico", bubbles: "Conversa", toolbar: "Barra de ferramentas", canvas: "Área de trabalho", progress: "Progresso", tabs: "Abas", hero: "Destaque", input: "Campo", nav: "Navegação", image: "Imagem" };
+  const BLK_H = { title: 10, text: 22, tiles: 0, cards: 0, list: 0, chips: 18, button: 26, graph: 66, bubbles: 0, toolbar: 24, canvas: 96, progress: 6, tabs: 16, hero: 58, input: 26, nav: 14, image: 64 };
+  const tileCols = (w) => (w > 200 ? 3 : 2);
+  function blockHeight(b, w) {
     const n = b.n || 3;
-    if (b.k === "tiles") return Math.ceil(n / 2) * 46 - 6;
+    if (b.k === "tiles") return Math.ceil(n / tileCols(w || SW - 24)) * 46 - 6;
     if (b.k === "cards") return n * 40 - 6;
     if (b.k === "list") return n * 24 - 6;
     if (b.k === "bubbles") return n * 22 - 6;
     return BLK_H[b.k] != null ? BLK_H[b.k] : 20;
   }
+  /* blocos do esboço: tudo proporcional à largura da tela (celular estreito ou navegador largo) */
   function drawBlock(b, y, w) {
     const g = el("g", { transform: `translate(0 ${y})` }), n = b.n || 3, k = b.k;
     const R = (x, yy, ww, hh, c, rx) => el("rect", { class: c, x, y: yy, width: ww, height: hh, rx: rx != null ? rx : 6 });
     if (k === "title") g.append(R(0, 0, w * 0.55, 8, "wf-ink", 4));
     else if (k === "text") { g.append(R(0, 0, w, 5, "wf-b", 2.5), R(0, 8, w * 0.82, 5, "wf-b", 2.5), R(0, 16, w * 0.55, 5, "wf-b", 2.5)); }
-    else if (k === "tiles") { const cw = (w - 8) / 2; for (let i = 0; i < n; i++) g.append(R((i % 2) * (cw + 8), Math.floor(i / 2) * 46, cw, 40, "wf-a", 10), R((i % 2) * (cw + 8) + 8, Math.floor(i / 2) * 46 + 28, cw * 0.5, 4, "wf-b", 2)); }
+    else if (k === "tiles") { const c = tileCols(w), cw = (w - 8 * (c - 1)) / c; for (let i = 0; i < n; i++) g.append(R((i % c) * (cw + 8), Math.floor(i / c) * 46, cw, 40, "wf-a", 10), R((i % c) * (cw + 8) + 8, Math.floor(i / c) * 46 + 28, cw * 0.5, 4, "wf-b", 2)); }
     else if (k === "cards") for (let i = 0; i < n; i++) g.append(R(0, i * 40, w, 34, "wf-a", 10), R(10, i * 40 + 12, w * 0.4, 5, "wf-b", 2.5));
     else if (k === "list") for (let i = 0; i < n; i++) g.append(R(0, i * 24, 18, 18, "wf-a", 6), R(26, i * 24 + 3, w * 0.6, 5, "wf-b", 2.5), R(26, i * 24 + 12, w * 0.35, 4, "wf-a", 2));
-    else if (k === "chips") for (let i = 0; i < n; i++) g.append(R(i * (w / n), 0, w / n - 6, 18, "wf-a", 9));
-    else if (k === "button") g.append(R(0, 0, w, 26, b.soft ? "wf-b" : "wf-ink", 13), R(w / 2 - 14, 11, 28, 4, b.soft ? "wf-ink2" : "wf-a", 2));
+    else if (k === "chips") { const cw = Math.min(w / n, 64); for (let i = 0; i < n; i++) g.append(R(i * cw, 0, cw - 6, 18, "wf-a", 9)); }
+    else if (k === "button") { const bw = w > 200 ? w * 0.42 : w; g.append(R(0, 0, bw, 26, b.soft ? "wf-b" : "wf-ink", 13), R(bw / 2 - 14, 11, 28, 4, b.soft ? "wf-ink2" : "wf-a", 2)); }
     else if (k === "graph") g.append(R(0, 4, 30, 24, "wf-a", 8), R(w / 2 - 15, 0, 30, 24, "wf-ink", 8), R(w - 30, 36, 30, 24, "wf-a", 8), el("path", { class: "wf-line", d: `M30,16 L${w / 2 - 15},12 M${w / 2},24 L${w - 15},36` }));
     else if (k === "bubbles") for (let i = 0; i < n; i++) g.append(i % 2 ? R(w * 0.3, i * 22, w * 0.7, 16, "wf-ink", 8) : R(0, i * 22, w * 0.7, 16, "wf-a", 8));
-    else if (k === "toolbar") g.append(R(8, 0, w - 16, 24, "wf-ink", 12), ...[0, 1, 2, 3].map((i) => R(22 + i * 22, 8, 8, 8, "wf-a", 3)));
-    else if (k === "canvas") g.append(R(0, 0, w, 96, "wf-a", 12), R(10, 12, 40, 30, "wf-b", 6), R(60, 24, 44, 36, "wf-ink2", 6), R(18, 56, 36, 28, "wf-b", 6));
+    else if (k === "toolbar") { const tw = Math.min(w - 16, 140), x0 = (w - tw) / 2; g.append(R(x0, 0, tw, 24, "wf-ink", 12), ...[0, 1, 2, 3].map((i) => R(x0 + 14 + i * ((tw - 28) / 3) - 4, 8, 8, 8, "wf-a", 3))); }
+    else if (k === "canvas") g.append(R(0, 0, w, 96, "wf-a", 12), R(w * 0.08, 12, w * 0.3, 30, "wf-b", 6), R(w * 0.45, 24, w * 0.32, 36, "wf-ink2", 6), R(w * 0.14, 56, w * 0.26, 28, "wf-b", 6));
     else if (k === "progress") g.append(R(0, 0, w, 6, "wf-b", 3), R(0, 0, w * 0.4, 6, "wf-ink", 3));
     else if (k === "tabs") g.append(R(0, 0, 36, 14, "wf-ink", 7), R(42, 0, 30, 14, "wf-a", 7), R(78, 0, 30, 14, "wf-a", 7));
     else if (k === "hero") g.append(R(0, 0, w, 58, "wf-a", 12), R(w / 2 - 12, 22, 24, 14, "wf-b", 4));
+    else if (k === "input") g.append(R(0, 0, Math.min(w * 0.3, 48), 4, "wf-b", 2), R(0, 8, w, 18, "wf-in", 6), R(8, 15, Math.min(w * 0.35, 60), 4, "wf-a", 2));
+    else if (k === "nav") g.append(R(0, 0, 14, 14, "wf-ink", 4), ...[0, 1, 2].map((i) => R(w - 26 - i * 30, 5, 22, 4, "wf-b", 2)));
+    else if (k === "image") g.append(R(0, 0, w, 64, "wf-a", 10), el("path", { class: "wf-img", d: `M${w / 2 - 22},48 L${w / 2 - 6},30 L${w / 2 + 4},40 L${w / 2 + 12},33 L${w / 2 + 24},48Z` }), el("circle", { class: "wf-img", cx: w / 2 + 12, cy: 20, r: 5 }));
     else g.append(R(0, 0, w, 16, "wf-a", 6));
     return g;
   }
   function buildGraphNode(n) { return ["task", "approval", "loop", "subflow"].includes(n.type) ? buildCard(n) : n.type === "end" ? buildEnd(n) : buildPill(n); }
   /* Tela sem blocos (o modelo só deu nome e subtítulo): desenha um esboço que combina com o nome, para o telefone não ficar vazio. */
   function autoBlocks(n) {
-    const t = ((n.label || "") + " " + (n.sub || "")).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const t = ((n.label || "") + " " + (n.sub || "")).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const has = (re) => re.test(t);
     if (has(/barra|ferramenta|toolbar|menu/)) return [{ k: "title" }, { k: "canvas" }, { k: "toolbar" }, { k: "chips", n: 4 }];
     if (has(/chat|conversa|mensag|pergunta|assistente|ia\b/)) return [{ k: "title" }, { k: "bubbles", n: 4 }, { k: "button", soft: true }];
@@ -382,31 +398,99 @@
     if (has(/painel|dashboard|resumo|inicio|home|visao/)) return [{ k: "title" }, { k: "tiles", n: 4 }, { k: "progress" }, { k: "cards", n: 2 }];
     if (has(/desenho|caneta|quadro|canvas|editor|visualiza|leitor|pdf|pagina|documento|mapa|diagrama/)) return [{ k: "title" }, { k: "canvas" }, { k: "tabs" }, { k: "button", soft: true }];
     if (has(/post-?it|nota|anotac|comentario/)) return [{ k: "title" }, { k: "cards", n: 2 }, { k: "text" }, { k: "button" }];
-    if (has(/novo|criar|cadastro|formulario|login|entrar|configur|ajuste|perfil|nome/)) return [{ k: "title" }, { k: "text" }, { k: "cards", n: 2 }, { k: "button" }];
+    if (has(/login|entrar|senha|cadastro/)) return [{ k: "title" }, { k: "input" }, { k: "input" }, { k: "button" }];
+    if (has(/novo|criar|formulario|configur|ajuste|perfil|nome/)) return [{ k: "title" }, { k: "text" }, { k: "cards", n: 2 }, { k: "button" }];
     if (has(/grafico|metric|custo|relatorio|estatistic/)) return [{ k: "title" }, { k: "graph" }, { k: "tiles", n: 2 }, { k: "text" }];
     return [{ k: "title" }, { k: "hero" }, { k: "text" }, { k: "cards", n: 2 }, { k: "button" }];
   }
+  /* elemento por cima da tela apagada (screen.overlay): como aparece o popup, o aviso, a folha de baixo ou o toast */
+  function drawOverlay(kind, W, H, top0) {
+    const R = (x, y, w, h, c, rx) => el("rect", { class: c, x, y, width: w, height: h, rx: rx != null ? rx : 6 }), out = [];
+    out.push(R(-W / 2, top0 - 8, W, H / 2 - top0 + 8, "scr__dim", 0));
+    if (kind === "popup") { const pw = Math.min(W * 0.76, 190), ph = 66, x = -pw / 2, y = (top0 + H / 2) / 2 - ph / 2; out.push(R(x, y, pw, ph, "ov__card", 10), R(x + 12, y + 12, pw * 0.5, 7, "wf-ink", 3.5), R(x + 12, y + 25, pw - 24, 5, "wf-b", 2.5), R(x + pw - 70, y + ph - 22, 26, 12, "wf-b", 6), R(x + pw - 40, y + ph - 22, 28, 12, "wf-ink", 6)); }
+    else if (kind === "snackbar") { const sw = Math.min(W - 20, 220), x = -sw / 2, y = H / 2 - 32; out.push(R(x, y, sw, 22, "ov__snack", 6), R(x + 10, y + 9, sw * 0.5, 4, "ov__snackt", 2), R(x + sw - 34, y + 7, 24, 8, "ov__snacka", 4)); }
+    else if (kind === "sheet") { const sh = (H / 2 - top0) * 0.55 + 20, y = H / 2 - sh; out.push(R(-W / 2, y, W, sh + 12, "ov__card", 14), R(-14, y + 7, 28, 4, "wf-b", 2), R(-W / 2 + 14, y + 22, W * 0.5, 7, "wf-ink", 3.5), R(-W / 2 + 14, y + 36, W - 28, 16, "wf-a", 6), R(-W / 2 + 14, y + 56, W - 28, 16, "wf-a", 6)); }
+    else if (kind === "toast") { const tw = Math.min(W * 0.6, 150); out.push(R(-tw / 2, top0, tw, 18, "ov__snack", 9), R(-tw / 2 + 12, top0 + 7, tw * 0.55, 4, "ov__snackt", 2)); }
+    return out;
+  }
   function buildScreen(n, o) {
-    const sc = n.screen || {}, blocks = Array.isArray(sc.blocks) && sc.blocks.length ? sc.blocks : autoBlocks(n), inner = [];
-    const frame = el("rect", { class: "scr__bg", x: -SW / 2, y: -SH / 2, width: SW, height: SH });
-    inner.push(frame, el("rect", { class: "wf-b", x: -14, y: -SH / 2 + 9, width: 28, height: 4, rx: 2 }));
-    const cw = SW - 24; let y = -SH / 2 + 28; const hot = {};
+    o = o || {};
+    const dn = DEVICES[o.device] ? o.device : "phone", dv = DEVICES[dn], W = dv.w, H = dv.h;
+    const sc = n.screen || {}, blocks = Array.isArray(sc.blocks) && sc.blocks.length ? sc.blocks : autoBlocks(n), inner = [], cid = "cs" + ++UID;
+    inner.push(el("rect", { class: "scr__bg scr__bg--" + dn, x: -W / 2, y: -H / 2, width: W, height: H, rx: dv.r }));
+    let top0;
+    if (dn === "phone") { inner.push(el("rect", { class: "wf-b", x: -14, y: -H / 2 + 9, width: 28, height: 4, rx: 2 })); top0 = -H / 2 + 28; }
+    else {
+      // barra do navegador (3 bolinhas + endereço com a rota) ou da janela (3 bolinhas + título)
+      const by = -H / 2, cy = by + dv.bar / 2;
+      [0, 1, 2].forEach((i) => inner.push(el("circle", { class: "scr__dot", cx: -W / 2 + 11 + i * 8, cy, r: 2.6 })));
+      if (dn === "browser") {
+        const ux = -W / 2 + 40, uw = W - 52;
+        inner.push(el("rect", { class: "scr__url", x: ux, y: cy - 6, width: uw, height: 12, rx: 6 }));
+        if (n.sub) inner.push(el("text", { class: "scr__urlt mono", x: ux + 8, y: cy + 3, text: fit(n.sub, uw - 16, 8, 400, true) }));
+      } else inner.push(el("text", { class: "scr__urlt", x: 0, y: cy + 3, "text-anchor": "middle", text: fit(n.label, W - 80, 8, 500) }));
+      inner.push(el("line", { class: "scr__sep", x1: -W / 2, x2: W / 2, y1: by + dv.bar, y2: by + dv.bar }));
+      top0 = by + dv.bar + 10;
+    }
+    // conteúdo recortado pela moldura: o esboço nunca vaza da tela
+    const content = el("g", { "clip-path": `url(#${cid})` });
+    inner.push(el("clipPath", { id: cid }, el("rect", { x: -W / 2, y: -H / 2, width: W, height: H, rx: dv.r })), content);
+    const cw = W - 24; let y = top0; const hot = {};
     blocks.forEach((b) => {
-      const hh = blockHeight(b), g = drawBlock(b, y, cw);
-      g.setAttribute("transform", `translate(${-SW / 2 + 12} ${y})`); inner.push(g);
-      if (b.id) hot[b.id] = { x: -SW / 2 + 12 + cw - 14, y: y + hh / 2 };
+      const hh = blockHeight(b, cw), g = drawBlock(b, y, cw);
+      g.setAttribute("transform", `translate(${-W / 2 + 12} ${y})`);
+      if (typeof b.desc === "string" && b.desc) { g.setAttribute("data-tip", (BLOCK_PT[b.k] || "Elemento") + ": " + b.desc); g.classList.add("wf-tip"); }
+      content.appendChild(g);
+      if (b.id) hot[b.id] = { x: -W / 2 + 12 + Math.min(cw, b.k === "button" && cw > 200 ? cw * 0.42 : cw) - 14, y: y + hh / 2, box: { x: -W / 2 + 9, y: y - 3, w: (b.k === "button" && cw > 200 ? cw * 0.42 : cw) + 6, h: hh + 6 } };
       y += hh + 10;
     });
-    const lbl = fit(n.label, 150, 14, 600), sub = n.sub ? fit(n.sub, 150, 11, 400, true) : "";
+    if (OVERLAYS.includes(sc.overlay)) drawOverlay(sc.overlay, W, H, top0).forEach((x) => content.appendChild(x));
+    const lbl = fit(n.label, Math.max(150, W - 10), 14, 600), sub = n.sub && dn === "phone" ? fit(n.sub, 150, 11, 400, true) : "";
     const hasStep = n._step != null, tx = hasStep ? 26 : 0;
-    inner.push(el("text", { class: "t-label", x: -SW / 2 + tx, y: -SH / 2 - 28 + (sub ? 0 : 12), text: lbl }));
-    if (sub) inner.push(el("text", { class: "t-sub mono", x: -SW / 2 + tx, y: -SH / 2 - 12, style: "font-size:11px", text: sub }));
-    if (hasStep) inner.push(el("g", { transform: `translate(${-SW / 2 + 9} ${-SH / 2 - 28 + (sub ? 0 : 12)})` }, el("circle", { class: "step__bg", r: 9, cy: -5 }), el("text", { class: "step__n", x: 0, y: -1.2, "text-anchor": "middle", text: String(n._step) })));
-    (o.hots || []).forEach((hid) => { const p = hot[hid]; if (p) inner.push(el("g", { transform: `translate(${p.x} ${p.y})` }, el("circle", { class: "hot__ring", r: 6 }))); });
-    const bbox = { x0: -SW / 2 - 6, x1: SW / 2 + 6, y0: -SH / 2 - 52, y1: SH / 2 + 12 };
-    const node = shell(n, inner, bbox);
-    node.appendChild(el("rect", { class: "dgn__ring", x: -SW / 2 - 6, y: -SH / 2 - 6, width: SW + 12, height: SH + 12, rx: 26 }));
-    return { g: node, bbox, kind: "screen", w: SW, h: SH, hot, anch: (s) => ({ l: { x: -SW / 2, y: 0, gap: 0 }, r: { x: SW / 2, y: 0, gap: 0 }, t: { x: 0, y: -SH / 2, gap: 0 }, b: { x: 0, y: SH / 2, gap: 0 } }[s]), spread: true };
+    inner.push(el("text", { class: "t-label", x: -W / 2 + tx, y: -H / 2 - 28 + (sub ? 0 : 12), text: lbl }));
+    if (sub) inner.push(el("text", { class: "t-sub mono", x: -W / 2 + tx, y: -H / 2 - 12, style: "font-size:11px", text: sub }));
+    if (hasStep) inner.push(el("g", { transform: `translate(${-W / 2 + 9} ${-H / 2 - 28 + (sub ? 0 : 12)})` }, el("circle", { class: "step__bg", r: 9, cy: -5 }), el("text", { class: "step__n", x: 0, y: -1.2, "text-anchor": "middle", text: String(n._step) })));
+    // origem da ligação (fromHot): o bloco ganha contorno tracejado e o ponto azul
+    (o.hots || []).forEach((hid) => { const p = hot[hid]; if (!p) return; inner.push(el("rect", { class: "hot__box", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h, rx: 8 }), el("g", { transform: `translate(${p.x} ${p.y})` }, el("circle", { class: "hot__ring", r: 6 }))); });
+    const bbox = { x0: -W / 2 - 6, x1: W / 2 + 6, y0: -H / 2 - 52, y1: H / 2 + 12 };
+    const node = shell(n, inner, bbox, (sc.ghost ? " is-ghost" : "") + (sc.overlay ? " has-ov" : ""));
+    node.appendChild(el("rect", { class: "dgn__ring", x: -W / 2 - 6, y: -H / 2 - 6, width: W + 12, height: H + 12, rx: dv.r + 6 }));
+    return { g: node, bbox, kind: "screen", w: W, h: H, hot, anch: (s) => ({ l: { x: -W / 2, y: 0, gap: 0 }, r: { x: W / 2, y: 0, gap: 0 }, t: { x: 0, y: -H / 2, gap: 0 }, b: { x: 0, y: H / 2, gap: 0 } }[s]), spread: true };
+  }
+  /* forma de fluxograma (node.shape): pílula (início/fim), processo, losango (decisão), paralelogramo (entrada/saída). Só texto. */
+  function buildShape(n) {
+    const s = SHAPES.includes(n.shape) && n.shape !== "screen" ? n.shape : "process", dia = s === "decision";
+    const lbl = fit(n.label, dia ? 112 : 176, 13, 600), sub = n.sub ? fit(n.sub, dia ? 100 : 168, 11, 400) : "";
+    const tw = Math.max(measure(lbl, 13, 600), sub ? measure(sub, 11, 400) : 0), sk = 14;
+    let w, hh, shape, ring;
+    if (dia) {
+      w = Math.max(156, tw * 1.6 + 30); hh = Math.round(Math.max(96, w * 0.6));
+      const pt = (m) => P([[0, -hh / 2 - m], [w / 2 + m, 0], [0, hh / 2 + m], [-w / 2 - m, 0]]);
+      shape = el("path", { class: "fsh__bg", d: roundedPoly(pt(0), 9) }); ring = el("path", { class: "dgn__ring", d: roundedPoly(pt(7), 12) });
+    } else if (s === "io") {
+      w = Math.max(156, tw + 60); hh = sub ? 58 : 50;
+      const pt = (m) => P([[-w / 2 + sk - m, -hh / 2 - m], [w / 2 + m, -hh / 2 - m], [w / 2 - sk + m, hh / 2 + m], [-w / 2 - m, hh / 2 + m]]);
+      shape = el("path", { class: "fsh__bg", d: roundedPoly(pt(0), 7) }); ring = el("path", { class: "dgn__ring", d: roundedPoly(pt(5), 10) });
+    } else {
+      const pill = s === "start" || s === "end";
+      w = Math.max(pill ? 112 : 144, tw + (pill ? 48 : 40)); hh = pill ? 44 : sub ? 58 : 50;
+      const rx = pill ? hh / 2 : 9;
+      shape = el("rect", { class: "fsh__bg", x: -w / 2, y: -hh / 2, width: w, height: hh, rx });
+      ring = el("rect", { class: "dgn__ring", x: -w / 2 - 5, y: -hh / 2 - 5, width: w + 10, height: hh + 10, rx: rx + 5 });
+    }
+    const inner = [shape, el("text", { class: "t-label", x: 0, y: sub ? -3 : 4.5, "text-anchor": "middle", style: "font-size:13px", text: lbl })];
+    if (sub) inner.push(el("text", { class: "t-sub", x: 0, y: 13, "text-anchor": "middle", style: "font-size:11px", text: sub }));
+    const bbox = { x0: -w / 2 - 8, x1: w / 2 + 8, y0: -hh / 2 - 8, y1: hh / 2 + 10 };
+    const node = shell(n, inner, bbox, " fsh fsh--" + s);
+    node.appendChild(ring);
+    const ins = s === "io" ? sk / 2 : 0;
+    return { g: node, bbox, kind: "shape", w, h: hh, anch: (side) => ({ l: { x: -w / 2 + ins, y: 0, gap: 0 }, r: { x: w / 2 - ins, y: 0, gap: 0 }, t: { x: 0, y: -hh / 2, gap: 0 }, b: { x: 0, y: hh / 2, gap: 0 } }[side]), spread: !dia };
+  }
+  function buildFlowNode(n, o) { return SHAPES.includes(n.shape) && n.shape !== "screen" ? buildShape(n) : buildScreen(n, o); }
+  /* texto do tooltip de um nó (só com desc): "Decisão: o usuário já tem conta?" */
+  function tipOf(n, kind) {
+    if (!n || typeof n.desc !== "string" || !n.desc) return "";
+    return kind === "app-flow" ? (SHAPE_PT[SHAPES.includes(n.shape) ? n.shape : "screen"] + ": " + n.desc) : n.label + ": " + n.desc;
   }
 
   /* caixa de código (primitivo) */
@@ -465,9 +549,17 @@
   });
   const LEGENDS = {
     architecture: [["cube", "Componente"], ["accent", "Nó em destaque"], ["ext", "Serviço externo"], ["flow", "Tráfego em curso"], ["line", "Ligação sem tráfego"]],
-    "app-flow": [["screen", "Tela"], ["main", "Caminho principal"], ["line", "Caminho secundário"], ["dashed", "Voltar"], ["group", "Fase"]],
+    "app-flow": [["screen", "Tela"], ["process", "Processo"], ["decision", "Decisão"], ["io", "Entrada/Saída"], ["yesno", "Sim / Não"], ["main", "Caminho principal"], ["dashed", "Voltar"]],
     graph: [["done", "Concluído"], ["running", "Executando"], ["waiting", "Esperando você"], ["error", "Erro"], ["pending", "Pendente"], ["skipped", "Pulado"]],
   };
+  Object.assign(SWATCH, {
+    browser: '<rect x="2" y="3" width="24" height="15" rx="3" fill="var(--surface)" stroke="var(--c-cube-edge)"/><path d="M2 7h24" stroke="var(--c-cube-edge)"/><circle cx="5" cy="5" r=".9" fill="var(--ink-3)"/><circle cx="8" cy="5" r=".9" fill="var(--ink-3)"/>',
+    start: '<rect x="2" y="5" width="24" height="10" rx="5" fill="var(--ink)"/>',
+    process: '<rect x="3" y="4" width="22" height="12" rx="2.5" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="1.3"/>',
+    decision: '<path d="M14 1.5 L25 10 L14 18.5 L3 10Z" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="1.3" stroke-linejoin="round"/>',
+    io: '<path d="M7 4 H25 L21 16 H3Z" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="1.3" stroke-linejoin="round"/>',
+    yesno: '<circle cx="7" cy="10" r="6" fill="var(--a-green)"/><path d="M4.4 10.2l1.8 1.8 3.4-3.6" fill="none" stroke="var(--c-on-accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="10" r="6" fill="var(--a-red)"/><path d="M19 8l4 4M23 8l-4 4" stroke="var(--c-on-accent)" stroke-width="1.5" stroke-linecap="round"/>',
+  });
   function legendSvg(key) { return `<svg viewBox="0 0 28 20" aria-hidden="true">${SWATCH[key] || ""}</svg>`; }
 
   /* ───────── Viewer ───────── */
@@ -495,7 +587,16 @@
     this.legendEl = h("div", { class: "dg__legend", "aria-label": "Legenda" }); this.ctl = h("div", { class: "dg__ctl" });
     this.bar = h("div", { class: "dgbar", hidden: true, role: "toolbar", "aria-label": "Seleção" });
     this.marq = h("div", { class: "dg__marq", hidden: true }); this.stateEl = h("div", { class: "dg__state", hidden: true, role: "status" });
-    root.append(this.legendEl, this.ctl, this.bar, this.marq, this.stateEl);
+    /* tooltip próprio (descrição do nó, do bloco da tela ou da ligação): mouse e foco do teclado; o <title> nativo não é usado */
+    this.tip = h("div", { class: "dg__tip", role: "tooltip", hidden: true });
+    root.append(this.legendEl, this.ctl, this.bar, this.marq, this.stateEl, this.tip);
+    const tipAt = (t) => { const x = t && t.closest ? t.closest("[data-tip]") : null; if (!x || !this.svg.contains(x) || this._dragging) { this.tip.hidden = true; return; } this._showTip(x); };
+    this.svg.addEventListener("pointerover", (e) => { if (e.pointerType !== "touch") tipAt(e.target); });
+    this.svg.addEventListener("pointerleave", () => { this.tip.hidden = true; });
+    this.svg.addEventListener("pointerdown", () => { this.tip.hidden = true; });
+    this.svg.addEventListener("wheel", () => { this.tip.hidden = true; }, { passive: true });
+    this.svg.addEventListener("focusin", (e) => tipAt(e.target));
+    this.svg.addEventListener("focusout", () => { this.tip.hidden = true; });
     if (o.hint) root.appendChild(h("div", { class: "dg__hint", text: o.hint }));
     this._buildControls(); this._bind();
     this.ro = new ResizeObserver(() => { if (!this.spec) return; if (!this.touched) this.fit(false); this._placeBar(); });
@@ -590,14 +691,16 @@
     const kind = spec.kind, byId = new Map(spec.nodes.map((n) => [n.id, n]));
     const spine = new Set(); spec.edges.forEach((e) => { if (e.main) { spine.add(e.from); spine.add(e.to); } });
     /* fluxo ou grafo comprido (mais de 7 nós e camadas demais para uma fila só) quebra em linhas, em serpentina; o resto não muda */
-    const flow = kind === "app-flow", wr = o.wrap && kind !== "architecture" ? {
-      minNodes: 7, minLayers: flow ? 6 : 7, per: 6, gapRows: flow ? 90 / (SH + 118) : 70 / 124, groups: (spec.groups || []).map((g) => g.members || []),
-      px: flow ? SW + 262 : 296, py: flow ? SH + 118 : 124, nw: flow ? SW : 200, nh: flow ? SH : 80, ref: { w: 700, h: 400 }, gain: 1.2
+    const flow = kind === "app-flow", device = devOf(spec), DW = DEVICES[device].w, DH = DEVICES[device].h;
+    const wr = o.wrap && kind !== "architecture" ? {
+      minNodes: 7, minLayers: flow ? 6 : 7, per: 6, gapRows: flow ? 90 / (DH + 118) : 70 / 124, groups: (spec.groups || []).map((g) => g.members || []),
+      px: flow ? DW + 262 : 296, py: flow ? DH + 118 : 124, nw: flow ? DW : 200, nh: flow ? DH : 80, ref: { w: 700, h: 400 }, gain: 1.2
     } : null;
     const lay = autoLayout(spec.nodes, spec.edges, spine, wr);
     // passo do caminho principal (ordem das telas pelo caminho principal)
     if (kind === "app-flow") {
-      const order = spec.nodes.filter((n) => spine.has(n.id)).sort((a, b) => lay.layer.get(a.id) - lay.layer.get(b.id)); order.forEach((n, i) => (n._step = i + 1));
+      spec.nodes.forEach((n) => { delete n._step; });
+      const order = spec.nodes.filter((n) => spine.has(n.id) && !(SHAPES.includes(n.shape) && n.shape !== "screen")).sort((a, b) => lay.layer.get(a.id) - lay.layer.get(b.id)); order.forEach((n, i) => (n._step = i + 1));
     }
     const hasIn = {}, hasOut = {};
     spec.edges.forEach((e, i) => { if (lay.back.has(i)) return; hasOut[e.from] = 1; hasIn[e.to] = 1; });
@@ -609,21 +712,31 @@
       let pos;
       if (kind === "architecture") pos = { x: l * U.x + r * V.x, y: l * U.y + r * V.y };
       else if (lay.lines) pos = { x: lay.col.get(n.id) * wr.px, y: (r + lay.lines[lay.line.get(n.id)].y0) * wr.py };
-      else if (kind === "app-flow") pos = { x: l * (SW + 262), y: r * (SH + 118) };
+      else if (kind === "app-flow") pos = { x: l * (DW + 262), y: r * (DH + 118) };
       else pos = { x: l * 296, y: r * 124 };
       const auto = pos, man = this.manual[n.id] || (Number.isFinite(n.x) && Number.isFinite(n.y) ? { x: n.x, y: n.y } : null);
       if (man && o.dragNodes) pos = { x: man.x, y: man.y };
       let b;
       const hots = spec.edges.filter((e) => e.from === n.id && e.fromHot).map((e) => e.fromHot);
       if (kind === "architecture") b = buildCube(n, { sides: { l: !!hasIn[n.id], r: !!hasOut[n.id] } });
-      else if (kind === "app-flow") b = buildScreen(n, { hots });
+      else if (kind === "app-flow") b = buildFlowNode(n, { hots, device });
       else b = buildGraphNode(n);
       b.pos = pos; b.auto = auto; b.n = n; b.layer = l; b.idx = order++;
+      const tip = tipOf(n, kind); if (tip) { b.g.setAttribute("data-tip", tip); b.g.setAttribute("aria-label", (n.aria || n.label) + ". " + tip); }
       const wrap = el("g", { transform: `translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)})`, "data-wrap": n.id });
       b.g.querySelector(".dgn__in").style.setProperty("--d", Math.round(b.layer * 110 + (b.idx % 3) * 30) + "ms");
       wrap.appendChild(b.g); b.wrap = wrap;
       this.nodes.set(n.id, b);
     });
+    /* fluxo numa fila só: cada camada ocupa a largura do seu nó mais largo (formas de fluxograma são menores que telas) */
+    if (flow && !lay.lines) {
+      const lw = []; this.nodes.forEach((b) => { lw[b.layer] = Math.max(lw[b.layer] || 0, b.w || DW); });
+      const X = [0]; for (let l = 1; l < lw.length; l++) X[l] = X[l - 1] + (lw[l - 1] || DW) / 2 + 200 + (lw[l] || DW) / 2;
+      this.nodes.forEach((b, id) => {
+        const auto = { x: X[b.layer] || 0, y: b.auto.y }, man = this.manual[id] || (Number.isFinite(b.n.x) && Number.isFinite(b.n.y) ? b.n : null);
+        b.auto = auto; if (!(man && o.dragNodes)) { b.pos = { x: auto.x, y: auto.y }; b.wrap.setAttribute("transform", `translate(${auto.x.toFixed(1)} ${auto.y.toFixed(1)})`); }
+      });
+    }
     this.world.insertBefore(this.L.edges, kind === "graph" ? this.L.details : this.L.top);
     this._lay = lay; this._byId = byId; this._sortNodes();
     this._draw();
@@ -730,7 +843,7 @@
       if (kind === "architecture") top.appendChild(el("circle", { class: "dge__term", cx: p1.x.toFixed(1), cy: p1.y.toFixed(1), r: 3.2 }));
       top.appendChild(el("path", { class: "dge__arrow", d: "M0,0 L-9,-4.6 L-6.5,0 L-9,4.6Z", transform: `translate(${tip.x.toFixed(1)} ${tip.y.toFixed(1)}) rotate(${rt.ang})` }));
       let mid = rt.mid, lrect = null;
-      if (e.label || e.gesture) { const lb = this._label(e); const pk = this._placeLabel(rt, lb, e, placed, geo, i); mid = pk; lrect = pk.rect; lb.g.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`); top.appendChild(lb.g); if (o.interactive && o.selectEdges) { lb.g.classList.add("is-hit"); this._wireEdge(lb.g, i, key); } }
+      if (e.label || e.gesture || ANSWERS[e.answer]) { const lb = this._label(e); const pk = this._placeLabel(rt, lb, e, placed, geo, i); mid = pk; lrect = pk.rect; lb.g.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`); top.appendChild(lb.g); if (o.interactive && o.selectEdges) { lb.g.classList.add("is-hit"); this._wireEdge(lb.g, i, key); } }
       this.L.top.appendChild(top);
       this.edgeEls.push({ e, line, top, from: e.from, to: e.to, st, flowOn, d: rt.d, mid, key, len: rt.len, at: rt.at, pts: rt.pts, lrect, ang: rt.ang });
     });
@@ -842,7 +955,22 @@
   };
 
   /** Rótulo da ligação. Com gesto: círculo com a mão + retângulo branco de mesma altura com a descrição. */
+  /* rótulo com o selo de sim (✓) ou não (✕) à esquerda (edge.answer) e o texto do tooltip (gesto, resposta, desc) */
   VP._label = function (e) {
+    const ans = ANSWERS[e.answer] ? e.answer : null, base = e.label || e.gesture ? this._labelBase(e) : null;
+    let out = base;
+    if (ans) {
+      const D = 22, g = el("g", { class: "elbl elbl--ans" + (e.main ? " is-main" : "") }), W = base ? D + 6 + base.w : D, hh = base ? base.h : D;
+      g.appendChild(el("g", { class: "eans eans--" + ans, transform: `translate(${-W / 2 + D / 2} 0)` }, el("circle", { class: "eans__bg", r: D / 2 }),
+        el("path", { class: "eans__ico", d: ans === "sim" ? "M-4.6,0.4 L-1.4,3.6 L4.8,-3.2" : "M-3.6,-3.6 L3.6,3.6 M3.6,-3.6 L-3.6,3.6" })));
+      if (base) { base.g.setAttribute("transform", `translate(${-W / 2 + D + 6 + base.w / 2} 0)`); g.appendChild(base.g); }
+      out = { g, w: W, h: hh };
+    }
+    const tip = [ans ? ANSWERS[ans] : "", e.gesture ? GESTURE_PT[gestureName(e.gesture)] || "" : "", e.label || ""].filter(Boolean).join(" · ") + (e.desc ? (e.label || ans || e.gesture ? ": " : "") + e.desc : "");
+    if (tip && (e.desc || e.gesture || ans)) out.g.setAttribute("data-tip", tip);
+    return out;
+  };
+  VP._labelBase = function (e) {
     const mono = e.mono;
     if (e.gesture) {
       const D = 48, name = gestureName(e.gesture), txt = e.label ? fit(e.label, 150, 12, 500, mono) : "", tw = txt ? measure(txt, 12, 500, mono) : 0, W = txt ? D + 8 + tw + 18 : D, x0 = -W / 2;
@@ -952,7 +1080,13 @@
   };
 
   VP._renderLegend = function () {
-    const l = this.spec && this.spec.legend !== undefined ? this.spec.legend : LEGENDS[this.spec ? this.spec.kind : "architecture"];
+    let l = this.spec && this.spec.legend !== undefined ? this.spec.legend : LEGENDS[this.spec ? this.spec.kind : "architecture"];
+    if (this.spec && this.spec.legend === undefined && this.spec.kind === "app-flow") {
+      const sp = this.spec, used = new Set(sp.nodes.map((n) => (SHAPES.includes(n.shape) ? n.shape : "screen")));
+      const has = { screen: used.has("screen"), process: used.has("process"), decision: used.has("decision"), io: used.has("io"), yesno: sp.edges.some((e) => ANSWERS[e.answer]), main: sp.edges.some((e) => e.main), dashed: true };
+      l = l.filter(([k]) => has[k] !== false).map(([k, t]) => (k === "screen" && devOf(sp) !== "phone" ? ["browser", t] : [k, t]));
+      if (used.has("start") || used.has("end")) l.splice(l.findIndex(([k]) => k !== "screen" && k !== "browser") >>> 0, 0, ["start", "Início / Fim"]);
+    }
     this.legendEl.innerHTML = ""; if (!this.o.legend || !l || !l.length) { this.legendEl.hidden = true; return; }
     this.legendEl.hidden = false; this.root.style.setProperty("--ctl-w", (this.ctl.hidden ? 0 : this.ctl.offsetWidth) + 48 + "px");
     l.forEach((it) => { const [k, t] = Array.isArray(it) ? it : [it.swatch, it.label]; const s = h("span"); s.innerHTML = legendSvg(k); s.appendChild(document.createTextNode(t)); this.legendEl.appendChild(s); });
@@ -1030,6 +1164,16 @@
     const x = h("button", { type: "button", class: "x", "aria-label": "Limpar seleção", html: iconSvg("x") }); x.addEventListener("click", () => this.clearSelection());
     b.append(h("span", { class: "dgbar__count", text: n === 1 ? "1 selecionado" : n + " selecionados" }), ask, x);
     this._placeBar();
+  };
+  VP._showTip = function (x) {
+    const t = x.getAttribute("data-tip") || "", i = t.indexOf(": "), tip = this.tip;
+    tip.textContent = "";
+    if (i > 0 && i < 40) { const b = document.createElement("strong"); b.textContent = t.slice(0, i); tip.append(b, document.createTextNode(" " + t.slice(i + 2))); } else tip.textContent = t;
+    tip.hidden = false;
+    const rc = this.root.getBoundingClientRect(), r = x.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+    let top = r.top - rc.top - th - 8; if (top < 8) top = r.bottom - rc.top + 8;
+    tip.style.left = Math.max(8, Math.min(rc.width - tw - 8, r.left - rc.left + r.width / 2 - tw / 2)) + "px";
+    tip.style.top = Math.min(top, rc.height - th - 8) + "px";
   };
   VP._placeBar = function () {
     if (this.bar.hidden) return; const ids = [...this.sel], rc = this.root.getBoundingClientRect(), v = this.view;
@@ -1351,5 +1495,5 @@
     const t = setInterval(() => { i += 3; am.textContent = full.slice(0, i); this.msgs.scrollTop = this.msgs.scrollHeight; if (i >= full.length) clearInterval(t); }, 16);
   };
 
-  global.ArmesDiagram = { GESTURE_NAMES, GESTURE_PT, gestureName, el, h, icon, iconSvg, iconPaths, normalize, autoLayout, Viewer, JsonPanel, ChatMock, Overlay, Dock, measure, fit, roundedPoly, buildCube, buildCard, buildPill, buildScreen, buildCodeBox, routePath, badge, stPill, buildEnd, buildGraphNode, legendSvg, LEGENDS, STATUS_PT, TIER_PT, GRAPH_TYPES, STATUSES, SW, SH, E, HW, HH, typeIcon, typeLabel };
+  global.ArmesDiagram = { GESTURE_NAMES, GESTURE_PT, gestureName, el, h, icon, iconSvg, iconPaths, normalize, autoLayout, Viewer, JsonPanel, ChatMock, Overlay, Dock, measure, fit, roundedPoly, buildCube, buildCard, buildPill, buildScreen, buildShape, buildFlowNode, DEVICES, DEVICE_NAMES, SHAPES, SHAPE_PT, OVERLAYS, ANSWERS, BLOCK_PT, buildCodeBox, routePath, badge, stPill, buildEnd, buildGraphNode, legendSvg, LEGENDS, STATUS_PT, TIER_PT, GRAPH_TYPES, STATUSES, SW, SH, E, HW, HH, typeIcon, typeLabel };
 })(window);

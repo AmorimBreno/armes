@@ -123,6 +123,35 @@
 .wf-line { stroke: var(--ink-3); opacity: .6; stroke-width: 1.2; fill: none; stroke-linecap: round; }
 .wf-acc { fill: var(--a-blue); }
 .hot__ring { fill: var(--a-blue); stroke: var(--surface); stroke-width: 2.5; }
+/* moldura por dispositivo (navegador e desktop), elementos do esboço, popup/aviso por cima da tela e tela prevista (tracejada) */
+.scr__bg--browser, .scr__bg--desktop { rx: 10px; }
+.scr__dot { fill: var(--ink-3); opacity: .55; }
+.scr__url { fill: var(--surface-2); }
+.scr__urlt { font-size: 8px; fill: var(--ink-3); }
+.scr__sep { stroke: var(--line); stroke-width: 1; }
+.wf-in { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.wf-img { fill: var(--surface-3); }
+.scr__dim { fill: var(--ink); opacity: .28; }
+.ov__card { fill: var(--surface); filter: var(--c-drop-hi); }
+.ov__snack { fill: var(--ink); }
+.ov__snackt { fill: var(--ink-inverse); opacity: .6; }
+.ov__snacka { fill: var(--a-blue); }
+.hot__box { fill: none; stroke: var(--a-blue); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.dgn.is-ghost .scr__bg { fill: transparent; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 6 5; filter: none; }
+.dgn.is-ghost .dgn__in > g[clip-path] { opacity: .45; }
+/* formas de fluxograma: só tinta e superfície (sem cores); início e fim em pílula cheia */
+.fsh__bg { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; filter: var(--c-drop); transition: filter var(--dur-2) var(--ease-out); }
+.dgn.fsh:hover .fsh__bg, .dgn.fsh.is-hl .fsh__bg, .dgn.fsh.is-sel .fsh__bg { filter: var(--c-drop-hi); }
+.fsh--start .fsh__bg, .fsh--end .fsh__bg { fill: var(--ink); stroke: none; }
+.fsh--start .t-label, .fsh--end .t-label, .fsh--start .t-sub, .fsh--end .t-sub { fill: var(--ink-inverse); }
+/* selo de sim (✓) e não (✕) na ligação */
+.eans--sim .eans__bg { fill: var(--a-green); }
+.eans--nao .eans__bg { fill: var(--a-red); }
+.eans__ico { fill: none; stroke: var(--c-on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* tooltip do diagrama (descrição do nó, do elemento da tela ou da ligação) */
+.dg__tip { position: absolute; z-index: 6; max-width: 280px; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--ink); color: var(--ink-inverse); font-size: var(--fs-12); line-height: 1.45; box-shadow: var(--e2); pointer-events: none; overflow-wrap: anywhere; }
+.dg__tip strong { font-weight: 600; }
+.dg__tip[hidden] { display: none; }
 .step__bg { fill: var(--a-blue); }
 .step__n { fill: var(--c-on-accent) !important; font-size: 11px; font-weight: 700; }
 

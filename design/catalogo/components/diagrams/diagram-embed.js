@@ -325,6 +325,13 @@
     const m = /#\/p\/([^/?#]+)/.exec(location.hash || "");
     return (opts && opts.projectId) || (diagram && diagram.projectId) || (m && decodeURIComponent(m[1])) || (global.AppData && global.AppData.current) || null;
   }
+  /* moldura padrão das telas do fluxo pelo tipo do projeto: web → navegador; mobile e hardware → celular */
+  function deviceFor(diagram, opts) {
+    if (opts && opts.device) return opts.device;
+    const AD = global.AppData; let p = null;
+    try { const pid = projectIdOf(diagram, opts); p = AD && pid && AD.get ? AD.get(pid) : null; } catch (e) { p = null; }
+    return p && p.kind === "web" ? "browser" : "phone";
+  }
   function projectSample(k, diagram, opts) {
     if (opts && opts.generic) return null;
     const AD = global.AppData; let p = null;
@@ -345,6 +352,7 @@
     if (!r) return { empty: true };
     try { r = tidy(clone(r)); } catch (e) { return { empty: true }; }
     r.kind = KINDS[k].internal;
+    if (r.kind === "app-flow" && !["phone", "browser", "desktop"].includes(r.device)) r.device = deviceFor(diagram, opts);
     return { raw: r, ids: ex && ex.ids || IDENT, agents: ex && ex.agents || AGENTS };
   }
 
@@ -504,7 +512,7 @@
     ov.afterClose = () => { dock.set("draw"); if (openId) { openId = null; v.clearSelection(); } };
 
     /* descrição de cada nó como dica nativa e descrição acessível (a IA manda `desc`) */
-    const describe = () => { if (kind === "graph") return; v.nodes.forEach((b) => { const n = b.n; if (!n || !n.desc) return; b.g.setAttribute("aria-description", n.desc); b.g.querySelectorAll(":scope > title").forEach((t) => t.remove()); b.g.insertBefore(D.el("title", { text: n.label + ": " + n.desc }), b.g.firstChild); }); };
+    const describe = () => { if (kind === "graph") return; v.nodes.forEach((b) => { const n = b.n; if (!n || !n.desc) return; b.g.setAttribute("aria-description", n.desc); b.g.querySelectorAll(":scope > title").forEach((t) => t.remove()); }); };   // a descrição aparece no tooltip do kit (data-tip), sem o <title> nativo
     const redraw = (s, animate) => { spec = s; v.setState(null); v.setSpec(s, { animate: !!animate && !reduce(), fit: true }); describe(); };
 
     let booting = true;   /* o painel avisa já na criação; o primeiro desenho é o de baixo */

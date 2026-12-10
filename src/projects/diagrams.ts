@@ -38,6 +38,13 @@ export interface StoredDiagram {
 
 export const DIAGRAM_LIMITS = { bytes: 32 * 1024, nodes: 60, edges: 120, groups: 20, title: 120, idLen: 60, label: 160, perMessage: 3, perBench: 20 } as const;
 
+/** Fluxo de telas (kind flow): moldura, formas de fluxograma, elemento por cima da tela e selo sim/não (diagram-kit.js). */
+export const FLOW_DEVICES = ["phone", "browser", "desktop"] as const;
+export const FLOW_SHAPES = ["screen", "start", "end", "process", "decision", "io"] as const;
+export const FLOW_OVERLAYS = ["popup", "snackbar", "sheet", "toast"] as const;
+export const FLOW_ANSWERS = ["sim", "nao"] as const;
+const DESC_MAX = 300;
+
 const FENCE = "```diagrama";
 const BLOCK = /```diagrama[^\n]*\n([\s\S]*?)```/g;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -79,8 +86,38 @@ export function validateDiagram(raw: unknown): { ok: true; diagram: DiagramInput
     if (!isObj(e)) return no(`edges[${i}] precisa ser um objeto`);
     for (const k of ["from", "to"] as const) if (typeof e[k] !== "string" || !ids.has(e[k] as string)) return no(`edges[${i}]: o nó "${String(e[k])}" (${k}) não existe em nodes`);
   }
+  if (raw.kind === "flow") {
+    const err = validarFluxo(data, edges);
+    if (err) return no(err);
+  }
   const clean = { ...data, nodes: data.nodes as Record<string, unknown>[], edges: edges as Record<string, unknown>[] };
   return { ok: true, diagram: { title, kind: raw.kind as DiagramKind, data: clean, ...(raw.bench ? { bench: raw.bench as string } : {}) } };
+}
+
+/** Campos do fluxo de telas: enums e descrições curtas (o tooltip do diagrama mostra desc). */
+function validarFluxo(data: Record<string, unknown>, edges: unknown[]): string | null {
+  const um = (v: unknown, lista: readonly string[]) => v === undefined || lista.includes(v as string);
+  const desc = (v: unknown) => v === undefined || (typeof v === "string" && v.length <= DESC_MAX);
+  if (!um(data.device, FLOW_DEVICES)) return `data.device inválido: use ${FLOW_DEVICES.join(", ")}`;
+  for (const [i, n] of (data.nodes as Record<string, unknown>[]).entries()) {
+    if (!um(n.shape, FLOW_SHAPES)) return `nodes[${i}]: shape inválido (use ${FLOW_SHAPES.join(", ")})`;
+    if (!desc(n.desc)) return `nodes[${i}]: desc precisa ser texto de até ${DESC_MAX} caracteres`;
+    const sc = n.screen;
+    if (sc === undefined) continue;
+    if (!isObj(sc)) return `nodes[${i}]: screen precisa ser um objeto`;
+    if (!um(sc.overlay, FLOW_OVERLAYS)) return `nodes[${i}]: screen.overlay inválido (use ${FLOW_OVERLAYS.join(", ")})`;
+    if (sc.ghost !== undefined && typeof sc.ghost !== "boolean") return `nodes[${i}]: screen.ghost precisa ser true ou false`;
+    if (sc.blocks !== undefined && !Array.isArray(sc.blocks)) return `nodes[${i}]: screen.blocks precisa ser uma lista`;
+    for (const [j, b] of ((sc.blocks as unknown[]) ?? []).entries()) {
+      if (!isObj(b)) return `nodes[${i}].screen.blocks[${j}] precisa ser um objeto`;
+      if (!desc(b.desc)) return `nodes[${i}].screen.blocks[${j}]: desc precisa ser texto de até ${DESC_MAX} caracteres`;
+    }
+  }
+  for (const [i, e] of (edges as Record<string, unknown>[]).entries()) {
+    if (!um(e.answer, FLOW_ANSWERS)) return `edges[${i}]: answer inválido (use sim ou nao)`;
+    if (!desc(e.desc)) return `edges[${i}]: desc precisa ser texto de até ${DESC_MAX} caracteres`;
+  }
+  return null;
 }
 
 /**
@@ -141,4 +178,4 @@ export const DIAGRAM_HELP = `Para APRESENTAR um diagrama ao usuário (arquitetur
 \`\`\`diagrama
 {"title":"Arquitetura do projeto","kind":"architecture","data":{"nodes":[{"id":"web","type":"client","label":"Front-end"},{"id":"api","type":"api","label":"API"},{"id":"db","type":"db","label":"Banco de dados"}],"edges":[{"from":"web","to":"api","label":"HTTPS"},{"from":"api","to":"db"}]}}
 \`\`\`
-kind: architecture (types: client, api, service, db, queue, external), flow (telas: nodes com label, sub e, para desenhar o que há dentro de cada tela, "screen":{"blocks":[{"k":"title"},{"k":"list","n":4},{"k":"button"}]} com k entre title, text, tiles, cards, list, chips, button, graph, bubbles, toolbar, canvas, progress, tabs, hero e n = quantidade, no máximo uns 4 blocos por tela; edges com label e "main": true no caminho principal) ou graph (types: task, approval, parallel, join, route, loop, end; status: pending, running, waiting, done). Até ${DIAGRAM_LIMITS.nodes} nós, ids únicos, toda aresta liga nós que existem. Opcional: "bench" com o id da bancada.`;
+kind: architecture (types: client, api, service, db, queue, external), flow (telas: nodes com label, sub e, para desenhar o que há dentro de cada tela, "screen":{"blocks":[{"k":"title"},{"k":"list","n":4},{"k":"button"}]} com k entre title, text, tiles, cards, list, chips, button, graph, bubbles, toolbar, canvas, progress, tabs, hero, input, nav, image e n = quantidade, no máximo uns 4 blocos por tela; edges com label e "main": true no caminho principal. No fluxo, "device" em data escolhe a moldura (browser para web, phone para mobile, desktop); nodes podem ter "shape" (start e end em pílula, process, decision em losango, io para entrada/saída; padrão screen) e "desc" (frase curta que aparece ao passar o mouse, como "usuário insere o nome no campo"); blocos podem ter "id" e "desc"; screen.overlay (popup, snackbar, sheet, toast) desenha o elemento por cima da tela apagada e screen.ghost: true a tela prevista tracejada; edges podem ter "answer": "sim" ou "nao" (selo ✓/✕ saindo de uma decisão), "gesture" (tap, type, swipe-left…), "fromHot" (id do bloco de onde sai) e "desc") ou graph (types: task, approval, parallel, join, route, loop, end; status: pending, running, waiting, done). Até ${DIAGRAM_LIMITS.nodes} nós, ids únicos, toda aresta liga nós que existem. Opcional: "bench" com o id da bancada.`;

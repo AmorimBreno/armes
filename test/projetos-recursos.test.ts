@@ -83,6 +83,40 @@ test("diagrama: valida tipo, forma e tamanho, com mensagem para cada recusa", ()
   no({ ...ARCH, bench: 3 }, /bench/);
 });
 
+test("diagrama de fluxo: moldura, formas, elemento por cima, sim/não e descrições", () => {
+  const FLOW = {
+    title: "Login",
+    kind: "flow",
+    data: {
+      device: "browser",
+      nodes: [
+        { id: "ini", shape: "start", label: "Início" },
+        { id: "login", label: "Entrar", sub: "/entrar", desc: "tela de login", screen: { blocks: [{ k: "input", id: "user", desc: "usuário insere o nome no campo" }, { k: "button", id: "ok" }] } },
+        { id: "tem", shape: "decision", label: "Dados certos?" },
+        { id: "erro", label: "Entrar", screen: { overlay: "snackbar", ghost: true } },
+        { id: "fim", shape: "end", label: "Painel" },
+      ],
+      edges: [
+        { from: "ini", to: "login", main: true },
+        { from: "login", to: "tem", fromHot: "ok", gesture: "tap" },
+        { from: "tem", to: "fim", answer: "sim", main: true },
+        { from: "tem", to: "erro", answer: "nao", desc: "mostra o aviso de erro" },
+      ],
+    },
+  };
+  assert.ok(validateDiagram(FLOW).ok);
+  const com = (mud: (d: any) => void) => { const d = JSON.parse(JSON.stringify(FLOW)); mud(d.data); return validateDiagram(d); };
+  const no = (r: ReturnType<typeof validateDiagram>, re: RegExp) => assert.ok(!r.ok && re.test(r.error), JSON.stringify(r));
+  no(com((d) => (d.device = "tv")), /device inválido/);
+  no(com((d) => (d.nodes[2].shape = "hexagono")), /shape inválido/);
+  no(com((d) => (d.nodes[3].screen.overlay = "modal")), /overlay inválido/);
+  no(com((d) => (d.nodes[3].screen.ghost = "sim")), /ghost/);
+  no(com((d) => (d.edges[2].answer = "yes")), /answer inválido/);
+  no(com((d) => (d.nodes[1].screen.blocks[0].desc = "x".repeat(400))), /desc/);
+  // os campos novos só valem no fluxo: arquitetura com "shape" estranho continua aceita
+  assert.ok(validateDiagram({ ...ARCH, data: { ...ARCH.data, nodes: [{ id: "a", shape: "x" }, { id: "b" }] } }).ok);
+});
+
 test("diagrama: blocos saem do texto; JSON quebrado, bloco aberto e excesso viram erro; ao vivo o bloco nunca aparece", () => {
   const ex = extractDiagrams(`Montei a arquitetura.\n\n${block(ARCH)}\n\nQuer ajustar?`);
   assert.equal(ex.text, "Montei a arquitetura.\n\nQuer ajustar?");

@@ -37,6 +37,12 @@
   </section>
 
   <section class="spec__section">
+    <h2>Fluxo técnico no navegador</h2>
+    <p>Projeto web: as telas ganham moldura de navegador, com a rota na barra de endereço (<code>data.device: "browser"</code>; o padrão vem do tipo do projeto). Entre as telas entram as formas de fluxograma: pílula de início e fim, processo, losango de decisão e paralelogramo de entrada/saída. As saídas de uma decisão levam o selo ✓ ou ✕ (<code>answer: "sim" | "nao"</code>). Uma tela com <code>screen.overlay</code> mostra o popup ou o aviso por cima da tela apagada, e <code>screen.ghost</code> desenha a tela prevista tracejada. Passe o mouse (ou o foco do teclado) num nó, num campo da tela ou numa ligação para ler a descrição. <span class="tag tag--mock">mock</span></p>
+    <div id="flow-web"></div>
+  </section>
+
+  <section class="spec__section">
     <h2>Estados</h2>
     <div class="minis" id="minis"></div>
   </section>
@@ -115,6 +121,33 @@
   chat = new D.ChatMock(stage, ov, { getSpec: () => spec });
   viewer.setSpec(spec, { animate: true, fit: true });
 
+  /* fluxo técnico de login no navegador (formas, sim/não, elemento por cima, tooltip) */
+  const LOGIN = {
+    kind: "app-flow", device: "browser",
+    nodes: [
+      { id: "ini", shape: "start", label: "Início", desc: "a pessoa abre o site sem estar logada" },
+      { id: "login", label: "Entrar", sub: "app.exemplo.com/entrar", desc: "formulário com usuário, senha e o link de recuperar a senha", screen: { blocks: [{ k: "nav" }, { k: "title" }, { k: "input", id: "user", desc: "usuário insere o seu nome de usuário no campo" }, { k: "input", id: "pass", desc: "usuário insere a senha (oculta)" }, { k: "button", id: "btn-in", desc: "envia o formulário" }] } },
+      { id: "dados", shape: "io", label: "Nome e senha", sub: "entrada do usuário", desc: "usuário insere o nome de usuário e a senha" },
+      { id: "valida", shape: "process", label: "Validar credenciais", sub: "POST /api/sessao", desc: "a API confere o usuário e a senha e cria a sessão" },
+      { id: "ok", shape: "decision", label: "Dados certos?", desc: "o usuário e a senha conferem?" },
+      { id: "painel", label: "Painel", sub: "app.exemplo.com/painel", desc: "a primeira tela depois de entrar", screen: { blocks: [{ k: "nav" }, { k: "title" }, { k: "tiles", n: 3 }, { k: "list", n: 2 }] } },
+      { id: "erro", label: "Entrar", sub: "app.exemplo.com/entrar", desc: "a mesma tela com o aviso de erro embaixo", screen: { overlay: "snackbar", blocks: [{ k: "nav" }, { k: "title" }, { k: "input" }, { k: "input" }, { k: "button" }] } },
+      { id: "fim", shape: "end", label: "Sessão aberta", desc: "a pessoa está logada" }
+    ],
+    edges: [
+      { from: "ini", to: "login", main: true },
+      { from: "login", to: "dados", label: "Entrar", gesture: "tap", fromHot: "btn-in", main: true },
+      { from: "dados", to: "valida", main: true },
+      { from: "valida", to: "ok", main: true },
+      { from: "ok", to: "painel", answer: "sim", label: "Abre o painel", main: true, desc: "a sessão vale por 30 dias" },
+      { from: "ok", to: "erro", answer: "nao", label: "Senha incorreta", desc: "o aviso some em 5 segundos" },
+      { from: "erro", to: "login", label: "Tentar de novo", gesture: "tap" },
+      { from: "painel", to: "fim", main: true }
+    ]
+  };
+  const webViewer = new D.Viewer(document.getElementById("flow-web"), { kind: "app-flow", pan: true, zoom: true, minFit: 0.4, align: "left", maxFit: 1.2, wrap: false, label: "Fluxo de login no navegador" });
+  webViewer.setSpec(D.normalize(LOGIN, "app-flow").spec, { animate: true, fit: true });
+
   /* estados */
   const base = () => ({ kind: "app-flow", nodes: [
     { id: "a", label: "Início", sub: "/inicio", screen: { blocks: [{ k: "title" }, { k: "list", n: 3 }, { k: "button", id: "go" }] } },
@@ -127,6 +160,10 @@
     ["Foco por teclado", "Contorno tracejado ao navegar com Tab.", () => base(), (v) => v.forceClass("a", "is-focus")],
     ["Hover", "A tela sobe de sombra, o resto escurece e a ligação fica cheia.", () => base(), (v) => v.forceHover("a")],
     ["Ligação de volta", "Tracejada, sai por baixo e entra por baixo.", () => { const s = base(); s.edges.push({ from: "b", to: "a", label: "Voltar", gesture: "swipe-left" }); return s; }],
+    ["Navegador", "Projeto web: moldura com as 3 bolinhas e a rota na barra de endereço.", () => Object.assign(base(), { device: "browser" })],
+    ["Decisão com sim e não", "Losango; as saídas levam o selo ✓ ou ✕.", () => ({ kind: "app-flow", nodes: [{ id: "d", shape: "decision", label: "Tem conta?" }, { id: "s", shape: "process", label: "Entrar" }, { id: "n", shape: "process", label: "Criar conta" }], edges: [{ from: "d", to: "s", answer: "sim" }, { from: "d", to: "n", answer: "nao" }] })],
+    ["Popup por cima", "A tela de fundo apaga e o elemento aparece sólido.", () => { const s = base(); s.nodes[1].screen.overlay = "popup"; return s; }],
+    ["Tela prevista", "Contorno tracejado: tela que ainda vai existir.", () => { const s = base(); s.nodes[1].screen.ghost = true; return s; }],
     ["Vazio", "Nenhuma tela enviada ainda.", "empty"],
     ["Carregando", "A IA está montando o flow.", "loading"],
     ["JSON inválido", "Mantém o último flow válido e explica o erro.", "error"]
