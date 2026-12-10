@@ -272,6 +272,13 @@ export class ProjectStore {
       .run(projectId, b.id, pos, J(b));
   }
 
+  /** Tira a instância e refaz as posições (0..n-1) das que ficam. */
+  deleteBench(projectId: string, benchId: string) {
+    this.db.prepare("DELETE FROM project_benches WHERE project_id = ? AND bench_id = ?").run(projectId, benchId);
+    const left = this.db.prepare("SELECT bench_id FROM project_benches WHERE project_id = ? ORDER BY pos").all(projectId) as { bench_id: string }[];
+    left.forEach((r, i) => this.db.prepare("UPDATE project_benches SET pos = ? WHERE project_id = ? AND bench_id = ?").run(i, projectId, r.bench_id));
+  }
+
   benches(projectId: string): BenchRow[] {
     return (this.db.prepare("SELECT payload FROM project_benches WHERE project_id = ? ORDER BY pos").all(projectId) as any[]).map((r) => JSON.parse(r.payload));
   }

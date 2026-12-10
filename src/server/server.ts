@@ -334,7 +334,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|benches|benches\/([^/]+)\/(start|restore)))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|benches|benches\/([^/]+)(?:\/(start|restore))?))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -407,7 +407,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         sse(req, res, (after) => projects.history(id, after), (fn) => projects.subscribe(id, fn));
         return true;
       default: {
-        only("POST");
+        only("POST", "DELETE");
+        if (method === "DELETE") {
+          if (m[4]) throw new HttpError(405, "método não permitido");
+          json(res, 200, projects.removeBench(id, bid!));
+          return true;
+        }
+        if (!m[4]) throw new HttpError(404, "rota não encontrada");
         if (m[4] === "restore") {
           json(res, 200, await projects.restoreBench(id, bid!, (await body()).snapshotId));
           return true;

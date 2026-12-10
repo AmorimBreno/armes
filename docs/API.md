@@ -218,6 +218,12 @@ curl -s localhost:4317/api/projects/p-1a2b3c4d/resumo
 curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application/json' -d '{"text":"Como estão os projetos?"}'
 ```
 
+### Escolher e tirar bancadas
+
+`POST /api/projects` aceita `benches`: lista de ids da biblioteca (`GET /api/bancadas`) que viram as bancadas do projeto novo. Omitido = as do tipo; `[]` = nenhuma por enquanto. 404 se o id não existe, 422 se não serve ao tipo.
+
+`DELETE /api/projects/:id/benches/:bid` → 200 `{ ok, removed, project }`. Tira a bancada do projeto (a definição na biblioteca e os arquivos gravados ficam). 409 se a bancada está rodando ou esperando resposta, 404 se não é do projeto.
+
 ### Adicionar bancada a um projeto
 
 `POST /api/projects/:id/benches` `{ id }` (id de uma definição da biblioteca, `GET /api/bancadas`) → 201 `{ ok, bench, project }`. 400 sem id, 404 se não existe na biblioteca, 422 se a definição não serve para o tipo do projeto (`tipos`), 409 se o projeto já tem essa bancada. O app tem o botão "Adicionar bancada" no Resumo.

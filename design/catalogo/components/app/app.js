@@ -194,7 +194,7 @@
         <section class="nstep" data-step="3" aria-labelledby="s3"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span></div><h2 id="s3">Tudo certo para criar?</h2>
           <div class="sum"><div class="sum__row"><span class="sum__k">Tipo</span><strong id="sum-type"></strong></div><div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
             <div class="sum__area"><label for="psum">Resumo do projeto <span class="tag">opcional</span></label><textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea><p class="count" id="scount">0 de 600</p></div>
-            <div class="sum__row"><span class="sum__k" id="bk">Bancadas iniciais</span><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul></div>
+            <div class="sum__row"><span class="sum__k" id="bk">Bancadas iniciais</span><div class="bpick-wrap"><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul><div class="bpick" id="bpick" hidden></div></div></div>
             <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat com a primeira pergunta. O resumo ajuda a IA a começar com menos perguntas. O projeto ganha uma pasta própria neste computador.</p></div>
           <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
           <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div></section>
@@ -235,14 +235,31 @@
       if (D.projects.some((p) => p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
       st.name = v; $("#sum-type").textContent = (ProjectArt.META[st.type] && ProjectArt.META[st.type].name) || TYPES[st.type];   // o mesmo nome do cartão escolhido no passo 1 $("#sum-name").textContent = v;
       $("#sum-benches").innerHTML = D.benchSet(st.type).map((b) => `<li class="chip">${ico(b.icon, 14)}${esc(b.name)}</li>`).join("");
+      benchPick();
       step(3);
     });
+    /* Bancadas iniciais (modo real): as da biblioteca que servem ao tipo, com as do tipo já marcadas. A pessoa tira ou põe; o núcleo confere de novo. */
+    let libOK = false;
+    async function benchPick() {
+      const box = $("#bpick"); if (!(D.live && D.core && D.core.library)) return;
+      libOK = false; box.hidden = false; box.innerHTML = '<p class="bpick__msg">Lendo a biblioteca de bancadas…</p>';
+      try {
+        const lib = ((await D.core.library()).bancadas || []).filter((b) => !b.tipos || !b.tipos.length || b.tipos.includes(st.type));
+        const pre = new Set(D.benchSet(st.type).map((b) => ({ interface: "front-end" }[b.id] || b.id)));
+        if (dead || st.step === 4) return;
+        box.innerHTML = lib.map((b) => `<label class="bpick__it"><input type="checkbox" value="${esc(b.id)}"${pre.has(b.id) ? " checked" : ""}><span class="bpick__ic">${ico(b.icone || "bench", 16)}</span><span class="bpick__tx"><b>${esc(b.nome)}</b>${b.descricao ? `<small>${esc(b.descricao)}</small>` : ""}</span></label>`).join("") +
+          '<button type="button" class="bpick__new" id="bpick-new">' + ico("plus", 16) + " Criar uma bancada nova com o Armes</button>";
+        $("#sum-benches").hidden = true; libOK = true;
+        const nb = $("#bpick-new"); if (nb) nb.onclick = () => { if (window.ArmesGlobal) window.ArmesGlobal.open(nb, "vamos criar uma bancada que é responsável por: "); };
+      } catch (e) { box.hidden = true; $("#sum-benches").hidden = false; }
+    }
+    const pickedBenches = () => (libOK ? [...$$("#bpick input:checked")].map((i) => i.value) : undefined);
     function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
     $("#create").onclick = async () => {
       const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
       if (dead) return;                       // saiu da tela (Esc, Cancelar) durante a criação: nada é criado
       let p;
-      try { p = await D.create({ name: st.name, kind: st.type, summary: $("#psum").value.trim() }); }   // modo real: Promise do núcleo (POST /api/projects)
+      try { p = await D.create({ name: st.name, kind: st.type, summary: $("#psum").value.trim(), benches: pickedBenches() }); }   // modo real: Promise do núcleo (POST /api/projects)
       catch (e) {
         console.error(e); if (dead) return;
         btn.disabled = false; back.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto";

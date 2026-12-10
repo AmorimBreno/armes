@@ -430,6 +430,13 @@
           if (to == null) return; e.preventDefault(); pick(keys[to], true);
         });
         t.panel.addEventListener("click", (e) => {
+          const del = e.target.closest("[data-rmb]");
+          if (del) {
+            if (!del.dataset.sure) { del.dataset.sure = "1"; del.classList.add("is-sure"); del.title = "Clique de novo para tirar"; del.setAttribute("aria-label", "Confirmar: tirar a bancada do projeto"); setTimeout(() => { if (del.isConnected) { delete del.dataset.sure; del.classList.remove("is-sure"); del.title = "Tirar do projeto"; } }, 4000); return; }
+            del.disabled = true;
+            AD.core.removeBench(projectId, t.benchId).then(() => { closeTab(t.id); }).catch((err) => { del.disabled = false; delete del.dataset.sure; del.classList.remove("is-sure"); if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui tirar a bancada."); });
+            return;
+          }
           if (e.target.closest("[data-cfgb]")) { pick("cfg", false); const sp = t.panel.querySelector("[data-sp]"); if (sp) sp.focus({ preventScroll: true }); return; }
           const f = e.target.closest("[data-file]"); if (f) { openFile(f.dataset.file, true); return; }
           const d = e.target.closest("[data-dgm]"); if (d) openDiagram(d.dataset.dgm, true);
@@ -437,7 +444,7 @@
         t.refresh = () => renderBench(t);
       }
       const runFocus = AD.live && document.activeElement && t.panel.contains(document.activeElement) && document.activeElement.matches("[data-run]");
-      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><div class="cv-phead__t"><h2>${esc(b.name)}</h2>${AD.live ? `<button class="cv-cfgb" type="button" data-cfgb aria-label="Configurar a bancada ${esc(b.name)}" title="Configurar a bancada">${ico("settings", 18)}</button>` : ""}</div><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}${AD.live ? runHTML(b, t) : ""}`;
+      t.panel.querySelector("[data-bh]").innerHTML = `<span class="cv-bsec__ico">${ico(b.icon, 20)}</span><div><div class="cv-phead__t"><h2>${esc(b.name)}</h2>${AD.live ? `<button class="cv-cfgb" type="button" data-cfgb aria-label="Configurar a bancada ${esc(b.name)}" title="Configurar a bancada">${ico("settings", 18)}</button>${AD.core && AD.core.removeBench ? `<button class="cv-cfgb cv-cfgb--rm" type="button" data-rmb aria-label="Tirar a bancada ${esc(b.name)} do projeto" title="Tirar do projeto">${ico("trash", 18)}</button>` : ""}` : ""}</div><small>${b.progress.done} de ${b.progress.total} ${b.progress.total === 1 ? "passo" : "passos"}</small></div>${pill(st[0], st[1])}${AD.live ? runHTML(b, t) : ""}`;
       if (AD.live) wireRun(b, t);
       if (runFocus) { const r = t.panel.querySelector("[data-run]"); (r && !r.disabled ? r : t.panel.querySelector("[data-sp]")).focus({ preventScroll: true }); }   // o botão foi redesenhado: o foco não cai no <body>
       t.panel.querySelectorAll("[data-sub]").forEach((x) => { const on = x.dataset.sub === t.sub; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; });

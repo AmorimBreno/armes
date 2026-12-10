@@ -399,7 +399,7 @@ export class ProjectManager {
     return l;
   }
 
-  create(input: { name?: unknown; kind?: unknown; summary?: unknown; permissionMode?: unknown }) {
+  create(input: { name?: unknown; kind?: unknown; summary?: unknown; permissionMode?: unknown; benches?: unknown }) {
     const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
     if (!name) throw new ProjectError("informe o nome do projeto (name)");
     if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
@@ -409,6 +409,18 @@ export class ProjectManager {
     const summary = ((input.summary as string | undefined) ?? "").trim();
     if (summary.length > MAX_SUMMARY) throw new ProjectError(`resumo longo demais (máximo ${MAX_SUMMARY} caracteres)`);
     const permissionMode = this.checkMode(input.permissionMode) ?? this.o.defaultPermissionMode ?? "acceptEdits";
+    // bancadas escolhidas na criação: ids de definições da biblioteca que servem ao tipo (omitido = as do tipo; [] = nenhuma por enquanto)
+    let escolhidas: string[] | undefined;
+    if (input.benches !== undefined) {
+      if (!Array.isArray(input.benches) || !input.benches.every((x) => typeof x === "string")) throw new ProjectError("benches precisa ser uma lista de ids da biblioteca");
+      escolhidas = [...new Set((input.benches as string[]).map((x) => x.trim()).filter(Boolean))];
+      if (escolhidas.length > 20) throw new ProjectError("bancadas demais (máximo 20)");
+      for (const bid of escolhidas) {
+        const d = this.def(bid);
+        if (!d) throw new ProjectError(`a bancada ${bid} não está na biblioteca`, 404);
+        if (!d.tipos.includes(kind)) throw new ProjectError(`a bancada ${d.nome} não serve a projetos do tipo ${kind}`, 422);
+      }
+    }
 
     const base = slugify(name).slice(0, 48).replace(/-+$/, "") || "projeto";
     let slug = base;
@@ -435,7 +447,10 @@ export class ProjectManager {
     if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), `# ${name}\n\n${summary || "Projeto criado no Armes."}\n`);
     this.o.projects.insertProject(row);
 
-    const benches = BANCADAS_DO_TIPO[kind].map(([bname, icon, defId]): BenchRow => {
+    const doTipo: [string, string, string][] = escolhidas
+      ? escolhidas.map((bid) => { const d = this.def(bid)!; return [d.nome, d.icone, d.id] as [string, string, string]; })
+      : BANCADAS_DO_TIPO[kind];
+    const benches = doTipo.map(([bname, icon, defId]): BenchRow => {
       const id = slugify(bname);
       const def = this.def(defId);
       // definição com outro id (Interface → front-end): o nome do projeto continua o do tipo
@@ -464,7 +479,7 @@ export class ProjectManager {
     this.saveMessage(row.id, {
       id: randomUUID(),
       from: "ai",
-      t: `Criei o projeto ${name}, ${KIND_TXT[kind]}, com as bancadas ${listPt(benches.map((b) => b.name))}.${sum} Antes de montar o plano, me diga por onde começamos.`,
+      t: `Criei o projeto ${name}, ${KIND_TXT[kind]}, ${benches.length ? `com as bancadas ${listPt(benches.map((b) => b.name))}` : "sem bancadas por enquanto (você adiciona quando quiser)"}.${sum} Antes de montar o plano, me diga por onde começamos.`,
       ts: t,
       ask: {
         q: "Por onde você quer começar?",
@@ -1674,6 +1689,24 @@ export class ProjectManager {
     this.o.projects.updateProject(r);
     this.touch(pid, true);
     return { ok: true, bench: benchView(b), project: this.view(pid) };
+  }
+
+  /**
+   * Tira uma bancada do projeto (DELETE /api/projects/:id/benches/:bid). Só com a bancada parada: rodando ou esperando
+   * resposta, 409. Os arquivos que ela gravou ficam na pasta do projeto; a definição na biblioteca não muda.
+   */
+  removeBench(pid: string, bid: string) {
+    const r = this.active(pid);
+    const b = this.o.projects.benches(pid).find((x) => x.id === bid);
+    if (!b) throw new ProjectError("bancada não encontrada neste projeto", 404);
+    if (b.state === "running" || b.state === "waiting") throw new ProjectError(`a bancada ${b.name} está ${b.state === "running" ? "rodando" : "esperando resposta"}: pare ou responda antes de tirar`, 409);
+    this.o.projects.deleteBench(pid, bid);
+    this.lives.get(pid)?.benches.delete(bid);
+    this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `Bancada ${b.name} tirada do projeto. Os arquivos que ela gravou continuam na pasta.`, ts: this.now() });
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+    this.touch(pid, true);
+    return { ok: true, removed: bid, project: this.view(pid) };
   }
 
   /** Para todas as sessões (ao fechar o servidor). */

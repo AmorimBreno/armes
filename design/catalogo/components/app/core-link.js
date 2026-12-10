@@ -503,6 +503,12 @@
       if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid, benchId: id }); AD.emit("projects", p); }
       return r;
     },
+    /** tira uma bancada do projeto (DELETE /api/projects/:id/benches/:bid); o núcleo recusa se ela estiver rodando */
+    async removeBench(pid, bid) {
+      const r = await call("DELETE", pathOf(pid, "/benches/" + encodeURIComponent(bid)));
+      if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid }); AD.emit("projects", p); }
+      return r;
+    },
     async stop(pid) {
       const r = await call("POST", pathOf(pid, "/stop"), {});
       const p = AD.get(pid); if (p) think(p, null);
@@ -587,8 +593,8 @@
   };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
-  AD.create = async function ({ name, kind, summary }) {
-    const raw = await call("POST", "/api/projects", { name, kind, summary: summary || "" });
+  AD.create = async function ({ name, kind, summary, benches }) {
+    const raw = await call("POST", "/api/projects", Object.assign({ name, kind, summary: summary || "" }, Array.isArray(benches) ? { benches } : {}));
     const p = adopt(raw);
     AD.projects.splice(AD.projects.indexOf(p), 1); AD.projects.unshift(p);
     AD.emit("projects", p);

@@ -233,3 +233,4 @@
 .cv-cfgb:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .cv-cfgb svg { transition: transform var(--dur-3, 400ms) var(--ease-out); }
 .cv-cfgb:hover svg { transform: rotate(90deg); }
+.cv-cfgb--rm.is-sure { background: var(--ink); color: var(--ink-inverse); }

@@ -203,7 +203,8 @@ function createCore(opts) {
   async function pushKey() {
     if (!child || !port) return false;
     let key = null;
-    try { key = keystore.getKey(); } catch { key = null; }
+    try { key = keystore.getKey(); } catch (e) { key = null; log("error", "keystore.getKey falhou: " + (e && e.message)); }
+    log("info", "chave do cofre: " + (key ? "lida" : "nenhuma") + "; arquivo: " + (function(){ try { return require("node:fs").existsSync(require("node:path").join(app.getPath("userData"), "armes-secrets.json")); } catch (e) { return "?"; } })() + "; userData: " + app.getPath("userData"));
     /* até 3 tentativas: o núcleo recém-aberto às vezes ainda não aceita a chave, e sem ela a IA ficaria recusando até a pessoa digitar de novo */
     for (let i = 0; i < 3; i++) {
       try {

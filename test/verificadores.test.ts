@@ -473,3 +473,21 @@ test("M5: banco corrompido não derruba a subida: vai para .corrompido-<ts> e o 
   assert.equal(isJsonType("Application/JSON; charset=utf-8"), true);
 });
 
+
+test("projeto: escolher as bancadas ao criar e tirar uma bancada parada (a que roda não sai)", async () => {
+  const { m } = setup();
+  const so = m.create({ name: "So API", kind: "web", benches: ["api"] });
+  assert.deepEqual(so.benches.map((b: any) => b.id), ["api"]);
+  assert.throws(() => m.create({ name: "Errada", kind: "web", benches: ["nao-existe"] }), /não está na biblioteca/);
+  assert.throws(() => m.create({ name: "Errada 2", kind: "web", benches: "api" }), /lista de ids/);
+  const vazio = m.create({ name: "Sem bancadas", kind: "web", benches: [] });
+  assert.equal(vazio.benches.length, 0);
+  const p = m.create({ name: "Tira", kind: "web" });
+  const antes = p.benches.map((b: any) => b.id);
+  assert.ok(antes.includes("banco-de-dados"));
+  const r = m.removeBench(p.id, "banco-de-dados");
+  assert.equal(r.removed, "banco-de-dados");
+  assert.deepEqual(m.view(p.id).benches.map((b: any) => b.id), antes.filter((x: string) => x !== "banco-de-dados"));
+  assert.throws(() => m.removeBench(p.id, "banco-de-dados"), /não encontrada/);
+  assert.equal(m.addBench(p.id, { id: "banco-de-dados" }).ok, true);
+});
