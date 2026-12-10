@@ -25,7 +25,8 @@
 .wc-cal__rt { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc-cal__rm { flex: none; color: var(--wc-acc); font-weight: 700; }
 .wc-cal__rt.is-none { color: var(--ink-2); opacity: .5; }
-.wc-cal__ev { display: flex; gap: calc(3 * var(--wc-u)); align-items: baseline; padding: calc(1.6 * var(--wc-u)) calc(2.4 * var(--wc-u)); border-left: calc(1 * var(--wc-u)) solid var(--wc-acc); border-radius: calc(1.4 * var(--wc-u)); margin-bottom: calc(1.6 * var(--wc-u)); background: color-mix(in srgb, var(--wc-acc) 10%, transparent); font: 500 calc(4.2 * var(--wc-u))/1.2 var(--font-ui); }
+.wc-cal__ev { position: relative; display: flex; gap: calc(3 * var(--wc-u)); align-items: baseline; padding: calc(1.8 * var(--wc-u)) calc(2.4 * var(--wc-u)) calc(1.8 * var(--wc-u)) calc(5 * var(--wc-u)); border-radius: calc(2 * var(--wc-u)); margin-bottom: calc(1.6 * var(--wc-u)); background: color-mix(in srgb, var(--wc-acc) 10%, transparent); font: 500 calc(4.2 * var(--wc-u))/1.2 var(--font-ui); }
+.wc-cal__ev::before { content: ""; position: absolute; left: calc(2 * var(--wc-u)); top: calc(1.6 * var(--wc-u)); bottom: calc(1.6 * var(--wc-u)); width: calc(1 * var(--wc-u)); border-radius: 99px; background: var(--wc-acc); }
 .wc-cal__et { flex: none; color: var(--ink-2); font-weight: 600; }
 .wc-cal__en { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .wc-cal__empty, .wc-cal__more { margin: auto 0; text-align: center; color: var(--ink-2); font: 500 calc(4.2 * var(--wc-u))/1.3 var(--font-ui); }
@@ -105,7 +106,8 @@
 .bf-cal__cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bf-cal__num { align-self: flex-end; min-width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; font: 600 var(--fs-13, 13px) var(--font-ui); }
 .bf-cal__cell.is-today .bf-cal__num, .bf-cal__col.is-today .bf-cal__num { background: var(--acc); color: #fff; }
-.bf-cal__chip { display: block; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--acc) 18%, transparent); border-left: 3px solid var(--acc); font: 500 var(--fs-12, 12px)/1.3 var(--font-ui); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.bf-cal__chip { position: relative; display: block; padding: 2px 6px 2px 12px; border-radius: 6px; background: color-mix(in srgb, var(--acc) 18%, transparent); font: 500 var(--fs-12, 12px)/1.3 var(--font-ui); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.bf-cal__chip::before { content: ""; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 3px; border-radius: 99px; background: var(--acc); }
 .bf-cal__more { color: var(--ink-2); font: 500 var(--fs-12, 12px) var(--font-ui); }
 .bf-cal__wgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; min-height: 100%; }
 .bf-cal__col { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line, var(--surface-2)); border-radius: var(--r-control); background: var(--surface); min-width: 0; }
@@ -115,7 +117,8 @@
 .bf-cal__cd { color: var(--ink-2); font: 600 var(--fs-12, 12px) var(--font-ui); text-transform: uppercase; }
 .bf-cal__none { color: var(--ink-2); opacity: .5; padding: 2px 6px; }
 .bf-cal__agenda { display: grid; gap: var(--s-2); align-content: start; }
-.bf-cal__arow2 { display: flex; gap: var(--s-4); align-items: baseline; text-align: left; padding: var(--s-3) var(--s-4); border: 0; border-left: 4px solid var(--acc); border-radius: var(--r-control); background: color-mix(in srgb, var(--acc) 12%, var(--surface)); color: var(--ink); cursor: pointer; font: 500 var(--fs-14, 14px) var(--font-ui); }
+.bf-cal__arow2 { position: relative; display: flex; gap: var(--s-4); align-items: baseline; text-align: left; padding: var(--s-3) var(--s-4) var(--s-3) var(--s-6); border: 0; border-radius: var(--r-control); background: color-mix(in srgb, var(--acc) 12%, var(--surface)); color: var(--ink); cursor: pointer; font: 500 var(--fs-14, 14px) var(--font-ui); }
+.bf-cal__arow2::before { content: ""; position: absolute; left: 12px; top: 10px; bottom: 10px; width: 4px; border-radius: 99px; background: var(--acc); }
 .bf-cal__arow2:hover { background: color-mix(in srgb, var(--acc) 20%, var(--surface)); }
 .bf-cal__arow2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bf-cal__et { flex: none; min-width: 96px; color: var(--ink-2); font-weight: 600; }
