@@ -127,5 +127,17 @@
     window.addEventListener("pointermove", (e) => { if (reduce()) return; px = e.clientX; py = e.clientY; if (!raf) raf = requestAnimationFrame(tick); }, { passive: true });
   })();
 
+  (function () {
+    const reduce = () => g.ArmesMotion && g.ArmesMotion.reduce && g.ArmesMotion.reduce();
+    function blink() {
+      if (!reduce() && !document.hidden) {
+        const all = document.querySelectorAll(".blob--chief");
+        all.forEach((b) => { b.classList.add("is-blink"); setTimeout(() => b.classList.remove("is-blink"), 220); });
+        if (all.length && Math.random() < 0.2) setTimeout(() => all.forEach((b) => { b.classList.add("is-blink"); setTimeout(() => b.classList.remove("is-blink"), 220); }), 320);
+      }
+      setTimeout(blink, 2800 + Math.random() * 4200);
+    }
+    setTimeout(blink, 2500);
+  })();
   g.Hz = { overlay, ico, esc, blobHTML, artHTML, folderHTML, pill, chip, PROJECTS, BENCHES, TYPES, toast, birth };
 })(window);

@@ -125,3 +125,7 @@ textarea.field { height: auto; min-height: 112px; padding: var(--s-3) var(--s-4)
 .scene.has-ov > .scene__top, .scene.has-ov > .behind { transition: filter var(--dur-3) var(--ease-out); }
 [hidden] { display: none !important; }
 .fpill { text-decoration: none; color: inherit; }
+
+/* o Armes pisca de vez em quando */
+@keyframes blob-blink { 0%, 100% { transform: scaleY(1); } 45%, 55% { transform: scaleY(.1); } }
+.blob--chief.is-blink .blob__eye { animation: blob-blink 180ms ease-in-out; }
