@@ -470,20 +470,24 @@
       }
     },
     /** responde uma pergunta (menu, aprovação, permissão ou pergunta da bancada) */
-    async decide(pid, m, answer) {
+    async decide(pid, m, answer, extra) {
       const p = AD.get(pid); const a = m && m.ask; if (!p || !a) return null;
-      const before = a.picked;
-      a.picked = answer;
+      const before = a.picked, beforeTxt = a.texto;
+      const texto = extra && extra.texto ? String(extra.texto) : "", anexos = extra && Array.isArray(extra.anexos) ? extra.anexos : [];
+      a.picked = (Array.isArray(answer) ? answer.join("; ") : answer) || "Outra resposta";   // descoberta em fases: várias opções, texto livre e imagens
+      if (texto) a.texto = texto;
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
         const body = m.id ? { messageId: m.id, answer } : a.bench ? { bench: a.bench, answer, q: a.q } : { answer };
+        if (texto) body.texto = texto;
+        if (anexos.length) body.anexos = anexos;
         const r = await call("POST", pathOf(pid, "/decision"), body);
         if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !a.bench)) think(p, "Pensando");
         AD.emit("decision", { projectId: pid, benchId: a.bench });
         if (a.kind === "proposal" && r && r.editar) { a.picked = null; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); AD.emit("open-proposal", { projectId: pid, benchId: r.bench, proposalId: r.editar }); }   // Editar: o cartão fica aberto e a aba Configurar abre
         return r;
       } catch (e) {
-        a.picked = before;
+        a.picked = before; a.texto = beforeTxt;
         AD.emit("messages", { projectId: pid, kind: "update", msg: m });
         if (e.offline) setConn("down", e.message);
         throw e;

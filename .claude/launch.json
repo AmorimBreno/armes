@@ -1,6 +1,23 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "catalogo", "runtimeExecutable": "python", "runtimeArgs": ["design/serve.py", "5180"], "port": 5180 }
+    {
+      "name": "catalogo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "design/serve.py",
+        "5180"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "catalogo-node",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "design/serve.mjs",
+        "5181"
+      ],
+      "port": 5181
+    }
   ]
 }

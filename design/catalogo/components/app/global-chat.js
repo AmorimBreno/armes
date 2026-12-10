@@ -202,9 +202,19 @@
     function askHtml(m, pop) {
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
-      if (a.picked) return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong></span></div>";
-      return '<div class="' + cls + '"><span class="gask__q" id="' + id + '">' + esc(a.q) + '</span><div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
-        a.opts.map((x) => '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '">' + esc(x) + "</button>").join("") + '</div><button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
+      /* cartão de fase: resumo da entrega e o parecer do verificador (recolhido) antes das opções */
+      const extra = (a.resumo ? '<div class="gask__sum md">' + mdOf(a.resumo) + "</div>" : "") +
+        (a.parecer ? '<details class="gask__rev"><summary>' + ico("check", 14) + "Parecer do verificador de design</summary>" + '<div class="md">' + mdOf(a.parecer) + "</div></details>" : "");
+      const head = '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q) + "</span>" + extra;
+      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + "</span></div>";
+      const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
+      return '<div class="' + cls + (a.kind === "phase" ? " is-phase" : "") + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
+        a.opts.map((x) => {
+          const rec = a.recomendada === x;
+          return '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '"' + (rec ? ' class="is-rec"' : "") + ">" + esc(x) + (rec ? '<span class="gask__rec">recomendada</span>' : "") + "</button>";
+        }).join("") + "</div>" +
+        (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="' + (a.kind === "phase" ? "O que ajustar? (opcional para aprovar)" : "Outra resposta…") + '" aria-label="Resposta livre"></textarea>' : "") +
+        '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
     }
     function msgInner(m, pop) {
       if (m.from === "me") {
@@ -360,7 +370,7 @@
     const hidden = () => floating && !st.open;
     log.addEventListener("scroll", () => { st.stick = log.scrollHeight - log.scrollTop - log.clientHeight < STICK_PX; }, { passive: true });
     const ro = g.ResizeObserver ? new ResizeObserver(() => { if (st.stick && !hidden()) toEnd(); }) : null; if (ro) ro.observe(log);
-    function syncAsks() { const busy = !!(st.conv && st.conv.busy); log.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); b.disabled = busy || !card.querySelector('[data-o][aria-pressed="true"]'); }); }
+    function syncAsks() { const busy = !!(st.conv && st.conv.busy); log.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"); b.disabled = busy || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim())); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
     function onConv(kind) {
@@ -412,18 +422,22 @@
       }
       if ((x = t.closest("[data-o]"))) {
         const card = x.closest(".gask");
-        card.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", b === x));
+        if (card.hasAttribute("data-multi")) x.setAttribute("aria-pressed", x.getAttribute("aria-pressed") !== "true");   // escolha múltipla: cada opção liga e desliga
+        else card.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", b === x));
         syncAsks(); return;
       }
       if ((x = t.closest("[data-ok]"))) {
-        const card = x.closest(".gask"), pick = card.querySelector('[data-o][aria-pressed="true"]'), m = msgOf(card);
-        if (!p || !c || !m || !pick || c.busy) return;
+        const card = x.closest(".gask"), picks = [...card.querySelectorAll('[data-o][aria-pressed="true"]')].map((b) => b.dataset.o), m = msgOf(card);
+        const txtEl = card.querySelector("[data-txt]"), texto = txtEl ? txtEl.value.trim() : "";
+        const pick = picks.length ? { dataset: { o: picks.join("; ") } } : null;
+        if (!p || !c || !m || (!pick && !texto) || c.busy) return;
         if (LIVE()) {   // modo real: POST /decision (menu envia o pedido ao chat; aprovação e permissão destravam o núcleo)
           x.disabled = true; st.stick = true;
-          AD.core.decide(p.id, m, pick.dataset.o).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); });
+          const extra = m.ask.multipla || m.ask.livre ? { texto: texto || undefined } : null;
+          AD.core.decide(p.id, m, m.ask.multipla ? picks : (picks[0] || ""), extra).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); });
           return;
         }
-        const a = m.ask; a.picked = pick.dataset.o;
+        const a = m.ask; a.picked = pick ? pick.dataset.o : "Outra resposta"; if (texto) a.texto = texto;
         const b = p.benches.find((k) => k.id === a.bench) || p.benches[0];
         if (a.menu) {   // menu de próximos passos: executa o pedido escolhido, sem registrar decisão
           input.focus({ preventScroll: true }); st.stick = true;
@@ -456,6 +470,7 @@
       if (t.closest("[data-close]")) { api.close(); return; }
       if (t.closest("[data-ctx-rm]")) { st.selection = []; renderCtx(); input.focus(); }
     });
+    log.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
     input.addEventListener("input", () => { if (st.conv) st.conv.draft = input.value; fit(); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });

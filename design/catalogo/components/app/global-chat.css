@@ -62,6 +62,20 @@
 .gchat .gask__ok:disabled { opacity: .4; cursor: not-allowed; }
 .gm__done { color: var(--ink-2); overflow-wrap: anywhere; }
 .gm__done strong { color: var(--ink); font-weight: 600; }
+/* descoberta em fases: opção recomendada, várias opções, resposta livre, resumo da fase e parecer do verificador */
+.gask__opts button.is-rec { display: inline-flex; align-items: center; gap: var(--s-2); box-shadow: var(--e1), inset 0 0 0 1.5px var(--ink); }
+.gask__rec { font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); }
+.gask__opts button:hover .gask__rec, .gask__opts button[aria-pressed="true"] .gask__rec { color: inherit; opacity: .8; }
+.gask__hint { font-size: var(--fs-12); color: var(--ink-2); margin-top: calc(-1 * var(--s-2)); }
+.gask__txt { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); font: inherit; color: inherit; }
+.gask__txt::placeholder { color: var(--ink-3); }
+.gask__sum { max-height: 280px; overflow: auto; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); overflow-wrap: anywhere; }
+.gask__rev { border-radius: var(--r-control); background: var(--surface); }
+.gask__rev summary { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); cursor: pointer; font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); list-style: none; }
+.gask__rev summary::-webkit-details-marker { display: none; }
+.gask__rev[open] summary { color: var(--ink); }
+.gask__rev .md { max-height: 280px; overflow: auto; padding: 0 var(--s-4) var(--s-3); overflow-wrap: anywhere; }
+.gask__said { display: block; margin-top: var(--s-1); color: var(--ink-2); white-space: pre-wrap; }
 
 /* cartão de diagrama */
 .gdg { display: flex; flex-direction: column; width: 100%; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; text-align: left; transition: background var(--dur-2) var(--ease-out); }

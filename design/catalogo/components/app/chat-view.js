@@ -403,11 +403,21 @@
       }
     }
 
+    /* descoberta em fases: "Fase atual: Design system · tarefa · esperando você" (b.fase vem do núcleo) */
+    function faseLine(b) {
+      const f = b.fase; if (!f || !f.nome) return "";
+      const ps = f.passo, bits = [];
+      if (ps && ps.tarefa) bits.push("tarefa: " + ps.tarefa);
+      if (ps && ps.tipo === "verificar") bits.push("verificador revisando");
+      else if (ps && ps.rodada) bits.push("correção " + ps.rodada + " de 2");
+      if (b.state === "waiting") bits.push("esperando você");
+      return `<span class="cv-fase">${ico("list", 14)}<span>Fase atual: <b>${esc(f.nome)}</b>${bits.length ? " · " + esc(bits.join(" · ")) : ""}</span></span>`;
+    }
     function benchCard(b) {
       const [d, n] = [b.progress.done, b.progress.total], st = bview(b), k = b.agents.length;
       const label = `${b.name}, ${st[1].toLowerCase()}, ${d} de ${n} ${n === 1 ? "passo" : "passos"}, ${k} ${k === 1 ? "agente" : "agentes"}${k ? ": " + b.agents.map((a) => a.task + " " + (ACT[agentState(a, b)] || ACT.waiting)[2]).join("; ") : ""}`;
       /* nome e pílula dividem o espaço: lado a lado quando cabe, empilhados (nome inteiro, sem reticências) quando o cartão é estreito */
-      return `<button class="cv-bsec" type="button" data-b="${b.id}" aria-label="${esc(label)}"><span class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></span>${b.state === "waiting" ? `<span class="cv-bsec__ask">${ico("chat", 14)}1 pergunta pendente</span>` : ""}${ticks(pct(d, n), "Progresso de " + b.name, d + " de " + n + " " + (n === 1 ? "passo" : "passos"))}<span class="cv-prog"><span><b>${d}</b> de ${n} ${n === 1 ? "passo" : "passos"}</span><span class="cv-agrow"><span>${k} ${k === 1 ? "agente" : "agentes"}</span>${b.agents.map((a) => agb(a, b)).join("")}</span></span></button>`;
+      return `<button class="cv-bsec" type="button" data-b="${b.id}" aria-label="${esc(label)}"><span class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></span>${faseLine(b)}${b.state === "waiting" ? `<span class="cv-bsec__ask">${ico("chat", 14)}1 pergunta pendente</span>` : ""}${ticks(pct(d, n), "Progresso de " + b.name, d + " de " + n + " " + (n === 1 ? "passo" : "passos"))}<span class="cv-prog"><span><b>${d}</b> de ${n} ${n === 1 ? "passo" : "passos"}</span><span class="cv-agrow"><span>${k} ${k === 1 ? "agente" : "agentes"}</span>${b.agents.map((a) => agb(a, b)).join("")}</span></span></button>`;
     }
 
     /* Bancada: sub-abas */
@@ -463,7 +473,7 @@
         h = `<p class="cv-empty">${b.definida === false ? "Esta bancada ainda não tem etapas: falta a definição dela na biblioteca do Armes." : "Esta bancada ainda não tem etapas."}</p>`;
       } else if (t.sub === "plan") {
         const next = b.steps.findIndex((s) => !s.done);
-        h = `<div class="cv-card">${ticks(p, "Progresso de " + b.name, b.progress.done + " de " + b.progress.total + " passos")}<span class="cv-prog"><span><b>${b.progress.done}</b> feitos · <b>${b.progress.total - b.progress.done}</b> faltam</span><span>${p}%</span></span>
+        h = `<div class="cv-card">${faseLine(b)}${ticks(p, "Progresso de " + b.name, b.progress.done + " de " + b.progress.total + " passos")}<span class="cv-prog"><span><b>${b.progress.done}</b> feitos · <b>${b.progress.total - b.progress.done}</b> faltam</span><span>${p}%</span></span>
           <ul class="cv-subs">${b.steps.map((s, k) => `<li class="${s.done ? "is-done" : k === next ? "is-next" : ""}"><i>${s.done ? ico("check", 12) : ""}</i><span>${esc(s.t)}${sr(s.done ? ", feito" : k === next ? ", próximo" : ", falta")}</span></li>`).join("")}</ul></div>`;
       } else if (t.sub === "files") {
         h = b.files.length ? `<ul class="cv-list">${b.files.map((f) => `<li><button type="button" data-file="${esc(f)}"><span aria-hidden="true">${fico(f, 18)}</span><span class="cv-list__t">${esc(f)}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não gerou arquivos.</p>';

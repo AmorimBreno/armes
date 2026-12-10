@@ -116,6 +116,10 @@
 .cv-agrow { min-width: 0; }
 .cv-bsec__ico { width: 36px; height: 36px; border-radius: var(--r-control); background: var(--surface-2); display: grid; place-items: center; color: var(--ink); flex: none; }
 .cv-bsec__ask { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-12); font-weight: 500; }
+.cv-fase { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--fs-12); color: var(--ink-2); overflow-wrap: anywhere; }
+.cv-fase b { color: var(--ink); font-weight: 600; }
+.cv-fase svg { flex: none; margin-top: 1px; }
+.cv-card > .cv-fase { margin-bottom: var(--s-3); }
 .cv-go-ico { color: var(--ink-3); display: inline-flex; }
 .cv-agrow { display: inline-flex; align-items: center; gap: var(--s-3); }
 .cv-agb { position: relative; display: inline-flex; }
