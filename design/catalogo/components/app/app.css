@@ -283,3 +283,4 @@ html, body { height: 100%; overflow: hidden; }
   .top .gp-btn:hover .gp-blob { animation: ico-hop 620ms var(--ease-out); }
   .top .pj-back:hover svg, .top .pj-cbtn:hover svg, .top .fpill:hover svg { animation: ico-wiggle 480ms var(--ease-out); }
 }
+.top :is(.fpill, .pj-cbtn, .gp-btn, .usage__btn) { white-space: nowrap; flex: none; }
