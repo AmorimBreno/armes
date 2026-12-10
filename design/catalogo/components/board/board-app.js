@@ -157,6 +157,7 @@
     it.title = titleOf(it);
     return it;
   }
+  let CALH = null;   /* ganchos do calendário da montagem atual (o widget muda o próprio spec por aqui) */
   const titleOf = (it) => { const p = it.spec; if (it.kind === 'page') return WCards.pageTitle(p) || 'Anotação'; return p.title || p.alt || p.name || p.label || KIND[it.kind][0]; };
   function build(it) {
     const s = it.spec, o = { w: it.w, rot: it.rot };
@@ -166,7 +167,7 @@
     else if (it.kind === 'photo') el = WCards.photo(Object.assign({}, s, o));
     else if (it.kind === 'copy') el = WCards.copy(Object.assign({}, s, o));
     else if (it.kind === 'page') { el = WCards.page(Object.assign({}, s, o)); if (it.color && it.color !== 'ink') el.style.setProperty('--wc-paper', 'color-mix(in srgb, var(--a-' + it.color + ') 16%, var(--surface))'); }
-    else if (it.kind === 'cal') el = WCards.cal(o);
+    else if (it.kind === 'cal') { el = WCards.cal(o); if (window.WCal) WCal.fill(el, s, CALH ? CALH(it) : null); }
     else if (it.kind === 'diagram') el = buildDiagram(it);
     else { el = WCards.text(Object.assign({}, s, o, { label: 'Texto: ' + (s.name || 'novo') })); if (it.color && it.color !== 'ink') el.style.color = 'var(--a-' + it.color + ')'; }
     if (it.fmt && FMT[it.fmt]) el.style.aspectRatio = FMT[it.fmt];
@@ -910,6 +911,7 @@
       if (openState && menuProp) { const c = cx(pbs[menuProp]); cb.jump(c); cm.jump(c); lastTarget = baseT = c; }
       if (!dead) { layoutDock(true); drawBlob(); } bar.classList.toggle('is-compact', win.clientWidth < 980); schedBar(); schedMap();
     }); ro.observe(stage); offs.push(() => ro.disconnect());
+    if (window.WCal) offs.push(WCal.onChange(() => { if (!dead) refreshCals(); }));
 
     /* ferramentas */
     function clearAllSel(c) { c.clear(); }
@@ -1200,7 +1202,7 @@
 
     /* Enter numa peça de diagrama selecionada abre o modal (em vez de alternar a seleção) */
     [R, S].forEach((c) => c.world.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.target.closest('[contenteditable]')) return;
+      if (e.key !== 'Enter' || e.target.closest('[contenteditable],.wc-cal__seg')) return;
       const card = e.target.closest && e.target.closest('.wc-card'), it = card && c.byEl(card);
       if (!it) return;
       if (!card.classList.contains('is-selected')) {
@@ -1279,56 +1281,60 @@
       say('abrir anotação ' + it.id + ' no editor', 'mock'); recompute('editar anotação');
     }
     /* ════════ Calendário: widget do quadro (mês de hoje). Duplo clique abre o modal; fora da tela vira uma bolinha na borda direita ════════ */
-    function createCal() {
-      if (pageEd) return;
-      if (editing) commitEdit(); if (fedit) commitFolderEdit();
-      const c = cur(), v = c.vpSize();
-      const it = newItem('cal', {}, { rot: 0 });
-      createAt(c, it, c.pan.x + v.w / 2, c.pan.y + v.h / 2 - (c.root ? 30 / c.z : 0));
-      WCards.select(it.el, true); sync();
+    /* contas que OUTROS calendários do quadro já usam (cada conta só pode ter um calendário) */
+    const calUsed = (except) => {
+      const u = new Set(), all = [].concat(R.items, S.items, ...R.folders.map((f) => f.items));
+      all.forEach((q) => { if (q.kind === 'cal' && q !== except && q.spec && q.spec.account) u.add(q.spec.account); });
+      return u;
+    };
+    const refillCal = (it) => { if (it.el && window.WCal) WCal.fill(it.el, it.spec, calHooks(it)); };
+    const calHooks = (it) => ({ onSpec: (patch) => setCalSpec(it, patch) });
+    CALH = calHooks;
+    /* o widget e o modal mudam o mesmo spec: o que muda num aparece no outro. No modal, o fechar junta tudo num desfazer só */
+    function setCalSpec(it, patch) {
+      const before = clone(it.spec); Object.assign(it.spec, patch); refillCal(it);
+      if (!pageEd) {
+        const after = clone(it.spec);
+        pushCmd({ undo: () => { it.spec = clone(before); refillCal(it); changed(); }, redo: () => { it.spec = clone(after); refillCal(it); changed(); } });
+      }
+      changed(); schedDots();
     }
-    function openCal(it) {
-      if (pageEd || dead) return;
+    function refreshCals() { [R, S].forEach((c) => c.items.forEach((q) => { if (q.kind === 'cal') refillCal(q); })); R.folders.forEach((f) => f.items.forEach((q) => { if (q.kind === 'cal') refillCal(q); })); schedDots(); }
+    function createCal() {
+      if (pageEd || dead || !window.WCal) return;
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       closeTransient(); closeLink(); closeMenu();
-      const opener = document.activeElement, today = new Date();
-      let y = today.getFullYear(), m = today.getMonth();
+      const c = cur(), v = c.vpSize(), at = { x: c.pan.x + v.w / 2, y: c.pan.y + v.h / 2 - (c.root ? 30 / c.z : 0) };
+      WCal.pickAccount(modalHost(), { used: Array.from(calUsed(null)) }, (id) => {
+        if (dead) return;
+        const it = newItem('cal', { account: id, view: 'month', date: '' }, { rot: 0 });
+        createAt(c, it, at.x, at.y);
+        WCards.select(it.el, true); sync();
+      });
+    }
+    function openCal(it) {
+      if (pageEd || dead || !window.WCal) return;
+      if (editing) commitEdit(); if (fedit) commitFolderEdit();
+      closeTransient(); closeLink(); closeMenu();
+      const opener = document.activeElement;
       const back = mk('div', 'bf-pg'), dlg = mk('div', 'bf-pg__panel bf-cal__panel');
       dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Calendário');
-      const head = mk('div', 'bf-pg__head bf-cal__head'), ti = mk('h2', 'bf-cal__title'), nav = mk('div', 'bf-cal__nav');
-      const btn = (cls, label, html) => { const b = mk('button', cls); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.innerHTML = html; return b; };
-      const prev = btn('bf-cal__b', 'Mês anterior', ico('chevron-left', 20)), next = btn('bf-cal__b', 'Próximo mês', ico('chevron-right', 20));
-      const hoje = btn('bf-cal__b bf-cal__today', 'Voltar para hoje', 'Hoje'), cl = btn('bf-pg__close', 'Fechar calendário (Esc)', ico('close', 20));
-      nav.appendChild(prev); nav.appendChild(hoje); nav.appendChild(next);
-      head.appendChild(ti); head.appendChild(nav); head.appendChild(cl);
-      const sub = mk('p', 'bf-cal__sub', WCards.calDia(today)), body = mk('div', 'bf-pg__body bf-cal__body');
-      dlg.appendChild(head); dlg.appendChild(sub); dlg.appendChild(body); back.appendChild(dlg); modalHost().appendChild(back);
-      pageEd = { it, before: clone(it.spec), back, opener, ed: null, t: 0 };
-      const draw = () => {
-        ti.textContent = WCards.calMes(y, m); body.textContent = '';
-        body.appendChild(WCards.calGrid(y, m, today));
-        hoje.disabled = y === today.getFullYear() && m === today.getMonth();
-      };
-      const go = (d) => { const n = new Date(y, m + d, 1); y = n.getFullYear(); m = n.getMonth(); draw(); };
-      prev.addEventListener('click', () => go(-1)); next.addEventListener('click', () => go(1));
-      hoje.addEventListener('click', () => { y = today.getFullYear(); m = today.getMonth(); draw(); });
-      cl.addEventListener('click', () => closePage());
+      back.appendChild(dlg); modalHost().appendChild(back);
+      const m = WCal.mountModal(dlg, { spec: it.spec, used: () => Array.from(calUsed(it)), onSpec: (patch) => setCalSpec(it, patch), close: () => closePage() });
+      pageEd = { it, before: clone(it.spec), back, opener, ed: null, t: 0, destroy: m.destroy };
       back.addEventListener('pointerdown', (e) => { if (e.target === back) closePage(); });
       back.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { e.preventDefault(); closePage(); e.stopPropagation(); return; }
-        if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
-        else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
-        else if (e.key === 'Tab') {
-          const f = $$('button', dlg).filter((n) => !n.disabled), a = document.activeElement, i = f.indexOf(a);
+        if (e.key === 'Tab') {
+          const f = $$('button, input, select, textarea', dlg).filter((n) => !n.disabled && !n.closest('[hidden]') && n.getClientRects().length), a = document.activeElement, i = f.indexOf(a);
           if (f.length && e.shiftKey && (i <= 0 || !dlg.contains(a))) { e.preventDefault(); f[f.length - 1].focus(); }
           else if (f.length && !e.shiftKey && (i === f.length - 1 || !dlg.contains(a))) { e.preventDefault(); f[0].focus(); }
         }
         e.stopPropagation();
       });
-      draw();
       bar.classList.remove('is-on'); handle.classList.remove('is-on');
       requestAnimationFrame(() => back.classList.add('is-on'));
-      (hoje.disabled ? next : hoje).focus();
+      m.focus();
       say('abrir calendário ' + it.id, 'mock'); recompute('abrir calendário');
     }
     /* a câmera vai até o calendário e o deixa no centro da área livre; só seleciona (não abre) */
@@ -1355,9 +1361,9 @@
         if (!d) {
           d = mk('button', 'bf-cdot'); d.type = 'button'; d.innerHTML = ico('calendar', 22);
           d.setAttribute('aria-label', 'Calendário fora da tela. Clique para ir até ele; duplo clique para abrir.');
-          const pop = mk('div', 'bf-cdot__pop'), card = WCards.cal({ w: 230, rot: 0 }); card.tabIndex = -1; card.removeAttribute('role'); card.removeAttribute('aria-pressed'); card.setAttribute('aria-hidden', 'true');
+          const pop = mk('div', 'bf-cdot__pop'), card = WCards.cal({ w: 230, rot: 0 }); if (window.WCal) WCal.fill(card, q.spec, null); card.tabIndex = -1; card.removeAttribute('role'); card.removeAttribute('aria-pressed'); card.setAttribute('aria-hidden', 'true');
           pop.appendChild(card); d.appendChild(pop);
-          const fresh = () => { if (card.isConnected) WCards.calFill(card); card.removeAttribute('aria-label'); };
+          const fresh = () => { if (card.isConnected) { if (window.WCal) WCal.fill(card, q.spec, null); else WCards.calFill(card); } card.removeAttribute('aria-label'); };
           d.addEventListener('pointerenter', fresh); d.addEventListener('focus', fresh);
           d.addEventListener('click', () => goCal(q));
           d.addEventListener('dblclick', (e) => { e.preventDefault(); goCal(q); openCal(q); });
@@ -1365,19 +1371,20 @@
           requestAnimationFrame(() => d.classList.add('is-on'));
         }
         d.style.top = clamp(cy, 72, Math.max(72, vh - 120)) + 'px';
+        const ac = window.WCal && WCal.account(q.spec.account); d.style.background = ac ? WCal.cv(ac.color) : '';
       });
       dotMap.forEach((d, id) => { if (!live.has(id)) { dotMap.delete(id); d.classList.remove('is-on'); setTimeout(() => d.remove(), 200); } });
     }
 
     function closePage(quiet) {
-      const g = pageEd; if (!g) return; pageEd = null; unlater(g.t);
+      const g = pageEd; if (!g) return; pageEd = null; unlater(g.t); if (g.destroy) { try { g.destroy(); } catch (err) { /* ignora */ } }
       const it = g.it, ed = g.ed;
       if (ed) { try { it.spec.doc = clone(ed.getDoc()); } catch (err) { /* mantém o último doc */ } try { ed.destroy(); } catch (err) { /* ignora */ } }
       const after = clone(it.spec);
       it.title = titleOf(it);
       const finish = () => {
         g.back.remove();
-        if (it.el) { if (it.kind === 'cal') WCards.calFill(it.el); else WCards.pageFill(it.el, it.spec); }
+        if (it.el) { if (it.kind === 'cal') refillCal(it); else WCards.pageFill(it.el, it.spec); }
         if (JSON.stringify(after) !== JSON.stringify(g.before)) {
           const set = (sp) => { it.spec = clone(sp); rebuild(sceneOf(it), it); };
           pushCmd({ undo: () => set(g.before), redo: () => set(after) });
@@ -1812,10 +1819,10 @@
       const cards = [], folders = [], objs = [];
       const mkCopy = (q) => { const k = newItem(q.kind, q.spec, { w: q.w / winZoom(), rot: q.rot, color: q.color, fmt: q.fmt, corner: q.corner }); k.w = q.w; k.x = q.x + off.x; k.y = q.y + off.y; k.packed = c === S ? true : q.packed; return k; };
       c.clear();
-      src.items.forEach((q) => cards.push(mkCopy(q)));
+      src.items.forEach((q) => { if (q.kind !== 'cal') cards.push(mkCopy(q)); });
       cards.forEach((k) => { c.items.push(k); c.mount(k, { keep: true, drop: true }); WCards.select(k.el, true); });
       if (c === R) src.folders.forEach((sf) => {
-        const f = createFolder({ titulo: sf.titulo + ' (cópia)', tint: sf.tint, items: sf.items.map((q) => { const k = mkCopy(q); k.x = 0; k.y = 0; k.packed = false; return k; }), at: { x: sf.x + off.x, y: sf.y + off.y } });
+        const f = createFolder({ titulo: sf.titulo + ' (cópia)', tint: sf.tint, items: sf.items.filter((q) => q.kind !== 'cal').map((q) => { const k = mkCopy(q); k.x = 0; k.y = 0; k.packed = false; return k; }), at: { x: sf.x + off.x, y: sf.y + off.y } });
         f.el.classList.add('is-selected'); folders.push(f);
       });
       src.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(c, so.type, clone(so.p), g); o.dx = so.dx + off.x; o.dy = so.dy + off.y; renderObj(o); objs.push(o); });

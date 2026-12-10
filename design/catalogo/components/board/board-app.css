@@ -295,17 +295,4 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-cdot__pop { position: absolute; right: calc(100% + var(--s-3)); top: 50%; translate: 8px -50%; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), visibility 0s var(--dur-2); }
 .bf-cdot:hover .bf-cdot__pop, .bf-cdot:focus-visible .bf-cdot__pop { opacity: 1; visibility: visible; translate: 0 -50%; transition-delay: 0s; }
 .bf-cdot__pop .wc-card { position: relative; width: 230px; --wc-w: 230px; rotate: 0deg; box-shadow: var(--e3); cursor: default; }
-.bf-cal__panel { width: min(640px, 100%); height: auto; max-height: min(90%, 760px); }
-.bf-cal__head { padding-bottom: 0; }
-.bf-cal__title { flex: 1; min-width: 0; margin: 0; font: 700 var(--fs-24, 24px)/1.2 var(--font-display); letter-spacing: var(--track-display); }
-.bf-cal__title::first-letter, .bf-cal__sub::first-letter { text-transform: uppercase; }
-.bf-cal__nav { display: flex; align-items: center; gap: var(--s-1); }
-.bf-cal__b { height: 44px; min-width: 44px; display: grid; place-items: center; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 600 var(--fs-14, 14px) var(--font-ui); cursor: pointer; }
-.bf-cal__b:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
-.bf-cal__b:disabled { opacity: .4; cursor: default; }
-.bf-cal__b:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.bf-cal__sub { margin: 0; padding: 0 var(--s-6) var(--s-2); color: var(--ink-2); font: 500 var(--fs-14, 14px) var(--font-ui); }
-.bf-cal__body { --wc-w: 560px; --wc-u: calc(var(--wc-w) / 100); padding-top: var(--s-2); }
-.bf-cal__body .wc-cal__grid { grid-template-rows: auto repeat(6, calc(12 * var(--wc-u))); font-size: calc(4.6 * var(--wc-u)); }
-.bf-cal__body .wc-cal__d { max-width: calc(11 * var(--wc-u)); }
 @media (prefers-reduced-motion: reduce) { .bf-cdot, .bf-cdot__pop { transition-duration: 1ms !important; } }

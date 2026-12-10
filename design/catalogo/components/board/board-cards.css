@@ -140,14 +140,3 @@
 .wc-page__body { flex: 1; min-height: 0; overflow: hidden; font-size: calc(3.8 * var(--wc-u)); line-height: 1.5; color: var(--ink-2); pointer-events: none; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
 .wc-page__body .ne-prev { font-size: inherit; line-height: inherit; }
 .wc-page__p { margin: 0 0 calc(2.4 * var(--wc-u)); overflow-wrap: anywhere; }
-
-/* ── Calendário: mês de hoje ── */
-.wc-cal { aspect-ratio: 1 / 1.08; display: flex; flex-direction: column; gap: calc(2 * var(--wc-u)); padding: calc(8 * var(--wc-u)); overflow: hidden; }
-.wc-cal__day { font: 500 calc(4.6 * var(--wc-u))/1.2 var(--font-ui); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wc-cal__day::first-letter, .wc-cal__month::first-letter { text-transform: uppercase; }
-.wc-cal__month { font: 700 calc(7 * var(--wc-u))/1.2 var(--font-display); letter-spacing: var(--track-display); color: var(--ink); margin-bottom: calc(2 * var(--wc-u)); }
-.wc-cal__grid { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: auto repeat(6, 1fr); align-items: center; justify-items: center; font: 500 calc(4.4 * var(--wc-u))/1 var(--font-ui); color: var(--ink); }
-.wc-cal__wd { color: var(--ink-2); font-weight: 600; }
-.wc-cal__d { display: grid; place-items: center; width: 100%; aspect-ratio: 1; max-width: calc(10 * var(--wc-u)); border-radius: 50%; }
-.wc-cal__d.is-out { color: var(--ink-2); opacity: .5; }
-.wc-cal__d.is-today { background: var(--a-orange); color: #fff; font-weight: 700; }
