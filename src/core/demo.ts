@@ -36,6 +36,8 @@ function route(msg: string, facts: DemoFacts = {}): string {
   if (dia) return dia;
   const words = m.split(/\s+/).filter(Boolean).length;
   const lower = m.toLowerCase();
+  const banc = facts.context ? demoBancadaReply(m, facts.context) : undefined;
+  if (banc) return banc;
   if (TASK_VERB.test(m) && words >= 3 && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
     return `TAREFA: ${topic(m)}`;
   }
@@ -47,6 +49,30 @@ function route(msg: string, facts: DemoFacts = {}): string {
   if (/custo|quanto|pre[çc]o|gasto/.test(lower))
     return "Cada passo mostra modelo, tokens e custo no painel de agentes. Só a execução gasta; conversar comigo custa uma chamada curta ao modelo médio.";
   return "Entendi. Isso parece mais uma conversa do que uma tarefa, então não abri nenhum plano. Se quiser que eu construa ou planeje algo, descreva o que fazer (por exemplo: “criar uma CLI de tarefas em TypeScript”).";
+}
+
+// ---------------------------------------------------------------- chefe inicia bancadas (modo demo)
+
+/**
+ * Chefe do projeto no demo: "inicie a bancada X" inicia X; um pedido de construir ou planejar o app inicia a bancada
+ * com descoberta em fases que ainda não começou (src/projects/orquestracao.ts). Lê os ids e estados do contexto.
+ */
+export function demoBancadaReply(msg: string, context: string): string | undefined {
+  const ids = /Ids das bancadas: ([^\n]*?)\.(?: Em foco|\n|$)/.exec(context)?.[1];
+  if (!ids) return undefined;
+  const lista = ids.split(", ").map((x) => x.split(" = ")).filter((p) => p.length === 2).map(([nome, id]) => ({ nome: nome!, id: id! }));
+  const estados = /Bancadas: ([^\n]*)/.exec(context)?.[1] ?? "";
+  const bloco = (b: { nome: string; id: string }, pedido: string, frase: string) => `${frase}\n\n\`\`\`bancada\n${JSON.stringify({ bench: b.id, pedido })}\n\`\`\``;
+  const lower = msg.toLowerCase();
+  if (/\b(inici\w*|comec\w*|começ\w*|rode|rodar)\b/.test(lower) && /bancada/.test(lower)) {
+    const b = lista.find((x) => lower.includes(x.nome.toLowerCase()) || lower.includes(`id ${x.id}`));
+    if (b) return bloco(b, msg, `Certo: vou iniciar a bancada ${b.nome}.`);
+  }
+  const semDescoberta = lista.find((x) => estados.includes(`${x.nome} (`) && estados.split(`${x.nome} (`)[1]!.split(")")[0]!.includes("descoberta em fases ainda não começou"));
+  if (semDescoberta && TASK_VERB.test(msg) && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
+    return bloco(semDescoberta, msg, `Antes de construir, a bancada ${semDescoberta.nome} faz a descoberta com você (referências, design system, animações, fluxo e infraestrutura). Vou iniciá-la.`);
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------- diagramas do modo demo (chat de projeto)

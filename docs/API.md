@@ -191,6 +191,22 @@ curl -s -X POST localhost:4317/api/projects/p-1a2b3c4d/decision -H 'content-type
 - Resiliência: valem as do núcleo (checkpoint do grafo e do laço, fila offline). Ao subir, bancadas que estavam "rodando"/"esperando" voltam a parado (agentes "Parado: o app foi fechado", pendência limpa), perguntas de permissão/aprovação abertas fecham com `picked: "—"`, e as sessões de projeto com execução aberta são recriadas: o núcleo retoma (com checkpoint: pede confirmação e a bancada fica `waiting` com a aprovação de retomada) ou encerra como `interrupted` (`lastRun.status`, aviso no chat). O custo não é cobrado de novo: as execuções guardam o gasto até a queda e nada é refeito sem confirmação (teste em `test/projetos-recursos.test.ts`).
 - Modo demo (sem chave) roda tudo de ponta a ponta com respostas simuladas.
 
+## Chefe do projeto inicia bancadas
+
+O chefe orquestra: trabalho concreto que uma bancada cobre vai para ela, sem o usuário clicar em Iniciar. Como os diagramas, é um bloco na resposta (`src/projects/orquestracao.ts`, instrução `BANCADA_HELP` no contexto do chefe):
+
+```text
+```bancada
+{"bench":"front-end","pedido":"Comece a descoberta pelas referências de design."}
+```
+```
+
+- O bloco some da mensagem (e do texto ao vivo); o ProjectManager chama `startBench` com o `pedido` como `task`, uma bancada de cada vez (até 3 por resposta). Bancada desconhecida ou bloco inválido: a mensagem ganha `_(bancada não iniciada: motivo)_`; falha ao iniciar (rodando, esperando um cartão, limite de execuções): aviso do sistema no chat.
+- O contexto do chefe mostra o estado de cada bancada; a com descoberta em fases que ainda não começou aparece como "descoberta em fases ainda não começou", e o chefe a inicia primeiro quando o pedido é construir, planejar ou desenhar o app.
+- `TAREFA:` (o workflow Planner → Implementer do chat) fica só para o que nenhuma bancada cobre.
+- Projeto com bancada de descoberta: o cartão inicial tem "Começar pela descoberta do <bancada>" como primeira opção (`recomendada`); escolher manda o pedido ao chefe, que inicia a bancada.
+- Modo demo: "inicie a bancada X" e pedidos de construir com descoberta pendente viram o bloco (`demoBancadaReply` em `src/core/demo.ts`).
+
 ## Chefe do projeto e chat global
 
 Cada projeto tem o seu **chefe** (o chat do projeto); o **chat global** fica fora dos projetos e só conversa com os chefes. O chat global nunca grava na pasta de um projeto.

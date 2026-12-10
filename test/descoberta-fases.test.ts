@@ -13,6 +13,7 @@ import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import { depoisDoPasso, decidirFase, estadoInicial, fabricanteDe, lerParecer, OPC_APROVAR, OPC_PULAR, passoInicial, passosDaBancada, validarPergunta } from "../src/projects/fases.js";
 import { ProjectManager } from "../src/projects/manager.js";
+import { extrairBancadas, semBancadaAoVivo } from "../src/projects/orquestracao.js";
 import { ProjectStore, type ProjectMessage } from "../src/projects/store.js";
 import { loadBancadas } from "../src/workbench/bancada.js";
 
@@ -301,4 +302,43 @@ test("reinício: a pergunta aberta continua respondível e a bancada volta a esp
   await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
   m2.close();
   assert.ok(readFileSync(db).length > 0);
+});
+
+// ---------------------------------------------------------------- chefe do projeto inicia bancadas
+
+test("bloco bancada: extrai pedidos, recusa inválidos e some do texto ao vivo", () => {
+  const ok = extrairBancadas('Vou começar.\n\n```bancada\n{"bench":"front-end","pedido":"Descoberta"}\n```\n```bancada\n{"bench":"front-end"}\n```');
+  assert.deepEqual(ok.pedidos, [{ bench: "front-end", pedido: "Descoberta" }]);
+  assert.equal(ok.text, "Vou começar.");
+  assert.deepEqual(extrairBancadas("```bancada\n{quebrado}\n```").erros, ["o JSON do bloco bancada está quebrado"]);
+  assert.deepEqual(extrairBancadas('```bancada\n{"pedido":"x"}\n```').erros, ["bloco bancada sem o id da bancada (bench)"]);
+  assert.match(extrairBancadas('Ok\n```bancada\n{"bench":"a"').erros[0]!, /fechamento/);
+  assert.equal(semBancadaAoVivo('Vou iniciar.\n```banc'), "Vou iniciar.\n");
+  assert.equal(semBancadaAoVivo('Vou iniciar.\n```bancada\n{"bench":'), "Vou iniciar.\n");
+});
+
+test("chefe inicia bancadas: o cartão inicial começa a descoberta sem clicar em Iniciar; pedido de construir também", async () => {
+  const { m, projects, el } = setup();
+  el.add("designer", () => [fauxText("Começo pelas referências."), fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Não tenho"], recomendada: "Tenho imagens" })]);
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF minimalista.", benches: ["front-end"] });
+  const menu = projects.messages(p.id).find((x) => x.ask?.kind === "menu")!;
+  assert.equal(menu.ask!.opts[0], "Começar pela descoberta do Front-end");
+  assert.equal(menu.ask!.recomendada, "Começar pela descoberta do Front-end");
+  m.decide(p.id, { messageId: menu.id, answer: menu.ask!.opts[0] });
+  const q = await cartao(projects, p.id, (x) => x.ask!.kind === "question");
+  assert.equal(q.ask!.q, "Tem referências de interface?");
+  assert.equal(el.pedidos[0]?.agente, "designer");
+  // a resposta do chefe não mostra o bloco; diz o que vai acontecer
+  const fala = projects.messages(p.id).find((x) => x.from === "ai" && /vou iniciar a bancada Front-end/i.test(x.t))!;
+  assert.ok(fala, "o chefe avisa que vai iniciar");
+  assert.doesNotMatch(fala.t, /```/);
+
+  // outro projeto: o usuário pede para construir o app; o chefe inicia a descoberta em vez de escrever código
+  el.add("designer", () => [fauxToolCall("perguntar", { pergunta: "Qual o público?", opcoes: ["Só eu", "Equipe"] })]);
+  const p2 = m.create({ name: "PDF 2", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
+  m.send(p2.id, "Crie o aplicativo visualizador de PDF com anotações");
+  const q2 = await cartao(projects, p2.id, (x) => x.ask!.kind === "question");
+  assert.equal(q2.ask!.q, "Qual o público?");
+  assert.ok(!projects.messages(p2.id).some((x) => x.ask?.kind === "approval"), "não abriu o plano do chefe (Planner/Implementer)");
+
 });

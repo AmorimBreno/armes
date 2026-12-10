@@ -194,7 +194,8 @@ test("mensagem no modo demo: o chefe do projeto responde no chat do projeto e o 
 
 test("decisão: menu apresenta o diagrama, tarefa abre o plano, aprovação vira decisão do projeto e o Implementer grava na pasta do projeto", async () => {
   const { m } = setup();
-  const p = m.create({ name: "Fluxo", kind: "web" });
+  // sem a bancada Front-end (descoberta em fases): pedido de construir que nenhuma bancada cobre abre o plano do chefe
+  const p = m.create({ name: "Fluxo", kind: "web", benches: ["api"] });
   const kickoff = p.messages[0];
   assert.throws(() => m.decide(p.id, { messageId: kickoff.id, answer: "Outra coisa" }), /fora das opções/);
   let after = lastSeq(m, p.id);

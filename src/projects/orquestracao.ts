@@ -1,0 +1,92 @@
+/**
+ * Chefe do projeto inicia bancadas (docs/API.md, "Chefe do projeto inicia bancadas"). Como os diagramas, é um bloco
+ * na resposta e não uma ferramenta: o chefe não tem ferramentas, o formato serve ao modo demo e o perfil de
+ * ferramentas do núcleo não muda. O ProjectManager lê o bloco da resposta final e chama `startBench`.
+ *
+ * ```bancada
+ * {"bench":"front-end","pedido":"Comece a descoberta pelas referências de design."}
+ * ```
+ */
+
+export const BANCADA_LIMITES = { porResposta: 3, pedido: 2000, bytes: 4096 } as const;
+
+export interface PedidoDeBancada {
+  bench: string;
+  pedido: string;
+}
+
+const FENCE = "```bancada";
+const BLOCK = /```bancada[^\n]*\n([\s\S]*?)```/g;
+
+/** Tira os blocos ```bancada do texto: os pedidos válidos e os motivos dos recusados. */
+export function extrairBancadas(text: string): { text: string; pedidos: PedidoDeBancada[]; erros: string[] } {
+  const pedidos: PedidoDeBancada[] = [];
+  const erros: string[] = [];
+  if (!text.includes(FENCE)) return { text, pedidos, erros };
+  let n = 0;
+  let out = text.replace(BLOCK, (_all, body: string) => {
+    n++;
+    if (n > BANCADA_LIMITES.porResposta) {
+      if (n === BANCADA_LIMITES.porResposta + 1) erros.push(`no máximo ${BANCADA_LIMITES.porResposta} bancadas por resposta`);
+      return "";
+    }
+    if (body.length > BANCADA_LIMITES.bytes) {
+      erros.push("bloco bancada grande demais");
+      return "";
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(body);
+    } catch {
+      erros.push("o JSON do bloco bancada está quebrado");
+      return "";
+    }
+    const o = raw as { bench?: unknown; pedido?: unknown };
+    if (!raw || typeof raw !== "object" || typeof o.bench !== "string" || !o.bench.trim()) {
+      erros.push("bloco bancada sem o id da bancada (bench)");
+      return "";
+    }
+    const pedido = typeof o.pedido === "string" ? o.pedido.trim() : "";
+    if (o.pedido !== undefined && typeof o.pedido !== "string") {
+      erros.push("o pedido do bloco bancada precisa ser texto");
+      return "";
+    }
+    if (pedido.length > BANCADA_LIMITES.pedido) {
+      erros.push(`pedido longo demais para a bancada (máximo ${BANCADA_LIMITES.pedido} caracteres)`);
+      return "";
+    }
+    if (pedidos.some((p) => p.bench === (o.bench as string).trim())) return "";
+    pedidos.push({ bench: o.bench.trim(), pedido });
+    return "";
+  });
+  const open = out.indexOf(FENCE);
+  if (open >= 0) {
+    out = out.slice(0, open);
+    erros.push("bloco bancada sem o fechamento ```");
+  }
+  return { text: out.replace(/\n{3,}/g, "\n\n").trim(), pedidos, erros };
+}
+
+/** Parte visível de um texto que ainda está chegando: sem os blocos ```bancada (completos, aberto ou começo de cerca). */
+export function semBancadaAoVivo(acc: string): string {
+  let out = acc.includes(FENCE) ? acc.replace(BLOCK, "") : acc;
+  const open = out.indexOf(FENCE);
+  if (open >= 0) out = out.slice(0, open);
+  for (let k = Math.min(FENCE.length - 1, out.length); k > 0; k--) {
+    if (FENCE.startsWith(out.slice(-k))) {
+      out = out.slice(0, -k);
+      break;
+    }
+  }
+  return out;
+}
+
+/** Instrução do chefe (vai no contexto dele, junto da dos diagramas). */
+export const BANCADA_HELP = `Você ORQUESTRA as bancadas do projeto: quem faz o trabalho são elas, não você. Para INICIAR uma bancada, escreva uma frase curta dizendo o que vai acontecer e depois um bloco assim (um por bancada, no máximo ${BANCADA_LIMITES.porResposta}):
+\`\`\`bancada
+{"bench":"<id da bancada>","pedido":"<o que ela deve fazer, com o contexto que o usuário deu>"}
+\`\`\`
+- Use o id da lista "Ids das bancadas". Só inicie bancada parada ou concluída; a que está rodando ou esperando o usuário já está trabalhando.
+- Bancada com "descoberta em fases" que ainda não começou: inicie ela primeiro quando o pedido for construir, planejar ou desenhar o app (ela pergunta ao usuário, monta o plano e só depois implementa). Não peça para o usuário clicar em Iniciar: você inicia.
+- Respeite a ordem natural: o que as outras bancadas precisam (o plano do front, o banco) vem antes.
+- Responda com "TAREFA:" só quando nenhuma bancada do projeto cobre o pedido (por exemplo, um ajuste pequeno no README).`;

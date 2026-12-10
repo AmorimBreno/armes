@@ -47,6 +47,7 @@ import {
 } from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, salvarReferencia } from "./imagens.js";
+import { BANCADA_HELP, extrairBancadas, semBancadaAoVivo, type PedidoDeBancada } from "./orquestracao.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
@@ -513,7 +514,10 @@ export class ProjectManager {
     benches.forEach((b, i) => this.o.projects.saveBench(row.id, i, b));
 
     const sum = summary ? ` Li o seu resumo: “${clip(summary, 160)}”.` : " Você não escreveu um resumo, então começo só pelo tipo e pelo nome.";
-    const opts = ["Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"];
+    // bancada com descoberta em fases (Front-end): começar por ela é a recomendação; o chefe a inicia pelo chat
+    const descoberta = benches.find((b) => { const d = this.defOf(b); return !!d && temFases(d); });
+    const opts = [...(descoberta ? [`Começar pela descoberta do ${descoberta.name}`] : []), "Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"];
+    const runs = [...(descoberta ? [`Inicie a bancada ${descoberta.name} (id ${descoberta.id}) para começar a descoberta em fases do projeto`] : []), "Desenhe a arquitetura do projeto", "Mapeie o fluxo de uso do projeto", "Monte o plano de execução do projeto"];
     this.saveMessage(row.id, {
       id: randomUUID(),
       from: "ai",
@@ -525,7 +529,8 @@ export class ProjectManager {
         picked: null,
         kind: "menu",
         bench: benches[0]?.id,
-        runs: ["Desenhe a arquitetura do projeto", "Mapeie o fluxo de uso do projeto", "Monte o plano de execução do projeto"],
+        runs,
+        ...(descoberta ? { recomendada: opts[0] } : {}),
       },
     });
     this.touch(row.id);
@@ -944,12 +949,56 @@ export class ProjectManager {
     const dec = [...r.decisions, ...benches.flatMap((b) => b.decisions)].slice(-8).map((d) => `- ${d.q}: ${d.a}`);
     const head = [
       `Projeto: ${r.name} (${KIND_TXT[r.kind]}).`,
-      `Bancadas: ${benches.map((b) => `${b.name} (${b.state})`).join(", ")}.`,
+      `Bancadas: ${benches.map((b) => `${b.name} (${this.estadoParaOChefe(b)})`).join(", ")}.`,
       `Ids das bancadas: ${benches.map((b) => `${b.name} = ${b.id}`).join(", ")}.${focus ? ` Em foco: ${focus}.` : ""}`,
     ].join("\n");
     const estado = this.resumo(pid).texto.split("\n").slice(1).filter((l) => !l.startsWith("Bancadas:") && !l.startsWith("Decisões recentes:")).join("\n");
     const rest = `\n${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
-    return `${clip(head + rest, 2400)}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
+    return `${clip(head + rest, 2400)}\n\n${BANCADA_HELP}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
+  }
+
+  /** Estado de uma bancada como o chefe lê no contexto (com a descoberta em fases, quando a bancada tem). */
+  private estadoParaOChefe(b: BenchRow): string {
+    const def = this.defOf(b);
+    const est = { idle: "parada", running: "rodando", waiting: "esperando o usuário", done: "concluída" }[b.state] ?? b.state;
+    if (!b.definida || !def) return `${est}, sem definição: não dá para iniciar`;
+    if (!temFases(def)) return est;
+    const f = b.fase;
+    if (!f || (!f.aprovadas?.length && !f.passo && b.state === "idle" && !b.lastRun)) return `${est}, descoberta em fases ainda não começou`;
+    const atual = f.atual ? faseDe(def, f.atual)?.nome : undefined;
+    return `${est}, descoberta em fases${atual ? `: fase ${atual}` : ""}`;
+  }
+
+  /** Tira os blocos ```bancada da resposta do chefe: devolve os pedidos de bancadas que existem e anota os recusados. */
+  private lerPedidosDeBancada(pid: string, msg: ProjectMessage): PedidoDeBancada[] {
+    const ex = extrairBancadas(msg.t);
+    if (!ex.pedidos.length && !ex.erros.length) return [];
+    const benches = this.o.projects.benches(pid);
+    const erros = [...ex.erros];
+    const ok: PedidoDeBancada[] = [];
+    for (const p of ex.pedidos) {
+      const b = benches.find((x) => x.id === p.bench) ?? benches.find((x) => x.name.toLowerCase() === p.bench.toLowerCase());
+      if (!b) erros.push(`não existe a bancada “${p.bench}” neste projeto`);
+      else ok.push({ bench: b.id, pedido: p.pedido });
+    }
+    let t = ex.text;
+    if (!t && ok.length) t = `Vou iniciar ${listPt(ok.map((p) => benches.find((x) => x.id === p.bench)!.name))}.`;
+    if (erros.length) t = `${t}${t ? "\n\n" : ""}_(bancada não iniciada: ${erros.join("; ")})_`;
+    msg.t = t;
+    return ok;
+  }
+
+  /** Inicia as bancadas pedidas pelo chefe, uma de cada vez; o que não der certo vira aviso no chat. */
+  private async iniciarPedidos(pid: string, pedidos: PedidoDeBancada[]) {
+    for (const p of pedidos) {
+      try {
+        this.live(pid).focus = p.bench;
+        await this.startBench(pid, p.bench, p.pedido || undefined);
+      } catch (err) {
+        const nome = this.o.projects.benches(pid).find((x) => x.id === p.bench)?.name ?? p.bench;
+        this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: p.bench, t: `Não consegui iniciar ${nome}: ${err instanceof Error ? err.message : String(err)}`, ts: this.now() });
+      }
+    }
   }
 
   /** Ao subir: bancadas que ficaram "rodando" voltam a parado; sessões de projeto com execução aberta são recriadas (o núcleo retoma ou encerra). */
@@ -1012,7 +1061,7 @@ export class ProjectManager {
         const st = live.streams.get(key) ?? { acc: "", sent: 0 };
         st.acc += e.text;
         live.streams.set(key, st);
-        const vis = semArtefatoAoVivo(visibleWhileStreaming(st.acc));
+        const vis = semBancadaAoVivo(semArtefatoAoVivo(visibleWhileStreaming(st.acc)));
         if (vis.length <= st.sent) return;
         const text = vis.slice(st.sent);
         st.sent = vis.length;
@@ -1044,7 +1093,10 @@ export class ProjectManager {
             this.artefatos.anexarDoTexto(pid, msg, { origem: bid ? "bancada" : "chefe", ...(bid ? { benchId: bid } : {}) });
             this.attachDiagrams(pid, msg, bid, "chat");
           }
+          // o chefe do projeto inicia bancadas com o bloco ```bancada (src/projects/orquestracao.ts)
+          const pedidos = !bid && e.role !== "system" ? this.lerPedidosDeBancada(pid, msg) : [];
           this.saveMessage(pid, msg);
+          if (pedidos.length) void this.iniciarPedidos(pid, pedidos);
         }
         break;
       }
