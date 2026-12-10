@@ -233,7 +233,7 @@
       e.preventDefault(); const v = $("#pname").value.replace(/\s+/g, " ").trim();
       if (!v) return nameErr("Dê um nome ao projeto.");
       if (D.projects.some((p) => p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
-      st.name = v; $("#sum-type").textContent = (ProjectArt.META[st.type] && ProjectArt.META[st.type].name) || TYPES[st.type];   // o mesmo nome do cartão escolhido no passo 1 $("#sum-name").textContent = v;
+      st.name = v; $("#sum-type").textContent = (ProjectArt.META[st.type] && ProjectArt.META[st.type].name) || TYPES[st.type]; $("#sum-name").textContent = v;   // o tipo mostra o mesmo nome do cartão escolhido no passo 1
       $("#sum-benches").innerHTML = D.benchSet(st.type).map((b) => `<li class="chip">${ico(b.icon, 14)}${esc(b.name)}</li>`).join("");
       benchPick();
       step(3);
