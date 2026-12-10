@@ -203,9 +203,14 @@
     const btn = (cls, label, html) => { const b = el('button', cls); b.type = 'button'; if (label) { b.setAttribute('aria-label', label); b.title = label; } if (html != null) b.innerHTML = html; return b; };
 
     const head = el('div', 'bf-pg__head bf-cal__head');
-    const accSel = el('select', 'bf-cal__select'); accSel.setAttribute('aria-label', 'Conta do calendário');
-    const accWrap = el('label', 'bf-cal__accwrap'); const accDot = el('i', 'bf-cal__sw'); accWrap.appendChild(accDot); accWrap.appendChild(accSel);
-    const newAcc = btn('bf-cal__b', 'Nova conta', ico('plus', 18));
+    /* menu de contas próprio (botão + lista): bolinha na cor da conta, marca na escolhida e "Nova conta" no fim */
+    const accWrap = el('div', 'bf-cal__accwrap');
+    const accBtn = el('button', 'bf-cal__accbtn'); accBtn.type = 'button'; accBtn.setAttribute('aria-haspopup', 'listbox'); accBtn.setAttribute('aria-expanded', 'false'); accBtn.setAttribute('aria-label', 'Conta do calendário');
+    const accDot = el('i', 'bf-cal__sw'), accName = el('span', 'bf-cal__accname'), accChev = el('span', 'bf-cal__chev'); accChev.setAttribute('aria-hidden', 'true'); accChev.innerHTML = ico('chevron-down', 16);
+    accBtn.appendChild(accDot); accBtn.appendChild(accName); accBtn.appendChild(accChev);
+    const accMenu = el('div', 'bf-cal__menu'); accMenu.setAttribute('role', 'listbox'); accMenu.setAttribute('aria-label', 'Contas'); accMenu.hidden = true;
+    accWrap.appendChild(accBtn); accWrap.appendChild(accMenu);
+    let menuOpen = false;
     const ti = el('h2', 'bf-cal__title');
     const nav = el('div', 'bf-cal__nav');
     const prev = btn('bf-cal__b', 'Anterior', ico('chevron-left', 20)), hoje = btn('bf-cal__b bf-cal__today', 'Voltar para hoje', 'Hoje'), next = btn('bf-cal__b', 'Próximo', ico('chevron-right', 20));
@@ -213,7 +218,7 @@
     const seg = el('div', 'bf-cal__seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Visão');
     const sbs = VIEWS.slice().reverse().map((v) => { const b = el('button', 'bf-cal__sb', VNAME[v]); b.type = 'button'; b.addEventListener('click', () => { ctx.onSpec({ view: v }); sel = iso(focusOf(sp())); render(); }); seg.appendChild(b); return [v, b]; });
     const cl = btn('bf-pg__close', 'Fechar calendário (Esc)', ico('close', 20)); cl.addEventListener('click', () => ctx.close());
-    [accWrap, newAcc, ti, nav, seg, cl].forEach((n) => head.appendChild(n));
+    [accWrap, ti, nav, seg, cl].forEach((n) => head.appendChild(n));
     const accBox = el('div', 'bf-cal__newacc'); accBox.hidden = true;
     const main = el('div', 'bf-cal__main'), view = el('section', 'bf-cal__view'), side = el('aside', 'bf-cal__side');
     view.setAttribute('aria-label', 'Calendário'); side.setAttribute('aria-label', 'Detalhes do dia');
@@ -227,23 +232,51 @@
     }
     prev.addEventListener('click', () => go(-1)); next.addEventListener('click', () => go(1));
     hoje.addEventListener('click', () => { ctx.onSpec({ date: '' }); sel = iso(new Date()); render(); });
-    accSel.addEventListener('change', () => { if (accSel.value) { ctx.onSpec({ account: accSel.value }); form = null; render(); } });
-    newAcc.addEventListener('click', () => { accOpen = !accOpen; renderAcc(); });
+    const opts = () => Array.from(accMenu.querySelectorAll('[role="option"], [role="menuitem"]'));
+    function closeMenu(refocus) { if (!menuOpen) return; menuOpen = false; accMenu.hidden = true; accBtn.setAttribute('aria-expanded', 'false'); if (refocus) accBtn.focus(); }
+    function openMenu() {
+      if (menuOpen) return; buildMenu(); menuOpen = true; accMenu.hidden = false; accBtn.setAttribute('aria-expanded', 'true');
+      const l = opts(), cur = l.find((o) => o.getAttribute('aria-selected') === 'true') || l[0]; if (cur) cur.focus();
+    }
+    function buildMenu() {
+      accMenu.textContent = ''; const acc = account(sp().account), used = new Set(ctx.used());
+      accounts().filter((a) => !used.has(a.id) || (acc && a.id === acc.id)).forEach((a) => {
+        const o = el('button', 'bf-cal__opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(!!acc && a.id === acc.id));
+        const d = el('i', 'bf-cal__sw'); d.style.background = cv(a.color); const n = el('span', 'bf-cal__optn', a.name); const ck = el('span', 'bf-cal__ck'); ck.setAttribute('aria-hidden', 'true'); ck.innerHTML = acc && a.id === acc.id ? ico('check', 16) : '';
+        o.appendChild(d); o.appendChild(n); o.appendChild(ck);
+        o.addEventListener('click', () => { closeMenu(true); if (!acc || a.id !== acc.id) { ctx.onSpec({ account: a.id }); form = null; render(); } });
+        accMenu.appendChild(o);
+      });
+      if (accMenu.firstChild) accMenu.appendChild(el('hr', 'bf-cal__sep'));
+      const nw = el('button', 'bf-cal__opt bf-cal__opt--new'); nw.type = 'button'; nw.setAttribute('role', 'menuitem');
+      const pl = el('span', 'bf-cal__plus'); pl.setAttribute('aria-hidden', 'true'); pl.innerHTML = ico('plus', 16); nw.appendChild(pl); nw.appendChild(el('span', 'bf-cal__optn', 'Nova conta…'));
+      nw.addEventListener('click', () => { closeMenu(false); accOpen = true; renderAcc(); });
+      accMenu.appendChild(nw);
+    }
+    accBtn.addEventListener('click', () => { if (menuOpen) closeMenu(false); else openMenu(); });
+    accBtn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); openMenu(); } });
+    accMenu.addEventListener('keydown', (e) => {
+      const l = opts(), i = l.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); l[(i + 1) % l.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); l[(i - 1 + l.length) % l.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); l[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); l[l.length - 1].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+      else if (e.key === 'Tab') closeMenu(false);
+    });
+    dlg.addEventListener('pointerdown', (e) => { if (menuOpen && !accWrap.contains(e.target)) closeMenu(false); });
 
     function renderAcc() {
       accBox.textContent = ''; accBox.hidden = !accOpen; if (!accOpen) return;
-      accBox.appendChild(accountForm(() => { accOpen = false; renderAcc(); newAcc.focus(); }, (a) => { accOpen = false; ctx.onSpec({ account: a.id }); render(); renderAcc(); }, 'Criar e usar'));
+      accBox.appendChild(accountForm(() => { accOpen = false; renderAcc(); accBtn.focus(); }, (a) => { accOpen = false; ctx.onSpec({ account: a.id }); render(); renderAcc(); }, 'Criar e usar'));
       const i = accBox.querySelector('input'); if (i) i.focus();
     }
     function syncHead() {
-      const v = viewOf(sp()), f = focusOf(sp()), acc = account(sp().account), used = new Set(ctx.used());
+      const v = viewOf(sp()), f = focusOf(sp()), acc = account(sp().account);
       ti.textContent = upper1(periodLabel(v, f));
       sbs.forEach(([x, b]) => b.setAttribute('aria-pressed', String(x === v)));
       hoje.disabled = !sp().date;
-      accSel.textContent = '';
-      if (!acc) { const o = el('option', '', 'Escolha uma conta…'); o.value = ''; accSel.appendChild(o); }
-      accounts().filter((a) => !used.has(a.id) || (acc && a.id === acc.id)).forEach((a) => { const o = el('option', '', a.name); o.value = a.id; accSel.appendChild(o); });
-      accSel.value = acc ? acc.id : '';
+      accName.textContent = acc ? acc.name : 'Escolher conta';
       accDot.style.background = cv(acc && acc.color); dlg.style.setProperty('--acc', cv(acc && acc.color));
     }
 
@@ -366,15 +399,16 @@
     dlg.addEventListener('keydown', (e) => {
       const typing = e.target.closest && e.target.closest('input, textarea, select');
       if (e.key === 'Escape') {
+        if (menuOpen) { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
         if (form) { e.preventDefault(); e.stopPropagation(); form = null; renderSide(); return; }
-        if (accOpen) { e.preventDefault(); e.stopPropagation(); accOpen = false; renderAcc(); newAcc.focus(); return; }
+        if (accOpen) { e.preventDefault(); e.stopPropagation(); accOpen = false; renderAcc(); accBtn.focus(); return; }
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); } else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
     });
     render();
-    return { destroy: () => off(), focus: () => (hoje.disabled ? next : hoje).focus() };
+    return { destroy: () => off(), focus: () => (account(sp().account) ? (hoje.disabled ? next : hoje) : accBtn).focus() };
   }
 
   global.WCal = { fill, mountModal, pickAccount, onChange, accounts, account, events, addAccount, addEvent, updateEvent, removeEvent, COLORS, cv };

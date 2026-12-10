@@ -1317,7 +1317,7 @@
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       closeTransient(); closeLink(); closeMenu();
       const opener = document.activeElement;
-      const back = mk('div', 'bf-pg'), dlg = mk('div', 'bf-pg__panel bf-cal__panel');
+      const back = mk('div', 'bf-pg bf-cal__back'), dlg = mk('div', 'bf-pg__panel bf-cal__panel');
       dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Calendário');
       back.appendChild(dlg); modalHost().appendChild(back);
       const m = WCal.mountModal(dlg, { spec: it.spec, used: () => Array.from(calUsed(it)), onSpec: (patch) => setCalSpec(it, patch), close: () => closePage() });
