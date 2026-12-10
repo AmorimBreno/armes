@@ -1,0 +1,270 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { fauxText, fauxToolCall, type Context } from "@earendil-works/pi-ai";
+import { AuditLog } from "../src/agent/permissions.js";
+import { Ajustes } from "../src/ajustes/index.js";
+import { scriptDriver } from "../src/core/agent-driver.js";
+import { loadConfig, ROOT } from "../src/core/config.js";
+import { loadGraphFile } from "../src/core/graph/load.js";
+import { Llm } from "../src/core/llm.js";
+import { Store } from "../src/core/store.js";
+import { depoisDoPasso, decidirFase, estadoInicial, fabricanteDe, lerParecer, OPC_APROVAR, OPC_PULAR, passoInicial, passosDaBancada, validarPergunta } from "../src/projects/fases.js";
+import { ProjectManager } from "../src/projects/manager.js";
+import { ProjectStore, type ProjectMessage } from "../src/projects/store.js";
+import { loadBancadas } from "../src/workbench/bancada.js";
+
+/**
+ * Descoberta em fases da bancada Front-end (src/projects/fases.ts e o ProjectManager): perguntar e concluir_fase
+ * encerram a execução, a resposta (com texto livre) começa o passo seguinte, o verificador de design roda em outro
+ * provedor e devolve correções ao autor, as tarefas de implementação rodam uma por execução, e perguntas abertas
+ * sobrevivem ao reinício. Tudo com roteiro (nenhuma chamada paga).
+ */
+
+const BANCADAS = resolve(ROOT, "bancadas");
+const FE = loadBancadas(BANCADAS).bancadas.find((b) => b.id === "front-end")!;
+const tmp = (p = "armes-fases-") => mkdtempSync(join(tmpdir(), p));
+
+type Roteiro = (ctx: Context, turn: number) => any;
+/** Roteiros por agente: cada execução de um agente pega o próximo roteiro da fila dele (e guarda o pedido recebido). */
+function elenco() {
+  const filas = new Map<string, Roteiro[][]>();
+  const pedidos: { agente: string; prompt: string }[] = [];
+  const add = (agente: string, ...turnos: Roteiro[]) => filas.set(agente, [...(filas.get(agente) ?? []), turnos]);
+  const driver = (spec: { agent: string }) => {
+    const agente = spec.agent.split("·").pop()!.trim();
+    const fila = filas.get(agente) ?? [];
+    const turnos = fila.shift() ?? [() => "nada a fazer"];
+    return scriptDriver(
+      turnos.map((t, i) => (ctx: Context, n: number) => {
+        if (i === 0 && n === 0) pedidos.push({ agente, prompt: String((ctx.messages[0] as any).content) });
+        return t(ctx, n);
+      }),
+    );
+  };
+  return { add, driver, pedidos, resta: (a: string) => filas.get(a)?.length ?? 0 };
+}
+
+function setup(dbPath = ":memory:") {
+  const dataDir = tmp();
+  const cfg = loadConfig();
+  cfg.stop = { ...cfg.stop, maxIterations: 200, maxSeconds: 900 };
+  const aj = new Ajustes({ cfg, dataDir, dbPath: ":memory:", repoTecnicasDir: resolve(ROOT, "tecnicas"), eccDir: join(BANCADAS, "ecc") });
+  const el = elenco();
+  const projects = new ProjectStore(dbPath);
+  const mk = () =>
+    new ProjectManager({
+      cfg,
+      store: new Store(dbPath),
+      projects,
+      makeLlm: (c) => new Llm(c ?? cfg, "demo"),
+      projectsDir: join(dataDir, "projetos"),
+      bancadasDir: BANCADAS,
+      userBancadasDir: join(dataDir, "bancadas"),
+      propostasFile: join(dataDir, "propostas.json"),
+      chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
+      audit: new AuditLog(),
+      ajustes: aj,
+      toolDriver: el.driver as never,
+    });
+  return { m: mk(), mk, projects, el, dataDir };
+}
+
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Espera um cartão aberto (pergunta, fase ou modelo) da bancada aparecer no chat. */
+async function cartao(projects: ProjectStore, pid: string, pred: (m: ProjectMessage) => boolean = () => true, ms = 60_000): Promise<ProjectMessage> {
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(30)) {
+    const m = projects.messages(pid).find((x) => x.ask && !x.ask.picked && x.ask.bench && pred(x));
+    if (m) return m;
+  }
+  throw new Error("o cartão não apareceu");
+}
+const bancada = (projects: ProjectStore, pid: string) => projects.benches(pid).find((b) => b.id === "front-end")!;
+async function estado(projects: ProjectStore, pid: string, st: string, ms = 60_000) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(30)) if (bancada(projects, pid).state === st) return bancada(projects, pid);
+  throw new Error(`a bancada não chegou a ${st} (está ${bancada(projects, pid).state})`);
+}
+
+// ---------------------------------------------------------------- partes puras
+
+test("fases: passos, parecer, decisões do cartão e fabricante do modelo", () => {
+  const e = estadoInicial(FE);
+  assert.equal(e.atual, "referencias");
+  assert.deepEqual(passoInicial(FE, e), { tipo: "autor", fase: "referencias", agente: "designer", rodada: 0 });
+  assert.equal(passosDaBancada(FE, e).length, FE.fases!.length);
+  // pergunta: valida e limpa
+  assert.match(String(validarPergunta({ pergunta: "", opcoes: ["a"] })), /pergunta/);
+  assert.match(String(validarPergunta({ pergunta: "x", opcoes: ["a", "b"], recomendada: "c" })), /recomendada/);
+  assert.deepEqual(validarPergunta({ pergunta: " Tem  referências? ", opcoes: ["Sim", "Não"], recomendada: "Sim", anexos: true }), { pergunta: "Tem referências?", opcoes: ["Sim", "Não"], recomendada: "Sim", livre: true, anexos: true });
+  // parecer
+  assert.equal(lerParecer("VEREDITO: aprovado\nNOTAS: ...").aprovado, true);
+  assert.equal(lerParecer("VEREDITO: **corrigir**\n- [botão] x").aprovado, false);
+  // fase com verificador: o autor entrega → verificar; corrigir → autor rodada 1; esgotou → cartão
+  e.atual = "design-system";
+  const d1 = depoisDoPasso(FE, e, { tipo: "autor", fase: "design-system", agente: "designer", rodada: 0, concluiu: "pronto" }, "done", "");
+  assert.equal(d1.acao, "rodar");
+  assert.equal((d1 as any).passo.tipo, "verificar");
+  const d2 = depoisDoPasso(FE, e, (d1 as any).passo, "done", "VEREDITO: corrigir\n- [cor] x");
+  assert.deepEqual([d2.acao, (d2 as any).passo.tipo, (d2 as any).passo.rodada], ["rodar", "autor", 1]);
+  const d3 = depoisDoPasso(FE, e, { tipo: "verificar", fase: "design-system", agente: "verificador-design", rodada: 2 }, "done", "VEREDITO: corrigir");
+  assert.equal(d3.acao, "cartao");
+  // pular a descoberta vai direto para a primeira fase de implementação
+  const r = decidirFase(FE, e, "design-system", OPC_PULAR);
+  assert.equal(e.atual, "layout");
+  assert.equal(r.passo?.agente, "implementador");
+  assert.equal(decidirFase(FE, e, "layout", OPC_APROVAR).passo?.fase, "elementos");
+  // fabricante
+  assert.equal(fabricanteDe("anthropic/claude-opus-5.5"), "anthropic");
+  assert.equal(fabricanteDe("claude-sonnet-5-5"), "anthropic");
+  assert.equal(fabricanteDe("openai/gpt-5.5"), "openai");
+  assert.equal(fabricanteDe("gpt-5"), "openai");
+  assert.equal(fabricanteDe("openrouter/google/gemini-3-pro"), "google");
+});
+
+// ---------------------------------------------------------------- fluxo pelo ProjectManager
+
+test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_fase vira cartão; aprovar avança", async () => {
+  const { m, projects, el } = setup();
+  // referências: pergunta (encerra a execução), depois conclui a fase com a resposta
+  el.add("designer", () => [fauxText("Começo pelas referências."), fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Descrevo em palavras", "Não tenho"], recomendada: "Tenho imagens", anexos: true })], () => "não devia chegar aqui");
+  el.add("designer", (ctx) => {
+    assert.match(String((ctx.messages[0] as any).content), /Resposta do usuário à pergunta “Tem referências de interface\?”: Descrevo em palavras — tipo o Notion, sóbrio/);
+    return [fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências — `aprovada`\n" })];
+  }, () => fauxToolCall("concluir_fase", { resumo: "Direção: sóbrio, editorial, como o Notion." }));
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF minimalista com anotações, post-its e caneta.", benches: ["front-end"] });
+  const st = await m.startBench(p.id, "front-end");
+  assert.equal(st.agent, "designer");
+  const q = await cartao(projects, p.id, (x) => x.ask!.kind === "question");
+  assert.deepEqual(q.ask!.opts, ["Tenho imagens", "Descrevo em palavras", "Não tenho"]);
+  assert.equal(q.ask!.recomendada, "Tenho imagens");
+  assert.equal(q.ask!.livre, true);
+  assert.equal(q.ask!.anexos, true);
+  const b1 = await estado(projects, p.id, "waiting");
+  assert.equal(b1.fase!.passo!.perguntou, true);
+  assert.equal(b1.fase!.atual, "referencias");
+  assert.match(el.pedidos[0].prompt, /O plano ainda não existe: crie-o agora/);
+  assert.match(el.pedidos[0].prompt, /Modelo do plano/);
+  // iniciar de novo enquanto espera: recusa com a mensagem certa
+  await assert.rejects(m.startBench(p.id, "front-end"), /esperando a sua resposta/);
+  // resposta fora das opções e texto livre
+  assert.throws(() => m.decide(p.id, { messageId: q.id, answer: "Talvez" }), /fora das opções/);
+  m.decide(p.id, { messageId: q.id, answer: "Descrevo em palavras", texto: "tipo o Notion, sóbrio" });
+  const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  assert.equal(f.ask!.fase, "referencias");
+  assert.deepEqual(f.ask!.opts, ["Aprovar e seguir", "Pedir ajuste", "Pular para a implementação"]);
+  assert.match(f.ask!.resumo!, /sóbrio, editorial/);
+  assert.ok(existsSync(join(m.dirOf(projects.getProject(p.id)!), "plano/front-end.md")));
+  const b2 = await estado(projects, p.id, "waiting");
+  assert.ok(b2.decisions.some((d) => /tipo o Notion/.test(d.a)));
+  // aprovar: a fase fica feita e a próxima (design system) começa
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Paleta clara ou escura?", opcoes: ["Clara", "Escura"] }));
+  m.decide(p.id, { messageId: f.id, answer: "Aprovar e seguir" });
+  await cartao(projects, p.id, (x) => x.ask!.q === "Paleta clara ou escura?");
+  const b3 = bancada(projects, p.id);
+  assert.deepEqual(b3.fase!.aprovadas, ["referencias"]);
+  assert.equal(b3.fase!.atual, "design-system");
+  assert.equal(b3.steps[0].done, true);
+  assert.equal(b3.steps[1].done, false);
+  assert.match(el.pedidos.at(-1)!.prompt, /Fase atual: Design system/);
+  assert.match(el.pedidos.at(-1)!.prompt, /Leia o plano antes de tudo/);
+});
+
+test("verificador de design: exige outro provedor (cartão de modelo), pede correção ao autor e o cartão da fase leva o parecer", async () => {
+  const { m, projects, el } = setup();
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
+  // começa direto no design system
+  const b0 = bancada(projects, p.id);
+  b0.fase = { atual: "design-system", aprovadas: ["referencias"] };
+  projects.saveBench(p.id, 0, b0);
+  el.add("designer", () => fauxToolCall("concluir_fase", { resumo: "Design system v1." }));
+  await m.startBench(p.id, "front-end");
+  // o verificador cairia no mesmo provedor (anthropic): a bancada para com o cartão de escolha do modelo
+  const mc = await cartao(projects, p.id, (x) => !!x.ask!.modeloPara);
+  assert.equal(mc.ask!.modeloPara, "verificador-design");
+  assert.ok(mc.ask!.opts.length >= 1 && mc.ask!.opts.every((o) => fabricanteDe(o) !== "anthropic"), mc.ask!.opts.join(","));
+  el.add("verificador-design", () => "VEREDITO: corrigir\nNOTAS: hierarquia 3/5\nCORRIGIR:\n- [botão primário] dois primários na mesma tela → deixe um\nSLOP: nenhum");
+  el.add("designer", (ctx) => {
+    const pr = String((ctx.messages[0] as any).content);
+    assert.match(pr, /Rodada de correção 1 de 2/);
+    assert.match(pr, /dois primários na mesma tela/);
+    return fauxToolCall("concluir_fase", { resumo: "Design system v2: um primário por tela." });
+  });
+  el.add("verificador-design", () => "VEREDITO: aprovado\nNOTAS: hierarquia 5/5\nCORRIGIR:\nSLOP: nenhum");
+  m.decide(p.id, { messageId: mc.id, answer: mc.ask!.opts[0] });
+  const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  assert.equal(f.ask!.fase, "design-system");
+  assert.match(f.ask!.resumo!, /v2/);
+  assert.match(f.ask!.parecer!, /VEREDITO: aprovado/);
+  assert.equal(bancada(projects, p.id).fase!.modelos!["verificador-design"], mc.ask!.opts[0]);
+  const verif = el.pedidos.filter((x) => x.agente === "verificador-design");
+  assert.equal(verif.length, 2);
+  assert.match(verif[0].prompt, /Responda SOMENTE com o parecer/);
+  assert.match(verif[0].prompt, /AI slop/);
+  // o chat mostra os pareceres
+  assert.ok(projects.messages(p.id).some((x) => /Verificador de design .*pediu correções/.test(x.t)));
+  assert.ok(projects.messages(p.id).some((x) => /Verificador de design .*aprovou/.test(x.t)));
+});
+
+test("implementação: definir_tarefas vira etapas; uma tarefa por execução com o verificador; checkpoint no fim da fase", async () => {
+  const { m, projects, el } = setup();
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
+  const b0 = bancada(projects, p.id);
+  b0.fase = { atual: "resumo", aprovadas: ["referencias", "design-system", "animacoes", "fluxo", "infra"], modelos: { "verificador-design": "openai/gpt-5.5" } };
+  projects.saveBench(p.id, 0, b0);
+  el.add(
+    "designer",
+    () => fauxToolCall("definir_tarefas", { fase: "layout", tarefas: [{ id: "estrutura", titulo: "Estrutura e rotas", foco: "só a grade e a navegação" }, { titulo: "Tela do leitor", foco: "só o mockup do leitor" }] }),
+    () => fauxToolCall("definir_tarefas", { fase: "nao-existe", tarefas: [{ titulo: "x", foco: "y" }] }),
+    (ctx) => {
+      const last = ctx.messages[ctx.messages.length - 1] as any;
+      assert.match(last.content[0].text, /fase de implementação desconhecida/);
+      return fauxToolCall("concluir_fase", { resumo: "Plano fechado, 2 tarefas de layout." });
+    },
+  );
+  await m.startBench(p.id, "front-end");
+  const f = await cartao(projects, p.id, (x) => x.ask!.fase === "resumo");
+  const b1 = bancada(projects, p.id);
+  assert.deepEqual(b1.fase!.tarefas!.map((t) => t.id), ["estrutura", "layout-2"]);
+  assert.ok(b1.steps.some((s) => s.t === "Layout em mockup: Estrutura e rotas"));
+  // aprovar o resumo: tarefa 1 (implementador) → verificador → tarefa 2 → verificador → checkpoint da fase layout
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Estrutura e rotas\nFoco: só a grade e a navegação/), "estrutura feita"));
+  el.add("verificador-design", () => "VEREDITO: aprovado");
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Tela do leitor/), "leitor feito"));
+  el.add("verificador-design", () => "VEREDITO: aprovado");
+  m.decide(p.id, { messageId: f.id, answer: "Aprovar e seguir" });
+  const ck = await cartao(projects, p.id, (x) => x.ask!.fase === "layout");
+  assert.deepEqual(ck.ask!.opts, ["Aprovar e seguir", "Pedir ajuste"]);
+  assert.match(ck.ask!.resumo!, /Estrutura e rotas/);
+  const b2 = bancada(projects, p.id);
+  assert.ok(b2.fase!.tarefas!.every((t) => t.feita));
+  assert.equal(el.pedidos.filter((x) => x.agente === "implementador").length, 2);
+  assert.equal(el.resta("implementador"), 0);
+  // pedir ajuste na fase de implementação: o implementador refaz a fase com o pedido e volta ao cartão
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Ajuste pedido pelo usuário na fase “Layout em mockup”: sidebar à esquerda/), "ajustado"));
+  el.add("verificador-design", () => "VEREDITO: aprovado");
+  m.decide(p.id, { messageId: ck.id, answer: "Pedir ajuste", texto: "sidebar à esquerda" });
+  await cartao(projects, p.id, (x) => x.ask!.fase === "layout" && x.id !== ck.id);
+});
+
+test("reinício: a pergunta aberta continua respondível e a bancada volta a esperar", async () => {
+  const db = join(tmp(), "armes.db");
+  const { m, mk, projects, el } = setup(db);
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências?", opcoes: ["Sim", "Não"] }));
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador.", benches: ["front-end"] });
+  await m.startBench(p.id, "front-end");
+  const q = await cartao(projects, p.id);
+  await estado(projects, p.id, "waiting");
+  m.close();
+  const m2 = mk();
+  const b = bancada(projects, p.id);
+  assert.equal(b.state, "waiting");
+  assert.equal(b.pending?.ref, q.id);
+  assert.equal(projects.getMessage(p.id, q.id)!.ask!.picked, null);
+  el.add("designer", () => fauxToolCall("concluir_fase", { resumo: "Sem referências; direção sóbria." }));
+  m2.decide(p.id, { messageId: q.id, answer: "Não" });
+  await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  m2.close();
+  assert.ok(readFileSync(db).length > 0);
+});

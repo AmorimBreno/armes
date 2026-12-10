@@ -18,13 +18,33 @@ import {
   type ToolName,
   type WorkflowDef,
 } from "../core/types.js";
-import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
+import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type AgenteDef, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
 import { createSnapshot, restoreSnapshot, sameTree } from "../workbench/git-snapshot.js";
 import { carregarBiblioteca } from "../workbench/biblioteca.js";
 import { ConfigBancadas, testeSessionId, type AjusteBancada } from "./bancada-config.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
 import { ARTEFATO_HELP_BLOCO, ARTEFATO_HELP_FERRAMENTA, Artefatos, GLOBAL_ESCOPO, semArtefatoAoVivo } from "./artefatos.js";
 import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
+import {
+  decidirFase,
+  depoisDoPasso,
+  estadoInicial,
+  fabricanteDe,
+  faseDe,
+  ferramentasDaFase,
+  LIMITES_PERGUNTA,
+  OPC_AJUSTE,
+  opcoesDoCartao,
+  passoInicial,
+  passosDaBancada,
+  pedidoDoPasso,
+  planoDe,
+  temFases,
+  type DepoisDoPasso,
+  type EstadoFases,
+  type Passo,
+  type PerguntaArgs,
+} from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
@@ -83,6 +103,16 @@ const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 /** Dólares com a precisão que o valor pede (teto de 0.001 não vira "US$ 0.00"). */
 export const fmtUsd = (n: number) => `US$ ${n >= 0.01 || n === 0 ? n.toFixed(2) : String(Number(n.toFixed(6)))}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+/** nome do agente para frases ("o designer pergunta"): ids conhecidos ganham nome por extenso, os outros perdem o hífen */
+const nomeDoAgente = (id: string) => ({ "verificador-design": "verificador de design", "infra-front": "responsável pela infra do front" } as Record<string, string>)[id] ?? id.replace(/-/g, " ");
+/** saída do agente sem as linhas de ferramenta e de retomada (o texto que ele escreveu) */
+const limparSaida = (s: string) =>
+  s
+    .split(/\r?\n/)
+    .filter((l) => !/^\[(ferramenta|retomado|sem rede|rede de volta|conferência)/.test(l.trim()))
+    .join("\n")
+    .trim();
+const LIMITE_TEXTO_LIVRE = LIMITES_PERGUNTA.texto;
 const listPt = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} e ${a[a.length - 1]}` : (a[0] ?? ""));
 
 export const chatSessionId = (pid: string) => `${PROJECT_SESSION_PREFIX}${pid}:chat`;
@@ -126,6 +156,8 @@ interface Handle {
   skills?: string[];
   /** técnicas ligadas à bancada que valeram na sessão (para as medições) */
   usadas?: string[];
+  /** agente da definição que esta sessão roda (descoberta em fases: cada fase tem o seu) */
+  agente?: string;
 }
 
 interface Live {
@@ -153,6 +185,8 @@ interface Live {
   antes: Map<string, string>;
   /** gravações (write_file/edit_file ok) da execução atual de cada bancada */
   writes: Map<string, number>;
+  /** texto final do agente da execução atual de cada bancada (parecer do verificador na descoberta em fases) */
+  saidas: Map<string, string>;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -395,7 +429,7 @@ export class ProjectManager {
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map() }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map() }));
     return l;
   }
 
@@ -780,6 +814,12 @@ export class ProjectManager {
   }
 
   private saveBench(pid: string, b: BenchRow) {
+    // nome da fase atual vai junto (o front não conhece a definição)
+    if (b.fase) {
+      const def = this.defOf(b);
+      const nome = def ? (faseDe(def, b.fase.atual)?.nome ?? "") : b.fase.atualNome;
+      if (nome !== undefined) b.fase.atualNome = nome;
+    }
     const pos = this.o.projects.benches(pid).findIndex((x) => x.id === b.id);
     this.o.projects.saveBench(pid, pos < 0 ? 99 : pos, b);
     this.emit(pid, { type: "bench", bench: benchView(b) });
@@ -829,21 +869,42 @@ export class ProjectManager {
   }
 
   /** Sessão da instância `bid` (o id da instância, não o da definição: a Interface do mobile usa a definição front-end). */
-  private benchSession(pid: string, bid: string, def: BancadaDef): Session {
+  private benchSession(pid: string, bid: string, def: BancadaDef, agenteId?: string): Session {
     const live = this.live(pid);
     const h = live.benches.get(bid);
-    if (h && !(h.stale && !h.session.isBusy)) return h.session;
+    const a = (agenteId && def.agentes.find((x) => x.id === agenteId)) || def.agentes.find((x) => x.principal)!;
+    // descoberta em fases: cada passo pode ser de outro agente; a sessão (livre entre passos) é refeita para ele
+    const outroAgente = !!h && (h.agente ?? def.agentes.find((x) => x.principal)!.id) !== a.id && !h.session.isBusy;
+    if (h && !(h.stale && !h.session.isBusy) && !outroAgente) return h.session;
     h?.off();
     const r = this.row(pid);
-    const aj = this.o.ajustes;
-    const a = def.agentes.find((x) => x.principal)!;
-    const cfg = aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier, ...(a.modelo ? { modelo: a.modelo } : {}) }) ?? this.o.cfg;
+    const cfg = this.cfgDoAgente(pid, bid, a);
     const ajuste = this.config.ajusteDe(def, a, pid);
     const dir = this.dirOf(r);
-    const s = new Session(cfg, benchWorkflow(def, ajuste), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid)] }));
-    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
+    const fases = temFases(def) && a.papel !== "verificador" ? ferramentasDaFase(this.cbDaFase(pid, bid), { tarefas: def.fases!.some((f) => f.agente === a.id && f.tipo === "descoberta") }) : [];
+    const s = new Session(cfg, benchWorkflow(def, ajuste, a.id), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid), ...fases] }));
+    live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), agente: a.id, ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
     s.recover();
     return s;
+  }
+
+  /** Configuração de modelos de um agente da bancada: modelo escolhido nesta instância (descoberta) > modelo fixo > papel/nível. */
+  private cfgDoAgente(pid: string, bid: string, a: AgenteDef) {
+    const aj = this.o.ajustes;
+    const escolhido = this.o.projects.benches(pid).find((x) => x.id === bid)?.fase?.modelos?.[a.id];
+    const modelo = escolhido ?? a.modelo;
+    return aj?.cfgPara(this.o.cfg, { papel: a.papel, tier: a.tier, ...(modelo ? { modelo } : {}) }) ?? this.o.cfg;
+  }
+
+  /** Modelo que o agente vai usar (o mesmo que a sessão dele resolve). */
+  private modeloDoAgente(pid: string, bid: string, a: AgenteDef): string {
+    const escolhido = this.o.projects.benches(pid).find((x) => x.id === bid)?.fase?.modelos?.[a.id];
+    if (escolhido) return escolhido;
+    try {
+      return this.makeLlm(this.cfgDoAgente(pid, bid, a)).modelFor(a.tier);
+    } catch {
+      return a.modelo ?? "";
+    }
   }
 
   /** Workflow do chat com as ferramentas desligadas na configuração tiradas de cada nó (pelo papel do agente). */
@@ -900,6 +961,18 @@ export class ProjectManager {
         if (m.ask && !m.ask.picked && (m.ask.kind === "permission" || m.ask.kind === "approval")) {
           m.ask.picked = "—";
           this.o.projects.saveMessage(r.id, { ...m, t: `${m.t}\n\n_(pergunta encerrada: o app foi fechado)_` });
+        }
+        // descoberta em fases: a pergunta e o cartão da fase não dependem da execução (que já terminou): continuam abertos
+        if (m.ask && !m.ask.picked && (m.ask.kind === "question" || m.ask.kind === "phase") && m.ask.bench) {
+          const benches = this.o.projects.benches(r.id);
+          const i = benches.findIndex((x) => x.id === m.ask!.bench);
+          const b = benches[i];
+          if (b?.fase) {
+            b.state = "waiting";
+            b.pending = { q: m.ask.q, opts: m.ask.opts, kind: m.ask.kind, ref: m.id, work: "Aguardando sua resposta" };
+            b.agents = b.agents.map((a) => ({ ...a, state: "waiting", task: "Aguardando sua resposta" }));
+            this.o.projects.saveBench(r.id, i, b);
+          }
         }
       }
     }
@@ -1206,6 +1279,282 @@ export class ProjectManager {
     });
   }
 
+  // ---------------------------------------------------------------- descoberta em fases (src/projects/fases.ts)
+
+  /** Ganchos das ferramentas perguntar, concluir_fase e definir_tarefas (leem e gravam o estado da instância na hora). */
+  private cbDaFase(pid: string, bid: string) {
+    return {
+      perguntar: (a: PerguntaArgs) => this.perguntaDaFase(pid, bid, a),
+      concluir: (resumo: string) => {
+        const b = this.bench(pid, bid);
+        if (!b.fase?.passo) return "não há fase em andamento nesta bancada";
+        b.fase.passo.concluiu = resumo;
+        this.saveBench(pid, b);
+        return null;
+      },
+      definirTarefas: (fase: string, tarefas: { id: string; titulo: string; foco: string; arquivos?: string[] }[]) => {
+        const b = this.bench(pid, bid);
+        const def = this.defOf(b);
+        const f = def && faseDe(def, fase);
+        if (!def || !b.fase) return "não há fase em andamento nesta bancada";
+        if (!f || f.tipo !== "implementacao") return `fase de implementação desconhecida: ${fase} (use ${(def.fases ?? []).filter((x) => x.tipo === "implementacao").map((x) => x.id).join(", ")})`;
+        const outras = (b.fase.tarefas ?? []).filter((t) => t.fase !== fase);
+        const ids = new Set(outras.map((t) => t.id));
+        b.fase.tarefas = [...outras, ...tarefas.map((t) => ({ ...t, id: ids.has(t.id) ? `${fase}-${t.id}` : t.id, fase, feita: false }))];
+        b.steps = passosDaBancada(def, b.fase);
+        this.saveBench(pid, b);
+        return null;
+      },
+    };
+  }
+
+  /** `perguntar`: cartão com opções (e resposta livre) no chat; a bancada fica esperando a resposta. */
+  private perguntaDaFase(pid: string, bid: string, a: PerguntaArgs): string | null {
+    const b = this.bench(pid, bid);
+    if (!b.fase?.passo) return "não há fase em andamento nesta bancada";
+    const mid = `q-${randomUUID()}`;
+    const quem = nomeDoAgente(b.fase.passo.agente);
+    this.saveMessage(pid, {
+      id: mid,
+      from: "ai",
+      t: `${b.name} · ${quem} pergunta:`,
+      ts: this.now(),
+      bench: bid,
+      ask: {
+        q: a.pergunta, opts: a.opcoes, picked: null, kind: "question", ref: mid, pending: true, bench: bid,
+        livre: a.livre, ...(a.multipla ? { multipla: true } : {}), ...(a.anexos ? { anexos: true } : {}), ...(a.recomendada ? { recomendada: a.recomendada } : {}),
+      },
+    });
+    const cur = this.bench(pid, bid);
+    cur.fase!.passo!.perguntou = true;
+    this.saveBench(pid, cur);
+    this.setBenchPending(pid, bid, { q: a.pergunta, opts: a.opcoes, kind: "question", ref: mid });
+    return null;
+  }
+
+  /** Cartão da fase (entrega para aprovar, ou checkpoint no fim de uma fase de implementação). */
+  private cartaoDaFase(pid: string, bid: string, def: BancadaDef, fase: string, resumo: string, parecer?: string) {
+    const f = faseDe(def, fase);
+    if (!f) return;
+    const mid = `fase-${randomUUID()}`;
+    const b = this.bench(pid, bid);
+    const veredito = parecer ? (/VEREDITO\s*:\s*\**\s*aprovado/i.test(parecer) ? "aprovou" : "ainda aponta correções (rodadas esgotadas)") : "";
+    const opts = opcoesDoCartao(f);
+    this.saveMessage(pid, {
+      id: mid,
+      from: "ai",
+      t: `${b.name}: a fase **${f.nome}** está pronta para a sua aprovação.${resumo ? `\n\n${clip(resumo, 2000)}` : ""}${veredito ? `\n\n_Verificador de design: ${veredito}._` : ""}`,
+      ts: this.now(),
+      bench: bid,
+      ask: { q: `Aprovar a fase “${f.nome}”?`, opts, picked: null, kind: "phase", ref: mid, pending: true, bench: bid, livre: true, fase: f.id, recomendada: opts[0], ...(resumo ? { resumo: clip(resumo, 2000) } : {}), ...(parecer ? { parecer: clip(parecer, 4000) } : {}) },
+    });
+    this.setBenchPending(pid, bid, { q: `Aprovar a fase “${f.nome}”?`, opts, kind: "phase", ref: mid });
+  }
+
+  /**
+   * Prepara o passo de uma bancada com fases: o pedido (passo explícito, o que ficou interrompido ou o início da fase
+   * atual), a regra de outro provedor do verificador e a fase sem trabalho (vira cartão). `null` = não roda agora.
+   */
+  private prepararPasso(pid: string, bid: string, def: BancadaDef, pedido?: Passo): Passo | null {
+    const b = this.bench(pid, bid);
+    const e: EstadoFases = b.fase ?? estadoInicial(def);
+    if (!e.atual && !pedido) {
+      // tudo aprovado: um novo início é um pedido livre ao implementador, seguindo o plano
+      const ultima = def.fases![def.fases!.length - 1];
+      pedido = { tipo: "autor", fase: ultima.id, agente: def.agentes.find((x) => x.principal)!.id, rodada: 0 };
+    }
+    const aberto = e.passo && !e.passo.perguntou && !e.passo.concluiu ? { ...e.passo } : undefined;
+    let passo = pedido ?? aberto ?? passoInicial(def, e);
+    if (!passo) {
+      // fase de implementação com todas as tarefas feitas: o checkpoint da fase
+      b.fase = e;
+      this.saveBench(pid, b);
+      this.cartaoDaFase(pid, bid, def, e.atual, `Fase concluída.`, e.parecer);
+      return null;
+    }
+    passo = { ...passo };
+    delete passo.perguntou;
+    delete passo.concluiu;
+    // verificador de outro provedor: o modelo dele não pode ser do mesmo fabricante dos agentes citados
+    const ag = def.agentes.find((x) => x.id === passo!.agente);
+    if (ag?.outroProvedorQue?.length) {
+      b.fase = { ...e, passo };
+      this.saveBench(pid, b);
+      if (!this.checarOutroProvedor(pid, bid, def, ag)) return null;
+    }
+    const cur = this.bench(pid, bid);
+    cur.fase = { ...(cur.fase ?? e), passo };
+    this.saveBench(pid, cur);
+    return passo;
+  }
+
+  /**
+   * Regra do verificador de design: o modelo dele precisa ser de outro fabricante que o dos agentes em `outroProvedorQue`.
+   * Se não for, a bancada para com o cartão "Escolha o modelo do verificador" (só modelos de outros fabricantes do catálogo).
+   */
+  private checarOutroProvedor(pid: string, bid: string, def: BancadaDef, ag: AgenteDef): boolean {
+    const meu = fabricanteDe(this.modeloDoAgente(pid, bid, ag));
+    const deles = new Set(ag.outroProvedorQue!.map((id) => def.agentes.find((x) => x.id === id)).filter((x): x is AgenteDef => !!x).map((x) => fabricanteDe(this.modeloDoAgente(pid, bid, x))));
+    if (meu && !deles.has(meu)) return true;
+    const b = this.bench(pid, bid);
+    const nivel: Record<string, number> = { heavy: 0, medium: 1, light: 2 };
+    const outros = (this.o.ajustes?.modelosDoCatalogo() ?? []).filter((m) => !deles.has(fabricanteDe(m.id))).sort((x, y) => (nivel[x.nivelSugerido] ?? 1) - (nivel[y.nivelSugerido] ?? 1));
+    const quem = nomeDoAgente(ag.id);
+    const usados = [...deles].join(", ");
+    if (!outros.length) {
+      b.state = "idle";
+      b.agents = [];
+      this.saveBench(pid, b);
+      this.saveMessage(pid, {
+        id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(),
+        t: `${b.name}: o ${quem} precisa rodar num modelo de outro provedor que o dos outros agentes (${usados}), e o catálogo não tem nenhum. Configure um provedor com modelos de outros fabricantes (por exemplo, a chave do OpenRouter em Configurações > Modelos) e inicie a bancada de novo.`,
+      });
+      return false;
+    }
+    // uma opção por fabricante (o modelo mais forte de cada), no máximo 6
+    const porFab = new Map<string, string>();
+    for (const m of outros) if (!porFab.has(fabricanteDe(m.id))) porFab.set(fabricanteDe(m.id), m.id);
+    const opts = [...porFab.values()].slice(0, 6);
+    const mid = `modelo-${randomUUID()}`;
+    const q = `Qual modelo o ${quem} deve usar?`;
+    this.saveMessage(pid, {
+      id: mid, from: "ai", bench: bid, ts: this.now(),
+      t: `${b.name}: o ${quem} confere o trabalho com outro olhar, então roda num modelo de outro provedor que o designer e o implementador (${usados}). Escolha um; fica valendo só para esta bancada deste projeto.`,
+      ask: { q, opts, picked: null, kind: "question", ref: mid, pending: true, bench: bid, modeloPara: ag.id, recomendada: opts[0] },
+    });
+    this.setBenchPending(pid, bid, { q, opts, kind: "question", ref: mid });
+    return false;
+  }
+
+  /** Pedido de um passo (autor ou verificador), com o plano, a fase, os guias, as decisões e o que o usuário disse. */
+  private pedidoDaFase(r: ProjectRow, def: BancadaDef, b: BenchRow, passo: Passo, extra: string): string {
+    const dir = this.dirOf(r);
+    const e = b.fase!;
+    const f = faseDe(def, passo.fase)!;
+    const ler = (rel: string) => {
+      try {
+        return readFileSync(join(def.pasta, rel), "utf8");
+      } catch {
+        return "";
+      }
+    };
+    const ag = def.agentes.find((x) => x.id === passo.agente);
+    const guias: [string, string][] =
+      passo.tipo === "verificar"
+        ? [...new Set([...(f.guias ?? []).filter((g) => /verifica/.test(g)), "guias/design-verificacao.md"])].map((g): [string, string] => [g, ler(g)]).filter(([, t]) => !!t)
+        : (f.guias ?? []).map((g): [string, string] => [g, ler(g)]).filter(([, t]) => !!t);
+    return pedidoDoPasso({
+      projeto: r.name,
+      tipoTxt: KIND_TXT[r.kind],
+      ...(r.summary ? { resumo: r.summary } : {}),
+      def,
+      e,
+      passo,
+      decisoes: [...r.decisions, ...b.decisions].slice(-40).map((d) => `- ${d.q}: ${d.a}`),
+      extra,
+      planoExiste: existsSync(join(dir, planoDe(def))),
+      ...(def.modeloPlano ? { modelo: ler(def.modeloPlano).replace(/\{\{projeto\}\}/g, r.name) } : {}),
+      guias,
+      ...(passo.tipo === "verificar"
+        ? { artefatos: this.artefatos.lista(r.id).filter((a) => a.benchId === b.id).map((a) => `${a.id} — “${a.titulo}” (versão ${a.versao})`), arquivos: b.files, captura: false }
+        : {}),
+      ...(ag?.gravarEm ? { gravarEm: ag.gravarEm } : {}),
+    });
+  }
+
+  /** Fim de um passo de bancada com fases: decide o próximo (outro passo, cartão da fase, esperar a resposta ou parar). */
+  private depoisDoPassoDaFase(pid: string, bid: string, def: BancadaDef, b: BenchRow, run: RunInfo): DepoisDoPasso {
+    const live = this.live(pid);
+    const passo = b.fase!.passo!;
+    const saida = limparSaida(live.saidas.get(bid) ?? "");
+    live.saidas.delete(bid);
+    const d = depoisDoPasso(def, b.fase!, passo, run.status, saida);
+    if (passo.tipo === "verificar" && run.status === "done") {
+      const aprovado = /VEREDITO\s*:\s*\**\s*aprovado/i.test(saida);
+      const ag = def.agentes.find((x) => x.id === passo.agente);
+      const modelo = ag ? this.modeloDoAgente(pid, bid, ag) : "";
+      this.saveMessage(pid, {
+        id: randomUUID(), from: "ai", bench: bid, ts: this.now(),
+        t: `Verificador de design${modelo ? ` (\`${modelo}\`)` : ""}: ${aprovado ? "aprovou" : d.acao === "rodar" ? `pediu correções (rodada ${passo.rodada + 1})` : "ainda vê problemas, mas as rodadas de correção acabaram"}.\n\n${clip(saida, 1800)}`,
+      });
+    }
+    b.steps = passosDaBancada(def, b.fase!);
+    return d;
+  }
+
+  /** Começa o passo seguinte quando a sessão da bancada ficar livre (o fim da execução chega antes de ela soltar). */
+  private encadear(pid: string, bid: string, passo: Passo, extra = "") {
+    const live = this.live(pid);
+    let tries = 0;
+    const go = () => {
+      const h = live.benches.get(bid);
+      if (h?.session.isBusy && tries++ < 200) return void setTimeout(go, 25);
+      this.startBench(pid, bid, extra, { passo }).catch((err) => {
+        const b = this.o.projects.benches(pid).find((x) => x.id === bid);
+        if (b && b.state === "running") {
+          b.state = "idle";
+          this.saveBench(pid, b);
+        }
+        this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Não consegui seguir para o próximo passo: ${err instanceof Error ? err.message : String(err)}`, ts: this.now() });
+      });
+    };
+    setTimeout(go, 0);
+  }
+
+  /**
+   * Resposta a um cartão da descoberta (pergunta, fase ou escolha de modelo): registra a decisão e começa o passo
+   * seguinte. `answer` = opções escolhidas (várias com `multipla`); `texto` = resposta livre.
+   */
+  private decidirDescoberta(pid: string, m: ProjectMessage, escolhas: string[], texto: string, anexos: string[]) {
+    const ask = m.ask!;
+    const bid = ask.bench!;
+    const b = this.bench(pid, bid);
+    const def = this.defOf(b);
+    if (!def || !temFases(def) || !b.fase) throw new ProjectError("essa bancada não tem descoberta em fases", 409);
+    const answer = escolhas.join("; ");
+    const cur = this.o.projects.getMessage(pid, m.id) ?? m;
+    cur.ask = { ...cur.ask!, picked: answer || "Outra resposta", pending: false, ...(texto ? { texto } : {}), ...(anexos.length ? { anexados: anexos } : {}) };
+    this.saveMessage(pid, cur);
+    const a = [answer, texto, anexos.length ? `imagens: ${anexos.join(", ")}` : ""].filter(Boolean).join(" — ");
+    b.decisions.push({ q: clip(ask.q, 300), a: clip(a, 2000), at: this.now() });
+    delete b.pending;
+    b.state = "idle";
+    const anexosTxt = anexos.length ? `\nImagens anexadas (olhe com ver_imagem): ${anexos.join(", ")}` : "";
+    let passo: Passo | null = null;
+    let extra = "";
+    if (ask.modeloPara) {
+      b.fase.modelos = { ...(b.fase.modelos ?? {}), [ask.modeloPara]: escolhas[0] };
+      passo = b.fase.passo ?? null;
+    } else if (ask.kind === "phase") {
+      const f = faseDe(def, ask.fase ?? "");
+      const opcao = escolhas[0] ?? OPC_AJUSTE;
+      const r = decidirFase(def, b.fase, ask.fase ?? "", opcao, texto);
+      b.steps = passosDaBancada(def, b.fase);
+      if (r.fim) {
+        b.state = "done";
+        b.agents = b.agents.map((x) => ({ ...x, state: "done", task: "Concluído" }));
+        this.saveBench(pid, b);
+        this.saveMessage(pid, { id: randomUUID(), from: "ai", bench: bid, t: `${b.name}: todas as fases aprovadas. O plano está em \`${planoDe(def)}\`.`, ts: this.now() });
+        this.touch(pid);
+        return { ok: true, recorded: { bench: bid, q: ask.q, a } };
+      }
+      passo = r.passo;
+      extra =
+        opcao === OPC_AJUSTE
+          ? `Ajuste pedido pelo usuário na fase “${f?.nome ?? ask.fase}”: ${texto || "(sem detalhes: pergunte o que ajustar)"}${anexosTxt}`
+          : `${opcao === OPC_AJUSTE ? "" : `O usuário respondeu “${opcao}” à fase “${f?.nome ?? ask.fase}”.`}${texto ? ` Comentário: ${texto}` : ""}${anexosTxt}`;
+    } else {
+      passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
+      extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt}`;
+    }
+    this.saveBench(pid, b);
+    this.saveMessage(pid, { id: randomUUID(), from: "ai", t: `Anotado: ${clip(a, 300)}.`, ts: this.now(), bench: bid });
+    if (passo) this.encadear(pid, bid, passo, extra);
+    this.activate(this.row(pid));
+    this.touch(pid);
+    return { ok: true, recorded: { bench: bid, q: ask.q, a } };
+  }
+
   private diagramTitle(pid: string, ref: DiagramRef) {
     return this.o.projects.benches(pid).find((b) => b.id === ref.benchId)?.diagrams.find((d) => d.id === ref.id)?.title ?? "Diagrama";
   }
@@ -1242,6 +1591,8 @@ export class ProjectManager {
   private onBenchAgent(pid: string, bid: string, a: AgentInfo) {
     if (a.status === "done" || a.status === "error" || a.status === "stopped") this.live(pid).streams.delete(`agent:${a.id}`);
     if (a.status === "done" && a.output) this.benchOutputDiagrams(pid, bid, a);
+    // descoberta em fases: o texto final do agente (parecer do verificador, resumo do autor) decide o próximo passo
+    if (a.status === "done") this.live(pid).saidas.set(bid, a.output ?? "");
     const b = this.bench(pid, bid);
     const def = this.defOf(b);
     const idx = Math.max(0, def?.agentes.findIndex((x) => a.name.endsWith(`· ${x.id}`)) ?? 0);
@@ -1289,6 +1640,22 @@ export class ProjectManager {
       ...(semAlteracoes ? { reason: "concluída sem alterações" } : run.stopReason ? { reason: run.stopReason } : {}),
       ...(run.endedAt ? { endedAt: run.endedAt } : {}),
     };
+    const def = this.defOf(b);
+    if (def && temFases(def) && b.fase?.passo) {
+      // descoberta em fases: o passo acabou; o próximo é outro passo, o cartão da fase, a resposta do usuário ou parar
+      delete b.semAlteracoes;
+      const d = this.depoisDoPassoDaFase(pid, bid, def, b, run);
+      const espera = d.acao === "esperar" || d.acao === "cartao";
+      if (!espera) delete b.pending;
+      b.state = d.acao === "parar" ? "idle" : d.acao === "rodar" ? "running" : "waiting";
+      const task = d.acao === "parar" ? "Parado" : d.acao === "rodar" ? "Passando para o próximo passo" : "Aguardando sua resposta";
+      b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" || a.state === "done" ? { ...a, state: d.acao === "rodar" ? "done" : espera ? "waiting" : "idle", task } : a));
+      this.saveBench(pid, b);
+      if (d.acao === "cartao") this.cartaoDaFase(pid, bid, def, d.fase, d.resumo, d.parecer);
+      if (d.acao === "rodar") this.encadear(pid, bid, d.passo);
+      this.touch(pid);
+      return;
+    }
     delete b.pending;
     if (semAlteracoes) b.semAlteracoes = true;
     else delete b.semAlteracoes;
@@ -1353,8 +1720,28 @@ export class ProjectManager {
    * aprovação do plano → Aprovar/Rejeitar no núcleo; permissão → Permitir/Negar; menu → envia o pedido escolhido.
    * Sem pergunta aberta, `bench` + `q` + `answer` só registra a decisão na bancada.
    */
-  decide(pid: string, body: { messageId?: unknown; bench?: unknown; answer?: unknown; q?: unknown }) {
+  decide(pid: string, body: { messageId?: unknown; bench?: unknown; answer?: unknown; q?: unknown; texto?: unknown; anexos?: unknown }) {
     const r = this.active(pid);
+    // descoberta em fases: várias opções (lista), resposta livre (texto) e imagens anexadas (caminhos em referencias/)
+    const escolhas = (Array.isArray(body.answer) ? body.answer : [body.answer]).filter((x) => typeof x === "string" && x.trim()).map((x) => (x as string).trim());
+    const texto = typeof body.texto === "string" ? body.texto.trim() : "";
+    if (body.texto !== undefined && typeof body.texto !== "string") throw new ProjectError("texto precisa ser texto");
+    if (texto.length > LIMITE_TEXTO_LIVRE) throw new ProjectError(`resposta longa demais (máximo ${LIMITE_TEXTO_LIVRE} caracteres)`);
+    if (body.anexos !== undefined && (!Array.isArray(body.anexos) || body.anexos.some((x) => typeof x !== "string"))) throw new ProjectError("anexos precisa ser uma lista de caminhos");
+    const anexos = ((body.anexos as string[] | undefined) ?? []).map((x) => x.replace(/\\/g, "/").trim()).filter(Boolean);
+    if (anexos.some((x) => !/^referencias\/[^/]+$/.test(x) || x.includes(".."))) throw new ProjectError("anexos precisam estar em referencias/ (envie as imagens antes)");
+    if (body.messageId !== undefined && typeof body.messageId === "string") {
+      const q = this.o.projects.getMessage(pid, body.messageId);
+      if (q?.ask && !q.ask.picked && (q.ask.kind === "question" || q.ask.kind === "phase") && q.ask.bench && this.defOf(this.bench(pid, q.ask.bench))?.fases?.length) {
+        if (!escolhas.length && !(texto && q.ask.livre)) throw new ProjectError(q.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
+        if (escolhas.length > 1 && !q.ask.multipla) throw new ProjectError("essa pergunta aceita uma opção só");
+        const fora = escolhas.filter((x) => !q.ask!.opts.includes(x));
+        if (fora.length) throw new ProjectError(`resposta fora das opções: ${q.ask.opts.join(", ")}`);
+        if (texto && !q.ask.livre) throw new ProjectError("essa pergunta não aceita resposta livre");
+        if (anexos.length && !q.ask.anexos) throw new ProjectError("essa pergunta não aceita imagens");
+        return this.decidirDescoberta(pid, q, escolhas, texto, anexos);
+      }
+    }
     const answer = typeof body.answer === "string" ? body.answer.trim() : "";
     if (!answer) throw new ProjectError("informe a resposta escolhida (answer)");
     if (answer.length > 500) throw new ProjectError("resposta longa demais (máximo 500 caracteres)");
@@ -1385,6 +1772,10 @@ export class ProjectManager {
     }
 
     const ask = m.ask!;
+    if ((ask.kind === "question" || ask.kind === "phase") && ask.bench && this.defOf(this.bench(pid, ask.bench))?.fases?.length) {
+      if (!ask.opts.includes(answer)) throw new ProjectError(`resposta fora das opções: ${ask.opts.join(", ")}`);
+      return this.decidirDescoberta(pid, m, [answer], texto, anexos);
+    }
     if (!ask.opts.includes(answer)) throw new ProjectError(`resposta fora das opções: ${ask.opts.join(", ")}`);
     if (ask.kind === "proposal") return this.config.decidirCartao(pid, ask.ref ?? "", answer, { explicita: !!body.messageId });
     const live = this.live(pid);
@@ -1426,25 +1817,39 @@ export class ProjectManager {
    * índice das skills, `writePaths` = `gravarEm`, ferramentas do papel) e o pedido montado com o projeto, as
    * etapas e as decisões. O snapshot "depois" e o estado final chegam quando a execução termina.
    */
-  async startBench(pid: string, bid: string, task?: unknown) {
+  async startBench(pid: string, bid: string, task?: unknown, opts: { passo?: Passo } = {}) {
     const r = this.active(pid);
-    const b = this.bench(pid, bid);
+    const b0 = this.bench(pid, bid);
     if (task !== undefined && (typeof task !== "string" || task.length > MAX_MESSAGE)) throw new ProjectError(`task precisa ser texto de até ${MAX_MESSAGE} caracteres`);
-    if (!b.definida) throw new ProjectError(`a bancada ${b.name} ainda não tem definição na biblioteca (bancadas/)`, 409);
-    const def = this.defOf(b);
-    if (!def) throw new ProjectError(`a definição da bancada ${b.name} não está mais na biblioteca`, 409);
-    if (b.state === "running" || b.state === "waiting") throw new ProjectError("essa bancada já está rodando", 409);
+    if (!b0.definida) throw new ProjectError(`a bancada ${b0.name} ainda não tem definição na biblioteca (bancadas/)`, 409);
+    const def = this.defOf(b0);
+    if (!def) throw new ProjectError(`a definição da bancada ${b0.name} não está mais na biblioteca`, 409);
+    const fases = temFases(def);
+    const encadeado = !!opts.passo && b0.state === "running" && !this.lives.get(pid)?.benches.get(bid)?.session.isBusy;
+    if (fases && b0.state === "waiting" && !opts.passo) throw new ProjectError(`${b0.name} está esperando a sua resposta no cartão do chat`, 409);
+    if ((b0.state === "running" || b0.state === "waiting") && !encadeado) throw new ProjectError("essa bancada já está rodando", 409);
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     this.checkCap(r);
     const dir = this.dirOf(r);
     if (!existsSync(dir)) throw new ProjectError("pasta do projeto ausente: ela foi apagada ou movida", 409);
     const principal = def.agentes.find((a) => a.principal)!;
+    // descoberta em fases: o passo da vez (pode não rodar agora: cartão da fase ou escolha do modelo do verificador)
+    let passo: Passo | null = null;
+    if (fases) {
+      passo = this.prepararPasso(pid, bid, def, opts.passo);
+      if (!passo) {
+        this.touch(pid);
+        return { ok: true, bench: benchView(this.bench(pid, bid)), waiting: true };
+      }
+    }
+    const b = this.bench(pid, bid);
 
     // marca antes de esperar o snapshot: dois pedidos seguidos não começam duas execuções
     const prev = { state: b.state, agents: b.agents, steps: b.steps };
     b.state = "running";
-    b.agents = [{ id: `${bid}-inicial`, color: COLORS[0], state: "working", task: "Começando" }];
-    b.steps = def.etapas.map((t) => ({ t, done: false })); // execução nova: o progresso recomeça
+    b.agents = [{ id: `${bid}-inicial`, color: COLORS[0], state: "working", task: passo ? `Começando: ${faseDe(def, passo.fase)?.nome ?? passo.fase}${passo.tipo === "verificar" ? " (verificação)" : ""}` : "Começando" }];
+    // execução nova: o progresso recomeça (na descoberta em fases o progresso é o das fases)
+    b.steps = fases ? passosDaBancada(def, b.fase!) : def.etapas.map((t) => ({ t, done: false }));
     b.versao = def.versao;
     delete b.semAlteracoes;
     delete b.restaurado;
@@ -1483,10 +1888,11 @@ export class ProjectManager {
     if (ticket.cancelled || !now || now.archived) return undo(now?.archived ? "projeto arquivado durante o início: a bancada não começou" : "parado antes de começar: a bancada não começou");
     if (live.restoring) return undo("restaurando um snapshot do projeto: tente de novo em instantes");
     if (!existsSync(dir)) return undo("pasta do projeto ausente: ela foi apagada ou movida");
-    const text = benchTask(r, def, b, typeof task === "string" ? task.trim() : "");
+    const extra = typeof task === "string" ? task.trim() : "";
+    const text = passo ? this.pedidoDaFase(r, def, this.bench(pid, bid), passo, extra) : benchTask(r, def, b, extra);
     let ok = false;
     try {
-      ok = this.benchSession(pid, bid, def).startTask(text);
+      ok = this.benchSession(pid, bid, def, passo?.agente).startTask(text);
     } catch (e) {
       ok = false;
       this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Não consegui iniciar ${b.name}: ${e instanceof Error ? e.message : String(e)}`, ts: this.now() });
@@ -1504,7 +1910,7 @@ export class ProjectManager {
       throw new ProjectError("não consegui iniciar a bancada (a sessão dela está ocupada)", 409);
     }
     this.saveBench(pid, cur);
-    return { ok: true, bench: benchView(cur), agent: principal.id, ...(snap.ok ? { snapshot: snap.id } : { snapshotError: "snapshot indisponível (git ausente?)" }) };
+    return { ok: true, bench: benchView(cur), agent: passo?.agente ?? principal.id, ...(snap.ok ? { snapshot: snap.id } : { snapshotError: "snapshot indisponível (git ausente?)" }) };
   }
 
   /**
@@ -1766,6 +2172,18 @@ export function benchView(b: BenchRow) {
     ...(b.lastRun ? { lastRun: b.lastRun } : {}),
     ...(b.semAlteracoes ? { semAlteracoes: true } : {}),
     ...(b.restaurado ? { restaurado: b.restaurado } : {}),
+    ...(b.fase
+      ? {
+          fase: {
+            atual: b.fase.atual,
+            nome: b.fase.atualNome ?? "",
+            aprovadas: b.fase.aprovadas,
+            ...(b.fase.puladas?.length ? { puladas: b.fase.puladas } : {}),
+            ...(b.fase.passo ? { passo: { tipo: b.fase.passo.tipo, agente: b.fase.passo.agente, rodada: b.fase.passo.rodada, ...(b.fase.passo.tarefa ? { tarefa: b.fase.tarefas?.find((t) => t.id === b.fase!.passo!.tarefa)?.titulo ?? b.fase.passo.tarefa } : {}) } } : {}),
+            ...(b.fase.modelos ? { modelos: b.fase.modelos } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -1786,8 +2204,10 @@ export function ensureGitignore(dir: string) {
  * Workflow de uma bancada: um nó com ferramentas, o agente principal, `writePaths` = `gravarEm`. `ajuste` vem da
  * configuração do usuário (src/ajustes): as ferramentas que sobram para o papel e as skills efetivas do agente.
  */
-export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferramentas?: ToolName[]; prompt?: PromptOpts }): WorkflowDef {
-  const a = def.agentes.find((x) => x.principal)!;
+export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferramentas?: ToolName[]; prompt?: PromptOpts }, agenteId?: string): WorkflowDef {
+  const a = (agenteId && def.agentes.find((x) => x.id === agenteId)) || def.agentes.find((x) => x.principal)!;
+  // descoberta em fases: designer, infra e verificador não programam; "teste antes de parar" devolveria o turno à toa
+  const semTeste = temFases(def) && a.papel !== "implementador";
   const aj = (ajuste ?? {}) as AjusteBancada;
   const regra = aj.regra ? `\n\nAntes de encerrar (verificador da bancada): ${aj.regra}` : "";
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
@@ -1814,7 +2234,7 @@ export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferram
         ...(tools !== undefined ? { tools } : {}),
         ...(a.gravarEm && grava ? { writePaths: a.gravarEm.includes("artefatos/**") ? a.gravarEm : [...a.gravarEm, "artefatos/**"] } : {}),
         ...(tools !== undefined && aj.check ? { check: aj.check } : {}),
-        ...(aj.perfil ? { perfil: aj.perfil } : {}),
+        ...(aj.perfil || semTeste ? { perfil: { ...(aj.perfil ?? {}), ...(semTeste ? { verifyBeforeStop: 0 } : {}) } } : {}),
         ...(aj.descricoes ? { descricoes: aj.descricoes } : {}),
       },
     ],

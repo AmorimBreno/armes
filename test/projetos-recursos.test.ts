@@ -211,13 +211,14 @@ test("todas as bancadas dos três tipos têm definição; projeto antigo ganha a
   assert.equal(v.benches[0].name, "Interface");
   for (const kind of ["web", "mobile", "hardware"] as const) assert.ok(b.m.create({ name: `T ${kind}`, kind }).benches.every((x) => x.definida));
 
-  // a Interface roda com a definição do Front-end, numa sessão própria da instância
+  // a Interface roda com a definição do Front-end (descoberta em fases: começa pelo designer), numa sessão própria da instância
   const after = lastSeq(b.m, p.id);
   const started = await b.m.startBench(p.id, "interface");
-  assert.equal(started.agent, "implementador");
-  await waitFor(b.m, p.id, (e) => e.type === "bench" && e.bench.id === "interface" && e.bench.state === "done", after);
+  assert.equal(started.agent, "designer");
+  // o demo não pergunta: a fase de referências termina e vira o cartão de aprovação (a bancada espera)
+  await waitFor(b.m, p.id, (e) => e.type === "bench" && e.bench.id === "interface" && e.bench.state === "waiting" && e.bench.fase?.atual === "referencias", after);
   assert.ok(b.store.getSession(benchSessionId(p.id, "interface")));
-  assert.ok(existsSync(join(dir, "projetos", p.slug, "src/PLANO-front-end.md")));
+  assert.ok(b.projects.messages(p.id).some((m) => m.ask?.kind === "phase" && m.ask.bench === "interface" && m.ask.fase === "referencias"));
 });
 
 // ---------------------------------------------------------------- restaurar snapshot

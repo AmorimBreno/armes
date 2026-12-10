@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PermissionMode } from "../core/types.js";
 import type { TipoProjeto } from "../workbench/bancada.js";
+import type { EstadoFases } from "./fases.js";
 
 /**
  * Persistência dos projetos (tabelas `projects`, `project_benches`, `project_messages`, `project_events`) no mesmo
@@ -45,7 +46,7 @@ export interface Ask {
   opts: string[];
   picked: string | null;
   /** proposal = cartão Aprovar/Editar/Recusar de uma proposta de agente (`ref` = id da proposta; src/projects/propostas.ts) */
-  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay";
+  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay" | "phase";
   bench?: string;
   /** a bancada está parada esperando esta resposta */
   pending?: boolean;
@@ -55,6 +56,24 @@ export interface Ask {
   runs?: string[];
   /** relay (chat global): projeto e texto que vão para o chefe do projeto se o usuário confirmar */
   relay?: { projeto: string; texto: string };
+  /** question/phase (descoberta em fases, src/projects/fases.ts): aceita resposta livre (campo de texto) */
+  livre?: boolean;
+  /** question: o usuário pode escolher várias opções */
+  multipla?: boolean;
+  /** question: o usuário pode anexar imagens (vão para referencias/ na pasta do projeto) */
+  anexos?: boolean;
+  /** a opção que o agente recomenda (o front destaca) */
+  recomendada?: string;
+  /** phase: id da fase entregue (cartão Aprovar e seguir / Pedir ajuste) */
+  fase?: string;
+  /** phase: resumo da entrega; parecer do verificador de design */
+  resumo?: string;
+  parecer?: string;
+  /** question: escolha do modelo de um agente (id do agente) — a resposta é o id do modelo */
+  modeloPara?: string;
+  /** resposta livre dada pelo usuário (texto e imagens anexadas) */
+  texto?: string;
+  anexados?: string[];
 }
 
 export interface ProjectMessage {
@@ -117,6 +136,8 @@ export interface BenchRow {
   semAlteracoes?: boolean;
   /** a pasta foi restaurada para este snapshot depois da última execução (estado e progresso voltaram a "não concluída") */
   restaurado?: { id: string; label: string; at: number };
+  /** descoberta em fases (definições com `fases`): fase atual, aprovadas, tarefas, passo em andamento */
+  fase?: EstadoFases;
 }
 
 const J = (v: unknown) => JSON.stringify(v);

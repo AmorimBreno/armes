@@ -205,7 +205,10 @@ export class GlobalChat {
       list.push({
         nome: t.tool.name,
         descricao: `${t.tool.description} Só escopo global. Argumentos: ${JSON.stringify((t.tool.parameters as { properties?: object }).properties ?? {})}.`,
-        run: (a) => t.run(a, { agent: "Chat global", permissionMode: "plan", autorizar: async () => ({ ok: false, erro: "o chat global não executa nada", humano: false }) }),
+        run: async (a) => {
+          const r = await t.run(a, { agent: "Chat global", permissionMode: "plan", autorizar: async () => ({ ok: false, erro: "o chat global não executa nada", humano: false }) });
+          return typeof r === "string" ? r : r.text;
+        },
       });
     }
     return list;

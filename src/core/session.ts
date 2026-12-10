@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { AssistantMessage, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { defaultOnlineProbe } from "../providers/failure.js";
 import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill, profileTools } from "../agent/profile.js";
-import { runAgentLoop, testPassed, type TurnDriver, type TurnUsage } from "../agent/loop.js";
+import { runAgentLoop, testPassed, type ToolOutput, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
@@ -87,7 +87,8 @@ export interface SessionOptions {
 /** Ferramenta extra de um nó com ferramentas (ver `SessionOptions.extraTools`). */
 export interface ExtraTool {
   tool: Tool;
-  run(args: Record<string, unknown>, ctx: ExtraToolCtx): Promise<string>;
+  /** texto que volta ao modelo, ou `ToolOutput` com imagens (ver_imagem) ou `encerrar` (perguntar: a execução termina aqui) */
+  run(args: Record<string, unknown>, ctx: ExtraToolCtx): Promise<string | ToolOutput>;
 }
 
 export interface ExtraToolCtx {

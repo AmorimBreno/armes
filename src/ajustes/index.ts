@@ -108,6 +108,11 @@ export class Ajustes {
     return new Set(this.catalogo.map((m) => m.id));
   }
 
+  /** Catálogo de modelos (ex.: escolher o modelo de outro provedor para o verificador de design). */
+  modelosDoCatalogo() {
+    return this.catalogo;
+  }
+
   private save(next: Settings) {
     this.file.write(next);
     this.s = next;

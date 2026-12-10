@@ -1,4 +1,4 @@
-import type { AssistantMessage, Context, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, ImageContent, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { abortableSleep, backoffMs } from "../providers/chain.js";
 import { classifyFailure, isConnectivityFailure } from "../providers/failure.js";
 import { ProviderError } from "../providers/types.js";
@@ -81,9 +81,19 @@ export interface AgentLoopOptions {
   offlinePollMs?: number;
 }
 
+/**
+ * Resultado rico de uma ferramenta: texto, imagens (vão ao modelo junto do texto, ex.: ver_imagem) e `encerrar`, que
+ * termina a execução logo depois deste turno de ferramentas (ex.: perguntar ao usuário: a resposta começa outra execução).
+ */
+export interface ToolOutput {
+  text: string;
+  images?: ImageContent[];
+  encerrar?: boolean;
+}
+
 export interface AgentLoopHooks {
-  /** executa uma ferramenta e devolve o texto que volta ao modelo */
-  exec(call: ToolCall, signal?: AbortSignal): Promise<string>;
+  /** executa uma ferramenta e devolve o texto que volta ao modelo (ou um ToolOutput com imagens ou encerrar) */
+  exec(call: ToolCall, signal?: AbortSignal): Promise<string | ToolOutput>;
   /** checagem externa antes de cada turno (regras globais, orçamento do ramo): motivo para parar ou null */
   check?(): string | null;
   /** depois de cada turno pago; pode devolver um motivo para parar (ex.: saídas repetidas) */
@@ -295,12 +305,16 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     }
     if (after) { stop("stopped", after); break; }
     let failedSig = "";
+    let encerrar = false;
     for (const c of calls) {
       if (o.signal?.aborted) break;
       r.toolCalls++;
       h.onToolStart?.(c);
       const ts = Date.now();
-      let out = await h.exec(c, o.signal);
+      const got = await h.exec(c, o.signal);
+      const rich = typeof got === "string" ? undefined : got;
+      let out = typeof got === "string" ? got : got.text;
+      if (rich?.encerrar) encerrar = true;
       h.onToolEnd?.(c, out, Date.now() - ts);
       if (o.verifyResult) {
         const { path = "", command = "" } = c.arguments as { path?: string; command?: string };
@@ -321,10 +335,12 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
         out = `${out.slice(0, k)}\n... [${out.length - 2 * k} caracteres omitidos${file ? `; saída completa em ${file}` : ""}] ...\n${out.slice(-k)}`;
         r.truncatedResults++;
       }
-      msgs.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: out }], isError: false, timestamp: Date.now() });
+      msgs.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: out }, ...(rich?.images ?? [])], isError: false, timestamp: Date.now() });
       age.set(msgs.length - 1, turn);
     }
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
+    // a ferramenta pediu para encerrar (ex.: perguntou ao usuário): termina aqui, sem outro turno do modelo
+    if (encerrar) { stop("done", "encerrado pela ferramenta"); h.onCheckpoint?.({ turn: turn + 1, messages: msgs }); break; }
     if (o.pruneKeep) {
       const tokens = msgs.reduce((s, m) => s + est(JSON.stringify(m)), 0);
       if (tokens > o.pruneAboveTokens) {
