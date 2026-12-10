@@ -46,7 +46,8 @@
 .blob--cloud { border-radius: 38% 62% 54% 46% / 52% 44% 56% 48%; }
 .blob--light { --c-eye: var(--c-eye-light); }
 .blob--chief { --blob: var(--ink); --c-eye: var(--ink-inverse); }
-.blob__eyes { position: absolute; left: 0; right: 0; top: 34%; display: flex; justify-content: center; gap: calc(var(--sz) * .17); transform: translateX(var(--look, 0)); transition: transform var(--dur-2) var(--ease-out); }
+.blob__eyes { position: absolute; left: 0; right: 0; top: 34%; display: flex; justify-content: center; gap: calc(var(--sz) * .17); transform: translate(var(--look, 0), var(--look-y, 0)); transition: transform var(--dur-2) var(--ease-out); }
+.blob--chief.is-following .blob__eyes { transition: transform 90ms linear; }
 .blob__eye { width: calc(var(--sz) * .13); height: calc(var(--sz) * .25); border-radius: 999px; background: var(--c-eye); transition: transform var(--dur-2) var(--ease-out); }
 .blob[data-mood="sleep"] .blob__eye { transform: scaleY(.12); }
 .blob[data-mood="alert"] .blob__eye { transform: scaleY(1.18); }

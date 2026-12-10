@@ -109,5 +109,23 @@
     else { el.classList.remove("is-on"); el._t = setTimeout(() => { el.hidden = true; }, g.ArmesMotion && g.ArmesMotion.reduce() ? 0 : 300); }
   }
 
+
+  /* os olhos do Armes (blob preto) seguem o mouse */
+  (function () {
+    let px = 0, py = 0, raf = 0;
+    const reduce = () => g.ArmesMotion && g.ArmesMotion.reduce && g.ArmesMotion.reduce();
+    function tick() {
+      raf = 0;
+      document.querySelectorAll(".blob--chief").forEach((b) => {
+        const r = b.getBoundingClientRect(); if (!r.width) return;
+        const sz = r.width, dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 140);
+        b.classList.add("is-following");
+        b.style.setProperty("--look", (dx / d * k * sz * 0.1).toFixed(2) + "px");
+        b.style.setProperty("--look-y", (dy / d * k * sz * 0.07).toFixed(2) + "px");
+      });
+    }
+    window.addEventListener("pointermove", (e) => { if (reduce()) return; px = e.clientX; py = e.clientY; if (!raf) raf = requestAnimationFrame(tick); }, { passive: true });
+  })();
+
   g.Hz = { overlay, ico, esc, blobHTML, artHTML, folderHTML, pill, chip, PROJECTS, BENCHES, TYPES, toast, birth };
 })(window);
