@@ -39,7 +39,7 @@
 }
 .dg--sm { height: 250px; }
 .dg--md { height: 340px; }
-.dg__svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: default; }
+.dg__svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; touch-action: pan-y; cursor: default; }
 .dg.is-pan .dg__svg { touch-action: none; cursor: grab; }
 .dg.is-panning .dg__svg { cursor: grabbing; }
 :where(.dgscope) svg text { font-family: var(--font-ui); fill: var(--ink); }

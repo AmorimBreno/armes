@@ -372,8 +372,22 @@
     return g;
   }
   function buildGraphNode(n) { return ["task", "approval", "loop", "subflow"].includes(n.type) ? buildCard(n) : n.type === "end" ? buildEnd(n) : buildPill(n); }
+  /* Tela sem blocos (o modelo só deu nome e subtítulo): desenha um esboço que combina com o nome, para o telefone não ficar vazio. */
+  function autoBlocks(n) {
+    const t = ((n.label || "") + " " + (n.sub || "")).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const has = (re) => re.test(t);
+    if (has(/barra|ferramenta|toolbar|menu/)) return [{ k: "title" }, { k: "canvas" }, { k: "toolbar" }, { k: "chips", n: 4 }];
+    if (has(/chat|conversa|mensag|pergunta|assistente|ia\b/)) return [{ k: "title" }, { k: "bubbles", n: 4 }, { k: "button", soft: true }];
+    if (has(/lista|projetos|historico|arquivos|resultados|biblioteca/)) return [{ k: "title" }, { k: "chips", n: 3 }, { k: "list", n: 5 }];
+    if (has(/painel|dashboard|resumo|inicio|home|visao/)) return [{ k: "title" }, { k: "tiles", n: 4 }, { k: "progress" }, { k: "cards", n: 2 }];
+    if (has(/desenho|caneta|quadro|canvas|editor|visualiza|leitor|pdf|pagina|documento|mapa|diagrama/)) return [{ k: "title" }, { k: "canvas" }, { k: "tabs" }, { k: "button", soft: true }];
+    if (has(/post-?it|nota|anotac|comentario/)) return [{ k: "title" }, { k: "cards", n: 2 }, { k: "text" }, { k: "button" }];
+    if (has(/novo|criar|cadastro|formulario|login|entrar|configur|ajuste|perfil|nome/)) return [{ k: "title" }, { k: "text" }, { k: "cards", n: 2 }, { k: "button" }];
+    if (has(/grafico|metric|custo|relatorio|estatistic/)) return [{ k: "title" }, { k: "graph" }, { k: "tiles", n: 2 }, { k: "text" }];
+    return [{ k: "title" }, { k: "hero" }, { k: "text" }, { k: "cards", n: 2 }, { k: "button" }];
+  }
   function buildScreen(n, o) {
-    const sc = n.screen || {}, blocks = sc.blocks || [], inner = [];
+    const sc = n.screen || {}, blocks = Array.isArray(sc.blocks) && sc.blocks.length ? sc.blocks : autoBlocks(n), inner = [];
     const frame = el("rect", { class: "scr__bg", x: -SW / 2, y: -SH / 2, width: SW, height: SH });
     inner.push(frame, el("rect", { class: "wf-b", x: -14, y: -SH / 2 + 9, width: 28, height: 4, rx: 2 }));
     const cw = SW - 24; let y = -SH / 2 + 28; const hot = {};
