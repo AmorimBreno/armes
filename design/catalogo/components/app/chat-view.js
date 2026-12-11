@@ -585,6 +585,7 @@
     function openArtefato(aid, activate, ref) {
       const a = ref || ((P && P.artefatos) || []).find((x) => x.id === aid); if (!a) return null;
       const art = Object.assign({ projectId }, a);
+      if (AD.artefatoVisto) AD.artefatoVisto(projectId, art);   // aberto (sozinho ou por você): sai da fila
       return addTab({ id: "a:" + aid, kind: "artefato", title: art.titulo || "Artefato", icon: "monitor", closable: true, artefato: art, benchId: art.benchId }, activate !== false);
     }
     function openFile(path, activate) {
@@ -706,7 +707,7 @@
     offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
     offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; openTab(ev.id); }));   // arquivo, bancada ou agentes citados no chat
     /* artefato HTML: o novo abre como aba (como o diagrama); versão nova de um aberto atualiza a própria aba; "Ver artefato" no chat foca a aba */
-    offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
+    offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (AD.artefatosNaFila) return drenarFila(); if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
     offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
     /* "Editar" no cartão de proposta: abre a bancada na aba Configurar, com a proposta em foco */
     offs.push(AD.on("open-proposal", (ev) => { if (!ev || ev.projectId !== projectId || !ev.benchId) return; const t = openBench(ev.benchId, true); if (!t) return; t.sub = "cfg"; t.proposalId = ev.proposalId; if (t.refresh) t.refresh(); else renderBench(t, true); }));
@@ -725,7 +726,14 @@
     }));
 
     /* renomear o projeto atualiza o título oculto da visão (leitor de tela) */
-    offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; } }));
+    offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; drenarFila(); } }));
+    /* fila de artefatos (app-data.js): o que foi apresentado enquanto você não estava neste chat abre agora no painel, o mais recente na frente */
+    function drenarFila() {
+      if (dead || booting || !AD.artefatosNaFila) return;
+      const l = AD.artefatosNaFila(projectId); if (!l.length) return;
+      l.forEach((a, i) => openArtefato(a.id, i === l.length - 1, a));
+      showPanel(true); save();
+    }
 
     /* ── início: só o chat. Reabre as abas e o painel como estavam (P._tabs); diagrama que chegou enquanto estava no whiteboard abre no painel ── */
     renderTree();
@@ -739,6 +747,7 @@
     if (tabs.length) select(last || (byId(saved.active) ? saved.active : tabs[0].id));
     showPanel(show);
     booting = false; save();
+    drenarFila();
 
     return {
       el, chat: chatApi, openTab,

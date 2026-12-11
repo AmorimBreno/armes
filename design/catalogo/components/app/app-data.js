@@ -54,7 +54,33 @@
      O conteúdo vem de e vai para o disco por draft-store.js (ArmesDraft). */
   const draft = { id: "__rascunho", name: "Rascunho", draft: true, benches: [], board: null };
 
+  /* Fila de artefatos: o aviso de artefato novo só abre a aba se a visão de chat do projeto estiver montada naquela hora. Para não perder o aviso
+     (outra tela, outro projeto, app fechado), a fila é "o que você ainda não viu": artefatos do projeto atualizados depois que a fila passou a
+     existir (desde) e com versão maior que a última aberta neste computador (vistos). A visão de chat esvazia a fila ao montar e a cada aviso. */
+  const FILA_CHAVE = "armes.artefatos.vistos", FILA_MAX = 400;
+  let fila = null;
+  function filaLer() {
+    if (fila) return fila;
+    try { const v = JSON.parse(localStorage.getItem(FILA_CHAVE) || "null"); if (v && +v.desde > 0 && v.vistos && typeof v.vistos === "object") return (fila = v); } catch (e) { /* storage indisponível ou corrompido: recomeça */ }
+    fila = { desde: Date.now(), vistos: {} }; filaGravar(); return fila;
+  }
+  function filaGravar() {
+    const k = Object.keys(fila.vistos); if (k.length > FILA_MAX) k.slice(0, k.length - FILA_MAX).forEach((x) => delete fila.vistos[x]);
+    try { localStorage.setItem(FILA_CHAVE, JSON.stringify(fila)); } catch (e) { /* sem storage: a fila vale só nesta sessão */ }
+  }
+  function artefatosNaFila(projectId) {
+    const p = projects.find((x) => x.id === projectId), f = filaLer(); if (!p) return [];
+    return (p.artefatos || []).filter((a) => a && a.id && (+a.atualizadoEm || 0) > f.desde && (+a.versao || 0) > (+f.vistos[projectId + "/" + a.id] || 0))
+      .sort((a, b) => (+a.atualizadoEm || 0) - (+b.atualizadoEm || 0));
+  }
+  function artefatoVisto(projectId, a) {
+    if (!a || !a.id) return; const f = filaLer(), k = projectId + "/" + a.id, v = +a.versao || 0;
+    if ((+f.vistos[k] || 0) >= v) return;
+    delete f.vistos[k]; f.vistos[k] = v; filaGravar();   // reinsere: as chaves mais antigas são as primeiras a sair
+  }
+
   const store = {
+    artefatosNaFila, artefatoVisto,
     projects, on, off, emit, uid, account, usageOf, benchSet, trackSteps, draft,
     current: null,
     get(id) { return projects.find((p) => p.id === id) || null; },
