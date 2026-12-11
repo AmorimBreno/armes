@@ -67,7 +67,8 @@
 .gask__rec { font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); }
 .gask__opts button:hover .gask__rec, .gask__opts button[aria-pressed="true"] .gask__rec { color: inherit; opacity: .8; }
 .gask__hint { font-size: var(--fs-12); color: var(--ink-2); margin-top: calc(-1 * var(--s-2)); }
-.gask__txt { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); font: inherit; color: inherit; }
+.gask__txt { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; padding: var(--s-3) var(--s-4); border: 0; border-radius: var(--r-control); background: var(--surface); font: inherit; color: inherit; }
+.gask__txt:focus-visible { outline: 2px solid var(--a-blue); outline-offset: 0; }
 .gask__txt::placeholder { color: var(--ink-3); }
 .gask__sum { max-height: 280px; overflow: auto; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); overflow-wrap: anywhere; }
 .gask__rev { border-radius: var(--r-control); background: var(--surface); }
@@ -230,3 +231,9 @@
 .gc-usage__saldo:hover { color: var(--ink); }
 .gc-usage__saldo:focus-visible { outline: 2px solid var(--a-blue); outline-offset: 2px; }
 .gc-usage__saldo.is-low, .gc-usage__saldo.is-low .num { color: var(--st-error-fg); }
+
+/* ── cinzas do chat: o cinza da caixa de texto (--surface-2) é só dela; as caixas de dentro da conversa (pergunta,
+   artefato, diagrama, falha, arquivos, sua mensagem…) ficam num cinza entre o fundo e o da caixa de texto, para
+   separar sem borda. A linha de uso fica fora, no fundo do cartão. --surface-3 (pressionado, trilhos) não muda. ── */
+.gchat { --gc-field: var(--surface-2); --gc-box: color-mix(in srgb, var(--surface-2) 50%, var(--surface)); }
+.gc-log { --surface-2: var(--gc-box); }
