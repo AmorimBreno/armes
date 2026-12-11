@@ -6,7 +6,7 @@
    ChatEls.line(o)                                     -> HTML de uma linha: { k, who, color, verb, obj, open, code, time, out, mark }
    ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
    ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
-   ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, blob, open })
+   ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, blob, agents, open })
    ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
    ChatEls.perm(el, { role, who, cmd, why, onAnswer }) -> pedido de permissão (com o blob de quem pede)
@@ -153,12 +153,31 @@
     };
   }
 
+  /* grupo de agentes na frase: a forma de cada papel, um atrás do outro e um pouco ao lado (o primeiro na frente) */
+  function crowd(roles, size) {
+    const n = roles.length;
+    const one = (r, k) => {
+      const z = ` style="z-index:${n - k}"`;
+      if (g.ArmesAgents && g.ArmesAgents.portrait) {
+        /* o retrato vem num <div>; dentro de um <p> precisa ser <span>, senão o parágrafo quebra */
+        const p = g.ArmesAgents.portrait(r, { size, shadow: false }), s = document.createElement("span");
+        for (const at of p.attributes) s.setAttribute(at.name, at.value);
+        s.style.zIndex = n - k; s.innerHTML = p.innerHTML;
+        return s.outerHTML;
+      }
+      return blobHTML((ROLE[r] || ROLE.chefe)[1], { size: Math.round(size * 0.66), shape: SHAPE[r], mood: "" }).replace('<span class="blob', `<span${z} class="blob`);
+    };
+    return `<span class="ce-crowd" aria-hidden="true">${roles.map(one).join("")}</span>`;
+  }
+
   /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */
   function say(parts, o) {
     o = o || {};
     const html = parts.map((p) => {
       if (typeof p === "string") return esc(p);
-      const i = p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" }) : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
+      const i = p.agents ? crowd(p.agents, o.sm ? 28 : 34)
+        : p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" })
+        : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
       const tag = p.open ? "button" : "span";
       return `<${tag} class="ce-ent"${p.open ? ` type="button" data-open="${esc(p.open)}"` : ""}>${i}<span>${esc(p.t)}</span></${tag}>`;
     }).join("");

@@ -122,9 +122,16 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-ent__i svg { width: 14px; height: 14px; }
 .ce-ent__i.ce-k--write, .ce-ent__i.ce-k--ask, .ce-ent__i.ce-k--run, .ce-ent__i.ce-k--read, .ce-ent__i.ce-k--done, .ce-ent__i.ce-k--error { background: var(--k); color: var(--k-on, var(--on-accent)); }
 .ce-ent .blob { align-self: center; }
-.ce-say__date { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-3); }
+/* vários agentes numa entidade: um atrás do outro, cada um deslocado o bastante para mostrar a forma */
+.ce-crowd { display: inline-flex; align-items: flex-end; align-self: center; }
+.ce-crowd > * { position: relative; flex: none; }
+.ce-crowd { margin: -6px 0 -4px; }
+.ce-crowd > * + * { margin-left: -11px; }
+.ce-say--sm .ce-crowd > * + * { margin-left: -9px; }
+.ce-say__date { display: flex; align-items: flex-end; gap: var(--s-3); margin-bottom: var(--s-3); }
+.ce-say__who { display: grid; place-items: end center; flex: none; margin-bottom: -4px; }
 .ce-say__date b { font: 700 var(--fs-40)/1 var(--font-display); letter-spacing: var(--track-display); color: var(--ink); }
-.ce-say__date span { color: var(--ink-3); font-size: var(--fs-14); text-align: right; line-height: 1.3; }
+.ce-say__when { margin-left: auto; color: var(--ink-3); font-size: var(--fs-14); text-align: right; line-height: 1.3; }
 .ce-metrics { display: flex; flex-wrap: wrap; gap: var(--s-4); margin-top: var(--s-4); color: var(--ink-3); font-size: var(--fs-12); }
 .ce-metrics span { display: inline-flex; align-items: center; gap: 6px; }
 .ce-metrics svg { width: 14px; height: 14px; }

@@ -136,18 +136,24 @@
   const ACT = { p: ["Planejador", "blue"], r: ["Pesquisador", "brown"], i: ["Implementador", "orange"], v: ["Verificador", "green"] };
   const A = (k, o) => Object.assign({ who: ACT[k][0], color: ACT[k][1] }, o);
 
+  /* o chefe do projeto é quem fala a abertura: o blob dele ao lado da saudação */
+  let hello = null;
   function intro() {
+    if (hello) hello.destroy(); hello = null;
     log.innerHTML = "";
     const n = add(`<div class="stage-chat__empty"></div>`);
-    n.innerHTML = `<div class="ce-say__date"><b>Sex</b><span>11 de dezembro<br>2026</span></div>` + E.say([
+    n.innerHTML = `<div class="ce-say__date"><span class="ce-say__who" data-chief></span><b>Sex</b><span class="ce-say__when">11 de dezembro<br>2026</span></div>` + E.say([
       "Bom dia. A ", { t: "API", icon: "api", open: "b:api" }, " está esperando você e a ", { t: "Design e front-end", icon: "layout", open: "b:front" }, " segue com ",
-      { t: "2 agentes", blob: "orange", mood: "" }, ". Desde ontem: ", { t: "6 arquivos", icon: "file", k: "write", open: "tree" }, " novos e ", { t: "1 fase", icon: "check", k: "done" }, " aprovada."
+      { t: "2 agentes", agents: ["implementador", "pesquisador"] }, ". Desde ontem: ", { t: "6 arquivos", icon: "file", k: "write", open: "tree" }, " novos e ", { t: "1 fase", icon: "check", k: "done" }, " aprovada."
     ]) + `<div class="ce-metrics"><span>${Hz.ico("bench", 14)}3 bancadas</span><span>${Hz.ico("clock", 14)}2 h 10 min de trabalho</span><span class="is-cost">US$ 2,35</span></div>`;
+    const m = n.querySelector("[data-chief]");
+    if (window.ArmesAgents) hello = ArmesAgents.create("chefe", { mount: m, size: 56, state: "idle", decorative: true });
+    else m.innerHTML = Hz.blobHTML("ink", { size: 40, chief: true });
   }
 
   async function play() {
     const my = ++run; fast = false; offlineAt = null;
-    if (crew) crew.destroy(); if (think) think.destroy(); crew = think = perm = null;
+    if (crew) crew.destroy(); if (think) think.destroy(); if (hello) hello.destroy(); crew = think = perm = hello = null;
     log.innerHTML = "";
     try {
       add(`<div class="ce-msg ce-msg--me"><p>Faz o checkout com Pix.</p></div>`); end();
