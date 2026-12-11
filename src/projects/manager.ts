@@ -1565,6 +1565,21 @@ export class ProjectManager {
     return null;
   }
 
+  /**
+   * Artefato apresentado pela bancada nesta fase (o mais recente), para ir junto do cartão de aprovação: quem aprova vê
+   * a entrega ali, sem procurar o cartão no meio das ações. Para no cartão de uma fase anterior.
+   */
+  private artefatoDaFase(pid: string, bid: string, fase: string) {
+    const msgs = this.o.projects.messages(pid);
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m.bench !== bid) continue;
+      if (m.ask?.kind === "phase" && m.ask.fase && m.ask.fase !== fase) return undefined;
+      if (m.artefato && !m.ask) return m.artefato;
+    }
+    return undefined;
+  }
+
   /** Cartão da fase (entrega para aprovar, ou checkpoint no fim de uma fase de implementação). */
   private cartaoDaFase(pid: string, bid: string, def: BancadaDef, fase: string, resumo: string, parecer?: string) {
     const f = faseDe(def, fase);
@@ -1573,9 +1588,11 @@ export class ProjectManager {
     const b = this.bench(pid, bid);
     const veredito = parecer ? (/VEREDITO\s*:\s*\**\s*aprovado/i.test(parecer) ? "aprovou" : "ainda aponta correções (rodadas esgotadas)") : "";
     const opts = opcoesDoCartao(f);
+    const artefato = this.artefatoDaFase(pid, bid, f.id);
     this.saveMessage(pid, {
       id: mid,
       from: "ai",
+      ...(artefato ? { artefato } : {}),
       t: `${b.name}: a fase **${f.nome}** está pronta para a sua aprovação.${resumo ? `\n\n${clip(resumo, 2000)}` : ""}${veredito ? `\n\n_Verificador de design: ${veredito}._` : ""}`,
       ts: this.now(),
       bench: bid,

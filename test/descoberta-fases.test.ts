@@ -173,6 +173,22 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   assert.match(el.pedidos.at(-1)!.prompt, /Leia o plano antes de tudo/);
 });
 
+test("artefato da fase vai junto do cartão de aprovação", async () => {
+  const { m, projects, el } = setup();
+  el.add(
+    "designer",
+    () => [fauxToolCall("write_file", { path: "artefatos/direcao/index.html", content: "<!doctype html><title>Direção</title><h1>Direção</h1>" })],
+    () => [fauxText("Vou apresentar a direção."), fauxToolCall("apresentar_artefato", { caminho: "artefatos/direcao/index.html", titulo: "Direção visual" })],
+    () => fauxToolCall("concluir_fase", { resumo: "Direção apresentada no artefato." }),
+  );
+  const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
+  await m.startBench(p.id, "front-end");
+  const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  assert.equal(f.artefato?.id, "direcao");
+  assert.equal(f.artefato?.titulo, "Direção visual");
+  assert.equal(f.artefato?.versao, 1);
+});
+
 test("referências anexadas: a imagem vai para referencias/, a resposta só com imagens vale e o designer olha com ver_imagem", async () => {
   const { m, projects, el } = setup();
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
