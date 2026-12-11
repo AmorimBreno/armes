@@ -48,7 +48,7 @@ import {
   type PerguntaArgs,
 } from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
-import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, salvarReferencia } from "./imagens.js";
+import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, lerImagem, salvarReferencia } from "./imagens.js";
 import { AVISO_DO_ARMES, avisoDeFim, BANCADA_HELP, extrairBancadas, MAX_AVISOS_SEGUIDOS, semBancadaAoVivo, type PedidoDeBancada } from "./orquestracao.js";
 import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
@@ -93,6 +93,8 @@ const CTX_TOKENS = 200_000;
 const MAX_NAME = 80;
 const MAX_SUMMARY = 2000;
 export const MAX_MESSAGE = 20_000;
+/** imagens coladas numa mensagem do chat (o chefe vê todas junto do texto) */
+export const ANEXOS_POR_MENSAGEM = 6;
 
 /** Mesmo slug do front (app-data.js). */
 export const slugify = (t: string) =>
@@ -1242,6 +1244,7 @@ export class ProjectManager {
             ts: prev?.ts ?? this.now(),
             ...(e.queued ? { queued: true } : {}),
             ...(e.discarded ? { discarded: true } : {}),
+            ...(e.anexos?.length ? { anexos: e.anexos } : {}),
           } as ProjectMessage);
           this.activate(r);
         } else {
@@ -2009,8 +2012,9 @@ export class ProjectManager {
   // ---------------------------------------------------------------- ações
 
   /** Mensagem no chat do projeto: o chefe do projeto responde ou abre o workflow na pasta do projeto. */
-  send(pid: string, text: unknown, bench?: unknown, tier?: unknown) {
+  send(pid: string, text: unknown, bench?: unknown, tier?: unknown, anexos?: unknown) {
     this.checkCap(this.active(pid));
+    const ax = this.anexosDaMensagem(pid, anexos);
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (tier !== undefined && tier !== null && tier !== "light" && tier !== "medium" && tier !== "heavy") throw new ProjectError("tier precisa ser light, medium ou heavy");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
@@ -2024,8 +2028,30 @@ export class ProjectManager {
       this.live(pid).focus = bench;
     }
     this.live(pid).avisos = 0;
-    const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined);
+    const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined, ax);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
+  }
+
+  /** Imagens coladas na mensagem: caminhos em referencias/ (enviados antes por /asset), lidos para o chefe ver. */
+  private anexosDaMensagem(pid: string, anexos: unknown) {
+    if (anexos === undefined || anexos === null) return undefined;
+    if (!Array.isArray(anexos) || anexos.some((x) => typeof x !== "string")) throw new ProjectError("anexos precisa ser uma lista de caminhos");
+    const caminhos = [...new Set((anexos as string[]).map((x) => x.replace(/\\/g, "/").trim()).filter(Boolean))];
+    if (!caminhos.length) return undefined;
+    if (caminhos.length > ANEXOS_POR_MENSAGEM) throw new ProjectError(`no máximo ${ANEXOS_POR_MENSAGEM} imagens por mensagem`);
+    if (caminhos.some((x) => !/^referencias\/[^/]+$/.test(x) || x.includes(".."))) throw new ProjectError("anexos precisam estar em referencias/ (envie as imagens antes)");
+    const dir = this.dirOf(this.row(pid));
+    const images: { data: string; mimeType: string }[] = [];
+    for (const c of caminhos) {
+      try {
+        const i = lerImagem(dir, c);
+        images.push({ data: i.data, mimeType: i.mime });
+      } catch (err) {
+        // grande demais para o modelo: o caminho segue no texto e a bancada ainda pode abrir
+        if (!(err instanceof ProjectFileError) || (err as ProjectFileError).status !== 413) throw new ProjectError(`não consegui ler ${c}: ${(err as Error).message}`);
+      }
+    }
+    return { caminhos, images };
   }
 
   /**

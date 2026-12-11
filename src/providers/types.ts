@@ -14,6 +14,8 @@ export interface GenerateRequest {
   model: string;
   reasoning?: Reasoning;
   signal?: AbortSignal;
+  /** imagens junto do texto (referências coladas no chat); provedor sem visão manda só o texto */
+  images?: { data: string; mimeType: string }[];
   /** Texto à medida que chega. Provedores sem streaming entregam tudo de uma vez. */
   onDelta?: (text: string) => void;
 }

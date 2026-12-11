@@ -97,6 +97,8 @@ export interface ProjectMessage {
   artefato?: { id: string; projectId: string; titulo: string; versao: number; benchId?: string; chars?: number };
   /** a execução parou por erro ou limite: título, causa, o que fazer e link (src/core/falhas.ts) */
   falha?: Falha;
+  /** imagens que o usuário colou na mensagem (caminhos em referencias/) */
+  anexos?: string[];
 }
 
 export interface DiagramRef {

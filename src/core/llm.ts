@@ -31,6 +31,8 @@ export interface LlmCall {
   role?: Role;
   system: string;
   prompt: string;
+  /** imagens que o usuário colou no chat (vão junto do prompt a modelos com visão) */
+  images?: { data: string; mimeType: string }[];
   /** Só o modo demo usa estes dois campos. */
   demoTask?: string;
   demoFacts?: DemoFacts;
@@ -237,7 +239,7 @@ export class Llm {
   private async runLive(call: LlmCall, role?: Role): Promise<LlmResult> {
     const chain = this.chain!;
     try {
-      const r = await chain.generate({ tier: call.tier, role, system: call.system, prompt: call.prompt, signal: call.signal, onDelta: call.onDelta });
+      const r = await chain.generate({ tier: call.tier, role, system: call.system, prompt: call.prompt, ...(call.images?.length ? { images: call.images } : {}), signal: call.signal, onDelta: call.onDelta });
       return {
         text: r.text,
         model: r.model,

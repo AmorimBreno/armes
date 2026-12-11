@@ -98,6 +98,8 @@ export type ArmesEvent =
       queued?: boolean;
       /** mensagem da fila descartada pelo botão Parar */
       discarded?: boolean;
+      /** imagens que o usuário colou na mensagem (caminhos em referencias/) */
+      anexos?: string[];
       /** a execução parou por erro ou limite: a falha legível (src/core/falhas.ts); o chat mostra como cartão */
       falha?: Falha;
     }

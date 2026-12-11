@@ -152,6 +152,7 @@
       '<div class="gc-note" data-note role="status" hidden></div>' +
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
+      '<div class="gc-atts" data-atts role="list" aria-label="Imagens coladas"></div>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
       '<div class="gc-row">' + (LIVE() ? '<span class="gc-tierw"><button class="gc-tier" type="button" data-tier aria-haspopup="menu" aria-expanded="false" aria-controls="gct-' + uid + '"></button>' +
       '<div class="gc-tiermenu" id="gct-' + uid + '" role="menu" aria-label="Nível do modelo do chefe" data-tiermenu hidden></div></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
@@ -159,6 +160,8 @@
       (LIVE() ? '<div class="gc-usage" data-usage></div>' : "") + "</div>";
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
+    const attsEl = $("[data-atts]"), atts = [], IMG_OK = /^image\/(png|jpeg|gif|webp)$/;   // imagens coladas na caixa de mensagem
+    let attSeq = 0;
     const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]"), tierBtn = $("[data-tier]"), tierMenu = $("[data-tiermenu]"), usageEl = $("[data-usage]");
     /* nível do modelo com que o chefe responde (por projeto, guardado no aparelho) e a linha de contexto, custo e modelo embaixo da caixa */
     const TIERS = [["light", "Leve", "var(--a-green)", "Mais rápido e barato"], ["medium", "Médio", "var(--a-blue)", "Equilíbrio para o dia a dia"], ["heavy", "Pesado", "var(--a-violet)", "Mais capaz, mais caro"]];
@@ -320,7 +323,11 @@
         let st = "";
         if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + '</span><button type="button" data-retry>Tentar de novo</button></span>';
         else if (m.discarded) st = '<span class="gm__st">Descartada ao parar</span>';
-        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
+        const pid = (proj() || {}).id, ims = (m.anexos || []).map((c, i) => {
+          const src = (m._thumbs && m._thumbs[i]) || (AD.core && AD.core.boards && pid ? AD.core.boards.toUrl("armes-asset:" + pid + "/" + c) : "");
+          return src ? '<img src="' + esc(src) + '" alt="Imagem de referência ' + esc(c.split("/").pop()) + '" title="' + esc(c) + '" loading="lazy">' : "";
+        }).join("");
+        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
       }
       /* quem fala: a bancada (ícone e nome) ou o chefe do projeto (o blob dele ao lado do nome) */
       const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>"
@@ -744,8 +751,54 @@
     }
     function fit() {
       input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
-      sendBtn.disabled = !!(st.conv && st.conv.busy) || !input.value.trim() || !proj();
+      const p = proj(), meus = p ? atts.filter((a) => a.pid === p.id) : [];
+      sendBtn.disabled = !!(st.conv && st.conv.busy) || !p || meus.some((a) => a.st === "up") || !(input.value.trim() || meus.some((a) => a.st === "ok"));
     }
+    /* imagens coladas (ou soltas) na caixa de mensagem: sobem na hora para referencias/ e vão com a mensagem; o chefe as vê */
+    function drawAtts() {
+      const p = proj();
+      for (let i = atts.length - 1; i >= 0; i--) if (!p || atts[i].pid !== p.id) { URL.revokeObjectURL(atts[i].url); atts.splice(i, 1); }   // trocou de projeto: as do outro saem
+      attsEl.innerHTML = atts.map((a) => '<div class="gc-att' + (a.st !== "ok" ? " is-" + a.st : "") + '" role="listitem">' +
+        '<img src="' + esc(a.url) + '" alt="' + esc(a.nome) + '">' +
+        (a.st === "up" ? '<span class="gc-att__st">Enviando…</span>' : a.st === "err" ? '<span class="gc-att__st" role="alert">' + esc(a.err || "Não enviada") + "</span>" : "") +
+        '<button type="button" class="gc-att__x" data-att-x="' + a.id + '" aria-label="Remover ' + esc(a.nome) + '" title="Remover ' + esc(a.nome) + '">' + ico("close", 12) + "</button></div>").join("");
+      fit();
+    }
+    function colar(files) {
+      const p = proj(); if (!p) return;
+      [...files].forEach((f) => {
+        if (!IMG_OK.test(f.type)) return;
+        const a = { id: ++attSeq, pid: p.id, nome: f.name || "imagem.png", url: URL.createObjectURL(f), st: "up" };
+        if (atts.filter((x) => x.pid === p.id).length >= ANEXOS_MAX) { URL.revokeObjectURL(a.url); flash("No máximo " + ANEXOS_MAX + " imagens por mensagem."); return; }
+        atts.push(a);
+        if (f.size > ANEXO_MAX) { a.st = "err"; a.err = "Maior que 8 MB"; return; }
+        if (!LIVE()) { a.caminho = "referencias/" + a.nome; a.st = "ok"; return; }   // catálogo: só mostra
+        const rd = new FileReader(), fim = () => { if (atts.includes(a)) drawAtts(); };
+        rd.onload = () => AD.core.anexarReferencia(p.id, a.nome, String(rd.result)).then(
+          (r) => { a.caminho = r.caminho; a.st = "ok"; },
+          (err) => { a.st = "err"; a.err = (err && err.message) || "Não enviada"; }
+        ).finally(fim);
+        rd.onerror = () => { a.st = "err"; a.err = "Não consegui ler"; fim(); };
+        rd.readAsDataURL(f);
+      });
+      drawAtts();
+    }
+    function flash(t) { noteEl.textContent = t; noteEl.className = "gc-note is-err"; noteEl.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => { noteEl.hidden = true; }, 4000); }
+    attsEl.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-att-x]"); if (!b) return;
+      const i = atts.findIndex((a) => String(a.id) === b.dataset.attX); if (i < 0) return;
+      URL.revokeObjectURL(atts[i].url); atts.splice(i, 1); drawAtts(); input.focus();
+    });
+    input.addEventListener("paste", (e) => {
+      const fs = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => IMG_OK.test(f.type));
+      if (!fs.length) return;
+      if (!e.clipboardData.getData("text/plain")) e.preventDefault();   // só imagem: nada de texto para colar
+      colar(fs);
+    });
+    const form = $("[data-form]");
+    form.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.items].some((i) => i.kind === "file")) { e.preventDefault(); form.classList.add("is-drop"); } });
+    form.addEventListener("dragleave", (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove("is-drop"); });
+    form.addEventListener("drop", (e) => { form.classList.remove("is-drop"); if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); colar(e.dataTransfer.files); } });
     /* rolagem: instantânea (smooth brigaria com a escrita a cada 22 ms); só acompanha se o usuário está no fim */
     const toEnd = () => { log.scrollTop = log.scrollHeight; };
     const hidden = () => floating && !st.open;
@@ -797,15 +850,24 @@
 
     /* ── envio ── */
     function send(text) {
-      const p = proj(), c = st.conv; text = (text || "").trim(); if (!p || !c || !text || c.busy) return;
+      const p = proj(), c = st.conv; text = (text || "").trim();
+      const meus = p ? atts.filter((a) => a.pid === p.id) : [];
+      if (meus.some((a) => a.st === "up")) return;   // ainda subindo: o botão fica desligado até terminar
+      const ax = meus.filter((a) => a.st === "ok");
+      if (!text && ax.length) text = ax.length > 1 ? "Imagens de referência." : "Imagem de referência.";
+      if (!p || !c || !text || c.busy) return;
+      const tirar = () => { meus.forEach((a) => atts.splice(atts.indexOf(a), 1)); drawAtts(); };
       if (LIVE()) {   // modo real: POST /messages; a mensagem aparece na hora e a resposta chega pelo SSE (com o núcleo ocupado, ela entra na fila)
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
         input.value = ""; c.draft = ""; st.stick = true;
-        AD.core.send(p.id, body, tierNow()).catch(() => {});
+        AD.core.send(p.id, body, tierNow(), ax.map((a) => a.caminho)).catch(() => {});
+        meus.forEach((a) => URL.revokeObjectURL(a.url)); tirar();
         fit(); return;
       }
       const ctx = ctxNow(), ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
+      if (ax.length) { m.anexos = ax.map((a) => a.caminho); m._thumbs = ax.map((a) => a.url); }
+      tirar();
       p.messages.push(m); input.value = ""; c.draft = ""; st.stick = true;
       if (!confirmEl.hidden) askNew(false);
       AD.account(p, { type: "me", chars: text.length });

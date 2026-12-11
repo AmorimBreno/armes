@@ -27,6 +27,7 @@ export interface ChainRequest {
   prompt: string;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
+  images?: { data: string; mimeType: string }[];
 }
 
 export interface AttemptLog {
@@ -149,6 +150,7 @@ export class ProviderChain {
           const res = await entry.provider.generate({
             system: req.system,
             prompt: req.prompt,
+            ...(req.images?.length ? { images: req.images } : {}),
             model: resolved.model,
             reasoning: resolved.reasoning,
             signal: req.signal,

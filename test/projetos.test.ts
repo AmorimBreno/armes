@@ -434,3 +434,33 @@ test("HTTP: rotas de projetos, SSE com Last-Event-ID, chave só local, saúde, b
     await srv.close();
   }
 });
+
+test("imagens coladas no chat: o chefe as vê junto do texto, os caminhos vão no pedido e a mensagem guarda os anexos", async () => {
+  const { m } = setup();
+  const p = m.create({ name: "Referências", kind: "web" });
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const a = m.salvarReferencia(p.id, { nome: "image.png", dados: PNG });
+  const b = m.salvarReferencia(p.id, { nome: "image.png", dados: PNG });
+  assert.notEqual(a.caminho, b.caminho, "duas coladas com o mesmo nome não se sobrescrevem");
+  const vistas: any[] = [];
+  const orig = Llm.prototype.run;
+  Llm.prototype.run = function (c: any) {
+    if (c.agent === "Commander-router") vistas.push(c);
+    return orig.call(this, c);
+  };
+  try {
+    const after = lastSeq(m, p.id);
+    m.send(p.id, "Use estas referências", undefined, undefined, [a.caminho, b.caminho]);
+    const me = m.view(p.id).messages.find((x) => x.from === "me");
+    assert.deepEqual(me?.anexos, [a.caminho, b.caminho]);
+    await waitFor(m, p.id, (e) => e.type === "message" && e.message.from === "ai" && !e.message.system, after);
+    assert.equal(vistas[0].images.length, 2);
+    assert.equal(vistas[0].images[0].mimeType, "image/png");
+    assert.match(vistas[0].prompt, new RegExp(`Imagens de referência coladas pelo usuário.*${a.caminho}.*ver_imagem`));
+  } finally {
+    Llm.prototype.run = orig;
+  }
+  assert.throws(() => m.send(p.id, "x", undefined, undefined, ["../fora.png"]), /referencias/);
+  assert.throws(() => m.send(p.id, "x", undefined, undefined, "referencias/a.png"), /lista/);
+  assert.throws(() => m.send(p.id, "x", undefined, undefined, ["referencias/nao-existe.png"]), /não consegui ler/);
+});

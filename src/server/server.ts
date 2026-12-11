@@ -385,7 +385,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         {
           exigeModelo();
           const b = await body();
-          json(res, 202, projects.send(id, b.text, b.bench, b.tier));
+          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos));
         }
         return true;
       case "decision":

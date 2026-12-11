@@ -52,6 +52,12 @@ import {
 } from "./types.js";
 
 /** Opções da `Session` além da config, do workflow, do modelo e do log. */
+/** Imagens coladas numa mensagem do chat: os caminhos (referencias/) e o conteúdo para o modelo ver. */
+export interface Anexos {
+  caminhos: string[];
+  images: { data: string; mimeType: string }[];
+}
+
 export interface SessionOptions {
   now?: () => number;
   /** pasta do projeto onde os agentes com ferramentas trabalham (padrão: `project` da config ou `.armes/projeto`) */
@@ -187,7 +193,7 @@ export class Session {
   /** espaços de trabalho dos agentes com ferramentas em andamento (troca de modo vale na hora) */
   private workspaces = new Map<Workspace, { fixed: boolean; writePaths?: string[] }>();
   /** mensagens que chegaram durante uma execução (atendidas em ordem quando ela termina) */
-  private queue: { id: string; text: string }[] = [];
+  private queue: { id: string; text: string; anexos?: Anexos }[] = [];
   /** sessão fixa (projetos) ou undefined (sessão principal) */
   private pinned?: string;
   private context?: () => string;
@@ -420,18 +426,20 @@ export class Session {
   /** nível do modelo com que o chefe responde no chat (seletor da caixa de texto); vale para as próximas mensagens */
   chatTier: Tier = "medium";
 
-  send(text: string, tier?: Tier): { queued: boolean; position?: number } {
+  send(text: string, tier?: Tier, anexos?: Anexos): { queued: boolean; position?: number } {
     const t = text.trim();
     if (!t) return { queued: false };
     if (tier) this.chatTier = tier;
     const id = randomUUID();
+    const ax = anexos?.caminhos.length ? anexos : undefined;
+    const doAnexo = ax ? { anexos: ax.caminhos } : {};
     if (this.busy) {
-      this.queue.push({ id, text: t });
-      this.emit({ type: "message", id, role: "user", text: t, queued: true });
+      this.queue.push({ id, text: t, ...(ax ? { anexos: ax } : {}) });
+      this.emit({ type: "message", id, role: "user", text: t, queued: true, ...doAnexo });
       return { queued: true, position: this.queue.length };
     }
-    this.emit({ type: "message", id, role: "user", text: t });
-    this.begin(() => this.handle(t));
+    this.emit({ type: "message", id, role: "user", text: t, ...doAnexo });
+    this.begin(() => this.handle(t, ax));
     return { queued: false };
   }
 
@@ -453,8 +461,8 @@ export class Session {
     if (this.busy) return;
     const next = this.queue.shift();
     if (!next) return;
-    this.emit({ type: "message", id: next.id, role: "user", text: next.text }); // mesmo id: sai da fila
-    this.begin(() => this.handle(next.text));
+    this.emit({ type: "message", id: next.id, role: "user", text: next.text, ...(next.anexos ? { anexos: next.anexos.caminhos } : {}) }); // mesmo id: sai da fila
+    this.begin(() => this.handle(next.text, next.anexos));
   }
 
   /** Começa o fluxo direto, sem passar pela conversa (usado pela CLI, onde tudo é tarefa). */
@@ -492,7 +500,7 @@ export class Session {
     for (const a of [...this.asks.values()]) a.settle("denied", "stop");
     this.decide({ kind: "reject" });
     const dropped = this.queue.splice(0);
-    for (const m of dropped) this.emit({ type: "message", id: m.id, role: "user", text: m.text, discarded: true });
+    for (const m of dropped) this.emit({ type: "message", id: m.id, role: "user", text: m.text, discarded: true, ...(m.anexos ? { anexos: m.anexos.caminhos } : {}) });
     return { discarded: dropped.length };
   }
 
@@ -689,9 +697,11 @@ export class Session {
   // ---------------------------------------------------------------- conversa e roteamento
 
   /** O Commander lê a mensagem: conversa (barato) ou abre o fluxo do workflow. */
-  private async handle(text: string) {
+  private async handle(text0: string, anexos?: Anexos) {
     this.abort = new AbortController();
     const history = this.convo.map((m) => `${m.role === "user" ? "Usuário" : this.chefe}: ${m.text}`).join("\n");
+    // imagens coladas: o modelo as vê nesta mensagem; os caminhos ficam no texto para repassar à bancada (e no histórico)
+    const text = anexos?.caminhos.length ? `${text0}\n\n(Imagens de referência coladas pelo usuário, gravadas no projeto: ${anexos.caminhos.join(", ")}. Ao pedir trabalho a uma bancada sobre elas, ponha esses caminhos no pedido: os agentes as abrem com ver_imagem.)` : text0;
     this.remember("user", text);
     const context = this.context?.() ?? "";
     const id = randomUUID();
@@ -712,6 +722,7 @@ export class Session {
         tier: this.chatTier,
         system: this.persona?.system?.() ?? ROUTER_SYSTEM,
         prompt: `${context ? `${context}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
+        ...(anexos?.images.length ? { images: anexos.images } : {}),
         demoTask: text,
         ...(context || this.persona ? { demoFacts: { ...(context ? { context } : {}), ...(this.persona ? { persona: this.persona.nome } : {}) } } : {}),
         signal: this.abort.signal,

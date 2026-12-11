@@ -472,9 +472,10 @@
   const core = {
     base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
-    async send(pid, text, tier) {
+    async send(pid, text, tier, anexos) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
       const m = { from: "me", t: text, local: true, ts: Date.now() };
+      if (anexos && anexos.length) m.anexos = anexos;   // imagens coladas (já em referencias/): o chefe as vê junto do texto
       if (tier) m.tier = tier;   // nível do modelo com que o chefe responde (seletor da caixa de texto)
       p.messages.push(m);
       AD.emit("messages", { projectId: pid, kind: "new", msg: m });
@@ -486,7 +487,7 @@
       think(p, "Pensando");
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const r = await call("POST", pathOf(pid, "/messages"), m.tier ? { text: m.t, tier: m.tier } : { text: m.t });
+        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}));
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
       } catch (e) {

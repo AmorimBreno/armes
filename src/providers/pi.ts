@@ -213,7 +213,14 @@ export class PiProvider implements Provider {
     const model = this.model(req.model);
     const context: Context = {
       systemPrompt: req.system,
-      messages: [{ role: "user", content: req.prompt, timestamp: Date.now() }],
+      messages: [
+        {
+          role: "user",
+          // imagens só vão a modelo com visão; sem visão, o texto já diz os caminhos
+          content: req.images?.length && model.input?.includes("image") ? [{ type: "text", text: req.prompt }, ...req.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))] : req.prompt,
+          timestamp: Date.now(),
+        },
+      ],
     };
     const options = this.options(model, req);
 
