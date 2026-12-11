@@ -193,6 +193,7 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-msg--ai p { margin: 0; }
 .ce-from { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-3); font-size: var(--fs-12); }
 .ce-from b { color: var(--ink); font-weight: 600; }
+.ce-from__face { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -3px; flex: none; }
 
 /* ── 9. composer com rodapé de uso ── */
 .ce-comp { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-3) var(--s-3) var(--s-2); display: grid; gap: var(--s-2); }

@@ -163,7 +163,7 @@
       think.para().section("Quem chamo");
       for (const w of "Um planejador para quebrar em passos, um pesquisador para a documentação do Pix, o implementador e o verificador para os testes.".split(" ")) { think.push(w + " "); await wait(45, my); }
       await wait(300, my); think.done(fast ? 3000 : undefined);
-      add(`<div class="ce-msg ce-msg--ai"><div class="ce-from"><b>Chefe</b><span>agora</span></div><p>Vou montar o checkout com Pix na bancada API. Chamei quatro agentes.</p></div>`); end();
+      add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}<p>Vou montar o checkout com Pix na bancada API. Chamei quatro agentes.</p></div>`); end();
       await wait(400, my);
       crew = E.crew(box(), { bench: "API", icon: "api", fase: "Pagamento", agents: [
         { id: "p", role: "planejador", task: "Quebrar o checkout em passos" },
@@ -196,7 +196,7 @@
       await wait(300, my);
       E.files(box(), [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/webhook-pix.ts", add: 54, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }]); end();
       await wait(400, my);
-      const s = add(`<div class="ce-msg ce-msg--ai"><div class="ce-from"><b>Chefe</b><span>agora</span></div></div>`);
+      const s = add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}</div>`);
       s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "code", k: "run" }, " passaram, e o ", { t: "Verificador", blob: "green", mood: "sleep" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
       await wait(500, my);
       E.ask(box(), { crumb: ["API", "Pagamento"], q: "Aceito cartão também?", ctx: "Cartão pede um provedor (Stripe ou Mercado Pago) e uma conta sua nele.", opts: [{ t: "Só Pix por agora", rec: true }, "Pix e cartão"], onAnswer: (t) => { const tr2 = E.trail(box(), { live: false }); tr2.add({ k: "done", who: "Você", verb: "respondeu", obj: t, time: "agora" }); end(); } }); end();

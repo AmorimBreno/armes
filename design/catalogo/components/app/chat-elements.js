@@ -6,6 +6,7 @@
    ChatEls.line(o)                                     -> HTML de uma linha: { k, who, color, verb, obj, open, code, time, out, mark }
    ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
    ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
+   ChatEls.from({ role, name, when })                 -> cabeça da mensagem: blob do papel + nome + quando
    ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, blob, agents, open })
    ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
@@ -154,20 +155,27 @@
   }
 
   /* grupo de agentes na frase: a forma de cada papel, um atrás do outro e um pouco ao lado (o primeiro na frente) */
+  /* retrato parado de um papel, como HTML em <span> (o retrato vem num <div>, que quebraria um <p>) */
+  function face(r, size, z) {
+    if (g.ArmesAgents && g.ArmesAgents.portrait) {
+      const p = g.ArmesAgents.portrait(r, { size, shadow: false }), s = document.createElement("span");
+      for (const at of p.attributes) s.setAttribute(at.name, at.value);
+      if (z != null) s.style.zIndex = z;
+      s.innerHTML = p.innerHTML;
+      return s.outerHTML;
+    }
+    const b = blobHTML((ROLE[r] || ROLE.chefe)[1], { size: Math.round(size * 0.66), shape: SHAPE[r], mood: "", chief: r === "chefe" });
+    return z != null ? b.replace('<span class="blob', `<span style="z-index:${z}" class="blob`) : b;
+  }
   function crowd(roles, size) {
-    const n = roles.length;
-    const one = (r, k) => {
-      const z = ` style="z-index:${n - k}"`;
-      if (g.ArmesAgents && g.ArmesAgents.portrait) {
-        /* o retrato vem num <div>; dentro de um <p> precisa ser <span>, senão o parágrafo quebra */
-        const p = g.ArmesAgents.portrait(r, { size, shadow: false }), s = document.createElement("span");
-        for (const at of p.attributes) s.setAttribute(at.name, at.value);
-        s.style.zIndex = n - k; s.innerHTML = p.innerHTML;
-        return s.outerHTML;
-      }
-      return blobHTML((ROLE[r] || ROLE.chefe)[1], { size: Math.round(size * 0.66), shape: SHAPE[r], mood: "" }).replace('<span class="blob', `<span${z} class="blob`);
-    };
-    return `<span class="ce-crowd" aria-hidden="true">${roles.map(one).join("")}</span>`;
+    return `<span class="ce-crowd" aria-hidden="true">${roles.map((r, k) => face(r, size, roles.length - k)).join("")}</span>`;
+  }
+
+  /* ── quem fala: o blob do papel ao lado do nome, na cabeça da mensagem ── */
+  function from(o) {
+    o = o || {};
+    const r = o.role || "chefe";
+    return `<div class="ce-from"><span class="ce-from__face" aria-hidden="true">${face(r, 26)}</span><b>${esc(o.name || (ROLE[r] || ROLE.chefe)[0])}</b>${o.when ? `<span>${esc(o.when)}</span>` : ""}</div>`;
   }
 
   /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */
@@ -240,5 +248,5 @@
     return { el: box };
   }
 
-  g.ChatEls = { line, trail, thinking, crew, say, files, ask, perm, composer, ROLE, ST };
+  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST };
 })(window);
