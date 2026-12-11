@@ -51,6 +51,9 @@
 .ce-line__t { min-width: 0; overflow-wrap: anywhere; }
 /* as linhas antigas apagam: a última do turno é a que importa */
 .ce-lines.is-live .ce-line:not(:last-child) { opacity: .62; transition: opacity var(--dur-3) var(--ease-out); }
+/* enquanto o turno corre, o que já foi perde a cor do agente: só a linha atual fica colorida */
+.ce-line > .ce-ic { transition: color var(--dur-3) var(--ease-out); }
+.ce-lines.is-live .ce-line:not(:last-child) > .ce-ic { color: var(--ink-3); }
 .ce-line--mark .ce-line__t { font-weight: 600; }
 .ce-line--mark .ce-verb { font-weight: 400; }
 .ce-line--warn { margin: var(--s-1) 0; padding-block: var(--s-2); border-radius: var(--r-control); background: var(--st-run-bg); }
@@ -208,5 +211,5 @@ button.ce-ent:hover { background: var(--surface-2); }
 
 @media (prefers-reduced-motion: reduce) {
   .ce-in { animation: none; }
-  .ce-trail__head .ce-chev, .ce-think__h .ce-chev, .ce-crew__bar i, .ce-lines.is-live .ce-line, .ce-ag__say { transition: none; }
+  .ce-trail__head .ce-chev, .ce-think__h .ce-chev, .ce-crew__bar i, .ce-lines.is-live .ce-line, .ce-line > .ce-ic, .ce-ag__say { transition: none; }
 }
