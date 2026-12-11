@@ -107,6 +107,8 @@ export interface BenchAgent {
   color: string;
   state: "idle" | "working" | "waiting" | "done" | "error";
   task: string;
+  /** papel do agente na definição da bancada (planejador, implementador, verificador, pesquisador, revisor): o chat desenha o blob dele */
+  role?: string;
 }
 
 export interface BenchRow {

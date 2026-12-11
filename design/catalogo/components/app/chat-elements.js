@@ -1,4 +1,4 @@
-/* Armes · ChatEls: elementos do chat do chefe do projeto (estudo; o chat real adota depois).
+/* Armes · ChatEls: elementos do chat do chefe do projeto (o chat real, global-chat.js, usa no modo com núcleo).
    Requer: shared/icons.js, harness/harness.js (Hz). Opcionais: agents/agents-kit.js (ArmesAgents, blobs animados), app/file-icons.js.
    Cada função monta num contêiner e devolve um controle pequeno; nada aqui fala com o núcleo (a página de estudo simula os eventos).
 
@@ -11,7 +11,9 @@
    ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
    ChatEls.perm(el, { role, who, cmd, why, onAnswer }) -> pedido de permissão (com o blob de quem pede)
-   ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso */
+   ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso
+   Ponte com o núcleo: ChatEls.toolLine(evento tool, { name, role }) -> linha; ChatEls.roleOf(agente da bancada) -> papel;
+   ChatEls.AST[estado do agente da bancada] -> estado do blob; ChatEls.faceHTML(papel, px); ChatEls.crumbHTML([...]) */
 (function (g) {
   const { ico, esc, blobHTML } = g.Hz;
   const reduce = () => g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,6 +56,8 @@
       add(l) { n++; if (l.k === "write" && l.obj) files.add(l.obj); const li = node(line(l)); list.appendChild(li); enter(li); return li; },
       finish(o2) {
         o2 = o2 || {};
+        if (o2.n != null) n = o2.n;   // o chat real pode desenhar só as últimas linhas: o total vem de fora
+        if (o2.files != null) files = { size: o2.files };
         const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
         const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
         box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span><span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span><span>${dur}</span>`;
@@ -139,9 +143,10 @@
         o2 = o2 || {};
         Object.values(blobs).forEach((b) => b.destroy());
         const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
-        const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+        const dur = o2.ms === null ? "" : " · " + (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);   // ms: null = tempo desconhecido
+        const n = agents.length, fim = o2.label || (n === 1 ? "1 agente terminou" : `${n} agentes terminaram`);
         box.className = "ce-crew ce-crew--done";
-        box.innerHTML = `<span class="ce-stack" aria-hidden="true"></span><span><b>${agents.length} agentes terminaram</b> <small>· bancada ${esc(o.bench)} · ${dur}</small></span><button class="ce-link" type="button" data-open="agentes">Ver agentes</button>`;
+        box.innerHTML = `<span class="ce-stack" aria-hidden="true"></span><span><b>${esc(fim)}</b> <small>· bancada ${esc(o.bench)}${dur}</small></span><button class="ce-link" type="button" data-open="agentes">Ver agentes</button>`;
         /* a forma de verdade de cada papel (retrato parado do motor dos blobs), lado a lado e um pouco sobrepostos */
         const stack = box.querySelector(".ce-stack");
         agents.forEach((a) => {
@@ -156,9 +161,9 @@
 
   /* grupo de agentes na frase: a forma de cada papel, um atrás do outro e um pouco ao lado (o primeiro na frente) */
   /* retrato parado de um papel, como HTML em <span> (o retrato vem num <div>, que quebraria um <p>) */
-  function face(r, size, z) {
+  function face(r, size, z, state) {
     if (g.ArmesAgents && g.ArmesAgents.portrait) {
-      const p = g.ArmesAgents.portrait(r, { size, shadow: false }), s = document.createElement("span");
+      const p = g.ArmesAgents.portrait(r, { size, shadow: false, state }), s = document.createElement("span");
       for (const at of p.attributes) s.setAttribute(at.name, at.value);
       if (z != null) s.style.zIndex = z;
       s.innerHTML = p.innerHTML;
@@ -198,8 +203,11 @@
     const n = list.length;
     const box = node(`<section class="ce-files" aria-label="Arquivos alterados neste turno"><div class="ce-files__h">${ico("file", 14)}<span><b>${n}</b> ${n === 1 ? "arquivo alterado" : "arquivos alterados"}</span><button class="ce-link" type="button" data-open="todos">Abrir todos</button></div><ul>${list.map((f) => {
       const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "", name = f.path.slice(dir.length);
-      const diff = f.novo ? `<span class="is-new">novo</span><span class="is-add">+${f.add}</span>` : `<span class="is-add">+${f.add}</span><span class="is-del">−${f.del}</span>`;
-      return `<li><button class="ce-file" type="button" data-open="${esc(f.path)}" aria-label="Abrir ${esc(f.path)}: ${f.novo ? "novo, " : ""}${f.add} linhas a mais${f.novo ? "" : ", " + f.del + " a menos"}">${fico(f.path, 22)}<span class="ce-file__p"><span>${esc(dir)}</span>${esc(name)}</span><span class="ce-diff" aria-hidden="true">${diff}</span><span class="ce-file__go" aria-hidden="true">${ico("chevron-right", 14)}</span></button></li>`;
+      /* sem contagem de linhas (o núcleo ainda não manda): só "novo" ou "editado" */
+      const counted = f.add != null;
+      const diff = !counted ? `<span class="${f.novo ? "is-new" : "is-edit"}">${f.novo ? "novo" : "editado"}</span>` : f.novo ? `<span class="is-new">novo</span><span class="is-add">+${f.add}</span>` : `<span class="is-add">+${f.add}</span><span class="is-del">−${f.del}</span>`;
+      const lbl = !counted ? (f.novo ? "novo" : "editado") : `${f.novo ? "novo, " : ""}${f.add} linhas a mais${f.novo ? "" : ", " + f.del + " a menos"}`;
+      return `<li><button class="ce-file" type="button" data-open="${esc(f.path)}" aria-label="Abrir ${esc(f.path)}: ${lbl}">${fico(f.path, 22)}<span class="ce-file__p"><span>${esc(dir)}</span>${esc(name)}</span><span class="ce-diff" aria-hidden="true">${diff}</span><span class="ce-file__go" aria-hidden="true">${ico("chevron-right", 14)}</span></button></li>`;
     }).join("")}</ul></section>`);
     el.appendChild(enter(box));
     return { el: box };
@@ -249,5 +257,25 @@
     return { el: box };
   }
 
-  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST };
+  /* ── ponte com o núcleo ── */
+  /* agente da bancada sem papel (núcleo antigo): a cor que o núcleo deu vira o papel mais provável */
+  const COLOR_ROLE = { blue: "planejador", orange: "implementador", green: "verificador", brown: "pesquisador", violet: "revisor", gray: "revisor" };
+  const roleOf = (a) => (a && ROLE[a.role] ? a.role : (a && COLOR_ROLE[a.color]) || "implementador");
+  /* estado do agente da bancada (núcleo) → estado do blob */
+  const AST = { working: "coding", waiting: "attention", done: "done", error: "error", idle: "idle" };
+  const TOOL = { read_file: ["read", "leu"], list_dir: ["read", "listou"], write_file: ["write", "escreveu"], edit_file: ["write", "editou"], bash: ["run", "rodou"] };
+  /* evento "tool" do núcleo ({ name, status, path, cmd, out, ms }) → linha de ação; who = { name, role } de quem fez */
+  function toolLine(e, who) {
+    const v = TOOL[e.name] || ["run", "usou " + e.name], role = who && who.role, c = role && ROLE[role] ? ROLE[role][1] : null;
+    const o = { k: v[0], verb: v[1], who: who ? who.name : "", color: c && c !== "ink" ? c : null };
+    if (e.name === "bash") o.code = e.cmd || "um comando";
+    else if (e.path) { o.obj = e.path; if (e.name !== "list_dir") o.open = "f:" + e.path; }
+    else if (e.name === "list_dir") o.obj = "a pasta do projeto";
+    if (e.status === "error") { o.k = "error"; if (e.out) o.out = e.out; else o.tail = "· falhou"; }
+    else if (e.status === "denied") { o.k = "denied"; o.tail = "· negado"; }
+    if (e.ms >= 1000) o.time = Math.round(e.ms / 1000) + " s";
+    return o;
+  }
+
+  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML };
 })(window);

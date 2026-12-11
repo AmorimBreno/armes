@@ -158,7 +158,7 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-diff { display: inline-flex; gap: var(--s-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; font-weight: 600; }
 .ce-diff .is-add { color: var(--st-done-fg); }
 .ce-diff .is-del { color: var(--st-error-fg); }
-.ce-diff .is-new { color: var(--ink-2); font-weight: 500; }
+.ce-diff .is-new, .ce-diff .is-edit { color: var(--ink-2); font-weight: 500; }
 .ce-file__go { color: var(--ink-3); display: inline-flex; }
 
 /* ── 6. pergunta com origem (caminho no topo, pergunta num painel interno) ── */

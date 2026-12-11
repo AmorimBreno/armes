@@ -2,7 +2,11 @@
    O chat global de verdade (fora dos projetos, consulta os chefes) é outro módulo: global-panel.js (ArmesGlobal).
    Sem núcleo (protótipo), a IA é mockada por palavras-chave.
    Requer: app/app-data.js. Usa se existirem: shared/icons.js (ArmesIcons), agents/agents-kit.js (ArmesAgents, blob do
-   assistente), diagrams/diagram-embed.js (DiagramEmbed, mini prévia). CSS: global-chat.css.
+   assistente), diagrams/diagram-embed.js (DiagramEmbed, mini prévia), app/chat-elements.js (ChatEls: abertura do projeto,
+   cabeça das mensagens com o blob do chefe, linhas de ação, agentes das bancadas, arquivos do turno, permissão e caminho
+   das perguntas). CSS: global-chat.css (+ chat-elements.css).
+   mount(..., { noBlob }): sem o blob no cabeçalho (a tela de chat do projeto mostra o chefe nas mensagens).
+   Eventos: emite 'open-tab' ({ projectId, id: 'b:'|'f:'|'tree'|... }) quando se clica num arquivo, bancada ou agentes no chat.
 
    GlobalChat.mount(el, { mode: 'docked'|'floating', getContext, onClose, trigger })
      -> { el, open, close, toggle, focus, isOpen, setProject, destroy }
@@ -39,6 +43,10 @@
   /* resposta da IA: markdown seguro (markdown.js); sem o módulo, texto simples */
   const mdOf = (t) => (g.ArmesMarkdown ? g.ArmesMarkdown.render(t, { headings: false }) : "<p>" + esc(t) + "</p>");
   const plural = (n, a, b) => n + " " + (n === 1 ? a : b);
+  const CE = () => g.ChatEls || null;
+  const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const TRAIL_MAX = 80;   // turno antigo: desenha só as últimas linhas (o resumo conta todas)
   const STICK_PX = 48;   // a menos de 48 px do fim, a rolagem acompanha a resposta
   let seq = 0;
 
@@ -167,10 +175,11 @@
 
     /* blob do assistente: pensando enquanto espera, digitando (teclado) enquanto escreve */
     let blob = null;
-    const blobOn = () => { if (!blob && g.ArmesAgents) { try { blob = g.ArmesAgents.create("chefe", { mount: $("[data-blob]") }); } catch (e) { blob = null; } } };
+    const blobOn = () => { if (!blob && !o.noBlob && g.ArmesAgents) { try { blob = g.ArmesAgents.create("chefe", { mount: $("[data-blob]") }); } catch (e) { blob = null; } } };
     /* fechado/oculto: destrói o blob (o laço global do kit anima tudo que existe) */
     const blobOff = () => { if (blob) { try { blob.destroy(); } catch (e) {} blob = null; } };
-    if (!floating) blobOn();
+    if (o.noBlob) $("[data-blob]").remove();
+    if (!floating && !o.noBlob) blobOn();
     const mood = (s) => { if (blob) try { blob.setState(s); } catch (e) {} };
 
     const proj = () => AD.get(st.pid);
@@ -199,13 +208,35 @@
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     const sigOf = (m) => (m.ask ? m.ask.picked || "" : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
     const benchName = (bid) => { const p = proj(), b = p && bid && p.benches.find((x) => x.id === bid); return b ? b.name : ""; };
+    /* de onde vem a pergunta: "API › Pagamento" (bancada e fase), quando é de uma bancada */
+    function crumbOf(m) {
+      const E = CE(), p = proj(), b = p && m.bench && p.benches.find((x) => x.id === m.bench);
+      return E && b ? '<span class="ce gask__crumb">' + E.crumbHTML([b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : [])) + "</span>" : "";
+    }
+    /* pedido de permissão ainda sem resposta: quem pede aparece em pessoa (o blob do papel, precisando de você), com o comando exato */
+    function permHtml(m, pop) {
+      const a = m.ask, E = CE(), p = proj(), b = p && m.bench && p.benches.find((x) => x.id === m.bench);
+      const ag = b && (b.agents.find((x) => x.state === "waiting") || b.agents.find((x) => x.state === "working") || b.agents[0]);
+      const role = ag ? E.roleOf(ag) : "chefe", who = ag ? E.ROLE[role][0] : "O chefe";
+      const mm = /^Permitir\s+([\w-]+)(?:\s+em\s+([\s\S]+?)|:\s*([\s\S]+?))?\?$/.exec(a.q || "") || [];
+      const tool = mm[1] || "", target = mm[2] || mm[3] || "";
+      const verb = tool === "bash" ? "quer rodar um comando" : /write|edit/.test(tool) ? "quer gravar um arquivo" : tool === "read_file" ? "quer ler um arquivo" : "pede permissão";
+      const why = (/\(([^()]+)\)\.?\s*$/.exec(m.t || "") || [])[1] || "";
+      const crumb = b ? [b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : []) : ["Chat do projeto"];
+      const yes = a.opts[0] || "Permitir", no = a.opts[1] || "Negar";
+      return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' + E.crumbHTML(crumb) +
+        '<div class="ce-ask__in"><div class="ce-perm__h"><span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span><span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + verb + "</span></span></div>" +
+        (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(a.q) + "</p>") + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + "</div>" +
+        '<div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-perm="' + esc(yes) + '">' + esc(yes) + '</button><button class="ce-btn" type="button" data-perm="' + esc(no) + '">' + esc(no) + "</button></div></section>";
+    }
     function askHtml(m, pop) {
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
+      if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
       if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
       /* cartão de fase: resumo da entrega e o parecer do verificador (recolhido) antes das opções */
       const extra = (a.resumo ? '<div class="gask__sum md">' + mdOf(a.resumo) + "</div>" : "") +
         (a.parecer ? '<details class="gask__rev"><summary>' + ico("check", 14) + "Parecer do verificador de design</summary>" + '<div class="md">' + mdOf(a.parecer) + "</div></details>" : "");
-      const head = '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q) + "</span>" + extra;
+      const head = (a.picked ? "" : crumbOf(m)) + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q) + "</span>" + extra;
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
       if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
       const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
@@ -226,9 +257,12 @@
         else if (m.discarded) st = '<span class="gm__st">Descartada ao parar</span>';
         return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
       }
-      const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>" : "";
+      /* quem fala: a bancada (ícone e nome) ou o chefe do projeto (o blob dele ao lado do nome) */
+      const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>"
+        : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from({ role: "chefe", name: "Chefe" }) + "</div>" : "";
       if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
-      let h = from + (m.t ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(m.t) + "</p>" : '<div class="gm__t md">' + mdOf(m.t) + "</div>") : "");
+      const permOpen = m.ask && m.ask.kind === "permission" && !m.ask.picked && CE();   // o cartão de permissão já diz quem pede e por quê
+      let h = from + (m.t && !permOpen ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(m.t) + "</p>" : '<div class="gm__t md">' + mdOf(m.t) + "</div>") : "");
       if (m.diagram) {
         const dg = findDiagram(m.diagram);
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
@@ -287,6 +321,127 @@
       });
     }
 
+    /* ── atividade entre as mensagens (modo real): o que as ferramentas e os agentes das bancadas fizeram, agrupado pelo horário
+       (cada grupo fica depois da última mensagem anterior a ele). O último grupo, com o projeto trabalhando, fica vivo; os outros
+       recolhem num resumo ("12 ações · 3 arquivos · 41 s") e mostram os arquivos do turno. ── */
+    const acts = new Map();   // chave do grupo (id da mensagem antes dele, ou "^") -> { el, trail, n, done, crews }
+    const mts = (m) => m.ts || m._lts || (m._lts = Date.now());
+    const mkey = (m, i) => m.id || "i" + i;
+    function groupsOf(p) {
+      const ev = (p._chat && p._chat.ev) || [], msgs = p.messages, out = new Map(), lastOf = new Map();
+      let mi = 0, key = "^";
+      ev.forEach((e) => {
+        while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { key = mkey(msgs[mi], mi); mi++; }
+        let gp = out.get(key);
+        if (!gp) out.set(key, (gp = { key, tools: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
+        gp.t1 = e.ts;
+        if (e.kind === "tool") {
+          gp.tools.push(e);
+          if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
+        } else {
+          gp.benches.set(e.bench.id, e.bench); lastOf.set(e.bench.id, key);
+          const bt = gp.btime.get(e.bench.id); if (bt) bt[1] = e.ts; else gp.btime.set(e.bench.id, [e.ts, e.ts]);
+        }
+      });
+      /* o cartão de uma bancada fica só no último grupo em que ela aparece (ela seguiu trabalhando depois da resposta) */
+      out.forEach((gp) => gp.benches.forEach((b, bid) => { if (lastOf.get(bid) !== gp.key) gp.benches.delete(bid); }));
+      return out;
+    }
+    function whoOf(e, gp) {
+      const E = CE(); if (!e.bench) return { name: "Chefe", role: "chefe" };
+      const p = proj(), snap = gp.benches.get(e.bench) || (p && p.benches.find((b) => b.id === e.bench));
+      const a = snap && (snap.agents || []).find((x) => x.id === e.agent);
+      if (a) { const r = E.roleOf(a); return { name: E.ROLE[r][0], role: r }; }
+      return { name: (snap && snap.name) || "Bancada", role: null };
+    }
+    function crewOf(v, b, live, bt) {
+      const E = CE(); if (!b.agents || !b.agents.length) return;
+      const running = live && (b.state === "running" || b.state === "waiting");
+      const ids = b.agents.map((a) => a.id).join(",");
+      let c = v.crews.get(b.id);
+      if (c && (c.ids !== ids || (c.done && running))) { c.ctl.destroy(); c.el.remove(); v.crews.delete(b.id); c = null; }
+      if (!c) {
+        const host = document.createElement("div"); host.dataset.bench = b.id; v.el.querySelector("[data-crews]").appendChild(host);
+        const agents = b.agents.map((a) => { const r = E.roleOf(a); return { id: a.id, role: r, name: E.ROLE[r][0], state: E.AST[a.state] || "idle", task: a.task }; });
+        c = { ids, el: host, ctl: E.crew(host, { bench: b.name, icon: b.icon, fase: b.fase, agents }), done: false };
+        v.crews.set(b.id, c);
+      } else if (!c.done) b.agents.forEach((a) => c.ctl.set(a.id, E.AST[a.state] || "idle", a.task));
+      if (!running && !c.done) {
+        c.done = true;
+        /* como terminou: todos concluídos, algum com erro, ou parou no meio */
+        const st = b.agents.map((a) => a.state), n = st.length;
+        const label = st.some((s) => s === "error") ? "Um agente parou com erro" : st.every((s) => s === "done") ? null : n === 1 ? "1 agente parou" : n + " agentes pararam";
+        c.ctl.done({ ms: bt && bt[1] > bt[0] ? bt[1] - bt[0] : null, label });
+      }
+    }
+    function dropAct(v) { v.crews.forEach((c) => c.ctl.destroy()); v.el.remove(); }
+    function actNode(gp, live) {
+      const E = CE(); let v = acts.get(gp.key);
+      if (v && v.done && live) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo
+      if (!v) {
+        const el = document.createElement("div"); el.className = "gm-act ce";
+        el.innerHTML = '<div class="gm-act__crews" data-crews></div><div data-trail></div><div data-files></div>';
+        v = { el, trail: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
+      }
+      v.crews.forEach((c, bid) => { if (!gp.benches.has(bid)) { c.ctl.destroy(); c.el.remove(); v.crews.delete(bid); } });   // a bancada passou para um grupo mais novo
+      gp.benches.forEach((b, bid) => crewOf(v, b, live, gp.btime.get(bid)));
+      if (gp.tools.length) {
+        if (!v.trail) { v.trail = E.trail(v.el.querySelector("[data-trail]"), { live }); if (!live) v.n = Math.max(0, gp.tools.length - TRAIL_MAX); }
+        for (; v.n < gp.tools.length; v.n++) { const e = gp.tools[v.n]; v.trail.add(E.toolLine(e, whoOf(e, gp))); }
+      }
+      if (!live && !v.done) {
+        v.done = true;
+        if (v.trail) v.trail.finish({ ms: Math.max(1000, gp.t1 - gp.t0), n: gp.tools.length, files: gp.files.size });
+        if (gp.files.size) E.files(v.el.querySelector("[data-files]"), [...gp.files].map(([path, novo]) => ({ path, novo })));
+      }
+      return v.el;
+    }
+
+    /* ── abertura do projeto (conversa vazia): o chefe ao lado do dia e uma frase com o estado das bancadas ── */
+    let hello = null, helloSig = "";
+    function opening(p) {
+      const E = CE(), now = new Date(), h = now.getHours();
+      const parts = [(h < 12 ? "Bom dia." : h < 18 ? "Boa tarde." : "Boa noite.") + " "];
+      const ent = (b) => ({ t: b.name, icon: b.icon || "bench", open: "b:" + b.id });
+      const wait = p.benches.filter((b) => b.state === "waiting"), run = p.benches.filter((b) => b.state === "running");
+      const join = (arr) => arr.reduce((acc, b, i) => acc.concat(i ? [i === arr.length - 1 ? " e a " : ", a "] : [], [ent(b)]), []);
+      if (wait.length) parts.push("A ", ...join(wait), wait.length === 1 ? " está esperando você. " : " estão esperando você. ");
+      run.slice(0, 2).forEach((b) => {
+        const ag = b.agents.filter((a) => a.state === "working" || a.state === "waiting");
+        parts.push("A ", ent(b), ag.length ? " segue com " : " está trabalhando. ");
+        if (ag.length) parts.push({ t: plural(ag.length, "agente", "agentes"), agents: ag.slice(0, 4).map(E.roleOf) }, ". ");
+      });
+      if (!wait.length && !run.length) parts.push(p.benches.length ? "Nenhuma bancada está rodando agora. " : "O projeto ainda não tem bancadas. ");
+      const nf = p.benches.reduce((n, b) => n + b.files.length, 0);
+      if (nf) parts.push("Até aqui: ", { t: plural(nf, "arquivo", "arquivos"), icon: "file", k: "write", open: "tree" }, " escritos.");
+      const cost = p.cost && p.cost.total ? " · US$ " + p.cost.total.toFixed(2).replace(".", ",") : "";
+      return '<div class="ce gc-open"><div class="ce-say__date"><span class="ce-say__who" data-hello></span><b>' + DIAS[now.getDay()] + '</b><span class="ce-say__when">' + now.getDate() + " de " + MESES[now.getMonth()] + "<br>" + now.getFullYear() + "</span></div>" +
+        E.say(parts) + '<p class="gc-open__hint">Peça um plano, uma explicação ou uma mudança.' + esc(cost) + "</p></div>";
+    }
+    function paintEmpty(p) {
+      const E = CE();
+      if (!E || !p) { emptyEl.className = "gc-empty"; return false; }
+      const html = opening(p);
+      if (html === helloSig && emptyEl.firstChild) return true;
+      helloSig = html; if (hello) { hello.destroy(); hello = null; }
+      emptyEl.className = "gc-empty gc-empty--open"; emptyEl.innerHTML = html;
+      const m = emptyEl.querySelector("[data-hello]");
+      if (g.ArmesAgents) { try { hello = g.ArmesAgents.create("chefe", { mount: m, size: 56, decorative: true }); } catch (e) { hello = null; } }
+      else m.innerHTML = E.faceHTML("chefe", 56);
+      return true;
+    }
+    function dropHello() { if (hello) { hello.destroy(); hello = null; } helloSig = ""; }
+
+    /* "Pensando · 4 s" enquanto o núcleo não começa a escrever */
+    let thinkT0 = 0, thinkTimer = 0;
+    function paintTyping(txt) {
+      if (!txt) { thinkT0 = 0; clearInterval(thinkTimer); thinkTimer = 0; return; }
+      if (!thinkT0) { thinkT0 = Date.now(); clearInterval(thinkTimer); thinkTimer = setInterval(() => { if (st.dead || !typEl.isConnected) { paintTyping(null); return; } paintTyping(typEl.dataset.t); }, 1000); }
+      const s = Math.floor((Date.now() - thinkT0) / 1000);
+      typEl.dataset.t = txt;
+      typEl.innerHTML = '<span class="gc-typing__spark" aria-hidden="true">' + ico("sparkle", 14) + "</span><span>" + esc(txt) + (s >= 1 ? " · " + s + " s" : "") + "</span>";
+    }
+
     function render(quiet) {
       if (st.dead) return;
       if (floating && !st.open) { st.dirty = true; return; }
@@ -295,11 +450,21 @@
       if (!(st.conv && st.conv.live != null)) liveEl = liveText = null;
       const p = proj(), c = st.conv, msgs = p ? p.messages : [], want = [];
       const lt = liveTyping();
+      const keep = new Set();
       if (LIVE()) {
-        if (!msgs.length && !lt) { emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>"; want.push(emptyEl); }
-        else { msgs.forEach((m) => want.push(nodeFor(m))); if (lt) { typEl.textContent = lt; want.push(typEl); } }
+        const gs = p && CE() ? groupsOf(p) : new Map();
+        const lastKey = msgs.length ? mkey(msgs[msgs.length - 1], msgs.length - 1) : "^", busy = !!(p && AD.core.busy(p.id));
+        const act = (k) => { const gp = gs.get(k); if (gp && (gp.tools.length || gp.benches.size)) { want.push(actNode(gp, busy && k === lastKey)); keep.add(k); } };
+        if (!msgs.length && !lt && !gs.size) {
+          if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>";
+          want.push(emptyEl);
+        } else {
+          act("^"); msgs.forEach((m, i) => { want.push(nodeFor(m)); act(mkey(m, i)); });
+          if (lt) { paintTyping(lt); want.push(typEl); }
+        }
+        if (!lt) paintTyping(null);
       } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
-        emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
+        if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
         want.push(emptyEl);
       } else {
         msgs.forEach((m) => want.push(nodeFor(m)));
@@ -307,6 +472,8 @@
         if (c.live != null) { want.push(liveNode()); liveText.data = c.live; }
       }
       patch(want);
+      if (!emptyEl.isConnected) dropHello();
+      acts.forEach((v, k) => { if (!keep.has(k)) { dropAct(v); acts.delete(k); } });
       const alive = new Set(msgs); els.forEach((el, m) => { if (!alive.has(m)) els.delete(m); });
       st.ready = was;
       previews();
@@ -427,9 +594,29 @@
     }
 
     /* ── eventos da interface ── */
+    /* arquivo, bancada ou agentes citados no chat abrem a aba no painel (quem hospeda escuta 'open-tab') */
+    function openFrom(v, x) {
+      const p = proj(); if (!p || !v) return;
+      let id = v;
+      if (v === "todos") id = "tree";
+      else if (v === "agentes") { const b = x.closest("[data-bench]"); if (!b) return; id = "b:" + b.dataset.bench; }
+      else if (!/^(b|f|d|a):|^(tree|summary)$/.test(v)) id = "f:" + v;
+      AD.emit("open-tab", { projectId: p.id, id });
+    }
+    root.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches('.ce [role="link"][data-open]')) { e.preventDefault(); e.target.click(); }
+    });
     root.addEventListener("click", (e) => {
       const t = e.target, p = proj(), c = st.conv;
       let x;
+      if ((x = t.closest(".ce [data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
+      if ((x = t.closest("[data-perm]"))) {
+        const m = msgOf(x); if (!p || !m || !m.ask) return;
+        x.closest(".ce-acts").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        if (LIVE()) AD.core.decide(p.id, m, x.dataset.perm).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); x.closest(".ce-acts").querySelectorAll("button").forEach((b) => { b.disabled = false; }); });
+        else { m.ask.picked = x.dataset.perm; render(); }
+        return;
+      }
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
       if ((x = t.closest("[data-retry]")) && LIVE()) { const m = msgOf(x); if (p && m) { x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); } return; }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
@@ -521,6 +708,12 @@
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
+      /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
+      let actRaf = 0;
+      offLive.push(AD.on("act", (d) => {
+        if (!mine(d) || actRaf) return;
+        actRaf = requestAnimationFrame(() => { actRaf = 0; if (st.dead) return; if (hidden()) { st.dirty = true; return; } render(); if (st.stick) toEnd(); });
+      }), () => cancelAnimationFrame(actRaf));
       offLive.push(AD.on("projects", () => { if (!st.dead && proj()) head(); }));
     }
 
@@ -559,7 +752,7 @@
       setProject(id) {
         const pid = pickProject(id);
         if (st.conv && pid === st.pid) { head(); fit(); return; }
-        askNew(false); detach(); clearEmbeds(); els.clear(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
+        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); paintTyping(null); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
         const p = proj();
         if (p) { ensurePending(p); st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
         else input.value = "";
@@ -574,7 +767,7 @@
         st.dead = true; st.timers.forEach(clearTimeout); st.timers = [];
         if (st.raf) cancelAnimationFrame(st.raf);
         if (ro) ro.disconnect();
-        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds();
+        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); paintTyping(null);
         if (blob) try { blob.destroy(); } catch (e) {}
         root.remove();
       }

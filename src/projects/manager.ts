@@ -1278,7 +1278,10 @@ export class ProjectManager {
             this.saveBench(pid, b);
           }
         }
-        this.emit(pid, { type: "tool", ...(bid ? { bench: bid } : {}), name: e.name, status: e.status, ...(e.path ? { path: e.path } : {}), ms: e.ms });
+        // o chat desenha uma linha de ação por evento: quem fez (agent), o comando (bash) e, se falhou, a última linha da saída
+        const cmd = e.name === "bash" && typeof e.args?.command === "string" ? clip(String(e.args.command).replace(/\s+/g, " ").trim(), 160) : undefined;
+        const out = e.status === "error" && typeof e.output === "string" ? clip(String(e.output).trim().split(/\r?\n/).filter((l: string) => l.trim()).pop() ?? "", 200) : undefined;
+        this.emit(pid, { type: "tool", ...(bid ? { bench: bid } : {}), ...(e.agentId ? { agent: e.agentId } : {}), name: e.name, status: e.status, ...(e.path ? { path: e.path } : {}), ...(cmd ? { cmd } : {}), ...(out ? { out } : {}), ms: e.ms });
         break;
       }
       case "agent": {
@@ -1816,7 +1819,9 @@ export class ProjectManager {
     if (a.status === "done") this.live(pid).saidas.set(bid, a.output ?? "");
     const b = this.bench(pid, bid);
     const def = this.defOf(b);
-    const idx = Math.max(0, def?.agentes.findIndex((x) => a.name.endsWith(`· ${x.id}`)) ?? 0);
+    const found = def?.agentes.findIndex((x) => a.name.endsWith(`· ${x.id}`)) ?? -1;
+    const idx = Math.max(0, found);
+    const role = found >= 0 ? def?.agentes[found]?.papel : undefined;
     const state: BenchAgent["state"] =
       a.status === "running" ? "working" : a.status === "waiting" ? "waiting" : a.status === "done" ? "done" : a.status === "error" ? "error" : "idle";
     const task =
@@ -1831,7 +1836,7 @@ export class ProjectManager {
             : a.status === "error"
               ? clip(a.error ?? "Erro", 120)
               : "Parado";
-    const ag: BenchAgent = { id: a.id, color: COLORS[idx % COLORS.length], state, task };
+    const ag: BenchAgent = { id: a.id, color: COLORS[idx % COLORS.length], state, task, ...(role ? { role } : {}) };
     const i = b.agents.findIndex((x) => x.id === a.id);
     if (i >= 0 && JSON.stringify(b.agents[i]) === JSON.stringify(ag)) return;
     // o agente "inicial" (antes do núcleo dar o id da execução) é trocado pelo real

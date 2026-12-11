@@ -259,6 +259,23 @@
 
   /* ───────── eventos do SSE ───────── */
   const chatOf = (p) => p._chat || (p._chat = { thinking: null });
+  /* atividade do projeto, na ordem do SSE (o histórico chega ao abrir): ferramentas e agentes das bancadas, com o horário do núcleo.
+     O chat agrupa entre as mensagens pelo horário (global-chat.js): linhas de ação, cartão dos agentes e arquivos do turno. */
+  const ACT_MAX = 4000;
+  function actPush(p, ev) {
+    const c = chatOf(p), l = c.ev || (c.ev = []);
+    l.push(ev); if (l.length > ACT_MAX) l.splice(0, l.length - ACT_MAX);
+    AD.emit("act", { projectId: p.id });
+  }
+  /* retrato da bancada só quando os agentes ou o estado mudam (o progresso sozinho não interessa ao chat) */
+  function actBench(p, b, ts) {
+    const c = chatOf(p), last = c._bsig || (c._bsig = {});
+    const agents = (b.agents || []).map((a) => ({ id: a.id, color: a.color, role: a.role, state: a.state, task: a.task }));
+    const sig = b.state + "|" + JSON.stringify(agents);
+    if (last[b.id] === sig) return; last[b.id] = sig;
+    if (!agents.length && !(c.ev || []).some((x) => x.kind === "bench" && x.bench.id === b.id)) return;
+    actPush(p, { kind: "bench", ts, bench: { id: b.id, name: b.name, icon: b.icon, state: b.state, fase: b.fase && b.fase.nome, agents } });
+  }
   function think(p, text) { const c = chatOf(p); if (c.thinking === text) return; c.thinking = text; AD.emit("messages", { projectId: p.id, kind: "state" }); }
   const benchBusy = (p) => p.benches.some((b) => b.state === "running");
   const NOTICE = {
@@ -316,6 +333,7 @@
         const files = prev ? prev.files.length : 0;
         const b = mergeBench(p, e.bench, true);
         if (b.files.length !== files || b.state === "done") refreshTree(pid);
+        actBench(p, b, e.ts || Date.now());
         AD.emit("bench", { projectId: pid, benchId: b.id });
         AD.emit("projects", p);
         return;
@@ -334,6 +352,7 @@
         return;
       case "tool":
         if (e.status === "ok" || e.path) refreshTree(pid);
+        if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
         return;
       case "artefato": {
         /* artefato HTML apresentado ou com versão nova: atualiza a lista do projeto e avisa ('artefato': aba, peça do quadro, modal aberto) */

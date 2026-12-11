@@ -140,7 +140,7 @@
       const c = opts.chat, box = $("[data-chat]");
       const GC = (c && typeof c.mount === "function") ? c : g.GlobalChat;
       if (c && c.el && typeof c.mount !== "function") { box.appendChild(c.el); chatApi = c; }
-      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
+      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId, noBlob: true }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
       else box.innerHTML = `<p class="cv-empty">O Armes ainda não está disponível.</p>`;
       /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
       const tools = document.createElement("div");
@@ -698,6 +698,7 @@
     const offs = [];
     offs.push(AD.on("diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId); openDiagram(ev.diagram.id, true); tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
     offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
+    offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; openTab(ev.id); }));   // arquivo, bancada ou agentes citados no chat
     /* artefato HTML: o novo abre como aba (como o diagrama); versão nova de um aberto atualiza a própria aba; "Ver artefato" no chat foca a aba */
     offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
     offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));

@@ -2,7 +2,7 @@
    Variáveis do hospedeiro (modo flutuante): --gc-left, --gc-top, --gc-bottom, --gc-width. */
 .gchat { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-14); line-height: 1.5; }
 .gchat *, .gchat *::before, .gchat *::after { box-sizing: border-box; }
-.gchat button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.gchat button:where(:not(.ce *)) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }   /* dentro de .ce (chat-elements.css) vale o reset de lá */
 .gchat :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* (o reset `.gchat button` tem especificidade maior que as classes dos botões: Enviar e Confirmar usam `.gchat .classe` para valer o fundo escuro declarado) */
 .gchat svg.armes-icon { flex: none; }
@@ -157,3 +157,15 @@
 .gm__st { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 88%; color: var(--ink-3); font-size: var(--fs-12); }
 .gm__st.is-err { color: var(--st-error-fg); }
 .gm__st button { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ── elementos do chat (chat-elements.js) no chat real ── */
+.gm__chefe { margin-bottom: calc(var(--s-1) * -1); }
+.gm-act { flex: none; display: grid; gap: var(--s-3); min-width: 0; }
+.gm-act__crews { display: grid; gap: var(--s-3); }
+.gm-act__crews:empty, .gm-act > [data-trail]:empty, .gm-act > [data-files]:empty { display: none; }
+.gc-typing__spark { display: inline-grid; place-items: center; color: var(--a-violet); }
+.gask__crumb .ce-crumb { padding: 0 0 var(--s-1); }
+.gc-empty--open { margin: auto 0; width: 100%; text-align: left; justify-items: stretch; padding: var(--s-5) 0; }
+.gc-open { display: grid; gap: var(--s-3); }
+.gc-open .ce-say { margin: 0; }
+.gc-open__hint { margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
