@@ -40,15 +40,17 @@
 .ce-trail__sum b { color: var(--ink); font-weight: 600; }
 .ce-lines { list-style: none; margin: 0; padding: 0; position: relative; display: grid; }
 .ce-lines[hidden] { display: none; }
-.ce-line { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: var(--s-1) var(--s-2) var(--s-1) 3px; }
+/* tudo alinha pela primeira linha: ícone, título e tempo na mesma altura; o que vier embaixo (a saída de um erro) só cresce a linha para baixo */
+.ce-line { position: relative; display: flex; align-items: flex-start; gap: var(--s-3); min-height: 32px; padding: var(--s-1) var(--s-2) var(--s-1) 3px; }
 /* na linha, o ícone não tem círculo nem trilho ligando as linhas: ele mesmo leva a cor do agente que fez (--who-c); sem agente, a cor do tipo (--line-c) */
-.ce-line > .ce-ic { width: 22px; height: 24px; border-radius: 0; background: transparent; color: var(--who-c, var(--line-c, var(--ink-2))); }
+.ce-line > .ce-ic { flex: none; width: 22px; height: 24px; border-radius: 0; background: transparent; color: var(--who-c, var(--line-c, var(--ink-2))); }
 .ce-line > .ce-ic svg { width: 16px; height: 16px; }
 .ce-line.ce-k--done { --line-c: var(--ink); }
 .ce-line.ce-k--error { --line-c: var(--st-error-fg); }
 .ce-line.ce-k--denied { --line-c: var(--ink-3); }
 .ce-line.ce-k--warn { --line-c: var(--st-run-fg); }
-.ce-line__t { min-width: 0; overflow-wrap: anywhere; }
+.ce-line__t { min-width: 0; overflow-wrap: anywhere; line-height: 24px; }
+.ce-line > .ce-time { line-height: 24px; }
 /* as linhas antigas apagam: a última do turno é a que importa */
 .ce-lines.is-live .ce-line:not(:last-child) { opacity: .62; transition: opacity var(--dur-3) var(--ease-out); }
 /* enquanto o turno corre, o que já foi perde a cor do agente: só a linha atual fica colorida */
@@ -58,7 +60,7 @@
 .ce-line--mark .ce-verb { font-weight: 400; }
 .ce-line--warn { margin: var(--s-1) 0; padding-block: var(--s-2); border-radius: var(--r-control); background: var(--st-run-bg); }
 .ce-line--warn .ce-line__t { color: var(--st-run-fg); }
-.ce-line__out { display: block; color: var(--st-error-fg); font-size: var(--fs-12); }
+.ce-line__out { display: block; margin-bottom: var(--s-1); color: var(--st-error-fg); font-size: var(--fs-12); line-height: 1.4; }
 
 /* ── 2. pensamento ── */
 .ce-think { border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; }
