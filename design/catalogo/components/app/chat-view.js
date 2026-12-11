@@ -145,7 +145,8 @@
       /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
       const tools = document.createElement("div");
       tools.className = "cv-tools"; tools.setAttribute("role", "group"); tools.setAttribute("aria-label", "Abrir no painel da direita");
-      tools.innerHTML = `<button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Etapas e bancadas do projeto">${ico("project", 16)}<span>Resumo</span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span>Arquivos</span></button><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-num" data-n></span></button>`;
+      /* Resumo e Arquivos num controle segmentado; o botão do painel fica à parte, só ícone, com a contagem de abas num selo */
+      tools.innerHTML = `<div class="cv-seg"><button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Etapas e bancadas do projeto">${ico("project", 16)}<span class="cv-tool__l">Resumo</span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span class="cv-tool__l">Arquivos</span></button></div><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-tool__n" data-n aria-hidden="true"></span></button>`;
       const head = box.querySelector(".gc-head");
       if (head) head.appendChild(tools); else { tools.classList.add("cv-tools--top"); box.parentNode.insertBefore(tools, box); }
     })();

@@ -17,16 +17,23 @@
 .cv-col--chat .gc-empty p { max-width: 44ch; }
 
 /* atalhos do painel, no cabeçalho do chat */
-.cv-tools { display: flex; align-items: center; gap: var(--s-1); flex: none; margin-left: auto; }
+/* (os botões moram dentro de .gchat, cujo reset `.gchat button` zera padding e fundo: por isso os seletores levam .cv-tools na frente) */
+.cv-tools { display: flex; align-items: center; gap: var(--s-2); flex: none; margin-left: var(--s-2); }
 .cv-tools--top { justify-content: flex-end; padding: var(--s-3) var(--s-4) 0; }
-.cv-tool { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-3); border-radius: var(--r-chip); color: var(--ink-2); font: 500 var(--fs-14)/1 var(--font-ui); white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
-.cv-tool:hover { background: var(--surface-2); color: var(--ink); }
-.cv-tool[aria-pressed="true"], .cv-tool[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
-.cv-tool[hidden] { display: none; }
-.cv-tool--panel { gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); }
+/* Resumo | Arquivos: controle segmentado (trilho cinza; o ativo vira cartão branco, como as sub-abas da bancada) */
+.cv-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--r-chip); background: var(--surface-2); }
+.cv-tools .cv-tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 var(--s-3) 0 10px; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 500 var(--fs-14)/1 var(--font-ui); white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.cv-tools .cv-tool svg { flex: none; }
+.cv-tools .cv-tool:hover { color: var(--ink); background: var(--surface-3); }
+.cv-tools .cv-tool[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--e1); }
+.cv-tools .cv-tool[hidden] { display: none; }
+/* botão do painel: pílula da mesma altura do segmentado, ícone + número de abas lado a lado; aberto = preenchido em tinta */
+.cv-tools .cv-tool--panel { height: 36px; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); background: var(--surface-2); color: var(--ink-2); }
+.cv-tools .cv-tool--panel:hover { background: var(--surface-3); color: var(--ink); }
+.cv-tools .cv-tool--panel[aria-expanded="true"] { background: var(--ink); color: var(--ink-inverse); }
 .cv-tool__flip { display: inline-flex; transform: scaleX(-1); }   /* o ícone de barra lateral, com a barra do lado direito */
-.cv-tool--panel .cv-num { color: inherit; }
-@container (max-width: 560px) { .cv-tool:not(.cv-tool--panel) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .cv-tool { padding: 0 var(--s-2); } }
+.cv-tool__n { font: 500 var(--fs-12)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+@container (max-width: 560px) { .cv-tool__l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .cv-tools .cv-seg .cv-tool { width: 34px; padding: 0; } }
 
 /* divisor entre o chat e o painel: só aparece no hover/foco; arrastar ou setas mudam a largura, duplo clique volta ao padrão */
 .cv-split { position: relative; width: var(--s-2); cursor: col-resize; background: var(--bg); touch-action: none; }
