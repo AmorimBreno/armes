@@ -631,6 +631,8 @@ export class ProjectManager {
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
       cost: this.cost(r, benches),
+      // o modelo de cada nível (a caixa de texto do chat mostra o do nível escolhido)
+      modelos: this.modelosDoChat(),
       benches: benches.map(benchView),
       steps: this.steps(r, benches, status),
       decisions: r.decisions.map(({ q, a }) => ({ q, a })),
@@ -945,6 +947,11 @@ export class ProjectManager {
       ...(this.o.now ? { now: this.o.now } : {}),
       ...extra,
     };
+  }
+
+  private modelosDoChat(): Record<"light" | "medium" | "heavy", string> {
+    const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+    return { light: cfg.tiers.light.model, medium: cfg.tiers.medium.model, heavy: cfg.tiers.heavy.model };
   }
 
   private chat(pid: string): Session {
@@ -1937,9 +1944,10 @@ export class ProjectManager {
   // ---------------------------------------------------------------- ações
 
   /** Mensagem no chat do projeto: o chefe do projeto responde ou abre o workflow na pasta do projeto. */
-  send(pid: string, text: unknown, bench?: unknown) {
+  send(pid: string, text: unknown, bench?: unknown, tier?: unknown) {
     this.checkCap(this.active(pid));
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
+    if (tier !== undefined && tier !== null && tier !== "light" && tier !== "medium" && tier !== "heavy") throw new ProjectError("tier precisa ser light, medium ou heavy");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
     // restauração em andamento reescreve a pasta inteira: o chat (que pode gravar) espera
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
@@ -1951,7 +1959,7 @@ export class ProjectManager {
       this.live(pid).focus = bench;
     }
     this.live(pid).avisos = 0;
-    const r = this.chat(pid).send(text);
+    const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
   }
 

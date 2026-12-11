@@ -416,9 +416,13 @@ export class Session {
    * Mensagem do usuário no chat. Durante uma execução (ou uma resposta do Commander), a mensagem entra na
    * fila (`queued: true`) e é atendida quando o trabalho atual termina, na ordem de chegada (T16).
    */
-  send(text: string): { queued: boolean; position?: number } {
+  /** nível do modelo com que o chefe responde no chat (seletor da caixa de texto); vale para as próximas mensagens */
+  chatTier: Tier = "medium";
+
+  send(text: string, tier?: Tier): { queued: boolean; position?: number } {
     const t = text.trim();
     if (!t) return { queued: false };
+    if (tier) this.chatTier = tier;
     const id = randomUUID();
     if (this.busy) {
       this.queue.push({ id, text: t });
@@ -704,7 +708,7 @@ export class Session {
     try {
       const res = await this.call({
         agent: "Commander-router",
-        tier: "medium",
+        tier: this.chatTier,
         system: this.persona?.system?.() ?? ROUTER_SYSTEM,
         prompt: `${context ? `${context}\n\n` : ""}${history ? `Conversa recente:\n${history}\n\n` : ""}Mensagem do usuário: ${text}`,
         demoTask: text,

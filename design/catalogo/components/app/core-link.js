@@ -146,6 +146,7 @@
     if (Array.isArray(raw.artefatos)) p.artefatos = raw.artefatos;   // artefatos HTML (resumos; artefato-embed.js)
     if (Array.isArray(raw.messages)) mergeMessages(p, raw.messages);
     setUsage(p, raw.ctx, raw.ctxParts, raw.cost);
+    if (raw.modelos) p.modelos = raw.modelos;   // modelo de cada nível (light, medium, heavy)
     p._full = true;
     p._chat = p._chat || { thinking: null };
     if (isNew) AD.projects.push(p);
@@ -469,9 +470,10 @@
   const core = {
     base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
-    async send(pid, text) {
+    async send(pid, text, tier) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
       const m = { from: "me", t: text, local: true, ts: Date.now() };
+      if (tier) m.tier = tier;   // nível do modelo com que o chefe responde (seletor da caixa de texto)
       p.messages.push(m);
       AD.emit("messages", { projectId: pid, kind: "new", msg: m });
       return core.resend(pid, m);
@@ -482,7 +484,7 @@
       think(p, "Pensando");
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const r = await call("POST", pathOf(pid, "/messages"), { text: m.t });
+        const r = await call("POST", pathOf(pid, "/messages"), m.tier ? { text: m.t, tier: m.tier } : { text: m.t });
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
       } catch (e) {

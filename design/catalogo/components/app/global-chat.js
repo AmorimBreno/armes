@@ -154,11 +154,38 @@
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
-      '<div class="gc-row"><span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>' +
-      '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form></div>";
+      '<div class="gc-row">' + (LIVE() ? '<span class="gc-tierw"><button class="gc-tier" type="button" data-tier aria-haspopup="menu" aria-expanded="false" aria-controls="gct-' + uid + '"></button>' +
+      '<div class="gc-tiermenu" id="gct-' + uid + '" role="menu" aria-label="Nível do modelo do chefe" data-tiermenu hidden></div></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
+      '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form>" +
+      (LIVE() ? '<div class="gc-usage" data-usage></div>' : "") + "</div>";
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
-    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]"), dockEl = $("[data-dock]");
+    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]"), dockEl = $("[data-dock]"), tierBtn = $("[data-tier]"), tierMenu = $("[data-tiermenu]"), usageEl = $("[data-usage]");
+    /* nível do modelo com que o chefe responde (por projeto, guardado no aparelho) e a linha de contexto, custo e modelo embaixo da caixa */
+    const TIERS = [["light", "Leve", "var(--a-green)", "Mais rápido e barato"], ["medium", "Médio", "var(--a-blue)", "Equilíbrio para o dia a dia"], ["heavy", "Pesado", "var(--a-violet)", "Mais capaz, mais caro"]];
+    const tierKey = () => "armes.chat.tier." + (st.pid || "");
+    const tierNow = () => { try { const t = localStorage.getItem(tierKey()); return TIERS.some((x) => x[0] === t) ? t : "medium"; } catch (e) { return "medium"; } };
+    function paintTier() {
+      if (!tierBtn) return;
+      const t = TIERS.find((x) => x[0] === tierNow()), p = proj(), mods = (p && p.modelos) || {};
+      tierBtn.innerHTML = '<i aria-hidden="true" style="background:' + t[2] + '"></i><span>' + t[1] + "</span>" + ico("chevron-down", 12);
+      tierBtn.setAttribute("aria-label", "Nível do modelo do chefe: " + t[1] + ". Trocar");
+      tierMenu.innerHTML = TIERS.map((x) => '<button type="button" role="menuitemradio" aria-checked="' + (x[0] === t[0]) + '" data-tier-set="' + x[0] + '"><i aria-hidden="true" style="background:' + x[2] + '"></i><span><b>' + x[1] + "</b><small>" + esc(mods[x[0]] || x[3]) + "</small></span>" + (x[0] === t[0] ? ico("check", 14) : "") + "</button>").join("");
+      paintUsage();
+    }
+    function tierOpen(open, refocus) {
+      if (!tierMenu) return;
+      tierMenu.hidden = !open; tierBtn.setAttribute("aria-expanded", String(open));
+      if (open) { const c = tierMenu.querySelector('[aria-checked="true"]') || tierMenu.querySelector("button"); c && c.focus({ preventScroll: true }); }
+      else if (refocus) tierBtn.focus({ preventScroll: true });
+    }
+    const pct1 = (v) => (v < 10 && Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") : String(Math.round(v))) + "%";
+    function paintUsage() {
+      if (!usageEl) return;
+      const p = proj(); if (!p) { usageEl.textContent = ""; return; }
+      const raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0, model = (p.modelos || {})[tierNow()] || "";
+      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span> neste projeto</span><span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido">' + esc(model) + "</span>" : "");
+    }
     /* "+" Nova conversa pede confirmação em linha: abrir leva o foco para a ação; cancelar (botão, "+" de novo ou Esc) devolve o foco ao "+" */
     const askNew = (open, refocus) => {
       confirmEl.hidden = !open; newBtn.setAttribute("aria-expanded", String(open));
@@ -695,7 +722,7 @@
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
         input.value = ""; c.draft = ""; st.stick = true;
-        AD.core.send(p.id, body).catch(() => {});
+        AD.core.send(p.id, body, tierNow()).catch(() => {});
         fit(); return;
       }
       const ctx = ctxNow(), ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
@@ -730,6 +757,9 @@
         else { m.ask.picked = x.dataset.perm; render(); }
         return;
       }
+      if ((x = t.closest("[data-tier-set]"))) { try { localStorage.setItem(tierKey(), x.dataset.tierSet); } catch (er) {} paintTier(); tierOpen(false, true); return; }
+      if (t.closest("[data-tier]")) { tierOpen(tierMenu.hidden); return; }
+      if (tierMenu && !tierMenu.hidden && !t.closest("[data-tiermenu]")) tierOpen(false);
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
       if ((x = t.closest("[data-retry]")) && LIVE()) { const m = msgOf(x); if (p && m) { x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); } return; }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
@@ -801,6 +831,7 @@
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
     root.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if (tierMenu && !tierMenu.hidden) { e.stopPropagation(); tierOpen(false, true); return; }   // Esc fecha o menu de nível primeiro
       if (!confirmEl.hidden) { e.stopPropagation(); askNew(false, true); return; }   // Esc fecha primeiro a confirmação, depois o chat
       if (floating && st.open) { e.stopPropagation(); api.close(); }
     });
@@ -821,6 +852,7 @@
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
+      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
       let actRaf = 0;
       offLive.push(AD.on("act", (d) => {
@@ -871,7 +903,7 @@
         else input.value = "";
         log.textContent = ""; liveEl = liveText = null;
         head(); fit(); render(true); renderCtx();
-        if (LIVE()) { st.err = null; noteKey = ""; moodLive(); paintNote(); }
+        if (LIVE()) { st.err = null; noteKey = ""; moodLive(); paintNote(); tierOpen(false); paintTier(); }
         else if (st.conv && st.conv.busy) { mood(st.conv.live != null ? "coding" : "thinking"); log.setAttribute("aria-busy", "true"); } else { mood("idle"); log.removeAttribute("aria-busy"); }
         st.ready = true; if (!hidden()) toEnd();
       },

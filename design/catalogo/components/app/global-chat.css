@@ -186,3 +186,24 @@
 .gc-dock__more { margin: 0; padding: 0 var(--s-2); color: var(--ink-3); font-size: var(--fs-12); }
 .gc-dock__more[hidden] { display: none; }
 .gm__dock { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
+/* caixa de texto: nível do modelo do chefe (Leve, Médio, Pesado) e, embaixo, contexto, custo e modelo */
+.gc-tierw { position: relative; }
+.gchat .gc-tier { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-12); font-weight: 600; transition: background var(--dur-2) var(--ease-out); }
+.gchat .gc-tier:hover { background: var(--surface-3); }
+.gc-tier i, .gc-tiermenu i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.gc-tiermenu { position: absolute; left: 0; bottom: calc(100% + var(--s-2)); z-index: 5; min-width: 240px; padding: var(--s-1); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); display: grid; gap: 2px; }
+.gc-tiermenu[hidden] { display: none; }
+.gchat .gc-tiermenu button { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); text-align: left; transition: background var(--dur-2) var(--ease-out); }
+.gchat .gc-tiermenu button:hover, .gchat .gc-tiermenu button:focus-visible { background: var(--surface-2); outline: none; }
+.gc-tiermenu span { flex: 1; min-width: 0; display: grid; }
+.gc-tiermenu b { font-weight: 600; font-size: var(--fs-14); }
+.gc-tiermenu small { color: var(--ink-3); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-row > .gc-send { margin-left: auto; }
+.gchat .gc-send { border-radius: 50%; }
+.gc-usage { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) 0; color: var(--ink-3); font-size: var(--fs-12); min-height: 26px; }
+.gc-usage__bar { flex: none; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.gc-usage__bar i { display: block; height: 100%; background: var(--ink-2); }
+.gc-usage .num { font-family: var(--font-mono); color: var(--ink-2); }
+.gc-usage__sp { flex: 1; }
+.gc-usage__m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .gchat .gc-tier, .gchat .gc-tiermenu button { transition: none; } }

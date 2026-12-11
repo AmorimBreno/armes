@@ -37,6 +37,7 @@ html, body { height: 100%; overflow: hidden; }
 
 /* contexto e custo (fiel a harness/project.html) */
 .usage { position: relative; }
+.usage[hidden] { display: none; }   /* contexto e custo ficam embaixo da caixa de texto do chat */
 .usage__btn { display: inline-flex; align-items: center; gap: var(--s-3); height: 44px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); font-size: var(--fs-14); font-weight: 500; white-space: nowrap; transition: box-shadow var(--dur-2) var(--ease-out); }
 /* janela estreita (1100–1279 px): o topo do projeto encolhe sem quebrar "Contexto 3,1%" nem o custo em duas linhas */
 @media (max-width: 1279px) { .usage__btn { gap: var(--s-2); padding: 0 var(--s-4); } .usage__btn .bar.mini { display: none; } }
