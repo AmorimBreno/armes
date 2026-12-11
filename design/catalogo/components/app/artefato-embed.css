@@ -109,7 +109,5 @@
 .afe-card__url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
 .afe-card .afe-card__abrir { flex: none; height: 34px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-3); color: var(--ink); font-weight: 600; transition: background var(--dur-2) var(--ease-out); }
 .afe-card .afe-card__abrir:hover { background: var(--ink); color: var(--ink-inverse); }
-.afe-card .afe-card__more { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-chip); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out); }
-.afe-card .afe-card__more:hover { background: var(--surface-3); color: var(--ink); }
-.afe-card .afe-card__abrir:focus-visible, .afe-card .afe-card__more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .afe-card .afe-card__abrir, .afe-card .afe-card__more { transition: none; } }
+.afe-card .afe-card__abrir:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .afe-card .afe-card__abrir { transition: none; } }

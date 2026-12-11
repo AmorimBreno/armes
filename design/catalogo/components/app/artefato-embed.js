@@ -255,8 +255,7 @@
     return '<div class="afe-card afe-card--rich" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + (r.benchId ? ' data-b="' + esc(r.benchId) + '"' : "") + ">" +
       '<button type="button" class="afe-card__shot" data-afe-open tabindex="-1" aria-hidden="true"><span class="afe-card__shotin" data-afe-shot>' + shot + "</span></button>" +
       '<div class="afe-card__bar"><span class="afe-card__t"><strong title="' + esc(r.titulo) + '">' + esc(r.titulo) + '</strong><span class="afe-card__url" title="' + esc(urlOf(r)) + '">' + esc(urlOf(r)) + " · versão " + r.versao + "</span></span>" +
-      '<button type="button" class="afe-card__abrir" data-afe-open aria-label="Abrir o artefato ' + esc(r.titulo) + '">Abrir</button>' +
-      '<button type="button" class="afe-card__more" data-afe-more aria-label="Mais do artefato ' + esc(r.titulo) + ': versões, exportar e copiar" title="Versões, exportar e copiar">' + ico("more", 18) + "</button></div></div>";
+      '<button type="button" class="afe-card__abrir" data-afe-open aria-label="Abrir o artefato ' + esc(r.titulo) + '">Abrir</button></div></div>';   // versões, exportar e copiar ficam no painel que o Abrir mostra
   }
   /* prévia do cartão rico (miniatura silenciosa, carrega quando aparece); sem o app de desktop fica o aviso */
   function mountShot(card) {
@@ -276,10 +275,9 @@
     if (!ev.handled) modal(r);
   }
   document.addEventListener("click", (e) => {
-    const t = e.target.closest && e.target.closest("[data-afe-open],[data-afe-pv],[data-afe-more]"); if (!t) return;
+    const t = e.target.closest && e.target.closest("[data-afe-open],[data-afe-pv]"); if (!t) return;
     const c = t.closest("[data-afe-card]"); if (!c) return;
     if (t.hasAttribute("data-afe-open")) { open(refOfCard(c)); return; }
-    if (t.hasAttribute("data-afe-more")) { modal(norm(refOfCard(c))); return; }
     const box = c.querySelector(".afe-card__pv"), on = box.hidden;
     box.hidden = !on; t.setAttribute("aria-expanded", String(on)); t.querySelector("span").textContent = on ? "Esconder prévia" : "Mostrar prévia";
     if (on && !box._afe) box._afe = mount(box, refOfCard(c), { interactive: false, fit: true });
