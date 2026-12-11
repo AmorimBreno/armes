@@ -10,6 +10,7 @@ import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
 import { StopGuard } from "./guard.js";
+import { explicarFalha, textoDaFalha, type Falha } from "./falhas.js";
 import {
   compileGraph,
   GraphRun,
@@ -339,8 +340,8 @@ export class Session {
     for (const l of this.listeners) l(out);
   }
 
-  private say(role: "commander" | "system", text: string) {
-    this.emit({ type: "message", id: randomUUID(), role, text });
+  private say(role: "commander" | "system", text: string, falha?: Falha) {
+    this.emit({ type: "message", id: randomUUID(), role, text, ...(falha ? { falha } : {}) });
     if (role === "commander") this.remember("commander", text);
   }
 
@@ -853,11 +854,15 @@ export class Session {
       } else if (finalStatus === "done") await this.summarize(task, state);
       else if (finalStatus === "interrupted") {
         this.say("commander", `Você interrompeu a execução. Custo até aqui: ${usd(guard.spent, guard.costEstimated)}${guard.costEstimated ? " (estimado, pois a chamada foi cortada)" : ""}.`);
-      } else this.say("commander", `Execução encerrada: ${stopReason}.`);
+      } else {
+        const falha = explicarFalha(stopReason ?? "motivo desconhecido");
+        this.say("commander", `Execução encerrada: ${textoDaFalha(falha)}`, falha);
+      }
     } catch (err) {
       finalStatus = "error";
       stopReason = err instanceof Error ? err.message : String(err);
-      this.say("system", `Erro no Commander: ${stopReason}`);
+      const falha = explicarFalha(stopReason);
+      this.say("system", `Erro no Commander: ${textoDaFalha(falha)}`, falha);
     }
 
     this.setAgent(this.commander, { status: finalStatus === "done" ? "done" : "idle", endedAt: this.now() });

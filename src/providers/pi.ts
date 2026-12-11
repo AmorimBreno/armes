@@ -158,6 +158,9 @@ export class PiProvider implements Provider {
     if (requiresKey(this.profile) && !apiKey && !this.opts.piProvider)
       throw new ProviderError("auth", `${this.name}: ${keyEnv} não definida no ambiente`, { provider: this.name });
     const options: Record<string, unknown> = {
+      // Teto da resposta. Sem ele o pi-ai usa o máximo do modelo e o OpenRouter reserva o crédito disso tudo
+      // (já pediu 940 mil tokens de saída e recusou com 402 por limite da chave).
+      maxTokens: tetoDaResposta(model.maxTokens, this.profile.maxTokens),
       reasoning: model.reasoning ? req.reasoning : undefined,
       signal: req.signal,
       maxRetries: 0, // as novas tentativas ficam com a cadeia de provedores (backoff configurável)
@@ -244,4 +247,13 @@ export class PiProvider implements Provider {
     }
     return { text, model: req.model, usage: this.usage(msg.usage, req.model) };
   }
+}
+
+/** Teto padrão de tokens de uma resposta: cabe um arquivo grande ou uma chamada de ferramenta longa, sem reservar o contexto inteiro. */
+export const TETO_RESPOSTA = 32_000;
+
+/** Teto da resposta: o do perfil (`maxTokens`) quando definido; senão o padrão. Nunca passa do máximo do modelo. */
+export function tetoDaResposta(doModelo: number | undefined, doPerfil: number | undefined): number {
+  const pedido = doPerfil && doPerfil > 0 ? doPerfil : TETO_RESPOSTA;
+  return doModelo && doModelo > 0 ? Math.min(pedido, doModelo) : pedido;
 }

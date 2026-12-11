@@ -279,6 +279,21 @@
         (a.anexos ? '<div class="gask__att"><label class="gask__attbtn">' + ico("attach", 16) + '<span>Anexar imagens</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple data-att></label><ul class="gask__files" data-files aria-live="polite"></ul></div>' : "") +
         '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
     }
+    /* a execução parou: cartão com o que aconteceu, por quê, o que fazer e o link do provedor; o texto técnico fica fechado */
+    const LIMITE = { "limite-chamadas": 1, orcamento: 1, tempo: 1, repeticao: 1 };
+    function falhaHtml(f) {
+      const aviso = !!LIMITE[f.tipo];
+      const url = f.link && /^https:\/\//.test(f.link.url) ? f.link.url : "";
+      const tags = [f.agente && ["Agente", f.agente], f.provedor && ["Provedor", f.provedor], f.status && ["Código", String(f.status)]].filter(Boolean)
+        .map((x) => '<span class="gfail__tag"><span>' + x[0] + "</span>" + esc(x[1]) + "</span>").join("");
+      return '<div class="gfail' + (aviso ? " is-limit" : "") + '" role="' + (aviso ? "status" : "alert") + '">' +
+        '<div class="gfail__head"><span class="gfail__ico">' + ico(aviso ? "clock" : "warning", 16) + '</span><strong>' + esc(f.titulo) + "</strong></div>" +
+        '<p class="gfail__why">' + esc(f.causa) + "</p>" +
+        (f.acao ? '<p class="gfail__do">' + esc(f.acao) + "</p>" : "") +
+        (url ? '<div class="gfail__acts"><a class="gfail__btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.link.rotulo || "Abrir") + " " + ico("arrow-up-right", 14) + "</a></div>" : "") +
+        (f.bruto && f.bruto !== f.causa ? '<details class="gfail__raw"><summary>' + ico("chevron-down", 12) + "Detalhes técnicos</summary>" + (tags ? '<div class="gfail__tags">' + tags + "</div>" : "") + "<pre>" + esc(f.bruto) + "</pre></details>" : "") +
+        "</div>";
+    }
     function msgInner(m, pop) {
       if (m.from === "me") {
         const n = m.ctx ? m.ctx.length : 0;
@@ -292,6 +307,7 @@
         : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from({ role: "chefe", name: "Chefe" }) + "</div>" : "";
       if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
       const permOpen = m.ask && m.ask.kind === "permission" && !m.ask.picked && CE();   // o cartão de permissão já diz quem pede e por quê
+      if (m.falha) return from + falhaHtml(m.falha);
       let h = from + (m.t && !permOpen ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(m.t) + "</p>" : '<div class="gm__t md">' + mdOf(m.t) + "</div>") : "");
       if (m.diagram) {
         const dg = findDiagram(m.diagram);
@@ -404,7 +420,7 @@
     }
     function linkMsg(el, m) {
       if (!CE() || !CE().linkify || m.from === "me" || m.system) return;
-      el.querySelectorAll(".gm__t.md").forEach((t) => CE().linkify(t, linkCtx()));
+      el.querySelectorAll(".gm__t.md, .gfail__why").forEach((t) => CE().linkify(t, linkCtx()));
     }
     function whoOf(e, gp) {
       const E = CE(); if (!e.bench) return { name: "Chefe", role: "chefe" };

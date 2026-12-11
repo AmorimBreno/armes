@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PermissionMode } from "../core/types.js";
+import type { Falha } from "../core/falhas.js";
 import type { TipoProjeto } from "../workbench/bancada.js";
 import type { EstadoFases } from "./fases.js";
 
@@ -94,6 +95,8 @@ export interface ProjectMessage {
   diagrams?: DiagramRef[];
   /** artefato HTML apresentado nesta mensagem (cartão "Ver artefato"; src/projects/artefatos.ts) */
   artefato?: { id: string; projectId: string; titulo: string; versao: number; benchId?: string; chars?: number };
+  /** a execução parou por erro ou limite: título, causa, o que fazer e link (src/core/falhas.ts) */
+  falha?: Falha;
 }
 
 export interface DiagramRef {

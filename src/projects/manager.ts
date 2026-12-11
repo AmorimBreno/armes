@@ -1217,7 +1217,7 @@ export class ProjectManager {
           this.activate(r);
         } else {
           live.streams.delete(`message:${e.id}`);
-          const msg: ProjectMessage = { id: e.id, from: "ai", t: e.text, ts: this.now(), ...(bid ? { bench: bid } : {}), ...(e.role === "system" ? { system: true } : {}) };
+          const msg: ProjectMessage = { id: e.id, from: "ai", t: e.text, ts: this.now(), ...(bid ? { bench: bid } : {}), ...(e.role === "system" ? { system: true } : {}), ...(e.falha ? { falha: e.falha } : {}) };
           if (e.role !== "system") {
             // artefato antes do diagrama: o HTML do bloco ```artefato não passa pela leitura dos diagramas
             this.artefatos.anexarDoTexto(pid, msg, { origem: bid ? "bancada" : "chefe", ...(bid ? { benchId: bid } : {}) });

@@ -252,7 +252,8 @@
       });
     }
     /* 4. papel de agente vira o retrato dele */
-    swap(root, /(?<![\p{L}])(implementador|planejador|verificador|pesquisador|revisor)(?![\p{L}])/giu, (m) => ent({ t: m[1], role: PAPEL[m[1].toLowerCase()] }, { sm: true, inline: true }));
+    // o id inteiro do agente vira uma entidade só ("verificador-design", não "verificador" + "-design")
+    swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
     return root;
   }
 

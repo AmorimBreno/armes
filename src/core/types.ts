@@ -1,3 +1,4 @@
+import type { Falha } from "./falhas.js";
 export type Tier = "heavy" | "medium" | "light";
 export type AgentStatus = "idle" | "running" | "waiting" | "done" | "error" | "stopped";
 /** Papel do agente na execução (métricas de coordenação × execução, HANDOFF 4.6). */
@@ -97,6 +98,8 @@ export type ArmesEvent =
       queued?: boolean;
       /** mensagem da fila descartada pelo botão Parar */
       discarded?: boolean;
+      /** a execução parou por erro ou limite: a falha legível (src/core/falhas.ts); o chat mostra como cartão */
+      falha?: Falha;
     }
   | { type: "delta"; target: "message" | "agent"; id: string; text: string }
   | { type: "agent"; agent: AgentInfo }
@@ -267,6 +270,7 @@ export interface ProviderProfile {
   timeoutMs?: number;
   /** openai-compatible/ollama: limites do modelo local. */
   contextWindow?: number;
+  /** teto de tokens de uma resposta (todos os perfis do pi-ai; padrão 32 mil, nunca acima do máximo do modelo) */
   maxTokens?: number;
 }
 
