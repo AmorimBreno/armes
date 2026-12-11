@@ -12,6 +12,7 @@
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
    ChatEls.perm(el, { role, who, cmd, why, onAnswer }) -> pedido de permissão (com o blob de quem pede)
    ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso
+   ChatEls.checklist({ title, icon, items: [{ t, st: 'done'|'now'|'todo' }], live }) -> HTML do checklist (passos da bancada)
    Ponte com o núcleo: ChatEls.toolLine(evento tool, { name, role }) -> linha; ChatEls.roleOf(agente da bancada) -> papel;
    ChatEls.AST[estado do agente da bancada] -> estado do blob; ChatEls.faceHTML(papel, px); ChatEls.crumbHTML([...]) */
 (function (g) {
@@ -257,6 +258,13 @@
     return { el: box };
   }
 
+  /* ── checklist: os passos da bancada (feito, em andamento, falta). Fica embaixo do turno enquanto ele roda ── */
+  function checklist(o) {
+    const n = o.items.length, d = o.items.filter((x) => x.st === "done").length;
+    const SR = { done: ", feito", now: ", em andamento", todo: ", falta" };
+    return `<section class="ce-check${o.live ? " is-live" : ""}" aria-label="Passos: ${esc(o.title)}"><div class="ce-check__h"><span class="ce-check__ico" aria-hidden="true">${ico(o.icon || "list", 16)}</span><b>${esc(o.title)}</b><span class="ce-check__n">${d} de ${n}</span></div><ol>${o.items.map((x) => `<li class="is-${x.st}"><span class="ce-check__i" aria-hidden="true">${x.st === "done" ? ico("check", 12) : ""}</span><span>${esc(x.t)}<span class="ce-sr">${SR[x.st] || ""}</span></span></li>`).join("")}</ol></section>`;
+  }
+
   /* ── ponte com o núcleo ── */
   /* agente da bancada sem papel (núcleo antigo): a cor que o núcleo deu vira o papel mais provável */
   const COLOR_ROLE = { blue: "planejador", orange: "implementador", green: "verificador", brown: "pesquisador", violet: "revisor", gray: "revisor" };
@@ -277,5 +285,5 @@
     return o;
   }
 
-  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML };
+  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist };
 })(window);

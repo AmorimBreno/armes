@@ -219,3 +219,20 @@ button.ce-ent:hover { background: var(--surface-2); }
   .ce-in { animation: none; }
   .ce-trail__head .ce-chev, .ce-think__h .ce-chev, .ce-crew__bar i, .ce-lines.is-live .ce-line, .ce-line > .ce-ic, .ce-ag__say { transition: none; }
 }
+
+/* ── checklist (passos da bancada): embaixo do turno enquanto ele roda; depois fica no lugar ── */
+.ce-check { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-4) var(--s-5); display: grid; gap: var(--s-3); }
+.ce-check__h { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); }
+.ce-check__h b { font-weight: 600; }
+.ce-check__ico { display: inline-grid; place-items: center; color: var(--ink-2); }
+.ce-check__n { margin-left: auto; color: var(--ink-3); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
+.ce-check ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.ce-check li { display: flex; align-items: flex-start; gap: var(--s-3); color: var(--ink-2); line-height: 20px; }
+.ce-check__i { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; }
+.ce-check li.is-todo .ce-check__i { border: 1.5px dashed var(--ink-3); }
+.ce-check li.is-now { color: var(--ink); font-weight: 500; }
+.ce-check li.is-now .ce-check__i { border: 1.5px solid var(--ink); }
+.ce-check li.is-now .ce-check__i::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.ce-check li.is-done { color: var(--ink-3); }
+.ce-check li.is-done .ce-check__i { background: var(--ink-3); color: var(--surface-2); }
+.ce-check li.is-done .ce-check__i svg { width: 12px; height: 12px; }

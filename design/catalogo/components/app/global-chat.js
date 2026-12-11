@@ -164,7 +164,7 @@
       if (open) $("[data-new-yes]").focus({ preventScroll: true }); else if (refocus) newBtn.focus({ preventScroll: true });
     };
 
-    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set() };
+    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), afe: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set() };
     const later = (fn, ms) => { const id = setTimeout(() => { st.timers = st.timers.filter((x) => x !== id); fn(); }, ms); st.timers.push(id); return id; };
     /* elemento de cada mensagem (as já desenhadas não são refeitas: sem animação repetida, sem prévia remontada) */
     const els = new Map(), owner = new WeakMap();
@@ -267,7 +267,7 @@
         const dg = findDiagram(m.diagram);
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
       }
-      if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato);   // artefato HTML: "Ver artefato" abre a aba (artefato-embed.js)
+      if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato, { rich: true });   // artefato HTML: prévia, "Abrir" (aba) e "⋯" (artefato-embed.js)
       if (m.ask) h += askHtml(m, pop);
       return h;
     }
@@ -303,7 +303,18 @@
     }
 
     /* prévia viva dos 3 últimos cartões de diagrama; fechado/oculto não anima nada */
-    function clearEmbeds() { st.embeds.forEach((e) => { try { e.destroy(); } catch (x) {} }); st.embeds.clear(); st.pend.clear(); }
+    function clearEmbeds() { st.embeds.forEach((e) => { try { e.destroy(); } catch (x) {} }); st.embeds.clear(); st.pend.clear(); st.afe.forEach((e) => { try { e.destroy(); } catch (x) {} }); st.afe.clear(); }
+    /* prévia dos 3 últimos artefatos (miniatura silenciosa; o resto fica só com o cartão) */
+    function afePreviews() {
+      if (!g.ArtefatoEmbed || !g.ArtefatoEmbed.mountShot || (floating && !st.open)) return;
+      const p = proj(), last = (p ? p.messages : []).filter((m) => m.artefato).slice(-3);
+      st.afe.forEach((e, m) => { if (last.indexOf(m) < 0 || !(els.get(m) && els.get(m).contains(e.el))) { try { e.destroy(); } catch (x) {} st.afe.delete(m); } });
+      last.forEach((m) => {
+        if (st.afe.has(m)) return;
+        const card = els.get(m) && els.get(m).querySelector(".afe-card--rich"); if (!card || !card.isConnected) return;
+        const inst = g.ArtefatoEmbed.mountShot(card); if (inst) st.afe.set(m, inst);
+      });
+    }
     function previews() {
       if (!g.DiagramEmbed || (floating && !st.open)) return;
       const p = proj(), last = (p ? p.messages : []).filter((m) => m.diagram).slice(-3);
@@ -374,14 +385,15 @@
         c.ctl.done({ ms: bt && bt[1] > bt[0] ? bt[1] - bt[0] : null, label });
       }
     }
-    function dropAct(v) { v.crews.forEach((c) => c.ctl.destroy()); v.el.remove(); }
+    function dropAct(v) { v.crews.forEach((c) => c.ctl.destroy()); v.el.remove(); v.ck.remove(); }
     function actNode(gp, live) {
       const E = CE(); let v = acts.get(gp.key);
       if (v && v.done && live) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo
       if (!v) {
         const el = document.createElement("div"); el.className = "gm-act ce";
         el.innerHTML = '<div class="gm-act__crews" data-crews></div><div data-trail></div><div data-files></div>';
-        v = { el, trail: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
+        const ck = document.createElement("div"); ck.className = "gm-check ce";
+        v = { el, ck, ckSig: "", trail: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
       }
       v.crews.forEach((c, bid) => { if (!gp.benches.has(bid)) { c.ctl.destroy(); c.el.remove(); v.crews.delete(bid); } });   // a bancada passou para um grupo mais novo
       gp.benches.forEach((b, bid) => crewOf(v, b, live, gp.btime.get(bid)));
@@ -389,6 +401,15 @@
         if (!v.trail) { v.trail = E.trail(v.el.querySelector("[data-trail]"), { live }); if (!live) v.n = Math.max(0, gp.tools.length - TRAIL_MAX); }
         for (; v.n < gp.tools.length; v.n++) { const e = gp.tools[v.n]; v.trail.add(E.toolLine(e, whoOf(e, gp))); }
       }
+      /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta") */
+      const lists = [];
+      gp.benches.forEach((b) => {
+        if (!b.steps || !b.steps.length) return;
+        const running = live && (b.state === "running" || b.state === "waiting"), next = b.steps.findIndex((s) => !s.done);
+        lists.push(E.checklist({ title: b.name + (b.fase ? " · " + b.fase : ""), icon: b.icon, live: running, items: b.steps.map((s, i) => ({ t: s.t, st: s.done ? "done" : running && i === next ? "now" : "todo" })) }));
+      });
+      const ckHtml = lists.join("");
+      if (ckHtml !== v.ckSig) { v.ckSig = ckHtml; v.ck.innerHTML = ckHtml; }
       if (!live && !v.done) {
         v.done = true;
         if (v.trail) v.trail.finish({ ms: Math.max(1000, gp.t1 - gp.t0), n: gp.tools.length, files: gp.files.size });
@@ -432,14 +453,46 @@
     }
     function dropHello() { if (hello) { hello.destroy(); hello = null; } helloSig = ""; }
 
-    /* "Pensando · 4 s" enquanto o núcleo não começa a escrever */
-    let thinkT0 = 0, thinkTimer = 0;
-    function paintTyping(txt) {
-      if (!txt) { thinkT0 = 0; clearInterval(thinkTimer); thinkTimer = 0; return; }
-      if (!thinkT0) { thinkT0 = Date.now(); clearInterval(thinkTimer); thinkTimer = setInterval(() => { if (st.dead || !typEl.isConnected) { paintTyping(null); return; } paintTyping(typEl.dataset.t); }, 1000); }
-      const s = Math.floor((Date.now() - thinkT0) / 1000);
-      typEl.dataset.t = txt;
-      typEl.innerHTML = '<span class="gc-typing__spark" aria-hidden="true">' + ico("sparkle", 14) + "</span><span>" + esc(txt) + (s >= 1 ? " · " + s + " s" : "") + "</span>";
+    /* ── o que o chefe está fazendo agora: embaixo de tudo (abaixo do checklist) enquanto o projeto trabalha.
+       O blob do chefe anima conforme a ação (pensando, escrevendo, lendo, esperando você) e o tempo conta desde o começo do turno. ── */
+    const nowEl = document.createElement("div"); nowEl.className = "gc-now ce"; nowEl.setAttribute("role", "status");
+    nowEl.innerHTML = '<span class="gc-now__blob" aria-hidden="true" data-now-blob></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>';
+    let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
+    const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
+    function whatNow(p, lt, gs) {
+      const ask = p.messages.some((m) => m.ask && !m.ask.picked && m.ask.pending);
+      if (ask || p.benches.some((b) => b.state === "waiting")) return ["attention", "Esperando você"];
+      if (p.messages.some((m) => m.streaming && !m.bench)) return ["coding", "Escrevendo a resposta"];
+      const ev = (p._chat && p._chat.ev) || [], last = ev.length ? ev[ev.length - 1] : null;
+      if (last && last.kind === "tool" && Date.now() - last.ts < 15000) {
+        if (last.name === "bash") return ["coding", "Rodando um comando"];
+        if (last.name === "read_file" || last.name === "list_dir") return ["reading", "Lendo arquivos"];
+        return ["coding", "Escrevendo arquivos"];
+      }
+      if (lt) return ["thinking", lt];
+      const run = p.benches.filter((b) => b.state === "running");
+      if (run.length) return ["coding", run.length === 1 ? "A bancada " + run[0].name + " está trabalhando" : run.length + " bancadas trabalhando"];
+      return ["thinking", "Trabalhando no pedido"];
+    }
+    function paintNow(p, lt, gs) {
+      if (!p) { stopNow(); return; }
+      if (!nowT0) {
+        /* o turno começa na sua última mensagem (se ela é recente); sem ela, agora */
+        const me = [...p.messages].reverse().find((m) => m.from === "me"), t = me && mts(me);
+        nowT0 = t && Date.now() - t < 6 * 3600e3 ? t : Date.now();
+        clearInterval(nowTimer); nowTimer = setInterval(() => { if (st.dead || !nowEl.isConnected) return; const q = proj(); if (q) paintNow(q, liveTyping()); }, 1000);   // o tempo anda e a ação velha (mais de 15 s) sai
+      }
+      const w = whatNow(p, lt, gs);
+      if (!nowBlob && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
+      if (nowBlob && nowState !== w[0]) { try { nowBlob.setState(w[0]); } catch (e) {} nowState = w[0]; }
+      if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
+      if (nowTxt !== w[1]) { nowTxt = w[1]; nowEl.querySelector("[data-now-t]").textContent = w[1]; }
+      nowEl.querySelector("[data-now-s]").textContent = dur(Date.now() - nowT0);
+    }
+    function stopNow() {
+      nowT0 = 0; clearInterval(nowTimer); nowTimer = 0; nowTxt = ""; nowState = "";
+      if (nowBlob) { try { nowBlob.destroy(); } catch (e) {} nowBlob = null; }
+      nowEl.querySelector("[data-now-blob]").textContent = "";
     }
 
     function render(quiet) {
@@ -454,15 +507,25 @@
       if (LIVE()) {
         const gs = p && CE() ? groupsOf(p) : new Map();
         const lastKey = msgs.length ? mkey(msgs[msgs.length - 1], msgs.length - 1) : "^", busy = !!(p && AD.core.busy(p.id));
-        const act = (k) => { const gp = gs.get(k); if (gp && (gp.tools.length || gp.benches.size)) { want.push(actNode(gp, busy && k === lastKey)); keep.add(k); } };
+        /* o checklist do turno vivo fica no fim de tudo (o que chega sobe por cima dele); terminado, fica no lugar */
+        let pinned = null;
+        const act = (k) => {
+          const gp = gs.get(k); if (!gp || !(gp.tools.length || gp.benches.size)) return;
+          /* vivo: o último grupo, ou o de uma bancada que segue rodando (o chefe pode ter respondido no meio) */
+          const live = busy && (k === lastKey || [...gp.benches.values()].some((b) => b.state === "running" || b.state === "waiting"));
+          const el = actNode(gp, live), v = acts.get(k);
+          want.push(el); keep.add(k);
+          if (v.ckSig) { if (live) pinned = v.ck; else want.push(v.ck); }
+        };
         if (!msgs.length && !lt && !gs.size) {
           if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>";
           want.push(emptyEl);
         } else {
           act("^"); msgs.forEach((m, i) => { want.push(nodeFor(m)); act(mkey(m, i)); });
-          if (lt) { paintTyping(lt); want.push(typEl); }
+          if (pinned) want.push(pinned);
+          if (busy || lt) { paintNow(p, lt, gs); want.push(nowEl); }
         }
-        if (!lt) paintTyping(null);
+        if (!busy && !lt) stopNow();
       } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
         if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
         want.push(emptyEl);
@@ -476,7 +539,7 @@
       acts.forEach((v, k) => { if (!keep.has(k)) { dropAct(v); acts.delete(k); } });
       const alive = new Set(msgs); els.forEach((el, m) => { if (!alive.has(m)) els.delete(m); });
       st.ready = was;
-      previews();
+      previews(); afePreviews();
     }
     function sugg() {
       const busy = !!(st.conv && st.conv.busy);
@@ -752,7 +815,7 @@
       setProject(id) {
         const pid = pickProject(id);
         if (st.conv && pid === st.pid) { head(); fit(); return; }
-        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); paintTyping(null); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
+        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
         const p = proj();
         if (p) { ensurePending(p); st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
         else input.value = "";
@@ -767,7 +830,7 @@
         st.dead = true; st.timers.forEach(clearTimeout); st.timers = [];
         if (st.raf) cancelAnimationFrame(st.raf);
         if (ro) ro.disconnect();
-        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); paintTyping(null);
+        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
         if (blob) try { blob.destroy(); } catch (e) {}
         root.remove();
       }

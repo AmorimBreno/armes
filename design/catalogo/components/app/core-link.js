@@ -271,10 +271,11 @@
   function actBench(p, b, ts) {
     const c = chatOf(p), last = c._bsig || (c._bsig = {});
     const agents = (b.agents || []).map((a) => ({ id: a.id, color: a.color, role: a.role, state: a.state, task: a.task }));
-    const sig = b.state + "|" + JSON.stringify(agents);
+    const steps = (b.steps || []).map((s) => ({ t: s.t, done: !!s.done }));   // o checklist do turno
+    const sig = b.state + "|" + JSON.stringify(agents) + "|" + JSON.stringify(steps);
     if (last[b.id] === sig) return; last[b.id] = sig;
     if (!agents.length && !(c.ev || []).some((x) => x.kind === "bench" && x.bench.id === b.id)) return;
-    actPush(p, { kind: "bench", ts, bench: { id: b.id, name: b.name, icon: b.icon, state: b.state, fase: b.fase && b.fase.nome, agents } });
+    actPush(p, { kind: "bench", ts, bench: { id: b.id, name: b.name, icon: b.icon, state: b.state, fase: b.fase && b.fase.nome, agents, steps } });
   }
   function think(p, text) { const c = chatOf(p); if (c.thinking === text) return; c.thinking = text; AD.emit("messages", { projectId: p.id, kind: "state" }); }
   const benchBusy = (p) => p.benches.some((b) => b.state === "running");

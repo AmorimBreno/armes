@@ -96,3 +96,20 @@
 
 /* peça no whiteboard: a prévia ocupa a área de desenho da peça de diagrama */
 .ba-dg__view .afe { position: absolute; inset: 0; }
+
+/* ── cartão rico (chat): prévia em cima, título + endereço + versão, Abrir e ⋯ ──
+   (dentro do chat o reset .gchat button tem especificidade 0,1,1: os botões usam .afe-card .classe) */
+.afe-card--rich { background: var(--surface-2); }
+.afe-card .afe-card__shot { position: relative; display: block; width: 100%; height: 200px; padding: 0; border: 0; background: var(--surface-3); cursor: pointer; overflow: hidden; }
+.afe-card__shotin { position: absolute; inset: 0; display: block; }
+.afe-card__shotin > .afe { position: absolute; inset: 0; }
+.afe-card__ph { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s-2); color: var(--ink-3); font-size: var(--fs-12); }
+.afe-card__bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
+.afe-card--rich .afe-card__t strong { font-size: var(--fs-16); }
+.afe-card__url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.afe-card .afe-card__abrir { flex: none; height: 34px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-3); color: var(--ink); font-weight: 600; transition: background var(--dur-2) var(--ease-out); }
+.afe-card .afe-card__abrir:hover { background: var(--ink); color: var(--ink-inverse); }
+.afe-card .afe-card__more { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-chip); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out); }
+.afe-card .afe-card__more:hover { background: var(--surface-3); color: var(--ink); }
+.afe-card .afe-card__abrir:focus-visible, .afe-card .afe-card__more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .afe-card .afe-card__abrir, .afe-card .afe-card__more { transition: none; } }

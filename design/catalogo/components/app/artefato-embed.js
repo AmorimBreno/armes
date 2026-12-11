@@ -14,6 +14,9 @@
      ArtefatoEmbed.panel(el, ref)                -> { destroy(), update(ref) }   aba da visão do projeto (cabeçalho + barra + página)
      ArtefatoEmbed.cardHtml(ref, { preview })    -> HTML do cartão "Ver artefato" (clique tratado aqui: emite AppData 'open-artefato'
                                                     { projectId, id, artefato, handled }; se nenhuma tela marcar handled, abre o modal)
+     ArtefatoEmbed.cardHtml(ref, { rich: true }) -> cartão do chat: prévia em cima, título, endereço de onde é servido e versão,
+                                                    "Abrir" e "⋯" (o modal, com versões, exportar e copiar). A prévia é montada por quem
+                                                    desenha (mountShot(card) -> instância com destroy), só quando o cartão aparece.
    Eventos: ouve AppData 'artefato' (core-link.js) para atualizar a versão mostrada. */
 (function (g) {
   "use strict";
@@ -240,9 +243,29 @@
   /* ───────── cartão "Ver artefato" (chat do projeto e chat global) ───────── */
   function cardHtml(ref, o) {
     const r = norm(ref), pv = !!(o && o.preview);
+    if (o && o.rich) return richHtml(r);
     return '<div class="afe-card" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + (r.benchId ? ' data-b="' + esc(r.benchId) + '"' : "") + ">" +
       '<button type="button" class="afe-card__open" data-afe-open aria-label="Ver artefato: ' + esc(r.titulo) + '"><span class="afe-card__ico" aria-hidden="true">' + ico("monitor", 20) + '</span><span class="afe-card__t"><strong title="' + esc(r.titulo) + '">' + esc(r.titulo) + "</strong><span>Artefato · versão " + r.versao + '</span></span><span class="afe-card__go">Ver artefato ' + ico("arrow-up-right", 14) + "</span></button>" +
       (pv ? '<button type="button" class="afe-card__pvb" data-afe-pv aria-expanded="false">' + ico("eye", 14) + "<span>Mostrar prévia</span></button><div class=\"afe-card__pv\" hidden></div>" : "") + "</div>";
+  }
+  /* endereço de onde o artefato é servido (o "link do servidor" do cartão) */
+  const urlOf = (r) => "armes-artefato://" + hostOf(r) + "/";
+  function richHtml(r) {
+    const shot = available ? "" : '<span class="afe-card__ph">' + ico("monitor", 28) + "<span>A prévia aparece no app de desktop</span></span>";
+    return '<div class="afe-card afe-card--rich" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + (r.benchId ? ' data-b="' + esc(r.benchId) + '"' : "") + ">" +
+      '<button type="button" class="afe-card__shot" data-afe-open tabindex="-1" aria-hidden="true"><span class="afe-card__shotin" data-afe-shot>' + shot + "</span></button>" +
+      '<div class="afe-card__bar"><span class="afe-card__t"><strong title="' + esc(r.titulo) + '">' + esc(r.titulo) + '</strong><span class="afe-card__url" title="' + esc(urlOf(r)) + '">' + esc(urlOf(r)) + " · versão " + r.versao + "</span></span>" +
+      '<button type="button" class="afe-card__abrir" data-afe-open aria-label="Abrir o artefato ' + esc(r.titulo) + '">Abrir</button>' +
+      '<button type="button" class="afe-card__more" data-afe-more aria-label="Mais do artefato ' + esc(r.titulo) + ': versões, exportar e copiar" title="Versões, exportar e copiar">' + ico("more", 18) + "</button></div></div>";
+  }
+  /* prévia do cartão rico (miniatura silenciosa, carrega quando aparece); sem o app de desktop fica o aviso */
+  function mountShot(card) {
+    const box = card && card.querySelector("[data-afe-shot]");
+    if (!box || !available || box._afe) return box && box._afe || null;
+    const inst = mount(box, refOfCard(card), { interactive: false, fit: true }), d = inst.destroy;
+    inst.destroy = () => { d(); box._afe = null; };   // destruída por quem montou: o cartão pode montar de novo
+    box._afe = inst;
+    return inst;
   }
   const refOfCard = (c) => ({ id: c.dataset.id, projectId: c.dataset.proj, titulo: c.dataset.t, versao: +c.dataset.v || 0, benchId: c.dataset.b || null });
   /* abrir: a visão do projeto abre a aba (marca handled); sem quem trate (chat global, whiteboard), abre o modal */
@@ -253,14 +276,15 @@
     if (!ev.handled) modal(r);
   }
   document.addEventListener("click", (e) => {
-    const t = e.target.closest && e.target.closest("[data-afe-open],[data-afe-pv]"); if (!t) return;
+    const t = e.target.closest && e.target.closest("[data-afe-open],[data-afe-pv],[data-afe-more]"); if (!t) return;
     const c = t.closest("[data-afe-card]"); if (!c) return;
     if (t.hasAttribute("data-afe-open")) { open(refOfCard(c)); return; }
+    if (t.hasAttribute("data-afe-more")) { modal(norm(refOfCard(c))); return; }
     const box = c.querySelector(".afe-card__pv"), on = box.hidden;
     box.hidden = !on; t.setAttribute("aria-expanded", String(on)); t.querySelector("span").textContent = on ? "Esconder prévia" : "Mostrar prévia";
     if (on && !box._afe) box._afe = mount(box, refOfCard(c), { interactive: false, fit: true });
     else if (!on && box._afe) { box._afe.destroy(); box._afe = null; }
   });
 
-  g.ArtefatoEmbed = { available, mount, modal, panel, cardHtml, open, src, api, version: 1 };
+  g.ArtefatoEmbed = { available, mount, mountShot, modal, panel, cardHtml, open, src, api, version: 1 };
 })(window);
