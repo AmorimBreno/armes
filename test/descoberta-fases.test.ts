@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fauxText, fauxToolCall, type Context } from "@earendil-works/pi-ai";
 import { AuditLog } from "../src/agent/permissions.js";
@@ -364,7 +365,7 @@ test("chefe segue sozinho: quando uma bancada termina, ele inicia a próxima; no
 });
 
 test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo do banco", async () => {
-  const { m, projects } = setup();
+  const { m, mk, projects } = setup();
   const p = m.create({ name: "Apagar", kind: "web", summary: "Teste.", benches: ["banco-de-dados", "api"] });
   const keep = m.create({ name: "Fica", kind: "web", summary: "Teste.", benches: ["api"] });
   m.send(p.id, "Inicie a bancada Banco de dados");
@@ -373,6 +374,16 @@ test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo 
   assert.ok(existsSync(dir));
   const store = (m as any).o.store;
   assert.ok(store.listSessions().some((s: any) => s.id.startsWith(`projeto:${p.id}:`)));
+  // arquivo somente leitura (o git grava os objetos dos snapshots assim) e um arquivo aberto, que segura a pasta no Windows
+  mkdirSync(join(dir, ".armes", "ro"), { recursive: true });
+  writeFileSync(join(dir, ".armes", "ro", "obj"), "x");
+  chmodSync(join(dir, ".armes", "ro", "obj"), 0o444);
+  if (process.platform === "win32") {
+    const fd = openSync(join(dir, "README.md"), "r");
+    await assert.rejects(m.excluir(p.id, "Apagar"), (e: any) => e.status === 409 && /aberta em outro programa/.test(e.message) && /nada foi apagado/.test(e.message));
+    closeSync(fd);
+    assert.ok(projects.getProject(p.id) && existsSync(join(dir, "README.md")), "o projeto fica inteiro");
+  }
   await assert.rejects(m.excluir(p.id, "apagar"), /nome exato/);
   await assert.rejects(m.excluir(p.id, undefined), /nome exato/);
   const r = await m.excluir(p.id, "Apagar");
@@ -385,4 +396,12 @@ test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo 
   assert.ok(projects.getProject(keep.id), "o outro projeto continua");
   assert.ok(existsSync(m.dirOf(projects.getProject(keep.id)!)));
   assert.throws(() => m.view(p.id), (e: any) => e.status === 404);
+  assert.deepEqual(readdirSync(join(dir, "..")).filter((x) => x.startsWith(".excluindo-")), [], "a pasta renomeada também saiu");
+  // sobra de uma exclusão que não terminou: a próxima abertura apaga
+  const sobra = join(dir, "..", ".excluindo-velho-1");
+  mkdirSync(join(sobra, "a"), { recursive: true });
+  writeFileSync(join(sobra, "a", "b"), "x");
+  chmodSync(join(sobra, "a", "b"), 0o444);
+  mk();
+  assert.ok(!existsSync(sobra));
 });

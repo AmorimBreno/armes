@@ -533,7 +533,7 @@
           <div data-pane="edit" hidden><h4>Configurações</h4><label>Nome do projeto<input class="field" id="i-name" type="text" maxlength="60" aria-describedby="i-err"></label><p class="err" id="i-err" role="alert" hidden></p><label>Resumo<textarea class="field" id="i-sum" maxlength="600" rows="3"></textarea></label>
             <div class="acts"><button type="button" class="is-primary" id="i-save">Salvar</button><button type="button" id="i-cancel">Cancelar</button></div>
             <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div>
-              <div class="acts" style="margin-top:var(--s-2)"><button type="button" id="i-del">Excluir projeto…</button></div><div id="i-dconf" hidden><span>Excluir apaga a pasta do projeto, os arquivos e todo o histórico. Não dá para desfazer. Digite o nome do projeto para confirmar.</span><input class="field" id="i-dname" type="text" autocomplete="off" spellcheck="false" aria-label="Nome do projeto, para confirmar a exclusão" style="margin-top:var(--s-2)"><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-dyes" disabled>Excluir de vez</button><button type="button" id="i-dno">Cancelar</button></div></div></div></div>
+              <div class="acts" style="margin-top:var(--s-2)"><button type="button" id="i-del">Excluir projeto…</button></div><div id="i-dconf" hidden><span>Excluir apaga a pasta do projeto, os arquivos e todo o histórico. Não dá para desfazer. Digite o nome do projeto para confirmar.</span><input class="field" id="i-dname" type="text" autocomplete="off" spellcheck="false" aria-label="Nome do projeto, para confirmar a exclusão" aria-describedby="i-derr" style="margin-top:var(--s-2)"><p class="err" id="i-derr" role="alert" hidden></p><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-dyes" disabled>Excluir de vez</button><button type="button" id="i-dno">Cancelar</button></div></div></div></div>
         </div></div>
       <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
       <div class="top__r">${gBtn()}<div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
@@ -686,14 +686,20 @@
       }
       p.archived = true; D.emit("projects", p); toast("Projeto arquivado."); go("#/");
     };
-    $("#i-del").onclick = () => { $("#i-dconf").hidden = false; $("#i-dname").value = ""; $("#i-dyes").disabled = true; $("#i-dname").focus(); };
-    $("#i-dno").onclick = () => { $("#i-dconf").hidden = true; $("#i-del").focus(); };
-    $("#i-dname").oninput = () => { $("#i-dyes").disabled = $("#i-dname").value.trim() !== p.name; };
+    let excluindo = false;
+    $("#i-del").onclick = () => { $("#i-dconf").hidden = false; $("#i-derr").hidden = true; $("#i-dname").value = ""; $("#i-dyes").disabled = true; $("#i-dname").focus(); };
+    $("#i-dno").onclick = () => { if (excluindo) return; $("#i-dconf").hidden = true; $("#i-del").focus(); };
+    $("#i-dname").oninput = () => { $("#i-derr").hidden = true; $("#i-dyes").disabled = $("#i-dname").value.trim() !== p.name; };
     $("#i-dname").onkeydown = (e) => { if (e.key === "Enter" && !$("#i-dyes").disabled) $("#i-dyes").click(); };
     $("#i-dyes").onclick = () => {
-      const y = $("#i-dyes"); y.disabled = true;
+      // não desliga o botão no clique (o segundo clique de um duplo cairia no texto e o selecionaria): ignora enquanto exclui
+      const y = $("#i-dyes"); if (excluindo || $("#i-dname").value.trim() !== p.name) return;
+      excluindo = true; y.setAttribute("aria-busy", "true"); y.textContent = "Excluindo…"; $("#i-derr").hidden = true;
       if (D.live) {   // modo real: o núcleo para o que estiver rodando, apaga a pasta e o histórico
-        D.core.excluir(p.id, $("#i-dname").value.trim()).then(() => { toast("Projeto excluído."); go("#/"); }, (err) => { y.disabled = false; $("#i-err").textContent = err.message || "Não consegui excluir o projeto."; $("#i-err").hidden = false; y.focus(); });
+        D.core.excluir(p.id, $("#i-dname").value.trim()).then(() => { toast("Projeto excluído."); go("#/"); }, (err) => {
+          excluindo = false; y.removeAttribute("aria-busy"); y.textContent = "Excluir de vez";
+          $("#i-derr").textContent = err.message || "Não consegui excluir o projeto."; $("#i-derr").hidden = false; y.focus();
+        });
         return;
       }
       const i = D.projects.indexOf(p); if (i >= 0) D.projects.splice(i, 1); D.emit("projects", null); toast("Projeto excluído."); go("#/");

@@ -45,7 +45,7 @@ html, body { height: 100%; overflow: hidden; }
 .pop { position: absolute; top: calc(100% + var(--s-2)); padding: var(--s-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); display: grid; gap: var(--s-5); opacity: 0; visibility: hidden; transform: translateY(calc(var(--s-1) * -1)); pointer-events: none; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), visibility var(--dur-2) var(--ease-out); }
 .pop.is-open { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
 .usage__pop { right: 0; width: min(400px, 92vw); }
-.info { left: 0; width: min(380px, 92vw); gap: var(--s-4); }
+.info { left: 0; width: min(380px, 92vw); gap: var(--s-4); max-height: calc(100vh - 96px); overflow-y: auto; overscroll-behavior: contain; }   /* configurações com a confirmação de excluir passam da altura da janela: rolam dentro do painel */
 .usage__pop h4, .info h4 { margin: 0; font: 600 var(--fs-14)/1.2 var(--font-display); display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); }
 .usage__pop h4 .num { font-weight: 400; color: var(--ink-3); }
 .bar { display: flex; gap: var(--s-1); height: var(--s-3); margin: var(--s-3) 0; }
@@ -78,6 +78,8 @@ html, body { height: 100%; overflow: hidden; }
 .acts .is-primary:hover { background: var(--ink); }
 .danger { display: grid; gap: var(--s-3); padding-top: var(--s-3); }
 .danger span { font-size: var(--fs-14); color: var(--ink-2); }
+.danger { user-select: none; }   /* cliques repetidos nos botões não selecionam o texto do aviso */
+.danger input { user-select: text; }
 .err { margin: 0; font-size: var(--fs-12); color: var(--ink); }
 
 /* ── corpo do projeto ── */

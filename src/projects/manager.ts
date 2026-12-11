@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
@@ -116,6 +116,36 @@ const limparSaida = (s: string) =>
     .trim();
 const LIMITE_TEXTO_LIVRE = LIMITES_PERGUNTA.texto;
 const listPt = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} e ${a[a.length - 1]}` : (a[0] ?? ""));
+
+/** prefixo da pasta de um projeto excluído enquanto ela é apagada */
+const EXCLUINDO = ".excluindo-";
+
+/**
+ * Apaga uma pasta inteira. Tira o "somente leitura" dos arquivos antes: o git grava os objetos dos snapshots
+ * (.armes/snapshots.git) como somente leitura, e o rmSync do Node do Electron (24.22) falha com EPERM neles no Windows.
+ * Devolve se a pasta saiu.
+ */
+export function apagarPasta(dir: string): boolean {
+  const liberar = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory() && !e.isSymbolicLink()) liberar(p);
+      else
+        try {
+          chmodSync(p, 0o666);
+        } catch {
+          /* segue: o rmSync diz se não deu */
+        }
+    }
+  };
+  try {
+    liberar(dir);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    /* fica para a próxima tentativa */
+  }
+  return !existsSync(dir);
+}
 
 export const chatSessionId = (pid: string) => `${PROJECT_SESSION_PREFIX}${pid}:chat`;
 export const benchSessionId = (pid: string, bid: string) => `${PROJECT_SESSION_PREFIX}${pid}:bancada:${bid}`;
@@ -288,6 +318,7 @@ export class ProjectManager {
     o.ajustes?.onChange(() => this.refreshSessions());
     this.syncDefinitions();
     this.reconcile();
+    this.limparExcluidos();
   }
 
   // ---------------------------------------------------------------- biblioteca
@@ -682,16 +713,44 @@ export class ProjectManager {
     for (let i = 0; i < 100 && handles().some((h) => h.session.isBusy); i++) await new Promise((ok) => setTimeout(ok, 50));
     for (const h of handles()) h.off();
     this.lives.delete(id);
-    try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch (e) {
-      throw new ProjectError(`não consegui apagar a pasta do projeto (${e instanceof Error ? e.message : String(e)}). Feche o que estiver usando os arquivos e tente de novo.`, 409);
+    // primeiro tira a pasta do lugar (renomear é tudo ou nada): se algo a segura, o projeto fica inteiro e o erro diz o motivo
+    let lixo: string | undefined;
+    if (existsSync(dir)) {
+      lixo = join(base, `${EXCLUINDO}${r.slug}-${Date.now().toString(36)}`);
+      try {
+        renameSync(dir, lixo);
+      } catch (e) {
+        const ocupado = e && typeof e === "object" && "code" in e && ["EPERM", "EBUSY", "EACCES"].includes(String((e as { code: unknown }).code));
+        throw new ProjectError(`não consegui apagar a pasta do projeto${ocupado ? ": ela está aberta em outro programa (Explorer, editor, terminal ou um servidor que o projeto subiu)" : ` (${e instanceof Error ? e.message : String(e)})`}. Feche o que estiver usando a pasta e tente de novo; nada foi apagado.`, 409);
+      }
     }
-    this.artefatos.removerProjeto(id);
-    this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
-    this.o.projects.deleteProject(id);
+    try {
+      this.artefatos.removerProjeto(id);
+      this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
+      this.o.projects.deleteProject(id);
+    } catch (e) {
+      // o banco recusou: a pasta volta para o lugar e o projeto continua como estava
+      if (lixo)
+        try {
+          renameSync(lixo, dir);
+        } catch {
+          /* fica em .excluindo-*: a próxima abertura apaga */
+        }
+      throw e;
+    }
     this.emit(id, { type: "deleted", projectId: id }, false);
+    // a pasta renomeada sai agora; se não sair, a próxima abertura do app tenta de novo (limparExcluidos)
+    if (lixo) apagarPasta(lixo);
     return { ok: true, excluido: id, nome: r.name };
+  }
+
+  /** Pastas de projetos excluídos que não saíram na hora (`.excluindo-*` na pasta dos projetos): tenta de novo. */
+  private limparExcluidos() {
+    try {
+      for (const e of readdirSync(this.o.projectsDir, { withFileTypes: true })) if (e.isDirectory() && e.name.startsWith(EXCLUINDO)) apagarPasta(join(this.o.projectsDir, e.name));
+    } catch {
+      /* pasta dos projetos ainda não existe */
+    }
   }
 
   tree(id: string) {
