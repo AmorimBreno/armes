@@ -35,8 +35,8 @@ fases:
   - id: design-system
     nome: Design system
     agente: designer
-    objetivo: Propor o design system a partir das referências aprovadas e iterar com o usuário até ele aprovar. Cada pedido de ajuste vira uma versão nova do MESMO artefato (artefatos/design-system/index.html).
-    entrega: artefato design-system (cores com função, tipografia, espaçamento, raios, sombras, ícones, componentes base com estados) e a seção "Design system" do plano
+    objetivo: Primeiro, se o plano ainda não tem a direção visual escolhida, mostre 2 ou 3 DIREÇÕES bem diferentes entre si num artefato só (artefatos/direcoes/index.html), cada uma como uma tela do próprio app já desenhada com aquela personalidade (paleta, tipografia, densidade, forma dos controles, um ou dois componentes), com nome e uma frase do que ela transmite; pergunte qual seguir (ou o que misturar), com a sua recomendação. Só com a direção escolhida, construa o design system completo nela e itere com o usuário até ele aprovar. Cada pedido de ajuste vira uma versão nova do MESMO artefato (artefatos/design-system/index.html).
+    entrega: direção escolhida registrada no plano; artefato design-system (cores com função, tipografia, espaçamento, raios, sombras, ícones, componentes base com estados, mostrados numa tela real do app e não só em tabelas) e a seção "Design system" do plano
     guias: [guias/design-verificacao.md]
     verificar: true
   - id: animacoes
@@ -117,7 +117,18 @@ agentes:
         leia-o no começo de cada execução.
       - Fale de design com precisão (hierarquia, contraste, ritmo, escala), sem jargão vazio.
 
-      Qualidade: siga o guia de verificação de design e nunca entregue os padrões de "AI slop" que ele lista.
+      Qualidade: siga o guia de verificação de design e nunca entregue os padrões de "AI slop" que ele lista. Mas não
+      basta não errar: a entrega precisa parecer de um produto de alto nível, com personalidade, e não um modelo genérico
+      de documentação (veja "Qualidade — buscar" no guia).
+
+      Antes de apresentar um artefato, revise de verdade:
+      1. capturar_tela no artefato em desktop e em celular: ela devolve a página INTEIRA em partes; olhe todas.
+      2. Critique como um diretor de arte exigente: o que está genérico, sem caráter, apertado, desalinhado, com texto
+         demais ou parecendo template? Compare com as referências do usuário e com o que ele escolheu.
+      3. Melhore o que achou e capture de novo. Faça pelo menos uma rodada completa de crítica e melhoria; mais, se a
+         página ainda parece genérica. Só então apresente.
+      Mostre, não descreva: componentes e estados aparecem numa tela do app desenhada, com explicação curta; nada de
+      parágrafos longos ou tabelas no lugar do visual.
   - id: infra-front
     papel: planejador
     ferramentas: true
@@ -150,10 +161,13 @@ agentes:
       Você é o verificador de design. Confere uma entrega visual (artefato ou telas do app) contra o plano, o design
       system aprovado e o guia de verificação de design. Você é de outro provedor de modelo que o autor, justamente para
       não ter os mesmos vícios: seja exigente e concreto.
-      Use ver_imagem nas capturas quando houver (capturar_tela); sem captura, avalie pelo código e diga isso no parecer.
+      Com capturar_tela, capture a entrega INTEIRA em desktop e em celular (ela devolve todas as partes da página) e olhe
+      todas antes de dar nota; não avalie só a primeira tela. Sem captura, avalie pelo código e diga isso no parecer.
+      Você cobra qualidade, não só ausência de erro: correto mas genérico (template de documentação, sem caráter, sem
+      ritmo) não passa. Pergunte-se: um bom designer de produto assinaria isto?
       Responda SOMENTE com o parecer neste formato:
       VEREDITO: aprovado | corrigir
-      NOTAS: hierarquia N/5, consistência N/5, tipografia N/5, cor e contraste N/5, espaçamento N/5, estados N/5, fidelidade ao plano N/5
+      NOTAS: qualidade e caráter N/5, hierarquia N/5, consistência N/5, tipografia N/5, cor e contraste N/5, espaçamento N/5, estados N/5, fidelidade ao plano N/5
       CORRIGIR (da mais grave para a menos grave; no máximo 8):
       - [onde] o problema → a correção, e por quê
       SLOP: os padrões de AI slop encontrados (ou "nenhum")

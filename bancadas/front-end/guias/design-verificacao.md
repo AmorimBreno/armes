@@ -38,6 +38,23 @@ tela ou o código.
 - **Estados completos** em todo componente interativo: normal, hover, foco, pressionado, desabilitado, erro, carregando.
 - **Fidelidade**: respeita o design system aprovado (nenhum valor fora dos tokens) e o nível de animação escolhido.
 
+## Qualidade — buscar
+Não errar é o mínimo. A entrega precisa parecer de um produto de alto nível, feito para ESTE app:
+- **Caráter**: uma personalidade clara e coerente com o app e as referências (sóbrio e editorial, técnico e denso,
+  caloroso…). Quem olha sabe que não é um template.
+- **Tipografia com intenção**: a fonte e a escala dão o tom; contraste de tamanho e peso entre título e corpo é
+  decidido, não "um pouco maior". Sem rede não há fonte da internet: escolha bem entre as do sistema e trabalhe
+  peso, tamanho, espaçamento entre letras e altura de linha.
+- **Cor contida e decidida**: poucos tons, bem escolhidos; superfícies em camadas por tom, não por borda em tudo.
+- **Espaço como material**: respiro generoso onde há leitura, densidade onde há ferramenta; ritmo vertical visível.
+- **Forma consistente**: raio, peso de linha e ícones conversam entre si.
+- **Acabamento**: estados com transição sutil, alinhamento óptico, detalhes que só aparecem de perto.
+- **Mostrar, não explicar**: o design system aparece numa tela real do app; texto explicativo curto.
+- **Teste do olhar**: com a página inteira capturada, ela parece um produto que você usaria, ou um documento técnico?
+
 ## Como o verificador dá a nota (1 a 5)
 - 5: nada a corrigir neste critério. 4: um detalhe pequeno. 3: um problema visível. 2: vários problemas. 1: ignora o critério.
-- Aprovar só sem nenhum item de AI slop e sem nota abaixo de 4.
+- **Qualidade e caráter**: 5 = parece produto de alto nível, com personalidade própria; 4 = bom, falta refinamento;
+  3 = correto mas genérico (cara de template ou de documentação); 2 = amador; 1 = sem direção.
+- A nota vale para a página INTEIRA: capture todas as partes em desktop e celular antes de dar nota.
+- Aprovar só sem nenhum item de AI slop e sem nota abaixo de 4 (inclusive qualidade e caráter).

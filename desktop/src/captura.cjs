@@ -7,7 +7,9 @@
    - rede: só file:// dentro da pasta do projeto (ou o arquivo temporário do artefato), data:, blob: e https: (fontes e
      bibliotecas de CDN). Nada de http:, ws:, 127.0.0.1 ou outra porta local (a API do núcleo fica de fora);
    - navegação, janelas novas, downloads e permissões são recusados;
-   - espera carregar (até 15 s) e mais 700 ms (fontes e animações de entrada), captura e fecha a janela. */
+   - espera carregar (até 15 s) e mais 700 ms (fontes e animações de entrada), captura e fecha a janela.
+   Página inteira: com `partes: true` rola a página e captura uma tela por parte (até MAX_PARTES), ou só `parte: n`;
+   a resposta vira JSON { total, alturaTotal, partes: [{ n, png (base64) }] }. Sem isso, o PNG da primeira tela, como antes. */
 const http = require("node:http");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -20,6 +22,8 @@ const CORPO_MAX = 6 * 1024 * 1024; // HTML de artefato até ~5 MB
 const ESPERA_CARGA_MS = 15000;
 const ESPERA_DEPOIS_MS = 700;
 const LIMITES = { largura: [320, 2560], altura: [320, 2560] };
+const MAX_PARTES = 6;      // por pedido: 6 telas de 900 px cobrem 5400 px; o resto vem com parte: n
+const ESPERA_ROLAR_MS = 250;
 
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };   // link ou junção que sai da pasta não passa
 function dentro(raiz, arquivo) {
@@ -93,11 +97,25 @@ async function iniciar(opts) {
       const carregou = w.loadURL(pathToFileURL(alvo).href);
       await Promise.race([carregou.catch(() => {}), new Promise((ok) => setTimeout(ok, ESPERA_CARGA_MS))]);
       await new Promise((ok) => setTimeout(ok, ESPERA_DEPOIS_MS));
-      const img = await w.webContents.capturePage({ x: 0, y: 0, width: largura, height: altura });
-      // tela com escala (125%, 150%): volta ao tamanho em pixels CSS, menos tokens para o modelo
-      const png = (img.getSize().width > largura ? img.resize({ width: largura, quality: "good" }) : img).toPNG();
-      if (!png || !png.length) throw new Error("a captura saiu vazia");
-      return png;
+      const tela = async () => {
+        const img = await w.webContents.capturePage({ x: 0, y: 0, width: largura, height: altura });
+        // tela com escala (125%, 150%): volta ao tamanho em pixels CSS, menos tokens para o modelo
+        const png = (img.getSize().width > largura ? img.resize({ width: largura, quality: "good" }) : img).toPNG();
+        if (!png || !png.length) throw new Error("a captura saiu vazia");
+        return png;
+      };
+      if (!p.partes && !p.parte) return tela();
+      const alturaTotal = Math.max(altura, Number(await w.webContents.executeJavaScript("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)", true).catch(() => altura)) || altura);
+      const total = Math.max(1, Math.ceil(alturaTotal / altura));
+      const pedido = Number.isInteger(p.parte) ? [Math.min(Math.max(1, p.parte), total)] : Array.from({ length: Math.min(total, MAX_PARTES) }, (_, i) => i + 1);
+      const partes = [];
+      for (const n of pedido) {
+        const y = Math.min((n - 1) * altura, alturaTotal - altura);   // a última parte encosta no fim, sem faixa vazia
+        await w.webContents.executeJavaScript(`window.scrollTo(0, ${Math.max(0, y)})`, true).catch(() => {});
+        await new Promise((ok) => setTimeout(ok, ESPERA_ROLAR_MS));
+        partes.push({ n, png: (await tela()).toString("base64") });
+      }
+      return { json: { total, alturaTotal, partes } };
     } finally {
       if (!w.isDestroyed()) w.destroy();
       if (temp) fs.rmSync(temp, { force: true });
@@ -114,9 +132,10 @@ async function iniciar(opts) {
       if (t.length !== token.length || !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(token))) return erro(401, "token inválido");
       if (req.method !== "POST" || req.url !== "/captura") return erro(404, "rota não encontrada");
       const p = await lerCorpo(req);
-      const png = await (fila = fila.catch(() => {}).then(() => capturar(p)));
-      res.writeHead(200, { "content-type": "image/png", "content-length": String(png.length) });
-      res.end(png);
+      const out = await (fila = fila.catch(() => {}).then(() => capturar(p)));
+      if (out && out.json) { const b = Buffer.from(JSON.stringify(out.json)); res.writeHead(200, { "content-type": "application/json", "content-length": String(b.length) }); res.end(b); return; }
+      res.writeHead(200, { "content-type": "image/png", "content-length": String(out.length) });
+      res.end(out);
     } catch (e) {
       log("falhou: " + (e && e.message));
       erro((e && e.status) || 500, (e && e.message) || "falhou");

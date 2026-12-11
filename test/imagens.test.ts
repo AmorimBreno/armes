@@ -97,3 +97,36 @@ test("capturar_tela: só com a ponte do desktop; pede o PNG com o token e grava 
     srv.close();
   }
 });
+
+test("capturar_tela: página inteira em partes; parte n pede só aquela", async () => {
+  const pedidos: any[] = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const p = JSON.parse(body);
+      pedidos.push(p);
+      const ns = p.parte ? [p.parte] : [1, 2, 3, 4, 5, 6];
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ total: 8, alturaTotal: 7000, partes: ns.map((n: number) => ({ n, png: PNG.toString("base64") })) }));
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  try {
+    const port = (srv.address() as AddressInfo).port;
+    const c = capturaDoAmbiente({ ARMES_CAPTURA_URL: `http://127.0.0.1:${port}`, ARMES_CAPTURA_TOKEN: "segredo" })!;
+    const dir = tmp();
+    const t = ferramentaCapturarTela(c, { dir: () => dir, htmlDoArtefato: () => "<p>longa</p>" });
+    const out = (await t.run({ artefato: "design-system" }, ctx)) as { text: string; images: unknown[] };
+    assert.equal(pedidos[0].partes, true);
+    assert.equal(out.images.length, 6);
+    assert.match(out.text, /7000 px de altura em 8 partes/);
+    assert.match(out.text, /parte 6 de 8: capturas\/artefato-design-system-desktop-[0-9a-f]+-parte6\.png/);
+    assert.match(out.text, /peça parte: 7 até 8/);
+    const p7 = (await t.run({ artefato: "design-system", parte: 7 }, ctx)) as { text: string; images: unknown[] };
+    assert.equal(pedidos[1].parte, 7);
+    assert.equal(p7.images.length, 1);
+    assert.doesNotMatch(p7.text, /A página continua/);
+  } finally {
+    srv.close();
+  }
+});

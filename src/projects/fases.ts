@@ -257,7 +257,7 @@ export function pedidoDoPasso(o: PedidoFase): string {
       e.entrega ? `Resumo do autor:\n${e.entrega}` : "",
       o.artefatos?.length ? `Artefatos da bancada (artefatos/<id>/index.html):\n${o.artefatos.map((a) => `- ${a}`).join("\n")}` : "",
       o.arquivos?.length ? `Arquivos da bancada:\n${o.arquivos.slice(-40).map((a) => `- ${a}`).join("\n")}` : "",
-      o.captura ? "Capture as telas com capturar_tela e olhe com ver_imagem antes de dar a nota." : "Não há captura de tela nesta execução: avalie pelo código (HTML/CSS) e diga isso no parecer.",
+      o.captura ? "Capture a entrega INTEIRA com capturar_tela, em desktop e em celular (a ferramenta devolve todas as partes da página), e olhe todas as partes antes de dar a nota." : "Não há captura de tela nesta execução: avalie pelo código (HTML/CSS) e diga isso no parecer.",
       o.decisoes.length ? `Decisões do usuário:\n${o.decisoes.join("\n")}` : "",
       guias ? `Guias:\n\n${guias}` : "",
       "Responda SOMENTE com o parecer, no formato do seu papel (VEREDITO, NOTAS, CORRIGIR, SLOP). Não grave arquivos.",
