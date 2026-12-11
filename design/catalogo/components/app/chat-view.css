@@ -38,10 +38,10 @@
 @container (max-width: 560px) { .cv-tool__l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .cv-tools .cv-seg .cv-tool { width: 34px; padding: 0; } }
 
 /* divisor entre o chat e o painel: só aparece no hover/foco; arrastar ou setas mudam a largura, duplo clique volta ao padrão */
-.cv-split { position: relative; width: var(--s-2); cursor: col-resize; background: var(--cv-page); touch-action: none; }
+.cv-split { position: relative; width: var(--s-2); cursor: col-resize; background: transparent; touch-action: none; }   /* invisível: só a linha aparece ao passar o mouse */
 .cv-split[hidden] { display: none; }
 .cv-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; border-radius: 1px; background: transparent; transition: background var(--dur-2) var(--ease-out); }
-.cv-split:hover::after, .cv-split:focus-visible::after, .cv.is-resizing .cv-split::after { background: var(--ink-3); }
+.cv-split:hover::after, .cv-split:focus-visible::after, .cv.is-resizing .cv-split::after { background: var(--ink); }
 .cv-split:focus-visible { outline: none; }
 .cv.is-resizing { cursor: col-resize; user-select: none; }
 .cv.is-resizing iframe { pointer-events: none; }   /* artefato em iframe não engole o arrasto */

@@ -487,6 +487,7 @@
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
         const r = await call("POST", pathOf(pid, "/messages"), m.tier ? { text: m.t, tier: m.tier } : { text: m.t });
+        if (r && r.ajuste) think(p, null);   // aprovação de fase aberta: a mensagem virou o ajuste da bancada (o chefe não responde)
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
       } catch (e) {

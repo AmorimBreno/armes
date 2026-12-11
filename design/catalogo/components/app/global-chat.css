@@ -43,7 +43,7 @@
 .gchat .gc-confirm__acts .is-primary:hover { background: var(--ink); }
 
 /* a rolagem é feita pelo JS (instantânea, só quando o usuário está no fim): smooth brigaria com a escrita a cada 22 ms */
-.gc-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2) var(--s-5) var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); }
+.gc-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2) var(--s-5) var(--s-4); display: flex; flex-direction: column; gap: var(--s-6); }   /* respiro entre um evento e outro */
 
 .gm { display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; flex: none; }
 /* só a mensagem que acabou de chegar anima (as já desenhadas não repetem a entrada) */
@@ -161,7 +161,7 @@
 
 /* ── elementos do chat (chat-elements.js) no chat real ── */
 .gm__chefe { margin-bottom: calc(var(--s-1) * -1); }
-.gm-act { flex: none; display: grid; gap: var(--s-3); min-width: 0; }
+.gm-act { flex: none; display: grid; gap: var(--s-4); min-width: 0; }
 .gm-act__crews { display: grid; gap: var(--s-3); }
 .gm-check { flex: none; display: grid; gap: var(--s-3); }
 .gm-act__crews:empty, .gm-act > [data-trail]:empty, .gm-act > [data-files]:empty { display: none; }
@@ -237,3 +237,13 @@
    separar sem borda. A linha de uso fica fora, no fundo do cartão. --surface-3 (pressionado, trilhos) não muda. ── */
 .gchat { --gc-field: var(--surface-2); --gc-box: color-mix(in srgb, var(--surface-2) 50%, var(--surface)); }
 .gc-log { --surface-2: var(--gc-box); }
+
+/* aprovação de fase: Aprovar (preto) e Pedir ajuste; sem campo nem Confirmar, o ajuste vai pela caixa de mensagem */
+.gask.is-phase .gask__opts button.is-pri { background: var(--ink); color: var(--ink-inverse); box-shadow: none; }
+.gask.is-phase .gask__opts button.is-pri:hover { opacity: .88; }
+.gask.is-phase .gask__opts button:disabled { opacity: .5; cursor: progress; }
+.gask.is-phase .gask__hint { margin-top: 0; color: var(--ink-3); }
+/* rodada recolhida: o resumo no lugar das frases e ações; aberto, o conteúdo entra com o mesmo respiro */
+.gm-act__body { display: grid; gap: var(--s-1); padding-top: var(--s-2); }
+.gm-act__body[hidden] { display: none; }
+.gm-act__head .ce-trail__sum > span:first-child { color: var(--ink); }

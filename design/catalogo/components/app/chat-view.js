@@ -481,7 +481,7 @@
     }
 
     /* Bancada: sub-abas */
-    const SUBTABS = [["plan", "Plano"], ["files", "Arquivos"], ["dec", "Decisões"], ["ag", "Agentes"], ["dg", "Diagramas"], ["cfg", "Configurar"]];
+    const SUBTABS = [["plan", "Plano"], ["art", "Artefatos"], ["files", "Arquivos"], ["dec", "Decisões"], ["ag", "Agentes"], ["dg", "Diagramas"], ["cfg", "Configurar"]];
     function renderBench(t, animate) {
       P = AD.get(projectId) || P;
       const b = P.benches.find((x) => x.id === t.benchId); if (!b) return;
@@ -509,6 +509,7 @@
           }
           if (e.target.closest("[data-cfgb]")) { pick("cfg", false); const sp = t.panel.querySelector("[data-sp]"); if (sp) sp.focus({ preventScroll: true }); return; }
           const f = e.target.closest("[data-file]"); if (f) { openFile(f.dataset.file, true); return; }
+          const ar = e.target.closest("[data-art]"); if (ar) { openArtefato(ar.dataset.art, true); return; }
           const d = e.target.closest("[data-dgm]"); if (d) openDiagram(d.dataset.dgm, true);
         });
         t.refresh = () => renderBench(t);
@@ -535,6 +536,11 @@
         const next = b.steps.findIndex((s) => !s.done);
         h = `<div class="cv-card">${faseLine(b)}${ticks(p, "Progresso de " + b.name, b.progress.done + " de " + b.progress.total + " passos")}<span class="cv-prog"><span><b>${b.progress.done}</b> feitos · <b>${b.progress.total - b.progress.done}</b> faltam</span><span>${p}%</span></span>
           <ul class="cv-subs">${b.steps.map((s, k) => `<li class="${s.done ? "is-done" : k === next ? "is-next" : ""}"><i>${s.done ? ico("check", 12) : ""}</i><span>${esc(s.t)}${sr(s.done ? ", feito" : k === next ? ", próximo" : ", falta")}</span></li>`).join("")}</ul></div>`;
+      } else if (t.sub === "art") {
+        /* artefatos que a bancada apresentou: o mais recente primeiro; clicar reabre no painel (também depois de fechar a aba) */
+        const quando = (ms) => { try { return new Date(+ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+        const arts = ((P && P.artefatos) || []).filter((a) => a.benchId === b.id).sort((x, y) => (+y.atualizadoEm || 0) - (+x.atualizadoEm || 0));
+        h = arts.length ? `<ul class="cv-list">${arts.map((a) => `<li><button type="button" data-art="${esc(a.id)}"><span aria-hidden="true">${ico("monitor", 18)}</span><span class="cv-list__t">${esc(a.titulo || a.id)}<small>Versão ${+a.versao || 1}${a.atualizadoEm ? " · " + quando(a.atualizadoEm) : ""}</small></span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não apresentou nenhum artefato.</p>';
       } else if (t.sub === "files") {
         h = b.files.length ? `<ul class="cv-list">${b.files.map((f) => `<li><button type="button" data-file="${esc(f)}"><span aria-hidden="true">${fico(f, 18)}</span><span class="cv-list__t">${esc(f)}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não gerou arquivos.</p>';
       } else if (t.sub === "dec") {
@@ -548,7 +554,7 @@
       } else {
         h = b.diagrams.length ? `<ul class="cv-list">${b.diagrams.map((d) => `<li><button type="button" data-dgm="${esc(d.id)}"><span aria-hidden="true">${ico("layout", 18)}</span><span class="cv-list__t">${esc(d.title)}<small>${KIND_LBL[d.kind] || "Diagrama"}</small></span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Nenhum diagrama nesta bancada. Peça um à IA no chat.</p>';
       }
-      const fa = sp.contains(document.activeElement) ? document.activeElement : null, fk = fa && (fa.dataset.file ? ["data-file", fa.dataset.file] : fa.dataset.dgm ? ["data-dgm", fa.dataset.dgm] : null);
+      const fa = sp.contains(document.activeElement) ? document.activeElement : null, fk = fa && (fa.dataset.file ? ["data-file", fa.dataset.file] : fa.dataset.art ? ["data-art", fa.dataset.art] : fa.dataset.dgm ? ["data-dgm", fa.dataset.dgm] : null);
       sp.innerHTML = h;
       if (fk) { const n = sp.querySelector(`[${fk[0]}="${CSS.escape(fk[1])}"]`); (n || sp).focus({ preventScroll: true }); } else if (fa) sp.focus({ preventScroll: true });
       /* trocou de sub-aba: o conteúdo novo entra com a mesma animação curta dos painéis */
@@ -730,6 +736,7 @@
     /* fila de artefatos (app-data.js): o que foi apresentado enquanto você não estava neste chat abre agora no painel, o mais recente na frente */
     function drenarFila() {
       if (dead || booting || !AD.artefatosNaFila) return;
+      tabs.forEach((x) => { if (x.kind === "bench" && x.sub === "art" && x.refresh) x.refresh(); });   // a lista de Artefatos da bancada acompanha
       const l = AD.artefatosNaFila(projectId); if (!l.length) return;
       l.forEach((a, i) => openArtefato(a.id, i === l.length - 1, a));
       showPanel(true); save();

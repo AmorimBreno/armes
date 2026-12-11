@@ -155,7 +155,7 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   m.decide(p.id, { messageId: q.id, answer: "Descrevo em palavras", texto: "tipo o Notion, sóbrio" });
   const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
   assert.equal(f.ask!.fase, "referencias");
-  assert.deepEqual(f.ask!.opts, ["Aprovar e seguir", "Pedir ajuste", "Pular para a implementação"]);
+  assert.deepEqual(f.ask!.opts, ["Aprovar e seguir", "Pedir ajuste"]);
   assert.match(f.ask!.resumo!, /sóbrio, editorial/);
   assert.ok(existsSync(join(m.dirOf(projects.getProject(p.id)!), "plano/front-end.md")));
   const b2 = await estado(projects, p.id, "waiting");
@@ -187,6 +187,21 @@ test("artefato da fase vai junto do cartão de aprovação", async () => {
   assert.equal(f.artefato?.id, "direcao");
   assert.equal(f.artefato?.titulo, "Direção visual");
   assert.equal(f.artefato?.versao, 1);
+  // escrever no chat com a aprovação aberta = pedir ajuste da fase, sobre o artefato dela
+  el.add("designer", (ctx) => {
+    const pr = String((ctx.messages[0] as any).content);
+    assert.match(pr, /Ajuste pedido pelo usuário na fase “Referências”: título maior/);
+    assert.match(pr, /artefato “Direção visual” \(artefatos\/direcao\/index\.html\)/);
+    return fauxToolCall("concluir_fase", { resumo: "Título maior." });
+  });
+  const r = m.send(p.id, "título maior") as any;
+  assert.equal(r.ajuste?.bench, "front-end");
+  const resp = projects.getMessage(p.id, f.id)!;
+  assert.equal(resp.ask!.picked, "Pedir ajuste");
+  assert.equal(resp.ask!.texto, "título maior");
+  assert.ok(projects.messages(p.id).some((x) => x.from === "me" && x.t === "título maior"));
+  const f2 = await cartao(projects, p.id, (x) => x.ask!.kind === "phase" && x.id !== f.id);
+  assert.match(f2.ask!.resumo!, /Título maior/);
 });
 
 test("referências anexadas: a imagem vai para referencias/, a resposta só com imagens vale e o designer olha com ver_imagem", async () => {
@@ -223,7 +238,7 @@ test("referências anexadas: a imagem vai para referencias/, a resposta só com 
   assert.match(f.ask!.resumo!, /Notion/);
 });
 
-test("verificador de design: exige outro provedor (cartão de modelo), pede correção ao autor e o cartão da fase leva o parecer", async () => {
+test("verificador de design: escolhe sozinho um modelo de outro provedor, pede correção ao autor e o cartão da fase leva o parecer", async () => {
   const { m, projects, el } = setup();
   const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
   // começa direto no design system
@@ -231,11 +246,6 @@ test("verificador de design: exige outro provedor (cartão de modelo), pede corr
   b0.fase = { atual: "design-system", aprovadas: ["referencias"] };
   projects.saveBench(p.id, 0, b0);
   el.add("designer", () => fauxToolCall("concluir_fase", { resumo: "Design system v1." }));
-  await m.startBench(p.id, "front-end");
-  // o verificador cairia no mesmo provedor (anthropic): a bancada para com o cartão de escolha do modelo
-  const mc = await cartao(projects, p.id, (x) => !!x.ask!.modeloPara);
-  assert.equal(mc.ask!.modeloPara, "verificador-design");
-  assert.ok(mc.ask!.opts.length >= 1 && mc.ask!.opts.every((o) => fabricanteDe(o) !== "anthropic"), mc.ask!.opts.join(","));
   el.add("verificador-design", () => "VEREDITO: corrigir\nNOTAS: hierarquia 3/5\nCORRIGIR:\n- [botão primário] dois primários na mesma tela → deixe um\nSLOP: nenhum");
   el.add("designer", (ctx) => {
     const pr = String((ctx.messages[0] as any).content);
@@ -244,12 +254,16 @@ test("verificador de design: exige outro provedor (cartão de modelo), pede corr
     return fauxToolCall("concluir_fase", { resumo: "Design system v2: um primário por tela." });
   });
   el.add("verificador-design", () => "VEREDITO: aprovado\nNOTAS: hierarquia 5/5\nCORRIGIR:\nSLOP: nenhum");
-  m.decide(p.id, { messageId: mc.id, answer: mc.ask!.opts[0] });
+  // o verificador cairia no mesmo provedor (anthropic): a bancada escolhe um de outro fabricante, avisa e segue sem perguntar
+  await m.startBench(p.id, "front-end");
   const f = await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
   assert.equal(f.ask!.fase, "design-system");
   assert.match(f.ask!.resumo!, /v2/);
   assert.match(f.ask!.parecer!, /VEREDITO: aprovado/);
-  assert.equal(bancada(projects, p.id).fase!.modelos!["verificador-design"], mc.ask!.opts[0]);
+  const escolhido = bancada(projects, p.id).fase!.modelos!["verificador-design"];
+  assert.ok(escolhido && fabricanteDe(escolhido) !== "anthropic", escolhido);
+  assert.ok(!projects.messages(p.id).some((x) => x.ask?.modeloPara), "não pergunta o modelo");
+  assert.ok(projects.messages(p.id).some((x) => x.t.includes(escolhido) && /outro olhar/.test(x.t)));
   const verif = el.pedidos.filter((x) => x.agente === "verificador-design");
   assert.equal(verif.length, 2);
   assert.match(verif[0].prompt, /Responda SOMENTE com o parecer/);

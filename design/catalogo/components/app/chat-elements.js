@@ -352,5 +352,5 @@
     return o;
   }
 
-  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
+  g.ChatEls = { entHTML: ent, line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
 })(window);

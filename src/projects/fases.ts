@@ -201,8 +201,8 @@ export function decidirFase(def: BancadaDef, e: EstadoFases, fase: string, opcao
   return { passo: passoInicial(def, e) ?? { tipo: "autor", fase: e.atual, agente: faseDe(def, e.atual)!.agente, rodada: 0 }, fim: false };
 }
 
-/** Opções do cartão da fase: aprovar, ajustar e (só na descoberta) pular para a implementação. */
-export const opcoesDoCartao = (f: FaseDef) => (f.tipo === "descoberta" ? [OPC_APROVAR, OPC_AJUSTE, OPC_PULAR] : [OPC_APROVAR, OPC_AJUSTE]);
+/** Opções do cartão da fase: aprovar ou pedir ajuste (o ajuste se escreve no chat). OPC_PULAR continua aceito em cartões antigos. */
+export const opcoesDoCartao = (_f: FaseDef) => [OPC_APROVAR, OPC_AJUSTE];
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -267,7 +267,7 @@ export function pedidoDoPasso(o: PedidoFase): string {
   }
   const fim =
     f.tipo === "descoberta"
-      ? `Como terminar esta execução: (a) para perguntar ao usuário, deixe a pergunta por último: primeiro avance tudo o que não depende da resposta e conte em 1 ou 2 frases o que fez e o que achou; aí chame perguntar (uma pergunta, 2 a 4 opções, a recomendada marcada); ou (b) quando a entrega da fase estiver pronta, atualize o plano e chame concluir_fase com um resumo curto. As duas encerram a execução: não escreva nada depois.${f.id === "resumo" ? " Antes de concluir esta fase, registre as tarefas de cada fase de implementação com definir_tarefas (uma chamada por fase)." : ""}`
+      ? `Como terminar esta execução: (a) para perguntar ao usuário, deixe a pergunta por último: primeiro avance tudo o que não depende da resposta e conte em 1 ou 2 frases o que fez e o que achou; aí chame perguntar (uma pergunta, 2 a 4 opções, a recomendada marcada); ou (b) quando a entrega da fase estiver pronta, atualize o plano e chame concluir_fase com um resumo curto. Se a entrega tem artefato, apresente-o por último, depois de revisar e atualizar o plano: apresentar_artefato é a penúltima chamada e concluir_fase (ou perguntar) vem logo em seguida, para o artefato ficar junto do cartão de aprovação, no fim da conversa. As duas encerram a execução: não escreva nada depois.${f.id === "resumo" ? " Antes de concluir esta fase, registre as tarefas de cada fase de implementação com definir_tarefas (uma chamada por fase)." : ""}`
       : `Faça só ${tarefa ? "esta tarefa" : "o trabalho desta fase"}, no foco dela, e marque no plano quando terminar. Se precisar de uma decisão do usuário, faça antes tudo o que não depende dela e deixe a pergunta por último: conte em 1 ou 2 frases o que fez e chame perguntar (encerra a execução).`;
   return [
     ...cab,

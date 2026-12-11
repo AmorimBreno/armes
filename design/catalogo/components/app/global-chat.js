@@ -284,6 +284,12 @@
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
       if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
       const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
+      /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat (a próxima mensagem vira o pedido de ajuste da fase) */
+      if (a.kind === "phase") return '<div class="' + cls + ' is-phase">' + head + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
+        a.opts.filter((x) => x !== "Pular para a implementação").map((x) => {
+          const pri = x === a.recomendada;
+          return '<button type="button" data-fase="' + esc(x) + '"' + (pri ? ' class="is-pri"' : "") + ">" + esc(x) + "</button>";
+        }).join("") + '</div><span class="gask__hint">Para pedir um ajuste, escreva o que mudar na caixa de mensagem.</span></div>';
       return '<div class="' + cls + (a.kind === "phase" ? " is-phase" : "") + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
         a.opts.map((x) => {
           const rec = a.recomendada === x;
@@ -435,6 +441,37 @@
     function linkMsg(el, m) {
       if (!CE() || !CE().linkify || m.from === "me" || m.system) return;
       el.querySelectorAll(".gm__t.md, .gfail__why").forEach((t) => CE().linkify(t, linkCtx()));
+      linkArtefato(el, m);
+    }
+    /* artefato citado no texto da bancada: o nome da fase (ou a palavra "artefato") vira link que reabre o artefato no painel.
+       Vale para mensagens antigas também: o artefato é o da mensagem ou o mais recente que a bancada tinha apresentado até ali. */
+    function artefatoDe(m) {
+      const p = proj(); if (!p) return null;
+      const lista = p.artefatos || [];
+      if (m.artefato && m.artefato.id) return lista.find((a) => a.id === m.artefato.id) || m.artefato;
+      if (!m.bench) return null;
+      const ate = (+m.ts || Date.now()) + 2000;
+      return lista.filter((a) => a.benchId === m.bench && (+a.criadoEm || 0) <= ate).sort((a, b) => (+b.criadoEm || 0) - (+a.criadoEm || 0))[0] || null;
+    }
+    function linkArtefato(el, m) {
+      const E = CE(); if (!E || !E.entHTML) return;
+      const a = artefatoDe(m); if (!a) return;
+      const fase = m.ask && m.ask.kind === "phase" ? (String(m.ask.q || "").match(/“(.+)”/) || [])[1] : "";
+      const esc2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp("(" + (fase ? esc2(fase) + "|" : "") + "artefato(?: interativo)?)", "i");
+      let feito = 0;
+      el.querySelectorAll(".gm__t.md, .gask__sum").forEach((box) => {
+        if (feito >= 2) return;
+        const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest("button, a, code, pre, .ce-ent, [data-open]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          const r = re.exec(n.nodeValue); if (!r) continue;
+          const after = n.splitText(r.index); after.nodeValue = after.nodeValue.slice(r[0].length);
+          const tmp = document.createElement("span");
+          tmp.innerHTML = E.entHTML({ t: r[0], icon: "monitor", open: "a:" + a.id, title: "Abrir o artefato “" + (a.titulo || "") + "”" }, { inline: true });
+          after.parentNode.insertBefore(tmp.firstChild, after);
+          feito++; break;
+        }
+      });
     }
     function whoOf(e, gp) {
       const E = CE(); if (!e.bench) return { name: "Chefe", role: "chefe" };
@@ -463,6 +500,27 @@
         c.ctl.done({ ms: bt && bt[1] > bt[0] ? bt[1] - bt[0] : null, label });
       }
     }
+    /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Front-end · 14 ações · 5 notas · 3 min"),
+       como o Claude Code faz depois que acaba; ficam à vista o cartão dos agentes, os arquivos e as mensagens. Abre de novo com um clique. */
+    let recN = 0;
+    function recolher(v, gp) {
+      const box = v.el.querySelector("[data-trail]"); if (!box || v.body || gp.items.length < 3) return;
+      const notas = gp.items.filter((e) => e.kind === "say").length, acoes = gp.items.length - notas;
+      const ms = Math.max(1000, (gp.items[gp.items.length - 1].ts || 0) - (gp.items[0].ts || 0)), s = Math.round(ms / 1000);
+      const p = proj(), ids = [...new Set(gp.items.map((e) => e.bench).filter(Boolean))];
+      const quem = ids.map((id) => { const b = gp.benches.get(id) || (p && p.benches.find((x) => x.id === id)); return (b && b.name) || ""; }).filter(Boolean);
+      const body = document.createElement("div"); body.className = "gm-act__body"; body.id = "gm-rec-" + uid + "-" + (++recN); body.hidden = true;
+      while (box.firstChild) body.appendChild(box.firstChild);
+      const head = document.createElement("button"); head.type = "button"; head.className = "ce-trail__head gm-act__head";
+      head.setAttribute("aria-expanded", "false"); head.setAttribute("aria-controls", body.id);
+      head.innerHTML = '<span class="ce-chev" aria-hidden="true">' + ico("chevron-right", 14) + '</span><span class="ce-trail__sum">' +
+        "<span>" + esc(quem.length ? quem.join(", ") : "Chefe") + "</span>" +
+        (acoes ? "<span><b>" + acoes + "</b> " + (acoes === 1 ? "ação" : "ações") + "</span>" : "") +
+        (notas ? "<span><b>" + notas + "</b> " + (notas === 1 ? "nota" : "notas") + "</span>" : "") +
+        "<span>" + (s >= 60 ? Math.floor(s / 60) + " min" : s + " s") + "</span></span>";
+      head.addEventListener("click", () => { const open = head.getAttribute("aria-expanded") !== "true"; head.setAttribute("aria-expanded", open); body.hidden = !open; });
+      box.append(head, body); v.body = body;
+    }
     function dropAct(v) { v.crews.forEach((c) => c.ctl.destroy()); v.el.remove(); v.ck.remove(); }
     function actNode(gp, live) {
       const E = CE(); let v = acts.get(gp.key);
@@ -478,7 +536,7 @@
       /* ações e narração na ordem: cada frase do agente abre um trecho novo de ações (como no Claude Code);
          no fim, cada trecho recolhe no seu resumo e as frases ficam à vista */
       if (gp.items.length) {
-        const box = v.el.querySelector("[data-trail]"), skip = live || v.n ? 0 : Math.max(0, gp.items.length - TRAIL_MAX);
+        const box = v.body || v.el.querySelector("[data-trail]"), skip = live || v.n ? 0 : Math.max(0, gp.items.length - TRAIL_MAX);
         for (; v.n < gp.items.length; v.n++) {
           const e = gp.items[v.n];
           if (e.kind === "say") { if (v.n >= skip) box.appendChild(E.note(e.text, whoOf(e, gp), linkCtx())); v.seg = null; continue; }
@@ -503,6 +561,7 @@
         v.done = true;
         v.segs.forEach((s) => { if (!s.trail) return; s.trail.finish({ ms: Math.max(1000, s.t1 - s.t0), n: s.n, files: s.files.size, flat: s.n === 1 && s.trail.el.querySelectorAll("li").length === 1 }); });
         if (gp.files.size) E.files(v.el.querySelector("[data-files]"), [...gp.files].map(([path, novo]) => ({ path, novo })));
+        recolher(v, gp);
       }
       return v.el;
     }
@@ -713,7 +772,15 @@
         rd.readAsDataURL(f);
       });
     }
-    function syncAsks() { const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
+    /* aprovação de fase aberta: a caixa de mensagem diz que o texto vai como ajuste da fase */
+    const PH = input.getAttribute("placeholder");
+    function faseAberta() { const p = proj(); return p ? [...(p.messages || [])].reverse().find((m) => m.ask && m.ask.kind === "phase" && !m.ask.picked) : null; }
+    function syncPlaceholder() {
+      const m = LIVE() ? faseAberta() : null, f = m && (m.ask.q.match(/“(.+)”/) || [])[1];
+      input.setAttribute("placeholder", m ? "Escreva o ajuste para " + (f ? "“" + f + "”" : "a fase") + ", ou aprove no cartão" : PH);
+    }
+    function pedirAjuste(m) { syncPlaceholder(); input.focus(); st.stick = true; }
+    function syncAsks() { syncPlaceholder(); const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
     function onConv(kind) {
@@ -791,6 +858,14 @@
         if (card.hasAttribute("data-multi")) x.setAttribute("aria-pressed", x.getAttribute("aria-pressed") !== "true");   // escolha múltipla: cada opção liga e desliga
         else card.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", b === x));
         syncAsks(); return;
+      }
+      if ((x = t.closest("[data-fase]"))) {
+        const m = msgOf(x), op = x.dataset.fase; if (!p || !m || !m.ask || m.ask.picked) return;
+        if (op === "Pedir ajuste") { pedirAjuste(m); return; }
+        if (!LIVE()) return;
+        x.disabled = true; st.stick = true;
+        AD.core.decide(p.id, m, op, null).then(() => { input.focus({ preventScroll: true }); }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui enviar a resposta."); });
+        return;
       }
       if ((x = t.closest("[data-ok]"))) {
         const card = x.closest(".gask"), picks = [...card.querySelectorAll('[data-o][aria-pressed="true"]')].map((b) => b.dataset.o), m = msgOf(card);

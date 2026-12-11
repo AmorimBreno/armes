@@ -1569,6 +1569,18 @@ export class ProjectManager {
    * Artefato apresentado pela bancada nesta fase (o mais recente), para ir junto do cartão de aprovação: quem aprova vê
    * a entrega ali, sem procurar o cartão no meio das ações. Para no cartão de uma fase anterior.
    */
+  /** O cartão de aprovação de fase ainda sem resposta (o mais recente), numa bancada com fases. */
+  private cartaoDeFaseAberto(pid: string): ProjectMessage | undefined {
+    const msgs = this.o.projects.messages(pid);
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const a = msgs[i].ask;
+      if (!a || a.picked || a.kind !== "phase" || !a.bench) continue;
+      const b = this.o.projects.benches(pid).find((x) => x.id === a.bench);
+      if (b && this.defOf(b)?.fases?.length) return msgs[i];
+    }
+    return undefined;
+  }
+
   private artefatoDaFase(pid: string, bid: string, fase: string) {
     const msgs = this.o.projects.messages(pid);
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -1578,6 +1590,12 @@ export class ProjectManager {
       if (m.artefato && !m.ask) return m.artefato;
     }
     return undefined;
+  }
+
+  /** No pedido de ajuste: o artefato da fase é o assunto; o ajuste sai como versão nova dele, no mesmo caminho. */
+  private notaDoArtefato(pid: string, bid: string, fase: string): string {
+    const a = this.artefatoDaFase(pid, bid, fase);
+    return a ? ` O ajuste é sobre o artefato “${a.titulo}” (artefatos/${a.id}/index.html): edite esse arquivo e apresente de novo com o mesmo caminho, como versão nova.` : "";
   }
 
   /** Cartão da fase (entrega para aprovar, ou checkpoint no fim de uma fase de implementação). */
@@ -1640,7 +1658,8 @@ export class ProjectManager {
 
   /**
    * Regra do verificador de design: o modelo dele precisa ser de outro fabricante que o dos agentes em `outroProvedorQue`.
-   * Se não for, a bancada para com o cartão "Escolha o modelo do verificador" (só modelos de outros fabricantes do catálogo).
+   * Se não for, escolhe sozinha o modelo mais forte de outro fabricante do catálogo (vale só para esta bancada deste projeto) e avisa no chat.
+   * Só para quando o catálogo não tem nenhum outro fabricante.
    */
   private checarOutroProvedor(pid: string, bid: string, def: BancadaDef, ag: AgenteDef): boolean {
     const meu = fabricanteDe(this.modeloDoAgente(pid, bid, ag));
@@ -1661,19 +1680,14 @@ export class ProjectManager {
       });
       return false;
     }
-    // uma opção por fabricante (o modelo mais forte de cada), no máximo 6
-    const porFab = new Map<string, string>();
-    for (const m of outros) if (!porFab.has(fabricanteDe(m.id))) porFab.set(fabricanteDe(m.id), m.id);
-    const opts = [...porFab.values()].slice(0, 6);
-    const mid = `modelo-${randomUUID()}`;
-    const q = `Qual modelo o ${quem} deve usar?`;
+    const escolhido = outros[0].id;
+    b.fase = { ...(b.fase ?? { aprovadas: [] }), modelos: { ...(b.fase?.modelos ?? {}), [ag.id]: escolhido } } as EstadoFases;
+    this.saveBench(pid, b);
     this.saveMessage(pid, {
-      id: mid, from: "ai", bench: bid, ts: this.now(),
-      t: `${b.name}: o ${quem} confere o trabalho com outro olhar, então roda num modelo de outro provedor que o designer e o implementador (${usados}). Escolha um; fica valendo só para esta bancada deste projeto.`,
-      ask: { q, opts, picked: null, kind: "question", ref: mid, pending: true, bench: bid, modeloPara: ag.id, recomendada: opts[0] },
+      id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(),
+      t: `${b.name}: o ${quem} confere o trabalho com outro olhar, então roda em \`${escolhido}\`, o modelo mais forte do catálogo de um fabricante diferente dos outros agentes (${usados}).`,
     });
-    this.setBenchPending(pid, bid, { q, opts, kind: "question", ref: mid });
-    return false;
+    return true;
   }
 
   /** Pedido de um passo (autor ou verificador), com o plano, a fase, os guias, as decisões e o que o usuário disse. */
@@ -1797,7 +1811,7 @@ export class ProjectManager {
       passo = r.passo;
       extra =
         opcao === OPC_AJUSTE
-          ? `Ajuste pedido pelo usuário na fase “${f?.nome ?? ask.fase}”: ${texto || "(sem detalhes: pergunte o que ajustar)"}${anexosTxt}`
+          ? `Ajuste pedido pelo usuário na fase “${f?.nome ?? ask.fase}”: ${texto || "(sem detalhes: pergunte o que ajustar)"}${anexosTxt}${this.notaDoArtefato(pid, bid, ask.fase ?? "")}`
           : `${opcao === OPC_AJUSTE ? "" : `O usuário respondeu “${opcao}” à fase “${f?.nome ?? ask.fase}”.`}${texto ? ` Comentário: ${texto}` : ""}${anexosTxt}`;
     } else {
       passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
@@ -1979,6 +1993,13 @@ export class ProjectManager {
       this.live(pid).focus = bench;
     }
     this.live(pid).avisos = 0;
+    // aprovação de fase aberta: o que você escreve no chat é o ajuste dela (o cartão só tem Aprovar e Pedir ajuste)
+    const fase = this.cartaoDeFaseAberto(pid);
+    if (fase) {
+      this.saveMessage(pid, { id: randomUUID(), from: "me", t: text, ts: this.now() });
+      this.decidirDescoberta(pid, fase, [OPC_AJUSTE], text.trim(), []);
+      return { ok: true, ajuste: { bench: fase.ask!.bench, fase: fase.ask!.fase } };
+    }
     const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
   }
