@@ -192,14 +192,15 @@
     function saldoHtml() {
       const s = AD.saldo; if (!s) return "";
       const k = s.chave || {}, linhas = [];
-      if (k.limite != null) linhas.push("Esta chave ainda pode gastar " + usd2(k.restante) + " de " + usd2(k.limite) + (REINICIO[k.reinicio] ? " (o limite reinicia " + REINICIO[k.reinicio] + ")" : "") + ".");
+      if (k.limite != null) linhas.push("Esta chave tem limite de " + usd2(k.limite) + (REINICIO[k.reinicio] ? " por " + { daily: "dia", weekly: "semana", monthly: "mês" }[k.reinicio] : "") + " e ainda pode gastar " + usd2(k.restante) + ". Esse limite vale mesmo com mais crédito na conta.");
       else linhas.push("Esta chave não tem limite de gasto próprio.");
       if (s.conta) linhas.push("Saldo da conta: " + usd2(s.conta.saldo) + " (comprado " + usd2(s.conta.comprado) + ", usado " + usd2(s.conta.usado) + ").");
       else linhas.push("O saldo da conta só aparece com uma chave de gerenciamento do OpenRouter.");
       linhas.push("Gasto da chave: " + usd2(k.usoDia) + " hoje, " + usd2(k.usoMes) + " no mês.");
       const tem = s.disponivel != null, baixo = tem && s.disponivel < 1;
-      const rotulo = tem ? "OpenRouter" : "OpenRouter no mês", valor = tem ? s.disponivel : k.usoMes;
-      return '<span aria-hidden="true">·</span><a class="gc-usage__saldo' + (baixo ? " is-low" : "") + '" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer" title="' + esc(linhas.join("\n")) + '" aria-label="' + esc((tem ? "Saldo do OpenRouter: " : "Gasto no OpenRouter no mês: ") + usd2(valor) + ". " + linhas.join(" ")) + '">' + rotulo + ' <span class="num">' + usd2(valor) + "</span></a>";
+      // "Restante na chave" quando quem trava é o limite da chave (difere do saldo da conta no site); "Saldo" quando é a conta
+      const rotulo = !tem ? "OpenRouter no mês" : s.fonte === "chave" ? "Restante na chave" : "Saldo OpenRouter", valor = tem ? s.disponivel : k.usoMes;
+      return '<span aria-hidden="true">·</span><a class="gc-usage__saldo' + (baixo ? " is-low" : "") + '" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer" title="' + esc(linhas.join("\n")) + '" aria-label="' + esc((!tem ? "Gasto no OpenRouter no mês: " : s.fonte === "chave" ? "Restante no limite da chave do OpenRouter: " : "Saldo do OpenRouter: ") + usd2(valor) + ". " + linhas.join(" ")) + '">' + rotulo + ' <span class="num">' + usd2(valor) + "</span></a>";
     }
     /* "+" Nova conversa pede confirmação em linha: abrir leva o foco para a ação; cancelar (botão, "+" de novo ou Esc) devolve o foco ao "+" */
     const askNew = (open, refocus) => {
