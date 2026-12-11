@@ -150,6 +150,7 @@
       '<div class="gc-confirm" id="gcn-' + uid + '" data-confirm hidden role="group" aria-label="Confirmar nova conversa"><span>Começar uma nova conversa? A conversa atual será apagada.</span><div class="gc-confirm__acts"><button type="button" class="is-primary" data-new-yes>Apagar e começar</button><button type="button" data-new-no>Cancelar</button></div></div>' +
       '<div class="gc-log" role="log" aria-live="polite" aria-label="Mensagens" tabindex="0" data-log></div>' +
       '<div class="gc-note" data-note role="status" hidden></div>' +
+      '<div class="gc-dock" data-dock role="region" aria-label="Pergunta para você" hidden></div>' +
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
@@ -157,7 +158,7 @@
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form></div>";
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
-    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]");
+    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]"), dockEl = $("[data-dock]");
     /* "+" Nova conversa pede confirmação em linha: abrir leva o foco para a ação; cancelar (botão, "+" de novo ou Esc) devolve o foco ao "+" */
     const askNew = (open, refocus) => {
       confirmEl.hidden = !open; newBtn.setAttribute("aria-expanded", String(open));
@@ -206,7 +207,9 @@
       return b && b.diagrams.find((x) => x.id === d.id) || { id: d.id, title: "Diagrama", kind: "architecture" };
     }
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
-    const sigOf = (m) => (m.ask ? m.ask.picked || "" : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
+    /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
+    let dockM = null, dockFor = null;
+    const sigOf = (m) => (m === dockM ? "D|" : "") + (m.ask ? m.ask.picked || "" : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
     const benchName = (bid) => { const p = proj(), b = p && bid && p.benches.find((x) => x.id === bid); return b ? b.name : ""; };
     /* de onde vem a pergunta: "API › Pagamento" (bancada e fase), quando é de uma bancada */
     function crumbOf(m) {
@@ -268,7 +271,7 @@
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
       }
       if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato, { rich: true });   // artefato HTML: prévia, "Abrir" (aba) e "⋯" (artefato-embed.js)
-      if (m.ask) h += askHtml(m, pop);
+      if (m.ask) h += m === dockM ? '<p class="gm__dock">' + ico("chevron-down", 14) + "<span>Responda embaixo, acima da caixa de texto.</span></p>" : askHtml(m, pop);
       return h;
     }
     function nodeFor(m) {
@@ -533,6 +536,8 @@
       const p = proj(), c = st.conv, msgs = p ? p.messages : [], want = [];
       const lt = liveTyping();
       const keep = new Set();
+      const open = msgs.filter((m) => m.ask && !m.ask.picked);
+      dockM = open[0] || null;
       if (LIVE()) {
         const gs = p && CE() ? groupsOf(p) : new Map();
         const lastKey = msgs.length ? mkey(msgs[msgs.length - 1], msgs.length - 1) : "^", busy = !!(p && AD.core.busy(p.id));
@@ -564,13 +569,29 @@
         if (c.live != null) { want.push(liveNode()); liveText.data = c.live; }
       }
       patch(want);
+      paintDock(open);
       if (!emptyEl.isConnected) dropHello();
       acts.forEach((v, k) => { if (!keep.has(k)) { dropAct(v); acts.delete(k); } });
       const alive = new Set(msgs); els.forEach((el, m) => { if (!alive.has(m)) els.delete(m); });
       st.ready = was;
       previews(); afePreviews();
     }
+    function paintDock(open) {
+      const m = open[0] || null;
+      if (!m) { if (dockFor) { dockEl.hidden = true; dockEl.textContent = ""; dockFor = null; } return; }
+      if (dockFor !== m) {
+        /* o cartão é refeito só quando muda a pergunta (escolhas e texto em andamento ficam) */
+        const w = document.createElement("div"); w.className = "gm gm--ai gc-dock__m"; owner.set(w, m);
+        w.innerHTML = askHtml(m, true) + '<p class="gc-dock__more" data-dock-more hidden></p>';
+        dockEl.textContent = ""; dockEl.appendChild(w); dockEl.hidden = false; dockFor = m;
+        const b = m.bench && benchName(m.bench); dockEl.setAttribute("aria-label", "Pergunta para você" + (b ? ": " + b : ""));
+        syncAsks();
+      }
+      const more = dockEl.querySelector("[data-dock-more]"), n = open.length - 1;
+      more.hidden = !n; more.textContent = n ? (n === 1 ? "Mais 1 pergunta esperando depois desta." : "Mais " + n + " perguntas esperando depois desta.") : "";
+    }
     function sugg() {
+      if (LIVE()) { suggEl.hidden = true; suggEl.textContent = ""; return; }   // no app não há sugestões acima da caixa de texto
       const busy = !!(st.conv && st.conv.busy);
       const pk = proj() && proj().kind;
       suggEl.innerHTML = (LIVE() ? SUGGEST_KIND[pk] || SUGGEST_LIVE : SUGGEST).map((s) => '<button type="button" data-s="' + esc(s) + '"' + (busy ? " disabled" : "") + ">" + esc(s) + "</button>").join("");
@@ -652,7 +673,7 @@
         rd.readAsDataURL(f);
       });
     }
-    function syncAsks() { const busy = !!(st.conv && st.conv.busy); log.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
+    function syncAsks() { const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
     function onConv(kind) {
@@ -773,8 +794,8 @@
       if (t.closest("[data-close]")) { api.close(); return; }
       if (t.closest("[data-ctx-rm]")) { st.selection = []; renderCtx(); input.focus(); }
     });
-    log.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
-    log.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
+    root.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
+    root.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
     input.addEventListener("input", () => { if (st.conv) st.conv.draft = input.value; fit(); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });

@@ -178,3 +178,11 @@
 .gchat .gm__t button.ce-ent:hover { background: var(--surface-2); }
 .gchat .gm__t button.ce-ent:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gm-act__say { display: contents; }
+/* pergunta aberta acima da caixa de texto (respondida, volta ao chat) */
+.gc-dock { flex: none; padding: 0 var(--s-4) var(--s-3); max-height: min(60vh, 560px); overflow: auto; overscroll-behavior: contain; }
+.gc-dock[hidden] { display: none; }
+.gc-dock__m { gap: var(--s-2); }
+.gc-dock .gask, .gc-dock .ce-ask { box-shadow: var(--e2); }
+.gc-dock__more { margin: 0; padding: 0 var(--s-2); color: var(--ink-3); font-size: var(--fs-12); }
+.gc-dock__more[hidden] { display: none; }
+.gm__dock { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
