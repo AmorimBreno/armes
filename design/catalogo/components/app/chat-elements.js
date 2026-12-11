@@ -1,0 +1,212 @@
+/* Armes · ChatEls: elementos do chat do chefe do projeto (estudo; o chat real adota depois).
+   Requer: shared/icons.js, harness/harness.js (Hz). Opcionais: agents/agents-kit.js (ArmesAgents, blobs animados), app/file-icons.js.
+   Cada função monta num contêiner e devolve um controle pequeno; nada aqui fala com o núcleo (a página de estudo simula os eventos).
+
+   ChatEls.trail(el, { live })                         -> { add(line), finish(), el }      linhas de ação ligadas por um trilho
+   ChatEls.line(o)                                     -> HTML de uma linha: { k, who, color, verb, obj, open, code, time, out, mark }
+   ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
+   ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
+   ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, blob, open })
+   ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
+   ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
+   ChatEls.perm(el, { who, color, cmd, why, onAnswer })-> pedido de permissão
+   ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso */
+(function (g) {
+  const { ico, esc, blobHTML } = g.Hz;
+  const reduce = () => g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fico = (p, s) => (g.FileIcons ? g.FileIcons.html(p, s) : ico("file", s));
+
+  /* tipo da ação → ícone (a cor vem da classe ce-k--<tipo>) */
+  const KICO = { write: "pencil", read: "file", search: "search", run: "code", error: "warning", ask: "chat", warn: "warning", done: "check", plan: "list", denied: "lock", agent: "agent" };
+  /* estado do agente (ArmesAgents) → ícone, rótulo e humor do blob estático */
+  const ST = {
+    idle: ["clock", "na fila", "sleep"], thinking: ["sparkle", "pensando", "look"], reading: ["search", "pesquisando", "look"],
+    coding: ["code", "programando", ""], attention: ["chat", "precisa de você", "alert"], done: ["check", "terminou", "sleep"], error: ["warning", "erro", "alert"]
+  };
+  const ROLE = { chefe: ["Chefe", "ink"], planejador: ["Planejador", "blue"], implementador: ["Implementador", "orange"], verificador: ["Verificador", "green"], pesquisador: ["Pesquisador", "brown"], revisor: ["Revisor", "gray"] };
+  const SHAPE = { planejador: "drop", implementador: "cloud", verificador: "pill", pesquisador: "", revisor: "drop", chefe: "" };
+  const enter = (n) => { if (!reduce()) { n.classList.add("ce-in"); n.addEventListener("animationend", () => n.classList.remove("ce-in"), { once: true }); } return n; };
+  const node = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+  /* ── linha de ação ── */
+  function line(o) {
+    const k = o.k || "run";
+    const who = o.who ? `<span class="ce-who">${o.color ? `<i class="ce-agent-dot" style="--c:var(--agent-${o.color})" aria-hidden="true"></i>` : ""}${esc(o.who)}</span> ` : "";
+    const obj = o.code ? `<code class="ce-code">${esc(o.code)}</code>` : o.obj ? `<span class="ce-obj"${o.open ? ` data-open="${esc(o.open)}" role="link" tabindex="0"` : ""}>${esc(o.obj)}</span>` : "";
+    const tail = o.tail ? ` <span class="ce-verb">${esc(o.tail)}</span>` : "";
+    const out = o.out ? `<span class="ce-line__out">${esc(o.out)}</span>` : "";
+    return `<li class="ce-line ce-k--${k}${o.mark ? " ce-line--mark" : ""}${k === "warn" ? " ce-line--warn" : ""}"><span class="ce-ic" aria-hidden="true">${ico(o.icon || KICO[k], 13)}</span><span class="ce-line__t">${who}<span class="ce-verb">${esc(o.verb || "")}</span> ${obj}${tail}${out}</span>${o.time ? `<span class="ce-time">${esc(o.time)}</span>` : ""}</li>`;
+  }
+
+  /* ── trilho: as linhas do turno; ao terminar, recolhe num resumo ("12 ações · 3 arquivos · 41 s") que abre de novo ── */
+  function trail(el, o) {
+    o = o || {};
+    const id = "ce-tr" + Math.random().toString(36).slice(2, 7);
+    const box = node(`<section class="ce-trail" aria-label="Ações do turno"><button class="ce-trail__head" type="button" aria-expanded="true" aria-controls="${id}" hidden><span class="ce-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="ce-trail__sum" data-sum></span></button><ol class="ce-lines${o.live !== false ? " is-live" : ""}" id="${id}"></ol></section>`);
+    el.appendChild(box);
+    const list = box.querySelector("ol"), head = box.querySelector("button");
+    let n = 0, files = new Set(), t0 = Date.now();
+    head.addEventListener("click", () => { const open = head.getAttribute("aria-expanded") !== "true"; head.setAttribute("aria-expanded", open); list.hidden = !open; });
+    return {
+      el: box,
+      add(l) { n++; if (l.k === "write" && l.obj) files.add(l.obj); const li = node(line(l)); list.appendChild(li); enter(li); return li; },
+      finish(o2) {
+        o2 = o2 || {};
+        const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
+        const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+        box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span><span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span><span>${dur}</span>`;
+        list.classList.remove("is-live"); head.hidden = false;
+        if (o2.collapse !== false) { head.setAttribute("aria-expanded", "false"); list.hidden = true; }
+      }
+    };
+  }
+
+  /* ── pensamento: aberto enquanto pensa, com o texto entrando; ao terminar vira "Pensou por 8 s", recolhido ── */
+  function thinking(el, o) {
+    o = o || {};
+    const id = "ce-th" + Math.random().toString(36).slice(2, 7);
+    const box = node(`<section class="ce-think" aria-label="Raciocínio do chefe"><button class="ce-think__h" type="button" aria-expanded="true" aria-controls="${id}"><span class="ce-think__spark" aria-hidden="true">${ico("sparkle", 14)}</span><span data-lbl>Pensando</span><span class="ce-chev" aria-hidden="true">${ico("chevron-down", 14)}</span></button><div class="ce-think__b" id="${id}" tabindex="0"></div></section>`);
+    el.appendChild(enter(box));
+    const body = box.querySelector(".ce-think__b"), h = box.querySelector("button"), lbl = box.querySelector("[data-lbl]");
+    const t0 = Date.now(); let p = null, tick = null, ended = false;
+    const secs = () => Math.max(1, Math.round((Date.now() - t0) / 1000));
+    if (!o.static) tick = setInterval(() => { if (!ended) lbl.textContent = `Pensando · ${secs()} s`; }, 1000);
+    h.addEventListener("click", () => { const open = h.getAttribute("aria-expanded") !== "true"; h.setAttribute("aria-expanded", open); body.hidden = !open; });
+    const api = {
+      el: box,
+      section(t) { const hh = document.createElement("h4"); hh.textContent = t; body.appendChild(hh); p = null; return api; },
+      push(t) { if (!p) { p = document.createElement("p"); body.appendChild(p); } p.textContent += t; body.scrollTop = body.scrollHeight; return api; },
+      para() { p = null; return api; },
+      done(ms) {
+        ended = true; clearInterval(tick); box.classList.add("is-done");
+        const s = ms != null ? Math.max(1, Math.round(ms / 1000)) : secs();
+        lbl.textContent = `Pensou por ${s} s`; h.setAttribute("aria-expanded", "false"); body.hidden = true; return api;
+      },
+      destroy() { clearInterval(tick); }
+    };
+    if (o.title) api.section(o.title);
+    return api;
+  }
+
+  /* ── recrutando agentes: um cartão por bancada, um blob por agente (cor do papel, expressão do estado) ── */
+  function crew(el, o) {
+    const agents = o.agents.map((a) => Object.assign({ state: "idle" }, a));
+    const box = node(`<section class="ce-crew" aria-label="Agentes da bancada ${esc(o.bench)}">
+      <div class="ce-crew__h"><span class="ce-bico" aria-hidden="true">${ico(o.icon || "bench", 18)}</span><div class="ce-crew__ttl"><b data-ttl>Recrutando agentes</b><small>Bancada ${esc(o.bench)}${o.fase ? " · fase " + esc(o.fase) : ""}</small></div><span class="ce-crew__n" data-n></span></div>
+      <ul class="ce-crew__row"></ul><div class="ce-crew__bar" aria-hidden="true"></div><p class="ce-sr" role="status" aria-live="polite" data-live></p></section>`);
+    el.appendChild(enter(box));
+    const row = box.querySelector("ul"), bar = box.querySelector(".ce-crew__bar"), live = box.querySelector("[data-live]");
+    const blobs = {};
+    agents.forEach((a) => {
+      const r = ROLE[a.role] || ROLE.chefe;
+      const li = node(`<li><button class="ce-ag" type="button" data-ag="${esc(a.id)}" style="--c:var(--agent-${r[1]})"><span class="ce-ag__blob" data-blob></span><span class="ce-ag__name">${esc(a.name || r[0])}</span><span class="ce-ag__st" data-st></span><span class="ce-ag__task" data-task></span></button></li>`);
+      row.appendChild(li);
+      const mount = li.querySelector("[data-blob]");
+      if (g.ArmesAgents) blobs[a.id] = g.ArmesAgents.create(a.role, { mount, size: 56, state: a.state, decorative: true });
+      else mount.innerHTML = blobHTML(r[1], { size: 40, shape: SHAPE[a.role], mood: ST[a.state][2] });
+      bar.appendChild(document.createElement("i"));
+    });
+    const render = () => {
+      agents.forEach((a, i) => {
+        const b = row.querySelector(`[data-ag="${CSS.escape(a.id)}"]`), s = ST[a.state] || ST.idle, r = ROLE[a.role] || ROLE.chefe;
+        b.dataset.st = a.state;
+        b.querySelector("[data-st]").innerHTML = `${ico(s[0], 12)}<span>${s[1]}</span>`;
+        b.querySelector("[data-task]").textContent = a.task || "";
+        b.setAttribute("aria-label", `${a.name || r[0]}: ${s[1]}${a.task ? ", " + a.task : ""}`);
+        bar.children[i].classList.toggle("is-on", a.state === "done");
+        if (!g.ArmesAgents) { const bl = b.querySelector(".blob"); if (bl) bl.dataset.mood = s[2] || "idle"; }
+      });
+      const d = agents.filter((a) => a.state === "done").length;
+      box.querySelector("[data-n]").textContent = `${d} de ${agents.length} terminaram`;
+      box.querySelector("[data-ttl]").textContent = agents.every((a) => a.state === "idle") ? "Recrutando agentes" : d === agents.length ? "Agentes terminaram" : "Agentes trabalhando";
+    };
+    render();
+    const t0 = Date.now();
+    return {
+      el: box,
+      set(id, state, task) {
+        const a = agents.find((x) => x.id === id); if (!a) return;
+        const was = a.state; a.state = state; if (task != null) a.task = task;
+        if (blobs[id] && was !== state) blobs[id].setState(state);
+        render();
+        if (state === "attention") live.textContent = `${a.name || ROLE[a.role][0]} precisa de você.`;
+      },
+      /* todos terminaram: o cartão vira uma linha (pilha de blobs + resumo + "Ver agentes") */
+      done(o2) {
+        o2 = o2 || {};
+        Object.values(blobs).forEach((b) => b.destroy());
+        const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
+        const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+        box.className = "ce-crew ce-crew--done";
+        box.innerHTML = `<span class="ce-stack" aria-hidden="true">${agents.map((a) => blobHTML((ROLE[a.role] || ROLE.chefe)[1], { size: 22, shape: SHAPE[a.role], mood: "sleep" })).join("")}</span><span><b>${agents.length} agentes terminaram</b> <small>· bancada ${esc(o.bench)} · ${dur}</small></span><button class="ce-link" type="button" data-open="agentes">Ver agentes</button>`;
+        if (!reduce()) box.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 200 });
+      },
+      destroy() { Object.values(blobs).forEach((b) => b.destroy()); }
+    };
+  }
+
+  /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */
+  function say(parts, o) {
+    o = o || {};
+    const html = parts.map((p) => {
+      if (typeof p === "string") return esc(p);
+      const i = p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" }) : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
+      const tag = p.open ? "button" : "span";
+      return `<${tag} class="ce-ent"${p.open ? ` type="button" data-open="${esc(p.open)}"` : ""}>${i}<span>${esc(p.t)}</span></${tag}>`;
+    }).join("");
+    return `<p class="ce-say${o.sm ? " ce-say--sm" : ""}">${html}</p>`;
+  }
+
+  /* ── arquivos alterados no turno ── */
+  function files(el, list) {
+    const n = list.length;
+    const box = node(`<section class="ce-files" aria-label="Arquivos alterados neste turno"><div class="ce-files__h">${ico("file", 14)}<span><b>${n}</b> ${n === 1 ? "arquivo alterado" : "arquivos alterados"}</span><button class="ce-link" type="button" data-open="todos">Abrir todos</button></div><ul>${list.map((f) => {
+      const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "", name = f.path.slice(dir.length);
+      const diff = f.novo ? `<span class="is-new">novo</span><span class="is-add">+${f.add}</span>` : `<span class="is-add">+${f.add}</span><span class="is-del">−${f.del}</span>`;
+      return `<li><button class="ce-file" type="button" data-open="${esc(f.path)}" aria-label="Abrir ${esc(f.path)}: ${f.novo ? "novo, " : ""}${f.add} linhas a mais${f.novo ? "" : ", " + f.del + " a menos"}">${fico(f.path, 16)}<span class="ce-file__p"><span>${esc(dir)}</span>${esc(name)}</span><span class="ce-diff" aria-hidden="true">${diff}</span><span class="ce-file__go" aria-hidden="true">${ico("chevron-right", 14)}</span></button></li>`;
+    }).join("")}</ul></section>`);
+    el.appendChild(enter(box));
+    return { el: box };
+  }
+
+  const crumbHTML = (c) => `<div class="ce-crumb">${c.map((x, i) => (i ? ico("chevron-right", 12) : "") + (i === c.length - 1 ? `<b>${esc(x)}</b>` : `<span>${esc(x)}</span>`)).join("")}</div>`;
+
+  /* ── pergunta com origem: caminho no topo, pergunta num painel interno, Confirmar fora dele ── */
+  function ask(el, o) {
+    const box = node(`<section class="ce-ask" aria-label="Pergunta da bancada">${crumbHTML(o.crumb)}<div class="ce-ask__in"><p class="ce-ask__q">${esc(o.q)}</p>${o.ctx ? `<p class="ce-ask__ctx">${esc(o.ctx)}</p>` : ""}<div class="ce-opts" role="group" aria-label="Opções">${o.opts.map((x, i) => `<button class="ce-opt" type="button" aria-pressed="false" data-i="${i}">${esc(x.t || x)}${x.rec ? "<small>recomendado</small>" : ""}</button>`).join("")}</div></div><div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-ok disabled>Confirmar</button><button class="ce-btn" type="button" data-later>Responder depois</button></div></section>`);
+    el.appendChild(enter(box));
+    let pick = null;
+    box.querySelector(".ce-opts").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; pick = +b.dataset.i; box.querySelectorAll("[data-i]").forEach((x) => x.setAttribute("aria-pressed", x === b)); box.querySelector("[data-ok]").disabled = false; });
+    box.querySelector("[data-ok]").addEventListener("click", () => {
+      const a = o.opts[pick]; const t = a.t || a;
+      box.querySelector(".ce-acts").remove();
+      box.querySelector(".ce-ask__in").outerHTML = `<div class="ce-ask__in ce-answered"><span class="ce-ic ce-k--done" aria-hidden="true">${ico("check", 13)}</span><span>${esc(o.q)} <b>${esc(t)}</b></span></div>`;
+      if (o.onAnswer) o.onAnswer(t);
+    });
+    return { el: box };
+  }
+
+  /* ── permissão: quem pede, o comando em mono, o porquê; Permitir / Negar / Sempre nesta sessão ── */
+  function perm(el, o) {
+    const box = node(`<section class="ce-ask ce-perm" aria-label="Pedido de permissão">${crumbHTML(o.crumb || ["Permissão"])}<div class="ce-ask__in"><div class="ce-perm__h"><span class="ce-ic ce-k--ask" aria-hidden="true">${ico("lock", 15)}</span><span><span class="ce-who">${esc(o.who)}</span> <span class="ce-verb">quer rodar um comando</span></span></div><pre>${esc(o.cmd)}</pre>${o.why ? `<p class="ce-perm__why">${esc(o.why)}</p>` : ""}</div><div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-a="allow">Permitir</button><button class="ce-btn" type="button" data-a="session">Sempre nesta sessão</button><button class="ce-btn" type="button" data-a="deny">Negar</button></div></section>`);
+    el.appendChild(enter(box));
+    box.querySelector(".ce-acts").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-a]"); if (!b) return;
+      const a = b.dataset.a; box.remove();
+      if (o.onAnswer) o.onAnswer(a);
+    });
+    return { el: box, answer(a) { const b = box.querySelector(`[data-a="${a}"]`); if (b) b.click(); } };
+  }
+
+  /* ── composer com rodapé de uso (contexto, custo, nível) ── */
+  function composer(el, o) {
+    o = o || {};
+    const id = "ce-msg" + Math.random().toString(36).slice(2, 7);
+    const box = node(`<form class="ce-comp" onsubmit="return false"><label class="ce-sr" for="${id}">Mensagem</label><textarea id="${id}" rows="1" placeholder="Escreva para o chefe do projeto"></textarea><div class="ce-comp__row"><button class="ce-tier" type="button" aria-label="Nível dos modelos: ${esc(o.tier || "Médio")}"><i aria-hidden="true"></i>${esc(o.tier || "Médio")}${ico("chevron-down", 12)}</button><button class="ce-send" type="submit" aria-label="Enviar">${ico("send", 16)}</button></div></form>`);
+    const foot = node(`<div class="ce-usage"><span class="ce-usage__bar" aria-hidden="true"><i style="width:${o.ctx || 0}%"></i></span><span>Contexto <span class="num">${o.ctx || 0}%</span></span><span>·</span><span>Custo <span class="num">US$ ${(o.cost || 0).toFixed(2).replace(".", ",")}</span> nesta conversa</span><span class="sp"></span><span>${esc(o.model || "")}</span></div>`);
+    el.appendChild(box); el.appendChild(foot);
+    return { el: box };
+  }
+
+  g.ChatEls = { line, trail, thinking, crew, say, files, ask, perm, composer, ROLE, ST };
+})(window);

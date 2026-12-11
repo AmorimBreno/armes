@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elementos do chat · Armes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../../shared/status.css">
+<link rel="stylesheet" href="../harness/harness.css">
+<link rel="stylesheet" href="../agents/agents-kit.css">
+<link rel="stylesheet" href="file-icons.css">
+<link rel="stylesheet" href="chat-elements.css">
+<style>
+  .spec { max-width: 1280px; }
+  .spec__lead, .spec__section > p, ul.plain { max-width: 72ch; }
+  ul.plain { color: var(--ink-2); padding-left: var(--s-5); display: grid; gap: var(--s-2); }
+  .ctl { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin-bottom: var(--s-4); }
+  .ctl .btn { height: 36px; font-size: var(--fs-14); }
+  /* palco: a coluna do chat como no app (fundo branco, leitura centrada) */
+  .stage-chat { --ce-bg: var(--surface); position: relative; height: clamp(640px, 82vh, 980px); border-radius: var(--r-sheet); background: var(--surface); box-shadow: var(--e2); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+  .stage-chat__h { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5) var(--s-3); }
+  .stage-chat__h b { font: 600 var(--fs-14)/1.2 var(--font-ui); }
+  .stage-chat__h span { color: var(--ink-3); font-size: var(--fs-12); }
+  .stage-chat__log { overflow: auto; padding: var(--s-4) max(var(--s-5), calc((100% - 720px) / 2)) var(--s-6); display: flex; flex-direction: column; gap: var(--s-5); scroll-behavior: auto; }
+  .stage-chat__foot { padding: 0 max(var(--s-4), calc((100% - 720px) / 2)) var(--s-4); }
+  .stage-chat__empty { margin: auto 0; }
+  /* peças soltas */
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: var(--s-5); }
+  .part { --ce-bg: var(--surface); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e1); padding: var(--s-5); display: grid; gap: var(--s-4); align-content: start; }
+  .part--wide { grid-column: 1 / -1; }
+  .part > h3 { margin: 0; font: 600 var(--fs-16)/1.2 var(--font-display); display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+  .part > p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); }
+  .part__note { color: var(--ink-3) !important; font-size: var(--fs-12) !important; }
+  .say-card { background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-5) var(--s-6); }
+</style>
+</head>
+<body>
+<main class="spec">
+  <div class="spec__top">
+    <a class="spec__back" href="../../index.html">← Catálogo</a>
+    <button class="btn btn--ghost" data-theme-toggle aria-label="Alternar tema">Tema</button>
+  </div>
+
+  <p class="spec__eyebrow">App · chat do chefe do projeto</p>
+  <h1>Elementos do chat</h1>
+  <p class="spec__lead">Cada coisa que acontece no projeto ganha uma forma própria no chat: agentes viram blobs que mostram o que estão fazendo, ferramentas viram linhas de ação num trilho, o raciocínio fica num cartão que se recolhe, e o resumo fala com ícones. Cor só com significado: o tipo da ação ou o agente.</p>
+
+  <section class="spec__section">
+    <h2>Interativo</h2>
+    <p>Um turno inteiro do chefe, com os eventos simulados no tempo: pensar, recrutar agentes, ferramentas, pedido de permissão, teste que falha e é corrigido, arquivos e pergunta no fim. O turno para no pedido de permissão até você responder. Dados de exemplo <span class="tag tag--mock">mock</span>.</p>
+    <div class="ctl">
+      <span class="demo-bar__label">Controle do catálogo</span>
+      <button class="btn btn--primary" type="button" id="play">Reproduzir turno</button>
+      <button class="btn" type="button" id="skip">Pular para o fim</button>
+      <button class="btn" type="button" id="offline">Simular queda de internet</button>
+    </div>
+    <div class="stage-chat ce" id="stage">
+      <div class="stage-chat__h"><span id="chief" aria-hidden="true"></span><div><b>Chefe do projeto</b><br><span>Loja da Ana</span></div></div>
+      <div class="stage-chat__log" id="log" role="log" aria-live="polite" aria-label="Mensagens"></div>
+      <div class="stage-chat__foot" id="foot"></div>
+    </div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Peças</h2>
+    <p>Cada elemento sozinho, nos estados que importam.</p>
+    <div class="parts ce" id="parts"></div>
+  </section>
+
+  <section class="spec__section">
+    <h2>Estados</h2>
+    <ul class="plain">
+      <li><strong>Pensamento</strong>: aberto enquanto o chefe pensa ("Pensando · 3 s", o texto entrando e rolando numa altura fixa, com fade em cima). Ao terminar recolhe sozinho: "Pensou por 3 s". Clique abre de novo.</li>
+      <li><strong>Agentes</strong>: na fila (dormindo), pensando, pesquisando, programando, precisa de você (contorno violeta e rótulo em negrito), terminou, erro. Um traço por agente preenche quando ele termina. Quando todos terminam, o cartão vira uma linha: pilha de blobs, quantos e quanto tempo, e "Ver agentes".</li>
+      <li><strong>Linhas de ação</strong>: escrever (verde), ler e pesquisar (azul), rodar comando (laranja), erro (vermelho, com a saída curta embaixo), precisa de você (violeta), negado (cinza), marco (tinta, em negrito). Enquanto o turno corre, só a última linha fica em brilho total. No fim, o trilho recolhe num resumo: ações, arquivos e tempo.</li>
+      <li><strong>Aviso</strong>: queda de internet ou provedor com falha entram no próprio trilho, com fundo de estado, no ponto em que aconteceram.</li>
+      <li><strong>Pergunta e permissão</strong>: abertas (opções e ações) e respondidas (uma linha com o que foi escolhido).</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>Comportamento</h2>
+    <ul class="plain">
+      <li>Mensagens, cartões e a caixa de texto ficam numa coluna de leitura de até 720 px, centrada (como no app).</li>
+      <li>Texto em dois brilhos: quem fez e o objeto em tinta, o verbo apagado. Nenhum cartão novo para cada ação: as ações são linhas.</li>
+      <li>Cor só com significado e sempre com ícone e texto: o círculo da linha diz o tipo da ação; o pontinho em forma de blob ao lado do nome diz o agente (mesma cor do blob dele).</li>
+      <li>Objetos clicáveis: arquivo abre a aba do arquivo no painel da direita; bancada abre a aba da bancada; "Ver agentes" abre a sub-aba Agentes.</li>
+      <li>Blobs com movimento contínuo só enquanto o agente trabalha (gesto-assinatura); terminou, param. <code>prefers-reduced-motion</code> desliga entradas e movimento.</li>
+    </ul>
+  </section>
+
+  <section class="spec__section">
+    <h2>O que dispara</h2>
+    <dl class="fires">
+      <dt>Recrutando agentes <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>bench</code> do SSE (<code>agents[]</code> com estado e tarefa) e evento <code>agent</code> (<code>AgentInfo</code>). Os estados já existem no motor dos blobs (<code>ArmesAgents</code>).</dd>
+      <dt>Linhas de ação <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>tool</code> (<code>name</code>, <code>status</code>, <code>path</code>, <code>ms</code>, <code>output</code>). Hoje o app só usa para reler a árvore de arquivos.</dd>
+      <dt>Pensamento <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>delta</code> com <code>target: "agent"</code> (texto do agente em tempo real). Hoje vira só "Trabalhando no pedido".</dd>
+      <dt>Marcos <span class="tag tag--prop">proposto</span></dt>
+      <dd>Mudança de <code>b.fase</code> (passo, rodada de correção, verificador) e bancada que chega a <code>done</code>; eventos <code>node</code> do grafo, que a UI hoje ignora.</dd>
+      <dt>Arquivos do turno <span class="tag tag--prop">proposto</span></dt>
+      <dd>Os <code>path</code> dos eventos <code>tool</code> de escrita no turno. As contagens +/− pedem o diff ao núcleo (snapshots já existem; rota a definir).</dd>
+      <dt>Pergunta e permissão <span class="tag tag--real">real</span></dt>
+      <dd><code>ask</code> da mensagem (tipos <code>phase</code>, <code>approval</code>, <code>permission</code>); responder segue <code>POST</code> como hoje. O caminho no topo vem de <code>ask.bench</code> e <code>b.fase</code>.</dd>
+      <dt>Frase-resumo <span class="tag tag--prop">proposto</span></dt>
+      <dd><code>GET /api/projects/:id/resumo</code> (sem custo) ao abrir o projeto e no fim de cada turno.</dd>
+      <dt>Rodapé de uso <span class="tag tag--real">real</span></dt>
+      <dd>Evento <code>usage</code> (contexto e custo); nível dos modelos de <code>armes.config.yaml</code>.</dd>
+    </dl>
+  </section>
+</main>
+<script src="../../shared/motion.js"></script>
+<script src="../../shared/icons.js"></script>
+<script src="../harness/project-art.js"></script>
+<script src="../harness/harness.js"></script>
+<script src="../agents/agents-kit.js"></script>
+<script src="material-map.js"></script>
+<script src="file-icons.js"></script>
+<script src="chat-elements.js"></script>
+<script>
+(function () {
+  const E = ChatEls, $ = (s) => document.querySelector(s), log = $("#log");
+  const add = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); const n = t.content.firstElementChild; log.appendChild(n); return n; };
+  const box = () => { const d = document.createElement("div"); log.appendChild(d); return d; };
+  const end = () => { log.scrollTop = log.scrollHeight; };
+  if (window.ArmesAgents) ArmesAgents.create("chefe", { mount: $("#chief"), size: 32, decorative: true });
+  E.composer($("#foot"), { ctx: 15, cost: 0.42, tier: "Médio", model: "claude-sonnet-5-5" });
+
+  /* ── o turno: uma sequência de eventos no tempo; "Pular" zera as esperas e responde a permissão ── */
+  let run = 0, fast = false, crew = null, think = null, perm = null, offlineAt = null;
+  const wait = (ms, my) => new Promise((ok, no) => { if (fast) return ok(); const id = setTimeout(() => (my === run ? ok() : no()), ms); });
+  const ACT = { p: ["Planejador", "blue"], r: ["Pesquisador", "brown"], i: ["Implementador", "orange"], v: ["Verificador", "green"] };
+  const A = (k, o) => Object.assign({ who: ACT[k][0], color: ACT[k][1] }, o);
+
+  function intro() {
+    log.innerHTML = "";
+    const n = add(`<div class="stage-chat__empty"></div>`);
+    n.innerHTML = `<div class="ce-say__date"><b>Sex</b><span>11 de dezembro<br>2026</span></div>` + E.say([
+      "Bom dia. A ", { t: "API", icon: "api", open: "b:api" }, " está esperando você e a ", { t: "Design e front-end", icon: "layout", open: "b:front" }, " segue com ",
+      { t: "2 agentes", blob: "orange", mood: "" }, ". Desde ontem: ", { t: "6 arquivos", icon: "file", k: "write", open: "tree" }, " novos e ", { t: "1 fase", icon: "check", k: "done" }, " aprovada."
+    ]) + `<div class="ce-metrics"><span>${Hz.ico("bench", 14)}3 bancadas</span><span>${Hz.ico("clock", 14)}2 h 10 min de trabalho</span><span class="is-cost">US$ 2,35</span></div>`;
+  }
+
+  async function play() {
+    const my = ++run; fast = false; offlineAt = null;
+    if (crew) crew.destroy(); if (think) think.destroy(); crew = think = perm = null;
+    log.innerHTML = "";
+    try {
+      add(`<div class="ce-msg ce-msg--me"><p>Faz o checkout com Pix.</p></div>`); end();
+      await wait(400, my);
+      think = E.thinking(box(), { title: "Entendendo o pedido" }); end();
+      for (const w of "O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts.".split(" ")) { think.push(w + " "); await wait(45, my); }
+      think.para().section("Quem chamo");
+      for (const w of "Um planejador para quebrar em passos, um pesquisador para a documentação do Pix, o implementador e o verificador para os testes.".split(" ")) { think.push(w + " "); await wait(45, my); }
+      await wait(300, my); think.done(fast ? 3000 : undefined);
+      add(`<div class="ce-msg ce-msg--ai"><div class="ce-from"><b>Chefe</b><span>agora</span></div><p>Vou montar o checkout com Pix na bancada API. Chamei quatro agentes.</p></div>`); end();
+      await wait(400, my);
+      crew = E.crew(box(), { bench: "API", icon: "api", fase: "Pagamento", agents: [
+        { id: "p", role: "planejador", task: "Quebrar o checkout em passos" },
+        { id: "r", role: "pesquisador", task: "Ler a documentação do Pix" },
+        { id: "i", role: "implementador", task: "Esperando o plano" },
+        { id: "v", role: "verificador", task: "Esperando o código" }] });
+      const tr = E.trail(box()); end();
+      await wait(700, my); crew.set("p", "thinking"); crew.set("r", "reading");
+      await wait(900, my); tr.add(A("p", { k: "plan", verb: "montou o plano", obj: "Checkout com Pix", tail: "· 5 passos", time: "4 s" })); crew.set("p", "done", "Plano pronto"); end();
+      await wait(600, my); tr.add(A("r", { k: "read", verb: "leu", obj: "api/pedidos.ts", open: "f:api/pedidos.ts", time: "1 s" })); crew.set("i", "thinking", "Lendo o plano"); end();
+      await wait(600, my); tr.add(A("r", { k: "search", verb: "pesquisou", obj: "“API Pix cobrança imediata”", time: "3 s" })); end();
+      await wait(500, my); crew.set("r", "done", "Resumo da documentação"); crew.set("i", "coding", "Rota de pagamento"); tr.add(A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", open: "f:api/pagamento.ts", time: "6 s" })); end();
+      if (offlineAt === my) { tr.add({ k: "warn", verb: "Sem internet: o trabalho ficou pausado e continua sozinho quando a conexão voltar.", time: "agora" }); end(); await wait(1600, my); tr.add({ k: "done", verb: "Conexão de volta.", time: "agora" }); end(); }
+      await wait(700, my); tr.add(A("i", { k: "write", verb: "editou", obj: "api/pedidos.ts", open: "f:api/pedidos.ts", tail: "· status pago", time: "2 s" })); end();
+      await wait(500, my);
+      /* permissão: o turno espera a resposta */
+      crew.set("i", "attention", "Quer instalar um pacote");
+      tr.add(A("i", { k: "ask", verb: "pediu permissão para rodar", code: "npm install pix-utils" })); end();
+      const ans = await new Promise((ok) => { perm = E.perm(box(), { crumb: ["Loja da Ana", "API", "Pagamento"], who: "Implementador", cmd: "npm install pix-utils", why: "Gera o QR Code e o copia-e-cola do Pix.", onAnswer: ok }); end(); if (fast) perm.answer("allow"); });
+      if (my !== run) return; perm = null;
+      if (ans === "deny") { tr.add({ k: "denied", who: "Você", verb: "negou", code: "npm install pix-utils" }); crew.set("i", "coding", "Gerando o QR Code à mão"); }
+      else { tr.add({ k: "done", who: "Você", verb: ans === "session" ? "permitiu nesta sessão" : "permitiu", code: "npm install pix-utils" }); crew.set("i", "coding", "Instalando o pacote"); await wait(500, my); tr.add(A("i", { k: "run", verb: "rodou", code: "npm install pix-utils", time: "4 s" })); }
+      end();
+      await wait(700, my); tr.add(A("i", { k: "write", verb: "criou", obj: "api/webhook-pix.ts", open: "f:api/webhook-pix.ts", time: "5 s" })); crew.set("i", "done", "Rota e webhook prontos"); crew.set("v", "coding", "Rodando os testes"); end();
+      await wait(800, my); tr.add(A("v", { k: "error", verb: "rodou", code: "npm test", tail: "· 2 de 14 falharam", out: "webhook-pix.ts: assinatura do Banco Central não confere", time: "9 s" })); crew.set("v", "error", "2 testes falharam"); end();
+      await wait(700, my); crew.set("i", "coding", "Corrigindo a assinatura"); tr.add(A("i", { k: "write", verb: "corrigiu", obj: "api/webhook-pix.ts", open: "f:api/webhook-pix.ts", time: "3 s" })); end();
+      await wait(700, my); crew.set("i", "done", "Correção feita"); crew.set("v", "coding", "Rodando de novo"); tr.add(A("v", { k: "run", verb: "rodou", code: "npm test", tail: "· 14 passaram", time: "8 s" })); end();
+      await wait(600, my); crew.set("v", "done", "Tudo verde"); tr.add({ k: "done", mark: true, verb: "Fase", obj: "Pagamento", tail: "concluída", time: "agora" }); end();
+      await wait(700, my); crew.done({ ms: fast ? 72000 : undefined }); tr.finish({ ms: fast ? 72000 : undefined }); end();
+      await wait(300, my);
+      E.files(box(), [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/webhook-pix.ts", add: 54, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }]); end();
+      await wait(400, my);
+      const s = add(`<div class="ce-msg ce-msg--ai"><div class="ce-from"><b>Chefe</b><span>agora</span></div></div>`);
+      s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "code", k: "run" }, " passaram, e o ", { t: "Verificador", blob: "green", mood: "sleep" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
+      await wait(500, my);
+      E.ask(box(), { crumb: ["Loja da Ana", "API", "Pagamento"], q: "Aceito cartão também?", ctx: "Cartão pede um provedor (Stripe ou Mercado Pago) e uma conta sua nele.", opts: [{ t: "Só Pix por agora", rec: true }, "Pix e cartão"], onAnswer: (t) => { const tr2 = E.trail(box(), { live: false }); tr2.add({ k: "done", who: "Você", verb: "respondeu", obj: t, time: "agora" }); end(); } }); end();
+    } catch (e) { /* turno trocado por outro (Reproduzir de novo) */ }
+  }
+
+  $("#play").onclick = () => play();
+  $("#skip").onclick = () => { if (!run || !log.querySelector(".ce-trail, .ce-think")) { play().then(() => {}); } fast = true; if (perm) perm.answer("allow"); };
+  $("#offline").onclick = () => { if (!run || !log.querySelector(".ce-trail")) { play(); } offlineAt = run; };
+  log.addEventListener("click", (e) => { const o = e.target.closest("[data-open]"); if (o && window.Hz && Hz.toast) Hz.toast("No app: abre " + (o.dataset.open === "agentes" ? "a aba Agentes da bancada" : o.dataset.open === "todos" ? "os arquivos no painel" : o.dataset.open) + " no painel da direita."); });
+  intro();
+
+  /* ── peças soltas ── */
+  const parts = $("#parts");
+  const part = (title, desc, wide) => { const s = document.createElement("section"); s.className = "part" + (wide ? " part--wide" : ""); s.innerHTML = `<h3>${title}</h3>${desc ? `<p>${desc}</p>` : ""}`; parts.appendChild(s); const b = document.createElement("div"); s.appendChild(b); return b; };
+
+  let b = part("Frase-resumo", "Abertura do projeto e fim de turno. Entidades com ícone e em tinta, o resto apagado; as que abrem algo são botões.", true);
+  b.className = "say-card"; b.innerHTML = E.say(["A ", { t: "API", icon: "api", open: "b:api" }, " está ", { t: "esperando você", icon: "chat", k: "ask" }, ", a ", { t: "Banco de dados", icon: "database" }, " terminou e o ", { t: "Implementador", blob: "orange" }, " está escrevendo ", { t: "3 arquivos", icon: "pencil", k: "write" }, ". Gasto até agora: ", { t: "US$ 2,35", icon: "info" }, "."]);
+
+  b = part("Linhas de ação", "Um tipo por cor; o pontinho ao lado do nome é a cor do agente.");
+  const t1 = E.trail(b, { live: false });
+  [A("p", { k: "plan", verb: "montou o plano", obj: "Checkout com Pix", time: "4 s" }), A("r", { k: "read", verb: "leu", obj: "api/pedidos.ts", time: "1 s" }), A("r", { k: "search", verb: "pesquisou", obj: "“API Pix”", time: "3 s" }), A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", time: "6 s" }), A("i", { k: "run", verb: "rodou", code: "npm install", time: "4 s" }), A("v", { k: "error", verb: "rodou", code: "npm test", tail: "· 2 falharam", out: "assinatura não confere", time: "9 s" }), A("i", { k: "ask", verb: "pediu permissão para rodar", code: "rm -rf dist" }), { k: "denied", who: "Você", verb: "negou", code: "rm -rf dist" }, { k: "warn", verb: "Sem internet: trabalho pausado.", time: "12:04" }, { k: "done", mark: true, verb: "Fase", obj: "Pagamento", tail: "concluída" }].forEach((l) => t1.add(l));
+
+  b = part("Linhas de ação: recolhidas", "Fim do turno: o trilho vira um resumo; o clique abre de novo.");
+  const t2 = E.trail(b); [A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", time: "6 s" }), A("i", { k: "write", verb: "editou", obj: "api/pedidos.ts", time: "2 s" }), A("v", { k: "run", verb: "rodou", code: "npm test", time: "8 s" })].forEach((l) => t2.add(l)); t2.finish({ ms: 41000 });
+  b.appendChild(document.createElement("div")).style.height = "8px";
+  const th = E.thinking(b, { title: "Entendendo o pedido", static: true }); th.push("O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação."); th.done(8000);
+
+  b = part("Pensamento: aberto", "Enquanto pensa: segundos contando, texto entrando, altura fixa com rolagem.");
+  const th2 = E.thinking(b, { title: "Entendendo o pedido", static: true }); th2.push("O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts."); th2.para().section("Quem chamo"); th2.push("Planejador, pesquisador, implementador e verificador.");
+  b.querySelector("[data-lbl]").textContent = "Pensando · 4 s";
+
+  b = part("Recrutando agentes", "Cada agente no estado em que está. Quem precisa de você ganha contorno violeta.", true);
+  const c1 = E.crew(b, { bench: "API", icon: "api", fase: "Pagamento", agents: [
+    { id: "p", role: "planejador", task: "Plano pronto", state: "done" }, { id: "r", role: "pesquisador", task: "Lendo a documentação do Pix", state: "reading" },
+    { id: "i", role: "implementador", task: "Quer instalar um pacote", state: "attention" }, { id: "v", role: "verificador", task: "Rodando os testes", state: "coding" },
+    { id: "x", role: "revisor", task: "Pensando no diff", state: "thinking" }, { id: "z", role: "verificador", name: "Verificador 2", task: "Esperando o código", state: "idle" }] });
+
+  b = part("Recrutando agentes: terminou", "Uma linha só, com a pilha de blobs e o tempo.");
+  const c2 = E.crew(b, { bench: "API", agents: [{ id: "p", role: "planejador" }, { id: "r", role: "pesquisador" }, { id: "i", role: "implementador" }, { id: "v", role: "verificador" }] }); c2.done({ ms: 72000 });
+
+  b = part("Arquivos do turno", "Novo ou +/− linhas; cada um abre a aba do arquivo.");
+  E.files(b, [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }, { path: "src/styles/tokens.css", add: 4, del: 4 }]);
+
+  b = part("Pergunta com origem", "O caminho diz de onde vem a pergunta; a pergunta fica num painel interno.");
+  E.ask(b, { crumb: ["Loja da Ana", "API", "Pagamento"], q: "Aceito cartão também?", ctx: "Cartão pede um provedor e uma conta sua nele.", opts: [{ t: "Só Pix por agora", rec: true }, "Pix e cartão"] });
+
+  b = part("Permissão", "Quem pede, o comando exato e o porquê.");
+  E.perm(b, { crumb: ["Loja da Ana", "API", "Pagamento"], who: "Implementador", cmd: "npm install pix-utils", why: "Gera o QR Code e o copia-e-cola do Pix." });
+
+  b = part("Caixa de texto com uso", "Nível dos modelos à esquerda; contexto, custo e modelo embaixo.");
+  E.composer(b, { ctx: 62, cost: 2.35, tier: "Pesado", model: "claude-opus-5-5" });
+
+  parts.addEventListener("click", (e) => { const o = e.target.closest("[data-open]"); if (o && Hz.toast) Hz.toast("No app: abre no painel da direita."); });
+})();
+</script>
+</body>
+</html>

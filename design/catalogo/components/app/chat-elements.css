@@ -1,0 +1,197 @@
+/* Armes · elementos do chat (estudo): trilho de ações, pensamento, recrutamento de agentes, frase-resumo,
+   arquivos do turno, pergunta com origem, permissão e rodapé de uso. Só tokens de shared/tokens.css.
+   Cor = significado: o tipo da ação (--k) pinta o círculo do ícone, sempre com ícone e texto juntos. */
+.ce { --ce-read: 720px; color: var(--ink); font: 400 var(--fs-14)/1.5 var(--font-ui); }
+.ce *, .ce *::before, .ce *::after { box-sizing: border-box; }
+:where(.ce) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }   /* especificidade zero: as classes dos botões valem */
+.ce :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ce-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ce-in { animation: ce-in var(--dur-3) var(--ease-out) both; }
+@keyframes ce-in { from { opacity: 0; transform: translateY(var(--s-2)); } to { opacity: 1; transform: none; } }
+
+/* ── tipos de ação: cor do círculo do ícone (acentos fixos; o ícone usa --on-accent, que passa de 3:1 em todos) ── */
+.ce-k--write { --k: var(--a-green); }
+.ce-k--read, .ce-k--search { --k: var(--a-blue); }
+.ce-k--run { --k: var(--a-orange); }
+.ce-k--error { --k: var(--a-red); }
+.ce-k--ask { --k: var(--a-violet); }
+.ce-k--warn { --k: var(--a-yellow); }
+.ce-k--done { --k: var(--ink); --k-on: var(--ink-inverse); }
+.ce-k--plan { --k: var(--agent-blue); }
+.ce-k--denied { --k: var(--surface-3); --k-on: var(--ink-2); }
+.ce-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--k, var(--surface-3)); color: var(--k-on, var(--on-accent)); }
+.ce-ic svg { width: 13px; height: 13px; }
+
+/* texto em dois brilhos: quem e o quê em tinta, o verbo apagado */
+.ce-who, .ce-obj { color: var(--ink); font-weight: 500; }
+.ce-verb { color: var(--ink-3); }
+.ce-obj[data-open] { cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color var(--dur-2) var(--ease-out); }
+.ce-obj[data-open]:hover { text-decoration-color: currentColor; }
+.ce-code { font-family: var(--font-mono); font-size: var(--fs-12); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--ink); }
+.ce-time { margin-left: auto; padding-left: var(--s-3); color: var(--ink-3); font-size: var(--fs-12); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── 1. trilho de ações ── */
+.ce-trail { display: grid; gap: 2px; }
+.ce-trail__head { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-2) 0 3px; border-radius: var(--r-control); color: var(--ink-2); font-size: var(--fs-12); font-weight: 500; width: 100%; text-align: left; transition: background var(--dur-2) var(--ease-out); }
+.ce-trail__head:hover { background: var(--surface-2); color: var(--ink); }
+.ce-trail__head .ce-chev { display: inline-flex; transition: transform var(--dur-2) var(--ease-out); }
+.ce-trail__head[aria-expanded="true"] .ce-chev { transform: rotate(90deg); }
+.ce-trail__sum { display: inline-flex; gap: var(--s-3); }
+.ce-trail__sum b { color: var(--ink); font-weight: 600; }
+.ce-lines { list-style: none; margin: 0; padding: 0; position: relative; display: grid; }
+/* o trilho: liga os círculos, do primeiro ao último */
+.ce-lines::before { content: ""; position: absolute; left: 13px; top: 16px; bottom: 16px; width: 2px; border-radius: 1px; background: var(--surface-3); }
+.ce-lines[hidden] { display: none; }
+.ce-line { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: var(--s-1) var(--s-2) var(--s-1) 3px; }
+.ce-line > .ce-ic { position: relative; z-index: 1; box-shadow: 0 0 0 3px var(--ce-bg, var(--surface)); }
+.ce-line__t { min-width: 0; overflow-wrap: anywhere; }
+/* as linhas antigas apagam: a última do turno é a que importa */
+.ce-lines.is-live .ce-line:not(:last-child) { opacity: .62; transition: opacity var(--dur-3) var(--ease-out); }
+.ce-line--mark .ce-line__t { font-weight: 600; }
+.ce-line--mark .ce-verb { font-weight: 400; }
+.ce-line--warn { margin: var(--s-1) 0; padding-block: var(--s-2); border-radius: var(--r-control); background: var(--st-run-bg); }
+.ce-line--warn .ce-line__t { color: var(--st-run-fg); }
+.ce-line__out { display: block; color: var(--st-error-fg); font-size: var(--fs-12); }
+.ce-agent-dot { display: inline-block; width: 8px; height: 10px; margin-right: 6px; border-radius: 50% 50% 44% 44% / 58% 58% 42% 42%; background: var(--c); vertical-align: 0; }
+
+/* ── 2. pensamento ── */
+.ce-think { border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; }
+.ce-think__h { display: flex; align-items: center; gap: var(--s-2); width: 100%; padding: var(--s-3) var(--s-4); color: var(--ink-2); font-size: var(--fs-12); font-weight: 500; text-align: left; }
+.ce-think__h:hover { color: var(--ink); }
+.ce-think__h .ce-chev { display: inline-flex; margin-left: auto; transition: transform var(--dur-2) var(--ease-out); }
+.ce-think__h[aria-expanded="true"] .ce-chev { transform: rotate(180deg); }
+.ce-think__spark { display: inline-flex; color: var(--a-violet); }
+.ce-think.is-done .ce-think__spark { color: var(--ink-3); }
+.ce-think__b { max-height: 132px; overflow: auto; padding: 0 var(--s-4) var(--s-4); scrollbar-width: thin;
+  mask-image: linear-gradient(transparent, #000 var(--s-4)); }
+.ce-think__b[hidden] { display: none; }
+.ce-think__b h4 { margin: 0 0 var(--s-1); font: 600 var(--fs-14)/1.3 var(--font-ui); color: var(--ink); }
+.ce-think__b p { margin: 0 0 var(--s-3); color: var(--ink-3); white-space: pre-wrap; }
+.ce-think__b p:last-child { margin-bottom: 0; }
+
+/* ── 3. recrutando agentes ── */
+.ce-crew { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-4) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); }
+.ce-crew__h { display: flex; align-items: center; gap: var(--s-3); }
+.ce-crew__h .ce-bico { width: 32px; height: 32px; border-radius: var(--r-control); background: var(--surface); display: grid; place-items: center; flex: none; }
+.ce-crew__ttl { flex: 1; min-width: 0; }
+.ce-crew__ttl b { display: block; font: 600 var(--fs-14)/1.3 var(--font-display); }
+.ce-crew__ttl small { display: block; color: var(--ink-3); font-size: var(--fs-12); }
+.ce-crew__n { color: var(--ink-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-crew__row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--s-2); }
+.ce-ag { display: grid; justify-items: center; gap: 2px; padding: var(--s-3) var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface); text-align: center; width: 100%; transition: box-shadow var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+.ce-ag:hover { box-shadow: var(--e1); }
+.ce-ag__blob { height: 60px; display: grid; place-items: end center; margin-bottom: var(--s-1); }
+.ce-ag__name { font-weight: 600; font-size: var(--fs-14); }
+.ce-ag__st { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: var(--fs-12); }
+.ce-ag__st svg { width: 12px; height: 12px; flex: none; color: var(--c, var(--ink-2)); }
+.ce-ag__task { color: var(--ink-3); font-size: var(--fs-12); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
+.ce-ag[data-st="attention"] { box-shadow: inset 0 0 0 2px var(--a-violet); }
+.ce-ag[data-st="attention"] .ce-ag__st { color: var(--ink); font-weight: 600; }
+.ce-ag[data-st="done"] .ce-ag__st { color: var(--st-done-fg); }
+.ce-ag[data-st="error"] .ce-ag__st { color: var(--st-error-fg); }
+/* barra de progresso do grupo: um traço por agente, preenche quando ele termina */
+.ce-crew__bar { display: flex; gap: 3px; }
+.ce-crew__bar i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); transition: background var(--dur-3) var(--ease-out); }
+.ce-crew__bar i.is-on { background: var(--ink); }
+/* terminou: o cartão vira uma linha só (pilha de blobs + resumo) */
+.ce-crew--done { padding: var(--s-3) var(--s-4); grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s-3); }
+.ce-stack { display: inline-flex; }
+.ce-stack .blob { margin-left: -7px; box-shadow: 0 0 0 2px var(--surface-2); }
+.ce-stack .blob:first-child { margin-left: 0; }
+.ce-crew--done b { font-weight: 600; }
+.ce-crew--done small { color: var(--ink-3); font-size: var(--fs-12); }
+.ce-link { color: var(--ink); font-weight: 500; font-size: var(--fs-12); height: 28px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); white-space: nowrap; transition: box-shadow var(--dur-2) var(--ease-out); }
+.ce-link:hover { box-shadow: var(--e1); }
+
+/* ── 4. frase-resumo com entidades (ícone + texto em tinta; o resto apagado) ── */
+.ce-say { margin: 0; font: 500 var(--fs-20)/1.55 var(--font-display); letter-spacing: var(--track-display); color: var(--ink-3); text-wrap: pretty; }
+.ce-say--sm { font: 400 var(--fs-16)/1.6 var(--font-ui); letter-spacing: 0; }
+.ce-ent { display: inline-flex; align-items: center; gap: 6px; vertical-align: baseline; color: var(--ink); font-weight: 600; padding: 0 2px; border-radius: 6px; transition: background var(--dur-2) var(--ease-out); }
+button.ce-ent:hover { background: var(--surface-2); }
+.ce-ent__i { width: 24px; height: 24px; border-radius: 7px; display: inline-grid; place-items: center; background: var(--surface-2); color: var(--ink); align-self: center; flex: none; }
+.ce-say--sm .ce-ent__i { width: 20px; height: 20px; border-radius: 6px; }
+.ce-ent__i svg { width: 14px; height: 14px; }
+.ce-ent__i.ce-k--write, .ce-ent__i.ce-k--ask, .ce-ent__i.ce-k--run, .ce-ent__i.ce-k--read, .ce-ent__i.ce-k--done, .ce-ent__i.ce-k--error { background: var(--k); color: var(--k-on, var(--on-accent)); }
+.ce-ent .blob { align-self: center; }
+.ce-say__date { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-3); }
+.ce-say__date b { font: 700 var(--fs-40)/1 var(--font-display); letter-spacing: var(--track-display); color: var(--ink); }
+.ce-say__date span { color: var(--ink-3); font-size: var(--fs-14); text-align: right; line-height: 1.3; }
+.ce-metrics { display: flex; flex-wrap: wrap; gap: var(--s-4); margin-top: var(--s-4); color: var(--ink-3); font-size: var(--fs-12); }
+.ce-metrics span { display: inline-flex; align-items: center; gap: 6px; }
+.ce-metrics svg { width: 14px; height: 14px; }
+.ce-metrics .is-cost { font-family: var(--font-mono); }
+
+/* ── 5. arquivos do turno ── */
+.ce-files { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-1); }
+.ce-files__h { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3) var(--s-2); font-size: var(--fs-12); color: var(--ink-2); }
+.ce-files__h b { color: var(--ink); font-weight: 600; }
+.ce-files__h .ce-link { margin-left: auto; }
+.ce-files ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ce-file { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: 40px; padding: 0 var(--s-3); border-radius: var(--r-control); background: var(--surface); text-align: left; transition: box-shadow var(--dur-2) var(--ease-out); }
+.ce-file:hover { box-shadow: var(--e1); }
+.ce-file img, .ce-file svg { flex: none; }
+.ce-file__p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-file__p span { color: var(--ink-3); }
+.ce-diff { display: inline-flex; gap: var(--s-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; font-weight: 600; }
+.ce-diff .is-add { color: var(--st-done-fg); }
+.ce-diff .is-del { color: var(--st-error-fg); }
+.ce-diff .is-new { color: var(--ink-2); font-weight: 500; }
+.ce-file__go { color: var(--ink-3); display: inline-flex; }
+
+/* ── 6. pergunta com origem (caminho no topo, pergunta num painel interno) ── */
+.ce-ask { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-1); }
+.ce-crumb { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-3) var(--s-4); color: var(--ink-3); font-size: var(--fs-12); }
+.ce-crumb svg { width: 12px; height: 12px; }
+.ce-crumb b { color: var(--ink); font-weight: 600; }
+.ce-ask__in { border-radius: calc(var(--r-card) - 4px); background: var(--surface); padding: var(--s-4) var(--s-5) var(--s-5); display: grid; gap: var(--s-3); }
+.ce-ask__q { margin: 0; font-weight: 600; font-size: var(--fs-16); line-height: 1.35; }
+.ce-ask__ctx { margin: 0; color: var(--ink-3); }
+.ce-opts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ce .ce-opt { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-weight: 500; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.ce .ce-opt:hover { background: var(--surface-3); }
+.ce .ce-opt[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
+.ce .ce-opt small { margin-left: 6px; font-size: var(--fs-12); font-weight: 500; opacity: .7; }
+.ce-acts { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-2); }
+.ce .ce-btn { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); font-weight: 500; box-shadow: var(--e1); transition: background var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
+.ce .ce-btn:hover { background: var(--surface-3); }
+.ce .ce-btn--pri { background: var(--ink); color: var(--ink-inverse); box-shadow: none; }
+.ce .ce-btn--pri:hover { background: var(--ink-2); }
+.ce .ce-btn:disabled { opacity: .4; pointer-events: none; }
+.ce-answered { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-4); color: var(--ink-2); }
+.ce-answered b { color: var(--ink); }
+
+/* ── 7. permissão ── */
+.ce-perm .ce-ask__in { gap: var(--s-2); }
+.ce-perm__h { display: flex; align-items: center; gap: var(--s-3); }
+.ce-perm__h .ce-ic { width: 28px; height: 28px; }
+.ce-perm__h .ce-ic svg { width: 15px; height: 15px; }
+.ce-perm pre { margin: var(--s-1) 0 0; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font: 400 var(--fs-14)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-perm__why { margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
+
+/* ── 8. mensagens ── */
+.ce-msg { display: grid; gap: var(--s-2); }
+.ce-msg--me { justify-items: end; }
+.ce-msg--me p { margin: 0; max-width: 85%; padding: var(--s-3) var(--s-4); border-radius: var(--r-card); background: var(--surface-2); }
+.ce-msg--ai p { margin: 0; }
+.ce-from { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-3); font-size: var(--fs-12); }
+.ce-from b { color: var(--ink); font-weight: 600; }
+
+/* ── 9. composer com rodapé de uso ── */
+.ce-comp { border-radius: var(--r-card); background: var(--surface-2); padding: var(--s-3) var(--s-3) var(--s-2); display: grid; gap: var(--s-2); }
+.ce-comp textarea { width: 100%; resize: none; border: 0; background: transparent; color: var(--ink); font: inherit; padding: var(--s-1) var(--s-2); min-height: 28px; }
+.ce-comp textarea:focus-visible { outline: none; }
+.ce-comp:focus-within { box-shadow: 0 0 0 2px var(--focus); }
+.ce-comp__row { display: flex; align-items: center; gap: var(--s-2); }
+.ce-tier { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-12); font-weight: 500; }
+.ce-tier i { width: 8px; height: 8px; border-radius: 2px; background: var(--a-blue); }
+.ce .ce-send { margin-left: auto; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ink-inverse); }
+.ce-usage { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) 0; color: var(--ink-3); font-size: var(--fs-12); }
+.ce-usage__bar { width: 56px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.ce-usage__bar i { display: block; height: 100%; background: var(--ink-2); }
+.ce-usage .num { font-family: var(--font-mono); color: var(--ink-2); }
+.ce-usage .sp { flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ce-in { animation: none; }
+  .ce-trail__head .ce-chev, .ce-think__h .ce-chev, .ce-crew__bar i, .ce-lines.is-live .ce-line { transition: none; }
+}
