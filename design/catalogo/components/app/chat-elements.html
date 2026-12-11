@@ -196,7 +196,7 @@
       E.files(box(), [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/webhook-pix.ts", add: 54, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }]); end();
       await wait(400, my);
       const s = add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}</div>`);
-      s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "check", k: "pass" }, " passaram, e o ", { t: "Verificador", blob: "green", mood: "sleep" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
+      s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "check", k: "pass" }, " passaram, e o ", { t: "Verificador", role: "verificador" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
       await wait(500, my);
       E.ask(box(), { crumb: ["API", "Pagamento"], q: "Aceito cartão também?", ctx: "Cartão pede um provedor (Stripe ou Mercado Pago) e uma conta sua nele.", opts: [{ t: "Só Pix por agora", rec: true }, "Pix e cartão"], onAnswer: (t) => { const tr2 = E.trail(box(), { live: false }); tr2.add({ k: "done", who: "Você", verb: "respondeu", obj: t, time: "agora" }); end(); } }); end();
     } catch (e) { /* turno trocado por outro (Reproduzir de novo) */ }
@@ -213,7 +213,7 @@
   const part = (title, desc, wide) => { const s = document.createElement("section"); s.className = "part" + (wide ? " part--wide" : ""); s.innerHTML = `<h3>${title}</h3>${desc ? `<p>${desc}</p>` : ""}`; parts.appendChild(s); const b = document.createElement("div"); s.appendChild(b); return b; };
 
   let b = part("Frase-resumo", "Abertura do projeto e fim de turno. Entidades com ícone e em tinta, o resto apagado; as que abrem algo são botões.", true);
-  b.className = "say-card"; b.innerHTML = E.say(["A ", { t: "API", icon: "api", open: "b:api" }, " está ", { t: "esperando você", icon: "chat", k: "ask" }, ", a ", { t: "Banco de dados", icon: "database" }, " terminou e o ", { t: "Implementador", blob: "orange" }, " está escrevendo ", { t: "3 arquivos", icon: "pencil", k: "write" }, ". Gasto até agora: ", { t: "US$ 2,35", icon: "info" }, "."]);
+  b.className = "say-card"; b.innerHTML = E.say(["A ", { t: "API", icon: "api", open: "b:api" }, " está ", { t: "esperando você", icon: "chat", k: "ask" }, ", a ", { t: "Banco de dados", icon: "database" }, " terminou e o ", { t: "Implementador", role: "implementador" }, " está escrevendo ", { t: "3 arquivos", icon: "pencil", k: "write" }, ". Gasto até agora: ", { t: "US$ 2,35", icon: "info" }, "."]);
 
   b = part("Linhas de ação", "A forma do ícone é o tipo da ação; a cor é a do agente que fez.");
   const t1 = E.trail(b, { live: false });

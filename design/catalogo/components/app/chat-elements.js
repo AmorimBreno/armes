@@ -7,7 +7,7 @@
    ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
    ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
    ChatEls.from({ role, name, when })                 -> cabeça da mensagem: blob do papel + nome + quando
-   ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, blob, agents, open })
+   ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, role, agents, open })
    ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
    ChatEls.perm(el, { role, who, cmd, why, onAnswer }) -> pedido de permissão (com o blob de quem pede)
@@ -168,7 +168,8 @@
     return z != null ? b.replace('<span class="blob', `<span style="z-index:${z}" class="blob`) : b;
   }
   function crowd(roles, size) {
-    return `<span class="ce-crowd" aria-hidden="true">${roles.map((r, k) => face(r, size, roles.length - k)).join("")}</span>`;
+    /* o espaço de largura zero no começo dá à pilha uma linha de base de texto; sem ele a entidade alinha pelo pé do retrato e sobe */
+    return `<span class="ce-crowd" aria-hidden="true">&#8203;${roles.map((r, k) => face(r, size, roles.length - k)).join("")}</span>`;
   }
 
   /* ── quem fala: o blob do papel ao lado do nome, na cabeça da mensagem ── */
@@ -183,7 +184,7 @@
     o = o || {};
     const html = parts.map((p) => {
       if (typeof p === "string") return esc(p);
-      const i = p.agents ? crowd(p.agents, o.sm ? 28 : 34)
+      const i = p.agents || p.role ? crowd(p.agents || [p.role], o.sm ? 28 : 34)
         : p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" })
         : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
       const tag = p.open ? "button" : "span";
