@@ -196,7 +196,7 @@
       E.files(box(), [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/webhook-pix.ts", add: 54, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }]); end();
       await wait(400, my);
       const s = add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}</div>`);
-      s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "code", k: "run" }, " passaram, e o ", { t: "Verificador", blob: "green", mood: "sleep" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
+      s.insertAdjacentHTML("beforeend", E.say(["Pronto: o ", { t: "checkout com Pix", icon: "check", k: "done" }, " funciona com QR Code e webhook. ", { t: "14 testes", icon: "check", k: "pass" }, " passaram, e o ", { t: "Verificador", blob: "green", mood: "sleep" }, " pegou uma assinatura errada no caminho."], { sm: true })); end();
       await wait(500, my);
       E.ask(box(), { crumb: ["API", "Pagamento"], q: "Aceito cartão também?", ctx: "Cartão pede um provedor (Stripe ou Mercado Pago) e uma conta sua nele.", opts: [{ t: "Só Pix por agora", rec: true }, "Pix e cartão"], onAnswer: (t) => { const tr2 = E.trail(box(), { live: false }); tr2.add({ k: "done", who: "Você", verb: "respondeu", obj: t, time: "agora" }); end(); } }); end();
     } catch (e) { /* turno trocado por outro (Reproduzir de novo) */ }

@@ -13,6 +13,7 @@
 .ce-k--write { --k: var(--a-green); }
 .ce-k--read, .ce-k--search { --k: var(--a-blue); }
 .ce-k--run { --k: var(--a-orange); }
+.ce-k--pass { --k: var(--a-green); }
 .ce-k--error { --k: var(--a-red); }
 .ce-k--ask { --k: var(--a-violet); }
 .ce-k--warn { --k: var(--a-yellow); }
@@ -125,7 +126,7 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-ent__i { width: 24px; height: 24px; border-radius: 7px; display: inline-grid; place-items: center; background: var(--surface-2); color: var(--ink); align-self: center; flex: none; }
 .ce-say--sm .ce-ent__i { width: 20px; height: 20px; border-radius: 6px; }
 .ce-ent__i svg { width: 14px; height: 14px; }
-.ce-ent__i.ce-k--write, .ce-ent__i.ce-k--ask, .ce-ent__i.ce-k--run, .ce-ent__i.ce-k--read, .ce-ent__i.ce-k--done, .ce-ent__i.ce-k--error { background: var(--k); color: var(--k-on, var(--on-accent)); }
+.ce-ent__i.ce-k--write, .ce-ent__i.ce-k--pass, .ce-ent__i.ce-k--ask, .ce-ent__i.ce-k--run, .ce-ent__i.ce-k--read, .ce-ent__i.ce-k--done, .ce-ent__i.ce-k--error { background: var(--k); color: var(--k-on, var(--on-accent)); }
 .ce-ent .blob { align-self: center; }
 /* vários agentes numa entidade: um atrás do outro, cada um deslocado o bastante para mostrar a forma */
 .ce-crowd { display: inline-flex; align-items: flex-end; align-self: center; }
