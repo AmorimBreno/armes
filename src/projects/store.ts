@@ -221,7 +221,8 @@ export class ProjectStore {
 
   /**
    * Apaga o projeto e tudo o que é dele nestas tabelas (bancadas, mensagens, eventos, quadro), numa transação.
-   * Só o importador opcional usa (`--force`); a API arquiva, nunca apaga. A pasta do projeto não é tocada aqui.
+   * Usado por "Excluir projeto" (ProjectManager.excluir, que também apaga a pasta, os artefatos e as sessões) e pelo
+   * importador opcional (`--force`). A pasta do projeto não é tocada aqui.
    */
   deleteProject(id: string) {
     this.db.exec("BEGIN");

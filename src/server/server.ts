@@ -309,7 +309,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|benches|benches\/([^/]+)(?:\/(start|restore))?))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|benches|benches\/([^/]+)(?:\/(start|restore))?))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -333,6 +333,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "file":
         only("GET");
         json(res, 200, projects.file(id, url.searchParams.get("path") ?? ""));
+        return true;
+      case "excluir":
+        // excluir de vez (pasta e tudo do banco): { confirmar: <nome exato do projeto> }. DELETE no projeto só arquiva.
+        only("POST");
+        json(res, 200, await projects.excluir(id, ((await body()) as { confirmar?: unknown }).confirmar));
         return true;
       case "asset": {
         // imagem da pasta do projeto (o quadro usa <img src>: o token vai em ?token=, como no SSE)

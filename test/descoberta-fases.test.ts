@@ -362,3 +362,27 @@ test("chefe segue sozinho: quando uma bancada termina, ele inicia a próxima; no
   (m as any).avisarChefe(p.id, "api");
   assert.ok(projects.messages(p.id).some((x) => x.system && /seguiu sozinho 6 vezes/.test(x.t)));
 });
+
+test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo do banco", async () => {
+  const { m, projects } = setup();
+  const p = m.create({ name: "Apagar", kind: "web", summary: "Teste.", benches: ["banco-de-dados", "api"] });
+  const keep = m.create({ name: "Fica", kind: "web", summary: "Teste.", benches: ["api"] });
+  m.send(p.id, "Inicie a bancada Banco de dados");
+  const dir = m.dirOf(projects.getProject(p.id)!);
+  for (const t0 = Date.now(); Date.now() - t0 < 30_000 && !projects.benches(p.id).some((b) => b.lastRun); ) await sleep(30);
+  assert.ok(existsSync(dir));
+  const store = (m as any).o.store;
+  assert.ok(store.listSessions().some((s: any) => s.id.startsWith(`projeto:${p.id}:`)));
+  await assert.rejects(m.excluir(p.id, "apagar"), /nome exato/);
+  await assert.rejects(m.excluir(p.id, undefined), /nome exato/);
+  const r = await m.excluir(p.id, "Apagar");
+  assert.deepEqual(r, { ok: true, excluido: p.id, nome: "Apagar" });
+  assert.ok(!existsSync(dir), "a pasta sumiu");
+  assert.equal(projects.getProject(p.id), undefined);
+  assert.equal(projects.messages(p.id).length, 0);
+  assert.equal(projects.benches(p.id).length, 0);
+  assert.ok(!store.listSessions().some((s: any) => s.id.startsWith(`projeto:${p.id}:`)), "as sessões do projeto saíram");
+  assert.ok(projects.getProject(keep.id), "o outro projeto continua");
+  assert.ok(existsSync(m.dirOf(projects.getProject(keep.id)!)));
+  assert.throws(() => m.view(p.id), (e: any) => e.status === 404);
+});

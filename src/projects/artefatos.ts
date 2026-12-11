@@ -424,6 +424,12 @@ export class Artefatos {
     `);
   }
 
+  /** Excluir projeto: apaga os artefatos e as versões dele (o HTML fica no banco; nada na pasta do projeto). */
+  removerProjeto(pid: string) {
+    this.p.db.prepare("DELETE FROM project_artefato_versoes WHERE project_id = ?").run(pid);
+    this.p.db.prepare("DELETE FROM project_artefatos WHERE project_id = ?").run(pid);
+  }
+
   // ------------------------------------------------ leitura
 
   /** Confere que o escopo existe (projeto: 404 se não existe; `$global` sempre existe). */

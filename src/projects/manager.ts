@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
@@ -661,6 +661,37 @@ export class ProjectManager {
     this.o.projects.updateProject(r);
     this.touch(id, true);
     return this.view(id);
+  }
+
+  /**
+   * Excluir de vez: para o que estiver rodando, apaga a pasta do projeto (com os snapshots em .armes/) e tudo o que é
+   * dele no banco (bancadas, mensagens, eventos, quadro, artefatos, sessões e execuções). Não tem volta, então exige
+   * `confirmar` = o nome exato do projeto. A pasta só é apagada se estiver dentro da pasta dos projetos; se não der para
+   * apagá-la (arquivo aberto em outro programa), nada sai do banco e o erro diz o motivo.
+   */
+  async excluir(id: string, confirmar: unknown) {
+    const r = this.row(id);
+    if (typeof confirmar !== "string" || confirmar.trim() !== r.name) throw new ProjectError(`para excluir, confirme com o nome exato do projeto (“${r.name}”)`);
+    const live = this.lives.get(id);
+    if (live?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    const base = resolve(this.o.projectsDir);
+    const dir = resolve(this.dirOf(r));
+    if (!dir.startsWith(base + sep) || dir === base) throw new ProjectError("a pasta do projeto está fora da pasta dos projetos: não apago", 409);
+    this.stop(id);
+    const handles = () => (live ? [live.chat, ...live.benches.values()] : []).filter((h): h is NonNullable<typeof h> => !!h);
+    for (let i = 0; i < 100 && handles().some((h) => h.session.isBusy); i++) await new Promise((ok) => setTimeout(ok, 50));
+    for (const h of handles()) h.off();
+    this.lives.delete(id);
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (e) {
+      throw new ProjectError(`não consegui apagar a pasta do projeto (${e instanceof Error ? e.message : String(e)}). Feche o que estiver usando os arquivos e tente de novo.`, 409);
+    }
+    this.artefatos.removerProjeto(id);
+    this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
+    this.o.projects.deleteProject(id);
+    this.emit(id, { type: "deleted", projectId: id }, false);
+    return { ok: true, excluido: id, nome: r.name };
   }
 
   tree(id: string) {

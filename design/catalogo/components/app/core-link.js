@@ -530,6 +530,12 @@
       AD.emit("projects", p); return p;
     },
     restore(pid) { return core.update(pid, { archived: false }); },
+    /** excluir de vez (pasta e histórico): o núcleo exige o nome exato do projeto em `confirmar` */
+    async excluir(pid, nome) {
+      const r = await call("POST", pathOf(pid, "/excluir"), { confirmar: nome });
+      const i = AD.projects.findIndex((p) => p.id === pid); if (i >= 0) AD.projects.splice(i, 1);
+      AD.emit("projects", null); return r;
+    },
     file(pid, path) { return call("GET", pathOf(pid, "/file?path=" + encodeURIComponent(path))); },
     busy(pid) { const p = AD.get(pid); if (!p) return false; return !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p)); },
   };

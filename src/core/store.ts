@@ -283,6 +283,28 @@ export class Store {
     return r && this.toEvent(r);
   }
 
+  /**
+   * Apaga as sessões cujo id começa com `prefixo` e tudo o que é delas: eventos, execuções, passos e checkpoints
+   * (excluir um projeto apaga `projeto:<id>:*`). Numa transação.
+   */
+  apagarSessoes(prefixo: string) {
+    if (!prefixo) throw new Error("prefixo vazio");
+    const n = prefixo.length;
+    const doPrefixo = `substr(session_id, 1, ${n}) = ?`;
+    this.db.exec("BEGIN");
+    try {
+      const runs = (this.db.prepare(`SELECT id FROM runs WHERE ${doPrefixo}`).all(prefixo) as { id: string }[]).map((r) => r.id);
+      for (const id of runs) for (const t of ["steps", "checkpoints", "loop_checkpoints", "events"]) this.db.prepare(`DELETE FROM ${t} WHERE run_id = ?`).run(id);
+      this.db.prepare(`DELETE FROM runs WHERE ${doPrefixo}`).run(prefixo);
+      this.db.prepare(`DELETE FROM events WHERE ${doPrefixo}`).run(prefixo);
+      this.db.prepare(`DELETE FROM sessions WHERE substr(id, 1, ${n}) = ?`).run(prefixo);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
   stepsOf(runId: string) {
     return this.db.prepare(`SELECT * FROM steps WHERE run_id = ? ORDER BY started_at`).all(runId) as any[];
   }

@@ -191,6 +191,10 @@ curl -s -X POST localhost:4317/api/projects/p-1a2b3c4d/decision -H 'content-type
 - Resiliência: valem as do núcleo (checkpoint do grafo e do laço, fila offline). Ao subir, bancadas que estavam "rodando"/"esperando" voltam a parado (agentes "Parado: o app foi fechado", pendência limpa), perguntas de permissão/aprovação abertas fecham com `picked: "—"`, e as sessões de projeto com execução aberta são recriadas: o núcleo retoma (com checkpoint: pede confirmação e a bancada fica `waiting` com a aprovação de retomada) ou encerra como `interrupted` (`lastRun.status`, aviso no chat). O custo não é cobrado de novo: as execuções guardam o gasto até a queda e nada é refeito sem confirmação (teste em `test/projetos-recursos.test.ts`).
 - Modo demo (sem chave) roda tudo de ponta a ponta com respostas simuladas.
 
+## Excluir projeto
+
+`POST /api/projects/:id/excluir { confirmar }` apaga de vez: para o que estiver rodando, apaga a pasta do projeto (com os snapshots em `.armes/`) e tudo dele no banco (bancadas, mensagens, eventos, quadro, artefatos, sessões e execuções). `confirmar` precisa ser o nome exato do projeto (400 se não for). A pasta só é apagada se estiver dentro da pasta dos projetos; se não der para apagá-la (arquivo aberto em outro programa), nada sai do banco e a resposta é 409 com o motivo. `DELETE /api/projects/:id` continua só arquivando. No app: "Excluir projeto…" nas configurações do projeto e "Excluir…" na lista de arquivados (Configurações > Geral), ambos pedindo o nome.
+
 ## Chefe do projeto inicia bancadas
 
 O chefe orquestra: trabalho concreto que uma bancada cobre vai para ela, sem o usuário clicar em Iniciar. Como os diagramas, é um bloco na resposta (`src/projects/orquestracao.ts`, instrução `BANCADA_HELP` no contexto do chefe):

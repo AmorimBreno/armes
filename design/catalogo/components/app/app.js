@@ -346,7 +346,7 @@
       <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>/</kbd></dt><dd>Foca a busca na tela de projetos</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o Armes (o chat fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
       <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p>
         <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
-      <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir.</p><ul class="rows" id="arch-l"></ul></section>`;
+      <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir, ou exclua de vez (apaga a pasta e o histórico).</p><ul class="rows" id="arch-l"></ul></section>`;
     const paintUse = () => {
       $("#tb").innerHTML = D.projects.map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${TYPES[p.kind] || ""}</td><td class="num">${Math.round(p.ctx)}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
       $("#tf").textContent = usd(D.projects.reduce((a, p) => a + p.cost.total, 0));
@@ -354,10 +354,32 @@
     const paintArch = () => {
       const l = D.projects.filter((p) => p.archived);
       $("#arch").hidden = !l.length;
-      $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${TYPES[p.kind] || ""} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar o projeto ${esc(p.name)}">Restaurar</button></div></li>`).join("");
+      $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${TYPES[p.kind] || ""} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar o projeto ${esc(p.name)}">Restaurar</button><button type="button" data-del="${esc(p.id)}" aria-label="Excluir o projeto ${esc(p.name)}">Excluir…</button></div></li>`).join("");
     };
     paintUse(); paintArch();
+    $("#arch-l").addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-dname]"); if (!inp) return;
+      const y = $("[data-dyes]", inp.closest(".acts")), yp = y && D.get(y.dataset.dyes);
+      if (yp) y.disabled = inp.value.trim() !== yp.name;
+    });
     $("#arch-l").addEventListener("click", (e) => {
+      const del = e.target.closest("[data-del]"), dp = del && D.get(del.dataset.del);
+      if (dp) {   // excluir de vez um arquivado: a linha vira a confirmação (digitar o nome; o núcleo confere de novo)
+        const acts = del.closest(".acts");
+        acts.innerHTML = `<span class="mute">Apaga a pasta e todo o histórico. Digite o nome:</span><input class="field" data-dname type="text" autocomplete="off" spellcheck="false" aria-label="Nome do projeto ${esc(dp.name)}, para confirmar a exclusão"><button type="button" class="is-primary" data-dyes="${esc(dp.id)}" disabled>Excluir de vez</button><button type="button" data-dno>Cancelar</button>`;
+        $("[data-dname]", acts).focus();
+        return;
+      }
+      if (e.target.closest("[data-dno]")) { paintArch(); return; }
+      const yes = e.target.closest("[data-dyes]"), yp = yes && D.get(yes.dataset.dyes);
+      if (yp) {
+        const nome = $("[data-dname]", yes.closest(".acts")).value.trim();
+        yes.disabled = true;
+        const done = () => { paintUse(); paintArch(); toast("Projeto excluído."); ($("[data-del]", $("#arch-l")) || $("#main")).focus({ preventScroll: true }); };
+        if (!D.live) { const i = D.projects.indexOf(yp); if (i >= 0) D.projects.splice(i, 1); D.emit("projects", null); return done(); }
+        D.core.excluir(yp.id, nome).then(done, (err) => { yes.disabled = false; toast(esc(err.message || "Não consegui excluir o projeto.")); });
+        return;
+      }
       const b = e.target.closest("[data-restore]"), p = b && D.get(b.dataset.restore); if (!p) return;
       const li = b.closest("li"), near = li.nextElementSibling || li.previousElementSibling;
       b.disabled = true;   // PATCH { archived: false } no núcleo
@@ -510,7 +532,8 @@
           <div data-pane="read"><h4>Sobre o projeto</h4><p id="p-sum"></p><dl><dt>Tipo</dt><dd id="i-type"></dd><dt>Bancadas</dt><dd id="i-ben"></dd><dt>Criado</dt><dd id="i-cr"></dd></dl><div class="acts"><button type="button" id="i-edit">Editar</button></div></div>
           <div data-pane="edit" hidden><h4>Configurações</h4><label>Nome do projeto<input class="field" id="i-name" type="text" maxlength="60" aria-describedby="i-err"></label><p class="err" id="i-err" role="alert" hidden></p><label>Resumo<textarea class="field" id="i-sum" maxlength="600" rows="3"></textarea></label>
             <div class="acts"><button type="button" class="is-primary" id="i-save">Salvar</button><button type="button" id="i-cancel">Cancelar</button></div>
-            <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div></div></div>
+            <div class="danger"><div class="acts"><button type="button" id="i-arch">Arquivar projeto…</button></div><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div>
+              <div class="acts" style="margin-top:var(--s-2)"><button type="button" id="i-del">Excluir projeto…</button></div><div id="i-dconf" hidden><span>Excluir apaga a pasta do projeto, os arquivos e todo o histórico. Não dá para desfazer. Digite o nome do projeto para confirmar.</span><input class="field" id="i-dname" type="text" autocomplete="off" spellcheck="false" aria-label="Nome do projeto, para confirmar a exclusão" style="margin-top:var(--s-2)"><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-dyes" disabled>Excluir de vez</button><button type="button" id="i-dno">Cancelar</button></div></div></div></div>
         </div></div>
       <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
       <div class="top__r">${gBtn()}<div class="usage" id="usage"><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
@@ -662,6 +685,18 @@
         return;
       }
       p.archived = true; D.emit("projects", p); toast("Projeto arquivado."); go("#/");
+    };
+    $("#i-del").onclick = () => { $("#i-dconf").hidden = false; $("#i-dname").value = ""; $("#i-dyes").disabled = true; $("#i-dname").focus(); };
+    $("#i-dno").onclick = () => { $("#i-dconf").hidden = true; $("#i-del").focus(); };
+    $("#i-dname").oninput = () => { $("#i-dyes").disabled = $("#i-dname").value.trim() !== p.name; };
+    $("#i-dname").onkeydown = (e) => { if (e.key === "Enter" && !$("#i-dyes").disabled) $("#i-dyes").click(); };
+    $("#i-dyes").onclick = () => {
+      const y = $("#i-dyes"); y.disabled = true;
+      if (D.live) {   // modo real: o núcleo para o que estiver rodando, apaga a pasta e o histórico
+        D.core.excluir(p.id, $("#i-dname").value.trim()).then(() => { toast("Projeto excluído."); go("#/"); }, (err) => { y.disabled = false; $("#i-err").textContent = err.message || "Não consegui excluir o projeto."; $("#i-err").hidden = false; y.focus(); });
+        return;
+      }
+      const i = D.projects.indexOf(p); if (i >= 0) D.projects.splice(i, 1); D.emit("projects", null); toast("Projeto excluído."); go("#/");
     };
     $("#compact").onclick = () => {
       p._ctx[1] = Math.max(2, Math.round(p._ctx[1] * .25)); renderUsage(); toast("Conversa compactada.");
