@@ -35,6 +35,7 @@ import {
   ferramentasDaFase,
   LIMITES_PERGUNTA,
   OPC_AJUSTE,
+  OPC_APROVAR,
   opcoesDoCartao,
   passoInicial,
   passosDaBancada,
@@ -1055,8 +1056,29 @@ export class ProjectManager {
       `Ids das bancadas: ${benches.map((b) => `${b.name} = ${b.id}`).join(", ")}.${focus ? ` Em foco: ${focus}.` : ""}`,
     ].join("\n");
     const estado = this.resumo(pid).texto.split("\n").slice(1).filter((l) => !l.startsWith("Bancadas:") && !l.startsWith("Decisões recentes:")).join("\n");
-    const rest = `\n${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
+    const rest = `\n${this.aprovacaoParaOChefe(pid)}${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
     return `${clip(head + rest, 2400)}\n\n${BANCADA_HELP}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
+  }
+
+  /**
+   * Aprovação de fase aberta, como o chefe lê no contexto: a fase, o artefato dela (com quem fez e em que modelo) e os
+   * modelos dos agentes da bancada. Com isso ele responde perguntas sobre a entrega e repassa ajustes com o bloco bancada.
+   */
+  private aprovacaoParaOChefe(pid: string): string {
+    const card = this.cartaoDeFaseAberto(pid);
+    if (!card) return "";
+    const bid = card.ask!.bench!;
+    const b = this.o.projects.benches(pid).find((x) => x.id === bid);
+    const def = b && this.defOf(b);
+    if (!b || !def) return "";
+    const f = faseDe(def, card.ask!.fase ?? "");
+    const modelos = def.agentes.map((a) => `${nomeDoAgente(a.id)} (${a.id}) → ${this.modeloDoAgente(pid, bid, a) || "modelo padrão"}`).join("; ");
+    const art = this.artefatoDaFase(pid, bid, card.ask!.fase ?? "");
+    const autor = f ? def.agentes.find((a) => a.id === f.agente) : undefined;
+    const artTxt = art
+      ? ` Artefato da fase: “${art.titulo}” (versão ${art.versao}, artefatos/${art.id}/index.html)${autor ? `, feito pelo ${nomeDoAgente(autor.id)} em ${this.modeloDoAgente(pid, bid, autor) || "modelo padrão"}` : ""}.`
+      : "";
+    return `Aprovação aberta: a bancada ${b.name} (${bid}) espera o usuário aprovar a fase “${f?.nome ?? card.ask!.fase}”.${artTxt} Modelos dos agentes da bancada: ${modelos}.${card.ask!.resumo ? ` Entrega: ${clip(card.ask!.resumo, 600)}` : ""}\n`;
   }
 
   /** Estado de uma bancada como o chefe lê no contexto (com a descoberta em fases, quando a bancada tem). */
@@ -1117,6 +1139,13 @@ export class ProjectManager {
     for (const p of pedidos) {
       try {
         this.live(pid).focus = p.bench;
+        // a bancada espera a aprovação de uma fase: o chefe repassa o ajuste (ou a aprovação) do usuário
+        const card = this.cartaoDeFaseAberto(pid, p.bench);
+        if (card) {
+          if (!p.aprovar && !p.pedido) throw new ProjectError("diga o ajuste no pedido, ou aprove a fase");
+          this.decidirDescoberta(pid, card, [p.aprovar ? OPC_APROVAR : OPC_AJUSTE], p.pedido, []);
+          continue;
+        }
         await this.startBench(pid, p.bench, p.pedido || undefined, { peloChefe: true });
       } catch (err) {
         const nome = this.o.projects.benches(pid).find((x) => x.id === p.bench)?.name ?? p.bench;
@@ -1570,11 +1599,11 @@ export class ProjectManager {
    * a entrega ali, sem procurar o cartão no meio das ações. Para no cartão de uma fase anterior.
    */
   /** O cartão de aprovação de fase ainda sem resposta (o mais recente), numa bancada com fases. */
-  private cartaoDeFaseAberto(pid: string): ProjectMessage | undefined {
+  private cartaoDeFaseAberto(pid: string, bid?: string): ProjectMessage | undefined {
     const msgs = this.o.projects.messages(pid);
     for (let i = msgs.length - 1; i >= 0; i--) {
       const a = msgs[i].ask;
-      if (!a || a.picked || a.kind !== "phase" || !a.bench) continue;
+      if (!a || a.picked || a.kind !== "phase" || !a.bench || (bid && a.bench !== bid)) continue;
       const b = this.o.projects.benches(pid).find((x) => x.id === a.bench);
       if (b && this.defOf(b)?.fases?.length) return msgs[i];
     }
@@ -1993,13 +2022,6 @@ export class ProjectManager {
       this.live(pid).focus = bench;
     }
     this.live(pid).avisos = 0;
-    // aprovação de fase aberta: o que você escreve no chat é o ajuste dela (o cartão só tem Aprovar e Pedir ajuste)
-    const fase = this.cartaoDeFaseAberto(pid);
-    if (fase) {
-      this.saveMessage(pid, { id: randomUUID(), from: "me", t: text, ts: this.now() });
-      this.decidirDescoberta(pid, fase, [OPC_AJUSTE], text.trim(), []);
-      return { ok: true, ajuste: { bench: fase.ask!.bench, fase: fase.ask!.fase } };
-    }
     const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
   }

@@ -284,12 +284,12 @@
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
       if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
       const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
-      /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat (a próxima mensagem vira o pedido de ajuste da fase) */
+      /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat, para o chefe, que entende se é ajuste ou pergunta e repassa à bancada */
       if (a.kind === "phase") return '<div class="' + cls + ' is-phase">' + head + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
         a.opts.filter((x) => x !== "Pular para a implementação").map((x) => {
           const pri = x === a.recomendada;
           return '<button type="button" data-fase="' + esc(x) + '"' + (pri ? ' class="is-pri"' : "") + ">" + esc(x) + "</button>";
-        }).join("") + '</div><span class="gask__hint">Para pedir um ajuste, escreva o que mudar na caixa de mensagem.</span></div>';
+        }).join("") + '</div><span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span></div>';
       return '<div class="' + cls + (a.kind === "phase" ? " is-phase" : "") + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
         a.opts.map((x) => {
           const rec = a.recomendada === x;
@@ -772,12 +772,12 @@
         rd.readAsDataURL(f);
       });
     }
-    /* aprovação de fase aberta: a caixa de mensagem diz que o texto vai como ajuste da fase */
+    /* aprovação de fase aberta: a caixa de mensagem lembra que dá para pedir o ajuste (ou perguntar) ao chefe */
     const PH = input.getAttribute("placeholder");
     function faseAberta() { const p = proj(); return p ? [...(p.messages || [])].reverse().find((m) => m.ask && m.ask.kind === "phase" && !m.ask.picked) : null; }
     function syncPlaceholder() {
       const m = LIVE() ? faseAberta() : null, f = m && (m.ask.q.match(/“(.+)”/) || [])[1];
-      input.setAttribute("placeholder", m ? "Escreva o ajuste para " + (f ? "“" + f + "”" : "a fase") + ", ou aprove no cartão" : PH);
+      input.setAttribute("placeholder", m ? "Peça ao chefe um ajuste em " + (f ? "“" + f + "”" : "a fase") + " ou pergunte algo" : PH);
     }
     function pedirAjuste(m) { syncPlaceholder(); input.focus(); st.stick = true; }
     function syncAsks() { syncPlaceholder(); const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }

@@ -13,6 +13,8 @@ export const BANCADA_LIMITES = { porResposta: 3, pedido: 2000, bytes: 4096 } as 
 export interface PedidoDeBancada {
   bench: string;
   pedido: string;
+  /** a bancada está esperando a aprovação de uma fase e o usuário aprovou (o chefe repassa) */
+  aprovar?: boolean;
 }
 
 const FENCE = "```bancada";
@@ -41,7 +43,7 @@ export function extrairBancadas(text: string): { text: string; pedidos: PedidoDe
       erros.push("o JSON do bloco bancada está quebrado");
       return "";
     }
-    const o = raw as { bench?: unknown; pedido?: unknown };
+    const o = raw as { bench?: unknown; pedido?: unknown; aprovar?: unknown };
     if (!raw || typeof raw !== "object" || typeof o.bench !== "string" || !o.bench.trim()) {
       erros.push("bloco bancada sem o id da bancada (bench)");
       return "";
@@ -56,7 +58,7 @@ export function extrairBancadas(text: string): { text: string; pedidos: PedidoDe
       return "";
     }
     if (pedidos.some((p) => p.bench === (o.bench as string).trim())) return "";
-    pedidos.push({ bench: o.bench.trim(), pedido });
+    pedidos.push({ bench: o.bench.trim(), pedido, ...(o.aprovar === true ? { aprovar: true } : {}) });
     return "";
   });
   const open = out.indexOf(FENCE);
@@ -96,7 +98,12 @@ export const BANCADA_HELP = `Você ORQUESTRA as bancadas do projeto: quem faz o 
 \`\`\`bancada
 {"bench":"<id da bancada>","pedido":"<o que ela deve fazer, com o contexto que o usuário deu>"}
 \`\`\`
-- Use o id da lista "Ids das bancadas". Só inicie bancada parada ou concluída; a que está rodando ou esperando o usuário já está trabalhando.
+- Use o id da lista "Ids das bancadas". Só inicie bancada parada ou concluída; a que está rodando já está trabalhando.
+- Bancada esperando a APROVAÇÃO DE UMA FASE (veja "Aprovação aberta" no contexto): o usuário fala com você, não com ela. Entenda a intenção pela conversa:
+  - pergunta ou dúvida (sobre o artefato, o modelo, o custo, o plano): responda você mesmo, com o que está no contexto, e NÃO use o bloco;
+  - feedback ou pedido de mudança na entrega: repasse como ajuste, com o pedido reescrito de forma clara e completa para o agente: {"bench":"<id>","pedido":"<o ajuste>"};
+  - o usuário aprovou ("pode seguir", "aprovado"): {"bench":"<id>","aprovar":true,"pedido":"<comentário dele, se houver>"};
+  - na dúvida entre pergunta e ajuste, pergunte ao usuário em uma frase antes de repassar.
 - Bancada com "descoberta em fases" que ainda não começou: inicie ela primeiro quando o pedido for construir, planejar ou desenhar o app (ela pergunta ao usuário, monta o plano e só depois implementa). Não peça para o usuário clicar em Iniciar: você inicia.
 - Respeite a ordem natural: o que as outras bancadas precisam (o plano do front, o banco) vem antes.
 - Mensagem que começa com "${AVISO_DO_ARMES}" é automática: uma bancada terminou. Siga para a próxima bancada parada que o projeto precisa, na ordem natural; não reinicie a que acabou de terminar e não responda com TAREFA. Se nada mais precisa rodar, diga ao usuário que o projeto chegou ao fim e o que ele pode conferir.

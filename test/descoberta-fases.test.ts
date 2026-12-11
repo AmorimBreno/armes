@@ -187,21 +187,31 @@ test("artefato da fase vai junto do cartão de aprovação", async () => {
   assert.equal(f.artefato?.id, "direcao");
   assert.equal(f.artefato?.titulo, "Direção visual");
   assert.equal(f.artefato?.versao, 1);
-  // escrever no chat com a aprovação aberta = pedir ajuste da fase, sobre o artefato dela
+  // com a aprovação aberta, o chefe sabe da fase, do artefato e dos modelos (para responder perguntas)
+  const ctxChefe = (m as any).contextText(p.id) as string;
+  assert.match(ctxChefe, /Aprovação aberta: a bancada Front-end \(front-end\) espera o usuário aprovar a fase “Referências”/);
+  assert.match(ctxChefe, /Artefato da fase: “Direção visual” \(versão 1, artefatos\/direcao\/index\.html\), feito pelo designer em /);
+  assert.match(ctxChefe, /Modelos dos agentes da bancada: .*verificador-design/);
+  // o que o usuário escreve vai para o chefe, não direto para a bancada: o cartão continua aberto
+  m.send(p.id, "qual o modelo que fez o artefato?");
+  assert.equal(projects.getMessage(p.id, f.id)!.ask!.picked, null);
+  await sleep(1500);
+  assert.equal(projects.getMessage(p.id, f.id)!.ask!.picked, null, "pergunta não vira ajuste");
+  // o chefe repassa um ajuste com o bloco bancada: vira o "Pedir ajuste" da fase, sobre o artefato dela
   el.add("designer", (ctx) => {
     const pr = String((ctx.messages[0] as any).content);
     assert.match(pr, /Ajuste pedido pelo usuário na fase “Referências”: título maior/);
     assert.match(pr, /artefato “Direção visual” \(artefatos\/direcao\/index\.html\)/);
     return fauxToolCall("concluir_fase", { resumo: "Título maior." });
   });
-  const r = m.send(p.id, "título maior") as any;
-  assert.equal(r.ajuste?.bench, "front-end");
+  await (m as any).iniciarPedidos(p.id, extrairBancadas('```bancada\n{"bench":"front-end","pedido":"título maior"}\n```').pedidos);
   const resp = projects.getMessage(p.id, f.id)!;
   assert.equal(resp.ask!.picked, "Pedir ajuste");
   assert.equal(resp.ask!.texto, "título maior");
-  assert.ok(projects.messages(p.id).some((x) => x.from === "me" && x.t === "título maior"));
   const f2 = await cartao(projects, p.id, (x) => x.ask!.kind === "phase" && x.id !== f.id);
   assert.match(f2.ask!.resumo!, /Título maior/);
+  // aprovação repassada pelo chefe
+  assert.deepEqual(extrairBancadas('```bancada\n{"bench":"front-end","aprovar":true}\n```').pedidos, [{ bench: "front-end", pedido: "", aprovar: true }]);
 });
 
 test("referências anexadas: a imagem vai para referencias/, a resposta só com imagens vale e o designer olha com ver_imagem", async () => {
