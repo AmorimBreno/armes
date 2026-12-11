@@ -51,11 +51,11 @@
 
   <p class="spec__eyebrow">App · projeto</p>
   <h1>Visão de chat do projeto</h1>
-  <p class="spec__lead">Três colunas de altura total, sem moldura: o chat global à esquerda, as abas do projeto no meio (maior) e a árvore de arquivos à direita. Substitui a tela com o chefe do projeto.</p>
+  <p class="spec__lead">Um chat normal no meio da tela, como o Claude Code: o chefe do projeto em largura de leitura. Tudo o que se abre (Resumo, bancada, arquivo, diagrama, artefato) vira uma aba num painel à direita, que só aparece enquanto há algo aberto. Substitui as três colunas.</p>
 
   <section class="spec__section">
     <h2>Interativo</h2>
-    <p>Clique numa etapa para ver o status, numa bancada para abrir a aba dela, num diagrama ou num arquivo da árvore. Use as setas, <kbd>Home</kbd>, <kbd>End</kbd> e <kbd>Delete</kbd> nas abas e as setas e <kbd>Enter</kbd> na árvore. Dados de exemplo <span class="tag tag--mock">mock</span>. O topo e, se faltarem, o chat e os diagramas são simulados só nesta página; os módulos reais entram na integração.</p>
+    <p>Use <strong>Resumo</strong> e <strong>Arquivos</strong> no cabeçalho do chat para abrir o painel; dentro dele, clique numa etapa, numa bancada, num diagrama ou num arquivo da árvore. Arraste o divisor para mudar a largura do painel. Use as setas, <kbd>Home</kbd>, <kbd>End</kbd> e <kbd>Delete</kbd> nas abas e as setas e <kbd>Enter</kbd> na árvore. Dados de exemplo <span class="tag tag--mock">mock</span>. O topo e, se faltarem, o chat e os diagramas são simulados só nesta página; os módulos reais entram na integração.</p>
     <div class="ctl">
       <span class="demo-bar__label">Controle do catálogo</span>
       <button class="btn" type="button" id="sim-dg">IA apresenta um diagrama</button>
@@ -76,14 +76,17 @@
       <li><strong>Bancada sem arquivos, decisões, agentes ou diagramas</strong>: mensagem vazia em cada sub-aba. Bancada que espera por você mostra a pergunta pendente em Decisões.</li>
       <li><strong>Pasta</strong>: recolhida ou expandida, com a altura animada em 200 ms. <strong>Item selecionado</strong>: preenchido em tinta.</li>
       <li><strong>Sem chat ou sem diagramas disponíveis</strong>: aviso no lugar do conteúdo.</li>
+      <li><strong>Painel fechado</strong>: só o chat; o botão do painel no cabeçalho mostra quantas abas continuam abertas. <strong>Nenhuma aba</strong>: o botão some e o painel também.</li>
+      <li><strong>Janela estreita (&lt; 1100 px)</strong>: o painel abre por cima do chat, à direita; Esc ou × fecham.</li>
     </ul>
   </section>
 
   <section class="spec__section">
     <h2>Comportamento</h2>
     <ul class="plain">
-      <li>Colunas na proporção 1 : 1,6 : 1. Esquerda e direita são brancas; o meio é cinza, com cartões brancos. Não há botão nem menção ao chefe do projeto, e não há dock.</li>
-      <li>Abas (<code>role="tablist"</code>): setas movem e ativam, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Delete</kbd> ou o × fecham (menos o Resumo). Fechar ativa a vizinha.</li>
+      <li>O chat ocupa a tela; mensagens e caixa de texto ficam numa coluna de até 760 px, centrada. Com o painel aberto, o chat fica à esquerda (mínimo de 420 px) e o painel cinza, com cartões brancos, à direita.</li>
+      <li>Abrir qualquer coisa (aba nova ou existente) mostra o painel. × no painel esconde sem perder as abas; fechar a última aba fecha o painel. Abas, painel aberto e largura voltam como estavam ao sair e voltar do whiteboard.</li>
+      <li>Abas (<code>role="tablist"</code>): setas movem e ativam, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Delete</kbd> ou o × fecham. Fechar ativa a vizinha. O Resumo fica sempre na primeira posição.</li>
       <li>Resumo: etapas e bancadas, como na tela anterior. O clique numa etapa abre o cartão de status com as subetapas feitas e as que faltam; Esc ou clicar fora fecha. Cada bancada tem progresso em traços e os agentes ao lado da contagem, dormindo, programando ou pesquisando.</li>
       <li>Uma aba por diagrama do projeto, interativa e ajustada ao espaço. Quando a IA apresenta um diagrama (evento <code>diagram</code>) ou o chat pede para abri-lo (<code>open-diagram</code>), a aba é criada e ativada, ou só ativada se já existir.</li>
       <li>Aba de bancada, com sub-abas: <strong>Plano</strong> (passos feitos e que faltam), <strong>Arquivos</strong> (abrem na aba Arquivo), <strong>Decisões</strong>, <strong>Agentes</strong> (blob, estado, tarefa, tokens e custo) e <strong>Diagramas</strong>.</li>

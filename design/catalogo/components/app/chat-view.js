@@ -1,8 +1,8 @@
-/* Armes · ChatView: visão de chat do projeto em 3 colunas (chat global | abas | árvore de arquivos).
+/* Armes · ChatView: visão de chat do projeto. Chat do chefe no meio; o que se abre vira aba num painel à direita.
    Requer: shared/icons.js, harness/project-art.js, harness/harness.js (Hz), app/app-data.js (AppData).
    Opcionais (de outros módulos): GlobalChat, DiagramEmbed.
    API: ChatView.mount(el, { projectId, chat }) -> { el, openTab(id), destroy(), chat }
-   ids de aba: 'summary' | 'd:<diagramId>' | 'b:<benchId>' | 'f:<caminho>'. openTab também aceita um id de diagrama ou de bancada.
+   ids de aba: 'summary' | 'tree' | 'd:<diagramId>' | 'b:<benchId>' | 'f:<caminho>' | 'a:<artefatoId>'. openTab também aceita um id de diagrama ou de bancada.
    Escuta AppData: 'diagram' (abre/cria a aba), 'open-diagram' (foca a aba) e 'decision' (atualiza bancadas e decisões). */
 (function (g) {
   const { ico, esc, blobHTML, pill } = g.Hz;
@@ -73,16 +73,19 @@
     let booting = true;   // 1ª montagem: sem animação de entrada nas abas/painéis (a tela já entra com a sua) e sem gravar o estado
 
     el.classList.add("cv");
+    const sideId = uid("side");
     el.innerHTML = `
-      <section class="cv-col cv-col--chat" aria-label="Chat com a IA"><div class="cv-chat" data-chat></div></section>
-      <section class="cv-col cv-col--main" aria-label="Projeto: abas">
-        <h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1>
-        <div class="cv-tabsbar"><button class="cv-side" type="button" data-side="chat" aria-expanded="false" aria-label="Abrir o chat do chefe do projeto" title="Chat do chefe do projeto">${ico("chat", 16)}<span>Chefe</span></button><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do projeto" data-tabs></div></div><button class="cv-side" type="button" data-side="files" aria-expanded="false" aria-label="Abrir os arquivos do projeto" title="Arquivos do projeto">${ico("folder", 16)}<span>Arquivos</span></button></div>
+      <section class="cv-col cv-col--chat" aria-label="Chat com o chefe do projeto"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-chat" data-chat></div></section>
+      <div class="cv-split" role="separator" aria-orientation="vertical" aria-controls="${sideId}" aria-label="Largura do painel" tabindex="0" title="Arraste para mudar a largura do painel" data-split></div>
+      <section class="cv-col cv-col--side" id="${sideId}" aria-label="Painel do projeto" data-side>
+        <div class="cv-tabsbar"><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do painel" data-tabs></div></div><button class="cv-hide" type="button" data-hide aria-label="Fechar o painel" title="Fechar o painel (as abas continuam abertas)">${ico("close", 16)}</button></div>
         <div class="cv-panels" data-panels></div>
-      </section>
-      <aside class="cv-col cv-col--files" aria-label="Arquivos do projeto"><h2 class="cv-files__h">Arquivos</h2><div class="cv-files__scroll"><ul class="cv-tree" role="tree" aria-label="Arquivos e pastas do projeto" data-tree></ul></div></aside>`;
+      </section>`;
     const $ = (s) => el.querySelector(s);
-    const tabsEl = $("[data-tabs]"), wrapEl = $("[data-wrap]"), panelsEl = $("[data-panels]"), treeEl = $("[data-tree]");
+    const tabsEl = $("[data-tabs]"), wrapEl = $("[data-wrap]"), panelsEl = $("[data-panels]"), sideEl = $("[data-side]"), splitEl = $("[data-split]");
+    /* a árvore de arquivos vive na aba "Arquivos" do painel; o elemento existe desde o início (a aba pode abrir depois) */
+    const treeEl = document.createElement("ul");
+    treeEl.className = "cv-tree"; treeEl.setAttribute("role", "tree"); treeEl.setAttribute("aria-label", "Arquivos e pastas do projeto");
 
     const tabs = [];   // { id, kind, title, icon, closable, panel, benchId, diagram, path, embed, sub, built, refresh, closeSc }
     let active = null;
@@ -93,7 +96,41 @@
     function save() {
       if (booting || dead) return;
       const subs = {}; tabs.forEach((t) => { if (t.kind === "bench" && t.sub) subs[t.id] = t.sub; });
-      P._tabs = { open: tabs.map((t) => t.id), active, subs, seen: AD.allDiagrams(projectId).map((d) => d.id), tree: [...open], sel: selPath };
+      P._tabs = { open: tabs.map((t) => t.id), active, subs, seen: AD.allDiagrams(projectId).map((d) => d.id), tree: [...open], sel: selPath, panel: panelOpen, w: sideW };
+    }
+
+    /* ── painel da direita: some quando não há nada aberto; abre sozinho quando algo é aberto (aba nova ativa) ── */
+    let panelOpen = false, sideW = saved && saved.w > 0 ? saved.w : 0;   // largura em px escolhida no divisor (0 = padrão do CSS)
+    const mq = g.matchMedia ? g.matchMedia("(max-width: 1099px)") : null;   // janela estreita: o painel passa por cima do chat
+    const narrow = () => !!(mq && mq.matches);
+    function applyW() {
+      if (!sideW) { el.style.removeProperty("--cv-side"); return; }
+      const max = Math.max(360, el.clientWidth - 420);   // o chat nunca fica com menos de 420 px
+      el.style.setProperty("--cv-side", Math.round(Math.max(360, Math.min(max, sideW))) + "px");
+    }
+    function showPanel(v, focus) {
+      v = !!v && tabs.length > 0;
+      const was = panelOpen; panelOpen = v;
+      el.classList.toggle("has-side", v);
+      sideEl.inert = !v; splitEl.hidden = !v;
+      syncTools();
+      if (v && !was && !booting) {
+        if (!reduce()) sideEl.animate([{ opacity: 0, transform: "translateX(var(--s-4))" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
+        later(edges, 0);
+      }
+      if (!v && was && focus) { const b = el.querySelector("[data-toggle]"); if (b) b.focus({ preventScroll: true }); }
+      if (v && focus) { const t = byId(active); if (t) tabBtn(t).focus({ preventScroll: true }); }
+      save();
+    }
+    function syncTools() {
+      el.querySelectorAll("[data-open]").forEach((b) => b.setAttribute("aria-pressed", String(panelOpen && active === b.dataset.open)));
+      const tg = el.querySelector("[data-toggle]"); if (!tg) return;
+      const n = tabs.length;
+      tg.hidden = !n;
+      tg.setAttribute("aria-expanded", String(panelOpen));
+      tg.setAttribute("aria-label", (panelOpen ? "Fechar o painel" : "Mostrar o painel") + (n ? `, ${n} ${n === 1 ? "aba aberta" : "abas abertas"}` : ""));
+      tg.title = (panelOpen ? "Fechar o painel" : "Mostrar o painel") + (n ? ` (${n} ${n === 1 ? "aba" : "abas"})` : "");
+      const c = tg.querySelector("[data-n]"); if (c) c.textContent = n;
     }
 
     /* ── chat docado ── */
@@ -105,6 +142,12 @@
       if (c && c.el && typeof c.mount !== "function") { box.appendChild(c.el); chatApi = c; }
       else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
       else box.innerHTML = `<p class="cv-empty">O Armes ainda não está disponível.</p>`;
+      /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
+      const tools = document.createElement("div");
+      tools.className = "cv-tools"; tools.setAttribute("role", "group"); tools.setAttribute("aria-label", "Abrir no painel da direita");
+      tools.innerHTML = `<button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Etapas e bancadas do projeto">${ico("project", 16)}<span>Resumo</span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span>Arquivos</span></button><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-num" data-n></span></button>`;
+      const head = box.querySelector(".gc-head");
+      if (head) head.appendChild(tools); else { tools.classList.add("cv-tools--top"); box.parentNode.insertBefore(tools, box); }
     })();
 
     /* ── abas ── */
@@ -116,13 +159,15 @@
       t.panel = document.createElement("div");
       t.panel.className = "cv-panel"; t.panel.id = uid("panel"); t.panel.hidden = true;
       t.panel.setAttribute("role", "tabpanel");
-      tabs.push(t); panelsEl.appendChild(t.panel);
+      const first = t.id === "summary";   // o Resumo volta sempre para a primeira posição (fica preso à esquerda)
+      if (first) tabs.unshift(t); else tabs.push(t);
+      panelsEl.appendChild(t.panel);
       const w = document.createElement("div"); w.className = "cv-tab" + (activate && !booting && !reduce() ? " is-new" : ""); w.dataset.wrap = t.id;
       w.innerHTML = `<button class="cv-tab__b" type="button" role="tab" id="${uid("tab")}" data-tab="${esc(t.id)}" aria-selected="false" aria-controls="${t.panel.id}" tabindex="-1" title="${esc(t.title)}"><span class="cv-tab__i" aria-hidden="true">${t.kind === "file" ? fico(t.path, 16) : ico(t.icon, 16)}</span><span class="cv-tab__t">${esc(t.title)}</span></button>${t.closable ? `<button class="cv-tab__x" type="button" aria-label="Fechar aba ${esc(t.title)}" title="Fechar aba" tabindex="-1" data-close="${esc(t.id)}">${ico("close", 12)}</button>` : ""}`;
-      tabsEl.appendChild(w);
+      if (first) tabsEl.prepend(w); else tabsEl.appendChild(w);
       t.panel.setAttribute("aria-labelledby", w.querySelector("[role=tab]").id);
       if (w.classList.contains("is-new")) w.addEventListener("animationend", () => w.classList.remove("is-new"), { once: true });
-      if (activate) select(t.id); else { edges(); save(); }
+      if (activate) select(t.id); else { edges(); syncTools(); save(); }
       return t;
     }
 
@@ -149,8 +194,10 @@
       else if (t.kind === "bench") renderBench(t);
       if (t.kind === "file") revealInTree(t.path);
       const b = tabBtn(t);
+      /* abrir/ativar uma aba mostra o painel (na montagem, só se ele estava aberto) */
+      if (!booting && !panelOpen) showPanel(true);
       if (focus) b.focus({ preventScroll: true });
-      reveal(b.parentNode); edges(); save();
+      reveal(b.parentNode); edges(); syncTools(); save();
     }
 
     function closeTab(id) {
@@ -171,8 +218,9 @@
       }
       w.remove();
       if (ghost) tabsEl.appendChild(ghost);
-      if (wasActive) { const n = tabs[Math.min(i, tabs.length - 1)]; active = null; select(n.id, true); }
-      edges(); save();
+      if (!tabs.length) { active = null; showPanel(false); const b = el.querySelector("[data-open]"); if (b) b.focus({ preventScroll: true }); }   // fechou a última: o painel some e o chat volta a ocupar tudo
+      else if (wasActive) { const n = tabs[Math.min(i, tabs.length - 1)]; active = null; select(n.id, true); }
+      edges(); syncTools(); save();
       if (ghost) {
         /* a cópia some rápido (60 ms) e só depois as vizinhas deslizam para o lugar dela: nunca texto sobre texto */
         const a = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: GHOST_MS, easing: "linear", fill: "forwards" });
@@ -208,6 +256,11 @@
     /* ── construção dos painéis ── */
     function build(t) {
       if (t.kind === "summary") renderSummary(t);
+      else if (t.kind === "tree") {
+        t.panel.classList.add("cv-panel--tree");
+        t.panel.innerHTML = `<header class="cv-phead"><div><h2>Arquivos</h2><small>Pastas e arquivos do projeto</small></div></header><div class="cv-files"></div>`;
+        t.panel.querySelector(".cv-files").appendChild(treeEl);
+      }
       else if (t.kind === "diagram") renderDiagram(t);
       else if (t.kind === "bench") renderBench(t);
       else if (t.kind === "file") renderFile(t);
@@ -478,7 +531,7 @@
       } else if (t.sub === "files") {
         h = b.files.length ? `<ul class="cv-list">${b.files.map((f) => `<li><button type="button" data-file="${esc(f)}"><span aria-hidden="true">${fico(f, 18)}</span><span class="cv-list__t">${esc(f)}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></button></li>`).join("")}</ul>` : '<p class="cv-empty">Esta bancada ainda não gerou arquivos.</p>';
       } else if (t.sub === "dec") {
-        const pend = b.state === "waiting" ? `<li class="cv-qa cv-qa--open"><span class="cv-qa__q">${ico("chat", 14)}Pergunta pendente</span><span>Responda no chat à esquerda para a bancada continuar.</span></li>` : "";
+        const pend = b.state === "waiting" ? `<li class="cv-qa cv-qa--open"><span class="cv-qa__q">${ico("chat", 14)}Pergunta pendente</span><span>Responda no chat para a bancada continuar.</span></li>` : "";
         h = (b.decisions.length || pend) ? `<ul class="cv-qalist">${pend}${b.decisions.map((d) => `<li class="cv-qa"><span class="cv-qa__q">${esc(d.q)}</span><span class="cv-qa__a">${ico("check", 14)}${esc(d.a)}</span></li>`).join("")}</ul>` : '<p class="cv-empty">Nenhuma decisão registrada nesta bancada.</p>';
       } else if (t.sub === "ag") {
         if (AD.live) {   // modo real: o custo da bancada está no topo (Custo por bancada); aqui só quem trabalha e no quê
@@ -530,9 +583,12 @@
     function openFile(path, activate) {
       return addTab({ id: "f:" + path, kind: "file", title: path.split("/").pop(), icon: imageOf(path) ? "image" : "file", closable: true, path }, activate !== false);
     }
+    function openSummary(activate) { return addTab({ id: "summary", kind: "summary", title: "Resumo", icon: "project", closable: true }, activate !== false); }
+    function openTree(activate) { return addTab({ id: "tree", kind: "tree", title: "Arquivos", icon: "folder", closable: true }, activate !== false); }
     function openTab(id) {
       if (!id) return;
-      if (id === "summary") return select("summary");
+      if (id === "summary") return openSummary(true);
+      if (id === "tree") return openTree(true);
       if (id.startsWith("b:")) return openBench(id.slice(2), true);
       if (id.startsWith("d:")) return openDiagram(id.slice(2), true);
       if (id.startsWith("f:")) return openFile(id.slice(2), true);
@@ -581,7 +637,7 @@
     function activate(li) {
       selectItem(li);
       if (li.classList.contains("is-dir")) setOpen(li, li.getAttribute("aria-expanded") !== "true");
-      else { openFile(li.dataset.path, true); if (sideOpen === "files") setSide(null); }   // na gaveta (janela estreita): fecha para o arquivo aparecer
+      else openFile(li.dataset.path, true);   // o arquivo abre numa aba ao lado da aba Arquivos
     }
     treeEl.addEventListener("click", (e) => { const r = e.target.closest(".cv-trow"); if (!r) return; const li = r.parentElement; focusItem(li); activate(li); });
     treeEl.addEventListener("keydown", (e) => {
@@ -599,26 +655,43 @@
       if (handled) e.preventDefault();
     });
 
-    /* ── janela estreita (< 1280 px): chat e arquivos viram gavetas por cima da coluna do meio, abertas pelos botões da barra de abas ── */
-    const mq = g.matchMedia ? g.matchMedia("(max-width: 1279px)") : null;
-    const sides = { chat: el.querySelector(".cv-col--chat"), files: el.querySelector(".cv-col--files") };
-    let sideOpen = null;
-    function setSide(k, focus, back) {
-      const narrow = !!(mq && mq.matches); if (!narrow) k = null;
-      const was = sideOpen; sideOpen = k;
-      el.classList.toggle("is-narrow", narrow); el.classList.toggle("is-chat", k === "chat"); el.classList.toggle("is-files", k === "files");
-      el.querySelectorAll("[data-side]").forEach((b) => { const on = b.dataset.side === k; b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", (on ? "Fechar " : "Abrir ") + (b.dataset.side === "chat" ? "o chat do chefe do projeto" : "os arquivos do projeto")); });
-      Object.keys(sides).forEach((n) => { sides[n].inert = narrow && n !== k; });
-      if (focus && k) later(() => { const f = k === "chat" ? sides.chat.querySelector("textarea") : sides.files.querySelector("[role=treeitem][tabindex='0']") || sides.files; if (f && f.focus) f.focus({ preventScroll: true }); }, 60);
-      if (back && was && !k) { const b = el.querySelector(`[data-side="${was}"]`); if (b) b.focus({ preventScroll: true }); }
-    }
-    el.querySelector(".cv-tabsbar").addEventListener("click", (e) => { const b = e.target.closest("[data-side]"); if (b) setSide(sideOpen === b.dataset.side ? null : b.dataset.side, true); });
-    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen && sides[sideOpen].contains(e.target)) { e.stopPropagation(); setSide(null, false, true); } });
-    const outsideSide = (e) => { if (sideOpen && !sides[sideOpen].contains(e.target) && !e.target.closest("[data-side]")) setSide(null); };
-    el.addEventListener("pointerdown", outsideSide);
-    const onMq = () => setSide(null);
+    /* ── atalhos do chat e botão de fechar o painel ── */
+    el.addEventListener("click", (e) => {
+      const o = e.target.closest("[data-open]");
+      if (o) {   // Resumo / Arquivos: abre a aba; se já é a aba à vista, fecha o painel
+        if (panelOpen && active === o.dataset.open) showPanel(false);
+        else if (o.dataset.open === "summary") openSummary(true); else openTree(true);
+        return;
+      }
+      if (e.target.closest("[data-toggle]")) { showPanel(!panelOpen, true); return; }
+      if (e.target.closest("[data-hide]")) showPanel(false, true);
+    });
+    /* janela estreita: o painel fica por cima do chat; Esc dentro dele o fecha */
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && panelOpen && narrow() && sideEl.contains(e.target) && !e.defaultPrevented) { e.stopPropagation(); showPanel(false, true); } });
+    const onMq = () => { el.classList.toggle("is-narrow", narrow()); applyW(); };
     if (mq) { mq.addEventListener("change", onMq); cleanups.push(() => mq.removeEventListener("change", onMq)); }
-    setSide(null);
+    onMq();
+
+    /* ── divisor: arrastar ou setas mudam a largura do painel (guardada no projeto) ── */
+    (function () {
+      const setW = (w) => { sideW = w; applyW(); edges(); };
+      splitEl.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return; e.preventDefault();
+        const right = el.getBoundingClientRect().right; splitEl.setPointerCapture(e.pointerId); el.classList.add("is-resizing");
+        const move = (ev) => setW(right - ev.clientX);
+        const up = () => { splitEl.removeEventListener("pointermove", move); el.classList.remove("is-resizing"); sideW = sideEl.getBoundingClientRect().width; save(); };
+        splitEl.addEventListener("pointermove", move); splitEl.addEventListener("pointerup", up, { once: true }); splitEl.addEventListener("pointercancel", up, { once: true });
+      });
+      splitEl.addEventListener("keydown", (e) => {
+        const d = { ArrowLeft: 32, ArrowRight: -32 }[e.key]; if (!d && e.key !== "Home" && e.key !== "End") return;
+        e.preventDefault();
+        const cur = sideEl.getBoundingClientRect().width;
+        setW(e.key === "Home" ? 1e5 : e.key === "End" ? 0.1 : cur + d); sideW = sideEl.getBoundingClientRect().width; save();
+      });
+      splitEl.addEventListener("dblclick", () => { sideW = 0; applyW(); edges(); save(); });   // duplo clique: volta à largura padrão
+      const onResize = () => { if (sideW) applyW(); };
+      g.addEventListener("resize", onResize); cleanups.push(() => g.removeEventListener("resize", onResize));
+    })();
 
     /* ── eventos do app ── */
     const offs = [];
@@ -646,21 +719,23 @@
     /* renomear o projeto atualiza o título oculto da visão (leitor de tela) */
     offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; } }));
 
-    /* ── início: reabre as abas como estavam (P._tabs) ou começa pelo Resumo + diagramas ── */
+    /* ── início: só o chat. Reabre as abas e o painel como estavam (P._tabs); diagrama que chegou enquanto estava no whiteboard abre no painel ── */
     renderTree();
-    addTab({ id: "summary", kind: "summary", title: "Resumo", icon: "project", closable: false }, false);
+    let show = false, last = null;
     if (saved) {
-      saved.open.forEach((id) => { if (id === "summary") return; const t = id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
+      saved.open.forEach((id) => { const t = id === "summary" ? openSummary(false) : id === "tree" ? openTree(false) : id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
       const seen = new Set(saved.seen || []);
-      AD.allDiagrams(projectId).forEach((d) => { if (!seen.has(d.id)) openDiagram(d.id, false); });   // diagrama que chegou enquanto estava no whiteboard
-    } else AD.allDiagrams(projectId).forEach((d) => openDiagram(d.id, false));
-    select(saved && byId(saved.active) ? saved.active : "summary");
+      AD.allDiagrams(projectId).forEach((d) => { if (!seen.has(d.id) && openDiagram(d.id, false)) last = "d:" + d.id; });
+      show = saved.panel === true || !!last;
+    }
+    if (tabs.length) select(last || (byId(saved.active) ? saved.active : tabs[0].id));
+    showPanel(show);
     booting = false; save();
 
     return {
       el, chat: chatApi, openTab,
-      /* janela estreita: abre a gaveta do chat (o "C" e "Perguntar sobre isto" chamam antes de focar a caixa de mensagem) */
-      showChat() { if (mq && mq.matches) setSide("chat"); },
+      /* janela estreita: o painel cobre o chat; o "C" e "Perguntar sobre isto" chamam isto antes de focar a caixa de mensagem */
+      showChat() { if (narrow() && panelOpen) showPanel(false); },
       destroy() {
         if (dead) return; dead = true;
         offs.forEach((f) => f && f()); cleanups.forEach((f) => f()); timers.forEach(clearTimeout); timers.length = 0;
