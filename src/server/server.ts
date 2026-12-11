@@ -17,6 +17,7 @@ import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manag
 import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
 import { artefatosApi } from "./artefatos-api.js";
+import { consultarSaldoOpenRouter, type SaldoOpenRouter } from "../providers/saldo-openrouter.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -46,6 +47,8 @@ export interface ServerOptions {
   projectWorkflow?: string;
   /** chave do OpenRouter (padrão: ARMES_OPENROUTER_KEY). Fica só na memória do processo e nunca é registrada. */
   openrouterKey?: string;
+  /** fetch da consulta de saldo do OpenRouter (testes) */
+  saldoFetch?: typeof fetch;
   /**
    * Token local (padrão: ARMES_CORE_TOKEN). Definido: toda rota `/api/*` (menos `GET /api/health`) e o `/events` exigem
    * o cabeçalho `x-armes-token` ou `?token=`; sem ele, 401. Indefinido: sem exigência (comportamento antigo).
@@ -131,6 +134,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const hasKey = () => !!apiKey || (llmMode !== "demo" && !!baseEnv.OPENROUTER_API_KEY);
   const llm = new Llm(cfg, mode, { env: envWithKey(apiKey) });
   let llmMode = llm.mode;
+  let saldoCache: { chave: string; em: number; saldo: SaldoOpenRouter } | undefined;
   // Sem chave e sem pedir o demo de propósito (ARMES_MODE=demo), o núcleo NÃO simula respostas: o que precisa de modelo recusa com 409.
   // O demo explícito segue valendo para testes e demonstrações.
   const demoExplicito = mode === "demo";
@@ -214,7 +218,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   /** Rotas novas (projetos, bancadas, uso, saúde, chave). Devolve false se a rota não é delas. */
   async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const p = url.pathname;
-    if (!/^\/api\/(projects|bancadas|usage|health|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
+    if (!/^\/api\/(projects|bancadas|usage|saldo|health|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
       if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
@@ -297,6 +301,21 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         sse(req, res, (after) => g.history(after), (fn) => g.subscribe(fn));
       } else throw new HttpError(404, "rota não encontrada");
       return true;
+    }
+    if (p === "/api/saldo") {
+      // quanto ainda dá para gastar no OpenRouter (src/providers/saldo-openrouter.ts); cache de 1 min, ?fresco=1 força
+      only("GET");
+      const chave = apiKey ?? (llmMode !== "demo" ? baseEnv.OPENROUTER_API_KEY : undefined);
+      if (!chave) { json(res, 200, { ok: false, motivo: llmMode === "demo" ? "modo demonstração" : "sem chave do OpenRouter" }); return true; }
+      const fresco = url.searchParams.get("fresco") === "1";
+      if (!fresco && saldoCache && saldoCache.chave === chave && Date.now() - saldoCache.em < 60_000) { json(res, 200, { ok: true, saldo: saldoCache.saldo }); return true; }
+      try {
+        const saldo = await consultarSaldoOpenRouter(chave, opts.saldoFetch);
+        saldoCache = { chave, em: Date.now(), saldo };
+        { json(res, 200, { ok: true, saldo }); return true; }
+      } catch (e) {
+        { json(res, 200, { ok: false, motivo: e instanceof Error ? e.message : "não consegui consultar o OpenRouter" }); return true; }
+      }
     }
     if (p === "/api/usage") {
       only("GET");

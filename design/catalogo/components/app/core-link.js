@@ -204,6 +204,7 @@
         await Promise.all([loadAll(), health()]);
         AD.ready = true; setConn("ok");
         AD.emit("projects", null);
+        core.saldo();
         if (AD.current) openProject(AD.current);
       } catch (e) {
         setConn("down", e.message || OFFLINE_TXT);
@@ -351,6 +352,7 @@
       case "usage":
         setUsage(p, e.ctx, e.ctxParts, e.cost);
         AD.emit("usage", pid);
+        core.saldo();   // gastou: o saldo muda (no máximo uma consulta por minuto)
         return;
       case "tool":
         if (e.status === "ok" || e.path) refreshTree(pid);
@@ -563,7 +565,19 @@
     },
     file(pid, path) { return call("GET", pathOf(pid, "/file?path=" + encodeURIComponent(path))); },
     busy(pid) { const p = AD.get(pid); if (!p) return false; return !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p)); },
+    /* quanto ainda dá para gastar no OpenRouter (GET /api/saldo): no máximo uma consulta por minuto, salvo `fresco` */
+    saldo(fresco) {
+      if (saldoP) return saldoP;
+      if (!fresco && Date.now() - saldoEm < 60000) return Promise.resolve(AD.saldo);
+      saldoP = call("GET", "/api/saldo" + (fresco ? "?fresco=1" : ""))
+        .then((r) => { AD.saldo = r && r.ok ? r.saldo : null; AD.saldoMotivo = r && !r.ok ? r.motivo || null : null; return AD.saldo; })
+        .catch(() => AD.saldo)
+        .finally(() => { saldoEm = Date.now(); saldoP = null; AD.emit("saldo", AD.saldo); });
+      return saldoP;
+    },
   };
+  AD.saldo = null;
+  let saldoEm = 0, saldoP = null;
   AD.core = core;
 
   /* ───────── chat global (fora dos projetos: GET/POST /api/global/*, SSE /api/global/events) ─────────

@@ -184,7 +184,22 @@
       if (!usageEl) return;
       const p = proj(); if (!p) { usageEl.textContent = ""; return; }
       const raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0, model = (p.modelos || {})[tierNow()] || "";
-      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span> neste projeto</span><span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido">' + esc(model) + "</span>" : "");
+      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span> neste projeto</span>" + saldoHtml() + "<span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido">' + esc(model) + "</span>" : "");
+    }
+    /* saldo do OpenRouter (GET /api/saldo): o que ainda dá para gastar; os detalhes ficam no título */
+    const usd2 = (v) => "US$ " + (+v || 0).toFixed(2).replace(".", ",");
+    const REINICIO = { daily: "todo dia", weekly: "toda semana", monthly: "todo mês" };
+    function saldoHtml() {
+      const s = AD.saldo; if (!s) return "";
+      const k = s.chave || {}, linhas = [];
+      if (k.limite != null) linhas.push("Esta chave ainda pode gastar " + usd2(k.restante) + " de " + usd2(k.limite) + (REINICIO[k.reinicio] ? " (o limite reinicia " + REINICIO[k.reinicio] + ")" : "") + ".");
+      else linhas.push("Esta chave não tem limite de gasto próprio.");
+      if (s.conta) linhas.push("Saldo da conta: " + usd2(s.conta.saldo) + " (comprado " + usd2(s.conta.comprado) + ", usado " + usd2(s.conta.usado) + ").");
+      else linhas.push("O saldo da conta só aparece com uma chave de gerenciamento do OpenRouter.");
+      linhas.push("Gasto da chave: " + usd2(k.usoDia) + " hoje, " + usd2(k.usoMes) + " no mês.");
+      const tem = s.disponivel != null, baixo = tem && s.disponivel < 1;
+      const rotulo = tem ? "OpenRouter" : "OpenRouter no mês", valor = tem ? s.disponivel : k.usoMes;
+      return '<span aria-hidden="true">·</span><a class="gc-usage__saldo' + (baixo ? " is-low" : "") + '" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener noreferrer" title="' + esc(linhas.join("\n")) + '" aria-label="' + esc((tem ? "Saldo do OpenRouter: " : "Gasto no OpenRouter no mês: ") + usd2(valor) + ". " + linhas.join(" ")) + '">' + rotulo + ' <span class="num">' + usd2(valor) + "</span></a>";
     }
     /* "+" Nova conversa pede confirmação em linha: abrir leva o foco para a ação; cancelar (botão, "+" de novo ou Esc) devolve o foco ao "+" */
     const askNew = (open, refocus) => {
@@ -868,7 +883,7 @@
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
-      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
+      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
       let actRaf = 0;
       offLive.push(AD.on("act", (d) => {

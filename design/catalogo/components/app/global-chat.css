@@ -233,3 +233,7 @@
 .gfail__tag span { color: var(--ink-3); }
 .gfail pre { margin: 0; max-height: 160px; overflow: auto; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-3); color: var(--ink-2); font: var(--fs-12)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
 @media (prefers-reduced-motion: reduce) { .gfail__raw summary .ico, .gfail__btn { transition: none; } }
+.gc-usage__saldo { color: inherit; text-decoration: none; border-radius: var(--r-chip); white-space: nowrap; }
+.gc-usage__saldo:hover { color: var(--ink); }
+.gc-usage__saldo:focus-visible { outline: 2px solid var(--a-blue); outline-offset: 2px; }
+.gc-usage__saldo.is-low, .gc-usage__saldo.is-low .num { color: var(--st-error-fg); }
