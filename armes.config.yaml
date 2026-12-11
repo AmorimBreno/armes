@@ -96,6 +96,12 @@ stop:
   maxUsd: 0.50
   maxSeconds: 300
   repeatWindow: 3       # para se as últimas N saídas forem idênticas
+  # Bancadas: cada turno de cada agente (ler, gravar, rodar, conferir, inclusive o verificador) é uma chamada,
+  # então um passo de fase passa fácil de 8. Elas têm teto próprio; o orçamento em US$ acima e o limite de
+  # turnos de cada agente continuam valendo.
+  bancada:
+    maxIterations: 60   # chamadas ao modelo por passo da bancada
+    maxSeconds: 1800    # tempo ativo por passo (sem contar a espera pela sua resposta)
 
 # Nível inicial do Commander: light-first (padrão, começa leve e escala quando o verificador falha),
 # classify (classificador, política antiga) ou fixed (sempre fixedTier). Medido: o classificador não discrimina.

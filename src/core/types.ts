@@ -227,6 +227,8 @@ export interface StopRules {
   maxUsd: number;
   maxSeconds: number;
   repeatWindow: number;
+  /** teto próprio das execuções das bancadas (cada turno de ferramenta de cada agente é uma chamada); ver limitesDaBancada */
+  bancada?: { maxIterations?: number; maxSeconds?: number };
 }
 
 /** Papéis dos agentes. Um papel pode sobrescrever o nível pedido (ver `RoleOverride`). */

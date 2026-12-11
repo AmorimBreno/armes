@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { loadGraphFile } from "./graph/load.js";
-import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type Tier, type WorkflowDef } from "./types.js";
+import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type StopRules, type Tier, type WorkflowDef } from "./types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Raiz do repositório (src/core ou dist/src/core, ambos dois níveis acima de src). */
@@ -58,6 +58,22 @@ export function validateProviders(cfg: ArmesConfig): void {
     const { attempts, baseMs, maxMs } = cfg.retry;
     if (!(attempts >= 1) || !(baseMs >= 0) || !(maxMs >= baseMs)) throw new Error("Config inválida: retry precisa de attempts >= 1 e 0 <= baseMs <= maxMs");
   }
+}
+
+/** Teto padrão das bancadas: um passo de fase tem vários agentes em turnos de ferramenta (ler, gravar, rodar, conferir). */
+export const BANCADA_PADRAO = { maxIterations: 60, maxSeconds: 1800 } as const;
+
+/**
+ * Regras de parada de uma execução de bancada: chamadas e tempo ativo vêm de `stop.bancada` (ou do padrão acima),
+ * não do teto do chat. O orçamento em US$ por execução e o detector de repetição continuam os mesmos, e cada agente
+ * segue com o próprio limite de turnos.
+ */
+export function limitesDaBancada(stop: StopRules): StopRules {
+  return {
+    ...stop,
+    maxIterations: stop.bancada?.maxIterations ?? BANCADA_PADRAO.maxIterations,
+    maxSeconds: stop.bancada?.maxSeconds ?? BANCADA_PADRAO.maxSeconds,
+  };
 }
 
 export function loadConfig(path = resolve(ROOT, process.env.ARMES_CONFIG ?? "armes.config.yaml")): ArmesConfig {

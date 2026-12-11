@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { join, resolve, sep } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
+import { limitesDaBancada } from "../core/config.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
 import type { Llm } from "../core/llm.js";
 import { Session, type SessionOptions } from "../core/session.js";
@@ -986,7 +987,9 @@ export class ProjectManager {
     if (h && !(h.stale && !h.session.isBusy) && !outroAgente) return h.session;
     h?.off();
     const r = this.row(pid);
-    const cfg = this.cfgDoAgente(pid, bid, a);
+    // a bancada tem teto próprio de chamadas e de tempo (o do chat, stop.maxIterations, é pequeno para turnos de ferramenta)
+    const base = this.cfgDoAgente(pid, bid, a);
+    const cfg = { ...base, stop: limitesDaBancada(base.stop) };
     const ajuste = this.config.ajusteDe(def, a, pid);
     const dir = this.dirOf(r);
     const fases = temFases(def) && a.papel !== "verificador" ? ferramentasDaFase(this.cbDaFase(pid, bid), { tarefas: def.fases!.some((f) => f.agente === a.id && f.tipo === "descoberta") }) : [];
