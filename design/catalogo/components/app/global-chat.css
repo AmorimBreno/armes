@@ -207,3 +207,5 @@
 .gc-usage__sp { flex: 1; }
 .gc-usage__m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .gchat .gc-tier, .gchat .gc-tiermenu button { transition: none; } }
+/* rolagem fina e discreta (sem o trilho claro e as setas da barra padrão do sistema) */
+.gc-log, .gc-dock { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }

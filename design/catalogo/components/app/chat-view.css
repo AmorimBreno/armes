@@ -274,3 +274,5 @@
 /* informações da página aberta (tipo, caminho, linhas): embaixo do conteúdo, no lugar do título */
 .cv-pmeta { flex: none; margin: var(--s-3) var(--s-2) 0; color: var(--ink-3); font-size: var(--fs-12); overflow-wrap: anywhere; }
 .cv-panel--diagram .cv-pmeta { margin-top: 0; }
+/* rolagem fina e discreta nos painéis */
+.cv-panel, .cv-files { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }

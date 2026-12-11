@@ -248,6 +248,7 @@ html, body { height: 100%; overflow: hidden; }
 @media (min-width: 2200px) { .wrap { width: min(1760px, 100%); } }
 
 .pj-char { position: absolute; left: 0; top: calc(100% + var(--s-2)); width: 44px; padding: 0; border-radius: 50%; overflow: hidden; }
+.pj-char[hidden] { display: none; }
 .pj-char__art { display: block; width: 36px; height: 36px; pointer-events: none; }
 .pj-char__art > * { width: 100%; height: 100%; }
 

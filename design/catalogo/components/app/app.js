@@ -583,6 +583,7 @@
   function chatIsOpen() { return proj.chat && typeof proj.chat.isOpen === "function" ? !!proj.chat.isOpen() : chatOpen; }
   function syncChatBtn() {
     const b = $("#cbtn"); if (!b || !proj) return;
+    b.hidden = proj.view !== "board";   // no chat o chefe já está na tela: o botão (blob) só existe no whiteboard
     /* botão de alternar: rótulo fixo e o estado em aria-pressed (o "Fechar" do próprio painel é o único com esse nome) */
     if (proj.view === "board") { b.setAttribute("aria-pressed", chatIsOpen()); b.setAttribute("aria-label", "Chat do chefe do projeto"); b.title = (chatIsOpen() ? "Esconder" : "Mostrar") + " o chat do chefe do projeto (C)"; }
     else { b.removeAttribute("aria-pressed"); b.setAttribute("aria-label", "Escrever para o chefe do projeto"); b.title = "Escrever para o chefe do projeto (C)"; }
