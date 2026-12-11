@@ -271,3 +271,6 @@
 .cv-cfgb svg { transition: transform var(--dur-3, 400ms) var(--ease-out); }
 .cv-cfgb:hover svg { transform: rotate(90deg); }
 .cv-cfgb--rm.is-sure { background: var(--ink); color: var(--ink-inverse); }
+/* informações da página aberta (tipo, caminho, linhas): embaixo do conteúdo, no lugar do título */
+.cv-pmeta { flex: none; margin: var(--s-3) var(--s-2) 0; color: var(--ink-3); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.cv-panel--diagram .cv-pmeta { margin-top: 0; }
