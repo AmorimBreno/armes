@@ -45,7 +45,7 @@
 
   <p class="spec__eyebrow">App · chat do chefe do projeto</p>
   <h1>Elementos do chat</h1>
-  <p class="spec__lead">Cada coisa que acontece no projeto ganha uma forma própria no chat: agentes viram blobs que mostram o que estão fazendo, ferramentas viram linhas de ação num trilho, o raciocínio fica num cartão que se recolhe, e o resumo fala com ícones. Cor só com significado: o tipo da ação ou o agente.</p>
+  <p class="spec__lead">Cada coisa que acontece no projeto ganha uma forma própria no chat: agentes viram blobs que mostram o que estão fazendo, ferramentas viram linhas de ação, o raciocínio fica num cartão que se recolhe, e o resumo fala com ícones. Cor só com significado: o tipo da ação ou o agente.</p>
 
   <section class="spec__section">
     <h2>Interativo</h2>
@@ -74,8 +74,8 @@
     <ul class="plain">
       <li><strong>Pensamento</strong>: aberto enquanto o chefe pensa ("Pensando · 3 s", o texto entrando e rolando numa altura fixa, com fade em cima). Ao terminar recolhe sozinho: "Pensou por 3 s". Clique abre de novo.</li>
       <li><strong>Agentes</strong>: na fila (dormindo), pensando, pesquisando, programando, precisa de você (contorno violeta e rótulo em negrito), terminou, erro. O que cada um está fazendo aparece num balão de fala sobre o blob, ao passar o mouse ou focar; quem precisa de você fica com o balão aberto. Um traço por agente preenche quando ele termina. Quando todos terminam, o cartão vira uma linha: as formas de cada papel lado a lado, quantos e quanto tempo, e "Ver agentes".</li>
-      <li><strong>Linhas de ação</strong>: o ícone diz o tipo (lápis escreve, documento lê, lupa pesquisa, código roda comando, alerta é erro, balão pede você, cadeado é negado, check é marco) e a cor dele é a do agente que fez. Sem agente, tinta (você, marcos), vermelho (erro) ou cor de aviso. Erro traz a saída curta embaixo, em vermelho. Enquanto o turno corre, só a última linha fica em brilho total. No fim, o trilho recolhe num resumo: ações, arquivos e tempo.</li>
-      <li><strong>Aviso</strong>: queda de internet ou provedor com falha entram no próprio trilho, com fundo de estado, no ponto em que aconteceram.</li>
+      <li><strong>Linhas de ação</strong>: o ícone diz o tipo (lápis escreve, documento lê, lupa pesquisa, código roda comando, alerta é erro, balão pede você, cadeado é negado, check é marco) e a cor dele é a do agente que fez. Sem agente, tinta (você, marcos), vermelho (erro) ou cor de aviso. Erro traz a saída curta embaixo, em vermelho. Enquanto o turno corre, só a última linha fica em brilho total. No fim, as linhas recolhem num resumo: ações, arquivos e tempo.</li>
+      <li><strong>Aviso</strong>: queda de internet ou provedor com falha entram entre as linhas de ação, com fundo de estado, no ponto em que aconteceram.</li>
       <li><strong>Pergunta e permissão</strong>: abertas (opções e ações) e respondidas (uma linha com o que foi escolhido).</li>
     </ul>
   </section>
@@ -214,7 +214,7 @@
   const t1 = E.trail(b, { live: false });
   [A("p", { k: "plan", verb: "montou o plano", obj: "Checkout com Pix", time: "4 s" }), A("r", { k: "read", verb: "leu", obj: "api/pedidos.ts", time: "1 s" }), A("r", { k: "search", verb: "pesquisou", obj: "“API Pix”", time: "3 s" }), A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", time: "6 s" }), A("i", { k: "run", verb: "rodou", code: "npm install", time: "4 s" }), A("v", { k: "error", verb: "rodou", code: "npm test", tail: "· 2 falharam", out: "assinatura não confere", time: "9 s" }), A("i", { k: "ask", verb: "pediu permissão para rodar", code: "rm -rf dist" }), { k: "denied", who: "Você", verb: "negou", code: "rm -rf dist" }, { k: "warn", verb: "Sem internet: trabalho pausado.", time: "12:04" }, { k: "done", mark: true, verb: "Fase", obj: "Pagamento", tail: "concluída" }].forEach((l) => t1.add(l));
 
-  b = part("Linhas de ação: recolhidas", "Fim do turno: o trilho vira um resumo; o clique abre de novo.");
+  b = part("Linhas de ação: recolhidas", "Fim do turno: as linhas viram um resumo; o clique abre de novo.");
   const t2 = E.trail(b); [A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", time: "6 s" }), A("i", { k: "write", verb: "editou", obj: "api/pedidos.ts", time: "2 s" }), A("v", { k: "run", verb: "rodou", code: "npm test", time: "8 s" })].forEach((l) => t2.add(l)); t2.finish({ ms: 41000 });
   b.appendChild(document.createElement("div")).style.height = "8px";
   const th = E.thinking(b, { title: "Entendendo o pedido", static: true }); th.push("O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação."); th.done(8000);

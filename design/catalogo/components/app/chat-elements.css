@@ -39,19 +39,15 @@
 .ce-trail__sum { display: inline-flex; gap: var(--s-3); }
 .ce-trail__sum b { color: var(--ink); font-weight: 600; }
 .ce-lines { list-style: none; margin: 0; padding: 0; position: relative; display: grid; }
-/* o trilho: liga os círculos, do primeiro ao último */
-.ce-lines::before { content: ""; position: absolute; left: 13px; top: 16px; bottom: 16px; width: 2px; border-radius: 1px; background: var(--surface-3); }
 .ce-lines[hidden] { display: none; }
 .ce-line { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: var(--s-1) var(--s-2) var(--s-1) 3px; }
-/* na linha, o ícone não tem círculo: ele mesmo leva a cor do agente que fez (--who-c); sem agente, a cor do tipo (--line-c).
-   O fundo da superfície por trás do ícone só esconde o trilho naquele ponto. */
-.ce-line > .ce-ic { position: relative; z-index: 1; width: 22px; height: 24px; border-radius: 0; background: var(--ce-bg, var(--surface)); color: var(--who-c, var(--line-c, var(--ink-2))); }
+/* na linha, o ícone não tem círculo nem trilho ligando as linhas: ele mesmo leva a cor do agente que fez (--who-c); sem agente, a cor do tipo (--line-c) */
+.ce-line > .ce-ic { width: 22px; height: 24px; border-radius: 0; background: transparent; color: var(--who-c, var(--line-c, var(--ink-2))); }
 .ce-line > .ce-ic svg { width: 16px; height: 16px; }
 .ce-line.ce-k--done { --line-c: var(--ink); }
 .ce-line.ce-k--error { --line-c: var(--st-error-fg); }
 .ce-line.ce-k--denied { --line-c: var(--ink-3); }
 .ce-line.ce-k--warn { --line-c: var(--st-run-fg); }
-.ce-line--warn > .ce-ic { background: transparent; }
 .ce-line__t { min-width: 0; overflow-wrap: anywhere; }
 /* as linhas antigas apagam: a última do turno é a que importa */
 .ce-lines.is-live .ce-line:not(:last-child) { opacity: .62; transition: opacity var(--dur-3) var(--ease-out); }

@@ -2,7 +2,7 @@
    Requer: shared/icons.js, harness/harness.js (Hz). Opcionais: agents/agents-kit.js (ArmesAgents, blobs animados), app/file-icons.js.
    Cada função monta num contêiner e devolve um controle pequeno; nada aqui fala com o núcleo (a página de estudo simula os eventos).
 
-   ChatEls.trail(el, { live })                         -> { add(line), finish(), el }      linhas de ação ligadas por um trilho
+   ChatEls.trail(el, { live })                         -> { add(line), finish(), el }      linhas de ação do turno
    ChatEls.line(o)                                     -> HTML de uma linha: { k, who, color, verb, obj, open, code, time, out, mark }
    ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
    ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
