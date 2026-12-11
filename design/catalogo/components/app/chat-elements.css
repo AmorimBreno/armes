@@ -236,3 +236,16 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-check li.is-done { color: var(--ink-3); }
 .ce-check li.is-done .ce-check__i { background: var(--ink-3); color: var(--surface-2); }
 .ce-check li.is-done .ce-check__i svg { width: 12px; height: 12px; }
+
+/* ── narração do agente (entre as linhas de ação; fica à vista quando elas recolhem) ── */
+.ce-note { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-2) 0; }
+.ce-note__f { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
+.ce-note p { margin: 0; color: var(--ink); line-height: 24px; text-wrap: pretty; }
+/* entidade dentro do texto corrido (reconhecedor): menor, para não abrir a linha */
+.ce-ent--in { gap: 4px; font-size: inherit; line-height: inherit; }
+.ce-ent--in .ce-ent__i { width: 20px; height: 20px; border-radius: 6px; }
+.ce-ent--in .ce-ent__i svg { width: 12px; height: 12px; }
+.ce-ent__i--file { background: none; }
+.ce-ent--in .ce-ent__i--file svg, .ce-ent__i--file svg { width: 16px; height: 16px; }
+.ce-ent--in .ce-crowd { height: 20px; }
+.ce-note p code { font: 500 var(--fs-12)/1 var(--font-mono); padding: 2px 5px; border-radius: 5px; background: var(--surface-2); }

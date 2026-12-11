@@ -278,7 +278,7 @@
       if (!el) { el = document.createElement("div"); els.set(m, el); owner.set(el, m); }
       el._sig = sigOf(m);
       el.className = "gm " + (m.from === "me" ? "gm--me" : "gm--ai") + (fresh && st.ready ? " is-new" : "");
-      el.innerHTML = msgInner(m, false);
+      el.innerHTML = msgInner(m, false); linkMsg(el, m);
       return el;
     }
     const msgOf = (n) => { const el = n && n.closest(".gm"); return el ? owner.get(el) : null; };
@@ -293,7 +293,7 @@
     function adopt(m) {
       if (!liveEl || !liveEl.isConnected) return;
       els.set(m, liveEl); owner.set(liveEl, m); liveEl._sig = sigOf(m); liveEl.className = "gm gm--ai";
-      liveEl.innerHTML = msgInner(m, true); liveEl = null; liveText = null;
+      liveEl.innerHTML = msgInner(m, true); linkMsg(liveEl, m); liveEl = null; liveText = null;
     }
     const typEl = document.createElement("div"); typEl.className = "gc-typing"; typEl.setAttribute("role", "status");
     const emptyEl = document.createElement("div"); emptyEl.className = "gc-empty";
@@ -344,10 +344,11 @@
       ev.forEach((e) => {
         while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { key = mkey(msgs[mi], mi); mi++; }
         let gp = out.get(key);
-        if (!gp) out.set(key, (gp = { key, tools: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
+        if (!gp) out.set(key, (gp = { key, tools: [], items: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
         gp.t1 = e.ts;
-        if (e.kind === "tool") {
-          gp.tools.push(e);
+        if (e.kind === "say") gp.items.push(e);
+        else if (e.kind === "tool") {
+          gp.tools.push(e); gp.items.push(e);
           if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
         } else {
           gp.benches.set(e.bench.id, e.bench); lastOf.set(e.bench.id, key);
@@ -357,6 +358,23 @@
       /* o cartão de uma bancada fica só no último grupo em que ela aparece (ela seguiu trabalhando depois da resposta) */
       out.forEach((gp) => gp.benches.forEach((b, bid) => { if (lastOf.get(bid) !== gp.key) gp.benches.delete(bid); }));
       return out;
+    }
+    /* o que o reconhecedor de entidades conhece do projeto: arquivos (árvore + os que as ações tocaram) e bancadas */
+    let ctxMemo = null, ctxKey = "";
+    function linkCtx() {
+      const p = proj(); if (!p) return null;
+      const ev = (p._chat && p._chat.ev) || [], key = p.id + "|" + (p.tree ? p.tree.length : 0) + "|" + ev.length + "|" + p.benches.length;
+      if (ctxMemo && key === ctxKey) return ctxMemo;
+      const files = new Set();
+      const walk = (ns, pre) => (ns || []).forEach((n) => { const path = pre + n.name; if (n.type === "file") files.add(path); else walk(n.children, path + "/"); });
+      walk(p.tree, "");
+      ev.forEach((e) => { if (e.kind === "tool" && e.path) files.add(e.path); });
+      ctxKey = key; ctxMemo = { files, benches: p.benches.map((b) => ({ id: b.id, name: b.name, icon: b.icon })) };
+      return ctxMemo;
+    }
+    function linkMsg(el, m) {
+      if (!CE() || !CE().linkify || m.from === "me" || m.system) return;
+      el.querySelectorAll(".gm__t.md").forEach((t) => CE().linkify(t, linkCtx()));
     }
     function whoOf(e, gp) {
       const E = CE(); if (!e.bench) return { name: "Chefe", role: "chefe" };
@@ -393,13 +411,24 @@
         const el = document.createElement("div"); el.className = "gm-act ce";
         el.innerHTML = '<div class="gm-act__crews" data-crews></div><div data-trail></div><div data-files></div>';
         const ck = document.createElement("div"); ck.className = "gm-check ce";
-        v = { el, ck, ckSig: "", trail: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
+        v = { el, ck, ckSig: "", segs: [], seg: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
       }
       v.crews.forEach((c, bid) => { if (!gp.benches.has(bid)) { c.ctl.destroy(); c.el.remove(); v.crews.delete(bid); } });   // a bancada passou para um grupo mais novo
       gp.benches.forEach((b, bid) => crewOf(v, b, live, gp.btime.get(bid)));
-      if (gp.tools.length) {
-        if (!v.trail) { v.trail = E.trail(v.el.querySelector("[data-trail]"), { live }); if (!live) v.n = Math.max(0, gp.tools.length - TRAIL_MAX); }
-        for (; v.n < gp.tools.length; v.n++) { const e = gp.tools[v.n]; v.trail.add(E.toolLine(e, whoOf(e, gp))); }
+      /* ações e narração na ordem: cada frase do agente abre um trecho novo de ações (como no Claude Code);
+         no fim, cada trecho recolhe no seu resumo e as frases ficam à vista */
+      if (gp.items.length) {
+        const box = v.el.querySelector("[data-trail]"), skip = live || v.n ? 0 : Math.max(0, gp.items.length - TRAIL_MAX);
+        for (; v.n < gp.items.length; v.n++) {
+          const e = gp.items[v.n];
+          if (e.kind === "say") { if (v.n >= skip) box.appendChild(E.note(e.text, whoOf(e, gp), linkCtx())); v.seg = null; continue; }
+          if (!v.seg) { v.seg = { trail: null, n: 0, files: new Set(), t0: e.ts, t1: e.ts }; v.segs.push(v.seg); }
+          const s = v.seg; s.n++; s.t1 = e.ts;
+          if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file")) s.files.add(e.path);
+          if (!s.trail) s.trail = E.trail(box, { live });   // trecho antigo cortado: fica só o resumo, no lugar certo
+          if (v.n < skip) continue;
+          s.trail.add(E.toolLine(e, whoOf(e, gp)));
+        }
       }
       /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta") */
       const lists = [];
@@ -412,7 +441,7 @@
       if (ckHtml !== v.ckSig) { v.ckSig = ckHtml; v.ck.innerHTML = ckHtml; }
       if (!live && !v.done) {
         v.done = true;
-        if (v.trail) v.trail.finish({ ms: Math.max(1000, gp.t1 - gp.t0), n: gp.tools.length, files: gp.files.size });
+        v.segs.forEach((s) => { if (!s.trail) return; s.trail.finish({ ms: Math.max(1000, s.t1 - s.t0), n: s.n, files: s.files.size, flat: s.n === 1 && s.trail.el.querySelectorAll("li").length === 1 }); });
         if (gp.files.size) E.files(v.el.querySelector("[data-files]"), [...gp.files].map(([path, novo]) => ({ path, novo })));
       }
       return v.el;
@@ -672,7 +701,7 @@
     root.addEventListener("click", (e) => {
       const t = e.target, p = proj(), c = st.conv;
       let x;
-      if ((x = t.closest(".ce [data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
+      if ((x = t.closest(".ce [data-open], .ce-ent[data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
       if ((x = t.closest("[data-perm]"))) {
         const m = msgOf(x); if (!p || !m || !m.ask) return;
         x.closest(".ce-acts").querySelectorAll("button").forEach((b) => { b.disabled = true; });

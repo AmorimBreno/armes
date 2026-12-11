@@ -1091,6 +1091,11 @@ export class Session {
             return null;
           },
           onTurn: ({ message, usage }) => {
+            // a frase que o agente escreveu antes das ferramentas vira a narração do turno no chat
+            if (message.content.some((c) => c.type === "toolCall")) {
+              const said = message.content.map((c) => (c.type === "text" ? c.text : "")).join("").replace(/\s+/g, " ").trim();
+              if (said) this.emit({ type: "narration", runId, agentId: agent.id, stepId: req.path, text: said.length > 400 ? `${said.slice(0, 399)}…` : said });
+            }
             const rep = this.toolTurnPaid(agent, usage, message.content, req);
             if (rep) halt = { kind: "stopped", reason: rep };
             return rep;
@@ -1433,7 +1438,7 @@ function toolNote(names: ToolName[]): string {
   const write = names.some((n) => n === "write_file" || n === "edit_file" || n === "bash");
   return `Você trabalha na pasta do projeto com as ferramentas ${names.join(", ")}. Caminhos são relativos a essa pasta.${
     write ? " Algumas ações pedem aprovação humana; se uma ferramenta for negada, não insista: explique e siga sem ela." : " Você só pode ler: não tente alterar arquivos."
-  } Quando terminar, responda só com texto, sem chamar ferramentas.`;
+  } Antes de cada grupo de ferramentas, escreva uma frase curta (até 20 palavras) dizendo o que vai fazer e por quê: quem acompanha lê essa frase no chat. Quando terminar, responda só com texto, sem chamar ferramentas.`;
 }
 
 /** Arestas de saída de um nó (para a UI desenhar o grafo). */

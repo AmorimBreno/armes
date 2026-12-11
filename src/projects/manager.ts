@@ -1284,6 +1284,11 @@ export class ProjectManager {
         this.emit(pid, { type: "tool", ...(bid ? { bench: bid } : {}), ...(e.agentId ? { agent: e.agentId } : {}), name: e.name, status: e.status, ...(e.path ? { path: e.path } : {}), ...(cmd ? { cmd } : {}), ...(out ? { out } : {}), ms: e.ms });
         break;
       }
+      case "narration": {
+        // a frase do agente antes das ferramentas: o chat a mostra entre as linhas de ação
+        if (typeof e.text === "string" && e.text.trim()) this.emit(pid, { type: "narration", ...(bid ? { bench: bid } : {}), ...(e.agentId ? { agent: e.agentId } : {}), text: e.text });
+        return;
+      }
       case "agent": {
         this.trackAgent(pid, bid, e.agent as AgentInfo);
         if (!bid || e.agent.id === "commander") return;

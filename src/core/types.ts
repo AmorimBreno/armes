@@ -200,7 +200,16 @@ export interface SessionEvent {
 }
 
 /** Todos os eventos do núcleo (protocolo 1): os do protótipo + ferramentas, permissões e sessões. */
-export type CoreEvent = ArmesEvent | ToolEvent | PermissionEvent | SessionEvent;
+/** O que o agente escreveu antes de um grupo de ferramentas ("vou ler o contrato e ajustar a rota"): a narração do turno. */
+export interface NarrationEvent {
+  type: "narration";
+  runId: string;
+  agentId: string;
+  stepId?: string;
+  text: string;
+}
+
+export type CoreEvent = ArmesEvent | ToolEvent | PermissionEvent | SessionEvent | NarrationEvent;
 
 /**
  * Evento persistido. `seq` é o número global do log (ou o número na sessão, no SSE com `?session=`);

@@ -355,6 +355,9 @@
         if (e.status === "ok" || e.path) refreshTree(pid);
         if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
         return;
+      case "narration":   // a frase do agente antes das ferramentas: o chat a põe entre as linhas de ação
+        if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, text: String(e.text) });
+        return;
       case "artefato": {
         /* artefato HTML apresentado ou com versão nova: atualiza a lista do projeto e avisa ('artefato': aba, peça do quadro, modal aberto) */
         const a = e.artefato; if (!a || !a.id) return;

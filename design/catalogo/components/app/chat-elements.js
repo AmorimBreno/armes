@@ -12,6 +12,10 @@
    ChatEls.ask(el, { crumb, q, ctx, opts, onAnswer })  -> pergunta com origem
    ChatEls.perm(el, { role, who, cmd, why, onAnswer }) -> pedido de permissão (com o blob de quem pede)
    ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso
+   ChatEls.note(text, { role, name }, ctx)         -> narração do agente entre as linhas de ação (com as entidades reconhecidas)
+   ChatEls.linkify(root, ctx)                     -> troca no texto já desenhado o que o projeto conhece por entidades:
+                                                    ctx = { files: Set de caminhos, benches: [{ id, name, icon }] }
+                                                    (arquivo existente, bancada, papel de agente); código, links e botões ficam
    ChatEls.checklist({ title, icon, items: [{ t, st: 'done'|'now'|'todo' }], live }) -> HTML do checklist (passos da bancada)
    Ponte com o núcleo: ChatEls.toolLine(evento tool, { name, role }) -> linha; ChatEls.roleOf(agente da bancada) -> papel;
    ChatEls.AST[estado do agente da bancada] -> estado do blob; ChatEls.faceHTML(papel, px); ChatEls.crumbHTML([...]) */
@@ -61,8 +65,10 @@
         if (o2.files != null) files = { size: o2.files };
         const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
         const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
-        box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span><span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span><span>${dur}</span>`;
-        list.classList.remove("is-live"); head.hidden = false;
+        box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span>${files.size ? `<span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span>` : ""}<span>${dur}</span>`;
+        list.classList.remove("is-live");
+        if (o2.flat) return;   // uma ação só: fica a linha, sem o resumo por cima
+        head.hidden = false;
         if (o2.collapse !== false) { head.setAttribute("aria-expanded", "false"); list.hidden = true; }
       }
     };
@@ -186,17 +192,77 @@
   }
 
   /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */
+  function ent(p, o) {
+    o = o || {};
+    const i = p.agents || p.role ? crowd(p.agents || [p.role], o.sm ? 28 : 34)
+      : p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" })
+      : p.file ? `<span class="ce-ent__i ce-ent__i--file" aria-hidden="true">${fico(p.file, 16)}</span>`
+      : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
+    const tag = p.open ? "button" : "span";
+    return `<${tag} class="ce-ent${o.inline ? " ce-ent--in" : ""}"${p.open ? ` type="button" data-open="${esc(p.open)}"` : ""}${p.title ? ` title="${esc(p.title)}"` : ""}>${i}<span>${esc(p.t)}</span></${tag}>`;
+  }
   function say(parts, o) {
     o = o || {};
-    const html = parts.map((p) => {
-      if (typeof p === "string") return esc(p);
-      const i = p.agents || p.role ? crowd(p.agents || [p.role], o.sm ? 28 : 34)
-        : p.blob ? blobHTML(p.blob, { size: 18, mood: p.mood || "" })
-        : `<span class="ce-ent__i${p.k ? " ce-k--" + p.k : ""}" aria-hidden="true">${ico(p.icon, 14)}</span>`;
-      const tag = p.open ? "button" : "span";
-      return `<${tag} class="ce-ent"${p.open ? ` type="button" data-open="${esc(p.open)}"` : ""}>${i}<span>${esc(p.t)}</span></${tag}>`;
-    }).join("");
+    const html = parts.map((p) => (typeof p === "string" ? esc(p) : ent(p, o))).join("");
     return `<p class="ce-say${o.sm ? " ce-say--sm" : ""}">${html}</p>`;
+  }
+
+  /* ── reconhecedor: o que o modelo escreve em markdown ganha as entidades do projeto, sem outra chamada ao modelo ── */
+  const PAPEL = { implementador: "implementador", planejador: "planejador", verificador: "verificador", pesquisador: "pesquisador", revisor: "revisor" };
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function textNodes(root) {
+    const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest("code,pre,a,button,.ce-ent,kbd") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    while (w.nextNode()) out.push(w.currentNode);
+    return out;
+  }
+  /* troca cada ocorrência de re nos nós de texto pelo HTML de make(match) (null: deixa como está) */
+  function swap(root, re, make) {
+    textNodes(root).forEach((tn) => {
+      const s = tn.nodeValue; re.lastIndex = 0; let m, last = 0, frag = null;
+      while ((m = re.exec(s))) {
+        const html = make(m); if (html == null) continue;
+        frag = frag || document.createDocumentFragment();
+        frag.append(s.slice(last, m.index));
+        const t = document.createElement("template"); t.innerHTML = html; frag.append(t.content);
+        last = m.index + m[0].length;
+      }
+      if (!frag) return;
+      frag.append(s.slice(last)); tn.replaceWith(frag);
+    });
+  }
+  function linkify(root, ctx) {
+    if (!root || !ctx) return root;
+    const files = ctx.files || new Set(), fileEnt = (path) => ent({ t: path.split("/").pop(), title: path, file: path, open: path }, { inline: true });
+    /* 1. `caminho` em código que existe no projeto vira o arquivo (com o ícone do tipo) */
+    root.querySelectorAll("code").forEach((c) => {
+      if (c.closest("pre,a,button")) return;
+      const t = c.textContent.trim().replace(/^\.\//, "");
+      if (files.has(t)) c.replaceWith(node(fileEnt(t)));
+    });
+    /* 2. caminho solto no texto (com pasta ou extensão) que existe no projeto */
+    if (files.size) swap(root, /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]+|[\w-]+\.[A-Za-z0-9]{1,6})(?![\w/-])/g, (m) => (files.has(m[1].replace(/\.$/, "")) ? fileEnt(m[1].replace(/\.$/, "")) + (m[1].endsWith(".") ? "." : "") : null));
+    /* 3. bancada pelo nome (nomes curtos, como "API", só depois de "bancada") */
+    const bs = (ctx.benches || []).filter((b) => b.name).sort((a, b) => b.name.length - a.name.length);
+    if (bs.length) {
+      const by = new Map(bs.map((b) => [b.name, b]));
+      const re = new RegExp("(?<![\\p{L}\\p{N}])([Bb]ancada\\s+)?(" + bs.map((b) => reEsc(b.name)).join("|") + ")(?![\\p{L}\\p{N}])", "gu");
+      swap(root, re, (m) => {
+        const b = by.get(m[2]); if (!b || (b.name.length < 4 && !m[1])) return null;
+        return esc(m[1] || "") + ent({ t: b.name, icon: b.icon || "bench", open: "b:" + b.id }, { inline: true });
+      });
+    }
+    /* 4. papel de agente vira o retrato dele */
+    swap(root, /(?<![\p{L}])(implementador|planejador|verificador|pesquisador|revisor)(?![\p{L}])/giu, (m) => ent({ t: m[1], role: PAPEL[m[1].toLowerCase()] }, { sm: true, inline: true }));
+    return root;
+  }
+
+  /* ── narração: a frase do agente antes de um grupo de ferramentas (fica visível quando as ações recolhem) ── */
+  function note(text, who, ctx) {
+    const el = node(`<div class="ce-note">${who && who.role ? `<span class="ce-note__f" title="${esc(who.name || "")}">${face(who.role, 22)}</span>` : ""}<p></p></div>`);
+    /* o agente escreve markdown curto: `código` vira <code> (e o reconhecedor troca o que for arquivo do projeto) */
+    el.querySelector("p").innerHTML = String(text).split("`").map((s, i) => (i % 2 ? "<code>" + esc(s) + "</code>" : esc(s))).join("");
+    linkify(el.querySelector("p"), ctx);
+    return el;
   }
 
   /* ── arquivos alterados no turno ── */
@@ -285,5 +351,5 @@
     return o;
   }
 
-  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist };
+  g.ChatEls = { line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
 })(window);

@@ -173,3 +173,8 @@
 .gc-now { flex: none; display: flex; align-items: center; gap: var(--s-3); min-height: 40px; color: var(--ink-2); font-size: var(--fs-14); }
 .gc-now__blob { flex: none; width: 34px; height: 34px; display: grid; place-items: center; }
 .gc-now__s { color: var(--ink-3); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
+/* entidades no texto do chefe (o reset de botões do chat vale fora de .ce: devolve o visual da entidade) */
+.gchat .gm__t .ce-ent { color: var(--ink); font-weight: 600; padding: 0 2px; border-radius: 6px; vertical-align: baseline; }
+.gchat .gm__t button.ce-ent:hover { background: var(--surface-2); }
+.gchat .gm__t button.ce-ent:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gm-act__say { display: contents; }
