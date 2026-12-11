@@ -1510,6 +1510,7 @@ export class ProjectManager {
         ? [
             ferramentaCapturarTela(c, {
               dir,
+              tamanhoPadrao: () => (this.row(pid).kind === "mobile" ? "celular" : "desktop"),
               htmlDoArtefato: (id) => {
                 const a = this.artefatos.get(pid, id);
                 if (!a || a.benchId !== bid) return null;
@@ -1739,6 +1740,7 @@ export class ProjectManager {
     return pedidoDoPasso({
       projeto: r.name,
       tipoTxt: KIND_TXT[r.kind],
+      tipo: r.kind,
       ...(r.summary ? { resumo: r.summary } : {}),
       def,
       e,

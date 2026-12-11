@@ -148,6 +148,8 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   assert.equal(b1.fase!.atual, "referencias");
   assert.match(el.pedidos[0].prompt, /O plano ainda não existe: crie-o agora/);
   assert.match(el.pedidos[0].prompt, /Modelo do plano/);
+  // projeto web: o pedido diz a plataforma, e os artefatos ficam só no tamanho de computador
+  assert.match(el.pedidos[0].prompt, /Plataforma: WEB, para a tela de computador\. .*só em desktop\. Não faça versão, amostra nem captura de celular/);
   // iniciar de novo enquanto espera: recusa com a mensagem certa
   await assert.rejects(m.startBench(p.id, "front-end"), /esperando a sua resposta/);
   // resposta fora das opções e texto livre

@@ -126,6 +126,8 @@ export interface CapturaCb {
   dir(): string;
   /** HTML de um artefato da bancada (id), ou null */
   htmlDoArtefato(id: string): string | null;
+  /** tamanho quando o agente não diz: o da plataforma do projeto (desktop no web, celular no app de celular) */
+  tamanhoPadrao?(): Tamanho;
 }
 
 /** Pede ao app de desktop o PNG de um arquivo HTML do projeto ou de um HTML pronto. */
@@ -181,14 +183,14 @@ export function ferramentaCapturarTela(c: Captura, cb: CapturaCb): ExtraTool {
         properties: {
           arquivo: { type: "string", description: "caminho relativo de um .html do projeto, como src/index.html" },
           artefato: { type: "string", description: "id de um artefato desta bancada (em vez de arquivo)" },
-          tamanho: { type: "string", enum: Object.keys(CAPTURA_TAMANHOS), description: "desktop (1440×900, padrão), tablet ou celular" },
+          tamanho: { type: "string", enum: Object.keys(CAPTURA_TAMANHOS), description: "desktop (1440×900), tablet ou celular; sem ele, o da plataforma do projeto" },
           parte: { type: "number", description: "só esta parte (1 = primeira tela); sem ela, a página inteira até 6 partes" },
         },
       } as never,
     },
     run: async (args, ctx): Promise<string | ToolOutput> => {
       try {
-        const tamanho: Tamanho = typeof args.tamanho === "string" && args.tamanho in CAPTURA_TAMANHOS ? (args.tamanho as Tamanho) : "desktop";
+        const tamanho: Tamanho = typeof args.tamanho === "string" && args.tamanho in CAPTURA_TAMANHOS ? (args.tamanho as Tamanho) : (cb.tamanhoPadrao?.() ?? "desktop");
         const dir = cb.dir();
         let alvo: { arquivo?: string; html?: string; raiz: string }, nome: string;
         if (typeof args.artefato === "string" && args.artefato.trim()) {

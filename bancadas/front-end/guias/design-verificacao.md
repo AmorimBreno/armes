@@ -56,5 +56,6 @@ Não errar é o mínimo. A entrega precisa parecer de um produto de alto nível,
 - 5: nada a corrigir neste critério. 4: um detalhe pequeno. 3: um problema visível. 2: vários problemas. 1: ignora o critério.
 - **Qualidade e caráter**: 5 = parece produto de alto nível, com personalidade própria; 4 = bom, falta refinamento;
   3 = correto mas genérico (cara de template ou de documentação); 2 = amador; 1 = sem direção.
-- A nota vale para a página INTEIRA: capture todas as partes em desktop e celular antes de dar nota.
+- A nota vale para a página INTEIRA: capture todas as partes, no tamanho da plataforma do projeto (desktop no web,
+  celular no app de celular), antes de dar nota.
 - Aprovar só sem nenhum item de AI slop e sem nota abaixo de 4 (inclusive qualidade e caráter).

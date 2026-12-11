@@ -211,6 +211,8 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 export interface PedidoFase {
   projeto: string;
   tipoTxt: string;
+  /** tipo do projeto: diz a plataforma (web = tela de computador, mobile = tela de celular) */
+  tipo?: string;
   resumo?: string;
   def: BancadaDef;
   e: EstadoFases;
@@ -235,6 +237,15 @@ export function planoDe(def: BancadaDef) {
   return def.plano ?? `PLANO-${def.id}.md`;
 }
 
+/** A plataforma do projeto, dita com todas as letras: o artefato e as capturas ficam só nela. */
+export function plataformaDoProjeto(tipo?: string): string {
+  if (tipo === "web")
+    return "Plataforma: WEB, para a tela de computador. Desenhe os artefatos (direções, design system, animações) e capture as telas só em desktop. Não faça versão, amostra nem captura de celular, a não ser que o usuário peça.";
+  if (tipo === "mobile")
+    return "Plataforma: APP DE CELULAR. Desenhe os artefatos (direções, design system, animações) como telas de celular e capture só em celular. Não faça versão de computador, a não ser que o usuário peça.";
+  return "";
+}
+
 /** Texto do pedido de um passo (autor ou verificador). */
 export function pedidoDoPasso(o: PedidoFase): string {
   const { def, e, passo } = o;
@@ -246,6 +257,7 @@ export function pedidoDoPasso(o: PedidoFase): string {
   const guias = o.guias.map(([p, t]) => `### ${p}\n${t.trim()}`).join("\n\n");
   const cab = [
     `Bancada ${def.nome} do projeto “${o.projeto}” (${o.tipoTxt}). Descoberta em fases.`,
+    plataformaDoProjeto(o.tipo),
     o.resumo ? `Resumo do projeto: ${o.resumo}` : "",
     `Fases:\n${lista}`,
   ];
@@ -257,7 +269,7 @@ export function pedidoDoPasso(o: PedidoFase): string {
       e.entrega ? `Resumo do autor:\n${e.entrega}` : "",
       o.artefatos?.length ? `Artefatos da bancada (artefatos/<id>/index.html):\n${o.artefatos.map((a) => `- ${a}`).join("\n")}` : "",
       o.arquivos?.length ? `Arquivos da bancada:\n${o.arquivos.slice(-40).map((a) => `- ${a}`).join("\n")}` : "",
-      o.captura ? "Capture a entrega INTEIRA com capturar_tela, em desktop e em celular (a ferramenta devolve todas as partes da página), e olhe todas as partes antes de dar a nota." : "Não há captura de tela nesta execução: avalie pelo código (HTML/CSS) e diga isso no parecer.",
+      o.captura ? `Capture a entrega INTEIRA com capturar_tela${o.tipo === "mobile" ? ", em celular" : o.tipo === "web" ? ", em desktop" : ""} (a ferramenta devolve todas as partes da página), e olhe todas as partes antes de dar a nota.` : "Não há captura de tela nesta execução: avalie pelo código (HTML/CSS) e diga isso no parecer.",
       o.decisoes.length ? `Decisões do usuário:\n${o.decisoes.join("\n")}` : "",
       guias ? `Guias:\n\n${guias}` : "",
       "Responda SOMENTE com o parecer, no formato do seu papel (VEREDITO, NOTAS, CORRIGIR, SLOP). Não grave arquivos.",

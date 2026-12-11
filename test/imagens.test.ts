@@ -115,12 +115,13 @@ test("capturar_tela: página inteira em partes; parte n pede só aquela", async 
     const port = (srv.address() as AddressInfo).port;
     const c = capturaDoAmbiente({ ARMES_CAPTURA_URL: `http://127.0.0.1:${port}`, ARMES_CAPTURA_TOKEN: "segredo" })!;
     const dir = tmp();
-    const t = ferramentaCapturarTela(c, { dir: () => dir, htmlDoArtefato: () => "<p>longa</p>" });
+    const t = ferramentaCapturarTela(c, { dir: () => dir, htmlDoArtefato: () => "<p>longa</p>", tamanhoPadrao: () => "celular" });
     const out = (await t.run({ artefato: "design-system" }, ctx)) as { text: string; images: unknown[] };
     assert.equal(pedidos[0].partes, true);
+    assert.equal(pedidos[0].largura, 390, "sem tamanho: o da plataforma do projeto");
     assert.equal(out.images.length, 6);
     assert.match(out.text, /7000 px de altura em 8 partes/);
-    assert.match(out.text, /parte 6 de 8: capturas\/artefato-design-system-desktop-[0-9a-f]+-parte6\.png/);
+    assert.match(out.text, /parte 6 de 8: capturas\/artefato-design-system-celular-[0-9a-f]+-parte6\.png/);
     assert.match(out.text, /peça parte: 7 até 8/);
     const p7 = (await t.run({ artefato: "design-system", parte: 7 }, ctx)) as { text: string; images: unknown[] };
     assert.equal(pedidos[1].parte, 7);
