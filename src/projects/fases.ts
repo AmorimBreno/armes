@@ -267,8 +267,8 @@ export function pedidoDoPasso(o: PedidoFase): string {
   }
   const fim =
     f.tipo === "descoberta"
-      ? `Como terminar esta execução: (a) para perguntar ao usuário, chame perguntar (uma pergunta, 2 a 4 opções, a recomendada marcada); ou (b) quando a entrega da fase estiver pronta, atualize o plano e chame concluir_fase com um resumo curto. As duas encerram a execução: não escreva nada depois.${f.id === "resumo" ? " Antes de concluir esta fase, registre as tarefas de cada fase de implementação com definir_tarefas (uma chamada por fase)." : ""}`
-      : `Faça só ${tarefa ? "esta tarefa" : "o trabalho desta fase"}, no foco dela, e marque no plano quando terminar. Se precisar de uma decisão do usuário, chame perguntar (encerra a execução).`;
+      ? `Como terminar esta execução: (a) para perguntar ao usuário, deixe a pergunta por último: primeiro avance tudo o que não depende da resposta e conte em 1 ou 2 frases o que fez e o que achou; aí chame perguntar (uma pergunta, 2 a 4 opções, a recomendada marcada); ou (b) quando a entrega da fase estiver pronta, atualize o plano e chame concluir_fase com um resumo curto. As duas encerram a execução: não escreva nada depois.${f.id === "resumo" ? " Antes de concluir esta fase, registre as tarefas de cada fase de implementação com definir_tarefas (uma chamada por fase)." : ""}`
+      : `Faça só ${tarefa ? "esta tarefa" : "o trabalho desta fase"}, no foco dela, e marque no plano quando terminar. Se precisar de uma decisão do usuário, faça antes tudo o que não depende dela e deixe a pergunta por último: conte em 1 ou 2 frases o que fez e chame perguntar (encerra a execução).`;
   return [
     ...cab,
     `Plano: \`${plano}\`. ${o.planoExiste ? "Leia o plano antes de tudo: ele é a memória entre as execuções." : "O plano ainda não existe: crie-o agora a partir do modelo abaixo, preenchendo a Visão com o resumo do projeto."}`,
@@ -331,7 +331,7 @@ export function ferramentasDaFase(cb: FerramentasFaseCb, o: { tarefas: boolean }
       tool: {
         name: "perguntar",
         description:
-          "Faz UMA pergunta ao usuário num cartão com opções (a recomendada destacada) e, por padrão, um campo de resposta livre. Encerra esta execução: a resposta do usuário começa a próxima. Antes de perguntar, grave no plano o que já foi decidido.",
+          "Faz UMA pergunta ao usuário num cartão com opções (a recomendada destacada) e, por padrão, um campo de resposta livre. É a ÚLTIMA coisa da execução: antes, avance tudo o que não depende da resposta, grave no plano o que já foi decidido e escreva em 1 ou 2 frases o que fez e o que achou (o usuário rola a conversa para conferir antes de responder). Encerra esta execução: a resposta do usuário começa a próxima, que segue o raciocínio de onde parou.",
         parameters: {
           type: "object",
           properties: {

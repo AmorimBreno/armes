@@ -1784,7 +1784,7 @@ export class ProjectManager {
           : `${opcao === OPC_AJUSTE ? "" : `O usuário respondeu “${opcao}” à fase “${f?.nome ?? ask.fase}”.`}${texto ? ` Comentário: ${texto}` : ""}${anexosTxt}`;
     } else {
       passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
-      extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt}`;
+      extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt} Siga o raciocínio de onde parou: registre a decisão no plano e continue o trabalho a partir dela.`;
     }
     this.saveBench(pid, b);
     this.saveMessage(pid, { id: randomUUID(), from: "ai", t: `Anotado: ${clip(a, 300)}.`, ts: this.now(), bench: bid });
