@@ -175,7 +175,7 @@
   function from(o) {
     o = o || {};
     const r = o.role || "chefe";
-    return `<div class="ce-from"><span class="ce-from__face" aria-hidden="true">${face(r, 26)}</span><b>${esc(o.name || (ROLE[r] || ROLE.chefe)[0])}</b>${o.when ? `<span>${esc(o.when)}</span>` : ""}</div>`;
+    return `<div class="ce-from"><span class="ce-from__face" aria-hidden="true">${face(r, 52)}</span><b>${esc(o.name || (ROLE[r] || ROLE.chefe)[0])}</b>${o.when ? `<span>${esc(o.when)}</span>` : ""}</div>`;
   }
 
   /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */

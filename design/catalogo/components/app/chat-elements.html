@@ -57,7 +57,7 @@
       <button class="btn" type="button" id="offline">Simular queda de internet</button>
     </div>
     <div class="stage-chat ce" id="stage">
-      <div class="stage-chat__h"><span id="chief" aria-hidden="true"></span><div><b>Chefe do projeto</b><br><span>Loja da Ana</span></div></div>
+      <div class="stage-chat__h"><div><b>Chefe do projeto</b><br><span>Loja da Ana</span></div></div>
       <div class="stage-chat__log" id="log" role="log" aria-live="polite" aria-label="Mensagens"></div>
       <div class="stage-chat__foot" id="foot"></div>
     </div>
@@ -127,7 +127,6 @@
   const add = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); const n = t.content.firstElementChild; log.appendChild(n); return n; };
   const box = () => { const d = document.createElement("div"); log.appendChild(d); return d; };
   const end = () => { log.scrollTop = log.scrollHeight; };
-  if (window.ArmesAgents) ArmesAgents.create("chefe", { mount: $("#chief"), size: 32, decorative: true });
   E.composer($("#foot"), { ctx: 15, cost: 0.42, tier: "Médio", model: "claude-sonnet-5-5" });
 
   /* ── o turno: uma sequência de eventos no tempo; "Pular" zera as esperas e responde a permissão ── */
