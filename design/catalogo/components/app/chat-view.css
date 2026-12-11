@@ -276,3 +276,9 @@
 .cv-panel--diagram .cv-pmeta { margin-top: 0; }
 /* rolagem fina e discreta nos painéis */
 .cv-panel, .cv-files { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+/* caminho completo do arquivo: em cima, abaixo das abas (pastas apagadas, nome forte) */
+.cv-fpath { order: -1; flex: none; margin: 0 var(--s-2) var(--s-3); color: var(--ink-3); font-size: var(--fs-12); line-height: 1.4; overflow-wrap: anywhere; }
+.cv-fpath b { color: var(--ink-2); font-weight: 500; }
+/* a linha de baixo fica na altura da linha de uso do chat: mesmo respiro (margem do cartão do chat + rodapé) e mesma altura de linha */
+.cv-panel--file { padding-bottom: calc(var(--s-3) + var(--s-4)); }
+.cv-panel--file .cv-pmeta { display: flex; align-items: center; gap: 4px; min-height: 18px; margin-top: auto; padding-top: var(--s-3); }

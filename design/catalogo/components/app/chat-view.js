@@ -288,44 +288,49 @@
     function renderFile(t) {
       const name = t.path.split("/").pop(), A = filesOf(), im = imageOf(t.path), txt = A && A.content ? A.content[t.path] : undefined;
       t.panel.classList.add("cv-panel--file");
-      /* sem título (a aba já diz o nome): o que se sabe do arquivo fica embaixo do conteúdo */
-      const head = (sub) => `<p class="cv-pmeta">${sub}</p>`;
+      /* sem título (a aba já diz o nome): o caminho completo fica em cima, abaixo das abas; o resto (tipo, linhas) embaixo, na linha da caixa de texto do chat */
+      const head = (sub) => fpath(t.path) + `<p class="cv-pmeta">${sub}</p>`;
       if (AD.live && AD.core) return renderLiveFile(t, name, head);
       if (im) {
         const w = im.w && im.h ? ` · ${im.w}×${im.h} px` : "";
-        t.panel.innerHTML = `<div class="cv-imgwrap"><figure class="cv-img"><img alt="${esc(im.alt || name)}" decoding="async"></figure></div>` + head(`Imagem · ${esc(t.path)}${w}`);
+        t.panel.innerHTML = `<div class="cv-imgwrap"><figure class="cv-img"><img alt="${esc(im.alt || name)}" decoding="async"></figure></div>` + head(`Imagem${w}`);
         const img = t.panel.querySelector("img"); if (im.w) img.width = im.w; if (im.h) img.height = im.h;
         img.src = new URL("../../" + im.src, document.baseURI).href;
         img.addEventListener("error", () => { const f = img.closest(".cv-imgwrap"); if (f) f.innerHTML = '<p class="cv-empty">Não consegui carregar esta imagem.</p>'; }, { once: true });
       } else if (typeof txt === "string") {
         const n = nlines(txt), cnt = (k) => `${k} ${k === 1 ? "linha" : "linhas"}`;
-        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo · ${esc(t.path)} · <span data-lc>${cnt(n)}</span>`);
+        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo · <span data-lc>${cnt(n)}</span>`);
         mountCode(t, t.panel.querySelector("[data-code]"), txt, name, (i) => { const lc = t.panel.querySelector("[data-lc]"); if (lc) lc.textContent = cnt(i.lines) + (i.formatted ? " · formatado" : ""); });
       } else if (A) {
-        t.panel.innerHTML = `<p class="cv-empty cv-bin">Arquivo binário: sem pré-visualização</p>` + head(`Arquivo · ${esc(t.path)}`);
+        t.panel.innerHTML = `<p class="cv-empty cv-bin">Arquivo binário: sem pré-visualização</p>` + head(`Arquivo`);
       } else {
-        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo · ${esc(t.path)} <span class="tag tag--mock">mock</span>`);
+        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo <span class="tag tag--mock">mock</span>`);
         mountCode(t, t.panel.querySelector("[data-code]"), sample(t.path, P.name), name);
       }
+    }
+    /* caminho do arquivo: pastas apagadas e o nome forte; vai antes do conteúdo (order: -1 no CSS) */
+    function fpath(path) {
+      const i = path.lastIndexOf("/"), dir = i >= 0 ? path.slice(0, i + 1) : "";
+      return `<p class="cv-fpath" title="${esc(path)}">${dir ? `<span>${esc(dir)}</span>` : ""}<b>${esc(path.slice(i + 1))}</b></p>`;
     }
     /* modo real: o arquivo vem do núcleo (GET /file?path=, texto até 256 KB); enquanto isso, só uma linha de estado */
     function renderLiveFile(t, name, head) {
       const cnt = (k) => `${k} ${k === 1 ? "linha" : "linhas"}`;
       if (IMG_RE.test(name)) return renderLiveImage(t, name, head);
-      if (BIN_RE.test(name)) { t.panel.innerHTML = binNote(name) + head(`Arquivo · ${esc(t.path)}`); return; }
-      t.panel.innerHTML = `<p class="cv-empty" role="status">Abrindo o arquivo.</p>` + head(`Arquivo · ${esc(t.path)}`);
+      if (BIN_RE.test(name)) { t.panel.innerHTML = binNote(name) + head(`Arquivo`); return; }
+      t.panel.innerHTML = `<p class="cv-empty" role="status">Abrindo o arquivo.</p>` + head(`Arquivo`);
       t.reqs = (t.reqs || 0) + 1; const ask = t.reqs;
       AD.core.file(projectId, t.path).then((r) => {
         if (dead || t.reqs !== ask || !t.panel.isConnected) return;
         const text = String((r && r.content) || ""), n = nlines(text);
         const note = r && r.truncated ? " · mostrando o começo (arquivo grande)" : "";
-        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo · ${esc(t.path)} · <span data-lc>${cnt(n)}</span>${note}`);
+        t.panel.innerHTML = `<div data-code class="cv-codehost"></div>` + head(`Arquivo · <span data-lc>${cnt(n)}</span>${note}`);
         mountCode(t, t.panel.querySelector("[data-code]"), text, name, (i) => { const lc = t.panel.querySelector("[data-lc]"); if (lc) lc.textContent = cnt(i.lines) + (i.formatted ? " · formatado" : ""); });
       }, (err) => {
         if (dead || t.reqs !== ask || !t.panel.isConnected) return;
         /* 415: o núcleo só entrega texto; "Tentar de novo" não mudaria nada */
-        if (err && (err.status === 415 || /bin[áa]rio/i.test(err.message || ""))) { t.panel.innerHTML = binNote(name) + head(`Arquivo · ${esc(t.path)}`); return; }
-        t.panel.innerHTML = `<div class="cv-ferr" role="alert"><p>${ico("warning", 16)}<span>Não consegui abrir este arquivo. ${esc(err && err.message || "")}</span></p><button class="cv-go" type="button" data-reload>Tentar de novo</button></div>` + head(`Arquivo · ${esc(t.path)}`);
+        if (err && (err.status === 415 || /bin[áa]rio/i.test(err.message || ""))) { t.panel.innerHTML = binNote(name) + head(`Arquivo`); return; }
+        t.panel.innerHTML = `<div class="cv-ferr" role="alert"><p>${ico("warning", 16)}<span>Não consegui abrir este arquivo. ${esc(err && err.message || "")}</span></p><button class="cv-go" type="button" data-reload>Tentar de novo</button></div>` + head(`Arquivo`);
         const b = t.panel.querySelector("[data-reload]"); if (b) b.onclick = () => { if (t.code) { t.code.destroy(); t.code = null; } renderLiveFile(t, name, head); };
       });
     }
@@ -337,7 +342,7 @@
     }
     function renderLiveImage(t, name, head) {
       const B = AD.core && AD.core.boards, url = B && B.toUrl ? B.toUrl("armes-asset:" + projectId + "/" + t.path) : null;
-      t.panel.innerHTML = `<div class="cv-imgwrap cv-imgwrap--live"><figure class="cv-img"><img alt="${esc(name)}" decoding="async"></figure></div>` + head(`Imagem · ${esc(t.path)} <span data-dim></span>`);
+      t.panel.innerHTML = `<div class="cv-imgwrap cv-imgwrap--live"><figure class="cv-img"><img alt="${esc(name)}" decoding="async"></figure></div>` + head(`Imagem <span data-dim></span>`);
       const img = t.panel.querySelector("img"), dim = t.panel.querySelector("[data-dim]");
       const fail = () => { const f = img.closest(".cv-imgwrap"); if (f) f.innerHTML = `<p class="cv-empty" role="alert">Não consegui carregar esta imagem.</p>`; };
       if (!url) return fail();
