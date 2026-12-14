@@ -555,11 +555,13 @@
           s.trail.add(E.toolLine(e, whoOf(e, gp)));
         }
       }
-      /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta") */
+      /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta"), como a lista de tarefas do
+         Claude Code: só enquanto a bancada trabalha. Esperando você, parada ou concluída, ela some */
       const lists = [];
       gp.benches.forEach((b) => {
         if (!b.steps || !b.steps.length) return;
-        const running = live && (b.state === "running" || b.state === "waiting"), next = b.steps.findIndex((s) => !s.done);
+        const running = live && b.state === "running", next = b.steps.findIndex((s) => !s.done);
+        if (!running) return;
         lists.push(E.checklist({ title: b.name + (b.fase ? " · " + b.fase : ""), icon: b.icon, live: running, items: b.steps.map((s, i) => ({ t: s.t, st: s.done ? "done" : running && i === next ? "now" : "todo" })) }));
       });
       const ckHtml = lists.join("");
@@ -662,23 +664,28 @@
       if (LIVE()) {
         const gs = p && CE() ? groupsOf(p) : new Map();
         const lastKey = msgs.length ? mkey(msgs[msgs.length - 1], msgs.length - 1) : "^", busy = !!(p && AD.core.busy(p.id));
-        /* o checklist do turno vivo fica no fim de tudo (o que chega sobe por cima dele); terminado, fica no lugar */
+        /* fim da conversa, como no Claude Code: o checklist de quem trabalha, o que o chefe faz agora e, por último, a
+           pergunta aberta (ela tem prioridade). Respondida, a pergunta volta ao lugar dela e sobe com a conversa */
         let pinned = null;
+        const abertas = msgs.filter((m) => m.ask && !m.ask.picked);
         const act = (k) => {
           const gp = gs.get(k); if (!gp || !(gp.tools.length || gp.benches.size)) return;
           /* vivo: o último grupo, ou o de uma bancada que segue rodando (o chefe pode ter respondido no meio) */
           const live = busy && (k === lastKey || [...gp.benches.values()].some((b) => b.state === "running" || b.state === "waiting"));
           const el = actNode(gp, live), v = acts.get(k);
           want.push(el); keep.add(k);
-          if (v.ckSig) { if (live) pinned = v.ck; else want.push(v.ck); }
+          if (v.ckSig && live) pinned = v.ck;
         };
         if (!msgs.length && !lt && !gs.size) {
           if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>";
           want.push(emptyEl);
         } else {
-          act("^"); msgs.forEach((m, i) => { want.push(nodeFor(m)); act(mkey(m, i)); });
+          act("^"); msgs.forEach((m, i) => { if (!abertas.includes(m)) want.push(nodeFor(m)); act(mkey(m, i)); });
           if (pinned) want.push(pinned);
-          if (busy || lt) { paintNow(p, lt, gs); want.push(nowEl); }
+          /* só esperando você (nada roda, nada se escreve): a pergunta fala por si, sem o "Esperando você" em cima */
+          const esperando = abertas.length && !lt && !p.benches.some((b) => b.state === "running") && !msgs.some((m) => m.streaming);
+          if ((busy || lt) && !esperando) { paintNow(p, lt, gs); want.push(nowEl); } else if (esperando) stopNow();
+          abertas.forEach((m) => want.push(nodeFor(m)));
         }
         if (!busy && !lt) stopNow();
       } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
