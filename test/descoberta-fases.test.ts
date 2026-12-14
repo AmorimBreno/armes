@@ -13,7 +13,7 @@ import { loadGraphFile } from "../src/core/graph/load.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import { depoisDoPasso, decidirFase, estadoInicial, fabricanteDe, lerParecer, OPC_APROVAR, OPC_PULAR, passoInicial, passosDaBancada, validarPergunta } from "../src/projects/fases.js";
-import { ProjectManager } from "../src/projects/manager.js";
+import { opcoesDaResposta, ProjectManager } from "../src/projects/manager.js";
 import { extrairBancadas, semBancadaAoVivo } from "../src/projects/orquestracao.js";
 import { ProjectStore, type ProjectMessage } from "../src/projects/store.js";
 import { loadBancadas } from "../src/workbench/bancada.js";
@@ -467,4 +467,30 @@ test("limite de turnos: o designer recebe o aviso perto do fim; ao bater no limi
   const b = bancada(projects, p.id);
   assert.equal(b.fase!.passo!.retomadas, 1);
   assert.ok(existsSync(join(m.dirOf(projects.getProject(p.id)!), "artefatos/animacoes/parte-59.css")), "o que a primeira execução gravou ficou");
+});
+
+test("pergunta da bancada respondida ao chefe: a resposta vai para a pergunta aberta, sem tentar iniciar a bancada de novo", async () => {
+  const opts = ["Pouco", "Moderado", "Bastante"];
+  assert.deepEqual(opcoesDaResposta(opts, false, undefined, "pouco, pode seguir"), ["Pouco"]);
+  assert.deepEqual(opcoesDaResposta(opts, false, "moderado"), ["Moderado"]);
+  assert.deepEqual(opcoesDaResposta(opts, false, undefined, "entre pouco e moderado"), [], "duas citadas numa pergunta de uma opção: nenhuma");
+  assert.deepEqual(opcoesDaResposta(["Clara", "Escura"], true, undefined, "clara e escura"), ["Clara", "Escura"]);
+
+  const { m, projects, el } = setup();
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Qual nível de animação você quer para o leitor?", opcoes: opts, recomendada: "Pouco" }));
+  const p = m.create({ name: "PDF", kind: "web", benches: ["front-end"] });
+  await m.startBench(p.id, "front-end");
+  const q = await cartao(projects, p.id, (x) => x.ask!.kind === "question");
+  await estado(projects, p.id, "waiting");
+  // o chefe vê a pergunta no contexto
+  assert.match((m as any).contextText(p.id), /Pergunta aberta: a bancada Front-end \(front-end\) espera a resposta do usuário a “Qual nível de animação você quer para o leitor\?”\. Opções: Pouco; Moderado; Bastante \(recomendada: Pouco\)/);
+  el.add("designer", (ctx) => {
+    assert.match(String((ctx.messages[0] as any).content), /Resposta do usuário à pergunta “Qual nível de animação você quer para o leitor\?”: Pouco/);
+    return fauxToolCall("concluir_fase", { resumo: "Animação: pouco." });
+  });
+  await (m as any).iniciarPedidos(p.id, extrairBancadas('```bancada\n{"bench":"front-end","pedido":"pouco, pode seguir"}\n```').pedidos);
+  assert.equal(projects.getMessage(p.id, q.id)!.ask!.picked, "Pouco");
+  assert.ok(!projects.messages(p.id).some((x) => /Não consegui iniciar/.test(x.t)));
+  await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
+  assert.deepEqual(extrairBancadas('```bancada\n{"bench":"front-end","resposta":"Pouco","pedido":"pode seguir"}\n```').pedidos, [{ bench: "front-end", pedido: "pode seguir", resposta: "Pouco" }]);
 });

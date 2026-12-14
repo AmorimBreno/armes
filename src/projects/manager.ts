@@ -1071,6 +1071,11 @@ export class ProjectManager {
    * modelos dos agentes da bancada. Com isso ele responde perguntas sobre a entrega e repassa ajustes com o bloco bancada.
    */
   private aprovacaoParaOChefe(pid: string): string {
+    const q = this.perguntaAberta(pid);
+    if (q) {
+      const nome = this.o.projects.benches(pid).find((x) => x.id === q.ask!.bench)?.name ?? q.ask!.bench;
+      return `Pergunta aberta: a bancada ${nome} (${q.ask!.bench}) espera a resposta do usuário a “${q.ask!.q}”. Opções: ${q.ask!.opts.join("; ")}${q.ask!.recomendada ? ` (recomendada: ${q.ask!.recomendada})` : ""}${q.ask!.livre ? "; aceita resposta livre" : ""}.\n`;
+    }
     const card = this.cartaoDeFaseAberto(pid);
     if (!card) return "";
     const bid = card.ask!.bench!;
@@ -1150,6 +1155,16 @@ export class ProjectManager {
         if (card) {
           if (!p.aprovar && !p.pedido) throw new ProjectError("diga o ajuste no pedido, ou aprove a fase");
           this.decidirDescoberta(pid, card, [p.aprovar ? OPC_APROVAR : OPC_AJUSTE], p.pedido, []);
+          continue;
+        }
+        // a bancada fez uma pergunta: a resposta que o usuário deu ao chefe vai para ela (opção do cartão e/ou texto livre)
+        const q = this.perguntaAberta(pid, p.bench);
+        if (q) {
+          const ask = q.ask!;
+          const escolhas = opcoesDaResposta(ask.opts, !!ask.multipla, p.resposta, p.pedido);
+          const texto = ask.livre && p.pedido && !(escolhas.length && semAcentos(p.pedido) === semAcentos(escolhas.join(" "))) ? clip(p.pedido, LIMITE_TEXTO_LIVRE) : "";
+          if (!escolhas.length && !texto) throw new ProjectError(`a pergunta “${ask.q}” espera uma destas opções: ${ask.opts.join(", ")}`);
+          this.decidirDescoberta(pid, q, escolhas, texto, []);
           continue;
         }
         await this.startBench(pid, p.bench, p.pedido || undefined, { peloChefe: true });
@@ -1608,10 +1623,20 @@ export class ProjectManager {
    */
   /** O cartão de aprovação de fase ainda sem resposta (o mais recente), numa bancada com fases. */
   private cartaoDeFaseAberto(pid: string, bid?: string): ProjectMessage | undefined {
+    return this.cartaoAberto(pid, "phase", bid);
+  }
+
+  /** A pergunta da bancada (descoberta em fases) ainda sem resposta, a mais recente. Escolha de modelo não conta. */
+  private perguntaAberta(pid: string, bid?: string): ProjectMessage | undefined {
+    const m = this.cartaoAberto(pid, "question", bid);
+    return m && !m.ask!.modeloPara ? m : undefined;
+  }
+
+  private cartaoAberto(pid: string, kind: "phase" | "question", bid?: string): ProjectMessage | undefined {
     const msgs = this.o.projects.messages(pid);
     for (let i = msgs.length - 1; i >= 0; i--) {
       const a = msgs[i].ask;
-      if (!a || a.picked || a.kind !== "phase" || !a.bench || (bid && a.bench !== bid)) continue;
+      if (!a || a.picked || a.kind !== kind || !a.bench || (bid && a.bench !== bid)) continue;
       const b = this.o.projects.benches(pid).find((x) => x.id === a.bench);
       if (b && this.defOf(b)?.fases?.length) return msgs[i];
     }
@@ -2631,4 +2656,21 @@ export function benchTask(r: ProjectRow, def: BancadaDef, b: BenchRow, extra: st
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+const semAcentos = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Opções do cartão que a resposta do usuário (repassada pelo chefe) escolhe: a `resposta` exata, se veio; senão, as
+ * opções citadas no texto como palavra inteira ("pouco, pode seguir" → "Pouco"). Uma só, a não ser em pergunta múltipla.
+ */
+export function opcoesDaResposta(opts: string[], multipla: boolean, resposta?: string, pedido?: string): string[] {
+  if (resposta) {
+    const r = resposta.split(/\s*;\s*/).map((x) => opts.find((o) => semAcentos(o) === semAcentos(x))).filter((x): x is string => !!x);
+    if (r.length) return multipla ? [...new Set(r)] : [r[0]];
+  }
+  const t = semAcentos(pedido ?? "");
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const hits = opts.filter((o) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(semAcentos(o))}($|[^\\p{L}\\p{N}])`, "u").test(t));
+  return multipla ? hits : hits.length === 1 ? hits : [];
 }
