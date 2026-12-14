@@ -193,11 +193,17 @@ export function ferramentaCapturarTela(c: Captura, cb: CapturaCb): ExtraTool {
         const tamanho: Tamanho = typeof args.tamanho === "string" && args.tamanho in CAPTURA_TAMANHOS ? (args.tamanho as Tamanho) : (cb.tamanhoPadrao?.() ?? "desktop");
         const dir = cb.dir();
         let alvo: { arquivo?: string; html?: string; raiz: string }, nome: string;
-        if (typeof args.artefato === "string" && args.artefato.trim()) {
-          const html = cb.htmlDoArtefato(args.artefato.trim());
-          if (html === null) return `erro: artefato não encontrado nesta bancada: ${args.artefato}`;
+        const id = typeof args.artefato === "string" ? args.artefato.trim().replace(/^artefatos\//, "").replace(/\/(index\.html)?$/, "") : "";
+        const html = id ? cb.htmlDoArtefato(id) : null;
+        // artefato ainda não apresentado: captura o arquivo dele na pasta (artefatos/<id>/index.html), se existir
+        const doArquivo = id && html === null && /^[A-Za-z0-9_-]+$/.test(id) && existsSync(join(dir, "artefatos", id, "index.html")) ? `artefatos/${id}/index.html` : "";
+        if (id && html === null && !doArquivo) return `erro: artefato não encontrado nesta bancada: ${args.artefato}. Antes de apresentar, capture pelo arquivo (arquivo: artefatos/<id>/index.html).`;
+        if (html !== null) {
           alvo = { html, raiz: dir };
-          nome = `artefato-${args.artefato.trim()}`;
+          nome = `artefato-${id}`;
+        } else if (doArquivo) {
+          alvo = { arquivo: safeResolve(dir, doArquivo).abs, raiz: dir };
+          nome = `artefato-${id}`;
         } else if (typeof args.arquivo === "string" && args.arquivo.trim()) {
           if (!/\.html?$/i.test(args.arquivo.trim())) return "erro: só arquivos .html";
           const { abs, rel } = safeResolve(dir, args.arquivo.trim());

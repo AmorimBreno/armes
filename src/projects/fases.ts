@@ -47,7 +47,19 @@ export interface Passo {
   perguntou?: boolean;
   /** o autor entregou a fase (concluir_fase) com este resumo */
   concluiu?: string;
+  /** a execução anterior deste passo parou antes de entregar (motivo); a próxima continua de onde ela parou */
+  interrompido?: string;
+  /** quantas vezes o app já retomou este passo sozinho depois do limite de turnos */
+  retomadas?: number;
 }
+
+/** Turnos por execução nas bancadas com fases: quem desenha revisa com capturas e precisa de folga; o verificador só lê. */
+export const TURNOS_AUTOR = 60;
+export const TURNOS_VERIFICADOR = 30;
+/** O app retoma sozinho um passo que bateu no limite de turnos no máximo esta quantidade de vezes. */
+export const MAX_RETOMADAS = 1;
+/** A execução parou no limite de turnos do agente (texto de parada da sessão). */
+export const parouPorTurnos = (motivo?: string) => /limite de \d+ turnos/.test(motivo ?? "");
 
 /** Estado da descoberta na instância projeto × bancada (BenchRow.fase). */
 export interface EstadoFases {
@@ -286,6 +298,9 @@ export function pedidoDoPasso(o: PedidoFase): string {
     `Plano: \`${plano}\`. ${o.planoExiste ? "Leia o plano antes de tudo: ele é a memória entre as execuções." : "O plano ainda não existe: crie-o agora a partir do modelo abaixo, preenchendo a Visão com o resumo do projeto."}`,
     `Fase atual: ${f.nome}.\nObjetivo: ${f.objetivo}${f.entrega ? `\nEntrega: ${f.entrega}` : ""}`,
     tarefa ? `Tarefa: ${tarefa.titulo}\nFoco: ${tarefa.foco}${tarefa.arquivos?.length ? `\nArquivos: ${tarefa.arquivos.join(", ")}` : ""}` : "",
+    passo.interrompido && passo.tipo === "autor"
+      ? `Continuação: a execução anterior deste passo parou antes de entregar (${passo.interrompido}). O que ela gravou continua na pasta: comece vendo o que já existe (o plano e os arquivos da entrega, como artefatos/), termine o que falta e entregue. Não recomece do zero e não refaça o que já está pronto.`
+      : "",
     passo.parecer ? `Rodada de correção ${passo.rodada} de ${MAX_RODADAS}: o verificador de design pediu as correções abaixo. Corrija só estes pontos, sem mudar o resto:\n${passo.parecer}` : "",
     o.decisoes.length ? `Decisões já tomadas:\n${o.decisoes.join("\n")}` : "",
     o.extra ? o.extra : f.tipo === "descoberta" ? "Comece a fase." : "",

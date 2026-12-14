@@ -447,3 +447,24 @@ test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo 
   mk();
   assert.ok(!existsSync(sobra));
 });
+
+test("limite de turnos: o designer recebe o aviso perto do fim; ao bater no limite, o app continua sozinho uma vez, de onde parou", async () => {
+  const { m, projects, el } = setup();
+  const avisos: boolean[] = [];
+  const longos = Array.from({ length: 60 }, (_, i) => (ctx: Context) => {
+    if (i === 59) avisos.push(ctx.messages.some((x: any) => typeof x.content === "string" && /\[turnos\] Restam 5 turnos de 60/.test(x.content)));
+    return fauxToolCall("write_file", { path: `artefatos/animacoes/parte-${i}.css`, content: `/* ${i} */` });
+  });
+  el.add("designer", ...longos);
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Animação: pouco ou normal?", opcoes: ["Pouco", "Normal"] }));
+  const p = m.create({ name: "Turnos", kind: "web", benches: ["front-end"] });
+  await m.startBench(p.id, "front-end");
+  await cartao(projects, p.id, (x) => x.ask!.q === "Animação: pouco ou normal?", 120_000);
+  assert.deepEqual(avisos, [true], "no turno 55 o agente soube que faltavam 5");
+  assert.equal(el.pedidos.length, 2);
+  assert.match(el.pedidos[1].prompt, /Continuação: a execução anterior deste passo parou antes de entregar \(.*limite de 60 turnos\)\. O que ela gravou continua na pasta/);
+  assert.ok(projects.messages(p.id).some((x) => x.system && /chegou ao limite de turnos antes de entregar\. Continuando de onde parou/.test(x.t)));
+  const b = bancada(projects, p.id);
+  assert.equal(b.fase!.passo!.retomadas, 1);
+  assert.ok(existsSync(join(m.dirOf(projects.getProject(p.id)!), "artefatos/animacoes/parte-59.css")), "o que a primeira execução gravou ficou");
+});

@@ -146,6 +146,8 @@ export class AgentLoopError extends Error {
   }
 }
 
+/** quantos turnos antes do limite o agente recebe o aviso para fechar o trabalho */
+export const AVISO_TURNOS = 5;
 const SCRATCH = /(^|\/)\.scratch\//;
 const TEST_CMD = /(^|[\s;&|(])(node(?!\s+(-v\b|--version))(\.exe)?\s|tsx\s|npm\s+(test|t|run)\b|npx\s+(jest|vitest|tsx)|pytest\b|python3?\s|go\s+test|cargo\s+test)/;
 const EDIT_CMD = /(>\s*|\btee\s+(-a\s+)?|\bsed\s+-i\b[^|;&]*\s)["']?(\.\/)?(src|test)\//;
@@ -253,6 +255,9 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const why = h.check?.();
     if (why) { stop("stopped", why); break; }
     // montagem do pedido: prefixo estável (sistema + ferramentas + histórico), bloco dinâmico no fim
+    // perto do limite: avisa uma vez para o agente fechar e entregar, em vez de parar no meio de um refinamento
+    if (o.maxTurns >= 12 && turn === o.maxTurns - AVISO_TURNOS)
+      msgs.push({ role: "user", content: `[turnos] Restam ${AVISO_TURNOS} turnos de ${o.maxTurns}. Feche o trabalho agora: grave o que falta e entregue (apresente e conclua, se for o caso). Não comece refinamentos novos.`, timestamp: Date.now() });
     if (o.showBudget) msgs.push({ role: "user", content: `[orçamento] gasto US$ ${r.costUsd.toFixed(3)} de US$ ${o.maxUsd.toFixed(2)} (restam US$ ${Math.max(0, o.maxUsd - r.costUsd).toFixed(3)}); turno ${turn + 1} de ${o.maxTurns}. Use o que sobrar para verificar bem antes de entregar.`, timestamp: Date.now() });
     const dyn = o.dynamic?.(turn);
     // Causa raiz do cacheRead=0 (9 execuções reais: cacheWrite alto, cacheRead 0 em todas): o pi-ai põe o

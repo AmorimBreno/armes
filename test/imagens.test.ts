@@ -131,3 +131,27 @@ test("capturar_tela: página inteira em partes; parte n pede só aquela", async 
     srv.close();
   }
 });
+
+test("capturar_tela: artefato ainda não apresentado é capturado pelo arquivo dele na pasta", async () => {
+  const pedidos: any[] = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => { pedidos.push(JSON.parse(body)); res.writeHead(200, { "content-type": "image/png" }).end(PNG); });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  try {
+    const port = (srv.address() as AddressInfo).port;
+    const c = capturaDoAmbiente({ ARMES_CAPTURA_URL: `http://127.0.0.1:${port}`, ARMES_CAPTURA_TOKEN: "segredo" })!;
+    const dir = tmp();
+    mkdirSync(join(dir, "artefatos", "animacoes"), { recursive: true });
+    writeFileSync(join(dir, "artefatos", "animacoes", "index.html"), "<p>anima</p>");
+    const t = ferramentaCapturarTela(c, { dir: () => dir, htmlDoArtefato: () => null });
+    const out = (await t.run({ artefato: "animacoes" }, ctx)) as { text: string; images: unknown[] };
+    assert.equal(out.images.length, 1);
+    assert.match(pedidos[0].arquivo.replace(/\\/g, "/"), /artefatos\/animacoes\/index\.html$/);
+    assert.match(String(await t.run({ artefato: "nao-existe" }, ctx)), /capture pelo arquivo/);
+  } finally {
+    srv.close();
+  }
+});

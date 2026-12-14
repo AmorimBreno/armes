@@ -34,14 +34,18 @@ import {
   faseDe,
   ferramentasDaFase,
   LIMITES_PERGUNTA,
+  MAX_RETOMADAS,
   OPC_AJUSTE,
   OPC_APROVAR,
   opcoesDoCartao,
+  parouPorTurnos,
   passoInicial,
   passosDaBancada,
   pedidoDoPasso,
   planoDe,
   temFases,
+  TURNOS_AUTOR,
+  TURNOS_VERIFICADOR,
   type DepoisDoPasso,
   type EstadoFases,
   type Passo,
@@ -1665,6 +1669,8 @@ export class ProjectManager {
       pedido = { tipo: "autor", fase: ultima.id, agente: def.agentes.find((x) => x.principal)!.id, rodada: 0 };
     }
     const aberto = e.passo && !e.passo.perguntou && !e.passo.concluiu ? { ...e.passo } : undefined;
+    // o passo aberto parou antes de entregar (erro, limite, Parar): a próxima execução continua de onde ele parou
+    if (aberto && !aberto.interrompido && b.lastRun && b.lastRun.status !== "done") aberto.interrompido = b.lastRun.reason || "parou antes de entregar";
     let passo = pedido ?? aberto ?? passoInicial(def, e);
     if (!passo) {
       // fase de implementação com todas as tarefas feitas: o checkpoint da fase
@@ -1956,6 +1962,23 @@ export class ProjectManager {
         this.saveBench(pid, b);
         this.touch(pid);
         return;
+      }
+      const passo = b.fase.passo;
+      if (run.status === "done") { delete passo.interrompido; delete passo.retomadas; }   // entregou: a nota de continuação não vale mais
+      if (run.status !== "done" && !passo.perguntou && !passo.concluiu) {
+        // parou antes de entregar: a próxima execução deste passo continua de onde esta parou (os arquivos ficaram)
+        passo.interrompido = run.stopReason || "parou antes de entregar";
+        if (parouPorTurnos(run.stopReason) && (passo.retomadas ?? 0) < MAX_RETOMADAS) {
+          // limite de turnos no meio do trabalho: o app continua sozinho uma vez, em vez de deixar a bancada parada
+          passo.retomadas = (passo.retomadas ?? 0) + 1;
+          live.saidas.delete(bid);
+          b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "done", task: "Continuando de onde parou" } : a));
+          this.saveBench(pid, b);
+          this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `O agente ${passo.agente} da bancada chegou ao limite de turnos antes de entregar. Continuando de onde parou: o que já foi feito fica.` });
+          this.encadear(pid, bid, { ...passo });
+          this.touch(pid);
+          return;
+        }
       }
       const d = this.depoisDoPassoDaFase(pid, bid, def, b, run);
       const espera = d.acao === "esperar" || d.acao === "cartao";
@@ -2580,6 +2603,7 @@ export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferram
         ...(tools !== undefined && aj.check ? { check: aj.check } : {}),
         ...(aj.perfil || semTeste ? { perfil: { ...(aj.perfil ?? {}), ...(semTeste ? { verifyBeforeStop: 0 } : {}) } } : {}),
         ...(aj.descricoes ? { descricoes: aj.descricoes } : {}),
+        ...(temFases(def) ? { maxTurns: a.papel === "verificador" ? TURNOS_VERIFICADOR : TURNOS_AUTOR } : {}),
       },
     ],
   });
