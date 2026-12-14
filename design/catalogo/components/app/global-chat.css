@@ -190,6 +190,18 @@
 /* o que o chefe está fazendo agora (embaixo de tudo enquanto o projeto trabalha): blob animado pela ação, rótulo e tempo do turno */
 .gc-now { flex: none; display: flex; align-items: center; gap: var(--s-3); min-height: 40px; color: var(--ink-2); font-size: var(--fs-14); }
 .gc-now__blob { flex: none; width: 34px; height: 34px; display: grid; place-items: center; }
+/* o chefe e os agentes que trabalham agora, lado a lado; o balão diz o que cada um faz (hover ou foco) */
+.gc-now__crew { flex: none; display: flex; align-items: center; gap: var(--s-1); }
+.gchat .gc-now__ag { position: relative; flex: none; display: grid; place-items: center; border-radius: 50%; cursor: default; }
+.gchat button.gc-now__ag { cursor: pointer; }
+.gc-now__ag:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gc-now__ag:not(.is-chefe) .gc-now__blob { width: 30px; height: 30px; }
+.gc-now__say { position: absolute; z-index: 5; left: 0; bottom: calc(100% + var(--s-2)); width: max-content; max-width: 280px; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--ink); color: var(--ink-inverse); font-size: var(--fs-12); font-weight: 500; line-height: 1.35; box-shadow: var(--e2); pointer-events: none;
+  opacity: 0; transform: translateY(var(--s-1)); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
+.gc-now__say::after { content: ""; position: absolute; left: 12px; top: 100%; width: 10px; height: 10px; margin-top: -6px; border-radius: 0 0 3px 0; background: inherit; transform: rotate(45deg); }
+.gc-now__say:empty { display: none; }
+.gc-now__ag:hover .gc-now__say, .gc-now__ag:focus-visible .gc-now__say { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .gc-now__say { transition: none; } }
 .gc-now__s { color: var(--ink-3); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
 /* entidades no texto do chefe (o reset de botões do chat vale fora de .ce: devolve o visual da entidade) */
 .gchat .gm__t .ce-ent { color: var(--ink); font-weight: 600; padding: 0 2px; border-radius: 6px; vertical-align: baseline; }

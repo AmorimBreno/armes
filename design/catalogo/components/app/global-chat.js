@@ -408,7 +408,7 @@
     /* ── atividade entre as mensagens (modo real): o que as ferramentas e os agentes das bancadas fizeram, agrupado pelo horário
        (cada grupo fica depois da última mensagem anterior a ele). O último grupo, com o projeto trabalhando, fica vivo; os outros
        recolhem num resumo ("12 ações · 3 arquivos · 41 s") e mostram os arquivos do turno. ── */
-    const acts = new Map();   // chave do grupo (id da mensagem antes dele, ou "^") -> { el, trail, n, done, crews }
+    const acts = new Map();   // chave do grupo (id da mensagem antes dele, ou "^") -> { el, ck, segs, n, done, body }
     const mts = (m) => m.ts || m._lts || (m._lts = Date.now());
     const mkey = (m, i) => m.id || "i" + i;
     function groupsOf(p) {
@@ -487,26 +487,6 @@
       if (a) { const r = E.roleOf(a); return { name: E.ROLE[r][0], role: r }; }
       return { name: (snap && snap.name) || "Bancada", role: null };
     }
-    function crewOf(v, b, live, bt) {
-      const E = CE(); if (!b.agents || !b.agents.length) return;
-      const running = live && (b.state === "running" || b.state === "waiting");
-      const ids = b.agents.map((a) => a.id).join(",");
-      let c = v.crews.get(b.id);
-      if (c && (c.ids !== ids || (c.done && running))) { c.ctl.destroy(); c.el.remove(); v.crews.delete(b.id); c = null; }
-      if (!c) {
-        const host = document.createElement("div"); host.dataset.bench = b.id; v.el.querySelector("[data-crews]").appendChild(host);
-        const agents = b.agents.map((a) => { const r = E.roleOf(a); return { id: a.id, role: r, name: E.ROLE[r][0], state: E.AST[a.state] || "idle", task: a.task }; });
-        c = { ids, el: host, ctl: E.crew(host, { bench: b.name, icon: b.icon, fase: b.fase, agents }), done: false };
-        v.crews.set(b.id, c);
-      } else if (!c.done) b.agents.forEach((a) => c.ctl.set(a.id, E.AST[a.state] || "idle", a.task));
-      if (!running && !c.done) {
-        c.done = true;
-        /* como terminou: todos concluídos, algum com erro, ou parou no meio */
-        const st = b.agents.map((a) => a.state), n = st.length;
-        const label = st.some((s) => s === "error") ? "Um agente parou com erro" : st.every((s) => s === "done") ? null : n === 1 ? "1 agente parou" : n + " agentes pararam";
-        c.ctl.done({ ms: bt && bt[1] > bt[0] ? bt[1] - bt[0] : null, label });
-      }
-    }
     /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Front-end · 14 ações · 5 notas · 3 min"),
        como o Claude Code faz depois que acaba; ficam à vista o cartão dos agentes, os arquivos e as mensagens. Abre de novo com um clique. */
     let recN = 0;
@@ -528,18 +508,17 @@
       head.addEventListener("click", () => { const open = head.getAttribute("aria-expanded") !== "true"; head.setAttribute("aria-expanded", open); body.hidden = !open; });
       box.append(head, body); v.body = body;
     }
-    function dropAct(v) { v.crews.forEach((c) => c.ctl.destroy()); v.el.remove(); v.ck.remove(); }
+    function dropAct(v) { v.el.remove(); v.ck.remove(); }
     function actNode(gp, live) {
       const E = CE(); let v = acts.get(gp.key);
       if (v && v.done && live) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo
       if (!v) {
         const el = document.createElement("div"); el.className = "gm-act ce";
-        el.innerHTML = '<div class="gm-act__crews" data-crews></div><div data-trail></div><div data-files></div>';
+        el.innerHTML = '<div data-trail></div><div data-files></div>';
         const ck = document.createElement("div"); ck.className = "gm-check ce";
-        v = { el, ck, ckSig: "", segs: [], seg: null, n: 0, done: false, crews: new Map() }; acts.set(gp.key, v);
+        v = { el, ck, ckSig: "", segs: [], seg: null, n: 0, done: false }; acts.set(gp.key, v);
       }
-      v.crews.forEach((c, bid) => { if (!gp.benches.has(bid)) { c.ctl.destroy(); c.el.remove(); v.crews.delete(bid); } });   // a bancada passou para um grupo mais novo
-      gp.benches.forEach((b, bid) => crewOf(v, b, live, gp.btime.get(bid)));
+      /* os agentes não têm cartão na conversa: ficam na linha de baixo, ao lado do chefe, enquanto trabalham (paintCrew) */
       /* ações e narração na ordem: cada frase do agente abre um trecho novo de ações (como no Claude Code);
          no fim, cada trecho recolhe no seu resumo e as frases ficam à vista */
       if (gp.items.length) {
@@ -613,7 +592,7 @@
     /* ── o que o chefe está fazendo agora: embaixo de tudo (abaixo do checklist) enquanto o projeto trabalha.
        O blob do chefe anima conforme a ação (pensando, escrevendo, lendo, esperando você) e o tempo conta desde o começo do turno. ── */
     const nowEl = document.createElement("div"); nowEl.className = "gc-now ce"; nowEl.setAttribute("role", "status");
-    nowEl.innerHTML = '<span class="gc-now__blob" aria-hidden="true" data-now-blob></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>';
+    nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>';
     let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
     const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
     function whatNow(p, lt, gs) {
@@ -643,10 +622,47 @@
       if (!nowBlob && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
       if (nowBlob && nowState !== w[0]) { try { nowBlob.setState(w[0]); } catch (e) {} nowState = w[0]; }
       if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
-      if (nowTxt !== w[1]) { nowTxt = w[1]; nowEl.querySelector("[data-now-t]").textContent = w[1]; }
+      if (nowTxt !== w[1]) {
+        nowTxt = w[1]; nowEl.querySelector("[data-now-t]").textContent = w[1];
+        nowEl.querySelector("[data-now-say]").textContent = "Chefe: " + w[1];
+        nowEl.querySelector("[data-now-me]").setAttribute("aria-label", "Chefe do projeto: " + w[1]);
+      }
+      paintCrew(p);
       nowEl.querySelector("[data-now-s]").textContent = dur(Date.now() - nowT0);
     }
+    /* agentes trabalhando agora (bancadas rodando ou esperando você): um blob cada, ao lado do chefe; no hover (ou no foco)
+       o balão diz quem é e o que está fazendo; o clique abre a bancada. Quem terminou sai da linha */
+    const nowCrew = new Map(), AG_NOME = { "verificador-design": "Verificador de design", "infra-front": "Infra do front" };
+    function paintCrew(p) {
+      const E = CE(), box = nowEl.querySelector("[data-now-crew]"); if (!E) return;
+      const want = [];
+      p.benches.forEach((b) => { if (b.state === "running" || b.state === "waiting") (b.agents || []).forEach((a) => { if (a.state === "working" || a.state === "waiting") want.push({ k: b.id + "/" + a.id, b, a }); }); });
+      const keys = new Set(want.map((x) => x.k));
+      nowCrew.forEach((c, k) => { if (!keys.has(k)) { dropAg(c); nowCrew.delete(k); } });
+      want.forEach(({ k, b, a }) => {
+        const role = E.roleOf(a), r = E.ROLE[role] || E.ROLE.chefe, st = E.AST[a.state] || "idle", s = E.ST[st] || E.ST.idle;
+        let c = nowCrew.get(k);
+        if (!c) {
+          const el = document.createElement("button"); el.type = "button"; el.className = "gc-now__ag"; el.style.setProperty("--c", "var(--agent-" + r[1] + ")");
+          el.innerHTML = '<span class="gc-now__say" aria-hidden="true"></span><span class="gc-now__blob" aria-hidden="true"></span>';
+          box.appendChild(el);
+          const mount = el.querySelector(".gc-now__blob"); let blob = null;
+          if (g.ArmesAgents) { try { blob = g.ArmesAgents.create(role, { mount, size: 30, state: st, decorative: true }); } catch (e) { blob = null; } }
+          if (!blob) mount.innerHTML = E.faceHTML(role, 30);
+          el.addEventListener("click", () => AD.emit("open-tab", { projectId: p.id, id: "b:" + b.id }));
+          c = { el, blob, st }; nowCrew.set(k, c);
+        }
+        if (c.blob && c.st !== st) { try { c.blob.setState(st); } catch (e) {} }
+        c.st = st; c.el.dataset.st = st;
+        const nome = AG_NOME[a.id] || (a.id && !/^executar/.test(a.id) ? a.id.charAt(0).toUpperCase() + a.id.slice(1).replace(/-/g, " ") : r[0]);   // nó genérico do workflow: o nome do papel
+        const txt = nome + " · " + b.name + ": " + (a.task || s[1]);
+        const say = c.el.querySelector(".gc-now__say"); if (say.textContent !== txt) say.textContent = txt;
+        c.el.setAttribute("aria-label", txt + ". Abrir a bancada");
+      });
+    }
+    function dropAg(c) { if (c.blob) { try { c.blob.destroy(); } catch (e) {} } c.el.remove(); }
     function stopNow() {
+      nowCrew.forEach(dropAg); nowCrew.clear();
       nowT0 = 0; clearInterval(nowTimer); nowTimer = 0; nowTxt = ""; nowState = "";
       if (nowBlob) { try { nowBlob.destroy(); } catch (e) {} nowBlob = null; }
       nowEl.querySelector("[data-now-blob]").textContent = "";
@@ -673,7 +689,8 @@
           /* vivo: o último grupo, ou o de uma bancada que segue rodando (o chefe pode ter respondido no meio) */
           const live = busy && (k === lastKey || [...gp.benches.values()].some((b) => b.state === "running" || b.state === "waiting"));
           const el = actNode(gp, live), v = acts.get(k);
-          want.push(el); keep.add(k);
+          keep.add(k);
+          if (v.body || el.querySelector("[data-trail]").firstChild || el.querySelector("[data-files]").firstChild) want.push(el);   // sem ações nem arquivos (só a bancada no grupo): nada a mostrar
           if (v.ckSig && live) pinned = v.ck;
         };
         if (!msgs.length && !lt && !gs.size) {
