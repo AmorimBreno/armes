@@ -1183,12 +1183,14 @@ export class ProjectManager {
         b.state = "idle";
         delete b.pending;
         b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "idle", task: "Parado: o app foi fechado" } : a));
-        this.o.projects.saveBench(r.id, this.o.projects.benches(r.id).findIndex((x) => x.id === b.id), b);
+        // com evento: a tela que volta a se ligar (?after= o último que viu) recebe a mudança, e não fica com o estado velho
+        this.saveBench(r.id, b);
       }
       for (const m of this.o.projects.messages(r.id)) {
         if (m.ask && !m.ask.picked && (m.ask.kind === "permission" || m.ask.kind === "approval")) {
           m.ask.picked = "—";
-          this.o.projects.saveMessage(r.id, { ...m, t: `${m.t}\n\n_(pergunta encerrada: o app foi fechado)_` });
+          m.ask.pending = false;
+          this.saveMessage(r.id, { ...m, t: `${m.t}\n\n_(pergunta encerrada: o app foi fechado)_` });
         }
         // descoberta em fases: a pergunta e o cartão da fase não dependem da execução (que já terminou): continuam abertos
         if (m.ask && !m.ask.picked && (m.ask.kind === "question" || m.ask.kind === "phase") && m.ask.bench) {
@@ -1199,7 +1201,7 @@ export class ProjectManager {
             b.state = "waiting";
             b.pending = { q: m.ask.q, opts: m.ask.opts, kind: m.ask.kind, ref: m.id, work: "Aguardando sua resposta" };
             b.agents = b.agents.map((a) => ({ ...a, state: "waiting", task: "Aguardando sua resposta" }));
-            this.o.projects.saveBench(r.id, i, b);
+            this.saveBench(r.id, b);
           }
         }
       }

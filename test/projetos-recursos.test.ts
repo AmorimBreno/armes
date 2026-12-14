@@ -321,6 +321,7 @@ test("reinício com execução aberta: bancada e chat voltam interrompidos, perg
   a.projects.saveMessage(p.id, { id: "perm-perm-1", from: "ai", t: "API pede permissão.", ts: Date.now(), bench: "api", ask: { q: "Permitir?", opts: ["Permitir", "Negar"], picked: null, kind: "permission", ref: "perm-1", pending: true, bench: "api" } });
   const costBefore = a.m.view(p.id).cost;
   assert.ok(Math.abs(costBefore.total - 0.0143) < 1e-9);
+  const vistoAte = Math.max(0, ...a.m.history(p.id, 0).map((e: any) => e.seq ?? 0));   // a tela viu até aqui antes da queda
   a.m.close();
 
   // o app volta: novo gerente no mesmo banco
@@ -337,6 +338,10 @@ test("reinício com execução aberta: bancada e chat voltam interrompidos, perg
   const perm = v.messages.find((x) => x.id === "perm-perm-1")!;
   assert.equal(perm.ask!.picked, "—");
   assert.match(perm.t, /o app foi fechado/);
+  // a tela que volta a se ligar com ?after= recebe o fechamento (antes ela seguia com o cartão aberto e o clique dava 409)
+  const depois = b.m.history(p.id, vistoAte);
+  assert.ok(depois.some((e: any) => e.type === "message" && e.message.id === "perm-perm-1" && e.message.ask.picked === "—"), "evento do cartão encerrado");
+  assert.ok(depois.some((e: any) => e.type === "bench" && e.bench.id === "api" && e.bench.state === "idle"), "evento da bancada parada");
   assert.ok(v.messages.some((x) => x.system && /interrompida porque o app foi fechado/.test(x.t)));
   assert.notEqual(v.status, "running");
   assert.equal(v.cost.total, costBefore.total, "custo igual: nada é cobrado de novo");

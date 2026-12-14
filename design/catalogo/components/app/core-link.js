@@ -515,8 +515,12 @@
         if (a.kind === "proposal" && r && r.editar) { a.picked = null; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); AD.emit("open-proposal", { projectId: pid, benchId: r.bench, proposalId: r.editar }); }   // Editar: o cartão fica aberto e a aba Configurar abre
         return r;
       } catch (e) {
-        a.picked = before; a.texto = beforeTxt;
+        /* 409: o núcleo já fechou essa pergunta (respondida em outro lugar, ou encerrada quando o app fechou). O cartão fecha
+           aqui também e a conversa é relida, em vez de ficar com botões que não fazem nada */
+        const fechada = e.status === 409 && /respondida|não está mais aberta|encerrada/i.test(e.message || "");
+        if (fechada) { a.picked = before || "—"; a.pending = false; } else { a.picked = before; a.texto = beforeTxt; }
         AD.emit("messages", { projectId: pid, kind: "update", msg: m });
+        if (fechada) { core.openProject(pid).catch(() => {}); return { ok: true, fechada: true }; }
         if (e.offline) setConn("down", e.message);
         throw e;
       }
