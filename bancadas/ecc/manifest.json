@@ -31,17 +31,17 @@
       "id": "02-authz-object-level-bola",
       "title": "Autorização em Nível de Objeto e Função (BOLA/IDOR & BFLA)",
       "path": "skills/02-authz-object-level-bola.md",
-      "sha256": "728345819003eb78dc04831672f0ba616a98f744cd9ef5a10ea1905006e72d0b",
-      "lines": 44,
-      "estTokens": 783
+      "sha256": "33fd653ec3a21480f70c6945a1ff9b795b1b6347270cb1d415edfff15ea4e1a3",
+      "lines": 48,
+      "estTokens": 779
     },
     {
       "id": "03-postgres-drizzle-patterns",
       "title": "Padrões Postgres/PGlite e Drizzle ORM",
       "path": "skills/03-postgres-drizzle-patterns.md",
-      "sha256": "a6a6e8f1bb1f474cf5070a79d4ba9fd2c6802b4eb2774023fde07a237f75649e",
-      "lines": 42,
-      "estTokens": 659
+      "sha256": "fa1de5219bba9701fb55442f7afb20c3a34bf8326907d87d79b7838a2a1e6b76",
+      "lines": 44,
+      "estTokens": 675
     },
     {
       "id": "04-api-security-owasp",
@@ -55,9 +55,9 @@
       "id": "05-tdd-contract-verification",
       "title": "TDD e Verificação de Contrato HTTP In-Process",
       "path": "skills/05-tdd-contract-verification.md",
-      "sha256": "864730838833c4f0358d022419764acaa1eb9512638213e8bf6e9cfb1c9019ac",
-      "lines": 40,
-      "estTokens": 699
+      "sha256": "d28f05c1337c583b5553add5034ecc7571f6dd8d763390468827719f8d5701c1",
+      "lines": 42,
+      "estTokens": 828
     },
     {
       "id": "06-error-handling-observability",
@@ -71,17 +71,17 @@
       "id": "07-safe-db-migrations",
       "title": "Migrações Seguras de Banco de Dados (Expand-and-Contract)",
       "path": "skills/07-safe-db-migrations.md",
-      "sha256": "2374fca31a18de832dfc795da930d6b01e01a8dac00ff5a739977b8fdfd4e747",
-      "lines": 37,
-      "estTokens": 673
+      "sha256": "4c0941323ee9edf1dd479af82d160b8e0920e4c25997135694d4b5db873b80ed",
+      "lines": 48,
+      "estTokens": 790
     },
     {
       "id": "08-code-review-anti-slop",
       "title": "Revisão de Código Anti-Slop Baseada em Contraexemplo",
       "path": "skills/08-code-review-anti-slop.md",
-      "sha256": "d2c5c85885e6c8834f74953358a03ef9e153908fd08d206b6debefaf62d76b61",
+      "sha256": "22642bb92ccff3d2929e9b3fd72e9298e496f2bcf196fb423561aa07fbc46b37",
       "lines": 46,
-      "estTokens": 722
+      "estTokens": 768
     },
     {
       "id": "09-madr-evolutionary-arch",

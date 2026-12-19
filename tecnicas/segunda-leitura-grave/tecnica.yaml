@@ -1,0 +1,12 @@
+# Técnica [MEDIR] da Onda 3 (VERI-22): segunda leitura de refutação somente para achado grave.
+# Permanece desligada por padrão até medição de falso rejeite e revocação nos dois braços.
+id: segunda-leitura-grave
+tipo: verificador
+versao: 1
+nome: Segunda leitura de refutação para achado grave
+descricao: Submete apenas achados graves a tentativa de refutação ancorada em arquivo:linha do pacote, sem criar achados novos e sem disparar para importante ou menor. Técnica [MEDIR] desligada por padrão (VERI-22).
+autor: Armes
+ativa: false
+escopo: [bancada]
+regra: Selecionar somente achados graves para refutação; só derrubar um achado grave com refutação ancorada em arquivo:linha existente no pacote; nunca criar achados novos nem tocar importante ou menor.
+maxTentativas: 1

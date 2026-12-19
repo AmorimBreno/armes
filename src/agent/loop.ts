@@ -89,6 +89,8 @@ export interface ToolOutput {
   text: string;
   images?: ImageContent[];
   encerrar?: boolean;
+  /** se true junto com `encerrar`, aplica verifyBeforeStop/review quando houver arquivos alterados não verificados (INC-20) */
+  verificarAntesDeEncerrar?: boolean;
 }
 
 export interface AgentLoopHooks {
@@ -311,6 +313,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     if (after) { stop("stopped", after); break; }
     let failedSig = "";
     let encerrar = false;
+    let encerrarVerificar = false;
     for (const c of calls) {
       if (o.signal?.aborted) break;
       r.toolCalls++;
@@ -319,7 +322,10 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       const got = await h.exec(c, o.signal);
       const rich = typeof got === "string" ? undefined : got;
       let out = typeof got === "string" ? got : got.text;
-      if (rich?.encerrar) encerrar = true;
+      if (rich?.encerrar) {
+        encerrar = true;
+        if (rich.verificarAntesDeEncerrar) encerrarVerificar = true;
+      }
       h.onToolEnd?.(c, out, Date.now() - ts);
       if (o.verifyResult) {
         const { path = "", command = "" } = c.arguments as { path?: string; command?: string };
@@ -344,8 +350,39 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       age.set(msgs.length - 1, turn);
     }
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
-    // a ferramenta pediu para encerrar (ex.: perguntou ao usuário): termina aqui, sem outro turno do modelo
-    if (encerrar) { stop("done", "encerrado pela ferramenta"); h.onCheckpoint?.({ turn: turn + 1, messages: msgs }); break; }
+    // a ferramenta pediu para encerrar (ex.: perguntou ao usuário ou concluiu a fase)
+    if (encerrar) {
+      if (encerrarVerificar) {
+        const pending = o.verifyResult ? lastTest === null : dirty;
+        const failed = o.verifyResult ? lastTest === false : lastBashFailed;
+        if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || failed)) {
+          nudges++;
+          msgs.push({
+            role: "user",
+            content: pending
+              ? "Você alterou arquivos depois do último comando. Antes de encerrar, rode os testes (ou o comando de verificação do projeto) e confirme o resultado; se falhar, corrija e rode de novo."
+              : "O último comando terminou com erro. Não encerre ainda: leia a saída, corrija a causa e rode de novo até passar.",
+            timestamp: Date.now(),
+          });
+          h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
+          continue;
+        }
+        const feedback = await h.review?.().catch((e) => {
+          if (!(e instanceof AgentLoopError)) throw e;
+          r.apiErrorCostUsd += e.partial.costUsd + e.partial.apiErrorCostUsd;
+          throw new AgentLoopError(e.message, r, e);
+        });
+        if (feedback) {
+          lastTest = null; dirty = true; nudges = 0;
+          msgs.push({ role: "user", content: feedback, timestamp: Date.now() });
+          h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
+          continue;
+        }
+      }
+      stop("done", "encerrado pela ferramenta");
+      h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
+      break;
+    }
     if (o.pruneKeep) {
       const tokens = msgs.reduce((s, m) => s + est(JSON.stringify(m)), 0);
       if (tokens > o.pruneAboveTokens) {

@@ -14,9 +14,9 @@
      A lista de etapas do projeto (Escopo, uma por bancada, Integração, Entrega) não é guardada à mão: o estado de cada etapa de
      bancada vem do estado da própria bancada (concluída = feita; andando ou esperando você = em andamento; não iniciada = a fazer).
      Assim a aba Resumo e a bancada nunca se contradizem, mesmo depois de responder uma pergunta pendente. */
-  const BENCH_TO_STEP = { done: "done", running: "now", waiting: "now", idle: "todo" };
+  const BENCH_TO_STEP = { done: "done", running: "now", waiting: "now", idle: "todo", nao_se_aplica: "done" };
   function stepsOf(p, spec) {
-    const bs = p.benches || [], started = bs.some((b) => b.state !== "idle"), allDone = bs.length > 0 && bs.every((b) => b.state === "done");
+    const bs = p.benches || [], started = bs.some((b) => b.state !== "idle" && b.state !== "nao_se_aplica"), allDone = bs.length > 0 && bs.every((b) => b.state === "done" || b.state === "nao_se_aplica");
     return spec.map((x, i) => {
       if (x.b) { const b = bs.find((k) => k.id === x.b); return { n: x.n, s: b ? BENCH_TO_STEP[b.state] || "todo" : x.s, b: x.b }; }
       if (x.s === "done") return { n: x.n, s: "done" };
@@ -79,8 +79,49 @@
     delete f.vistos[k]; f.vistos[k] = v; filaGravar();   // reinsere: as chaves mais antigas são as primeiras a sair
   }
 
+  /* ───────── plataformas evolutivas e Design System compartilhado ───────── */
+  const PLATAFORMAS = [
+    { id: "web-desktop", rotulo: "Web (computador)", curto: "Web desktop", icone: "monitor", visual: true, desc: "Aplicação web focada em tela de computador." },
+    { id: "web-responsivo", rotulo: "Web responsivo", curto: "Web responsivo", icone: "layout", visual: true, desc: "Site ou app web adaptado para computador e celular." },
+    { id: "mobile", rotulo: "Celular", curto: "Celular", icone: "bookmark", visual: true, desc: "Aplicativo nativo ou híbrido para celular." },
+    { id: "desktop", rotulo: "Desktop", curto: "Desktop", icone: "server", visual: true, desc: "Aplicativo instalável para Windows, macOS ou Linux." },
+    { id: "hardware", rotulo: "Hardware", curto: "Hardware", icone: "code", visual: false, desc: "Esquemático, placa (PCB) e firmware." },
+  ];
+  const PLAT_MAP = Object.fromEntries(PLATAFORMAS.map((x) => [x.id, x]));
+  function temDesignSystemCompartilhado(list) {
+    return (list || []).filter((id) => PLAT_MAP[id] && PLAT_MAP[id].visual).length >= 2;
+  }
+  function tipoPrimarioDasPlataformas(list) {
+    const u = (list || []).filter((id) => PLAT_MAP[id]);
+    if (u.length && u.every((x) => x === "hardware")) return "hardware";
+    if (u.length && u.every((x) => x === "mobile")) return "mobile";
+    return "web";
+  }
+  function bancadasParaPlataformas(list, incluirProduto) {
+    const u = (list || []).filter((id) => PLAT_MAP[id]);
+    const inc = incluirProduto !== false;
+    if (!u.length) return [{ id: "produto", name: "Produto", icon: "sparkle", def: "produto" }];
+    const out = [];
+    if (inc) out.push({ id: "produto", name: "Produto", icon: "sparkle", def: "produto" });
+    const vis = u.filter((id) => PLAT_MAP[id].visual);
+    if (vis.length) {
+      const soMob = vis.length === 1 && vis[0] === "mobile";
+      out.push({ id: soMob ? "interface" : "front-end", name: soMob ? "Interface" : "Front-end", icon: "layout", def: "front-end" });
+      out.push({ id: "banco-de-dados", name: "Banco de dados", icon: "database", def: "banco-de-dados" });
+      out.push({ id: "api", name: "API", icon: "api", def: "api" });
+      if (u.includes("mobile")) out.push({ id: "publicacao", name: "Publicação", icon: "cloud", def: "publicacao" });
+    }
+    if (u.includes("hardware")) {
+      out.push({ id: "esquematico", name: "Esquemático", icon: "file", def: "esquematico" });
+      out.push({ id: "placa", name: "Placa", icon: "server", def: "placa" });
+      out.push({ id: "firmware", name: "Firmware", icon: "code", def: "firmware" });
+    }
+    return out;
+  }
+
   const store = {
     artefatosNaFila, artefatoVisto,
+    PLATAFORMAS, PLAT_MAP, temDesignSystemCompartilhado, tipoPrimarioDasPlataformas, bancadasParaPlataformas,
     projects, on, off, emit, uid, account, usageOf, benchSet, trackSteps, draft,
     current: null,
     get(id) { return projects.find((p) => p.id === id) || null; },

@@ -1,6 +1,8 @@
 # Handoff: do Antigravity para o Claude Code (2026-12-08)
 
-Branch: `base-harness` (commit direto, sem force, sem push na `main`). Este arquivo diz o que o Antigravity deixou, o que falta, a ordem sugerida e como rodar e medir. Leia junto com `HANDOFF.md`, `HANDOFF-PROGRESSO.md` e `DIVISAO-CONTAS.md`. O `README.md` descreve o estado geral e os números medidos.
+> **Nota (histórico / regra de git atualizada — D1):** registro histórico de 2026-12-08 (os arquivos citados já foram integrados em `src/workbench/` e testados). **O branch ativo confirmado pelo dono é `main`** (a antiga regra de commit na `base-harness` não vale mais). O plano vigente está em [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
+
+Este arquivo documenta o que o Antigravity deixou em 2026-12-08, o que faltava naquela data, a ordem sugerida e como rodar e medir. Leia junto com `README.md` e `docs/PLANO-FLUXO-DESENVOLVIMENTO.md`.
 
 ## 1. O que veio do Antigravity (e está neste commit)
 

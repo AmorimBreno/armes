@@ -18,6 +18,7 @@
     "app": "npm run build && electron .",
     "test": "tsx --test test/*.test.ts",
     "seed:armes": "tsx tools/seed-armes/importar.ts",
+    "tecnicas:stocktake": "tsx scripts/stocktake-tecnicas.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit"
   },
   "dependencies": {

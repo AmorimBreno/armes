@@ -82,6 +82,7 @@
     const live = !!(AD.live && AD.core && AD.core.call);
     let tab = TABS.some((t) => t[0] === (opts && opts.tab)) ? opts.tab : "modelos";
     let data = null, dead = false, busy = false;
+    let licoes = null, stocktake = null;
     const open = { where: null, rm: null, met: null };   // editor aberto (skill), confirmação de remoção, métricas abertas
     const metCache = {};
     el.classList.add("sv");
@@ -92,7 +93,17 @@
       if (!live) { el.innerHTML = `<div class="sv-body"><p class="sv-load">Sem ligação com o núcleo do Armes: a configuração não pôde ser carregada.</p></div>`; return; }   // sem dados de exemplo no app
       try { data = await call("GET", "/api/settings"); }
       catch (e) { if (dead) return; el.innerHTML = `<div class="sv-body"><div class="sec"><p class="sv-err" role="alert">${ico("warning", 16)}<span>${esc(e.message || "Não consegui ler a configuração do núcleo.")}</span></p><div class="acts"><button type="button" data-act="retry">Tentar de novo</button></div></div></div>`; return; }
-      if (!dead) paint();
+      if (!dead) {
+        paint();
+        if (tab === "tecnicas" && live) loadTecnicasExtras();
+      }
+    }
+    async function loadTecnicasExtras() {
+      if (!live || dead) return;
+      try {
+        const r = await call("GET", "/api/tecnicas/licoes");
+        if (!dead) { licoes = Array.isArray(r && r.licoes) ? r.licoes : []; paint(); }
+      } catch (e) { /* opcional */ }
     }
 
     /* redesenha mantendo o foco no mesmo controle (data-k) */
@@ -195,8 +206,16 @@
           <td>${sw(t.ativa, (t.ativa ? "Desligar" : "Ligar") + " a técnica " + t.nome, `data-act="tec-on" data-id="${id}" data-k="tec-${id}"`, !live)}</td><td><button type="button" class="sv-link" data-act="met" data-id="${id}" data-k="met-${id}" aria-expanded="${isOpen}">${isOpen ? "Fechar" : "Métricas"}</button></td></tr>
           ${isOpen ? `<tr class="sv-det"><td colspan="8">${live ? metRows(metCache[t.id]) : metRows({ amostras: m.amostras, porVersao: [Object.assign({ versao: t.versao }, m)], porModelo: m.amostras ? [Object.assign({ modelo: "anthropic/claude-sonnet-5.5" }, m)] : [] })}</td></tr>` : ""}`;
       }).join("");
-      return `<section class="sec" aria-labelledby="sv-h-tc"><div class="row"><div><h2 id="sv-h-tc">Técnicas</h2><p class="sub">Peças que melhoram o sistema: skills, perfis de agente, ferramentas, verificadores e fluxos. Para acrescentar uma, solte a pasta dela em <span class="mono">tecnicas/</span> na pasta de dados do Armes e recarregue. Cada execução mede custo, sucesso e turnos de cada técnica ativa.</p></div><div class="acts"><button type="button" data-act="reload" data-k="reload"${ro}>${ico("retry", 16)} Recarregar</button></div></div>${issues}
-        <div class="sv-scroll"><table class="tbl sv-tt"><thead><tr><th scope="col">Técnica</th><th scope="col">Tipo</th><th scope="col" class="num">Versão</th><th scope="col" class="num">Execuções</th><th scope="col" class="num">Sucesso</th><th scope="col" class="num">Custo médio</th><th scope="col">Ativa</th><th scope="col"><span class="hz-sr">Métricas</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+      const VER_STOCK = { manter: "Manter", melhorar: "Melhorar", atualizar: "Atualizar", aposentar: "Aposentar", fundir: "Fundir", nao_medido: "Não medido" };
+      const stHtml = stocktake ? `<div class="sv-met" style="margin-top:var(--s-4)"><h3>Inventário de técnicas (${stocktake.total} itens${stocktake.semDisparo60d ? ` · ${stocktake.semDisparo60d} sem uso há 60+ dias` : ""})</h3><p class="sv-mute">Relatório somente leitura. Nenhum arquivo é alterado sem sua aprovação.</p><div class="sv-scroll"><table class="tbl sv-mt"><thead><tr><th scope="col">Técnica</th><th scope="col" class="num">Amostras</th><th scope="col">Sugestão</th><th scope="col">Motivo</th></tr></thead><tbody>${(stocktake.itens || []).map((it) => `<tr><td><strong>${esc(it.nome)}</strong> <small class="mono sv-mute">${esc(it.id)}</small></td><td class="num">${it.amostras}</td><td><span class="tag">${esc(VER_STOCK[it.veredito] || it.veredito)}</span></td><td>${esc(it.motivo)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
+      const licList = Array.isArray(licoes) ? licoes : [];
+      const licPendentes = licList.filter((l) => l.status === "pendente");
+      const licRows = licList.length
+        ? `<ul class="rows sv-list">${licList.map((l) => `<li class="sv-item"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(l.titulo)} <span class="tag">${l.status === "aprovada" ? "Aprovada" : l.status === "rejeitada" ? "Rejeitada" : "Pendente"}</span></strong><p>${esc(l.regra)}</p><small class="sv-mute">${l.ocorrencias} ocorrências · destino: ${l.destino === "checklist_juiz" ? "Checklist do revisor" : "Descrição da ferramenta"}</small></div>${l.status === "pendente" ? `<div class="acts"><button type="button" class="is-primary" data-act="lic-ok" data-id="${esc(l.id)}"${ro}>Aprovar</button><button type="button" data-act="lic-no" data-id="${esc(l.id)}"${ro}>Rejeitar</button></div>` : ""}</div></li>`).join("")}</ul>`
+        : `<p class="sv-mute">Nenhuma lição sugerida ainda. Itens que se repetem 3 ou mais vezes aparecem aqui para sua aprovação.</p>`;
+      return `<section class="sec" aria-labelledby="sv-h-tc"><div class="row"><div><h2 id="sv-h-tc">Técnicas</h2><p class="sub">Peças que melhoram o sistema: skills, perfis de agente, ferramentas, verificadores e fluxos. Para acrescentar uma, solte a pasta dela em <span class="mono">tecnicas/</span> na pasta de dados do Armes e recarregue. Cada execução mede custo, sucesso e turnos de cada técnica ativa.</p></div><div class="acts"><button type="button" data-act="stocktake" data-k="stocktake"${ro}>${ico("list", 16)} Inventário</button><button type="button" data-act="reload" data-k="reload"${ro}>${ico("retry", 16)} Recarregar</button></div></div>${issues}
+        <div class="sv-scroll"><table class="tbl sv-tt"><thead><tr><th scope="col">Técnica</th><th scope="col">Tipo</th><th scope="col" class="num">Versão</th><th scope="col" class="num">Execuções</th><th scope="col" class="num">Sucesso</th><th scope="col" class="num">Custo médio</th><th scope="col">Ativa</th><th scope="col"><span class="hz-sr">Métricas</span></th></tr></thead><tbody>${rows}</tbody></table></div>${stHtml}</section>
+        <section class="sec" aria-labelledby="sv-h-lic"><div class="row"><div><h2 id="sv-h-lic">Lições sugeridas${licPendentes.length ? ` (${licPendentes.length})` : ""}</h2><p class="sub">Sinais recorrentes de ajustes e revisões. Nada muda o comportamento do Armes antes de você aprovar aqui; rejeitar impede a mesma sugestão de voltar.</p></div><div class="acts"><button type="button" data-act="lic-sync" data-k="lic-sync"${ro}>${ico("retry", 16)} Atualizar sinais</button></div></div>${licRows}</section>`;
     }
 
     const VIEWS = { modelos: viewModelos, skills: viewSkills, ferramentas: viewTools, tecnicas: viewTecnicas };
@@ -318,6 +337,16 @@
       } else if (a === "reload") {
         const r = await act(() => call("POST", "/api/tecnicas/reload"), (x) => `Técnicas recarregadas: ${x.tecnicas.length}${x.issues.length ? `, ${x.issues.length} recusada${x.issues.length > 1 ? "s" : ""}` : ""}.`, b);
         if (r) { Object.keys(metCache).forEach((k) => delete metCache[k]); await reread(); paint(); }
+      } else if (a === "stocktake") {
+        const r = await act(() => call("GET", "/api/tecnicas/stocktake"), (x) => `Inventário gerado: ${x.relatorio.total} técnicas analisadas.`, b);
+        if (r && r.relatorio) { stocktake = r.relatorio; paint(); }
+      } else if (a === "lic-sync") {
+        const r = await act(() => call("POST", "/api/tecnicas/licoes/sincronizar", {}), (x) => `Sinais atualizados (${(x.criadas || []).length} nova(s) proposta(s)).`, b);
+        if (r) { await loadTecnicasExtras(); }
+      } else if (a === "lic-ok" || a === "lic-no") {
+        const dec = a === "lic-ok" ? "aprovar" : "rejeitar";
+        const r = await act(() => call("POST", "/api/tecnicas/licoes/" + encodeURIComponent(id) + "/decidir", { decisao: dec }), dec === "aprovar" ? "Lição aprovada." : "Lição rejeitada e silenciada.", b);
+        if (r) { await loadTecnicasExtras(); }
       }
     }
     function onKey(e) {
@@ -329,7 +358,7 @@
     load();
     return {
       el,
-      setTab(t) { if (!VIEWS[t]) return; tab = t; open.where = open.rm = open.met = null; paint(); },
+      setTab(t) { if (!VIEWS[t]) return; tab = t; open.where = open.rm = open.met = null; paint(); if (t === "tecnicas" && live && licoes === null) loadTecnicasExtras(); },
       destroy() { dead = true; el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
     };
   }

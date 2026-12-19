@@ -1,10 +1,11 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { policyForMode } from "../agent/permissions.js";
 import { profileTools } from "../agent/profile.js";
 import { toolsOf } from "../core/tool-events.js";
 import { PERMISSION_MODES, TOOL_NAMES, type ArmesConfig, type Role, type Tier, type ToolName } from "../core/types.js";
 import { inferRole, profilesOf } from "../providers/index.js";
 import { basePriceTable, mergePriceTable, type PriceTable } from "../providers/pricing.js";
+import { podePromoverTecnica } from "../tecnicas/ledger.js";
 import { MetricStore, type Medicao } from "../tecnicas/metricas.js";
 import { ID_TECNICA, TecnicaRegistry, tiposTecnica, type Escopo, type Tecnica } from "../tecnicas/registry.js";
 import { PAPEL_PADRAO, type AgenteDef, type BancadaDef, type PapelBancada, type PromptOpts } from "../workbench/bancada.js";
@@ -243,7 +244,7 @@ export class Ajustes {
     for (const t of this.registry.list()) {
       let on: boolean;
       if (t.tipo === "skill") on = skillIds.includes(t.id);
-      else if (lig && TIPOS_POR_BANCADA.includes(t.tipo)) on = lig.has(t.id) || (!tiposLigados.has(t.tipo) && PADRAO_GLOBAL.includes(t.tipo) && this.ativa(t) && t.escopo.includes(escopo)) || (t.tipo === "verificador" && !tiposLigados.has(t.tipo) && this.ativa(t) && t.escopo.includes(escopo));
+      else if (lig && TIPOS_POR_BANCADA.includes(t.tipo)) on = lig.has(t.id) || (!tiposLigados.has(t.tipo) && PADRAO_GLOBAL.includes(t.tipo) && this.ativa(t) && t.escopo.includes(escopo));
       else on = this.ativa(t) && t.escopo.includes(escopo);
       if (on) out.push({ id: t.id, versao: t.versao });
     }
@@ -552,12 +553,18 @@ export class Ajustes {
     return this.skillView(t);
   }
 
-  /** PATCH /api/tecnicas/:id `{ ativa }` (skills: mesmo efeito de PATCH /api/settings/skills/:id). */
+  /** PATCH /api/tecnicas/:id `{ ativa, promover? }` (ECON-12: promover técnica embutida exige ledger completo). */
   patchTecnica(id: string, body: Record<string, unknown>) {
     const t = this.registry.get(id);
     if (!t) throw new AjustesError("técnica não encontrada", 404);
-    const extra = Object.keys(body).filter((k) => k !== "ativa");
+    const extra = Object.keys(body).filter((k) => k !== "ativa" && k !== "promover");
     if (extra.length || typeof body.ativa !== "boolean") throw new AjustesError("envie { ativa: true | false }");
+    if (body.promover === true && t.origem === "embutida" && t.pasta) {
+      const ver = podePromoverTecnica(t.pasta, String(t.versao));
+      if (!ver.pode) {
+        throw new AjustesError(`não é possível promover técnica embutida sem ledger completo: ${ver.motivos.join("; ")}`, 409);
+      }
+    }
     if (t.tipo === "skill") this.patchSkill(id, { ativa: body.ativa });
     else {
       const next = this.settings();

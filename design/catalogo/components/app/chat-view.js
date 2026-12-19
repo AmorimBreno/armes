@@ -14,12 +14,20 @@
   const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
   const GHOST_MS = 60;   // tempo da cópia da aba fechada; as vizinhas esperam esse tempo para deslizar
 
-  const BSTATE = { running: ["running", "Em andamento"], done: ["done", "Concluída"], waiting: ["waiting", "Aguardando você"], idle: ["draft", "Não iniciada"], paused: ["paused", "Pausada"], same: ["done", "Concluída sem alterações"] };
-  const ST_LBL = { done: "concluída", now: "em andamento", paused: "pausada", todo: "não iniciada" };
-  /* estado exibido da bancada, derivado do estado do núcleo E do progresso: parada (idle) com passos feitos é "Pausada", não "Não iniciada";
-     todos os passos feitos é "Concluída"; concluída sem gravar nada (semAlteracoes) diz isso. Vale para cartão, régua, aba e aria-label. */
+  const BSTATE = {
+    running: ["running", "Rodando"],
+    done: ["done", "Concluída"],
+    waiting: ["waiting", "Esperando você"],
+    idle: ["draft", "Parada"],
+    paused: ["paused", "Parada"],
+    nao_se_aplica: ["skipped", "Não se aplica"],
+    same: ["done", "Concluída sem alterações"],
+  };
+  const ST_LBL = { done: "concluída", now: "em andamento", paused: "parada", todo: "parada" };
+  /* estado exibido da bancada unificado (rodando | esperando você | parada | concluída | não se aplica). */
   function bview(b) {
     const d = b.progress ? b.progress.done : 0, n = b.progress ? b.progress.total : 0;
+    if (b.state === "nao_se_aplica") return BSTATE.nao_se_aplica;
     if (b.state === "running") return BSTATE.running;
     if (b.state === "waiting") return BSTATE.waiting;
     if (b.state === "done" || (n > 0 && d >= n)) return b.semAlteracoes ? BSTATE.same : BSTATE.done;
@@ -27,7 +35,7 @@
     return BSTATE[b.state] || BSTATE.idle;
   }
   /* estado da etapa da régua: a etapa com bancada segue a bancada; sem bancada, o do núcleo */
-  const stepState = (s, b) => { if (!b) return s; const v = bview(b); return v === BSTATE.done || v === BSTATE.same ? "done" : v === BSTATE.running || v === BSTATE.waiting ? "now" : v === BSTATE.paused ? "paused" : "todo"; };
+  const stepState = (s, b) => { if (!b) return s; const v = bview(b); return v === BSTATE.done || v === BSTATE.same || v === BSTATE.nao_se_aplica ? "done" : v === BSTATE.running || v === BSTATE.waiting ? "now" : v === BSTATE.paused ? "paused" : "todo"; };
   const ACT = { working: ["code", "down", "programando"], thinking: ["search", "look", "pesquisando"], waiting: ["moon", "sleep", "dormindo, esperando outro agente"], ask: ["chat", "alert", "esperando você"], idle: ["moon", "sleep", "parado"], done: ["check", "sleep", "terminou"] };
   const KIND_LBL = { architecture: "Arquitetura", flow: "Fluxo", graph: "Plano" };
   const SUBS = { Escopo: ["Entender o pedido", "Definir o tipo de projeto", "Fechar o escopo inicial", "Aprovar com você"], Integração: ["Ligar as bancadas", "Rodar o fluxo completo", "Corrigir o que quebrou"], Entrega: ["Revisão final", "Empacotar os arquivos", "Publicar"] };
@@ -75,7 +83,7 @@
     el.classList.add("cv");
     const sideId = uid("side");
     el.innerHTML = `
-      <section class="cv-col cv-col--chat" aria-label="Chat com o chefe do projeto"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-chat" data-chat></div></section>
+      <section class="cv-col cv-col--chat" aria-label="Chat com o chefe do projeto"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-trust" data-trust-bar hidden role="status"><span>Pasta existente em modo somente leitura. Confirme confiança para permitir edições e comandos.</span><button type="button" data-trust-ok>Confirmar confiança</button></div><div class="cv-chat" data-chat></div></section>
       <div class="cv-split" role="separator" aria-orientation="vertical" aria-controls="${sideId}" aria-label="Largura do painel" tabindex="0" title="Arraste para mudar a largura do painel" data-split></div>
       <section class="cv-col cv-col--side" id="${sideId}" aria-label="Painel do projeto" data-side>
         <div class="cv-tabsbar"><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do painel" data-tabs></div></div><button class="cv-hide" type="button" data-hide aria-label="Fechar o painel" title="Fechar o painel (as abas continuam abertas)">${ico("close", 16)}</button></div>
@@ -124,6 +132,14 @@
     }
     function syncTools() {
       el.querySelectorAll("[data-open]").forEach((b) => b.setAttribute("aria-pressed", String(panelOpen && active === b.dataset.open)));
+      const dn = el.querySelector("[data-dec-n]");
+      if (dn) {
+        const cnt = (P && P.suposicoesNaoRevisadas) || 0;
+        dn.textContent = cnt > 0 ? String(cnt) : "";
+        dn.hidden = cnt <= 0;
+      }
+      const tb = el.querySelector("[data-trust-bar]");
+      if (tb) tb.hidden = !(P && P.pastaExterna && P.pastaConfiavel === false);
       const tg = el.querySelector("[data-toggle]"); if (!tg) return;
       const n = tabs.length;
       tg.hidden = !n;
@@ -145,8 +161,8 @@
       /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
       const tools = document.createElement("div");
       tools.className = "cv-tools"; tools.setAttribute("role", "group"); tools.setAttribute("aria-label", "Abrir no painel da direita");
-      /* Resumo e Arquivos num controle segmentado; o botão do painel fica à parte, só ícone, com a contagem de abas num selo */
-      tools.innerHTML = `<div class="cv-seg"><button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Etapas e bancadas do projeto">${ico("project", 16)}<span class="cv-tool__l">Resumo</span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span class="cv-tool__l">Arquivos</span></button></div><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-tool__n" data-n aria-hidden="true"></span></button>`;
+      /* Resumo | Decisões | Arquivos | Git num controle segmentado; o botão do painel fica à parte, só ícone, com a contagem de abas num selo */
+      tools.innerHTML = `<div class="cv-seg"><button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Visão geral, etapas e bancadas do projeto">${ico("project", 16)}<span class="cv-tool__l">Resumo</span></button><button class="cv-tool" type="button" data-open="decisions" aria-pressed="false" title="Decisões e suposições do projeto">${ico("list", 16)}<span class="cv-tool__l">Decisões</span><span class="cv-tool__badge" data-dec-n hidden></span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span class="cv-tool__l">Arquivos</span></button><button class="cv-tool" type="button" data-open="git" aria-pressed="false" title="Branches, alterações e commits Git">${ico("code", 16)}<span class="cv-tool__l">Git</span></button></div><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-tool__n" data-n aria-hidden="true"></span></button>`;
       const head = box.querySelector(".gc-head");
       if (head) head.appendChild(tools); else { tools.classList.add("cv-tools--top"); box.parentNode.insertBefore(tools, box); }
     })();
@@ -193,6 +209,8 @@
       });
       if (!t.built) { t.built = true; build(t); }
       else if (t.kind === "bench") renderBench(t);
+      else if (t.kind === "decisions" && t.refresh) t.refresh();
+      else if (t.kind === "git" && t.git && t.git.refresh) t.git.refresh();
       if (t.kind === "file") revealInTree(t.path);
       const b = tabBtn(t);
       /* abrir/ativar uma aba mostra o painel (na montagem, só se ele estava aberto) */
@@ -204,6 +222,7 @@
     function closeTab(id) {
       const i = tabs.findIndex((x) => x.id === id), t = tabs[i]; if (!t || !t.closable) return;
       if (t.embed && t.embed.destroy) t.embed.destroy();
+      if (t.git && t.git.destroy) t.git.destroy();
       if (t.code) t.code.destroy();
       if (t.closeSc) t.closeSc(false);
       const wasActive = active === id, w = tabBtn(t).parentNode;
@@ -257,6 +276,8 @@
     /* ── construção dos painéis ── */
     function build(t) {
       if (t.kind === "summary") renderSummary(t);
+      else if (t.kind === "decisions") renderDecisions(t);
+      else if (t.kind === "git") renderGit(t);
       else if (t.kind === "tree") {
         t.panel.classList.add("cv-panel--tree");
         t.panel.innerHTML = `<div class="cv-files"></div>`;   // sem título: a aba já diz "Arquivos"
@@ -364,8 +385,14 @@
       host.querySelector("pre").textContent = text;
     }
 
-    /* Resumo: etapas + bancadas */
+    /* Resumo: visão geral (plataformas, nível de verificação, autonomia, custo) + etapas + bancadas */
     function renderSummary(t) {
+      const usd = (n) => "US$ " + (+n || 0).toFixed(AD.live && n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
+      const NIVEIS = [
+        ["economica", "Econômica", "Checagens essenciais e menor custo"],
+        ["equilibrada", "Equilibrada", "Qualidade e custo balanceados"],
+        ["forte", "Forte", "Conferência independente a cada tarefa"],
+      ];
       /* a etapa que tem bancada (s.b) lê estado, passos e progresso da bancada: os dois lugares nunca se contradizem */
       const calcSteps = () => P.steps.map((s, i) => {
         const b = s.b && P.benches.find((x) => x.id === s.b), subs = b ? b.steps.map((q) => q.t) : (SUBS[s.n] || GENERIC);
@@ -377,21 +404,64 @@
       let steps = calcSteps();
       const hid = uid("hs");
       t.panel.innerHTML = `<div class="cv-sum">
+        <section class="cv-card cv-ov" aria-label="Visão geral do projeto" data-ov></section>
         <section class="cv-card cv-card--steps" aria-labelledby="${hid}"><h2 class="hz-sr cv-sr" id="${hid}">Etapas</h2><ol class="cv-steps" data-steps>${rowHTML(steps)}</ol>
           <div class="cv-stepcard" role="group" aria-label="Status da etapa" tabindex="-1" inert data-sc></div></section>
         <section class="cv-sec"><div class="cv-sechead"><h2>Bancadas${AD.live ? "" : ' <span class="tag tag--mock">mock</span>'}</h2>${AD.core && AD.core.addBench ? `<button class="cv-addb" type="button" data-addb aria-expanded="false" aria-controls="${hid}-add">${ico("plus", 16)}<span>Adicionar bancada</span></button>` : ""}</div>
           <div class="cv-addpick" id="${hid}-add" role="group" aria-label="Bancadas da biblioteca que servem para este projeto" hidden data-addpick></div><div class="cv-bgrid" data-bgrid></div></section></div>`;
+      const ovEl = t.panel.querySelector("[data-ov]");
       const grid = t.panel.querySelector("[data-bgrid]"), stepsEl = t.panel.querySelector("[data-steps]");
       const sc = t.panel.querySelector("[data-sc]"), box = t.panel.querySelector(".cv-card--steps"); let opener = null, flip = null;
       const isOpen = () => sc.classList.contains("is-open");
+      const overviewHTML = () => {
+        const pm = AD.PLAT_MAP || {};
+        const pls = Array.isArray(P.plataformas) ? P.plataformas : [];
+        const platChips = pls.length
+          ? pls.map((id) => `<span class="cv-chip">${ico((pm[id] && pm[id].icone) || "monitor", 13)}${esc((pm[id] && pm[id].curto) || id)}</span>`).join("")
+          : '<span class="cv-chip is-muted">Plataformas a definir</span>';
+        const dsChip = P.designSystemCompartilhado ? `<span class="cv-chip is-accent">${ico("sparkle", 13)}Design System compartilhado</span>` : "";
+        const nv = P.verificacao || "equilibrada";
+        const auto = P.autonomia || {};
+        const openCards = (P.messages || []).filter((m) => m.ask && !m.ask.picked && m.ask.kind !== "menu").length;
+        const filaQ = Array.isArray(P.filaPerguntas) ? P.filaPerguntas.length : 0;
+        const supN = P.suposicoesNaoRevisadas || 0;
+        const costTxt = P.cost && typeof P.cost.total === "number" ? usd(P.cost.total) : "US$ 0,00";
+        const ciclo = P.ciclo || null;
+        const faltaTxt = ciclo && Array.isArray(ciclo.faltas) && ciclo.faltas.length ? ciclo.faltas[0] : "";
+        const cicloBar = ciclo && ciclo.rotulo
+          ? `<div class="cv-ciclo${P.entregueEm ? " is-done" : ""}">
+              <span class="cv-ciclo__st">${ico(P.entregueEm ? "check" : "sparkle", 13)}<span>Etapa: <b>${esc(ciclo.rotulo)}</b></span></span>
+              ${faltaTxt ? `<span class="cv-ciclo__falta">${esc(faltaTxt)}</span>` : ""}
+              ${AD.live && AD.core && AD.core.integracao && !P.entregueEm ? `<span class="cv-ciclo__acts">${!P.integracaoOk ? '<button type="button" class="cv-mini" data-ciclo-act="integracao">Integrar</button>' : ""}${P.integracaoOk && !P.revisaoFinalOk ? '<button type="button" class="cv-mini" data-ciclo-act="revisao-final">Revisão final</button>' : ""}<button type="button" class="cv-mini cv-mini--pri" data-ciclo-act="entrega">Conferir entrega</button></span>` : ""}
+            </div>`
+          : "";
+        const autoBar = (auto.sigoPara || auto.pausado)
+          ? `<div class="cv-auto${auto.pausado ? " is-paused" : ""}">
+              <span class="cv-auto__tx">${ico(auto.pausado ? "pause" : "play", 14)}<span>${auto.pausado ? "Encadeamento automático pausado." : `Sigo para <b>${esc(auto.sigoPara)}</b>${auto.motivo ? " porque " + esc(auto.motivo) : ""}.`}</span></span>
+              ${AD.live && AD.core && AD.core.pausarAutonomia ? `<button type="button" class="cv-mini" data-auto-toggle="${auto.pausado ? "0" : "1"}">${auto.pausado ? "Continuar" : "Pausar"}</button>` : ""}
+            </div>`
+          : "";
+        return `<div class="cv-ov__row"><div class="cv-chips">${platChips}${dsChip}</div><span class="cv-ov__cost" title="Gasto acumulado do projeto">${esc(costTxt)}</span></div>
+          ${cicloBar}
+          ${autoBar}
+          <div class="cv-ov__ver">
+            <span class="cv-ov__lbl">Verificação</span>
+            <div class="cv-vseg" role="group" aria-label="Nível de verificação do projeto">${NIVEIS.map(([id, rot, desc]) => `<button type="button" class="cv-vbtn" data-ver="${id}" aria-pressed="${nv === id}" title="${esc(desc)}">${esc(rot)}</button>`).join("")}</div>
+          </div>
+          <div class="cv-ov__meta">
+            <span>${openCards ? `<b>${openCards}</b> ${openCards === 1 ? "cartão aberto" : "cartões abertos"}${filaQ ? ` (+${filaQ} na fila)` : ""}` : "Sem cartões pendentes"}</span>
+            <button type="button" class="cv-link" data-open-dec-btn>${supN ? `<b>${supN}</b> ${supN === 1 ? "suposição não revisada" : "suposições não revisadas"}` : "Ver decisões e suposições"}</button>
+          </div>`;
+      };
       const cardHTML = (s) => {
         const b = s.b, done = b ? b.progress.done : s.done, total = b ? b.steps.length : s.subs.length, p = pct(done, total), next = b ? b.steps.findIndex((q) => !q.done) : done;
-        const st = b ? bview(b) : s.s === "done" ? ["done", "Concluída"] : s.s === "now" ? ["running", "Em andamento"] : ["draft", "Não iniciada"];
+        const st = b ? bview(b) : s.s === "done" ? ["done", "Concluída"] : s.s === "now" ? ["running", "Rodando"] : ["draft", "Parada"];
         const txt = `${done} de ${total} ${total === 1 ? "passo" : "passos"}`;
         return `<h3>${esc(s.n)} ${pill(st[0], st[1])}</h3>${ticks(p, "Progresso de " + s.n, txt)}<span class="cv-prog"><span><b>${done}</b> de ${total} ${total === 1 ? "passo" : "passos"}</span><span>${p}%</span></span><ul class="cv-subs">${s.subs.map((q, k) => { const dn = b && b.steps[k] ? b.steps[k].done : k < done, nx = b ? k === next : k === done; return `<li class="${dn ? "is-done" : nx ? "is-next" : ""}"><i>${dn ? ico("check", 12) : ""}</i><span>${esc(q)}${sr(dn ? ", feito" : nx ? ", próximo" : ", falta")}</span></li>`; }).join("")}</ul>${b ? `<button class="cv-go" type="button" data-b="${b.id}">Abrir bancada</button>` : ""}`;
       };
       t.refresh = () => {
         P = AD.get(projectId) || P; steps = calcSteps();
+        ovEl.innerHTML = overviewHTML();
         grid.innerHTML = P.benches.length ? P.benches.map(benchCard).join("") : '<p class="cv-empty">Nenhuma bancada ainda.</p>';
         /* a linha de etapas e o cartão aberto acompanham o dado novo (mantém o foco e o cartão onde estavam) */
         const idx = opener ? +opener.dataset.s : -1, fi = stepsEl.contains(document.activeElement) ? document.activeElement.dataset.s : null;
@@ -399,8 +469,34 @@
         opener = idx >= 0 ? stepsEl.querySelector(`.cv-step[data-s="${idx}"]`) : null;
         if (isOpen() && steps[idx]) { sc.innerHTML = cardHTML(steps[idx]); stepsEl.querySelectorAll(".cv-step").forEach((x) => x.setAttribute("aria-expanded", +x.dataset.s === idx)); }
         if (fi != null) { const f = stepsEl.querySelector(`.cv-step[data-s="${fi}"]`); if (f) f.focus({ preventScroll: true }); }
+        syncTools();
       };
       t.refresh();
+      ovEl.addEventListener("click", (e) => {
+        const vb = e.target.closest("[data-ver]");
+        if (vb && AD.live && AD.core && AD.core.setVerificacao) {
+          vb.disabled = true;
+          AD.core.setVerificacao(projectId, vb.dataset.ver).then(() => { if (!dead) t.refresh(); }, (err) => { vb.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui trocar o nível de verificação."); });
+          return;
+        }
+        const ab = e.target.closest("[data-auto-toggle]");
+        if (ab && AD.live && AD.core && AD.core.pausarAutonomia) {
+          ab.disabled = true;
+          AD.core.pausarAutonomia(projectId, ab.dataset.autoToggle === "1").then(() => { if (!dead) t.refresh(); }, (err) => { ab.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui atualizar o encadeamento."); });
+          return;
+        }
+        const ca = e.target.closest("[data-ciclo-act]");
+        if (ca && AD.live && AD.core) {
+          const act = ca.dataset.cicloAct;
+          ca.disabled = true;
+          const pAct = act === "integracao" ? AD.core.integracao(projectId)
+            : act === "revisao-final" ? AD.core.revisaoFinal(projectId)
+            : AD.core.entrega(projectId, { abrirCartao: true });
+          pAct.then(() => { if (!dead) t.refresh(); }, (err) => { ca.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui executar esta etapa."); });
+          return;
+        }
+        if (e.target.closest("[data-open-dec-btn]")) { openDecisions(true); }
+      });
       /* fechar clicando fora do cartão (em qualquer lugar do app) */
       const outside = (e) => { if (!e.target.closest(".cv-stepcard, .cv-step")) closeSc(false); };
       const closeSc = (refocus) => {
@@ -434,7 +530,16 @@
         e.preventDefault(); list[Math.max(0, Math.min(list.length - 1, to))].focus();
       });
       t.panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && isOpen()) { e.stopPropagation(); closeSc(true); } });
-      t.panel.addEventListener("click", (e) => { const go = e.target.closest("[data-b]"); if (go) openBench(go.dataset.b, true); });
+      t.panel.addEventListener("click", (e) => {
+        const re = e.target.closest("[data-reativar]");
+        if (re && AD.live && AD.core && AD.core.reativarBancada) {
+          e.stopPropagation();
+          re.disabled = true;
+          AD.core.reativarBancada(projectId, re.dataset.reativar).then(() => { if (!dead) t.refresh(); }, (err) => { re.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui reativar a bancada."); });
+          return;
+        }
+        const go = e.target.closest("[data-b]"); if (go) openBench(go.dataset.b, true);
+      });
       /* Adicionar bancada: lista as definições da biblioteca que servem para o tipo do projeto e ainda não estão nele.
          O núcleo confere de novo (POST /api/projects/:id/benches: 422 se o tipo não bate, 409 se já existe). */
       const addBtn = t.panel.querySelector("[data-addb]"), pick = t.panel.querySelector("[data-addpick]");
@@ -475,9 +580,129 @@
     }
     function benchCard(b) {
       const [d, n] = [b.progress.done, b.progress.total], st = bview(b), k = b.agents.length;
+      if (b.state === "nao_se_aplica") {
+        return `<div class="cv-bsec is-na"><div class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span>${AD.live && AD.core && AD.core.reativarBancada ? `<button type="button" class="cv-mini" data-reativar="${esc(b.id)}">Reativar</button>` : ""}</div>${b.motivoNaoSeAplica ? `<p class="cv-na-why">${esc(b.motivoNaoSeAplica)}</p>` : ""}</div>`;
+      }
+      const evLine = b.ultimaEvidencia ? `<span class="cv-ev">${ico("check", 12)}<span>${esc(b.ultimaEvidencia)}</span></span>` : "";
+      const waitChip = b.esperandoContrato
+        ? `<span class="cv-wait is-contract">${ico("clock", 12)}<span>${esc(b.esperandoContrato.rotulo)}</span></span>`
+        : b.naFila
+          ? `<span class="cv-wait is-queue">${ico("clock", 12)}<span>${esc(b.naFila.motivo)}</span></span>`
+          : (Array.isArray(b.desatualizadaPor) && b.desatualizadaPor.length)
+            ? `<span class="cv-wait is-stale">${ico("warning", 12)}<span>Contrato atualizado — precisa revisar</span></span>`
+            : "";
       const label = `${b.name}, ${st[1].toLowerCase()}, ${d} de ${n} ${n === 1 ? "passo" : "passos"}, ${k} ${k === 1 ? "agente" : "agentes"}${k ? ": " + b.agents.map((a) => a.task + " " + (ACT[agentState(a, b)] || ACT.waiting)[2]).join("; ") : ""}`;
       /* nome e pílula dividem o espaço: lado a lado quando cabe, empilhados (nome inteiro, sem reticências) quando o cartão é estreito */
-      return `<button class="cv-bsec" type="button" data-b="${b.id}" aria-label="${esc(label)}"><span class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></span>${faseLine(b)}${b.state === "waiting" ? `<span class="cv-bsec__ask">${ico("chat", 14)}1 pergunta pendente</span>` : ""}${ticks(pct(d, n), "Progresso de " + b.name, d + " de " + n + " " + (n === 1 ? "passo" : "passos"))}<span class="cv-prog"><span><b>${d}</b> de ${n} ${n === 1 ? "passo" : "passos"}</span><span class="cv-agrow"><span>${k} ${k === 1 ? "agente" : "agentes"}</span>${b.agents.map((a) => agb(a, b)).join("")}</span></span></button>`;
+      return `<button class="cv-bsec" type="button" data-b="${b.id}" aria-label="${esc(label)}"><span class="cv-bsec__head"><span class="cv-bsec__ico">${ico(b.icon, 20)}</span><span class="cv-bsec__ttl"><b>${esc(b.name)}</b>${pill(st[0], st[1])}</span><span class="cv-go-ico">${ico("chevron-right", 16)}</span></span>${faseLine(b)}${waitChip}${b.state === "waiting" && !b.naFila && !b.esperandoContrato ? `<span class="cv-bsec__ask">${ico("chat", 14)}1 pergunta pendente</span>` : ""}${evLine}${ticks(pct(d, n), "Progresso de " + b.name, d + " de " + n + " " + (n === 1 ? "passo" : "passos"))}<span class="cv-prog"><span><b>${d}</b> de ${n} ${n === 1 ? "passo" : "passos"}</span><span class="cv-agrow"><span>${k} ${k === 1 ? "agente" : "agentes"}</span>${b.agents.map((a) => agb(a, b)).join("")}</span></span></button>`;
+    }
+
+    /* Decisões e Suposições do projeto (CONT-03 + DESC-04) */
+    function renderDecisions(t) {
+      let filtro = "todas";
+      let adding = false;
+      const TIPO_LBL = { decisao: "Decisão", suposicao: "Suposição", termo: "Termo", exclusao: "Fora do escopo", restricao: "Restrição" };
+      const ST_DEC = { ativa: ["done", "Ativa"], precisa_confirmar: ["waiting", "Precisa confirmar"], rejeitada: ["error", "Rejeitada"], substituida: ["skipped", "Substituída"] };
+
+      function draw() {
+        P = AD.get(projectId) || P;
+        const todos = Array.isArray(P.registrosDecisao) ? P.registrosDecisao : [];
+        const naoRev = todos.filter((d) => (d.status === "ativa" || d.status === "precisa_confirmar") && !d.revisada && (d.tipo === "suposicao" || d.status === "precisa_confirmar"));
+        const lista = todos.filter((d) => {
+          if (filtro === "nao_revisadas") return (d.status === "ativa" || d.status === "precisa_confirmar") && !d.revisada && (d.tipo === "suposicao" || d.status === "precisa_confirmar");
+          if (filtro === "decisao") return d.tipo === "decisao";
+          if (filtro === "suposicao") return d.tipo === "suposicao";
+          if (filtro === "restricao") return d.tipo === "restricao" || d.tipo === "exclusao" || d.tipo === "termo";
+          return true;
+        });
+        const filtros = [
+          ["todas", `Todas (${todos.length})`],
+          ["nao_revisadas", `Não revisadas (${naoRev.length})`],
+          ["decisao", "Decisões"],
+          ["suposicao", "Suposições"],
+          ["restricao", "Restrições e termos"],
+        ];
+        const addForm = adding
+          ? `<form class="cv-decform" data-dec-form>
+              <div class="cv-decform__row">
+                <input type="text" class="cv-in" name="tema" placeholder="Tema (ex.: autenticacao, plataformas, estilo)" required maxlength="60">
+                <select class="cv-in" name="tipo" aria-label="Tipo do registro"><option value="decisao">Decisão</option><option value="restricao">Restrição</option><option value="exclusao">Fora do escopo</option><option value="termo">Termo</option></select>
+              </div>
+              <textarea class="cv-in" name="texto" rows="2" placeholder="Descreva a decisão ou regra do projeto…" required maxlength="1000"></textarea>
+              <div class="cv-decform__acts"><button type="submit" class="cv-mini cv-mini--pri">Registrar</button><button type="button" class="cv-mini" data-dec-cancel>Cancelar</button></div>
+            </form>`
+          : "";
+        const itemHtml = (d) => {
+          const st = ST_DEC[d.status] || ["draft", d.status || "Ativa"];
+          const tags = [];
+          if (d.mudaProduto) tags.push('<span class="cv-dtag is-hi">muda o produto</span>');
+          if (d.custoSeErrado === "alto") tags.push('<span class="cv-dtag is-warn">custo alto se errado</span>');
+          if (d.bancada) tags.push(`<span class="cv-dtag">${esc(d.bancada)}</span>`);
+          const precisaAcao = (d.status === "precisa_confirmar") || (d.tipo === "suposicao" && d.status === "ativa" && !d.revisada);
+          return `<li class="cv-decit${d.status === "rejeitada" || d.status === "substituida" ? " is-dim" : ""}">
+            <div class="cv-decit__top">
+              <span class="cv-decit__id">${esc(d.id || "")}</span>
+              <span class="cv-decit__tipo">${esc(TIPO_LBL[d.tipo] || d.tipo)}</span>
+              <span class="cv-decit__tema">${esc(d.tema || "geral")}</span>
+              ${pill(st[0], st[1])}
+            </div>
+            <p class="cv-decit__tx">${esc(d.texto || "")}</p>
+            ${d.porque ? `<p class="cv-decit__why">Motivo: ${esc(d.porque)}</p>` : ""}
+            ${tags.length ? `<div class="cv-decit__tags">${tags.join("")}</div>` : ""}
+            ${precisaAcao && AD.live && AD.core && AD.core.atualizarDecisao ? `<div class="cv-decit__acts"><button type="button" class="cv-mini cv-mini--pri" data-dec-ok="${esc(d.id)}">Confirmar</button><button type="button" class="cv-mini" data-dec-no="${esc(d.id)}">Rejeitar</button></div>` : ""}
+          </li>`;
+        };
+        t.panel.innerHTML = `<div class="cv-decs">
+          <div class="cv-sechead"><h2>Decisões e suposições</h2>${AD.live && AD.core && AD.core.registrarDecisao ? `<button type="button" class="cv-mini" data-dec-add>${ico("plus", 14)}<span>Nova decisão</span></button>` : ""}</div>
+          <div class="cv-dfilt" role="group" aria-label="Filtrar decisões">${filtros.map(([k, l]) => `<button type="button" class="cv-fbtn" data-df="${k}" aria-pressed="${filtro === k}">${esc(l)}</button>`).join("")}</div>
+          ${addForm}
+          ${lista.length ? `<ul class="cv-declist">${lista.map(itemHtml).join("")}</ul>` : '<p class="cv-empty">Nenhum registro neste filtro ainda.</p>'}
+        </div>`;
+      }
+
+      t.refresh = () => {
+        draw();
+        syncTools();
+      };
+      t.panel.addEventListener("click", (e) => {
+        const fb = e.target.closest("[data-df]");
+        if (fb) { filtro = fb.dataset.df; draw(); return; }
+        if (e.target.closest("[data-dec-add]")) { adding = !adding; draw(); return; }
+        if (e.target.closest("[data-dec-cancel]")) { adding = false; draw(); return; }
+        const ok = e.target.closest("[data-dec-ok]");
+        if (ok && AD.core && AD.core.atualizarDecisao) {
+          ok.disabled = true;
+          AD.core.atualizarDecisao(projectId, ok.dataset.decOk, { status: "ativa", revisada: true }).then(() => { if (!dead) draw(); }, (err) => { ok.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui confirmar."); });
+          return;
+        }
+        const no = e.target.closest("[data-dec-no]");
+        if (no && AD.core && AD.core.atualizarDecisao) {
+          no.disabled = true;
+          AD.core.atualizarDecisao(projectId, no.dataset.decNo, { status: "rejeitada", revisada: true }).then(() => { if (!dead) draw(); }, (err) => { no.disabled = false; if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui rejeitar."); });
+        }
+      });
+      t.panel.addEventListener("submit", (e) => {
+        const form = e.target.closest("[data-dec-form]");
+        if (!form || !AD.core || !AD.core.registrarDecisao) return;
+        e.preventDefault();
+        const fd = new FormData(form);
+        const tema = String(fd.get("tema") || "").trim(), texto = String(fd.get("texto") || "").trim(), tipo = String(fd.get("tipo") || "decisao");
+        if (!tema || !texto) return;
+        AD.core.registrarDecisao(projectId, { tema, texto, tipo }).then(() => { adding = false; if (!dead) draw(); }, (err) => { if (g.Hz && g.Hz.toast) g.Hz.toast((err && err.message) || "Não consegui registrar a decisão."); });
+      });
+
+      draw();
+      if (AD.live && AD.core && AD.core.decisoes) {
+        AD.core.decisoes(projectId).then(() => { if (!dead) t.refresh(); }).catch(() => {});
+      }
+    }
+
+    /* Painel Git do projeto (git-view.js) */
+    function renderGit(t) {
+      if (g.GitView && typeof g.GitView.mount === "function") {
+        t.git = g.GitView.mount(t.panel, { projectId });
+      } else {
+        t.panel.innerHTML = '<p class="cv-empty">O painel Git ainda não está disponível.</p>';
+      }
     }
 
     /* Bancada: sub-abas */
@@ -598,11 +823,15 @@
       return addTab({ id: "f:" + path, kind: "file", title: path.split("/").pop(), icon: imageOf(path) ? "image" : "file", closable: true, path }, activate !== false);
     }
     function openSummary(activate) { return addTab({ id: "summary", kind: "summary", title: "Resumo", icon: "project", closable: true }, activate !== false); }
+    function openDecisions(activate) { return addTab({ id: "decisions", kind: "decisions", title: "Decisões", icon: "list", closable: true }, activate !== false); }
     function openTree(activate) { return addTab({ id: "tree", kind: "tree", title: "Arquivos", icon: "folder", closable: true }, activate !== false); }
+    function openGit(activate) { return addTab({ id: "git", kind: "git", title: "Git", icon: "code", closable: true }, activate !== false); }
     function openTab(id) {
       if (!id) return;
       if (id === "summary") return openSummary(true);
+      if (id === "decisions") return openDecisions(true);
       if (id === "tree") return openTree(true);
+      if (id === "git") return openGit(true);
       if (id.startsWith("b:")) return openBench(id.slice(2), true);
       if (id.startsWith("d:")) return openDiagram(id.slice(2), true);
       if (id.startsWith("f:")) return openFile(id.slice(2), true);
@@ -672,9 +901,12 @@
     /* ── atalhos do chat e botão de fechar o painel ── */
     el.addEventListener("click", (e) => {
       const o = e.target.closest("[data-open]");
-      if (o) {   // Resumo / Arquivos: abre a aba; se já é a aba à vista, fecha o painel
+      if (o) {   // Resumo / Decisões / Arquivos / Git: abre a aba; se já é a aba à vista, fecha o painel
         if (panelOpen && active === o.dataset.open) showPanel(false);
-        else if (o.dataset.open === "summary") openSummary(true); else openTree(true);
+        else if (o.dataset.open === "summary") openSummary(true);
+        else if (o.dataset.open === "decisions") openDecisions(true);
+        else if (o.dataset.open === "git") openGit(true);
+        else openTree(true);
         return;
       }
       if (e.target.closest("[data-toggle]")) { showPanel(!panelOpen, true); return; }
@@ -718,7 +950,7 @@
     /* "Editar" no cartão de proposta: abre a bancada na aba Configurar, com a proposta em foco */
     offs.push(AD.on("open-proposal", (ev) => { if (!ev || ev.projectId !== projectId || !ev.benchId) return; const t = openBench(ev.benchId, true); if (!t) return; t.sub = "cfg"; t.proposalId = ev.proposalId; if (t.refresh) t.refresh(); else renderBench(t, true); }));
     /* a IA registrou uma decisão (e a bancada pode ter voltado a andar): Resumo e abas de bancada refletem na hora */
-    offs.push(AD.on("decision", (ev) => { if (!ev || ev.projectId !== projectId) return; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
+    offs.push(AD.on("decision", (ev) => { if (!ev || ev.projectId !== projectId) return; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.kind === "decisions" || x.benchId === ev.benchId)) x.refresh(); }); syncTools(); }));
 
     /* modo real (core-link.js): bancada atualizada pelo SSE e árvore relida depois de um arquivo gravado */
     offs.push(AD.on("bench", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId) || P; tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || !ev.benchId || x.benchId === ev.benchId)) x.refresh(); }); }));
@@ -731,8 +963,18 @@
       if (f) { const li = [...treeEl.querySelectorAll("[role=treeitem]")].find((x) => x.dataset.path === f); if (li) focusItem(li); }
     }));
 
+    const trustBtn = el.querySelector("[data-trust-ok]");
+    if (trustBtn) {
+      trustBtn.addEventListener("click", async () => {
+        if (!AD.core || !AD.core.confiarPasta || trustBtn.disabled) return;
+        trustBtn.disabled = true;
+        try { await AD.core.confiarPasta(projectId); P = AD.get(projectId) || P; syncTools(); }
+        catch (x) { if (g.Hz && g.Hz.toast) g.Hz.toast(esc((x && x.message) || "Não foi possível confirmar confiança.")); }
+        finally { if (trustBtn.isConnected) trustBtn.disabled = false; }
+      });
+    }
     /* renomear o projeto atualiza o título oculto da visão (leitor de tela) */
-    offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; drenarFila(); } }));
+    offs.push(AD.on("projects", () => { const p = AD.get(projectId); if (p) { P = p; const h = $("[data-h1]"); if (h) h.textContent = p.name; syncTools(); drenarFila(); } }));
     /* fila de artefatos (app-data.js): o que foi apresentado enquanto você não estava neste chat abre agora no painel, o mais recente na frente */
     function drenarFila() {
       if (dead || booting || !AD.artefatosNaFila) return;
@@ -746,7 +988,7 @@
     renderTree();
     let show = false, last = null;
     if (saved) {
-      saved.open.forEach((id) => { const t = id === "summary" ? openSummary(false) : id === "tree" ? openTree(false) : id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
+      saved.open.forEach((id) => { const t = id === "summary" ? openSummary(false) : id === "decisions" ? openDecisions(false) : id === "tree" ? openTree(false) : id === "git" ? openGit(false) : id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
       const seen = new Set(saved.seen || []);
       AD.allDiagrams(projectId).forEach((d) => { if (!seen.has(d.id) && openDiagram(d.id, false)) last = "d:" + d.id; });
       show = saved.panel === true || !!last;
@@ -764,7 +1006,7 @@
         if (dead) return; dead = true;
         offs.forEach((f) => f && f()); cleanups.forEach((f) => f()); timers.forEach(clearTimeout); timers.length = 0;
         if (ro) ro.disconnect();
-        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); if (t.code) t.code.destroy(); });
+        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); if (t.git && t.git.destroy) t.git.destroy(); if (t.code) t.code.destroy(); });
         if (ownChat && chatApi && chatApi.destroy) chatApi.destroy();
         el.classList.remove("cv"); el.innerHTML = "";
       }

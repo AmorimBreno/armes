@@ -1,10 +1,22 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { PermissionMode } from "../core/types.js";
+import type { PermissionMode, StopKind, VerificacaoResultado } from "../core/types.js";
 import type { Falha } from "../core/falhas.js";
 import type { TipoProjeto } from "../workbench/bancada.js";
-import type { EstadoFases } from "./fases.js";
+import type { PlataformaProjeto } from "../workbench/plataformas.js";
+import type { EstadoFases, PerguntaArgs } from "./fases.js";
+import type { ParecerEstruturado } from "./parecer.js";
+import type { NivelVerificacao } from "./verificacao.js";
+
+/** Pergunta em fila quando outra pergunta já está aberta no projeto (DESC-22). */
+export interface FilaPerguntaItem {
+  id: string;
+  benchId: string;
+  agente: string;
+  args: PerguntaArgs;
+  criadaEm: number;
+}
 
 /**
  * Persistência dos projetos (tabelas `projects`, `project_benches`, `project_messages`, `project_events`) no mesmo
@@ -13,13 +25,37 @@ import type { EstadoFases } from "./fases.js";
  */
 
 export type ProjectStatus = "draft" | "running" | "waiting" | "done" | "archived";
-export type BenchState = "idle" | "running" | "waiting" | "done";
+export type BenchState = "idle" | "running" | "waiting" | "done" | "nao_se_aplica";
 
 export interface ProjectRow {
   id: string;
   slug: string;
   name: string;
   kind: TipoProjeto;
+  /** plataformas selecionadas ou descobertas para o produto (multiplataforma evolutivo) */
+  plataformas?: PlataformaProjeto[];
+  /** true quando múltiplas plataformas visuais compartilham o mesmo Design System */
+  designSystemCompartilhado?: boolean;
+  /** nível de verificação escolhido pelo usuário (VERI-07a) */
+  verificacao?: NivelVerificacao;
+  /** hash dos scripts/comandos aprovados uma única vez junto do plano (EXEC-03) */
+  comandosAprovadosHash?: string;
+  /** etapa atual do ciclo de vida do projeto (CHEF-04 / CHEF-16a) */
+  ciclo?: { etapa: string; faltas: string[] };
+  /** projeto legado já recebeu a mensagem fixa de oferta do Produto (CONT-21) */
+  avisoPreProdutoMostrado?: boolean;
+  /** CHEF-18 / CHEF-19: estados de integração, revisão final e entrega */
+  integracaoOk?: boolean;
+  revisaoFinalOk?: boolean;
+  entregueEm?: number;
+  /** DESC-22: fila persistida de perguntas aguardando a pergunta aberta ser respondida */
+  filaPerguntas?: FilaPerguntaItem[];
+  /** CHEF-22: caminho absoluto quando o projeto foi aberto de uma pasta existente (nunca apagada ao excluir) */
+  pastaExterna?: string;
+  /** CHEF-22: false enquanto o usuário não confirmar confiança para rodar comandos/edições na pasta aberta */
+  pastaConfiavel?: boolean;
+  /** DESC-15: timestamp do último reconhecimento determinístico (F0) gravado */
+  reconhecidoEm?: number;
   /** estado gravado: `draft` até a primeira atividade, depois `running` (o resto é derivado ao montar a visão) */
   status: ProjectStatus;
   summary: string;
@@ -27,8 +63,10 @@ export interface ProjectRow {
   updatedAt: number;
   archived: boolean;
   permissionMode: PermissionMode;
-  /** decisões que não são de uma bancada (ex.: aprovação do plano no chat do projeto) */
+  /** decisões que não são de uma bancada (ex.: decisões de produto) */
   decisions: { q: string; a: string; at: number }[];
+  /** aprovações de planos, fases e permissões (separadas de decisions, INC-36) */
+  aprovacoes?: { q: string; a: string; kind: Ask["kind"]; bench?: string; at: number }[];
   /** caracteres lidos por read_file e devolvidos pelas outras ferramentas (estimativa de contexto) */
   filesChars: number;
   toolsChars: number;
@@ -46,8 +84,8 @@ export interface Ask {
   q: string;
   opts: string[];
   picked: string | null;
-  /** proposal = cartão Aprovar/Editar/Recusar de uma proposta de agente (`ref` = id da proposta; src/projects/propostas.ts) */
-  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay" | "phase";
+  /** proposal = cartão Aprovar/Editar/Recusar; parada/conferencia/portao/verificacao = cartões pós-execução (CHEF-21) */
+  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay" | "phase" | "parada" | "conferencia" | "portao" | "verificacao";
   bench?: string;
   /** a bancada está parada esperando esta resposta */
   pending?: boolean;
@@ -75,6 +113,37 @@ export interface Ask {
   /** resposta livre dada pelo usuário (texto e imagens anexadas) */
   texto?: string;
   anexados?: string[];
+  /** parada/conferencia/portao: detalhes extras recolhidos no cartão (CHEF-21, INC-04, INC-21) */
+  stopKind?: StopKind;
+  custo?: string;
+  comando?: string;
+  detalhe?: string;
+  arquivos?: string[];
+  veredito?: "aprovado" | "corrigir" | "inconclusivo" | "fail";
+  avisos?: string[];
+  /** DESC-03: campos novos do cartão de pergunta */
+  muda?: string;
+  porQueRecomendo?: string;
+  tema?: string;
+  tipoPergunta?: "escolha" | "intencao" | "conteudo";
+  /** DESC-04: suposições visíveis destacadas no cartão */
+  suposicoes?: { id: string; tema: string; texto: string; custoSeErrado?: string; mudaProduto?: boolean }[];
+  totalSuposicoes?: number;
+  /** EXEC-06: linha de evidência executável */
+  evidencia?: string;
+  /** CHEF-15a: cartão "o que mudou" do caminho direto */
+  caminho?: "direto" | "curto" | "bancada";
+  mudou?: { resumo: string; arquivos: string[]; snapshotAntes?: string };
+  /** DESC-09: sha-256 do plano e artefatos da fase quando o cartão foi aberto */
+  hashPlano?: string;
+  /** DESC-06: até 7 critérios de aceite P0 em frases simples no cartão do produto/plano */
+  aceitesP0?: string[];
+  /** VERI-02: parecer estruturado anexado ao cartão */
+  parecerEstruturado?: ParecerEstruturado;
+  /** DESC-22: posição na fila de perguntas do projeto (ex.: 1 de 3) */
+  filaPosicao?: { atual: number; total: number };
+  /** CHEF-19: identifica o cartão único de entrega */
+  entrega?: boolean;
 }
 
 export interface ProjectMessage {
@@ -131,12 +200,14 @@ export interface BenchRow {
   steps: { t: string; done: boolean }[];
   agents: BenchAgent[];
   decisions: { q: string; a: string; at: number }[];
+  /** aprovações de fase e permissões da bancada (separadas de decisions, INC-36) */
+  aprovacoes?: { q: string; a: string; kind: Ask["kind"]; at: number }[];
   files: string[];
   /** diagramas da bancada; os apresentados pela IA levam `ai`, `source` (chat ou id do agente) e `at` (src/projects/diagrams.ts) */
   diagrams: { id: string; title: string; kind: string; data?: unknown; ai?: boolean; source?: string; at?: number }[];
   pending?: { q: string; opts: string[]; kind: Ask["kind"]; ref?: string; work?: string };
   snapshots: { id: string; label: string; at: number }[];
-  lastRun?: { id: string; status: string; reason?: string; endedAt?: number };
+  lastRun?: { id: string; status: string; reason?: string; stopKind?: StopKind; verificacao?: VerificacaoResultado; endedAt?: number };
   /** presa a uma versão arquivada da definição (o usuário editou a bancada criando uma nova versão; ver ConfigBancadas) */
   versaoFixa?: number;
   /** a última execução terminou `done` sem gravar nada (nenhuma gravação e a pasta igual ao snapshot de antes) */
@@ -147,6 +218,22 @@ export interface BenchRow {
   restaurado?: { id: string; label: string; at: number };
   /** descoberta em fases (definições com `fases`): fase atual, aprovadas, tarefas, passo em andamento */
   fase?: EstadoFases;
+  /** nível de verificação específico desta bancada (sobrescreve o do projeto, VERI-07a) */
+  verificacao?: NivelVerificacao;
+  /** motivo quando state === "nao_se_aplica" (DESC-16a) */
+  motivoNaoSeAplica?: string;
+  /** bancada marcada explicitamente pelo usuário na criação (não sai sozinha sem confirmação, DESC-16a) */
+  escolhidaPeloUsuario?: boolean;
+  /** último handoff validado gravado (CONT-04) */
+  ultimoHandoffId?: string;
+  /** linha de evidência executável da última execução (EXEC-06) */
+  ultimaEvidencia?: string;
+  /** CONT-06 / CHEF-09: bancada aguardando contrato produzido por outra bancada */
+  esperandoContrato?: { contratoId: string; produtor: string; rotulo: string };
+  /** CHEF-11: bancada aguardando sua vez na fila de escrita de código */
+  naFila?: { motivo: string; aposBancada: string; pedido?: string };
+  /** CONT-06: ids de contratos cujo conteúdo mudou depois de consumidos por esta bancada */
+  desatualizadaPor?: string[];
 }
 
 const J = (v: unknown) => JSON.stringify(v);
@@ -191,8 +278,25 @@ export class ProjectStore {
         project_id TEXT PRIMARY KEY, payload TEXT, updated_at INTEGER, rev INTEGER DEFAULT 0
       );
     `);
-    // coluna do chefe do projeto: bancos antigos ganham a coluna (já existente = erro ignorado)
-    for (const col of ["chefe", "extras"]) {
+    // colunas aditivas em bancos antigos (já existente = erro ignorado)
+    for (const col of [
+      "chefe",
+      "extras",
+      "aprovacoes",
+      "plataformas",
+      "design_system_compartilhado",
+      "verificacao",
+      "comandos_aprovados_hash",
+      "ciclo",
+      "aviso_pre_produto",
+      "integracao_ok",
+      "revisao_final_ok",
+      "entregue_em",
+      "fila_perguntas",
+      "pasta_externa",
+      "pasta_confiavel",
+      "reconhecido_em",
+    ]) {
       try {
         this.db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
       } catch {
@@ -235,6 +339,18 @@ export class ProjectStore {
     this.db.exec("BEGIN");
     try {
       for (const t of ["project_benches", "project_messages", "project_events", "project_boards"]) this.db.prepare(`DELETE FROM ${t} WHERE project_id = ?`).run(id);
+      for (const t of ["project_decisions", "project_handoffs", "artefatos_passagem", "project_observations"]) {
+        try {
+          this.db.prepare(`DELETE FROM ${t} WHERE project_id = ?`).run(id);
+        } catch {
+          /* tabela opcional ainda não criada */
+        }
+      }
+      try {
+        this.db.prepare("DELETE FROM project_memoria_fts WHERE project_id = ?").run(id);
+      } catch {
+        /* FTS5 opcional */
+      }
       this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
       this.db.exec("COMMIT");
     } catch (e) {
@@ -248,18 +364,53 @@ export class ProjectStore {
   insertProject(p: ProjectRow) {
     this.db
       .prepare(
-        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars, plataformas, design_system_compartilhado, verificacao, comandos_aprovados_hash, ciclo, aviso_pre_produto, integracao_ok, revisao_final_ok, entregue_em, fila_perguntas, pasta_externa, pasta_confiavel, reconhecido_em)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .run(p.id, p.slug, p.name, p.kind, p.status, p.summary, p.createdAt, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars);
+      .run(
+        p.id, p.slug, p.name, p.kind, p.status, p.summary, p.createdAt, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
+        J(p.decisions), p.filesChars, p.toolsChars,
+        p.plataformas ? J(p.plataformas) : null,
+        p.designSystemCompartilhado !== undefined ? (p.designSystemCompartilhado ? "1" : "0") : null,
+        p.verificacao ?? null,
+        p.comandosAprovadosHash ?? null,
+        p.ciclo ? J(p.ciclo) : null,
+        p.avisoPreProdutoMostrado ? "1" : null,
+        p.integracaoOk ? "1" : null,
+        p.revisaoFinalOk ? "1" : null,
+        p.entregueEm !== undefined ? String(p.entregueEm) : null,
+        p.filaPerguntas?.length ? J(p.filaPerguntas) : null,
+        p.pastaExterna ?? null,
+        p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
+        p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
+      );
   }
 
   updateProject(p: ProjectRow) {
     this.db
       .prepare(
-        `UPDATE projects SET name=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=? WHERE id=?`,
+        `UPDATE projects SET name=?, kind=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=?, aprovacoes=?, plataformas=?, design_system_compartilhado=?, verificacao=?, comandos_aprovados_hash=?, ciclo=?, aviso_pre_produto=?, integracao_ok=?, revisao_final_ok=?, entregue_em=?, fila_perguntas=?, pasta_externa=?, pasta_confiavel=?, reconhecido_em=? WHERE id=?`,
       )
-      .run(p.name, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode, J(p.decisions), p.filesChars, p.toolsChars, p.chefe ? J(p.chefe) : null, p.extras ? J(p.extras) : null, p.id);
+      .run(
+        p.name, p.kind, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
+        J(p.decisions), p.filesChars, p.toolsChars,
+        p.chefe ? J(p.chefe) : null, p.extras ? J(p.extras) : null,
+        p.aprovacoes?.length ? J(p.aprovacoes) : null,
+        p.plataformas ? J(p.plataformas) : null,
+        p.designSystemCompartilhado !== undefined ? (p.designSystemCompartilhado ? "1" : "0") : null,
+        p.verificacao ?? null,
+        p.comandosAprovadosHash ?? null,
+        p.ciclo ? J(p.ciclo) : null,
+        p.avisoPreProdutoMostrado ? "1" : null,
+        p.integracaoOk ? "1" : null,
+        p.revisaoFinalOk ? "1" : null,
+        p.entregueEm !== undefined ? String(p.entregueEm) : null,
+        p.filaPerguntas?.length ? J(p.filaPerguntas) : null,
+        p.pastaExterna ?? null,
+        p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
+        p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
+        p.id,
+      );
   }
 
   getProject(id: string): ProjectRow | undefined {
@@ -292,6 +443,20 @@ export class ProjectStore {
       toolsChars: r.tools_chars ?? 0,
       ...(r.chefe ? { chefe: P(r.chefe, {}) } : {}),
       ...(r.extras ? { extras: P(r.extras, {}) } : {}),
+      ...(r.aprovacoes ? { aprovacoes: P(r.aprovacoes, []) } : {}),
+      ...(r.plataformas ? { plataformas: P(r.plataformas, undefined) } : {}),
+      ...(r.design_system_compartilhado != null ? { designSystemCompartilhado: r.design_system_compartilhado === "1" || r.design_system_compartilhado === 1 } : {}),
+      ...(r.verificacao ? { verificacao: r.verificacao as NivelVerificacao } : {}),
+      ...(r.comandos_aprovados_hash ? { comandosAprovadosHash: String(r.comandos_aprovados_hash) } : {}),
+      ...(r.ciclo ? { ciclo: P(r.ciclo, undefined) } : {}),
+      ...(r.aviso_pre_produto === "1" || r.aviso_pre_produto === 1 ? { avisoPreProdutoMostrado: true } : {}),
+      ...(r.integracao_ok === "1" || r.integracao_ok === 1 ? { integracaoOk: true } : {}),
+      ...(r.revisao_final_ok === "1" || r.revisao_final_ok === 1 ? { revisaoFinalOk: true } : {}),
+      ...(r.entregue_em != null && r.entregue_em !== "" ? { entregueEm: Number(r.entregue_em) } : {}),
+      ...(r.fila_perguntas ? { filaPerguntas: P(r.fila_perguntas, []) } : {}),
+      ...(r.pasta_externa ? { pastaExterna: String(r.pasta_externa) } : {}),
+      ...(r.pasta_confiavel != null ? { pastaConfiavel: r.pasta_confiavel === "1" || r.pasta_confiavel === 1 } : {}),
+      ...(r.reconhecido_em != null && r.reconhecido_em !== "" ? { reconhecidoEm: Number(r.reconhecido_em) } : {}),
     };
   }
 

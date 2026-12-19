@@ -6,12 +6,42 @@ icone: api
 versao: 1
 descricao: Desenha e implementa a API do projeto com contrato primeiro, autorização por objeto e testes por contrato.
 tipos: [web, mobile]
+tipoEntrega: codigo
+aprovaPlano: codigo
+verificacaoRecomendada: equilibrada
+plano: plano/api.md
+fasesBase: descoberta-padrao
+produz:
+  - id: openapi-spec
+    caminho: openapi/openapi.yaml
+    obrigatorio: true
+    fase: d2-contrato-tarefas
+consome:
+  - id: produto-spec
+    quando: se_existir
+  - id: db-schema
+    antesDe: implementacao
+    quando: opcional
+checklist:
+  - tema: formato-erro
+    quem: tecnico
+    resumo: Envelope padrão de erros HTTP e códigos de resposta
+  - tema: paginacao
+    quem: tecnico
+    resumo: Estratégia de paginação e limites máximos por consulta
+  - tema: limites-api
+    quem: tecnico
+    resumo: Rate limit, tamanho de payload e idempotência
+  - tema: autenticacao
+    quem: usuario
+    resumo: Como os usuários entram e quais papéis existem (não repetir se já definido no Produto)
+  - tema: reversao-implantacao
+    quem: tecnico
+    resumo: Ordem de implantação, janela de compatibilidade e como reverter
 etapas:
-  - Levantar os recursos e o contrato
-  - Desenhar rotas e esquemas
-  - Implementar com autorização
-  - Testar contra o contrato
-  - Revisar segurança e erros
+  - Contexto e dúvidas
+  - Contrato e tarefas
+  - Implementação
 skills:
   dir: ../ecc/skills
   usar:
@@ -21,16 +51,28 @@ skills:
     - 05-tdd-contract-verification
     - 06-error-handling-observability
     - 08-code-review-anti-slop
+    - 09-madr-evolutionary-arch
     - 10-performance-resource-bounds
 agentes:
+  - id: planejador
+    papel: planejador
+    tier: medium
+    ferramentas: [read_file, write_file, edit_file, list_dir]
+    skills: [09-madr-evolutionary-arch]
+    gravarEm: [plano/**, openapi/**]
+    prompt: |
+      Você planeja a API do projeto em duas fases: Contexto e dúvidas (D1) e Contrato e tarefas (D2).
+      Leia plano/produto.md antes de perguntar; não repita temas já decididos no Produto. Em D1, faça no máximo 3 perguntas
+      que mudam o produto e registre escolhas técnicas via registrar_suposicao. Em D2, defina openapi/openapi.yaml, ordem de
+      implantação, janela de compatibilidade e reversão, critérios AC-NNN e tarefas v2 com definir_tarefas.
   - id: implementador
     papel: implementador
     principal: true
-    skills: [01-api-design-rest-openapi, 02-authz-object-level-bola, 05-tdd-contract-verification, 06-error-handling-observability]
+    skills: [01-api-design-rest-openapi, 02-authz-object-level-bola, 04-api-security-owasp, 05-tdd-contract-verification, 06-error-handling-observability, 08-code-review-anti-slop]
     gravarEm: [src/**, test/**, openapi/**, package.json]
     prompt: |
       Você implementa a API do projeto. Comece pelo contrato (esquemas e rotas), depois o código, e só encerre com os testes passando.
-      Toda rota que devolve ou altera um recurso confere se o usuário é dono dele. Não grave fora de src/, test/ e openapi/.
+      Toda rota que devolve ou altera um recurso confere se o usuário é dono dele. Não edite plano/**; encerre cada tarefa com concluir_tarefa.
   - id: verificador
     papel: verificador
     skills: [04-api-security-owasp, 05-tdd-contract-verification, 10-performance-resource-bounds]
@@ -40,6 +82,6 @@ agentes:
       rode e relate cada divergência com o caso mínimo que a reproduz. Não altere src/ nem test/.
   - id: revisor
     papel: revisor
-    skills: [08-code-review-anti-slop, 04-api-security-owasp]
+    skills: [08-code-review-anti-slop, 04-api-security-owasp, 09-madr-evolutionary-arch]
     prompt: |
       Você revisa o código entregue e aponta problemas de segurança, repetição e marcas de código gerado sem cuidado. Só lê; devolve uma lista curta e priorizada.

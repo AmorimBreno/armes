@@ -32,7 +32,7 @@ function route(msg: string, facts: DemoFacts = {}): string {
   // pedido de painel/tabela/gráfico no chat de um projeto: artefato HTML de exemplo (src/projects/artefatos-demo.ts)
   const art = facts.context ? demoArtefatoReply(m, facts.context) : undefined;
   if (art) return art;
-  const dia = facts.context ? demoDiagramReply(m, facts.context) : undefined;
+  const dia = facts.context && !m.startsWith("Aviso do Armes:") ? demoDiagramReply(m, facts.context) : undefined;
   if (dia) return dia;
   const words = m.split(/\s+/).filter(Boolean).length;
   const lower = m.toLowerCase();
@@ -62,9 +62,34 @@ export function demoBancadaReply(msg: string, context: string): string | undefin
   if (!ids) return undefined;
   const lista = ids.split(", ").map((x) => x.split(" = ")).filter((p) => p.length === 2).map(([nome, id]) => ({ nome: nome!, id: id! }));
   const estados = /Bancadas: ([^\n]*)/.exec(context)?.[1] ?? "";
-  const bloco = (b: { nome: string; id: string }, pedido: string, frase: string) => `${frase}\n\n\`\`\`bancada\n${JSON.stringify({ bench: b.id, pedido })}\n\`\`\``;
+  const blocoObj = (b: { nome: string; id: string }, obj: Record<string, unknown>, frase: string) =>
+    `${frase}\n\n\`\`\`bancada\n${JSON.stringify({ bench: b.id, ...obj })}\n\`\`\``;
+  const bloco = (b: { nome: string; id: string }, pedido: string, frase: string) => blocoObj(b, { pedido }, frase);
   const lower = msg.toLowerCase();
   const estadoDe = (nome: string) => estados.split(`${nome} (`)[1]?.split(")")[0] ?? "";
+  // INC-01: aprovação aberta ou pergunta aberta no contexto -> repassa com aprovar: true ou resposta
+  const aprMatch = /Aprovação aberta: a bancada [^\n(]+ \(([^)]+)\) espera/.exec(context);
+  if (aprMatch) {
+    const b = lista.find((x) => x.id === aprMatch[1]);
+    if (b && /\b(aprov\w*|pode seguir|segue|fechado|perfeito|t[aá] bom|ok|sim)\b/i.test(lower) && !/\b(mud\w*|ajust\w*|troc\w*|corrij\w*|alter\w*|aument\w*|diminu\w*)\b/i.test(lower)) {
+      return blocoObj(b, { aprovar: true, pedido: msg }, `Certo, aprovando a fase da bancada ${b.nome}.`);
+    }
+  }
+  const pergMatch = /Pergunta aberta: a bancada [^\n(]+ \(([^)]+)\) espera a resposta do usuário a “[^”]+”\. Opções: ([^\n]+)/.exec(context);
+  if (pergMatch) {
+    const b = lista.find((x) => x.id === pergMatch[1]);
+    if (b) {
+      const linhaOpts = pergMatch[2];
+      const rec = /\(recomendada: ([^)]+)\)/.exec(linhaOpts)?.[1]?.trim();
+      const opts = linhaOpts.replace(/\s*\(recomendada:[^)]*\)/, "").replace(/;\s*aceita resposta livre\.?$/, "").replace(/\.$/, "").split("; ").map((x) => x.trim()).filter(Boolean);
+      const escolha = /\brecomendad[ao]\b/i.test(lower) && rec
+        ? rec
+        : opts.find((o) => lower.includes(o.toLowerCase()));
+      if (escolha) {
+        return blocoObj(b, { resposta: escolha, pedido: msg }, `Certo, repassando sua resposta (${escolha}) para ${b.nome}.`);
+      }
+    }
+  }
   if (msg.startsWith("Aviso do Armes:")) {
     // uma bancada terminou: segue para a próxima parada (com definição), na ordem do projeto
     const acabou = /\(id ([^)]+)\) terminou/.exec(msg)?.[1];
@@ -76,7 +101,9 @@ export function demoBancadaReply(msg: string, context: string): string | undefin
     const b = lista.find((x) => lower.includes(x.nome.toLowerCase()) || lower.includes(`id ${x.id}`));
     if (b) return bloco(b, msg, `Certo: vou iniciar a bancada ${b.nome}.`);
   }
-  const semDescoberta = lista.find((x) => estadoDe(x.nome).includes("descoberta em fases ainda não começou"));
+  const semDescoberta =
+    lista.find((x) => (x.id === "produto" || x.id === "front-end" || x.id === "interface") && estadoDe(x.nome).includes("descoberta em fases ainda não começou")) ??
+    lista.find((x) => estadoDe(x.nome).includes("descoberta em fases ainda não começou") && (lower.includes(x.nome.toLowerCase()) || lower.includes(x.id)));
   if (semDescoberta && TASK_VERB.test(msg) && !/^(o que|como|por que|quem|qual|quais|quando)\b/.test(lower)) {
     return bloco(semDescoberta, msg, `Antes de construir, a bancada ${semDescoberta.nome} faz a descoberta com você (referências, design system, animações, fluxo e infraestrutura). Vou iniciá-la.`);
   }
@@ -102,11 +129,12 @@ interface DemoProject {
 function parseProject(context: string): DemoProject {
   const name = context.match(/^Projeto: (.+?) \(/m)?.[1] ?? "o projeto";
   const line = context.match(/^Bancadas: (.+?)\.?$/m)?.[1] ?? "";
-  const benches = line
-    .split(/,\s*/)
-    .map((x) => x.match(/^(.+?) \((\w+)\)$/))
-    .filter((x): x is RegExpMatchArray => !!x)
-    .map((x) => ({ name: x[1], state: x[2] }));
+  const benches = [...line.matchAll(/([^,()]+?)\s*\(([^)]+)\)/g)]
+    .map((m) => ({
+      name: m[1].replace(/^,\s*/, "").trim(),
+      state: m[2].split(",")[0].trim(),
+    }))
+    .filter((b) => !!b.name);
   return { name, benches };
 }
 
@@ -282,10 +310,49 @@ export function demoFileOf(task: string): string {
 
 function demoFileContent(file: string, task: string): string {
   const t = topic(task);
+  if (/^plano\/.+\.md$/i.test(file)) {
+    return [
+      `# ${t}`,
+      "",
+      "## Referências",
+      "- Direção visual sóbria, limpa e objetiva (modo demo).",
+      "",
+      "## Design system",
+      "- Paleta neutra com alto contraste e tipografia legível (modo demo).",
+      "",
+      "## Animações",
+      "- Nível sutil com respeito a prefers-reduced-motion (modo demo).",
+      "",
+      "## Fluxo do usuário",
+      "- Entrada principal levando às telas principais com navegação clara (modo demo).",
+      "",
+      "## Contexto",
+      "- Contexto técnico consolidado a partir do pedido no modo demo.",
+      "",
+      "## Contrato",
+      "- Contrato principal, ordem de implantação e plano de reversão definidos no modo demo.",
+      "",
+      "## Decisões e tarefas",
+      "- Tarefas registradas para execução incremental.",
+      "",
+    ].join("\n");
+  }
   if (/\.md$/i.test(file)) return `# ${t}\n\nArquivo criado pelo Armes no modo demo, depois do plano aprovado.\n`;
   if (/\.(ts|tsx|js|mjs|cjs)$/i.test(file))
     return `// ${t}\n// criado pelo Armes (modo demo)\nexport function run(value) {\n  if (!String(value).trim()) throw new Error("entrada vazia");\n  return String(value).trim().toUpperCase();\n}\n`;
   return `Olá! Arquivo criado pelo Armes (modo demo).\nTarefa: ${t}\n`;
+}
+
+function demoImplFileFor(agent: string): string {
+  const a = agent.toLowerCase();
+  if (a.includes("banco")) return "db/PLANO-banco-de-dados.md";
+  if (a.includes("api")) return "src/PLANO-api.md";
+  if (a.includes("front") || a.includes("interface")) return "src/PLANO-front-end.md";
+  if (a.includes("publica")) return "publicacao/PLANO-publicacao.md";
+  if (a.includes("esquem")) return "hardware/PLANO-esquematico.md";
+  if (a.includes("firm")) return "firmware/PLANO-firmware.md";
+  if (a.includes("placa")) return "hardware/PLANO-placa.md";
+  return "src/demo.md";
 }
 
 /**
@@ -294,15 +361,34 @@ function demoFileContent(file: string, task: string): string {
  * permissão `ask` no modo default), relê para conferir e resume. Se a gravação for negada, diz isso e para.
  */
 export function demoToolTurn(agent: string, task: string, tools: string[], ctx: Context, facts: DemoFacts = {}): string | FauxContentBlock[] {
+  const allTools = [...new Set([...tools, ...(ctx.tools ?? []).map((t) => t.name)])];
   const turn = ctx.messages.filter((m) => m.role === "assistant").length;
   const last = ctx.messages[ctx.messages.length - 1];
   const result = last?.role === "toolResult" ? last.content.map((c) => (c.type === "text" ? c.text : "")).join("") : "";
-  if (!tools.includes("write_file")) {
-    if (turn === 0 && tools.includes("list_dir")) return [fauxText("Vejo o que já existe na pasta do projeto."), fauxToolCall("list_dir", { path: "." })];
+  // DESC-10: passo checar no modo demo encerra sem dúvidas bloqueantes
+  if (allTools.includes("listar_duvidas") && !allTools.includes("write_file")) {
+    return [fauxText("Conferi o plano no modo demo e não há lacunas bloqueantes."), fauxToolCall("listar_duvidas", { nada_importante: true, duvidas: [] })];
+  }
+  // VERI-02: passo verificar no modo demo aprova pelo esquema estruturado
+  if (allTools.includes("relatar_parecer") && !allTools.includes("write_file")) {
+    return [
+      fauxText("Entrega conferida no modo demo."),
+      fauxToolCall("relatar_parecer", {
+        veredito_spec: "conforme",
+        veredito_qualidade: "aprovado",
+        achados: [],
+        nao_verificavel: [],
+        resumo: "Aprovado no modo demo.",
+      }),
+    ];
+  }
+  if (!allTools.includes("write_file")) {
+    if (turn === 0 && allTools.includes("list_dir")) return [fauxText("Vejo o que já existe na pasta do projeto."), fauxToolCall("list_dir", { path: "." })];
     const seen = result.trim() ? result.trim().split("\n").length : 0;
     return `${demoReply(agent, task, facts)}\n\n_Pasta do projeto lida antes de planejar: ${seen ? `${seen} item(ns)` : "vazia"}._`;
   }
-  const file = demoFileOf(task);
+  const mArq = /^Arquivos:\s*([^\n,]+)/m.exec(task);
+  const file = allTools.includes("concluir_tarefa") && mArq ? mArq[1].trim() : demoFileOf(task);
   if (turn === 0) return [fauxText(`Gravo \`${file}\` seguindo o plano.`), fauxToolCall("write_file", { path: file, content: demoFileContent(file, task) })];
   if (turn === 1) {
     if (/^erro/.test(result)) return `Não consegui gravar \`${file}\`: ${result.replace(/^erro:\s*/, "")}. Nada foi alterado no projeto.`;
@@ -312,7 +398,46 @@ export function demoToolTurn(agent: string, task: string, tools: string[], ctx: 
   if (wrote && wrote.role === "toolResult" && /^erro/.test(wrote.content.map((c) => (c.type === "text" ? c.text : "")).join(""))) return `Não consegui gravar \`${file}\`: a gravação foi negada. Nada foi alterado no projeto.`;
   // regra de parada do perfil v17: depois de gravar, o agente confere com um comando antes de encerrar
   const ranBash = ctx.messages.some((m) => m.role === "assistant" && m.content.some((c) => c.type === "toolCall" && c.name === "bash"));
-  if (tools.includes("bash") && !ranBash) return [fauxText("Confiro o arquivo com um comando."), fauxToolCall("bash", { command: `cat ${file}` })];
+  if (allTools.includes("bash") && !ranBash) return [fauxText("Confiro o arquivo com um comando."), fauxToolCall("bash", { command: `cat ${file}` })];
+  // EXEC-07: tarefa de implementação no modo demo fecha por concluir_tarefa
+  if (allTools.includes("concluir_tarefa")) {
+    return [
+      fauxText(`Tarefa conferida com \`${file}\` gravado.`),
+      fauxToolCall("concluir_tarefa", { resumo: `Arquivo \`${file}\` criado e conferido no modo demo.` }),
+    ];
+  }
+  // DESC-11 + DESC-02b: fase D2 (que exige tarefas) registra 1 tarefa válida antes de concluir_fase
+  const definiuTarefas = ctx.messages.some((m) => m.role === "assistant" && m.content.some((c) => c.type === "toolCall" && c.name === "definir_tarefas"));
+  if (allTools.includes("definir_tarefas") && !definiuTarefas && /Contrato e tarefas|Resumo e tarefas/i.test(task)) {
+    const faseAlvo = /Resumo e tarefas/i.test(task) ? "layout" : "implementacao";
+    const arqImpl = demoImplFileFor(agent);
+    return [
+      fauxText("Registro a tarefa de implementação no plano."),
+      fauxToolCall("definir_tarefas", {
+        fase: faseAlvo,
+        tarefas: [
+          {
+            id: "t1",
+            titulo: "Entrega principal",
+            foco: `Criar e conferir ${arqImpl}`,
+            tipo: "documento",
+            arquivos: [arqImpl],
+            verificacao: { tipo: "documento" },
+          },
+        ],
+      }),
+    ];
+  }
+  // modo demo em bancadas com fases (ex.: Produto, Front-end, API): grava o plano e conclui a fase
+  if (allTools.includes("concluir_fase") && !allTools.includes("bash") && turn >= 2) {
+    return [
+      fauxText("Plano registrado; concluo esta fase para aprovação."),
+      fauxToolCall("concluir_fase", {
+        resumo: `Fase concluída no modo demo com o arquivo \`${file}\` gravado.`,
+        entregue: [{ item: `Arquivo ${file} criado`, evidencia: { tipo: "arquivo", ref: file } }],
+      }),
+    ];
+  }
   const read = ctx.messages.find((m) => m.role === "toolResult" && m.toolName === "read_file");
   const chars = read && read.role === "toolResult" ? read.content.map((c) => (c.type === "text" ? c.text : "")).join("").length : result.length;
   return `Criei \`${file}\` (${chars} caracteres) na pasta do projeto e conferi o conteúdo.\n\n- Arquivo: \`${file}\`\n- Próximo passo: revisar o texto e ajustar se precisar.`;

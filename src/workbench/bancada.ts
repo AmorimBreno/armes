@@ -32,13 +32,13 @@ export const PAPEL_PADRAO: Record<PapelBancada, { tier: Tier; modelo: string; fe
 export interface AgenteDef {
   id: string;
   papel: PapelBancada;
-  /** o agente que recebe o trabalho da bancada; os outros são chamados por ele ou pelo workflow */
+  /** o agente padrão que recebe o trabalho nas bancadas sem fases; os outros só rodam quando atribuídos a uma fase em `fases` */
   principal: boolean;
   tier: Tier;
   /** modelo fixo; ausente = o que o nível resolve na configuração */
   modelo?: string;
   prompt: string;
-  /** nomes das skills da bancada que este agente carrega (índice curto, corpo sob demanda); ausente = todas as da bancada */
+  /** nomes das skills da bancada listadas no índice deste agente; ausente = todas as da bancada */
   skills?: string[];
   ferramentas: true | "read" | ToolName[];
   /** onde write_file e edit_file podem gravar (ver PermissionPolicy.writePaths) */
@@ -54,6 +54,109 @@ export interface AgenteDef {
 
 export const TIPOS_FASE = ["descoberta", "implementacao"] as const;
 export type TipoFase = (typeof TIPOS_FASE)[number];
+export const TIPOS_ENTREGA = ["codigo", "documento"] as const;
+export type TipoEntrega = (typeof TIPOS_ENTREGA)[number];
+export const APROVACOES_PLANO = ["usuario", "codigo"] as const;
+export type AprovacaoPlano = (typeof APROVACOES_PLANO)[number];
+export const NIVEIS_VERIFICACAO_BANCADA = ["economica", "equilibrada", "forte"] as const;
+export type NivelVerificacaoBancada = (typeof NIVEIS_VERIFICACAO_BANCADA)[number];
+export const CHECKLIST_QUEM = ["usuario", "tecnico"] as const;
+export type ChecklistQuem = (typeof CHECKLIST_QUEM)[number];
+
+/** Campos de YAML efetivamente lidos pelo carregador (fonte de paridade com o editor em biblioteca.ts — DESC-21). */
+export const CAMPOS_BANCADA_CARREGADOR = [
+  "id",
+  "nome",
+  "nomeCurto",
+  "icone",
+  "versao",
+  "descricao",
+  "tipos",
+  "etapas",
+  "skills",
+  "agentes",
+  "tecnicas",
+  "fases",
+  "plano",
+  "modeloPlano",
+  "tipoEntrega",
+  "verificacao",
+  "fasesBase",
+  "checklist",
+  "produz",
+  "consome",
+  "aprovaPlano",
+  "verificacaoRecomendada",
+] as const;
+
+export const CAMPOS_AGENTE_CARREGADOR = [
+  "id",
+  "papel",
+  "principal",
+  "tier",
+  "modelo",
+  "prompt",
+  "skills",
+  "ferramentas",
+  "gravarEm",
+  "tecnicas",
+  "outroProvedorQue",
+] as const;
+
+export const CAMPOS_FASE_CARREGADOR = [
+  "id",
+  "nome",
+  "agente",
+  "tipo",
+  "objetivo",
+  "entrega",
+  "criterios",
+  "guias",
+  "verificar",
+  "verificador",
+  "exige",
+  "checar",
+  "cartao",
+  "leiaNoPlano",
+  "nomeDoVerificador",
+  "registraTarefas",
+] as const;
+
+export interface VerificacaoBancadaDef {
+  build?: string;
+  tipos?: string;
+  lint?: string;
+  testes?: string;
+  protegidos?: string[];
+}
+
+export interface ChecklistItemDef {
+  tema: string;
+  quem: ChecklistQuem;
+  resumo?: string;
+}
+
+export interface ArtefatoProduzidoDef {
+  id: string;
+  caminho: string;
+  obrigatorio?: boolean;
+  secoes?: string[];
+  fase?: string;
+}
+
+export interface ArtefatoConsumidoDef {
+  id: string;
+  antesDe?: string;
+  quando?: string;
+}
+
+export interface FaseExigeDef {
+  secoes?: string[];
+  aceite?: boolean;
+  contratos?: boolean;
+  tarefas?: string[];
+  estados?: boolean;
+}
 
 /**
  * Fase da descoberta em fases (docs/BANCADAS.md, "Descoberta em fases"). Cada fase roda o seu agente, uma execução por
@@ -68,12 +171,26 @@ export interface FaseDef {
   tipo: TipoFase;
   objetivo: string;
   entrega?: string;
+  /** critérios objetivos usados na condução e verificação da fase */
+  criterios?: string[];
   /** guias da fase (relativos à pasta da bancada), embutidos no pedido */
   guias?: string[];
   /** roda o verificador da bancada depois de cada entrega da fase */
   verificar?: boolean;
   /** agente verificador (padrão: o primeiro de papel verificador) */
   verificador?: string;
+  /** requisitos estruturais verificados ao concluir a fase (DESC-21 / DESC-08) */
+  exige?: FaseExigeDef;
+  /** habilita checagem determinística (G0) nesta fase */
+  checar?: boolean;
+  /** indica se a fase abre cartão de aprovação ao encerrar (false = resumo direto no chat) */
+  cartao?: boolean;
+  /** seções do plano a ler antes de executar a fase */
+  leiaNoPlano?: string[];
+  /** rótulo amigável do verificador desta fase (substitui texto fixo da Front-end) */
+  nomeDoVerificador?: string;
+  /** indica se a fase registra tarefas de implementação via definir_tarefas */
+  registraTarefas?: boolean;
 }
 
 export interface BancadaDef {
@@ -91,7 +208,6 @@ export interface BancadaDef {
   /** pasta absoluta das skills e a lista das usadas (ausente = todas) */
   skills?: { dir: string; usar?: string[] };
   agentes: AgenteDef[];
-  workflow?: string;
   /** técnicas do registro ativas nesta bancada (comandos, verificador, perfil de agente, perfil de ferramentas, MCP) */
   tecnicas?: string[];
   /** descoberta em fases (ausente = a bancada roda o agente principal de uma vez, como antes) */
@@ -100,6 +216,22 @@ export interface BancadaDef {
   plano?: string;
   /** modelo do plano (relativo à pasta da bancada) */
   modeloPlano?: string;
+  /** tipo principal de entrega da bancada (código executável ou documento/especificação) */
+  tipoEntrega?: TipoEntrega;
+  /** comandos e arquivos protegidos usados nas checagens automáticas (G0) */
+  verificacao?: VerificacaoBancadaDef;
+  /** nome de um conjunto reutilizável de fases em `bancadas/_base/fases.yaml` */
+  fasesBase?: string;
+  /** temas canônicos de descoberta/checklist desta bancada */
+  checklist?: ChecklistItemDef[];
+  /** artefatos/contratos produzidos pela bancada */
+  produz?: ArtefatoProduzidoDef[];
+  /** artefatos/contratos de outras bancadas consumidos por esta */
+  consome?: ArtefatoConsumidoDef[];
+  /** quem aprova o plano desta bancada: usuário (cartão) ou código (contrato técnico) */
+  aprovaPlano?: AprovacaoPlano;
+  /** nível de verificação recomendado por padrão para esta bancada */
+  verificacaoRecomendada?: NivelVerificacaoBancada;
   /** pasta da definição, absoluta */
   pasta: string;
   /** embutida (biblioteca do repositório, só leitura) ou do usuário (`<dados>/bancadas`); ver src/workbench/biblioteca.ts */
@@ -130,32 +262,79 @@ const ID_TEC = /^[a-z0-9][a-z0-9-]{0,60}$/;
 export const MAX_PROMPT = 8000;
 /** tamanho máximo de um guia ou do modelo do plano (vão inteiros no pedido da fase) */
 export const MAX_GUIA = 20_000;
+export const MAX_CRITERIOS_FASE = 20;
+export const MAX_CRITERIO_CHARS = 300;
 export const ID_BANCADA = ID;
 const TIERS: Tier[] = ["heavy", "medium", "light"];
 
 const asStr = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const asList = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined);
+const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Caminho relativo seguro: sem `..`, sem absoluto, sem unidade do Windows. */
 const safeRel = (p: string) => p.trim() !== "" && !p.includes("..") && !/^([a-zA-Z]:|[\\/])/.test(p);
 
+const CAMPOS_VERIFICACAO = new Set(["build", "tipos", "lint", "testes", "protegidos"]);
+const CAMPOS_EXIGE = new Set(["secoes", "aceite", "contratos", "tarefas", "estados"]);
+
+/** Carrega um conjunto nomeado de fases a partir de `bancadas/_base/fases.yaml` ou `_base/descoberta.yaml` (DESC-02b). */
+function carregarFasesBase(
+  nome: string,
+  dir: string,
+  libraryRoot: string,
+  raizes?: string[],
+): { fases?: unknown[]; erro?: string } {
+  const nomes = ["fases.yaml", "descoberta.yaml"];
+  const cands = [libraryRoot, ...(raizes ?? []), dirname(dir)].flatMap((r) => nomes.map((n) => join(r, "_base", n)));
+  const vistos = new Set<string>();
+  let arquivoEncontrado = false;
+  for (const arq of cands) {
+    const abs = resolve(arq);
+    if (vistos.has(abs)) continue;
+    vistos.add(abs);
+    if (!existsSync(abs)) continue;
+    arquivoEncontrado = true;
+    let parsed: unknown;
+    try {
+      parsed = parse(readFileSync(abs, "utf8"));
+    } catch (e) {
+      return { erro: `_base/${basename(abs)} inválido: ${(e as Error).message}` };
+    }
+    if (!isPlainObj(parsed)) return { erro: `_base/${basename(abs)} precisa ser um mapa` };
+    const conjuntos = isPlainObj(parsed.conjuntos) ? parsed.conjuntos : parsed;
+    const lista = conjuntos[nome];
+    if (Array.isArray(lista) && lista.length > 0) return { fases: lista };
+  }
+  return {
+    erro: arquivoEncontrado
+      ? `fasesBase desconhecido: "${nome}" (não encontrado em _base/fases.yaml nem _base/descoberta.yaml)`
+      : `fasesBase "${nome}" exige _base/fases.yaml ou _base/descoberta.yaml na biblioteca`,
+  };
+}
+
 /**
- * Lê e valida `bancada.yaml`. Devolve a definição e os problemas (lista vazia = válida).
+ * Lê e valida `bancada.yaml`. Devolve a definição, os problemas (`issues`, que impedem carregar) e avisos não-bloqueantes (`avisos`).
  * As skills são conferidas contra o índice real da pasta (nomes que não existem são erro).
  */
-export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadBancadaOpts = {}): { bancada?: BancadaDef; issues: BancadaIssue[] } {
+export function loadBancada(
+  dir: string,
+  libraryRoot = dirname(dir),
+  opts: LoadBancadaOpts = {},
+): { bancada?: BancadaDef; issues: BancadaIssue[]; avisos: BancadaIssue[] } {
   const file = join(dir, "bancada.yaml");
   const id0 = opts.idEsperado ?? basename(dir);
   const issues: BancadaIssue[] = [];
+  const avisos: BancadaIssue[] = [];
   const bad = (message: string) => issues.push({ bancada: id0, message });
-  if (!existsSync(file)) return { issues: [{ bancada: id0, message: "bancada.yaml não encontrado" }] };
+  const warn = (message: string) => avisos.push({ bancada: id0, message });
+  if (!existsSync(file)) return { issues: [{ bancada: id0, message: "bancada.yaml não encontrado" }], avisos };
   let raw: Record<string, unknown>;
   try {
     const parsed = parse(readFileSync(file, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("o arquivo não é um mapa");
     raw = parsed as Record<string, unknown>;
   } catch (e) {
-    return { issues: [{ bancada: id0, message: `YAML inválido: ${(e as Error).message}` }] };
+    return { issues: [{ bancada: id0, message: `YAML inválido: ${(e as Error).message}` }], avisos };
   }
 
   const id = asStr(raw.id);
@@ -170,7 +349,8 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
   const tipos = asList(raw.tipos) ?? [];
   for (const t of tipos) if (!(TIPOS_PROJETO as readonly string[]).includes(t)) bad(`tipo de projeto desconhecido: ${t}`);
   let etapas = asList(raw.etapas) ?? [];
-  const temFases = Array.isArray(raw.fases) && raw.fases.length > 0;
+  const fasesBaseRaw = raw.fasesBase === undefined || raw.fasesBase === null ? undefined : asStr(raw.fasesBase);
+  const temFases = (Array.isArray(raw.fases) && raw.fases.length > 0) || !!fasesBaseRaw;
   if (!etapas.length && !temFases) bad("etapas ausentes (lista de textos)");
 
   // skills: a pasta precisa ficar dentro da biblioteca de bancadas
@@ -253,12 +433,97 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
     if (agentes.length && principais !== 1) bad(`precisa de exatamente um agente principal (há ${principais})`);
   }
 
-  const workflow = asStr(raw.workflow) || undefined;
-  if (workflow && !safeRel(workflow)) bad("workflow inválido");
+  if (raw.workflow !== undefined && raw.workflow !== null) {
+    warn('campo "workflow" é ignorado (bancadas não executam arquivo de workflow próprio)');
+  }
   const tecnicas = raw.tecnicas === undefined || raw.tecnicas === null ? undefined : asList(raw.tecnicas);
   if (raw.tecnicas !== undefined && raw.tecnicas !== null && (!tecnicas || !tecnicas.every((x) => ID_TEC.test(x)))) bad("tecnicas precisa ser uma lista de ids de técnicas");
   if (nome.length > 80) bad("nome longo demais (máximo 80 caracteres)");
   if (etapas.some((e) => !e.trim() || e.length > 200)) bad("cada etapa precisa ser um texto de 1 a 200 caracteres");
+
+  // campos estruturais novos da bancada (DESC-21)
+  let tipoEntrega: TipoEntrega | undefined;
+  if (raw.tipoEntrega !== undefined && raw.tipoEntrega !== null) {
+    const te = asStr(raw.tipoEntrega);
+    if (!(TIPOS_ENTREGA as readonly string[]).includes(te)) bad(`tipoEntrega inválido: ${String(raw.tipoEntrega)} (use ${TIPOS_ENTREGA.join(", ")})`);
+    else tipoEntrega = te as TipoEntrega;
+  }
+
+  let aprovaPlano: AprovacaoPlano | undefined;
+  if (raw.aprovaPlano !== undefined && raw.aprovaPlano !== null) {
+    const ap = asStr(raw.aprovaPlano);
+    if (!(APROVACOES_PLANO as readonly string[]).includes(ap)) bad(`aprovaPlano inválido: ${String(raw.aprovaPlano)} (use ${APROVACOES_PLANO.join(", ")})`);
+    else aprovaPlano = ap as AprovacaoPlano;
+  }
+
+  let verificacaoRecomendada: NivelVerificacaoBancada | undefined;
+  if (raw.verificacaoRecomendada !== undefined && raw.verificacaoRecomendada !== null) {
+    const vr = asStr(raw.verificacaoRecomendada);
+    if (!(NIVEIS_VERIFICACAO_BANCADA as readonly string[]).includes(vr)) bad(`verificacaoRecomendada inválido: ${String(raw.verificacaoRecomendada)} (use ${NIVEIS_VERIFICACAO_BANCADA.join(", ")})`);
+    else verificacaoRecomendada = vr as NivelVerificacaoBancada;
+  }
+
+  let verificacao: VerificacaoBancadaDef | undefined;
+  if (raw.verificacao !== undefined && raw.verificacao !== null) {
+    if (!isPlainObj(raw.verificacao)) bad("verificacao precisa ser um objeto");
+    else {
+      const vObj: VerificacaoBancadaDef = {};
+      for (const k of Object.keys(raw.verificacao)) {
+        if (!CAMPOS_VERIFICACAO.has(k)) bad(`verificacao: campo desconhecido "${k}"`);
+      }
+      for (const k of ["build", "tipos", "lint", "testes"] as const) {
+        const val = raw.verificacao[k];
+        if (val === undefined || val === null) continue;
+        const s = asStr(val);
+        if (!s || s.length > 300) bad(`verificacao.${k} precisa ser um texto de 1 a 300 caracteres`);
+        else vObj[k] = s;
+      }
+      if (raw.verificacao.protegidos !== undefined && raw.verificacao.protegidos !== null) {
+        const prot = asList(raw.verificacao.protegidos);
+        if (!prot || !prot.every(safeRel)) bad("verificacao.protegidos precisa ser uma lista de caminhos relativos sem ..");
+        else if (prot.length) vObj.protegidos = prot.map((p) => p.trim());
+      }
+      if (Object.keys(vObj).length) verificacao = vObj;
+    }
+  }
+
+  let checklist: ChecklistItemDef[] | undefined;
+  if (raw.checklist !== undefined && raw.checklist !== null) {
+    if (!Array.isArray(raw.checklist)) bad("checklist precisa ser uma lista");
+    else {
+      const items: ChecklistItemDef[] = [];
+      for (const [i, c0] of raw.checklist.entries()) {
+        if (!isPlainObj(c0)) {
+          bad(`checklist[${i}]: item precisa ser um objeto`);
+          continue;
+        }
+        const tema = asStr(c0.tema);
+        if (!ID_TEC.test(tema)) bad(`checklist[${i}]: tema inválido "${tema}"`);
+        const quem = asStr(c0.quem);
+        if (!(CHECKLIST_QUEM as readonly string[]).includes(quem)) bad(`checklist[${i}]: quem inválido "${quem}" (use ${CHECKLIST_QUEM.join(", ")})`);
+        const resumo = c0.resumo === undefined || c0.resumo === null ? undefined : asStr(c0.resumo);
+        if (resumo !== undefined && (!resumo || resumo.length > 300)) bad(`checklist[${i}]: resumo precisa ter de 1 a 300 caracteres`);
+        if (ID_TEC.test(tema) && (CHECKLIST_QUEM as readonly string[]).includes(quem)) {
+          items.push({ tema, quem: quem as ChecklistQuem, ...(resumo ? { resumo } : {}) });
+        }
+      }
+      if (items.length) checklist = items;
+    }
+  }
+
+  // fasesBase (DESC-02a)
+  let fasesBase: string | undefined;
+  let fasesHerdadas: unknown[] | undefined;
+  if (raw.fasesBase !== undefined && raw.fasesBase !== null) {
+    const fb = asStr(raw.fasesBase);
+    if (!ID.test(fb)) bad(`fasesBase inválido: "${fb}" (minúsculas, números e hífen)`);
+    else {
+      fasesBase = fb;
+      const res = carregarFasesBase(fb, dir, libraryRoot, opts.raizes);
+      if (res.erro) bad(res.erro);
+      else fasesHerdadas = res.fases;
+    }
+  }
 
   // descoberta em fases: plano, modelo e fases
   const plano = raw.plano === undefined ? undefined : asStr(raw.plano);
@@ -273,12 +538,19 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
   const modeloPlano = raw.modeloPlano === undefined ? undefined : asStr(raw.modeloPlano);
   if (modeloPlano !== undefined) arquivoDaBancada(modeloPlano, "modeloPlano");
   let fases: FaseDef[] | undefined;
-  if (raw.fases !== undefined && raw.fases !== null) {
-    if (!Array.isArray(raw.fases) || !raw.fases.length) bad("fases precisa ser uma lista");
+  const principalId = agentes.find((a) => a.principal)?.id ?? "";
+  const planejadorId = agentes.find((a) => a.papel === "planejador")?.id ?? principalId;
+  const fonteFases = raw.fases !== undefined && raw.fases !== null
+    ? { lista: raw.fases, herdada: false }
+    : fasesHerdadas
+      ? { lista: fasesHerdadas, herdada: true }
+      : undefined;
+  if (fonteFases !== undefined) {
+    if (!Array.isArray(fonteFases.lista) || !fonteFases.lista.length) bad("fases precisa ser uma lista");
     else {
       fases = [];
       const vistas = new Set<string>();
-      for (const [i, f0] of (raw.fases as unknown[]).entries()) {
+      for (const [i, f0] of (fonteFases.lista as unknown[]).entries()) {
         const f = (f0 ?? {}) as Record<string, unknown>;
         const fid = asStr(f.id) || `#${i + 1}`;
         const fb = (m: string) => bad(`fase ${fid}: ${m}`);
@@ -287,7 +559,9 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
         vistas.add(fid);
         const fnome = asStr(f.nome);
         if (!fnome || fnome.length > 80) fb("nome precisa ter de 1 a 80 caracteres");
-        const ag = asStr(f.agente);
+        let ag = asStr(f.agente);
+        if (fonteFases.herdada && ag === "principal" && principalId) ag = principalId;
+        if (fonteFases.herdada && ag === "planejador" && planejadorId) ag = planejadorId;
         if (!agentes.some((x) => x.id === ag)) fb(`agente desconhecido: ${ag || "(vazio)"}`);
         const tipo = (asStr(f.tipo) || "descoberta") as TipoFase;
         if (!(TIPOS_FASE as readonly string[]).includes(tipo)) fb(`tipo inválido: ${tipo} (use ${TIPOS_FASE.join(", ")})`);
@@ -295,43 +569,177 @@ export function loadBancada(dir: string, libraryRoot = dirname(dir), opts: LoadB
         if (!objetivo || objetivo.length > 2000) fb("objetivo precisa ter de 1 a 2000 caracteres");
         const entrega = asStr(f.entrega);
         if (entrega.length > 500) fb("entrega longa demais (máximo 500 caracteres)");
+        const criteriosRaw = f.criterios === undefined || f.criterios === null ? undefined : asList(f.criterios);
+        if (f.criterios !== undefined && f.criterios !== null && !criteriosRaw) fb("criterios precisa ser uma lista de textos");
+        if (criteriosRaw && criteriosRaw.length > MAX_CRITERIOS_FASE) fb(`criterios longo demais (máximo ${MAX_CRITERIOS_FASE} critérios)`);
+        if (criteriosRaw?.some((c) => !c.trim() || c.length > MAX_CRITERIO_CHARS)) fb(`cada critério precisa ser um texto de 1 a ${MAX_CRITERIO_CHARS} caracteres`);
+        const criterios = criteriosRaw?.map((c) => c.trim());
         const guias = f.guias === undefined ? undefined : asList(f.guias);
         if (f.guias !== undefined && !guias) fb("guias precisa ser uma lista de caminhos");
         for (const g of guias ?? []) arquivoDaBancada(g, `fase ${fid}, guia`);
         if (f.verificar !== undefined && typeof f.verificar !== "boolean") fb("verificar precisa ser true ou false");
         const verificador = asStr(f.verificador) || undefined;
         if (verificador && !agentes.some((x) => x.id === verificador)) fb(`verificador desconhecido: ${verificador}`);
-        if (f.verificar === true && !verificador && !agentes.some((x) => x.papel === "verificador")) fb("verificar exige um agente de papel verificador na bancada");
+        if (f.verificar === true && !verificador && !agentes.some((x) => x.papel === "verificador" || x.papel === "revisor")) fb("verificar exige um agente de papel verificador ou revisor na bancada");
+
+        // novos campos da fase (DESC-21)
+        let exige: FaseExigeDef | undefined;
+        if (f.exige !== undefined && f.exige !== null) {
+          if (!isPlainObj(f.exige)) fb("exige precisa ser um objeto");
+          else {
+            const eObj: FaseExigeDef = {};
+            for (const k of Object.keys(f.exige)) {
+              if (!CAMPOS_EXIGE.has(k)) fb(`exige: campo desconhecido "${k}"`);
+            }
+            if (f.exige.secoes !== undefined && f.exige.secoes !== null) {
+              const sec = asList(f.exige.secoes);
+              if (!sec || sec.some((s) => !s.trim() || s.length > 200)) fb("exige.secoes precisa ser uma lista de textos de 1 a 200 caracteres");
+              else if (sec.length) eObj.secoes = sec.map((s) => s.trim());
+            }
+            for (const bk of ["aceite", "contratos", "estados"] as const) {
+              if (f.exige[bk] !== undefined && f.exige[bk] !== null) {
+                if (typeof f.exige[bk] !== "boolean") fb(`exige.${bk} precisa ser true ou false`);
+                else eObj[bk] = f.exige[bk] as boolean;
+              }
+            }
+            if (f.exige.tarefas !== undefined && f.exige.tarefas !== null) {
+              const tr = asList(f.exige.tarefas);
+              if (!tr || !tr.every((t) => ID.test(t.trim()))) fb("exige.tarefas precisa ser uma lista de ids de fases");
+              else if (tr.length) eObj.tarefas = tr.map((t) => t.trim());
+            }
+            if (Object.keys(eObj).length) exige = eObj;
+          }
+        }
+        if (f.checar !== undefined && f.checar !== null && typeof f.checar !== "boolean") fb("checar precisa ser true ou false");
+        if (f.cartao !== undefined && f.cartao !== null && typeof f.cartao !== "boolean") fb("cartao precisa ser true ou false");
+        if (f.registraTarefas !== undefined && f.registraTarefas !== null && typeof f.registraTarefas !== "boolean") fb("registraTarefas precisa ser true ou false");
+        const leiaNoPlanoRaw = f.leiaNoPlano === undefined || f.leiaNoPlano === null ? undefined : asList(f.leiaNoPlano);
+        if (f.leiaNoPlano !== undefined && f.leiaNoPlano !== null && (!leiaNoPlanoRaw || leiaNoPlanoRaw.some((s) => !s.trim() || s.length > 200))) {
+          fb("leiaNoPlano precisa ser uma lista de seções (1 a 200 caracteres)");
+        }
+        const leiaNoPlano = leiaNoPlanoRaw?.map((s) => s.trim()).filter(Boolean);
+        const nomeDoVerificador = f.nomeDoVerificador === undefined || f.nomeDoVerificador === null ? undefined : asStr(f.nomeDoVerificador);
+        if (nomeDoVerificador !== undefined && (!nomeDoVerificador || nomeDoVerificador.length > 80)) {
+          fb("nomeDoVerificador precisa ter de 1 a 80 caracteres");
+        }
+
         fases.push({
-          id: asStr(f.id), nome: fnome, agente: ag, tipo, objetivo, ...(entrega ? { entrega } : {}), ...(guias?.length ? { guias } : {}),
+          id: asStr(f.id), nome: fnome, agente: ag, tipo, objetivo, ...(entrega ? { entrega } : {}),
+          ...(criterios?.length ? { criterios } : {}), ...(guias?.length ? { guias } : {}),
           ...(f.verificar === true ? { verificar: true } : {}), ...(verificador ? { verificador } : {}),
+          ...(exige ? { exige } : {}),
+          ...(typeof f.checar === "boolean" ? { checar: f.checar } : {}),
+          ...(typeof f.cartao === "boolean" ? { cartao: f.cartao } : {}),
+          ...(leiaNoPlano?.length ? { leiaNoPlano } : {}),
+          ...(nomeDoVerificador ? { nomeDoVerificador } : {}),
+          ...(typeof f.registraTarefas === "boolean" ? { registraTarefas: f.registraTarefas } : {}),
         });
       }
     }
   }
   if (fases && !etapas.length) etapas = fases.map((f) => f.nome);
 
-  if (issues.length) return { issues };
+  // produz e consome (validados depois das fases para poder conferir referências de fase)
+  const faseIds = new Set((fases ?? []).map((f) => f.id));
+  let produz: ArtefatoProduzidoDef[] | undefined;
+  if (raw.produz !== undefined && raw.produz !== null) {
+    if (!Array.isArray(raw.produz)) bad("produz precisa ser uma lista");
+    else {
+      const items: ArtefatoProduzidoDef[] = [];
+      const vistos = new Set<string>();
+      for (const [i, p0] of raw.produz.entries()) {
+        if (!isPlainObj(p0)) {
+          bad(`produz[${i}]: item precisa ser um objeto`);
+          continue;
+        }
+        const pid = asStr(p0.id);
+        if (!ID_TEC.test(pid)) bad(`produz[${i}]: id inválido "${pid}"`);
+        if (vistos.has(pid)) bad(`produz[${i}]: id repetido "${pid}"`);
+        vistos.add(pid);
+        const caminho = asStr(p0.caminho);
+        if (!safeRel(caminho)) bad(`produz[${i}]: caminho inválido "${caminho}"`);
+        if (p0.obrigatorio !== undefined && p0.obrigatorio !== null && typeof p0.obrigatorio !== "boolean") {
+          bad(`produz[${i}]: obrigatorio precisa ser true ou false`);
+        }
+        const secRaw = p0.secoes === undefined || p0.secoes === null ? undefined : asList(p0.secoes);
+        if (p0.secoes !== undefined && p0.secoes !== null && (!secRaw || secRaw.some((s) => !s.trim()))) {
+          bad(`produz[${i}]: secoes precisa ser uma lista de textos`);
+        }
+        const fase = p0.fase === undefined || p0.fase === null ? undefined : asStr(p0.fase);
+        if (fase && fases?.length && !faseIds.has(fase)) bad(`produz[${i}]: fase desconhecida "${fase}"`);
+        if (ID_TEC.test(pid) && safeRel(caminho)) {
+          items.push({
+            id: pid,
+            caminho,
+            ...(typeof p0.obrigatorio === "boolean" ? { obrigatorio: p0.obrigatorio } : {}),
+            ...(secRaw?.length ? { secoes: secRaw.map((s) => s.trim()) } : {}),
+            ...(fase ? { fase } : {}),
+          });
+        }
+      }
+      if (items.length) produz = items;
+    }
+  }
+
+  let consome: ArtefatoConsumidoDef[] | undefined;
+  if (raw.consome !== undefined && raw.consome !== null) {
+    if (!Array.isArray(raw.consome)) bad("consome precisa ser uma lista");
+    else {
+      const items: ArtefatoConsumidoDef[] = [];
+      for (const [i, c0] of raw.consome.entries()) {
+        if (!isPlainObj(c0)) {
+          bad(`consome[${i}]: item precisa ser um objeto`);
+          continue;
+        }
+        const cid = asStr(c0.id);
+        if (!ID_TEC.test(cid)) bad(`consome[${i}]: id inválido "${cid}"`);
+        const antesDe = c0.antesDe === undefined || c0.antesDe === null ? undefined : asStr(c0.antesDe);
+        if (antesDe && fases?.length && !faseIds.has(antesDe)) bad(`consome[${i}]: antesDe referencia fase desconhecida "${antesDe}"`);
+        const quando = c0.quando === undefined || c0.quando === null ? undefined : asStr(c0.quando);
+        if (quando !== undefined && (!quando || quando.length > 200)) bad(`consome[${i}]: quando precisa ter de 1 a 200 caracteres`);
+        if (ID_TEC.test(cid)) {
+          items.push({
+            id: cid,
+            ...(antesDe ? { antesDe } : {}),
+            ...(quando ? { quando } : {}),
+          });
+        }
+      }
+      if (items.length) consome = items;
+    }
+  }
+
+  if (issues.length) return { issues, avisos };
   return {
     issues,
+    avisos,
     bancada: {
       id, nome, nomeCurto: asStr(raw.nomeCurto) || nome, icone, descricao: asStr(raw.descricao), versao: versao as number,
-      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(workflow ? { workflow } : {}), ...(tecnicas?.length ? { tecnicas } : {}),
-      ...(fases ? { fases } : {}), ...(plano ? { plano } : {}), ...(modeloPlano ? { modeloPlano } : {}), pasta: dir,
+      tipos: tipos as TipoProjeto[], etapas, ...(skills ? { skills } : {}), agentes, ...(tecnicas?.length ? { tecnicas } : {}),
+      ...(fases ? { fases } : {}), ...(plano ? { plano } : {}), ...(modeloPlano ? { modeloPlano } : {}),
+      ...(tipoEntrega ? { tipoEntrega } : {}), ...(verificacao ? { verificacao } : {}), ...(fasesBase ? { fasesBase } : {}),
+      ...(checklist ? { checklist } : {}), ...(produz ? { produz } : {}), ...(consome ? { consome } : {}),
+      ...(aprovaPlano ? { aprovaPlano } : {}), ...(verificacaoRecomendada ? { verificacaoRecomendada } : {}),
+      pasta: dir,
     },
   };
 }
 
-/** Todas as bancadas da biblioteca (`bancadas/*`/bancada.yaml). Pastas sem `bancada.yaml` (ex.: `ecc`, só skills) são ignoradas. */
-export function loadBancadas(root: string, opts: Pick<LoadBancadaOpts, "raizes"> = {}): { bancadas: BancadaDef[]; issues: BancadaIssue[] } {
+/** Todas as bancadas da biblioteca (`bancadas/*`/bancada.yaml). Pastas sem `bancada.yaml` (ex.: `ecc`, só skills) e `_base` são ignoradas. */
+export function loadBancadas(
+  root: string,
+  opts: Pick<LoadBancadaOpts, "raizes"> = {},
+): { bancadas: BancadaDef[]; issues: BancadaIssue[]; avisos: BancadaIssue[] } {
   const bancadas: BancadaDef[] = [];
   const issues: BancadaIssue[] = [];
-  if (!existsSync(root)) return { bancadas, issues };
+  const avisos: BancadaIssue[] = [];
+  if (!existsSync(root)) return { bancadas, issues, avisos };
   for (const e of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const dir = join(root, e.name);
-    if (!e.isDirectory() || !statSync(dir).isDirectory() || !existsSync(join(dir, "bancada.yaml"))) continue;
+    if (e.name === "_base" || !e.isDirectory() || !statSync(dir).isDirectory() || !existsSync(join(dir, "bancada.yaml"))) continue;
     const r = loadBancada(dir, root, opts);
     issues.push(...r.issues);
+    avisos.push(...r.avisos);
     if (r.bancada) bancadas.push(r.bancada);
   }
   const ids = new Set<string>();
@@ -339,15 +747,15 @@ export function loadBancadas(root: string, opts: Pick<LoadBancadaOpts, "raizes">
     if (ids.has(b.id)) issues.push({ bancada: b.id, message: "id repetido na biblioteca" });
     ids.add(b.id);
   }
-  return { bancadas, issues };
+  return { bancadas, issues, avisos };
 }
 
 /** Bancadas sugeridas para um tipo de projeto, na ordem da biblioteca. */
 export const bancadasDoTipo = (todas: BancadaDef[], tipo: TipoProjeto) => todas.filter((b) => b.tipos.includes(tipo));
 
 /**
- * Prompt do agente: o texto dele mais o índice curto das skills que ele usa (corpo sob demanda pelo carregador).
- * É o que faz o agente "saber usar as skills" sem carregar as da bancada inteira.
+ * Prompt do agente: o texto dele mais o índice curto das skills da bancada que ele referencia (e, inteiras, as skills
+ * do usuário ligadas nele).
  */
 export function promptDoAgente(b: BancadaDef, agenteId: string, opts: PromptOpts = {}): string {
   const a = b.agentes.find((x) => x.id === agenteId);
@@ -366,7 +774,7 @@ export function promptDoAgente(b: BancadaDef, agenteId: string, opts: PromptOpts
   }
   const extras = (opts.extras ?? []).filter((x) => !seen.has(x.nome));
   for (const x of extras) if (x.conteudo === undefined) lines.push(`- ${x.nome}: ${x.descricao}`);
-  if (lines.length) out += `\n\nSkills desta bancada (peça o conteúdo pelo nome quando precisar):\n${lines.join("\n")}`;
+  if (lines.length) out += `\n\nSkills desta bancada:\n${lines.join("\n")}`;
   // skills do usuário vão inteiras (já sanitizadas no registro), até um orçamento fixo
   let budget = MAX_USER_SKILLS_CHARS;
   const user: string[] = [];

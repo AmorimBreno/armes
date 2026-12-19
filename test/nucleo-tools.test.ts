@@ -430,11 +430,13 @@ test("check do nó: o Armes roda o comando ao encerrar, devolve a falha ao agent
   assert.match(a.output, /\[conferência 2\/3\] test -f ok\.txt → passou/);
 });
 
-test("check do nó: esgotadas as tentativas, o agente encerra mesmo com a conferência falhando", async () => {
+test("check do nó: esgotadas as tentativas, o agente encerra mas o veredito fica fail (INC-04)", async () => {
   const s = setup({ node: { check: { command: "test -f nunca.txt", maxAttempts: 2 } }, steps: ["a", "b", "c"] });
   s.session.startTask("x");
   const run = await s.finished;
   assert.equal(run.status, "done", run.stopReason);
+  assert.equal(run.verificacao?.veredito, "fail");
+  assert.equal(run.stopKind, "check-fail");
   assert.match(s.agent().output, /\[conferência 2\/2\].*falhou/);
   assert.doesNotMatch(s.agent().output, /conferência 3/);
 });

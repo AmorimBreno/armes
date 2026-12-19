@@ -1,5 +1,7 @@
 # Claude Code por dentro: o que a CLI faz nas tarefas difíceis (e o que o Armes deve copiar)
 
+> **Nota (superado):** registro histórico de 2026-12-06. Recomendações daqui medidas como negativas ou sobreajustadas no bench — como mostrar orçamento restante a cada turno (v10 multiplicou o custo por 2,8 ao quebrar o cache), texto de oráculo específico às tarefas do bench, poda de histórico (+28% a +45% de custo), classificador prévio de dificuldade (AUC 0,50), verificador genérico v19 e juiz só textual (58% de falsos rejeites) — foram superadas pelas medições atuais e por [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](PLANO-FLUXO-DESENVOLVIMENTO.md).
+
 Medido em 2026-12-06 com a CLI real (`claude` 2.1.337, Haiku 5.5, mesmos flags do braço `cc:` do runner) em h2-regex, h6-depsolve e h9-sql, passando por um proxy local de captura (`bench/vs-claude-code/capture/`). **n=1 por tarefa**: é estudo de comportamento, não estimativa de taxa de acerto. Gasto de API: ~US$ 0,18 (teto 3). Dados: `docs/cc-captura/` (prompt de sistema, ferramentas, sequências de chamadas). Os corpos brutos não foram commitados (contêm o e-mail da conta).
 
 ## Como foi capturado

@@ -64,12 +64,27 @@ export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "i
 
 export const FINAL_RUN: RunStatus[] = ["done", "stopped", "interrupted", "rejected", "error"];
 
+export type StopKind = "maxTurns" | "iterations" | "time" | "usd" | "repeat" | "provider" | "check-fail" | "contexto" | "error" | "user";
+
+export interface VerificacaoResultado {
+  veredito: "pass" | "fail" | "inconclusive";
+  comando?: string;
+  tentativas?: number;
+  saida?: string;
+  resultado?: string;
+  esgotado?: boolean;
+}
+
 export interface RunInfo {
   id: string;
   task: string;
   workflow: string;
   status: RunStatus;
   stopReason?: string;
+  /** motivo estruturado de parada (INC-21) */
+  stopKind?: StopKind;
+  /** resultado da conferência automática (check / portões, INC-04) */
+  verificacao?: VerificacaoResultado;
   iterations: number;
   totalUsd: number;
   /** true se parte do custo é estimada. */
@@ -233,7 +248,9 @@ export interface StopRules {
   maxSeconds: number;
   repeatWindow: number;
   /** teto próprio das execuções das bancadas (cada turno de ferramenta de cada agente é uma chamada); ver limitesDaBancada */
-  bancada?: { maxIterations?: number; maxSeconds?: number };
+  bancada?: { maxIterations?: number; maxSeconds?: number; maxUsd?: number | Partial<Record<Tier, number>> };
+  /** teto próprio do chat do projeto (workflow TAREFA); ver limitesDoChat */
+  chat?: { maxIterations?: number; maxSeconds?: number; maxUsd?: number };
 }
 
 /** Papéis dos agentes. Um papel pode sobrescrever o nível pedido (ver `RoleOverride`). */

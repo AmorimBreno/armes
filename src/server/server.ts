@@ -17,6 +17,7 @@ import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manag
 import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
 import { artefatosApi } from "./artefatos-api.js";
+import { gitApi } from "./git-api.js";
 import { consultarSaldoOpenRouter, type SaldoOpenRouter } from "../providers/saldo-openrouter.js";
 
 const MIME: Record<string, string> = {
@@ -215,10 +216,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     });
   };
 
-  /** Rotas novas (projetos, bancadas, uso, saúde, chave). Devolve false se a rota não é delas. */
+  /** Rotas novas (projetos, bancadas, uso, saúde, versão, chave, git). Devolve false se a rota não é delas. */
   async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const p = url.pathname;
-    if (!/^\/api\/(projects|bancadas|usage|saldo|health|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
+    if (!/^\/api\/(projects|bancadas|usage|saldo|health|versao|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
       if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
@@ -231,6 +232,36 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (p === "/api/health") {
       only("GET");
       json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, mode: llmMode, hasKey: hasKey(), semChave: semChave(), projects: projects.list(true).length, ...(avisos.length ? { avisos } : {}) });
+      return true;
+    }
+    if (p === "/api/versao") {
+      // CHEF-23: contrato de versão e protocolo para a UI conferir compatibilidade
+      only("GET");
+      json(res, 200, {
+        ok: true,
+        protocol: PROTOCOL_VERSION,
+        versao: "0.1.0",
+        recursos: [
+          "produto",
+          "multiplataforma",
+          "verificacao",
+          "decisoes",
+          "handoffs",
+          "custos",
+          "retrabalho",
+          "git",
+          "ciclo",
+          "contratos",
+          "entrega",
+          "pendencias",
+          "abrir-pasta",
+          "reconhecimento",
+          "observacoes",
+          "mapa",
+          "licoes",
+          "stocktake",
+        ],
+      });
       return true;
     }
     if (p === "/api/config/key") {
@@ -275,6 +306,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (method === "POST" && /^\/api\/projects\/[^/]+\/benches\/[^/]+\/testar$/.test(p)) exigeModelo();
     if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
+    if (await gitApi({ method, p, url, res, projects, body, json })) return true;
     if (p === "/api/bancadas") {
       only("GET");
       json(res, 200, projects.library());
@@ -296,6 +328,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       } else if (p === "/api/global/stop") {
         only("POST");
         json(res, 200, g.stop());
+      } else if (p === "/api/global/pendencias") {
+        // CHEF-20: consulta determinística de tudo que espera pelo usuário em todos os projetos (0 LLM)
+        only("GET");
+        json(res, 200, { ok: true, pendencias: g.pendencias() });
       } else if (p === "/api/global/events") {
         only("GET");
         sse(req, res, (after) => g.history(after), (fn) => g.subscribe(fn));
@@ -328,7 +364,27 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       else json(res, 201, projects.create(await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|benches|benches\/([^/]+)(?:\/(start|restore))?))?$/);
+    if (p === "/api/projects/open-folder") {
+      // CHEF-22 + DESC-15: abre pasta existente em modo somente leitura sem criar README nem tocar em .git
+      only("POST");
+      json(res, 201, await projects.openFolder(await body()));
+      return true;
+    }
+    const decMatch = p.match(/^\/api\/projects\/([^/]+)\/decisoes\/([^/]+)$/);
+    if (decMatch) {
+      only("PATCH");
+      let pidDec: string;
+      let did: string;
+      try {
+        pidDec = decodeURIComponent(decMatch[1]);
+        did = decodeURIComponent(decMatch[2]);
+      } catch {
+        throw new HttpError(400, "id inválido");
+      }
+      json(res, 200, projects.atualizarDecisao(pidDec, did, await body()));
+      return true;
+    }
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -401,6 +457,130 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         only("GET");
         json(res, 200, projects.resumo(id));
         return true;
+      case "plataformas":
+        only("PATCH");
+        json(res, 200, projects.atualizarPlataformas(id, await body()));
+        return true;
+      case "verificacao": {
+        only("PATCH");
+        const b = await body();
+        json(res, 200, projects.setVerificacao(id, b.nivel, typeof b.bench === "string" ? b.bench : undefined));
+        return true;
+      }
+      case "autonomia": {
+        only("POST");
+        const b = await body();
+        json(res, 200, projects.pausarAutonomia(id, typeof b.pausado === "boolean" ? b.pausado : true));
+        return true;
+      }
+      case "custos":
+        only("GET");
+        json(res, 200, projects.custos(id));
+        return true;
+      case "retrabalho":
+        only("GET");
+        json(res, 200, projects.retrabalho(id));
+        return true;
+      case "decisoes":
+        only("GET", "POST");
+        if (method === "GET") {
+          json(res, 200, {
+            decisoes: projects.listarDecisoes(id, {
+              ...(url.searchParams.get("status") ? { status: url.searchParams.get("status")! } : {}),
+              ...(url.searchParams.get("tipo") ? { tipo: url.searchParams.get("tipo")! } : {}),
+              ...(url.searchParams.get("bancada") ? { bancada: url.searchParams.get("bancada")! } : {}),
+              ...(url.searchParams.get("tema") ? { tema: url.searchParams.get("tema")! } : {}),
+              ...(url.searchParams.get("naoRevisadas") === "1" ? { apenasNaoRevisadas: true } : {}),
+            }),
+          });
+        } else {
+          json(res, 201, projects.registrarDecisaoManual(id, await body()));
+        }
+        return true;
+      case "handoffs":
+        only("GET");
+        json(res, 200, {
+          handoffs: projects.listarHandoffs(id, {
+            ...(url.searchParams.get("bancada") ? { bancada: url.searchParams.get("bancada")! } : {}),
+            ...(url.searchParams.get("ativos") === "1" ? { apenasAtivos: true } : {}),
+          }),
+        });
+        return true;
+      case "ciclo":
+        only("GET");
+        json(res, 200, { ok: true, ciclo: projects.ciclo(id) });
+        return true;
+      case "contratos":
+        only("GET");
+        json(res, 200, { ok: true, ...projects.contratosDoProjeto(id) });
+        return true;
+      case "integracao": {
+        only("POST");
+        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
+        json(res, 200, await projects.rodarIntegracao(id, { rodarComandos: b.rodarComandos === true }));
+        return true;
+      }
+      case "revisao-final": {
+        only("POST");
+        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
+        json(
+          res,
+          200,
+          await projects.rodarRevisaoFinal(id, {
+            ...(typeof b.diffCompleto === "string" ? { diffCompleto: b.diffCompleto } : {}),
+            rodarComandos: b.rodarComandos === true,
+          }),
+        );
+        return true;
+      }
+      case "entrega": {
+        only("POST");
+        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
+        json(
+          res,
+          200,
+          await projects.avaliarEntrega(id, {
+            abrirCartao: b.abrirCartao !== false,
+            rodarComandos: b.rodarComandos === true,
+          }),
+        );
+        return true;
+      }
+      case "confiar":
+        only("POST");
+        json(res, 200, projects.confiarPasta(id));
+        return true;
+      case "reconhecimento":
+        only("GET");
+        json(res, 200, projects.reconhecimento(id));
+        return true;
+      case "observacoes": {
+        only("GET");
+        const tipo = url.searchParams.get("tipo") ?? undefined;
+        const bancada = url.searchParams.get("bancada") ?? undefined;
+        const incluirSensiveis = url.searchParams.get("incluirSensiveis") === "1";
+        const limite = url.searchParams.get("limite") ? Number(url.searchParams.get("limite")) : undefined;
+        json(res, 200, {
+          ok: true,
+          observacoes: projects.listarObservacoes(id, {
+            ...(tipo ? { tipo: tipo as any } : {}),
+            ...(bancada ? { bancada } : {}),
+            ...(incluirSensiveis ? { incluirSensiveis: true } : {}),
+            ...(limite && Number.isFinite(limite) ? { limite } : {}),
+          }),
+        });
+        return true;
+      }
+      case "mapa": {
+        only("GET");
+        const acao = url.searchParams.get("acao") ?? "esboco";
+        const alvo = url.searchParams.get("alvo") ?? undefined;
+        const arquivo = url.searchParams.get("arquivo") ?? undefined;
+        const profRaw = url.searchParams.get("profundidade");
+        const profundidade = profRaw ? Number(profRaw) : undefined;
+        json(res, 200, projects.consultarMapa(id, { acao, alvo, arquivo, profundidade }));
+        return true;
+      }
       case "benches":
         // anexa uma bancada da biblioteca ao projeto ({ id }), com a validação do tipo
         only("POST");
@@ -421,6 +601,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         if (!m[4]) throw new HttpError(404, "rota não encontrada");
         if (m[4] === "restore") {
           json(res, 200, await projects.restoreBench(id, bid!, (await body()).snapshotId));
+          return true;
+        }
+        if (m[4] === "reativar") {
+          json(res, 200, projects.reativarBancada(id, bid!));
           return true;
         }
         const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
@@ -469,6 +653,30 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (p === "/api/tecnicas/reload") {
       only("POST");
       return json(res, 200, ajustes.reload());
+    }
+    if (p === "/api/tecnicas/stocktake") {
+      // ECON-21: inventário periódico determinístico somente leitura (0 LLM)
+      only("GET");
+      return json(res, 200, { ok: true, relatorio: projects.stocktakeTecnicas() });
+    }
+    if (p === "/api/tecnicas/licoes") {
+      // ECON-16: lista propostas de lições aprendidas (tela de Técnicas)
+      only("GET");
+      return json(res, 200, { ok: true, licoes: projects.listarLicoes() });
+    }
+    if (p === "/api/tecnicas/licoes/sincronizar") {
+      only("POST");
+      return json(res, 200, { ok: true, ...projects.sincronizarLicoes() });
+    }
+    if ((m = p.match(/^\/api\/tecnicas\/licoes\/([^/]+)\/decidir$/))) {
+      only("POST");
+      const b = await body();
+      const decLicao = b.decisao === "aprovar" || b.decisao === "rejeitar" ? b.decisao : null;
+      if (!decLicao) throw new HttpError(400, "decisao precisa ser 'aprovar' ou 'rejeitar'");
+      return json(res, 200, {
+        ok: true,
+        licao: projects.decidirLicao(dec(m[1]), decLicao, typeof b.motivo === "string" ? b.motivo : undefined),
+      });
     }
     if ((m = p.match(/^\/api\/tecnicas\/([^/]+)\/metricas$/))) {
       only("GET");

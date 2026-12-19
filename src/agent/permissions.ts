@@ -31,6 +31,8 @@ export interface PermissionPolicy {
    * Vale só para as ferramentas de arquivo: o `bash` não é analisado por isto (ver docs/PERMISSOES.md).
    */
   writePaths?: string[];
+  /** CONT-10: zona de exclusão (caminhos removidos/proibidos registrados no projeto, com motivo). */
+  excludePaths?: { padrao: string; motivo: string }[];
 }
 
 /** `src/` e `src/**` valem a pasta inteira; `*` não atravessa `/`, `**` atravessa. */
@@ -781,6 +783,10 @@ export function decideTool(name: string, args: Record<string, unknown>, root: st
     const rel = relative(realpathSync(root), resolveInside(root, String(args.path))).replace(/\\/g, "/");
     const prot = protectedPath(rel, true);
     if (prot) return deny(prot === "escrita em .git" ? prot : `escrita em ${prot}`);
+    if (pol.excludePaths?.length) {
+      const excl = pol.excludePaths.find((e) => matchWritePath(rel, [e.padrao]));
+      if (excl) return deny(`zona de exclusão (${excl.padrao}): ${excl.motivo}`);
+    }
     if (pol.writePaths && !matchWritePath(rel, pol.writePaths)) return deny(`escrita fora dos caminhos permitidos (${pol.writePaths.join(", ")})`);
   }
   return { action: base, reason: base === "ask" ? `${name} exige aprovação` : "ok" };

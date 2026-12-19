@@ -52,7 +52,7 @@
 
   /* ── perguntas pendentes das bancadas "Aguardando você" (a aba Decisões manda responder aqui) ──
      A pergunta vem da própria bancada (b.pending) ou já está numa mensagem do projeto (ask.pending); sem nenhuma das duas, uma pergunta genérica. */
-  const openAsk = (p, bid) => p.messages.some((m) => m.ask && !m.ask.picked && m.ask.bench === bid);
+  const openAsk = (p, bid) => p.messages.some((m) => m.ask && !m.ask.picked && (m.ask.bench || m.bench) === bid);
   function ensurePending(p) {
     if (LIVE()) return;   // no modo real a pergunta da bancada já é uma mensagem do núcleo (com id)
     p.benches.forEach((b) => {
@@ -210,7 +210,7 @@
       if (open) $("[data-new-yes]").focus({ preventScroll: true }); else if (refocus) newBtn.focus({ preventScroll: true });
     };
 
-    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), afe: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set() };
+    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), afe: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set(), ajustePlano: false };
     const later = (fn, ms) => { const id = setTimeout(() => { st.timers = st.timers.filter((x) => x !== id); fn(); }, ms); st.timers.push(id); return id; };
     /* elemento de cada mensagem (as já desenhadas não são refeitas: sem animação repetida, sem prévia remontada) */
     const els = new Map(), owner = new WeakMap();
@@ -253,11 +253,11 @@
     }
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.ask ? m.ask.picked || "" : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
+    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (m.queued ? "q" : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
     const benchName = (bid) => { const p = proj(), b = p && bid && p.benches.find((x) => x.id === bid); return b ? b.name : ""; };
     /* de onde vem a pergunta: "API › Pagamento" (bancada e fase), quando é de uma bancada */
     function crumbOf(m) {
-      const E = CE(), p = proj(), b = p && m.bench && p.benches.find((x) => x.id === m.bench);
+      const E = CE(), p = proj(), bid = m.bench || (m.ask && m.ask.bench), b = p && bid && p.benches.find((x) => x.id === bid);
       return E && b ? '<span class="ce gask__crumb">' + E.crumbHTML([b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : [])) + "</span>" : "";
     }
     /* pedido de permissão ainda sem resposta: quem pede aparece em pessoa (o blob do papel, precisando de você), com o comando exato */
@@ -276,31 +276,173 @@
         (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(a.q) + "</p>") + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + "</div>" +
         '<div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-perm="' + esc(yes) + '">' + esc(yes) + '</button><button class="ce-btn" type="button" data-perm="' + esc(no) + '">' + esc(no) + "</button></div></section>";
     }
+    /* cartões que usam seleção + botão "Confirmar" (perguntas, menus, propostas); os demais (phase, parada, conferencia,
+       approval, portao, verificacao e qualquer tipo futuro) usam botões de ação direta no estilo limpo de fase */
+    const FORM_KINDS = { question: 1, menu: 1, proposal: 1 };
+    function askFilesHtml(list) {
+      if (!Array.isArray(list) || !list.length) return "";
+      const vis = list.slice(0, 8), extra = list.length - vis.length;
+      return '<ul class="gask__chips" aria-label="Arquivos alterados">' +
+        vis.map((f) => {
+          const p = String(f || "").replace(/\\/g, "/"), i = p.lastIndexOf("/"), dir = i >= 0 ? p.slice(0, i + 1) : "", name = p.slice(i + 1) || p;
+          return '<li><button type="button" class="gask__chip" data-open="' + esc(p) + '" title="' + esc(p) + '" aria-label="Abrir ' + esc(p) + '">' + ico("file", 12) + '<span class="gask__chip-t">' + (dir ? "<span>" + esc(dir) + "</span>" : "") + esc(name) + "</span></button></li>";
+        }).join("") +
+        (extra > 0 ? '<li><span class="gask__chip is-more">+' + extra + " mais</span></li>" : "") +
+        "</ul>";
+    }
+    function askWarnsHtml(list) {
+      if (!Array.isArray(list) || !list.length) return "";
+      const items = list.filter((x) => x != null && String(x).trim());
+      if (!items.length) return "";
+      return '<ul class="gask__warns" aria-label="Avisos">' +
+        items.map((w) => '<li><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>" + esc(w) + "</span></li>").join("") +
+        "</ul>";
+    }
+    function askDetalheHtml(detalhe, label, always) {
+      const d = String(detalhe || "").trim();
+      if (!d) return "";
+      if (!always && d.length <= 160 && !/\r?\n/.test(d)) return '<p class="gask__dettxt">' + esc(d) + "</p>";
+      return '<details class="gask__rev gask__det"><summary>' + ico("chevron-down", 12) + "<span>" + esc(label || "Ver detalhes") + '</span></summary><pre class="gask__pre">' + esc(d) + "</pre></details>";
+    }
+    function askResumoHtml(resumo, collapseLong) {
+      const r = String(resumo || "").trim();
+      if (!r) return "";
+      if (collapseLong && (r.length > 420 || r.split(/\r?\n/).length > 6)) {
+        return '<details class="gask__rev gask__det"><summary>' + ico("chevron-down", 12) + '<span>Ver resumo</span></summary><div class="md">' + mdOf(r) + "</div></details>";
+      }
+      return '<div class="gask__sum md">' + mdOf(r) + "</div>";
+    }
+    function askContextoHtml(a) {
+      const parts = [];
+      if (a.muda && String(a.muda).trim()) {
+        parts.push('<p class="gask__ctx"><strong>O que muda:</strong> ' + esc(a.muda) + "</p>");
+      }
+      if (a.porQueRecomendo && String(a.porQueRecomendo).trim()) {
+        parts.push('<p class="gask__ctx"><strong>Por que recomendo:</strong> ' + esc(a.porQueRecomendo) + "</p>");
+      }
+      return parts.length ? '<div class="gask__ctxbox">' + parts.join("") + "</div>" : "";
+    }
+    function askSuposicoesHtml(a) {
+      const list = Array.isArray(a.suposicoes) ? a.suposicoes.filter((s) => s && s.texto) : [];
+      if (!list.length) return "";
+      const vis = list.slice(0, 5);
+      const tot = typeof a.suposicoesTotal === "number" && a.suposicoesTotal > vis.length ? a.suposicoesTotal : list.length;
+      const items = vis.map((s) => {
+        const tags = [];
+        if (s.mudaProduto) tags.push('<span class="gask__stag is-hi">muda o produto</span>');
+        if (s.custoSeErrado === "alto") tags.push('<span class="gask__stag is-warn">custo alto se errado</span>');
+        return "<li><span>" + esc(s.texto) + "</span>" + (tags.length ? '<span class="gask__stags">' + tags.join("") + "</span>" : "") + "</li>";
+      }).join("");
+      return '<div class="gask__sups"><div class="gask__sups-h"><strong>Suposições assumidas</strong><button type="button" class="gask__sups-all" data-open-dec>Ver todas (' + tot + ")</button></div><ul>" + items + "</ul></div>";
+    }
+    function askEvidenciaHtml(ev) {
+      const s = String(ev || "").trim();
+      if (!s) return "";
+      return '<details class="gask__rev gask__det"><summary>' + ico("check", 13) + '<span>Evidência da verificação</span></summary><p class="gask__dettxt" style="padding:0 var(--s-3) var(--s-3)">' + esc(s) + "</p></details>";
+    }
+    function askMudouHtml(a) {
+      if (!a.mudou || typeof a.mudou !== "object") return "";
+      const r = a.mudou.resumo ? '<p class="gask__ctx"><strong>O que mudou:</strong> ' + esc(a.mudou.resumo) + "</p>" : "";
+      const fs = Array.isArray(a.mudou.arquivos) && a.mudou.arquivos.length ? askFilesHtml(a.mudou.arquivos) : "";
+      return (r ? '<div class="gask__ctxbox">' + r + "</div>" : "") + fs;
+    }
+    function askAceitesHtml(a) {
+      const list = Array.isArray(a.aceitesP0) ? a.aceitesP0.filter((x) => typeof x === "string" && x.trim()) : [];
+      if (!list.length) return "";
+      return '<div class="gask__ac"><strong>O que o produto precisa cumprir</strong><ul>' +
+        list.slice(0, 7).map((x) => "<li>" + esc(x) + "</li>").join("") +
+        "</ul></div>";
+    }
+    function askParecerEstruturadoHtml(a) {
+      const pe = a.parecerEstruturado;
+      if (!pe || typeof pe !== "object" || !Array.isArray(pe.achados) || !pe.achados.length) return "";
+      const SEV = { grave: ["is-err", "Crítico"], importante: ["is-warn", "Importante"], menor: ["", "Observação"] };
+      const rows = pe.achados.slice(0, 12).map((x) => {
+        const s = SEV[x.severidade] || SEV.menor;
+        return '<li><span class="gask__stag ' + s[0] + '">' + s[1] + "</span> <strong>" + esc(x.onde || "") + "</strong>: " + esc(x.falha || "") + (x.correcao ? " — " + esc(x.correcao) : "") + "</li>";
+      }).join("");
+      return '<details class="gask__rev gask__det"><summary>' + ico("list", 13) + "<span>Achados da revisão (" + pe.achados.length + ")</span></summary><ul class=\"gask__pe\">" + rows + "</ul></details>";
+    }
+    function askFilaBadgeHtml(a) {
+      if (!a.filaPosicao || typeof a.filaPosicao.total !== "number" || a.filaPosicao.total <= 1) return "";
+      return '<span class="gask__fila">Pergunta ' + esc(a.filaPosicao.atual || 1) + " de " + esc(a.filaPosicao.total) + "</span>";
+    }
+    function directBtnsHtml(opts, rec, attr, id) {
+      if (!opts.length) return '<span class="gask__hint">Responda no chat para continuar.</span>';
+      return '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
+        opts.map((x) => {
+          const pri = rec != null && x === rec;
+          return '<button type="button" ' + attr + '="' + esc(x) + '"' + (pri ? ' class="is-pri"' : "") + ">" + esc(x) + "</button>";
+        }).join("") + "</div>";
+    }
     function askHtml(m, pop) {
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
-      if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q) + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
-      /* cartão de fase: resumo da entrega e o parecer do verificador (recolhido) antes das opções */
-      const extra = (a.resumo ? '<div class="gask__sum md">' + mdOf(a.resumo) + "</div>" : "") +
-        (a.parecer ? '<details class="gask__rev"><summary>' + ico("check", 14) + "Parecer do verificador de design</summary>" + '<div class="md">' + mdOf(a.parecer) + "</div></details>" : "");
-      const head = (a.picked ? "" : crumbOf(m)) + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q) + "</span>" + extra;
+      if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q || "") + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
+      const opts = Array.isArray(a.opts) ? a.opts.filter((x) => typeof x === "string" && x.trim()) : [];
+      const kind = a.kind || "";
+      const inc = a.veredito === "inconclusivo", corr = a.veredito === "corrigir";
+      const incNote = inc ? '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>O verificador não deu parecer conclusivo.</span></p>" : "";
+      const parecerLbl = inc ? "Parecer do verificador (sem veredito — inconclusivo)" : corr ? "Parecer do verificador de design (aponta correções)" : "Parecer do verificador de design";
+      const parecer = a.parecer ? '<details class="gask__rev' + (inc || corr ? " is-warn" : "") + '"><summary>' + ico(inc || corr ? "warning" : "check", 14) + parecerLbl + '</summary><div class="md">' + mdOf(a.parecer) + "</div></details>" : "";
+      const warns = askWarnsHtml(a.avisos);
+      const custoTxt = a.custo != null && a.custo !== "" ? (typeof a.custo === "number" ? usd2(a.custo) : String(a.custo)) : "";
+      const custo = custoTxt ? '<div class="gask__meta">' + ico("clock", 13) + '<span>Gasto até aqui: <strong class="num">' + esc(custoTxt) + "</strong></span></div>" : "";
+      const files = askFilesHtml(a.arquivos);
+      const ctxBox = askContextoHtml(a);
+      const sups = askSuposicoesHtml(a);
+      const evBox = askEvidenciaHtml(a.evidencia);
+      const mudouBox = askMudouHtml(a);
+      const acBox = askAceitesHtml(a);
+      const peBox = askParecerEstruturadoHtml(a);
+      const filaBadge = a.picked ? "" : askFilaBadgeHtml(a);
+      const isKnown = kind === "phase" || kind === "parada" || kind === "conferencia" || kind === "approval" || kind === "verificacao" || !kind || !!FORM_KINDS[kind];
+      let extra = "";
+      if (kind === "parada") {
+        extra = custo + askResumoHtml(a.resumo, false) + warns + files + evBox + askDetalheHtml(a.detalhe, "Detalhes técnicos", true);
+      } else if (kind === "conferencia") {
+        const cmd = a.comando ? '<div class="gask__cmd"><span class="gask__cmd-i is-err" aria-hidden="true">' + ico("warning", 14) + "</span><code>" + esc(a.comando) + "</code></div>" : "";
+        const rawOut = String(a.detalhe || "");
+        const firstLine = rawOut.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || "";
+        const checkBox = cmd || firstLine ? '<div class="gask__check">' + cmd + (firstLine ? '<p class="gask__first">' + esc(clip(firstLine, 240)) + "</p>" : "") + "</div>" : "";
+        extra = checkBox + askResumoHtml(a.resumo, false) + warns + files + askDetalheHtml(rawOut, "Ver saída da conferência", true);
+      } else if (kind === "verificacao") {
+        extra = ctxBox + askResumoHtml(a.resumo, false) + warns;
+      } else if (!isKnown) {
+        /* portão, entrega, ajuste direto e qualquer tipo futuro: nunca exibe códigos internos */
+        const cmd = a.comando ? '<div class="gask__cmd"><span class="gask__cmd-i" aria-hidden="true">' + ico("code", 14) + "</span><code>" + esc(a.comando) + "</code></div>" : "";
+        extra = custo + ctxBox + mudouBox + acBox + cmd + askResumoHtml(a.resumo, !a.entrega) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
+      } else {
+        /* phase, approval, question, menu, proposal */
+        extra = ctxBox + acBox + askResumoHtml(a.resumo, false) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
+      }
+      const head = (a.picked ? "" : crumbOf(m)) + filaBadge + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q || "") + "</span>" + extra;
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
       if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
-      const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
       /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat, para o chefe, que entende se é ajuste ou pergunta e repassa à bancada */
-      if (a.kind === "phase") return '<div class="' + cls + ' is-phase">' + head + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
-        a.opts.filter((x) => x !== "Pular para a implementação").map((x) => {
-          const pri = x === a.recomendada;
-          return '<button type="button" data-fase="' + esc(x) + '"' + (pri ? ' class="is-pri"' : "") + ">" + esc(x) + "</button>";
-        }).join("") + '</div><span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span></div>';
-      return '<div class="' + cls + (a.kind === "phase" ? " is-phase" : "") + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint + '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
-        a.opts.map((x) => {
-          const rec = a.recomendada === x;
-          return '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '"' + (rec ? ' class="is-rec"' : "") + ">" + esc(x) + (rec ? '<span class="gask__rec">recomendada</span>' : "") + "</button>";
-        }).join("") + "</div>" +
-        (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="' + (a.kind === "phase" ? "O que ajustar? (opcional para aprovar)" : "Outra resposta…") + '" aria-label="Resposta livre"></textarea>' : "") +
+      if (kind === "phase") {
+        const fOpts = opts.filter((x) => x !== "Pular para a implementação");
+        return '<div class="' + cls + ' is-phase">' + head + directBtnsHtml(fOpts, a.recomendada, "data-fase", id) +
+          (fOpts.length ? '<span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span>' : "") + "</div>";
+      }
+      /* parada, conferência, aprovação de plano (INC-27) e fallback genérico (portao, verificacao, tipos futuros — CHEF-21) */
+      const isDirect = kind === "parada" || kind === "conferencia" || kind === "approval" || (!(!kind || !!FORM_KINDS[kind] || !!(a.multipla || a.livre || a.anexos)));
+      if (isDirect) {
+        const rec = a.recomendada || (kind === "approval" ? opts[0] : null);
+        const mod = kind === "parada" ? " is-parada" : kind === "conferencia" ? " is-check" : kind === "approval" ? " is-approval" : " is-generic";
+        return '<div class="' + cls + " is-phase" + mod + '">' + head + directBtnsHtml(opts, rec, "data-act", id) + "</div>";
+      }
+      const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
+      const hasInput = opts.length || a.livre || a.anexos;
+      return '<div class="' + cls + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint +
+        (opts.length ? '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
+          opts.map((x) => {
+            const rec = a.recomendada === x;
+            return '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '"' + (rec ? ' class="is-rec"' : "") + ">" + esc(x) + (rec ? '<span class="gask__rec">recomendada</span>' : "") + "</button>";
+          }).join("") + "</div>" : "") +
+        (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="Outra resposta…" aria-label="Resposta livre"></textarea>' : "") +
         (a.anexos ? '<div class="gask__att"><label class="gask__attbtn">' + ico("attach", 16) + '<span>Anexar imagens</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple data-att></label><ul class="gask__files" data-files aria-live="polite"></ul></div>' : "") +
-        '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button></div>';
+        (hasInput ? '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button>' : '<span class="gask__hint">Responda no chat para continuar.</span>') + "</div>";
     }
     /* a execução parou: cartão com o que aconteceu, por quê, o que fazer e o link do provedor; o texto técnico fica fechado */
     const LIMITE = { "limite-chamadas": 1, orcamento: 1, tempo: 1, repeticao: 1 };
@@ -735,6 +877,7 @@
       if (st.err) { lvl = "err"; txt = st.err; }
       else if (down) { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
       else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
+      else if (st.ajustePlano) { lvl = "info"; txt = "Escreva no chat o que ajustar no plano…"; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
       else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
       const key = lvl + "|" + txt + "|" + act;
@@ -758,7 +901,8 @@
         const el = els.get(d.msg), lv = el && el.querySelector("[data-live]");
         if (lv) { lv.textContent = d.msg.t; if (st.stick) toEnd(); return; }
       }
-      if (d.kind === "new" && d.msg && d.msg.from === "me") st.err = null;
+      if (d.kind === "new" && d.msg && d.msg.from === "me") { st.err = null; st.ajustePlano = false; }
+      if (d.msg && d.msg.ask && d.msg.ask.kind === "approval" && d.msg.ask.picked && d.msg.ask.picked !== "Pedir ajuste") st.ajustePlano = false;
       render(); head(); fit(); syncAsks(); moodLive(); paintNote();
       if (st.stick && !hidden()) toEnd();
     }
@@ -849,14 +993,16 @@
         rd.readAsDataURL(f);
       });
     }
-    /* aprovação de fase aberta: a caixa de mensagem lembra que dá para pedir o ajuste (ou perguntar) ao chefe */
+    /* aprovação de fase aberta (ou ajuste de plano em andamento): a caixa de mensagem lembra o que escrever */
     const PH = input.getAttribute("placeholder");
     function faseAberta() { const p = proj(); return p ? [...(p.messages || [])].reverse().find((m) => m.ask && m.ask.kind === "phase" && !m.ask.picked) : null; }
     function syncPlaceholder() {
-      const m = LIVE() ? faseAberta() : null, f = m && (m.ask.q.match(/“(.+)”/) || [])[1];
+      if (st.ajustePlano) { input.setAttribute("placeholder", "Escreva no chat o que ajustar no plano…"); return; }
+      const m = LIVE() ? faseAberta() : null, f = m && (String(m.ask.q || "").match(/“(.+)”/) || [])[1];
       input.setAttribute("placeholder", m ? "Peça ao chefe um ajuste em " + (f ? "“" + f + "”" : "a fase") + " ou pergunte algo" : PH);
     }
     function pedirAjuste(m) { syncPlaceholder(); input.focus(); st.stick = true; }
+    function pedirAjustePlano() { st.ajustePlano = true; syncPlaceholder(); paintNote(); input.focus({ preventScroll: true }); st.stick = true; }
     function syncAsks() { syncPlaceholder(); const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
@@ -885,10 +1031,12 @@
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
         input.value = ""; c.draft = ""; st.stick = true;
+        if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); paintNote(); }
         AD.core.send(p.id, body, tierNow(), ax.map((a) => a.caminho)).catch(() => {});
         meus.forEach((a) => URL.revokeObjectURL(a.url)); tirar();
         fit(); return;
       }
+      if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); }
       const ctx = ctxNow(), ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
       if (ax.length) { m.anexos = ax.map((a) => a.caminho); m._thumbs = ax.map((a) => a.url); }
       tirar();
@@ -915,7 +1063,11 @@
     root.addEventListener("click", (e) => {
       const t = e.target, p = proj(), c = st.conv;
       let x;
-      if ((x = t.closest(".ce [data-open], .ce-ent[data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
+      if ((x = t.closest("[data-open-dec]"))) {
+        if (p) AD.emit("open-tab", { projectId: p.id, id: "decisions" });
+        return;
+      }
+      if ((x = t.closest(".ce [data-open], .ce-ent[data-open], .gask [data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
       if ((x = t.closest("[data-perm]"))) {
         const m = msgOf(x); if (!p || !m || !m.ask) return;
         x.closest(".ce-acts").querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -930,7 +1082,7 @@
       if ((x = t.closest("[data-retry]")) && LIVE()) { const m = msgOf(x); if (p && m) { x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); } return; }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
         if (!p) return; x.disabled = true;
-        AD.core.stop(p.id).then((r) => { x.disabled = false; liveErr(null); say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
+        AD.core.stop(p.id).then((r) => { x.disabled = false; st.ajustePlano = false; syncPlaceholder(); liveErr(null); say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
           (err) => { x.disabled = false; liveErr(err.message || "Não consegui parar."); });
         return;
       }
@@ -948,9 +1100,39 @@
       if ((x = t.closest("[data-fase]"))) {
         const m = msgOf(x), op = x.dataset.fase; if (!p || !m || !m.ask || m.ask.picked) return;
         if (op === "Pedir ajuste") { pedirAjuste(m); return; }
-        if (!LIVE()) return;
-        x.disabled = true; st.stick = true;
-        AD.core.decide(p.id, m, op, null).then(() => { input.focus({ preventScroll: true }); }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui enviar a resposta."); });
+        const card = x.closest(".gask"), btns = card ? [...card.querySelectorAll("[data-fase]")] : [x];
+        if (!LIVE()) {
+          m.ask.picked = op;
+          const b = p.benches.find((k) => k.id === (m.ask.bench || m.bench));
+          if (b) { b.decisions.push({ q: m.ask.q, a: op }); if (m.ask.pending && b.state === "waiting" && !openAsk(p, b.id)) resume(p, b); }
+          render(); input.focus({ preventScroll: true });
+          AD.emit("decision", { projectId: p.id, benchId: b && b.id });
+          return;
+        }
+        btns.forEach((b) => { b.disabled = true; }); st.stick = true;
+        AD.core.decide(p.id, m, op, null).then(() => { input.focus({ preventScroll: true }); }, (err) => { btns.forEach((b) => { b.disabled = false; }); liveErr(err.message || "Não consegui enviar a resposta."); });
+        return;
+      }
+      if ((x = t.closest("[data-act]"))) {
+        const m = msgOf(x), op = x.dataset.act; if (!p || !m || !m.ask || m.ask.picked) return;
+        const card = x.closest(".gask"), btns = card ? [...card.querySelectorAll("[data-act]")] : [x];
+        const isPlanAdjust = m.ask.kind === "approval" && op === "Pedir ajuste";
+        if (!LIVE()) {
+          m.ask.picked = op;
+          const b = p.benches.find((k) => k.id === (m.ask.bench || m.bench));
+          if (b) { b.decisions.push({ q: m.ask.q, a: op }); if (m.ask.pending && b.state === "waiting" && !openAsk(p, b.id)) resume(p, b); }
+          render();
+          if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true });
+          AD.emit("decision", { projectId: p.id, benchId: b && b.id });
+          return;
+        }
+        btns.forEach((b) => { b.disabled = true; }); st.stick = true;
+        AD.core.decide(p.id, m, op, null).then(() => {
+          if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true });
+        }, (err) => {
+          btns.forEach((b) => { b.disabled = false; });
+          liveErr(err.message || "Não consegui enviar a resposta.");
+        });
         return;
       }
       if ((x = t.closest("[data-ok]"))) {
@@ -962,7 +1144,9 @@
           x.disabled = true; st.stick = true;
           const att = anexosDe(card), extra = m.ask.multipla || m.ask.livre || m.ask.anexos ? { texto: texto || undefined, anexos: att.caminhos } : null;
           if (att.subindo) { x.disabled = false; return; }
-          AD.core.decide(p.id, m, m.ask.multipla ? picks : (picks[0] || ""), extra).then(() => { input.focus({ preventScroll: true }); }, (err) => { liveErr(err.message || "Não consegui enviar a resposta."); });
+          const ans = m.ask.multipla ? picks : (picks[0] || "");
+          const isPlanAdjust = m.ask.kind === "approval" && ans === "Pedir ajuste";
+          AD.core.decide(p.id, m, ans, extra).then(() => { if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true }); }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui enviar a resposta."); });
           return;
         }
         const a = m.ask; a.picked = pick ? pick.dataset.o : "Outra resposta"; if (texto) a.texto = texto;
@@ -992,7 +1176,7 @@
       if (t.closest("[data-new-yes]")) {
         askNew(false);
         if (!p || !c || c.busy) return;
-        restart(p); els.clear(); clearEmbeds(); head(); render(true); st.stick = true; log.scrollTop = 0; input.focus(); return;
+        restart(p); st.ajustePlano = false; els.clear(); clearEmbeds(); head(); render(true); syncPlaceholder(); st.stick = true; log.scrollTop = 0; input.focus(); return;
       }
       if (t.closest("[data-note-x]")) { liveErr(null); input.focus({ preventScroll: true }); return; }
       if (t.closest("[data-close]")) { api.close(); return; }
@@ -1071,7 +1255,7 @@
       setProject(id) {
         const pid = pickProject(id);
         if (st.conv && pid === st.pid) { head(); fit(); return; }
-        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
+        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false; st.ajustePlano = false;
         const p = proj();
         if (p) { ensurePending(p); st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
         else input.value = "";

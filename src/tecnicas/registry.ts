@@ -4,7 +4,14 @@ import { parse, stringify } from "yaml";
 import { ROOT } from "../core/config.js";
 import { loadGraphFile } from "../core/graph/load.js";
 import { TOOL_NAMES, type ToolName } from "../core/types.js";
-import { isBlockedEccArtifact, sanitizeEccMarkdown, verifyEccManifest, type EccManifest } from "../workbench/ecc-sanitizer.js";
+import {
+  assertNoSymlinkInside,
+  isBlockedExecutableArtifact,
+  MAX_SKILL_LINES,
+  sanitizeEccMarkdown,
+  verifyEccManifest,
+  type EccManifest,
+} from "../workbench/ecc-sanitizer.js";
 import { createSkillLoader } from "../workbench/loader.js";
 
 /**
@@ -57,20 +64,24 @@ export interface TipoHandler {
 export const ID_TECNICA = /^[a-z0-9][a-z0-9-]{0,60}$/;
 /** Tamanho máximo do markdown de uma skill (antes da sanitização). */
 export const MAX_SKILL_CHARS = 16_000;
-/** Linhas que sobram depois de sanitizar (o mesmo orçamento dos cartões ECC). */
-export const MAX_SKILL_LINES = 110;
+/** Linhas máximas depois de sanitizar (fonte única em `src/workbench/ecc-sanitizer.ts`; excesso é recusado). */
+export { MAX_SKILL_LINES };
 const MAX_TEXT = 300;
 
 const asStr = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const safeRel = (p: string) => p.trim() !== "" && !p.includes("..") && !/^([a-zA-Z]:|[\\/])/.test(p) && !p.includes("\0");
 
-/** Lê um arquivo de texto de dentro da pasta da técnica (caminho relativo seguro). */
+/** Lê um arquivo de texto de dentro da pasta da técnica (caminho relativo seguro, sem symlinks nem executáveis). */
 function readInside(pasta: string, rel: string, bad: (m: string) => void, max = MAX_SKILL_CHARS): string | undefined {
   if (!safeRel(rel)) return bad(`caminho inválido: ${rel}`), undefined;
-  const blocked = isBlockedEccArtifact(rel);
+  const blocked = isBlockedExecutableArtifact(rel);
   if (blocked.blocked) return bad(`arquivo proibido (${rel}): ${blocked.reason}`), undefined;
-  const abs = resolve(pasta, rel);
-  if (relative(pasta, abs).startsWith("..")) return bad(`caminho sai da pasta: ${rel}`), undefined;
+  let abs: string;
+  try {
+    abs = assertNoSymlinkInside(pasta, rel);
+  } catch (e) {
+    return bad((e as Error).message), undefined;
+  }
   if (!existsSync(abs) || !statSync(abs).isFile()) return bad(`arquivo não encontrado: ${rel}`), undefined;
   if (statSync(abs).size > max * 4) return bad(`arquivo grande demais: ${rel} (máximo ${max} caracteres)`), undefined;
   const txt = readFileSync(abs, "utf8");
@@ -78,10 +89,16 @@ function readInside(pasta: string, rel: string, bad: (m: string) => void, max = 
   return txt;
 }
 
-/** Sanitiza o markdown de uma skill (mesma regra dos cartões ECC: sem front-matter executável, sem comentários HTML, até 110 linhas). */
-export function sanitizarSkill(nomeArquivo: string, raw: string) {
+/**
+ * Sanitiza o markdown de uma skill (sem front-matter executável, sem comentários HTML, limite único sem corte silencioso
+ * e varredura de segurança). A blocklist específica do ECC (ex.: `architect.md`) só se aplica quando `origem === "ecc"`.
+ */
+export function sanitizarSkill(nomeArquivo: string, raw: string, opts?: { origem?: OrigemTecnica }) {
   if (raw.length > MAX_SKILL_CHARS) throw new Error(`conteúdo grande demais (${raw.length} caracteres; máximo ${MAX_SKILL_CHARS})`);
-  const s = sanitizeEccMarkdown(nomeArquivo, raw, { maxLines: MAX_SKILL_LINES });
+  const s = sanitizeEccMarkdown(nomeArquivo, raw, {
+    maxLines: MAX_SKILL_LINES,
+    enforceEccBlocklist: opts?.origem === "ecc",
+  });
   if (!s.clean.trim()) throw new Error("o conteúdo da skill ficou vazio depois da sanitização");
   return s;
 }
@@ -100,13 +117,13 @@ export const tiposTecnica = () => [...HANDLERS.entries()].map(([tipo, h]) => ({ 
 
 registrarTipo("skill", {
   descricao: "Texto de apoio (markdown) que entra no prompt dos agentes das bancadas onde estiver ligada.",
-  validar(raw, { pasta, bad }) {
+  validar(raw, { pasta, origem, bad }) {
     const arquivo = asStr(raw.arquivo) || "SKILL.md";
     if (!/\.md$/i.test(arquivo)) bad("skill: arquivo precisa ser .md");
     const txt = readInside(pasta, arquivo, bad);
     if (txt === undefined) return {};
     try {
-      const s = sanitizarSkill(arquivo, txt);
+      const s = sanitizarSkill(arquivo, txt, { origem });
       return { arquivo, conteudo: s.clean, linhas: s.lines, estTokens: s.estTokens, ...(s.stripped.length ? { removidos: s.stripped } : {}) };
     } catch (e) {
       bad(`skill: ${(e as Error).message}`);
@@ -338,13 +355,14 @@ export interface RegistryOptions {
   eccDir?: string;
 }
 
-/** Arquivos proibidos na pasta da técnica (zero-execução: scripts, binários, hooks, MCP). */
+/** Arquivos proibidos na pasta da técnica (zero-execução: scripts, binários e links simbólicos; nomes ECC como `architect.md` são permitidos ao usuário). */
 function blockedFiles(pasta: string, base = pasta, out: string[] = []): string[] {
   for (const e of readdirSync(pasta, { withFileTypes: true })) {
     const abs = join(pasta, e.name);
     const rel = relative(base, abs).replace(/\\/g, "/");
-    if (e.isDirectory()) blockedFiles(abs, base, out);
-    else if (isBlockedEccArtifact(rel).blocked) out.push(rel);
+    if (e.isSymbolicLink()) out.push(`${rel} (link simbólico)`);
+    else if (e.isDirectory()) blockedFiles(abs, base, out);
+    else if (isBlockedExecutableArtifact(rel).blocked) out.push(rel);
   }
   return out;
 }
@@ -496,7 +514,7 @@ export class TecnicaRegistry {
     const id = String(manifest.id ?? "");
     if (!ID_TECNICA.test(id)) throw new Error(`id inválido: "${id}" (minúsculas, números e hífen, até 61)`);
     if (this.items.has(id)) throw new Error(`já existe uma técnica com o id ${id}`);
-    for (const rel of Object.keys(arquivos)) if (!safeRel(rel) || rel.includes("/") || rel.includes("\\") || isBlockedEccArtifact(rel).blocked) throw new Error(`arquivo não aceito: ${rel}`);
+    for (const rel of Object.keys(arquivos)) if (!safeRel(rel) || rel.includes("/") || rel.includes("\\") || isBlockedExecutableArtifact(rel).blocked) throw new Error(`arquivo não aceito: ${rel}`);
     const root = this.userDir();
     mkdirSync(root, { recursive: true });
     const dest = join(root, id);

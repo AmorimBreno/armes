@@ -1,5 +1,7 @@
 # Análise dos 3 artigos de docs/estudos
 
+> **Nota (superado):** registro histórico de 2026-12-07. Recomendações aqui medidas como negativas ou contrariadas pelas medições do Armes — incluindo colocar descrições de ferramentas na mesma conta de prosa sem efeito (no bench elas deram +13 pontos), poda de histórico (+28% a +45% de custo), mostrar orçamento a cada turno (v10: 2,8× o custo), classificador prévio de dificuldade (AUC 0,50), verificador genérico v19 e juiz só textual (58% de falsos rejeites) — foram superadas pelas medições atuais e por [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](PLANO-FLUXO-DESENVOLVIMENTO.md).
+
 Data: 2026-12-07. Três agentes Opus (esforço alto) leram um artigo cada, só leitura. Os PDFs estão só no PC do Breno (`docs/estudos/`, sem commit). "Fato" = está no artigo; "inferência" = conclusão nossa. Os impactos e custos são estimativas dos agentes: nenhum artigo tem dados sobre Haiku nem sobre as 9 tarefas difíceis.
 
 Meta: Armes a 90% nas 9 difíceis com Haiku (v12 = 81%; Pi 76%; Claude Code 100%). Uma tarefa vale ~11 pontos percentuais.

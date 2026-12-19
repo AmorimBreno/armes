@@ -1,8 +1,8 @@
 # Plano do front-end — {{projeto}}
 
-> Modelo da bancada Front-end. O designer preenche uma seção por fase e marca o estado de cada uma:
-> `rascunho` (em conversa) ou `aprovada` (o usuário aprovou no cartão da fase). Nada de seção inventada:
-> o que ainda não foi conversado fica como `a definir`.
+> Modelo da bancada Front-end. O designer preenche uma seção por fase; o Armes registra automaticamente
+> o estado de aprovação (e o hash do plano) entre os marcadores `armes:status`. Nada de seção inventada:
+> o que ainda não foi conversado fica como `a definir` (ou `a validar: <método>`).
 
 ## Visão
 - **O que é**: uma frase, nas palavras do usuário.
@@ -39,15 +39,8 @@
 - **Voltar e paginação**: como volta de cada página; listas longas (paginação, rolagem infinita, carregar mais).
 - **Telas**: lista com o propósito de cada uma e os estados (vazio, carregando, erro).
 
-## 5. Infraestrutura — `a definir`
-- **Nível**: local | pequena equipe | multiusuário (e por quê).
-- **Dados**: onde ficam, formato, backup/exportação.
-- **Contas e acesso**: nenhum | login | papéis.
-- **Segurança**: os cuidados que este app exige.
-- **Bancadas extras**: API, Banco de dados… (se o nível pedir).
-
-## 6. Tarefas de implementação — `a definir`
-Uma tarefa = uma intenção. Registradas com `definir_tarefas` e marcadas aqui quando terminam.
+## 5. Tarefas de implementação — `a definir`
+Uma tarefa = uma intenção. Registradas com `definir_tarefas` e marcadas automaticamente pelo Armes quando `concluir_tarefa` passa.
 
 ### Layout em mockup (layout)
 - [ ] …
@@ -58,8 +51,19 @@ Uma tarefa = uma intenção. Registradas com `definir_tarefas` e marcadas aqui q
 ### Detalhes e acabamento (detalhes)
 - [ ] …
 
+## Restrições globais
+- Valores literais e invariantes obrigatórios (cores, rotas, limites, bibliotecas).
+
+## Foco de revisão
+- Até 5 pontos críticos de revisão que nenhum critério automático sozinho cobre.
+
 ## Decisões
-- (pergunta → resposta, na ordem em que foram tomadas)
+<!-- armes:decisoes:inicio -->
+<!-- armes:decisoes:fim -->
 
 ## Pendências
 - (o que ficou em aberto e quem decide)
+
+## Estado das aprovações
+<!-- armes:status:inicio -->
+<!-- armes:status:fim -->

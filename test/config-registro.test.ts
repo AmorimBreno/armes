@@ -281,10 +281,10 @@ test("manager: bancada usa o modelo do papel, grava a medição com as técnicas
   assert.equal(met.taxaSucesso, 1);
   assert.equal(met.porModelo[0].modelo, "anthropic/claude-haiku-5.5");
   assert.ok(met.custoTotal > 0);
-  assert.equal(aj.metricasDe("perfil-v17").amostras, 1, "técnica ativa do escopo bancada também mede");
+  assert.equal(aj.metricasDe("perfil-v17").amostras, 4, "técnica ativa do escopo bancada mede cada passo da API (D1, D2, checagem e implementação)");
   assert.equal(aj.metricasDe("plano-e-execucao").amostras, 0, "fluxo do chat não mede execução de bancada");
   assert.equal(aj.metricasDe("03-postgres-drizzle-patterns").amostras, 0, "skill de outra bancada não mede");
-  assert.ok(aj.tecnicasView().tecnicas.find((t) => t.id === "perfil-v17")!.metricas.amostras === 1);
+  assert.ok(aj.tecnicasView().tecnicas.find((t) => t.id === "perfil-v17")!.metricas.amostras === 4);
 
   aj.setModelos({ limites: { projetoUsd: 0.000001 } });
   assert.throws(() => m.send(p.id, "oi"), (e: any) => e.status === 409 && /teto de gasto/.test(e.message));

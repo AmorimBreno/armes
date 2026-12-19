@@ -66,6 +66,8 @@ export class Store {
     this.addColumn("events", "session_id", "TEXT");
     this.addColumn("events", "sseq", "INTEGER");
     this.addColumn("runs", "session_id", "TEXT");
+    this.addColumn("runs", "stop_kind", "TEXT");
+    this.addColumn("runs", "verificacao", "TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS events_session ON events(session_id, sseq)");
     this.migrateLegacy();
   }
@@ -173,14 +175,17 @@ export class Store {
   saveRun(r: RunInfo) {
     this.db
       .prepare(
-        `INSERT INTO runs (id, task, workflow, status, stop_reason, iterations, total_usd, started_at, ended_at, active_ms, cost_estimated, session_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO runs (id, task, workflow, status, stop_reason, stop_kind, verificacao, iterations, total_usd, started_at, ended_at, active_ms, cost_estimated, session_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET status=excluded.status, stop_reason=excluded.stop_reason,
+         stop_kind=excluded.stop_kind, verificacao=excluded.verificacao,
          iterations=excluded.iterations, total_usd=excluded.total_usd, ended_at=excluded.ended_at,
          active_ms=excluded.active_ms, cost_estimated=excluded.cost_estimated`,
       )
       .run(
-        r.id, r.task, r.workflow, r.status, r.stopReason ?? null, r.iterations, r.totalUsd,
+        r.id, r.task, r.workflow, r.status, r.stopReason ?? null, r.stopKind ?? null,
+        r.verificacao ? JSON.stringify(r.verificacao) : null,
+        r.iterations, r.totalUsd,
         r.startedAt, r.endedAt ?? null, Math.round(r.activeMs), r.costEstimated ? 1 : 0, r.session ?? null,
       );
   }
@@ -199,12 +204,22 @@ export class Store {
   }
 
   private toRun(r: any): RunInfo {
+    let verificacao: RunInfo["verificacao"] | undefined;
+    if (r.verificacao) {
+      try {
+        verificacao = JSON.parse(r.verificacao);
+      } catch {
+        /* ignora json quebrado */
+      }
+    }
     return {
       id: r.id,
       task: r.task,
       workflow: r.workflow,
       status: r.status,
       stopReason: r.stop_reason ?? undefined,
+      ...(r.stop_kind ? { stopKind: r.stop_kind } : {}),
+      ...(verificacao ? { verificacao } : {}),
       iterations: r.iterations,
       totalUsd: r.total_usd,
       costEstimated: !!r.cost_estimated,

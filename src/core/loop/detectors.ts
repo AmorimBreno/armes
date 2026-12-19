@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { StopKind } from "../types.js";
 
 /** Assinatura estável de uma chamada de ferramenta: nome + argumentos com chaves ordenadas. */
 export function callSignature(name: string, args: unknown): string {
@@ -78,5 +79,125 @@ export class ErrorRecurrenceDetector {
     this.last.push(createHash("sha1").update(norm).digest("hex"));
     const t = this.last.slice(-this.times);
     return t.length === this.times && t.every((x) => x === t[0]) ? `mesmo erro do verificador ${this.times}x seguidas` : null;
+  }
+}
+
+const TEST_PATH_RE = /(?:^|\/)(?:test|tests|__tests__|spec|specs)(?:\/|$)|\.(?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+\.py$|_test\.go$/i;
+const INTERNAL_PATH_RE = /^(?:\.armes|\.scratch|\.git)(?:\/|$)/i;
+
+/** Normaliza caminho relativo para formato POSIX sem prefixo `./`. */
+function normalizarCaminho(caminho: string): string {
+  return caminho.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+/** Identifica se um caminho representa arquivo de teste. */
+export function ehArquivoTeste(caminho: string): boolean {
+  const norm = normalizarCaminho(caminho);
+  if (!norm) return false;
+  return TEST_PATH_RE.test(norm);
+}
+
+/** Normaliza comando de verificação para agrupamento estável. */
+export function normalizarComando(comando: string): string {
+  return comando.trim().replace(/\s+/g, " ");
+}
+
+export type EventoCorrecaoFalha =
+  | { acao: "fato"; contagem: number; comando: string; arquivos: string[]; mensagem: string }
+  | { acao: "parar"; stopKind: Extract<StopKind, "repeat">; contagem: number; comando: string; arquivos: string[]; mensagem: string };
+
+interface EstadoComando {
+  falhas: number;
+  ultimoEditSeq: number;
+  arquivos: Set<string>;
+}
+
+/**
+ * Detector de ciclos "edição de arquivo de produção → comando de verificação falhou" (EXEC-13).
+ * Agrupa por comando normalizado:
+ * - Na 3ª falha seguida: emite fato objetivo (`acao: "fato"`), sem dar ordens.
+ * - Na 5ª falha seguida: interrompe com `{ acao: "parar", stopKind: "repeat" }`.
+ * - Se o comando passar, zera o contador daquele comando.
+ */
+export class CorrecaoFalhaDetector {
+  private editSeq = 0;
+  private edicoes: { seq: number; arquivo: string }[] = [];
+  private estados = new Map<string, EstadoComando>();
+
+  constructor(private opts: { limiarFato?: number; limiarParar?: number } = {}) {}
+
+  /** Registra edição de arquivo. Ignora arquivos de teste e pastas internas; devolve true se contou como edição de produção. */
+  registrarEdicao(caminho: string): boolean {
+    const norm = normalizarCaminho(caminho);
+    if (!norm || INTERNAL_PATH_RE.test(norm) || ehArquivoTeste(norm)) return false;
+    this.editSeq++;
+    this.edicoes.push({ seq: this.editSeq, arquivo: norm });
+    return true;
+  }
+
+  /** Registra resultado de comando de verificação agrupado por comando normalizado. */
+  registrarVerificacao(comando: string, passou: boolean): EventoCorrecaoFalha | null {
+    const cmd = normalizarComando(comando);
+    if (!cmd) return null;
+
+    if (passou) {
+      this.estados.set(cmd, { falhas: 0, ultimoEditSeq: this.editSeq, arquivos: new Set() });
+      return null;
+    }
+
+    let st = this.estados.get(cmd);
+    if (!st) {
+      st = { falhas: 0, ultimoEditSeq: 0, arquivos: new Set() };
+      this.estados.set(cmd, st);
+    }
+
+    const novasEdicoes = this.edicoes.filter((e) => e.seq > st.ultimoEditSeq);
+    if (novasEdicoes.length === 0) return null;
+
+    for (const e of novasEdicoes) st.arquivos.add(e.arquivo);
+    st.ultimoEditSeq = this.editSeq;
+    st.falhas++;
+
+    const arquivos = [...st.arquivos];
+    const listaArquivos = arquivos.join(", ");
+    const limiarFato = this.opts.limiarFato ?? 3;
+    const limiarParar = this.opts.limiarParar ?? 5;
+
+    if (st.falhas >= limiarParar) {
+      return {
+        acao: "parar",
+        stopKind: "repeat",
+        contagem: st.falhas,
+        comando: cmd,
+        arquivos,
+        mensagem: `${st.falhas}ª falha seguida de \`${cmd}\` depois de editar ${listaArquivos}; ciclo de edição e falha atingiu ${limiarParar} repetições seguidas.`,
+      };
+    }
+
+    if (st.falhas === limiarFato) {
+      return {
+        acao: "fato",
+        contagem: st.falhas,
+        comando: cmd,
+        arquivos,
+        mensagem: `${st.falhas}ª falha seguida de \`${cmd}\` depois de editar ${listaArquivos}; o erro persiste após ${st.falhas} ciclos seguidos de edição e verificação.`,
+      };
+    }
+
+    return null;
+  }
+
+  contagem(comando: string): number {
+    return this.estados.get(normalizarComando(comando))?.falhas ?? 0;
+  }
+
+  resetar(comando?: string): void {
+    if (comando === undefined) {
+      this.estados.clear();
+      this.edicoes = [];
+      this.editSeq = 0;
+      return;
+    }
+    this.estados.delete(normalizarComando(comando));
   }
 }

@@ -229,6 +229,7 @@ test("diagrama inválido é recusado com mensagem; saída de agente de bancada c
 test("todas as bancadas dos três tipos têm definição; projeto antigo ganha a definição quando ela entra na biblioteca", async () => {
   const lib = tmp("armes-lib-");
   cpSync(join(BANCADAS, "ecc"), join(lib, "ecc"), { recursive: true });
+  cpSync(join(BANCADAS, "_base"), join(lib, "_base"), { recursive: true });
   cpSync(join(BANCADAS, "api"), join(lib, "api"), { recursive: true });
   const dir = tmp();
   const db = join(dir, "armes.db");

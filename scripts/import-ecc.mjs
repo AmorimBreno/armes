@@ -1,55 +1,44 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertNoSymlinkInside,
+  ECC_BLOCKLIST,
+  isBlockedEccArtifact,
+  MAX_SKILL_LINES,
+  sanitizeEccMarkdown,
+  scanImportedContent,
+  verifyEccManifest,
+} from "../src/workbench/ecc-sanitizer.ts";
 
 /**
  * Importador e Verificador Zero-Execução de Cartões Heurísticos MIT do ECC.
  *
  * Modos de uso:
- *   node scripts/import-ecc.mjs --sync-manifest [--ecc-dir <pasta>]
+ *   node scripts/import-ecc.mjs --sync-manifest [--write] [--ecc-dir <pasta>]
  *   node scripts/import-ecc.mjs --verify [--ecc-dir <pasta>]
- *   node scripts/import-ecc.mjs --import <pasta-origem> [--ecc-dir <pasta>]
+ *   node scripts/import-ecc.mjs --import <pasta-origem> [--force] [--ecc-dir <pasta>]
  *
  * GARANTIA DE SEGURANÇA:
- * Este script opera exclusivamente com leitura/escrita estática de bytes (node:fs + node:crypto).
- * Nunca importa módulos externos, nunca invoca child_process e rejeita qualquer artefato executável
- * ou listados em ECC_BLOCKLIST (incluindo architect.md, hooks.json, .mcp.json e scripts).
+ * Este script opera exclusivamente com leitura/escrita estática de bytes (node:fs) e reutiliza
+ * diretamente a fonte única de regras em `src/workbench/ecc-sanitizer.ts` (sem duplicar blocklist
+ * nem limites de linha). Nunca invoca child_process, recusa links simbólicos, recusa excesso de
+ * linhas sem corte silencioso e recusa conteúdo suspeito na varredura de segurança.
  */
 
-export const ECC_BLOCKLIST = [
-  { pattern: "architect.md", kind: "file", reason: "empurra microsserviços cedo demais" },
-  { pattern: "hooks.json", kind: "file", reason: "hooks automáticos executáveis proibidos" },
-  { pattern: ".mcp.json", kind: "file", reason: "servidores MCP externos proibidos" },
-  { pattern: "mcp.json", kind: "file", reason: "servidores MCP externos proibidos" },
-  { pattern: ".sh", kind: "ext", reason: "script shell executável proibido (.sh)" },
-  { pattern: ".ps1", kind: "ext", reason: "script PowerShell executável proibido (.ps1)" },
-  { pattern: ".cmd", kind: "ext", reason: "script Windows executável proibido (.cmd)" },
-  { pattern: ".bat", kind: "ext", reason: "script Batch executável proibido (.bat)" },
-  { pattern: ".exe", kind: "ext", reason: "binário executável proibido (.exe)" },
-  { pattern: ".py", kind: "ext", reason: "script Python executável proibido (.py)" },
-  { pattern: ".js", kind: "ext", reason: "script JS executável proibido (.js)" },
-  { pattern: ".mjs", kind: "ext", reason: "script ESM executável proibido (.mjs)" },
-  { pattern: ".cjs", kind: "ext", reason: "script CommonJS executável proibido (.cjs)" },
-];
+export {
+  ECC_BLOCKLIST,
+  MAX_SKILL_LINES,
+  isBlockedEccArtifact as isBlockedArtifact,
+  scanImportedContent,
+  verifyEccManifest as verifyManifest,
+};
 
-const DANGEROUS_FM_KEYS = new Set([
-  "hooks",
-  "command",
-  "commands",
-  "mcpservers",
-  "mcp_servers",
-  "script",
-  "scripts",
-  "bash",
-  "pretooluse",
-  "pre_tool_use",
-  "posttooluse",
-  "post_tool_use",
-  "autorun",
-  "auto_run",
-]);
+export function sanitizeMarkdown(pathOrName, raw, maxLinesOrOpts = MAX_SKILL_LINES) {
+  const opts = typeof maxLinesOrOpts === "number" ? { maxLines: maxLinesOrOpts } : maxLinesOrOpts;
+  return sanitizeEccMarkdown(pathOrName, raw, opts);
+}
 
 /** Mapeamento determinístico dos 10 itens MIT curados para importação de árvores brutas do ECC. */
 const CURATED_SLOTS = [
@@ -65,97 +54,6 @@ const CURATED_SLOTS = [
   { target: "10-performance-resource-bounds.md", aliases: ["10-performance-resource-bounds.md", "performance.md", "resource-bounds.md"] },
 ];
 
-export function isBlockedArtifact(pathOrName) {
-  const base = basename(String(pathOrName).replace(/\\/g, "/")).toLowerCase();
-  if (!base) return { blocked: true, reason: "nome vazio" };
-  for (const rule of ECC_BLOCKLIST) {
-    const pat = rule.pattern.toLowerCase();
-    if (rule.kind === "file" && base === pat) return { blocked: true, reason: rule.reason };
-    if (rule.kind === "ext" && base.endsWith(pat)) return { blocked: true, reason: rule.reason };
-  }
-  return { blocked: false };
-}
-
-function isInsideDir(rootReal, childReal) {
-  const rel = relative(rootReal, childReal);
-  if (rel === "") return true;
-  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../");
-}
-
-function stripDangerousFrontmatter(text) {
-  const stripped = [];
-  if (!text.startsWith("---\n")) return { content: text, stripped };
-  const lines = text.split("\n");
-  let endIdx = -1;
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") {
-      endIdx = i;
-      break;
-    }
-  }
-  if (endIdx < 0) return { content: text, stripped };
-
-  const fmLines = lines.slice(1, endIdx);
-  const restLines = lines.slice(endIdx + 1);
-  const kept = [];
-  let skipping = false;
-
-  for (const line of fmLines) {
-    const m = /^([A-Za-z_][A-Za-z0-9_-]*)\s*:/.exec(line);
-    if (m) {
-      const key = m[1];
-      if (DANGEROUS_FM_KEYS.has(key.toLowerCase())) {
-        if (!stripped.includes(key)) stripped.push(key);
-        skipping = true;
-        continue;
-      }
-      skipping = false;
-      kept.push(line);
-      continue;
-    }
-    if (skipping) {
-      if (line.trim() === "" || /^[ \t]/.test(line) || /^\s*-\s/.test(line) || /^\s*#/.test(line)) {
-        continue;
-      }
-      skipping = false;
-    }
-    kept.push(line);
-  }
-
-  const hasSafe = kept.some((l) => l.trim() !== "" && !l.trim().startsWith("#"));
-  const body = restLines.join("\n").replace(/^\n+/, "");
-  if (!hasSafe) return { content: body, stripped };
-  return { content: ["---", ...kept, "---", body].join("\n"), stripped };
-}
-
-export function sanitizeMarkdown(pathOrName, raw, maxLines = 110) {
-  const check = isBlockedArtifact(pathOrName);
-  if (check.blocked) {
-    throw new Error(`Artefato ECC bloqueado (${pathOrName}): ${check.reason}`);
-  }
-  const normalized = String(raw).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const noHtml = normalized.replace(/<!--[\s\S]*?-->/g, "").replace(/<!--[\s\S]*$/g, "");
-  const { content: noFm, stripped } = stripDangerousFrontmatter(noHtml.trimStart());
-  const collapsed = noFm
-    .split("\n")
-    .map((l) => l.replace(/[ \t]+$/g, ""))
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const rawLines = collapsed === "" ? [] : collapsed.split("\n");
-  const bounded = rawLines.slice(0, maxLines);
-  const clean = bounded.join("\n");
-  const sha256 = createHash("sha256").update(clean, "utf8").digest("hex");
-  return {
-    clean,
-    stripped,
-    sha256,
-    lines: bounded.length,
-    estTokens: Math.ceil(clean.length / 4),
-  };
-}
-
 function extractTitle(markdown, fallbackId) {
   const fmTitle = /^title:\s*(.+)$/m.exec(markdown);
   if (fmTitle) return fmTitle[1].trim().replace(/^['"]|['"]$/g, "");
@@ -165,69 +63,103 @@ function extractTitle(markdown, fallbackId) {
 }
 
 function walkMarkdownCandidates(rootDir) {
+  const rootAbs = resolve(rootDir);
+  if (lstatSync(rootAbs).isSymbolicLink()) {
+    throw new Error(`Link simbólico recusado na origem: ${rootDir}`);
+  }
+
   const found = [];
   const blockedSkipped = [];
-  const rootReal = realpathSync(rootDir);
 
   function walk(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.name === ".git" || entry.name === "node_modules") continue;
       const abs = join(dir, entry.name);
-      let real;
-      try {
-        real = realpathSync(abs);
-      } catch {
-        continue;
+      const rel = relative(rootAbs, abs).replace(/\\/g, "/");
+
+      if (entry.isSymbolicLink() || lstatSync(abs).isSymbolicLink()) {
+        throw new Error(`Link simbólico recusado na origem: ${rel}`);
       }
-      if (!isInsideDir(rootReal, real)) continue;
 
       if (entry.isDirectory()) {
-        walk(real);
+        walk(abs);
         continue;
       }
-      const rel = relative(rootReal, real).replace(/\\/g, "/");
-      const blk = isBlockedArtifact(rel);
+
+      const blk = isBlockedEccArtifact(rel);
       if (blk.blocked) {
         blockedSkipped.push({ path: rel, reason: blk.reason });
         continue;
       }
       if (entry.name.toLowerCase().endsWith(".md") && entry.name.toLowerCase() !== "readme.md") {
-        found.push({ abs: real, rel, base: entry.name.toLowerCase() });
+        found.push({ abs, rel, base: entry.name.toLowerCase() });
       }
     }
   }
 
-  walk(rootReal);
+  walk(rootAbs);
   return { found, blockedSkipped };
 }
 
-export function syncManifest(eccDir) {
-  const skillsDir = join(eccDir, "skills");
+/**
+ * Compara os cartões em `<eccDir>/skills/` com `<eccDir>/manifest.json`.
+ * Por padrão (`write = false`) apenas compara e NÃO grava nada no disco.
+ * Só atualiza cartões divergentes e `manifest.json` quando `write: true` (`--write`) é passado explicitamente.
+ */
+export function syncManifest(eccDir, opts = {}) {
+  const write = Boolean(opts.write);
+  if (!existsSync(eccDir)) {
+    throw new Error(`Diretório ECC não encontrado: ${eccDir}`);
+  }
+  if (lstatSync(eccDir).isSymbolicLink()) {
+    throw new Error(`Link simbólico recusado no diretório ECC: ${eccDir}`);
+  }
+
+  const skillsDir = assertNoSymlinkInside(eccDir, "skills");
   if (!existsSync(skillsDir)) {
     throw new Error(`Diretório de skills não encontrado: ${skillsDir}`);
   }
 
-  const mdFiles = readdirSync(skillsDir)
-    .filter((f) => f.toLowerCase().endsWith(".md"))
-    .sort((a, b) => a.localeCompare(b));
+  const skillEntries = readdirSync(skillsDir, { withFileTypes: true });
+  const mdFiles = [];
+  for (const entry of skillEntries) {
+    const rel = `skills/${entry.name}`;
+    const abs = join(skillsDir, entry.name);
+    if (entry.isSymbolicLink() || lstatSync(abs).isSymbolicLink()) {
+      throw new Error(`Link simbólico recusado em ${rel}`);
+    }
+    const blk = isBlockedEccArtifact(rel);
+    if (blk.blocked) {
+      throw new Error(`Artefato ECC bloqueado (${rel}): ${blk.reason}`);
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      mdFiles.push(entry.name);
+    }
+  }
+  mdFiles.sort((a, b) => a.localeCompare(b));
 
   if (mdFiles.length === 0) {
     throw new Error(`Nenhum cartão .md encontrado em ${skillsDir}`);
   }
 
+  const diffs = [];
+  const pendingWrites = [];
   const items = [];
+
   for (const file of mdFiles) {
-    const abs = join(skillsDir, file);
+    const rel = `skills/${file}`;
+    const abs = assertNoSymlinkInside(eccDir, rel);
     const raw = readFileSync(abs, "utf8");
-    const sanitized = sanitizeMarkdown(file, raw, 95);
+    const sanitized = sanitizeEccMarkdown(file, raw, { maxLines: MAX_SKILL_LINES });
     if (raw !== sanitized.clean) {
-      writeFileSync(abs, sanitized.clean, "utf8");
+      diffs.push(`Cartão difere da forma sanitizada: ${rel}`);
+      pendingWrites.push({ abs, content: sanitized.clean });
     }
     const id = file.replace(/\.md$/i, "");
     items.push({
       id,
       title: extractTitle(sanitized.clean, id),
-      path: `skills/${file}`,
+      path: rel,
       sha256: sanitized.sha256,
       lines: sanitized.lines,
       estTokens: sanitized.estTokens,
@@ -243,137 +175,129 @@ export function syncManifest(eccDir) {
     items,
   };
 
-  const manifestPath = join(eccDir, "manifest.json");
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  return manifest;
+  const expectedManifestJson = JSON.stringify(manifest, null, 2) + "\n";
+  const manifestPath = assertNoSymlinkInside(eccDir, "manifest.json");
+  const manifestExists = existsSync(manifestPath);
+  const currentManifestJson = manifestExists ? readFileSync(manifestPath, "utf8") : null;
+  if (!manifestExists) {
+    diffs.push("manifest.json ausente");
+  } else if (currentManifestJson !== expectedManifestJson) {
+    diffs.push("manifest.json diverge dos cartões atuais em skills/");
+  }
+
+  if (!write) {
+    return {
+      ok: diffs.length === 0,
+      written: false,
+      diffs,
+      manifest,
+    };
+  }
+
+  for (const fileWrite of pendingWrites) {
+    writeFileSync(fileWrite.abs, fileWrite.content, "utf8");
+  }
+  if (!manifestExists || currentManifestJson !== expectedManifestJson) {
+    writeFileSync(manifestPath, expectedManifestJson, "utf8");
+  }
+
+  return {
+    ok: true,
+    written: true,
+    diffs,
+    manifest,
+  };
 }
 
-export function verifyManifest(eccDir) {
-  const errors = [];
-  if (!existsSync(eccDir)) {
-    return { ok: false, errors: [`Diretório ECC não existe: ${eccDir}`], items: 0 };
-  }
-
-  const licensePath = join(eccDir, "LICENSE");
-  if (!existsSync(licensePath)) {
-    errors.push("LICENSE ausente em bancadas/ecc/LICENSE");
-  } else {
-    const lic = readFileSync(licensePath, "utf8");
-    if (!/MIT License|Permission is hereby granted/i.test(lic)) {
-      errors.push("LICENSE não corresponde à licença MIT");
-    }
-  }
-
-  function scanTree(dir) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const abs = join(dir, entry.name);
-      const rel = relative(eccDir, abs).replace(/\\/g, "/");
-      if (entry.isDirectory()) {
-        scanTree(abs);
-      } else {
-        const blk = isBlockedArtifact(rel);
-        if (blk.blocked) errors.push(`Artefato proibido em ${rel}: ${blk.reason}`);
-      }
-    }
-  }
-  scanTree(eccDir);
-
-  const manifestPath = join(eccDir, "manifest.json");
-  if (!existsSync(manifestPath)) {
-    errors.push("manifest.json ausente");
-    return { ok: false, errors, items: 0 };
-  }
-
-  let manifest;
-  try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  } catch (err) {
-    errors.push(`manifest.json inválido: ${err.message}`);
-    return { ok: false, errors, items: 0 };
-  }
-
-  if (manifest.license !== "MIT") errors.push(`Licença inválida: ${manifest.license}`);
-  if (!Array.isArray(manifest.items) || manifest.items.length === 0) {
-    errors.push("Lista items vazia em manifest.json");
-    return { ok: false, errors, items: 0 };
-  }
-
-  const eccReal = realpathSync(eccDir);
-  for (const item of manifest.items) {
-    const blk = isBlockedArtifact(item.path);
-    if (blk.blocked) {
-      errors.push(`Item bloqueado no manifest (${item.path}): ${blk.reason}`);
-      continue;
-    }
-    const targetAbs = resolve(eccReal, item.path);
-    if (!existsSync(targetAbs) || !statSync(targetAbs).isFile()) {
-      errors.push(`Arquivo ausente: ${item.path}`);
-      continue;
-    }
-    const targetReal = realpathSync(targetAbs);
-    if (!isInsideDir(eccReal, targetReal)) {
-      errors.push(`Caminho escapa do diretório ECC: ${item.path}`);
-      continue;
-    }
-    const text = readFileSync(targetReal, "utf8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-    const sha = createHash("sha256").update(text, "utf8").digest("hex");
-    if (sha !== item.sha256) {
-      errors.push(`SHA-256 inválido em ${item.path}: esperado ${item.sha256}, atual ${sha}`);
-    }
-    if (text.split("\n").length > 110) {
-      errors.push(`Excesso de linhas em ${item.path}: ${text.split("\n").length}`);
-    }
-  }
-
-  return { ok: errors.length === 0, errors, items: manifest.items.length };
-}
-
-export function importFromSource(sourceDir, eccDir) {
+/**
+ * Importa e sanitiza cartões MIT de `sourceDir` para `eccDir`.
+ * Recusa sobrescrever uma pasta de destino que já contém cartões `.md`, salvo se `force: true` (`--force`).
+ */
+export function importFromSource(sourceDir, eccDir, opts = {}) {
+  const force = Boolean(opts.force);
   if (!existsSync(sourceDir)) {
     throw new Error(`Pasta de origem não encontrada: ${sourceDir}`);
   }
-
-  const { found, blockedSkipped } = walkMarkdownCandidates(sourceDir);
-  const skillsDir = join(eccDir, "skills");
-  mkdirSync(skillsDir, { recursive: true });
-
-  // Copia LICENSE se existir na origem e ainda não existir no destino
-  const srcLicense = join(sourceDir, "LICENSE");
-  const dstLicense = join(eccDir, "LICENSE");
-  if (!existsSync(dstLicense) && existsSync(srcLicense)) {
-    const licText = readFileSync(srcLicense, "utf8").replace(/\r\n/g, "\n");
-    writeFileSync(dstLicense, licText, "utf8");
+  if (lstatSync(sourceDir).isSymbolicLink()) {
+    throw new Error(`Link simbólico recusado na origem: ${sourceDir}`);
+  }
+  if (existsSync(eccDir) && lstatSync(eccDir).isSymbolicLink()) {
+    throw new Error(`Link simbólico recusado no destino: ${eccDir}`);
   }
 
-  let importedCount = 0;
+  const skillsDir = join(eccDir, "skills");
+  if (existsSync(skillsDir)) {
+    assertNoSymlinkInside(eccDir, "skills");
+    const existingCards = readdirSync(skillsDir).filter((f) => f.toLowerCase().endsWith(".md"));
+    if (existingCards.length > 0 && !force) {
+      throw new Error(
+        `Pasta de destino já contém ${existingCards.length} cartão(ões) .md em ${skillsDir}. Importação recusada para não sobrescrever cartões existentes (use --force para sobrescrever explicitamente).`,
+      );
+    }
+  }
+
+  const { found, blockedSkipped } = walkMarkdownCandidates(sourceDir);
+
+  // Valida e sanitiza todos os candidatos em memória antes de gravar qualquer arquivo
+  const preparedCards = [];
   const usedPaths = new Set();
 
   for (const slot of CURATED_SLOTS) {
     const match = found.find(
       (f) =>
         !usedPaths.has(f.abs) &&
-        slot.aliases.some((alias) => f.base === alias.toLowerCase() || f.rel.toLowerCase().endsWith("/" + alias.toLowerCase())),
+        slot.aliases.some(
+          (alias) =>
+            f.base === alias.toLowerCase() || f.rel.toLowerCase().endsWith("/" + alias.toLowerCase()),
+        ),
     );
     if (!match) continue;
     usedPaths.add(match.abs);
-    const raw = readFileSync(match.abs, "utf8");
-    const sanitized = sanitizeMarkdown(slot.target, raw, 95);
-    writeFileSync(join(skillsDir, slot.target), sanitized.clean, "utf8");
-    importedCount++;
+    const safeSrc = assertNoSymlinkInside(sourceDir, match.rel);
+    const raw = readFileSync(safeSrc, "utf8");
+    const sanitized = sanitizeEccMarkdown(slot.target, raw, { maxLines: MAX_SKILL_LINES });
+    preparedCards.push({ target: slot.target, clean: sanitized.clean });
   }
 
   // Fallback: se a pasta de origem contiver cartões .md avulsos (até completar 10), sanitiza os restantes
-  if (importedCount === 0 && found.length > 0) {
+  if (preparedCards.length === 0 && found.length > 0) {
     for (const candidate of found.slice(0, 10)) {
-      const raw = readFileSync(candidate.abs, "utf8");
-      const sanitized = sanitizeMarkdown(candidate.base, raw, 95);
-      writeFileSync(join(skillsDir, candidate.base), sanitized.clean, "utf8");
-      importedCount++;
+      const safeSrc = assertNoSymlinkInside(sourceDir, candidate.rel);
+      const raw = readFileSync(safeSrc, "utf8");
+      const sanitized = sanitizeEccMarkdown(candidate.base, raw, { maxLines: MAX_SKILL_LINES });
+      preparedCards.push({ target: candidate.base, clean: sanitized.clean });
     }
   }
 
-  const manifest = syncManifest(eccDir);
-  return { importedCount, blockedSkipped, totalManifestItems: manifest.items.length };
+  if (preparedCards.length === 0) {
+    throw new Error(`Nenhum cartão .md válido encontrado na origem: ${sourceDir}`);
+  }
+
+  // Lê LICENSE antes de gravar (recusando symlink)
+  const srcLicense = join(sourceDir, "LICENSE");
+  const dstLicense = join(eccDir, "LICENSE");
+  let licenseToCopy = null;
+  if (!existsSync(dstLicense) && existsSync(srcLicense)) {
+    const safeLic = assertNoSymlinkInside(sourceDir, "LICENSE");
+    licenseToCopy = readFileSync(safeLic, "utf8").replace(/\r\n/g, "\n");
+  }
+
+  mkdirSync(skillsDir, { recursive: true });
+  if (licenseToCopy !== null) {
+    writeFileSync(dstLicense, licenseToCopy, "utf8");
+  }
+
+  for (const card of preparedCards) {
+    const dstPath = assertNoSymlinkInside(eccDir, `skills/${card.target}`);
+    writeFileSync(dstPath, card.clean, "utf8");
+  }
+
+  const syncRes = syncManifest(eccDir, { write: true });
+  return {
+    importedCount: preparedCards.length,
+    blockedSkipped,
+    totalManifestItems: syncRes.manifest.items.length,
+  };
 }
 
 function parseCliArgs(argv) {
@@ -382,11 +306,15 @@ function parseCliArgs(argv) {
   let mode = null;
   let sourceDir = null;
   let eccDir = defaultEccDir;
+  let write = false;
+  let force = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--sync-manifest") mode = "sync";
     else if (arg === "--verify") mode = "verify";
+    else if (arg === "--write") write = true;
+    else if (arg === "--force") force = true;
     else if (arg === "--import") {
       mode = "import";
       sourceDir = argv[++i] ?? null;
@@ -394,37 +322,58 @@ function parseCliArgs(argv) {
       eccDir = resolve(argv[++i] ?? defaultEccDir);
     }
   }
-  return { mode, sourceDir, eccDir };
+  return { mode, sourceDir, eccDir, write, force };
 }
 
 const invokedDirectly =
   process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
 
 if (invokedDirectly) {
-  const { mode, sourceDir, eccDir } = parseCliArgs(process.argv.slice(2));
+  const { mode, sourceDir, eccDir, write, force } = parseCliArgs(process.argv.slice(2));
   try {
     if (mode === "sync") {
-      const manifest = syncManifest(eccDir);
-      console.log(`[import-ecc] manifest.json sincronizado com sucesso (${manifest.items.length} itens MIT).`);
+      const res = syncManifest(eccDir, { write });
+      if (!res.ok) {
+        console.error(
+          `[import-ecc] Divergência encontrada (${res.diffs.length}); nada foi gravado (passe --write para atualizar):`,
+        );
+        for (const d of res.diffs) console.error(`  - ${d}`);
+        process.exit(1);
+      }
+      if (res.written) {
+        console.log(
+          `[import-ecc] manifest.json sincronizado com sucesso (${res.manifest.items.length} itens MIT).`,
+        );
+      } else {
+        console.log(
+          `[import-ecc] OK: manifest.json e ${res.manifest.items.length} cartões MIT estão sincronizados.`,
+        );
+      }
     } else if (mode === "verify") {
-      const res = verifyManifest(eccDir);
+      const res = verifyEccManifest(eccDir);
       if (!res.ok) {
         console.error(`[import-ecc] FALHA na verificação (${res.errors.length} erro(s)):`);
         for (const e of res.errors) console.error(`  - ${e}`);
         process.exit(1);
       }
-      console.log(`[import-ecc] OK: ${res.items} itens MIT verificados com SHA-256 íntegro e zero artefatos executáveis.`);
+      console.log(
+        `[import-ecc] OK: ${res.items} itens MIT verificados com SHA-256 íntegro, limite único (${MAX_SKILL_LINES} linhas) e zero artefatos executáveis.`,
+      );
     } else if (mode === "import") {
       if (!sourceDir) {
-        console.error("Uso: node scripts/import-ecc.mjs --import <pasta-origem> [--ecc-dir <destino>]");
+        console.error(
+          "Uso: node scripts/import-ecc.mjs --import <pasta-origem> [--force] [--ecc-dir <destino>]",
+        );
         process.exit(1);
       }
-      const res = importFromSource(resolve(sourceDir), eccDir);
+      const res = importFromSource(resolve(sourceDir), eccDir, { force });
       console.log(
         `[import-ecc] Importados ${res.importedCount} cartões sanitizados (${res.blockedSkipped.length} artefatos bloqueados ignorados; ${res.totalManifestItems} itens no manifest).`,
       );
     } else {
-      console.error("Uso: node scripts/import-ecc.mjs <--sync-manifest | --verify | --import <pasta>> [--ecc-dir <pasta>]");
+      console.error(
+        "Uso: node scripts/import-ecc.mjs <--sync-manifest [--write] | --verify | --import <pasta> [--force]> [--ecc-dir <pasta>]",
+      );
       process.exit(1);
     }
   } catch (err) {

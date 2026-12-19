@@ -61,18 +61,45 @@ export function validateProviders(cfg: ArmesConfig): void {
 }
 
 /** Teto padrão das bancadas: um passo de fase tem vários agentes em turnos de ferramenta (ler, gravar, rodar, conferir). */
-export const BANCADA_PADRAO = { maxIterations: 60, maxSeconds: 1800 } as const;
+export const BANCADA_PADRAO = {
+  maxIterations: 60,
+  maxSeconds: 1800,
+  maxUsd: { light: 0.5, medium: 1.5, heavy: 3.0 } as Record<Tier, number>,
+} as const;
+
+/** Teto padrão do chat do projeto (workflow TAREFA: Planner 6 + Implementer 12 + folga, INC-13). */
+export const CHAT_PADRAO = { maxIterations: 24, maxSeconds: 600, maxUsd: 2.0 } as const;
 
 /**
- * Regras de parada de uma execução de bancada: chamadas e tempo ativo vêm de `stop.bancada` (ou do padrão acima),
- * não do teto do chat. O orçamento em US$ por execução e o detector de repetição continuam os mesmos, e cada agente
- * segue com o próprio limite de turnos.
+ * Regras de parada de uma execução de bancada: chamadas, tempo ativo e trava de segurança por tier (ECON-22).
+ * Se o usuário fixou `userMaxUsd` em Configurações, esse limite vence a trava padrão por tier.
  */
-export function limitesDaBancada(stop: StopRules): StopRules {
+export function limitesDaBancada(stop: StopRules, tier?: Tier, userMaxUsd?: number): StopRules {
+  let maxUsd = stop.maxUsd;
+  if (userMaxUsd !== undefined) {
+    maxUsd = userMaxUsd;
+  } else if (stop.bancada?.maxUsd !== undefined) {
+    if (typeof stop.bancada.maxUsd === "number") maxUsd = stop.bancada.maxUsd;
+    else if (tier && stop.bancada.maxUsd[tier] !== undefined) maxUsd = stop.bancada.maxUsd[tier]!;
+    else if (tier) maxUsd = BANCADA_PADRAO.maxUsd[tier];
+  } else if (tier) {
+    maxUsd = BANCADA_PADRAO.maxUsd[tier];
+  }
   return {
     ...stop,
     maxIterations: stop.bancada?.maxIterations ?? BANCADA_PADRAO.maxIterations,
     maxSeconds: stop.bancada?.maxSeconds ?? BANCADA_PADRAO.maxSeconds,
+    maxUsd,
+  };
+}
+
+/** Regras de parada do chat do projeto (TAREFA): não herda o teto curto de 8 chamadas (INC-13). */
+export function limitesDoChat(stop: StopRules, userMaxUsd?: number): StopRules {
+  return {
+    ...stop,
+    maxIterations: Math.max(stop.maxIterations, stop.chat?.maxIterations ?? CHAT_PADRAO.maxIterations),
+    maxSeconds: Math.max(stop.maxSeconds, stop.chat?.maxSeconds ?? CHAT_PADRAO.maxSeconds),
+    maxUsd: userMaxUsd !== undefined ? userMaxUsd : (stop.chat?.maxUsd ?? Math.max(stop.maxUsd, CHAT_PADRAO.maxUsd)),
   };
 }
 

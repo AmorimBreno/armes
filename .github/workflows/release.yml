@@ -44,7 +44,7 @@ jobs:
         env:
           ARMES_MODE: demo
         run: |
-          npx tsc --noEmit
+          npm run typecheck
           npm test
 
       - name: Dependências do app de desktop

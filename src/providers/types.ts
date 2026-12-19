@@ -14,6 +14,8 @@ export interface GenerateRequest {
   model: string;
   reasoning?: Reasoning;
   signal?: AbortSignal;
+  /** Chave de afinidade de sessão para roteamento e prompt caching (`x-session-id`, `prompt_cache_key`, ECON-04). */
+  afinidade?: string;
   /** imagens junto do texto (referências coladas no chat); provedor sem visão manda só o texto */
   images?: { data: string; mimeType: string }[];
   /** Texto à medida que chega. Provedores sem streaming entregam tudo de uma vez. */
@@ -51,6 +53,8 @@ export interface TurnRequest {
   reasoning?: Reasoning;
   context: Context;
   signal?: AbortSignal;
+  /** Chave de afinidade de sessão para roteamento e prompt caching (`x-session-id`, `prompt_cache_key`, ECON-04). */
+  afinidade?: string;
   onDelta?: (text: string) => void;
   /** chamado a cada evento do stream (texto, raciocínio, chamada de ferramenta): marca que o provedor está vivo */
   onActivity?: () => void;

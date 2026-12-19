@@ -1,0 +1,12 @@
+# Técnica [MEDIR] da Onda 3 (VERI-15): passada de conformidade na revisão final (só Forte).
+# Permanece desligada por padrão até medição no ledger da suíte de produto.
+id: conformidade-final
+tipo: verificador
+versao: 1
+nome: Passada de conformidade na revisão final
+descricao: Avalia cada critério de aceite e item do foco de revisão com pacotes escopados de até 40 mil caracteres, proibindo nota geral e aceitando nao_verificavel. Técnica [MEDIR] desligada por padrão (VERI-15).
+autor: Armes
+ativa: false
+escopo: [bancada]
+regra: Conferir cada critério de aceite P0 e item do foco de revisão com pacote próprio até 40 mil caracteres, exigindo evidência por item, aceitando nao_verificavel e proibindo nota geral.
+maxTentativas: 1

@@ -6,7 +6,8 @@ source: everything-claude-code (curated Armes adaptation)
 ---
 # 05 — TDD & Verificação de Contrato via `fastify.inject()`
 
-## Regra Ouro: Nunca Afrouxe Testes para Fazer Passar
+## Regra Ouro: Vermelho Antes do Verde e Nunca Afrouxe Testes
+- **Veja o teste falhar antes de implementar (Red → Green)**: em toda correção de bug ou nova funcionalidade, escreva primeiro o teste que reproduz o defeito ou especifica o contrato, **execute a suíte e confirme que ele falha pelo motivo esperado** antes de alterar o código de produção; só então implemente o mínimo necessário para fazê-lo passar.
 - Testes codificam invariantes do contrato e de segurança. É **estritamente proibido** comentar asserções, trocar `assert.equal(res.statusCode, 403)` por `assert.ok(res.statusCode >= 200)`, usar `.skip`/`.todo` para esconder falhas ou mockar a camada onde mora o bug.
 - Prefira testes de integração rápidos **in-process** com `await app.inject({ method, url, headers, payload })` + banco isolado real (PGlite em memória ou schema temporário Postgres): exercitam roteamento, validação Ajv, hooks de AuthZ, SQL/constraints Drizzle e serialização JSON sem overhead de porta TCP.
 
@@ -20,6 +21,7 @@ source: everything-claude-code (curated Armes adaptation)
 - Asserte também que respostas de erro seguem RFC 9457 (`application/problem+json`) e **não** vazam `stack`, SQL interno ou `passwordHash`.
 
 ## Evite
+- Implementar a correção ou funcionalidade antes de observar o teste falhar (um teste que nunca falhou pode passar por engano e não provar o comportamento).
 - Mocks excessivos do Drizzle (`{ select: () => ({ from: () => ... }) }`) que passam no teste mas quebram na constraint SQL real.
 - Dependência de ordem global entre testes ou `setTimeout` arbitrário para sincronizar operações assíncronas.
 - Parar na primeira compilação limpa (`tsc --noEmit`) sem executar a suíte real de `node --test` / `tsx --test`.

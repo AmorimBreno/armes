@@ -40,9 +40,9 @@ Esse conjunto é o harness. O Claude Code, o Pi e o Cursor são harnesses. Dois 
 
 Os testes automáticos do núcleo passam (490 testes, `npm test`; em Windows alguns testes de parada de processo e um de velocidade das permissões são conhecidos por falhar).
 
-### O que o app ainda não faz
+### O que difere entre o bench e o app
 
-O que foi medido é o agente do bench (`runLive`, em `src/agent/live.ts`) com a configuração v17. O nó de tarefa com ferramentas dentro do app (`toolTask` em `src/core/session.ts`) usa o mesmo laço, mas **ainda não** usa a configuração v17: o truncamento da saída é de 12.000 caracteres, não há a regra de testar antes de encerrar, as descrições das ferramentas são as simples e o ambiente é o antigo. O roteador "barato primeiro" também não é chamado pelo app: o nível de cada passo vem do `tier` escrito no YAML do workflow. Portar a v17 para o app e medir de novo é o próximo passo mais importante.
+O que foi medido é o agente do bench (`runLive`, em `src/agent/live.ts`) com a configuração v17. O nó de tarefa com ferramentas dentro do app (`toolTask` em `src/core/session.ts`) **já usa** o perfil v17 (`AGENT_PROFILE_V17` em `src/agent/profile.ts`: truncamento de 30.000 caracteres com spill em `.scratch/`, `verifyBeforeStop: 4`, descrições ricas com paridade — com `write_file` adaptada para o app em `tecnicas/ferramentas-app` —, bloco `<ambiente>` e prefixo estável). O que ainda difere do bench: o `defaultReasoning: "medium"` do perfil não é aplicado pelo app (o raciocínio vem do nível configurado em `armes.config.yaml`), `requireWrite` fica `false`, o limite padrão é 30 turnos (80 no bench) e o modelo `light` do app é `deepseek/deepseek-v4.1-flash`, enquanto os números abaixo foram medidos com Haiku 5.5. O roteador "barato primeiro" também não é chamado pelo app: o nível de cada passo vem do papel ou do YAML do workflow. Medir o app com os modelos reais configurados está planejado em [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
 
 ## As técnicas, o que cada uma faz e o que mediu
 
@@ -137,7 +137,7 @@ No `run.mjs`, o braço `armesor:haiku` roda a v17; `armesor:haiku:v12` roda a v1
 
 ## Próximos passos
 
-1. Portar a v17 para o nó de tarefa do app (`toolTask`) e medir de novo, para o que foi medido valer para quem usa o app.
+1. Medir o app (`toolTask`, que já usa a v17 em `src/core/session.ts`) com os modelos reais configurados e fechar as divergências bench × app (ver [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md)).
 2. Comparação justa com o Claude Code e o Pi (mesmo modelo, raciocínio, prompt, contexto e máquina), em baterias rápida, média e grande, com agente único e multiagente, e tarefas novas para ver se o ganho generaliza.
 3. Atacar h6 e h9, as duas tarefas que ainda falham.
 4. Rodar o teste automaticamente depois de cada edição.

@@ -33,12 +33,16 @@ app.delete("/v1/invoices/:id", { preHandler: [authenticate] }, async (req, reply
   return reply.code(204).send();
 });
 
-// CORRETO: predicado de escopo na query + distinção explícita de autorização
+// CORRETO: predicado de propriedade/tenant direto no WHERE da mutação (atômico, sem TOCTOU)
 app.delete("/v1/invoices/:id", { preHandler: [authenticate] }, async (req, reply) => {
-  const [target] = await db.select({ ownerId: invoices.ownerId }).from(invoices).where(eq(invoices.id, req.params.id));
-  if (!target) throw DomainError.notFound("Fatura não encontrada");
-  if (target.ownerId !== req.user.sub && req.user.role !== "admin") throw DomainError.forbidden("Acesso negado ao recurso");
-  await db.delete(invoices).where(and(eq(invoices.id, req.params.id), eq(invoices.ownerId, target.ownerId)));
+  const scope = req.user.role === "admin"
+    ? eq(invoices.tenantId, req.user.tenantId)
+    : and(eq(invoices.tenantId, req.user.tenantId), eq(invoices.ownerId, req.user.sub));
+  const [deleted] = await db
+    .delete(invoices)
+    .where(and(eq(invoices.id, req.params.id), scope))
+    .returning({ id: invoices.id });
+  if (!deleted) throw DomainError.notFound("Fatura não encontrada");
   return reply.code(204).send();
 });
 ```

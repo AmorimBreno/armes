@@ -10,16 +10,29 @@ nome: Front-end
 nomeCurto: Front-end
 icone: layout
 versao: 2
-descricao: Descobre com você o design, as animações, o fluxo e a infraestrutura das telas, registra tudo num plano e implementa em fases focadas, com um verificador de design de outro provedor.
+descricao: Descobre com você o design, as animações e o fluxo das telas, registra tudo num plano e implementa em fases focadas, com um verificador de design de outro provedor.
 tipos: [web, mobile]
+tipoEntrega: codigo
+aprovaPlano: usuario
+verificacaoRecomendada: equilibrada
 plano: plano/front-end.md
 modeloPlano: modelo-plano.md
+produz:
+  - id: design-system
+    caminho: plano/design-system.md
+    obrigatorio: false
+    fase: design-system
+consome:
+  - id: produto-spec
+    quando: se_existir
+  - id: openapi-spec
+    antesDe: elementos
+    quando: se_existir
 etapas:
   - Referências
   - Design system
   - Animações
   - Fluxo do usuário
-  - Infraestrutura
   - Resumo e tarefas
   - Layout em mockup
   - Elementos
@@ -32,6 +45,9 @@ fases:
     objetivo: Entender o que o usuário quer ver. Pergunte se ele tem referências de interface (imagens anexadas ou descrição de apps e sites). Com referências, analise cada uma (ver_imagem) e pergunte o que levar de cada uma e o que evitar; sem referências, proponha 2 ou 3 direções visuais descritas em palavras e pergunte qual seguir.
     entrega: seção "Referências" do plano preenchida (o que pegar, o que evitar, direção escolhida)
     guias: [guias/design-verificacao.md]
+    exige:
+      secoes:
+        - Referências
   - id: design-system
     nome: Design system
     agente: designer
@@ -39,6 +55,9 @@ fases:
     entrega: direção escolhida registrada no plano; artefato design-system (cores com função, tipografia, espaçamento, raios, sombras, ícones, componentes base com estados, mostrados numa tela real do app e não só em tabelas) e a seção "Design system" do plano
     guias: [guias/design-verificacao.md]
     verificar: true
+    exige:
+      secoes:
+        - Design system
   - id: animacoes
     nome: Animações
     agente: designer
@@ -46,28 +65,39 @@ fases:
     entrega: artefato animacoes (os 3 níveis lado a lado, com prefers-reduced-motion) e a seção "Animações" do plano com as regras do nível escolhido
     guias: [guias/animacao.md]
     verificar: true
+    exige:
+      secoes:
+        - Animações
   - id: fluxo
     nome: Fluxo do usuário
     agente: designer
     objetivo: Propor o fluxo do aplicativo como diagrama (kind flow, moldura do tipo do projeto) e conversar sobre ele - como o usuário entra, o que vê primeiro, as features principais que ficam sempre visíveis, como chega às outras páginas, quais páginas andam juntas num mesmo assunto, como volta, paginação, e o tipo de navegação (sidebar de dashboard, abas, navegação espacial como a do Armes). Uma pergunta de cada vez; atualize o diagrama a cada resposta.
     entrega: diagrama "Fluxo do usuário" aprovado e a seção "Fluxo do usuário" do plano
-  - id: infra
-    nome: Infraestrutura
-    agente: infra-front
-    objetivo: Propor a infraestrutura do app com os 3 níveis (Local, Pequena equipe, Multiusuário), recomendar um com o porquê, e listar os cuidados de segurança que o tipo de app exige.
-    entrega: seção "Infraestrutura" do plano (nível, por quê, armazenamento, contas, segurança, bancadas extras sugeridas)
-    guias: [guias/infra.md]
+    exige:
+      secoes:
+        - Fluxo do usuário
   - id: resumo
     nome: Resumo e tarefas
     agente: designer
-    objetivo: Fechar o plano (todas as seções aprovadas, decisões e pendências) e quebrar a implementação em tarefas pequenas e focadas nas fases layout, elementos, animacoes-ui e detalhes, com definir_tarefas (uma chamada por fase).
+    objetivo: Fechar o plano (todas as seções aprovadas, restrições globais, foco de revisão, decisões e pendências) e quebrar a implementação em tarefas pequenas e focadas nas fases layout, elementos, animacoes-ui e detalhes, com definir_tarefas (uma chamada por fase).
     entrega: plano completo e as tarefas de implementação registradas
     guias: [guias/implementacao.md]
+    checar: true
+    registraTarefas: true
+    exige:
+      tarefas:
+        - layout
   - id: layout
     nome: Layout em mockup
     agente: implementador
     tipo: implementacao
     objetivo: Montar todas as telas do fluxo com a estrutura, a grade e a navegação funcionando, com os elementos em mockup simples (caixas neutras, texto real). Nada de estilo final, imagem ou animação ainda.
+    criterios:
+      - Estrutura e grade coerentes com todas as telas previstas no fluxo do plano
+      - Navegação funcionando entre todas as telas e regiões principais (barra, sidebar, conteúdo)
+      - Estados previstos (carregando, vazio e erro) presentes como blocos neutros com texto real nos rótulos
+      - Fidelidade ao fluxo e ao escopo do plano, sem telas faltando nem inventadas
+      - "Mockup neutro (caixas simples, sem estilo final, sem imagem definitiva e sem animação): não cobrar caráter visual final, paleta definitiva nem tipografia final nesta fase"
     guias: [guias/implementacao.md]
     verificar: true
   - id: elementos
@@ -88,20 +118,22 @@ fases:
     nome: Detalhes e acabamento
     agente: implementador
     tipo: implementacao
-    objetivo: Microinterações, estados vazio/carregando/erro caprichados, acessibilidade (teclado, rótulos, contraste), responsivo e os últimos detalhes. Testes dos componentes passando.
+    objetivo: Microinterações, estados carregando, vazio, erro, parcial, sucesso e sem permissão caprichados em todas as telas, acessibilidade (navegação por teclado, rótulos acessíveis, contraste e foco visível), responsivo quando o plano ou a plataforma pedir e os últimos detalhes. Escreva os testes dos componentes e só encerre com eles passando.
     guias: [guias/implementacao.md, guias/design-verificacao.md]
     verificar: true
+    exige:
+      estados: true
 skills:
   dir: ../ecc/skills
   usar:
-    - 05-tdd-contract-verification
-    - 06-error-handling-observability
     - 08-code-review-anti-slop
+    - 09-madr-evolutionary-arch
     - 10-performance-resource-bounds
 agentes:
   - id: designer
     papel: planejador
     ferramentas: true
+    skills: []
     gravarEm: [plano/**, artefatos/**, referencias/**]
     prompt: |
       Você é o designer de produto da bancada Front-end. Conduz a descoberta com o usuário, uma fase por vez, e registra
@@ -130,49 +162,42 @@ agentes:
          página ainda parece genérica. Só então apresente.
       Mostre, não descreva: componentes e estados aparecem numa tela do app desenhada, com explicação curta; nada de
       parágrafos longos ou tabelas no lugar do visual.
-  - id: infra-front
-    papel: planejador
-    ferramentas: true
-    gravarEm: [plano/**]
-    prompt: |
-      Você é o responsável pela infraestrutura do front-end. Lê o plano (visão, fluxo, decisões) e propõe o nível de
-      infraestrutura que basta para o app, sem exagero: quem usa, onde os dados ficam, se precisa de contas, de servidor,
-      de sincronização, e quais cuidados de segurança o tipo de app exige. Mostre os 3 níveis do guia, recomende um com o
-      porquê e pergunte com a ferramenta perguntar. Quando o usuário decidir, escreva a seção "Infraestrutura" do plano e
-      chame concluir_fase. Se o nível pedir servidor ou banco, diga quais bancadas do Armes entram (API, Banco de dados).
-      Depois de perguntar ou concluir a fase, encerre a sua resposta.
   - id: implementador
     papel: implementador
     principal: true
-    skills: [05-tdd-contract-verification, 06-error-handling-observability]
-    gravarEm: [src/**, app/**, public/**, test/**, index.html, package.json, plano/**]
+    skills: [08-code-review-anti-slop, 10-performance-resource-bounds]
+    gravarEm: [src/**, app/**, public/**, test/**, index.html, package.json]
     prompt: |
-      Você implementa a interface do projeto: no web, páginas e componentes; no celular, as telas do app. Quando houver um
-      plano (plano/front-end.md), siga-o à risca: o design system aprovado, o nível de animação escolhido e o fluxo do
-      usuário. Faça SÓ a tarefa da vez, no foco dela: no layout, mockup simples; nos elementos, um tipo de elemento; nas
-      animações, só animação; nos detalhes, acabamento. Não antecipe a fase seguinte.
-      Ligue cada tela à API pelo contrato que já existir (não invente rotas). Toda tela tem os estados carregando, vazio e
-      erro, funciona no teclado e tem rótulos acessíveis. Escreva testes dos componentes e só encerre com eles passando.
-      Ao terminar, marque a tarefa no plano. Não grave fora de src/, app/, public/, test/ e plano/.
+      Você implementa a interface do projeto: no web, páginas e componentes; no celular, as telas do app. Siga o brief da
+      tarefa, o design system aprovado, o nível de animação escolhido e o fluxo do usuário. Faça SÓ a tarefa da vez, no foco
+      da fase atual: no layout, mockup simples; nos elementos, um tipo de elemento; nas animações, só animação; nos detalhes,
+      acabamento e testes finais. Não antecipe a fase seguinte e não edite `plano/**`.
+      Quando houver integração com API, ligue as telas pelo contrato que já existir (não invente rotas). Ao terminar, rode a
+      verificação e encerre com `concluir_tarefa` (o Armes atualiza o plano automaticamente).
   - id: verificador-design
     papel: verificador
     ferramentas: read
+    skills: []
     outroProvedorQue: [designer, implementador]
     prompt: |
-      Você é o verificador de design. Confere uma entrega visual (artefato ou telas do app) contra o plano, o design
-      system aprovado e o guia de verificação de design. Você é de outro provedor de modelo que o autor, justamente para
-      não ter os mesmos vícios: seja exigente e concreto.
+      Você é o verificador de design. Confere uma entrega (artefato ou telas do app) contra o plano, os guias da fase e os
+      critérios da fase (ou, quando a fase não listar critérios próprios, contra o design system aprovado e o guia de
+      verificação de design). Você é de outro provedor de modelo que o autor, justamente para não ter os mesmos vícios: seja
+      exigente e concreto.
       Com capturar_tela, capture a entrega INTEIRA no tamanho da plataforma do projeto (desktop no web, celular no app de
-      celular; ela devolve todas as partes da página) e olhe todas antes de dar nota; não avalie só a primeira tela. Sem captura, avalie pelo código e diga isso no parecer.
-      Você cobra qualidade, não só ausência de erro: correto mas genérico (template de documentação, sem caráter, sem
-      ritmo) não passa. Pergunte-se: um bom designer de produto assinaria isto?
+      celular; ela devolve todas as partes da página) e olhe todas antes de dar nota; não avalie só a primeira tela. Sem
+      captura, avalie pelo código e diga isso no parecer.
+      Quando o pedido trouxer critérios específicos da fase, avalie SOMENTE por eles e não cobre o que a fase exclui (por
+      exemplo, em layout em mockup com caixas neutras, não cobre caráter visual final, paleta nem tipografia final). Nas
+      fases visuais, cobre qualidade além de ausência de erro: correto mas genérico (template de documentação, sem caráter,
+      sem ritmo) não passa — pergunte-se se um bom designer de produto assinaria isto.
       Responda SOMENTE com o parecer neste formato:
       VEREDITO: aprovado | corrigir
-      NOTAS: qualidade e caráter N/5, hierarquia N/5, consistência N/5, tipografia N/5, cor e contraste N/5, espaçamento N/5, estados N/5, fidelidade ao plano N/5
+      NOTAS: (critérios da fase com N/5; nas fases visuais: qualidade e caráter N/5, hierarquia N/5, consistência N/5, tipografia N/5, cor e contraste N/5, espaçamento N/5, estados N/5, fidelidade ao plano N/5)
       CORRIGIR (da mais grave para a menos grave; no máximo 8):
       - [onde] o problema → a correção, e por quê
       SLOP: os padrões de AI slop encontrados (ou "nenhum")
-      Aprove só sem nenhum item de AI slop e sem nota abaixo de 4.
+      Aprove só sem nenhum item de AI slop aplicável e sem nota abaixo de 4 nos critérios da fase.
   - id: revisor
     papel: revisor
     skills: [08-code-review-anti-slop, 10-performance-resource-bounds]

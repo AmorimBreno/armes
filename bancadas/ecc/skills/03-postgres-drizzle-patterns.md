@@ -32,11 +32,13 @@ if (exists.length) throw new ConflictError();
 await db.insert(tags).values(input);
 
 // CORRETO: UNIQUE no banco + INSERT atômico tratando SQLSTATE 23505 -> 409
-try {
-  const [tag] = await db.insert(tags).values({ tenantId, slug: input.slug }).returning();
-  return tag;
-} catch (err) {
-  if (getPgCode(err) === "23505") throw DomainError.conflict("Slug já utilizado neste tenant");
-  throw err;
+async function createTag(tenantId: string, slug: string) {
+  try {
+    const [tag] = await db.insert(tags).values({ tenantId, slug }).returning();
+    return tag;
+  } catch (err) {
+    if (getPgCode(err) === "23505") throw DomainError.conflict("Slug já utilizado neste tenant");
+    throw err;
+  }
 }
 ```

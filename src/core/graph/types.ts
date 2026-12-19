@@ -62,7 +62,7 @@ export interface TaskNode extends NodeBase {
    * ou uma lista. Roda o loop de src/agent na pasta do projeto, com as permissões do modo atual.
    */
   tools?: true | "all" | "read" | ToolName[];
-  /** limite de turnos do loop com ferramentas (padrão 12) */
+  /** limite de turnos do loop com ferramentas (padrão: AGENT_PROFILE_V17.defaultMaxTurns = 30) */
   maxTurns?: number;
   /** fixa o modo de permissão deste nó (ex.: `plan` = só leitura), ignorando o modo da sessão */
   mode?: PermissionMode;
@@ -136,6 +136,8 @@ export interface ApprovalNode extends NodeBase {
   maxRevisions?: number;
   /** mensagens do Commander (padrões: as do workflow de 2 fases) */
   approvedMessage?: string;
+  /** DESC-09: hash sha-256 do conteúdo aprovado para impedir aprovação sobre versão alterada */
+  hashPlano?: string;
   next?: string | null;
 }
 

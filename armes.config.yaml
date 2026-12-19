@@ -28,8 +28,8 @@ tiers:
     reasoning: minimal
 
 # Papel -> nível para todos os perfis (planner, implementer, reviewer, verifier, commander, judge).
-# Vazio por padrão: o nível vem do workflow e do roteador light-first; fixar o nível de um papel aqui
-# desliga a escalada do Commander para esse papel. Exemplo: { reviewer: medium, judge: heavy }
+# Vazio por padrão: o nível vem da definição do workflow/bancada; fixar o nível de um papel aqui
+# sobrescreve para esse papel. Exemplo: { reviewer: medium, judge: heavy }
 roles: {}
 
 providers:
@@ -97,15 +97,19 @@ stop:
   maxSeconds: 300
   repeatWindow: 3       # para se as últimas N saídas forem idênticas
   # Bancadas: cada turno de cada agente (ler, gravar, rodar, conferir, inclusive o verificador) é uma chamada,
-  # então um passo de fase passa fácil de 8. Elas têm teto próprio; o orçamento em US$ acima e o limite de
-  # turnos de cada agente continuam valendo.
+  # então um passo de fase passa fácil de 8. Trava de segurança por tier (ECON-22) evita cortar passo heavy no meio;
+  # o limite configurado pelo usuário em Configurações sempre vence.
   bancada:
     maxIterations: 60   # chamadas ao modelo por passo da bancada
     maxSeconds: 1800    # tempo ativo por passo (sem contar a espera pela sua resposta)
-
-# Nível inicial do Commander: light-first (padrão, começa leve e escala quando o verificador falha),
-# classify (classificador, política antiga) ou fixed (sempre fixedTier). Medido: o classificador não discrimina.
-routing:
-  policy: light-first
+    maxUsd:
+      light: 0.50
+      medium: 1.50
+      heavy: 3.00
+  # Chat do projeto (workflow TAREFA: Planner 6 + Implementer 12 + folga, INC-13).
+  chat:
+    maxIterations: 24
+    maxSeconds: 600
+    maxUsd: 2.00
 
 workflow: workflows/plan-and-implement.yaml

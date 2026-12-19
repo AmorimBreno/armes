@@ -15,7 +15,7 @@ source: everything-claude-code (curated Armes adaptation)
 2. **`catch {}` mudo**: engolir exceções (`catch { return null; }`) ocultando falhas de banco, rede, corrupção de estado ou violação de permissão.
 3. **Evasão de tipos**: `as any`, `as unknown as T` sem validação em runtime, `@ts-ignore` ou `@ts-expect-error` em código de produção.
 4. **Código morto e abstrações vazias**: parâmetros ignorados, branches inalcançáveis, wrappers que só repassam argumentos sem invariante nova e dependências importadas não usadas.
-5. **Promessas flutuantes**: chamadas assíncronas sem `await` (ex.: auditoria, validação ou rollback disparados sem aguardar nem tratar rejeição).
+5. **Promessas flutuantes sem tratamento**: chamadas assíncronas sem `await` e sem tratamento de erro (ex.: auditoria, validação ou rollback disparados sem aguardar nem tratar rejeição). Disparo intencional em segundo plano com `void fn().catch(...)` explícito é permitido quando a regra de negócio não exige aguardar o resultado.
 
 ## Faça
 - Verifique rastreabilidade requisito → rota → regra de domínio → query SQL → teste automatizado.

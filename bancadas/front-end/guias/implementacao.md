@@ -30,7 +30,8 @@ transições e aparições; movimento reduzido em tudo.
 
 ## Fase "detalhes" — Detalhes e acabamento
 **Faz**: microinterações, estados caprichados (vazio com ação, erro com o que fazer, carregando com esqueleto),
-acessibilidade (teclado, rótulos, contraste, foco), responsivo (celular, tablet, desktop), textos finais, testes passando.
+acessibilidade (teclado, rótulos, contraste, foco), responsivo quando o plano ou a plataforma pedir (no web, desktop
+por padrão; só inclua versão mobile/tablet se o plano pedir), textos finais, testes passando.
 
 ## Ao terminar cada tarefa
 1. Marque a tarefa no plano (`- [x]`).

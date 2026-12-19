@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { join, resolve, sep } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
-import { limitesDaBancada } from "../core/config.js";
+import { limitesDaBancada, limitesDoChat } from "../core/config.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
 import type { Llm } from "../core/llm.js";
 import { Session, type SessionOptions } from "../core/session.js";
@@ -20,43 +20,125 @@ import {
   type WorkflowDef,
 } from "../core/types.js";
 import { loadBancadas, promptDoAgente, TIPOS_PROJETO, type AgenteDef, type BancadaDef, type BancadaIssue, type PromptOpts, type TipoProjeto } from "../workbench/bancada.js";
-import { createSnapshot, restoreSnapshot, sameTree } from "../workbench/git-snapshot.js";
+import { createSnapshot, diffSnapshot, restoreSnapshot, sameTree } from "../workbench/git-snapshot.js";
 import { carregarBiblioteca } from "../workbench/biblioteca.js";
+import { loadProjectContext } from "../workbench/project-context.js";
+import {
+  bancadasParaPlataformas,
+  normalizarPlataformas,
+  plataformasDoTipo,
+  PLATAFORMAS_PROJETO,
+  temDesignSystemCompartilhado,
+  tipoPrimarioDasPlataformas,
+  type PlataformaProjeto,
+} from "../workbench/plataformas.js";
+import { classificarComando } from "../core/loop/comando.js";
+import { parseDiffUnificado, verificarArquivosForaDoEscopo } from "../core/loop/escopo.js";
+import { lintMigracoesDiff } from "../core/loop/migracao-sql.js";
+import { verificarPrimeiroMovimento } from "../core/loop/primeiro-movimento.js";
+import { tocouSeguranca } from "../core/loop/seguranca.js";
+import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
+import { verificadorSlop } from "../core/loop/slop.js";
+import { analisarTextoAgente, analisarTextoNoDiff } from "../core/loop/texto.js";
+import type { Verifier } from "../core/loop/verifier.js";
+import { relatorioCustos, resumoCustosParaChefe } from "../tecnicas/custos.js";
+import { LicoesStore, normalizarChaveSinal, type DecisaoLicao, type SinalLicao, type StatusLicao } from "../tecnicas/licoes.js";
+import { calcularRetrabalho } from "../tecnicas/retrabalho.js";
+import { gerarStocktakeTecnicas, metricasStocktakeDeStore } from "../tecnicas/stocktake.js";
+import { criarMapaCodigo } from "../mapa/index.js";
+import { ferramentaMapa, resumoMapaProjeto } from "../mapa/ferramenta.js";
+import { verificarMapaNoDiff } from "../mapa/verificacoes.js";
+import { garantirGitignoreExistente, inspecionarPastaExistente } from "./abrir-pasta.js";
+import { lerAceites, lerPlanoSeguro, resumoAceitesP0ParaCartao, validarGateFase } from "./aceite.js";
 import { ConfigBancadas, testeSessionId, type AjusteBancada } from "./bancada-config.js";
+import { avaliarCiclo, proximasProntas, ROTULO_CICLO } from "./ciclo.js";
+import { podeRecomecarNaFronteira } from "./contexto-fronteira.js";
+import { ContratosStore, extrairZonaExclusao, sha256Texto, verificarContratosCruzados, verificarZonaExclusao } from "./contratos.js";
+import { ferramentaMemoria, ObservacoesStore, type ListarObservacoesOptions } from "./observacoes.js";
+import { reconhecerRepositorio, renderizarReconhecimentoMarkdown, respostaEstaNoManifesto } from "./reconhecimento.js";
 import { DIAGRAM_HELP, DIAGRAM_LIMITS, extractDiagrams, visibleWhileStreaming, type DiagramInput, type StoredDiagram } from "./diagrams.js";
 import { ARTEFATO_HELP_BLOCO, ARTEFATO_HELP_FERRAMENTA, Artefatos, GLOBAL_ESCOPO, semArtefatoAoVivo } from "./artefatos.js";
 import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
 import {
+  avaliarGateEntrega,
+  executarIntegracao,
+  executarRevisaoFinal,
+  montarCartaoEntrega,
+  OPC_GERAR_VERSAO,
+  OPC_MANTER_COMO_ESTA,
+  OPC_PUBLICAR,
+  OPC_RESOLVER_ENTREGA,
+} from "./entrega.js";
+import {
+  ehCartaoPosExecucao,
+  montarCartaoConferencia,
+  montarCartaoDireto,
+  montarCartaoParada,
+  montarCartaoPortao,
+  OPC_ACEITAR_ASSIM,
+  OPC_APROVAR_PLANO,
+  OPC_CONTINUAR,
+  OPC_DESFAZER,
+  OPC_MANTER,
+  OPC_PARAR_AQUI,
+  OPC_PEDIR_AJUSTE_PLANO,
+  OPC_PEDIR_CORRECAO,
+  OPC_RESOLVER_BANCADA,
+  OPC_SEGUIR_ASSIM,
+  podeRetomarAutomaticamente,
+  validarCartao,
+} from "./cartoes.js";
+import { DecisoesStore, sincronizarSecoesNoPlano } from "./decisoes.js";
+import { montarEstadoProjeto } from "./estado-projeto.js";
+import { LivroEvidencias } from "./evidencias.js";
+import {
   decidirFase,
   depoisDoPasso,
+  estadoDaTarefa,
   estadoInicial,
   fabricanteDe,
   faseDe,
+  ferramentaListarDuvidas,
   ferramentasDaFase,
+  lerParecer,
   LIMITES_PERGUNTA,
   MAX_RETOMADAS,
   OPC_AJUSTE,
   OPC_APROVAR,
   opcoesDoCartao,
-  parouPorTurnos,
   passoInicial,
   passosDaBancada,
   pedidoDoPasso,
   planoDe,
+  resumoDasTarefas,
   temFases,
   TURNOS_AUTOR,
   TURNOS_VERIFICADOR,
+  type ConcluirFaseArgs,
+  type ConcluirTarefaArgs,
   type DepoisDoPasso,
+  type DuvidaConstrutor,
   type EstadoFases,
+  type InfraestruturaArgs,
   type Passo,
   type PerguntaArgs,
+  type PlataformasArgs,
+  type SuposicaoArgs,
+  type TarefaFase,
+  type VereditoParecer,
 } from "./fases.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
+import { avaliarPortaoEncadeamento, HandoffStore, renderizarHandoffMarkdown, validarHandoff, type HandoffRegistro } from "./handoff.js";
 import { capturaDoAmbiente, ferramentaCapturarTela, ferramentaVerImagem, lerImagem, salvarReferencia } from "./imagens.js";
+import { migrarDecisoesLegadas, migrarEstadoFasesLegado, migrarPlanoLegado, MENSAGEM_PRE_PRODUTO, precisaAvisoPreProduto } from "./migracoes.js";
 import { AVISO_DO_ARMES, avisoDeFim, BANCADA_HELP, extrairBancadas, MAX_AVISOS_SEGUIDOS, semBancadaAoVivo, type PedidoDeBancada } from "./orquestracao.js";
-import { MAX_INSTRUCOES, nomeDoChefe, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
-import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto } from "./global.js";
-import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
+import { pacoteDeRevisao, verificarRotasFrontApi } from "./pacote-revisao.js";
+import { ferramentaRelatarParecer, ferramentaResponderParecer, formatarParecerEstruturado } from "./parecer.js";
+import { MAX_INSTRUCOES, nomeDoChefe, rotuloEstadoBancada, systemDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
+import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
+import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type FilaPerguntaItem, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
+import { detectarComandos, rodarG0 } from "./verificacao-projeto.js";
+import { contarPassadasPagas, escolherModeloVerificador, montarCartaoNivel, NIVEIS_VERIFICACAO, politicaDe, recomendarNivel, type NivelVerificacao } from "./verificacao.js";
 
 /**
  * Camada de projetos (docs/API.md): projetos com pasta própria, instâncias projeto × bancada, chat do projeto e
@@ -158,6 +240,13 @@ export function apagarPasta(dir: string): boolean {
 export const chatSessionId = (pid: string) => `${PROJECT_SESSION_PREFIX}${pid}:chat`;
 export const benchSessionId = (pid: string, bid: string) => `${PROJECT_SESSION_PREFIX}${pid}:bancada:${bid}`;
 
+export interface SnapshotOps {
+  create: typeof createSnapshot;
+  restore: typeof restoreSnapshot;
+  sameTree: typeof sameTree;
+  diff?: typeof diffSnapshot;
+}
+
 export interface ProjectManagerOptions {
   cfg: ArmesConfig;
   /** Store do núcleo: sessões, execuções e gastos */
@@ -185,6 +274,8 @@ export interface ProjectManagerOptions {
   propostasFile?: string;
   /** pasta dos artefatos do chat global (`<dados>/artefatos-globais`); padrão: ao lado da pasta dos projetos */
   artefatosGlobaisDir?: string;
+  /** operações de snapshot git (padrão: src/workbench/git-snapshot.ts; injetável nos testes) */
+  snapshot?: SnapshotOps;
 }
 
 interface Handle {
@@ -217,8 +308,8 @@ interface Live {
   diagramsRead: Set<string>;
   /** restauração de snapshot em andamento (bloqueia outra e o início de bancadas) */
   restoring?: boolean;
-  /** agentes de cada execução em andamento (`<bancada|chat>:<runId>`): modelo, custo e turnos, para a medição */
-  medidas: Map<string, Map<string, { model: string; cost: number; turns: number }>>;
+  /** agentes de cada execução em andamento (`<bancada|chat>:<runId>`): modelo, custo, turnos e tokens, para a medição */
+  medidas: Map<string, Map<string, { model: string; cost: number; turns: number; input: number; output: number; cacheRead: number; cacheWrite: number }>>;
   /** bancadas "iniciando" (esperando o snapshot de antes): o Parar marca `cancelled` e o início é desfeito */
   starting: Map<string, { cancelled: boolean }>;
   /** snapshot "antes" da execução atual de cada bancada (para saber se ela mudou a pasta) */
@@ -232,6 +323,8 @@ interface Live {
   proximo: Set<string>;
   /** avisos automáticos de fim de bancada mandados ao chefe desde a última fala ou resposta do usuário */
   avisos: number;
+  /** retomadas automáticas já feitas em bancadas sem fases nesta tentativa (INC-21) */
+  retomadas: Map<string, number>;
 }
 
 export type ProjectEvent = Record<string, unknown> & { type: string; seq?: number; project: string };
@@ -242,17 +335,46 @@ export class ProjectManager {
   private lib: { bancadas: BancadaDef[]; issues: BancadaIssue[] };
   private now: () => number;
   private makeLlm: (cfg?: ArmesConfig) => Llm;
+  private snap: SnapshotOps;
   /** aba Configurar, editor de bancadas, comandos, propostas e teste (src/projects/bancada-config.ts) */
   readonly config: ConfigBancadas;
   /** chat global (fora dos projetos): consulta os chefes, só leitura; repasse só com confirmação */
   readonly global: GlobalChat;
   /** artefatos HTML apresentados pelos agentes (src/projects/artefatos.ts) */
   readonly artefatos: Artefatos;
+  /** registro estruturado de decisões e suposições com tema e status (CONT-03 + DESC-04) */
+  readonly decisoes: DecisoesStore;
+  /** registro estruturado de handoffs validados entre bancadas (CONT-04 + CONT-05) */
+  readonly handoffs: HandoffStore;
+  /** artefatos de passagem versionados entre bancadas (CONT-06) */
+  readonly contratos: ContratosStore;
+  /** observações derivadas de sinais do Armes e memória buscável (CONT-14 + CONT-15) */
+  readonly observacoes: ObservacoesStore;
+  /** propostas de lições recorrentes com aprovação humana na tela de Técnicas (ECON-16) */
+  readonly licoes: LicoesStore;
+  /** livro de evidências em memória por execução de bancada (`pid:bid`, EXEC-06) */
+  private evidencias = new Map<string, LivroEvidencias>();
+  /** arquivos e texto do pacote de revisão ativo por bancada (VERI-02) */
+  private pacotesAtivos = new Map<string, { arquivosNoPacote: string[]; conteudoPorArquivo: Record<string, string>; diff: string }>();
+  /** handoff estruturado entregue por concluir_fase aguardando validação em onBenchEnd (CONT-04) */
+  private handoffsPendentes = new Map<string, Omit<ConcluirFaseArgs, "resumo">>();
+  /** controle de autonomia por progresso observável (CHEF-13) */
+  private autonomiaPausada = new Set<string>();
+  private semProgressoSeguidos = new Map<string, number>();
+  private autonomiaInfo = new Map<string, { sigoPara?: string; motivo?: string }>();
+  /** último snapshot de ajuste direto para suportar "Desfazer" (CHEF-15a) */
+  private diretoSnapshots = new Map<string, { snapshotId: string; benchId?: string; arquivos: string[] }>();
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
     this.makeLlm = o.makeLlm;
+    this.snap = o.snapshot ?? { create: createSnapshot, restore: restoreSnapshot, sameTree };
     mkdirSync(o.projectsDir, { recursive: true });
+    this.decisoes = new DecisoesStore(o.projects.conexao);
+    this.handoffs = new HandoffStore(o.projects.conexao);
+    this.contratos = new ContratosStore(o.projects.conexao, { now: () => this.now() });
+    this.observacoes = new ObservacoesStore(o.projects.conexao, { now: () => this.now() });
+    this.licoes = new LicoesStore(o.projects.conexao);
     this.lib = carregarBiblioteca(o.bancadasDir, o.userBancadasDir);
     this.config = new ConfigBancadas(
       {
@@ -299,10 +421,11 @@ export class ProjectManager {
         return this.makeLlm(cfg);
       },
       cartao: () => this.cartao(),
+      pendencias: () => this.pendenciasGlobais(),
       resumo: (pid) => this.resumo(pid),
       contextoDoChefe: (pid) => {
         const r = this.row(pid);
-        return { nome: nomeDoChefe(r.name), system: systemDoChefe(r), contexto: this.contextText(pid) };
+        return { nome: nomeDoChefe(r.name), system: systemDoChefe(r), contexto: this.contextText(pid, { consulta: true }) };
       },
       usage: () => this.usage(),
       repassar: (pid, texto) => this.send(pid, texto),
@@ -470,21 +593,63 @@ export class ProjectManager {
   }
 
   dirOf(r: ProjectRow) {
-    return join(this.o.projectsDir, r.slug);
+    return r.pastaExterna ? resolve(r.pastaExterna) : join(this.o.projectsDir, r.slug);
+  }
+
+  /** Pasta do projeto a partir do id (para rotas de leitura ou escrita explícita como Git). */
+  dirOfId(id: string, exigirAtivo = false): string {
+    const r = exigirAtivo ? this.active(id) : this.row(id);
+    return this.dirOf(r);
   }
 
   private live(pid: string): Live {
     let l = this.lives.get(pid);
-    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map(), terminando: new Set(), proximo: new Set(), avisos: 0 }));
+    if (!l) this.lives.set(pid, (l = { benches: new Map(), waiting: new Set(), runs: new Map(), streams: new Map(), diagramsRead: new Set(), medidas: new Map(), starting: new Map(), antes: new Map(), writes: new Map(), saidas: new Map(), terminando: new Set(), proximo: new Set(), avisos: 0, retomadas: new Map() }));
     return l;
   }
 
-  create(input: { name?: unknown; kind?: unknown; summary?: unknown; permissionMode?: unknown; benches?: unknown }) {
+  create(input: {
+    name?: unknown;
+    kind?: unknown;
+    plataformas?: unknown;
+    designSystemCompartilhado?: unknown;
+    verificacao?: unknown;
+    incluirProduto?: unknown;
+    summary?: unknown;
+    permissionMode?: unknown;
+    benches?: unknown;
+  }) {
     const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
     if (!name) throw new ProjectError("informe o nome do projeto (name)");
     if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
-    if (!TIPOS_PROJETO.includes(input.kind as TipoProjeto)) throw new ProjectError(`tipo inválido (kind): use ${TIPOS_PROJETO.join(", ")}`);
-    const kind = input.kind as TipoProjeto;
+    const temPlataformas = input.plataformas !== undefined;
+    let kind: TipoProjeto;
+    let plataformas: PlataformaProjeto[];
+    if (temPlataformas) {
+      if (!Array.isArray(input.plataformas)) throw new ProjectError(`plataformas precisa ser uma lista (${PLATAFORMAS_PROJETO.join(", ")})`);
+      const fallbackKind = TIPOS_PROJETO.includes(input.kind as TipoProjeto) ? (input.kind as TipoProjeto) : undefined;
+      try {
+        plataformas = normalizarPlataformas(input.plataformas, fallbackKind);
+      } catch (e) {
+        throw new ProjectError(e instanceof Error ? e.message : "plataformas inválidas");
+      }
+      kind = fallbackKind ?? tipoPrimarioDasPlataformas(plataformas);
+    } else {
+      if (!TIPOS_PROJETO.includes(input.kind as TipoProjeto)) throw new ProjectError(`tipo inválido (kind): use ${TIPOS_PROJETO.join(", ")}`);
+      kind = input.kind as TipoProjeto;
+      plataformas = plataformasDoTipo(kind);
+    }
+    const designSystemCompartilhado =
+      typeof input.designSystemCompartilhado === "boolean"
+        ? input.designSystemCompartilhado
+        : temDesignSystemCompartilhado(plataformas);
+    let verificacao: NivelVerificacao | undefined;
+    if (input.verificacao !== undefined && input.verificacao !== null) {
+      if (!(NIVEIS_VERIFICACAO as readonly string[]).includes(String(input.verificacao))) {
+        throw new ProjectError(`verificacao inválida: use ${NIVEIS_VERIFICACAO.join(", ")}`);
+      }
+      verificacao = input.verificacao as NivelVerificacao;
+    }
     if (input.summary !== undefined && typeof input.summary !== "string") throw new ProjectError("summary precisa ser texto");
     const summary = ((input.summary as string | undefined) ?? "").trim();
     if (summary.length > MAX_SUMMARY) throw new ProjectError(`resumo longo demais (máximo ${MAX_SUMMARY} caracteres)`);
@@ -495,10 +660,14 @@ export class ProjectManager {
       if (!Array.isArray(input.benches) || !input.benches.every((x) => typeof x === "string")) throw new ProjectError("benches precisa ser uma lista de ids da biblioteca");
       escolhidas = [...new Set((input.benches as string[]).map((x) => x.trim()).filter(Boolean))];
       if (escolhidas.length > 20) throw new ProjectError("bancadas demais (máximo 20)");
+      const tiposPermitidos = new Set<TipoProjeto>([kind]);
+      if (plataformas.includes("hardware")) tiposPermitidos.add("hardware");
+      if (plataformas.includes("mobile")) tiposPermitidos.add("mobile");
+      if (plataformas.some((p) => p === "web-desktop" || p === "web-responsivo" || p === "desktop")) tiposPermitidos.add("web");
       for (const bid of escolhidas) {
         const d = this.def(bid);
         if (!d) throw new ProjectError(`a bancada ${bid} não está na biblioteca`, 404);
-        if (!d.tipos.includes(kind)) throw new ProjectError(`a bancada ${d.nome} não serve a projetos do tipo ${kind}`, 422);
+        if (!d.tipos.some((tp) => tiposPermitidos.has(tp))) throw new ProjectError(`a bancada ${d.nome} não serve a projetos do tipo ${kind}`, 422);
       }
     }
 
@@ -511,6 +680,9 @@ export class ProjectManager {
       slug,
       name,
       kind,
+      plataformas,
+      designSystemCompartilhado,
+      ...(verificacao ? { verificacao } : {}),
       status: "draft",
       summary,
       createdAt: t,
@@ -525,11 +697,22 @@ export class ProjectManager {
     mkdirSync(dir, { recursive: true });
     ensureGitignore(dir);
     if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), `# ${name}\n\n${summary || "Projeto criado no Armes."}\n`);
+    // CONT-01: ponteiro curto AGENTS.md criado pelo código, sem tocar um que já exista
+    if (!existsSync(join(dir, "AGENTS.md")) && !existsSync(join(dir, "CLAUDE.md"))) {
+      writeFileSync(
+        join(dir, "AGENTS.md"),
+        `# ${name}\n\n- Planos e especificações do projeto vivem em \`plano/\`.\n- Decisões e suposições ativas estão registradas no painel Decisões do Armes.\n${designSystemCompartilhado ? "- Este projeto é multiplataforma e compartilha um único Design System.\n" : ""}`,
+        "utf8",
+      );
+    }
     this.o.projects.insertProject(row);
 
+    const incluirProduto = input.incluirProduto === true || temPlataformas;
     const doTipo: [string, string, string][] = escolhidas
       ? escolhidas.map((bid) => { const d = this.def(bid)!; return [d.nome, d.icone, d.id] as [string, string, string]; })
-      : BANCADAS_DO_TIPO[kind];
+      : incluirProduto
+        ? bancadasParaPlataformas(plataformas, { incluirProduto: true })
+        : BANCADAS_DO_TIPO[kind];
     const benches = doTipo.map(([bname, icon, defId]): BenchRow => {
       const id = slugify(bname);
       const def = this.def(defId);
@@ -537,6 +720,81 @@ export class ProjectManager {
       const own = defId === id;
       return {
         id,
+        ...(own ? {} : { def: defId }),
+        name: own ? (def?.nome ?? bname) : bname,
+        short: own ? (def?.nomeCurto ?? bname) : bname,
+        icon,
+        definida: !!def,
+        ...(def ? { versao: def.versao } : {}),
+        ...(escolhidas ? { escolhidaPeloUsuario: true } : {}),
+        state: "idle",
+        steps: (def?.etapas ?? []).map((t) => ({ t, done: false })),
+        agents: [],
+        decisions: [],
+        files: [],
+        diagrams: [],
+        snapshots: [],
+      };
+    });
+    benches.forEach((b, i) => this.o.projects.saveBench(row.id, i, b));
+
+    const sum = summary ? ` Li o seu resumo: “${clip(summary, 160)}”.` : " Você não escreveu um resumo, então começo só pelo tipo e pelo nome.";
+    const dsNota = designSystemCompartilhado ? " As plataformas vão compartilhar o mesmo Design System." : "";
+    const platNota = temPlataformas && !plataformas.length ? " Ainda sem plataforma fixa: definimos juntos na descoberta do Produto." : "";
+    // bancada com descoberta em fases (Produto ou Front-end): começar por ela é a recomendação; o chefe a inicia pelo chat
+    const descoberta = benches.find((b) => { const d = this.defOf(b); return !!d && temFases(d); });
+    const opts = [...(descoberta ? [`Começar pela descoberta do ${descoberta.name}`] : []), "Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"];
+    const runs = [...(descoberta ? [`Inicie a bancada ${descoberta.name} (id ${descoberta.id}) para começar a descoberta em fases do projeto`] : []), "Desenhe a arquitetura do projeto", "Mapeie o fluxo de uso do projeto", "Monte o plano de execução do projeto"];
+    this.saveMessage(row.id, {
+      id: randomUUID(),
+      from: "ai",
+      t: `Criei o projeto ${name}, ${KIND_TXT[kind]}, ${benches.length ? `com as bancadas ${listPt(benches.map((b) => b.name))}` : "sem bancadas por enquanto (você adiciona quando quiser)"}.${dsNota}${platNota}${sum} Antes de montar o plano, me diga por onde começamos.`,
+      ts: t,
+      ask: {
+        q: "Por onde você quer começar?",
+        opts,
+        picked: null,
+        kind: "menu",
+        bench: benches[0]?.id,
+        runs,
+        ...(descoberta ? { recomendada: opts[0] } : {}),
+      },
+    });
+    this.touch(row.id);
+    return this.view(row.id);
+  }
+
+  /** Atualiza plataformas do projeto ao vivo (multiplataforma evolutivo), sincronizando kind, Design System e bancadas. */
+  atualizarPlataformas(pid: string, input: { plataformas?: unknown; designSystemCompartilhado?: unknown; motivo?: unknown }) {
+    const r = this.active(pid);
+    if (!Array.isArray(input.plataformas)) throw new ProjectError(`plataformas precisa ser uma lista (${PLATAFORMAS_PROJETO.join(", ")})`);
+    let plataformas: PlataformaProjeto[];
+    try {
+      plataformas = normalizarPlataformas(input.plataformas);
+    } catch (e) {
+      throw new ProjectError(e instanceof Error ? e.message : "plataformas inválidas");
+    }
+    const ds = typeof input.designSystemCompartilhado === "boolean" ? input.designSystemCompartilhado : temDesignSystemCompartilhado(plataformas);
+    const kind = plataformas.length ? tipoPrimarioDasPlataformas(plataformas) : r.kind;
+    r.plataformas = plataformas;
+    r.kind = kind;
+    r.designSystemCompartilhado = ds;
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+
+    // adiciona bancadas faltantes derivadas das novas plataformas (nunca apaga bancadas já existentes/rodando)
+    const atuais = this.o.projects.benches(pid);
+    const temProduto = atuais.some((b) => b.id === "produto");
+    const desejadas = bancadasParaPlataformas(plataformas, { incluirProduto: temProduto });
+    const adicionadas: string[] = [];
+    let pos = atuais.length;
+    for (const [bname, icon, defId] of desejadas) {
+      const bid = slugify(bname);
+      if (atuais.some((b) => b.id === bid || (b.def ?? b.id) === defId)) continue;
+      const def = this.def(defId);
+      const own = defId === bid;
+      const novo: BenchRow = {
+        id: bid,
         ...(own ? {} : { def: defId }),
         name: own ? (def?.nome ?? bname) : bname,
         short: own ? (def?.nomeCurto ?? bname) : bname,
@@ -551,31 +809,214 @@ export class ProjectManager {
         diagrams: [],
         snapshots: [],
       };
-    });
-    benches.forEach((b, i) => this.o.projects.saveBench(row.id, i, b));
+      this.o.projects.saveBench(pid, pos++, novo);
+      adicionadas.push(novo.name);
+    }
 
-    const sum = summary ? ` Li o seu resumo: “${clip(summary, 160)}”.` : " Você não escreveu um resumo, então começo só pelo tipo e pelo nome.";
-    // bancada com descoberta em fases (Front-end): começar por ela é a recomendação; o chefe a inicia pelo chat
-    const descoberta = benches.find((b) => { const d = this.defOf(b); return !!d && temFases(d); });
-    const opts = [...(descoberta ? [`Começar pela descoberta do ${descoberta.name}`] : []), "Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução"];
-    const runs = [...(descoberta ? [`Inicie a bancada ${descoberta.name} (id ${descoberta.id}) para começar a descoberta em fases do projeto`] : []), "Desenhe a arquitetura do projeto", "Mapeie o fluxo de uso do projeto", "Monte o plano de execução do projeto"];
-    this.saveMessage(row.id, {
-      id: randomUUID(),
-      from: "ai",
-      t: `Criei o projeto ${name}, ${KIND_TXT[kind]}, ${benches.length ? `com as bancadas ${listPt(benches.map((b) => b.name))}` : "sem bancadas por enquanto (você adiciona quando quiser)"}.${sum} Antes de montar o plano, me diga por onde começamos.`,
-      ts: t,
-      ask: {
-        q: "Por onde você quer começar?",
-        opts,
-        picked: null,
-        kind: "menu",
-        bench: benches[0]?.id,
-        runs,
-        ...(descoberta ? { recomendada: opts[0] } : {}),
-      },
+    const motivo = typeof input.motivo === "string" && input.motivo.trim() ? ` (${input.motivo.trim()})` : "";
+    this.decisoes.registrar({
+      projeto: pid,
+      tema: "plataformas",
+      texto: `Plataformas: ${plataformas.length ? plataformas.join(", ") : "a definir"}${ds ? " (Design System compartilhado)" : ""}${motivo}`,
+      tipo: "decisao",
+      origem: "usuario",
+      at: this.now(),
     });
-    this.touch(row.id);
-    return this.view(row.id);
+    if (adicionadas.length) {
+      this.saveMessage(pid, {
+        id: randomUUID(),
+        from: "ai",
+        system: true,
+        ts: this.now(),
+        t: `Plataformas atualizadas (${plataformas.join(", ")}). Adicionei as bancadas ${listPt(adicionadas)}${ds ? " com Design System compartilhado" : ""}.`,
+      });
+    }
+    this.touch(pid, true);
+    return this.view(pid);
+  }
+
+  /** Define o nível de verificação do projeto ou de uma bancada específica (VERI-07a). */
+  setVerificacao(pid: string, nivel: unknown, benchId?: string) {
+    const r = this.active(pid);
+    if (!(NIVEIS_VERIFICACAO as readonly string[]).includes(String(nivel))) {
+      throw new ProjectError(`nível de verificação inválido: use ${NIVEIS_VERIFICACAO.join(", ")}`);
+    }
+    const nv = nivel as NivelVerificacao;
+    if (benchId) {
+      const b = this.bench(pid, benchId);
+      b.verificacao = nv;
+      this.saveBench(pid, b);
+    } else {
+      r.verificacao = nv;
+      r.updatedAt = this.now();
+      this.o.projects.updateProject(r);
+    }
+    this.decisoes.registrar({
+      projeto: pid,
+      tema: "verificacao",
+      texto: `Nível de verificação${benchId ? ` (${benchId})` : ""}: ${politicaDe(nv).rotulo}`,
+      tipo: "decisao",
+      origem: "usuario",
+      ...(benchId ? { bancada: benchId } : {}),
+      at: this.now(),
+    });
+    this.touch(pid, true);
+    return { ok: true, nivel: nv, politica: politicaDe(nv) };
+  }
+
+  /** Reativa uma bancada marcada como `nao_se_aplica` (DESC-16a). */
+  reativarBancada(pid: string, bid: string) {
+    this.active(pid);
+    const b = this.bench(pid, bid);
+    if (b.state !== "nao_se_aplica") return { ok: true, bench: benchView(b) };
+    b.state = "idle";
+    delete b.motivoNaoSeAplica;
+    this.saveBench(pid, b);
+    this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `Bancada ${b.name} reativada.` });
+    this.touch(pid, true);
+    return { ok: true, bench: benchView(b) };
+  }
+
+  /** Pausa ou retoma o encadeamento automático do chefe (CHEF-13). */
+  pausarAutonomia(pid: string, pausar = true) {
+    this.active(pid);
+    if (pausar) this.autonomiaPausada.add(pid);
+    else {
+      this.autonomiaPausada.delete(pid);
+      this.semProgressoSeguidos.delete(pid);
+    }
+    this.touch(pid, true);
+    return { ok: true, pausado: pausar };
+  }
+
+  /** Relatório de custos por componente do projeto (ECON-02). */
+  custos(pid: string) {
+    this.row(pid);
+    if (!this.o.ajustes) {
+      return {
+        relatorio: null,
+        resumo: "Métricas detalhadas indisponíveis neste núcleo.",
+      };
+    }
+    const rel = relatorioCustos(this.o.ajustes.metricas, { projeto: pid });
+    return { relatorio: rel, resumo: resumoCustosParaChefe(rel) };
+  }
+
+  /** Relatório determinístico de retrabalho e carga do usuário do projeto (ECON-03). */
+  retrabalho(pid: string) {
+    const r = this.row(pid);
+    const benches = this.o.projects.benches(pid);
+    const mensagens = this.o.projects.messages(pid, 500);
+    const decs = this.decisoes.listar(pid);
+    const med = this.o.ajustes?.metricas.listarExecucoes({ projeto: pid }) ?? [];
+    return calcularRetrabalho({
+      projetoCriadoEm: r.createdAt,
+      mensagens,
+      decisoes: [...r.decisions, ...benches.flatMap((b) => b.decisions)],
+      aprovacoes: [...(r.aprovacoes ?? []), ...benches.flatMap((b) => (b.aprovacoes ?? []).map((a) => ({ ...a, bench: b.id })))],
+      fases: benches.flatMap((b) => {
+        const def = this.defOf(b);
+        return (def?.fases ?? []).map((f) => ({
+          id: f.id,
+          bancada: b.id,
+          tipo: f.tipo,
+          aprovada: !!b.fase?.aprovadas.includes(f.id),
+          tarefas: (b.fase?.tarefas ?? []).filter((t) => t.fase === f.id).map((t) => ({ id: t.id, fase: t.fase, feita: t.feita, estado: estadoDaTarefa(t), arquivos: t.arquivos })),
+        }));
+      }),
+      medicoes: med.map((m) => ({
+        custo: m.custo,
+        sucesso: m.sucesso,
+        status: m.status,
+        ts: m.ts,
+        veredito: m.veredito,
+        stopKind: m.stopKind,
+        rodadasVerificador: m.rodadasVerificador,
+        ajustesPedidos: m.ajustesPedidos,
+        gatilho: m.gatilho,
+      })),
+      suposicoes: decs
+        .filter((d) => d.tipo === "suposicao")
+        .map((d) => ({
+          id: d.id,
+          texto: d.texto,
+          custo: d.custoSeErrado,
+          revertida: d.status === "rejeitada" || d.status === "substituida",
+          status: d.status,
+        })),
+    });
+  }
+
+  /** Lista decisões e suposições estruturadas do projeto (CONT-03 + DESC-04). */
+  listarDecisoes(
+    pid: string,
+    filtro?: { status?: string; tipo?: string; bancada?: string; tema?: string; apenasNaoRevisadas?: boolean },
+  ) {
+    this.row(pid);
+    return this.decisoes.listar(pid, {
+      ...(filtro?.status ? { status: filtro.status as any } : {}),
+      ...(filtro?.tipo ? { tipo: filtro.tipo as any } : {}),
+      ...(filtro?.bancada ? { bancada: filtro.bancada } : {}),
+      ...(filtro?.tema ? { tema: filtro.tema } : {}),
+      ...(filtro?.apenasNaoRevisadas ? { apenasNaoRevisadas: true } : {}),
+    });
+  }
+
+  /** Registra manualmente uma decisão, suposição, termo, exclusão ou restrição (CONT-03). */
+  registrarDecisaoManual(pid: string, body: Record<string, unknown>) {
+    this.active(pid);
+    const tema = typeof body.tema === "string" ? body.tema.trim() : "";
+    const texto = typeof body.texto === "string" ? body.texto.trim() : "";
+    if (!tema) throw new ProjectError("informe o tema da decisão (tema)");
+    if (!texto) throw new ProjectError("informe o texto da decisão (texto)");
+    if (texto.length > 1000) throw new ProjectError("texto da decisão longo demais (máximo 1000 caracteres)");
+    const tipos = ["decisao", "suposicao", "termo", "exclusao", "restricao"] as const;
+    const tipo = typeof body.tipo === "string" && (tipos as readonly string[]).includes(body.tipo) ? (body.tipo as (typeof tipos)[number]) : "decisao";
+    const custos = ["baixo", "medio", "alto"] as const;
+    const custo = typeof body.custoSeErrado === "string" && (custos as readonly string[]).includes(body.custoSeErrado) ? (body.custoSeErrado as (typeof custos)[number]) : undefined;
+    const reg = this.decisoes.registrar({
+      projeto: pid,
+      tema,
+      texto,
+      tipo,
+      origem: "usuario",
+      ...(typeof body.bancada === "string" && body.bancada.trim() ? { bancada: body.bancada.trim() } : {}),
+      ...(typeof body.porque === "string" && body.porque.trim() ? { porque: body.porque.trim() } : {}),
+      ...(custo ? { custoSeErrado: custo } : {}),
+      ...(typeof body.mudaProduto === "boolean" ? { mudaProduto: body.mudaProduto } : {}),
+      at: this.now(),
+    });
+    this.touch(pid, true);
+    return reg;
+  }
+
+  /** Confirma, rejeita ou marca como revisada uma decisão/suposição (CONT-03 + DESC-04). */
+  atualizarDecisao(pid: string, did: string, body: Record<string, unknown>) {
+    this.active(pid);
+    const atual = this.decisoes.obter(pid, did);
+    if (!atual) throw new ProjectError("decisão não encontrada", 404);
+    const statuses = ["ativa", "substituida", "rejeitada", "precisa_confirmar"] as const;
+    let out = atual;
+    if (body.status !== undefined) {
+      if (typeof body.status !== "string" || !(statuses as readonly string[]).includes(body.status)) {
+        throw new ProjectError(`status inválido: use ${statuses.join(", ")}`);
+      }
+      const next = this.decisoes.atualizarStatus(pid, did, body.status as (typeof statuses)[number]);
+      if (next) out = next;
+    }
+    if (body.revisada !== undefined) {
+      if (typeof body.revisada !== "boolean") throw new ProjectError("revisada precisa ser true ou false");
+      const next = this.decisoes.marcarRevisada(pid, did, body.revisada);
+      if (next) out = next;
+    }
+    this.touch(pid, true);
+    return out;
+  }
+
+  /** Lista entregas estruturadas (handoffs) gravadas no projeto (CONT-04). */
+  listarHandoffs(pid: string, opts?: { bancada?: string; apenasAtivos?: boolean }) {
+    this.row(pid);
+    return this.handoffs.listar(pid, opts);
   }
 
   private dirBusy(dir: string) {
@@ -605,6 +1046,10 @@ export class ProjectManager {
       slug: r.slug,
       name: r.name,
       kind: r.kind,
+      plataformas: r.plataformas ?? plataformasDoTipo(r.kind),
+      designSystemCompartilhado: r.designSystemCompartilhado ?? temDesignSystemCompartilhado(r.plataformas ?? plataformasDoTipo(r.kind)),
+      ...(r.verificacao ? { verificacao: r.verificacao } : {}),
+      ...(r.pastaExterna ? { pastaExterna: true, pastaConfiavel: r.pastaConfiavel !== false } : {}),
       status: this.status(r, benches),
       summary: r.summary,
       createdAt: r.createdAt,
@@ -612,7 +1057,7 @@ export class ProjectManager {
       archived: r.archived,
       ctx: this.ctx(r, benches).ctx,
       cost: { total: this.cost(r, benches).total },
-      benches: benches.map((b) => ({ id: b.id, name: b.name, state: b.state, progress: progress(b) })),
+      benches: benches.map((b) => ({ id: b.id, name: b.name, state: b.state, rotuloEstado: rotuloEstadoBancada(b), progress: progress(b) })),
       agentsWorking: benches.reduce((n, b) => n + b.agents.filter((a) => a.state === "working").length, 0),
     };
   }
@@ -624,11 +1069,41 @@ export class ProjectManager {
     const status = this.status(r, benches);
     const { tree, truncated } = listTree(this.dirOf(r));
     const ctx = this.ctx(r, benches);
+    const plataformas = r.plataformas ?? plataformasDoTipo(r.kind);
+    const designSystemCompartilhado = r.designSystemCompartilhado ?? temDesignSystemCompartilhado(plataformas);
+    const registros = this.decisoes.listar(r.id);
+    const naoRevisadas = registros.filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada).length;
+    const autoInfo = this.autonomiaInfo.get(r.id);
+    const cicloAtual = this.avaliarCicloAtual(r, benches);
+    const contratosLista = this.contratos.listar(r.id);
     return {
       id: r.id,
       slug: r.slug,
       name: r.name,
       kind: r.kind,
+      plataformas,
+      designSystemCompartilhado,
+      verificacao: r.verificacao ?? "equilibrada",
+      ciclo: {
+        etapa: cicloAtual.etapa,
+        rotulo: cicloAtual.rotulo,
+        faltas: cicloAtual.falta,
+        etapas: cicloAtual.etapas,
+        progressoPct: cicloAtual.progressoPct,
+      },
+      contratos: contratosLista,
+      ...(r.integracaoOk ? { integracaoOk: true } : {}),
+      ...(r.revisaoFinalOk ? { revisaoFinalOk: true } : {}),
+      ...(r.entregueEm ? { entregueEm: r.entregueEm } : {}),
+      ...(r.filaPerguntas?.length ? { filaPerguntas: r.filaPerguntas.map((q) => ({ id: q.id, benchId: q.benchId, pergunta: q.args.pergunta })) } : {}),
+      ...(r.pastaExterna ? { pastaExterna: r.pastaExterna, pastaConfiavel: r.pastaConfiavel !== false } : {}),
+      ...(r.reconhecidoEm ? { reconhecidoEm: r.reconhecidoEm } : {}),
+      autonomia: {
+        pausado: this.autonomiaPausada.has(r.id),
+        ...(autoInfo?.sigoPara ? { sigoPara: autoInfo.sigoPara } : {}),
+        ...(autoInfo?.motivo ? { motivo: autoInfo.motivo } : {}),
+      },
+      suposicoesNaoRevisadas: naoRevisadas,
       status,
       summary: r.summary,
       createdAt: r.createdAt,
@@ -644,6 +1119,8 @@ export class ProjectManager {
       benches: benches.map(benchView),
       steps: this.steps(r, benches, status),
       decisions: r.decisions.map(({ q, a }) => ({ q, a })),
+      registrosDecisao: registros,
+      ...(r.aprovacoes?.length ? { aprovacoes: r.aprovacoes } : {}),
       tree,
       ...(truncated ? { treeTruncated: true } : {}),
       messages: this.o.projects.messages(r.id),
@@ -715,17 +1192,20 @@ export class ProjectManager {
     if (typeof confirmar !== "string" || confirmar.trim() !== r.name) throw new ProjectError(`para excluir, confirme com o nome exato do projeto (“${r.name}”)`);
     const live = this.lives.get(id);
     if (live?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    const ehPastaExterna = !!r.pastaExterna;
     const base = resolve(this.o.projectsDir);
     const dir = resolve(this.dirOf(r));
-    if (!dir.startsWith(base + sep) || dir === base) throw new ProjectError("a pasta do projeto está fora da pasta dos projetos: não apago", 409);
+    if (!ehPastaExterna && (!dir.startsWith(base + sep) || dir === base)) {
+      throw new ProjectError("a pasta do projeto está fora da pasta dos projetos: não apago", 409);
+    }
     this.stop(id);
     const handles = () => (live ? [live.chat, ...live.benches.values()] : []).filter((h): h is NonNullable<typeof h> => !!h);
-    for (let i = 0; i < 100 && handles().some((h) => h.session.isBusy); i++) await new Promise((ok) => setTimeout(ok, 50));
+    for (let i = 0; i < 100 && (handles().some((h) => h.session.isBusy) || (live?.terminando.size ?? 0) > 0 || (live?.starting.size ?? 0) > 0); i++) await new Promise((ok) => setTimeout(ok, 50));
     for (const h of handles()) h.off();
     this.lives.delete(id);
-    // primeiro tira a pasta do lugar (renomear é tudo ou nada): se algo a segura, o projeto fica inteiro e o erro diz o motivo
+    // CHEF-22: pasta externa aberta pelo usuário NUNCA é renomeada nem apagada ao excluir o projeto do Armes
     let lixo: string | undefined;
-    if (existsSync(dir)) {
+    if (!ehPastaExterna && existsSync(dir)) {
       lixo = join(base, `${EXCLUINDO}${r.slug}-${Date.now().toString(36)}`);
       try {
         renameSync(dir, lixo);
@@ -736,6 +1216,7 @@ export class ProjectManager {
     }
     try {
       this.artefatos.removerProjeto(id);
+      this.observacoes.removerProjeto(id);
       this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
       this.o.projects.deleteProject(id);
     } catch (e) {
@@ -751,7 +1232,7 @@ export class ProjectManager {
     this.emit(id, { type: "deleted", projectId: id }, false);
     // a pasta renomeada sai agora; se não sair, a próxima abertura do app tenta de novo (limparExcluidos)
     if (lixo) apagarPasta(lixo);
-    return { ok: true, excluido: id, nome: r.name };
+    return { ok: true, excluido: id, nome: r.name, ...(ehPastaExterna ? { pastaPreservada: true } : {}) };
   }
 
   /** Pastas de projetos excluídos que não saíram na hora (`.excluindo-*` na pasta dos projetos): tenta de novo. */
@@ -824,22 +1305,26 @@ export class ProjectManager {
     // arquivado: o Parar já foi chamado; nunca aparece "rodando" nem "aguardando você"
     if (r.archived) return "archived";
     const live = this.lives.get(r.id);
-    if (benches.some((b) => b.state === "waiting") || live?.waiting.size) return "waiting";
-    if (benches.some((b) => b.state === "running") || live?.chat?.session.isBusy) return "running";
-    if (benches.length && benches.every((b) => b.state === "done")) return "done";
+    const aplicaveis = benches.filter((b) => b.state !== "nao_se_aplica");
+    if (aplicaveis.some((b) => b.state === "waiting") || live?.waiting.size) return "waiting";
+    if (aplicaveis.some((b) => b.state === "running") || live?.chat?.session.isBusy) return "running";
+    if (aplicaveis.length && aplicaveis.every((b) => b.state === "done")) return "done";
     return r.status === "draft" ? "draft" : "running";
   }
 
-  /** Etapas do projeto: Escopo, uma por bancada, Integração, Entrega (mesma regra de app-data.js `stepsOf`). */
+  /** Etapas do projeto: Escopo, uma por bancada aplicável, Integração, Entrega (CHEF-04 usa ciclo real). */
   private steps(r: ProjectRow, benches: BenchRow[], status: ProjectStatus) {
-    const map = { done: "done", running: "now", waiting: "now", idle: "todo" } as const;
-    const started = benches.some((b) => b.state !== "idle") || r.status !== "draft";
-    const allDone = benches.length > 0 && benches.every((b) => b.state === "done");
+    const map = { done: "done", running: "now", waiting: "now", idle: "todo", nao_se_aplica: "skipped" } as const;
+    const aplicaveis = benches.filter((b) => b.state !== "nao_se_aplica");
+    const started = aplicaveis.some((b) => b.state !== "idle") || r.status !== "draft";
+    const allDone = aplicaveis.length > 0 && aplicaveis.every((b) => b.state === "done");
+    const integEstado = r.integracaoOk ? "done" : allDone ? (status === "done" ? "now" : "now") : "todo";
+    const entregaEstado = r.entregueEm ? "done" : r.revisaoFinalOk ? "now" : status === "done" && r.integracaoOk ? "now" : "todo";
     return [
       { n: "Escopo", s: started ? "done" : "now" },
       ...benches.map((b) => ({ n: b.name, s: map[b.state], b: b.id })),
-      { n: "Integração", s: allDone ? (status === "done" ? "done" : "now") : "todo" },
-      { n: "Entrega", s: status === "done" ? "done" : "todo" },
+      { n: "Integração", s: integEstado },
+      { n: "Entrega", s: entregaEstado },
     ];
   }
 
@@ -948,7 +1433,8 @@ export class ProjectManager {
     return {
       project: this.dirOf(r),
       sessionId,
-      permissionMode: r.permissionMode,
+      // CHEF-22: pasta externa só sai do modo somente leitura ("plan") após confirmação explícita de confiança
+      permissionMode: r.pastaConfiavel === false ? "plan" : r.permissionMode,
       ...(this.o.audit ? { audit: this.o.audit } : {}),
       ...(this.o.askTimeoutMs !== undefined ? { askTimeoutMs: this.o.askTimeoutMs } : {}),
       ...(this.o.toolDriver ? { toolDriver: this.o.toolDriver } : {}),
@@ -962,15 +1448,67 @@ export class ProjectManager {
     return { light: cfg.tiers.light.model, medium: cfg.tiers.medium.model, heavy: cfg.tiers.heavy.model };
   }
 
+  /** Histórico de conversa pura (só usuário e respostas diretas do chefe) para restaurar na recriação da sessão (INC-14). */
+  private historicoDoChefe(pid: string): { role: "user" | "commander"; text: string }[] {
+    return this.o.projects
+      .messages(pid, 200)
+      .filter((m) => {
+        if (m.from === "me") return !m.queued && !m.discarded && !!m.t.trim();
+        return !m.bench && !m.system && !m.ask && !!m.t.trim();
+      })
+      .slice(-16)
+      .map((m) => ({ role: m.from === "me" ? ("user" as const) : ("commander" as const), text: m.t }));
+  }
+
   private chat(pid: string): Session {
     const live = this.live(pid);
     if (live.chat && !(live.chat.stale && !live.chat.session.isBusy)) return live.chat.session;
     live.chat?.off();
     const r = this.row(pid);
-    const cfg = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+    const base = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+    const userUsd = this.o.ajustes?.limites().execucaoUsd;
+    const cfg = { ...base, stop: limitesDoChat(base.stop, userUsd) };
     const propor = this.config.propostas ? { extraTools: () => this.config.toolsProposta(pid) } : {};
     const persona = { nome: nomeDoChefe(r.name), system: () => systemDoChefe(this.o.projects.getProject(pid) ?? r) };
-    const s = new Session(cfg, this.chatFlow(), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, chatSessionId(pid), { context: () => this.contextText(pid), persona, ...propor }));
+    const s = new Session(
+      cfg,
+      this.chatFlow(),
+      this.makeLlm(cfg),
+      this.o.store,
+      this.sessionOpts(r, chatSessionId(pid), {
+        context: () => this.contextText(pid),
+        persona,
+        conversaInicial: this.historicoDoChefe(pid),
+        tetoLeituraChars: 30_000,
+        afinidade: `proj:${pid}:chat`,
+        resumo: "template",
+        memoriaProjeto: loadProjectContext(this.dirOf(r), { maxChars: 4000 }).block || undefined,
+        estadoProjeto: () => this.estadoCongeladoDoProjeto(pid),
+        pedidoDaTarefa: (resumoChefe, falaLiteral) => {
+          const cur = this.o.projects.getProject(pid) ?? r;
+          const benches = this.o.projects.benches(pid);
+          const dec = [...cur.decisions, ...benches.flatMap((b) => b.decisions)].slice(-20).map((d) => `- ${d.q}: ${d.a}`);
+          return [
+            resumoChefe ? `Resumo do chefe: ${resumoChefe}` : "",
+            `Pedido literal do usuário: ${falaLiteral}`,
+            cur.summary ? `Resumo do projeto: ${cur.summary}` : "",
+            dec.length ? `Decisões ativas do projeto:\n${dec.join("\n")}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+        },
+        antesDeGravar: async () => {
+          try {
+            const dir = this.dirOf(this.row(pid));
+            ensureGitignore(dir);
+            await this.snap.create(dir, "antes: tarefa do chat");
+          } catch {
+            /* snapshot indisponível não impede a tarefa */
+          }
+        },
+        ...propor,
+      }),
+    );
     live.chat = { session: s, off: s.subscribe((e) => this.onEvent(pid, undefined, e)) };
     s.recover();
     return s;
@@ -985,23 +1523,209 @@ export class ProjectManager {
   }
 
   /** Sessão da instância `bid` (o id da instância, não o da definição: a Interface do mobile usa a definição front-end). */
-  private benchSession(pid: string, bid: string, def: BancadaDef, agenteId?: string): Session {
+  private benchSession(pid: string, bid: string, def: BancadaDef, agenteId?: string, opts?: { maxTurns?: number }): Session {
     const live = this.live(pid);
     const h = live.benches.get(bid);
     const a = (agenteId && def.agentes.find((x) => x.id === agenteId)) || def.agentes.find((x) => x.principal)!;
     // descoberta em fases: cada passo pode ser de outro agente; a sessão (livre entre passos) é refeita para ele
     const outroAgente = !!h && (h.agente ?? def.agentes.find((x) => x.principal)!.id) !== a.id && !h.session.isBusy;
-    if (h && !(h.stale && !h.session.isBusy) && !outroAgente) return h.session;
+    if (h && !(h.stale && !h.session.isBusy) && !outroAgente && !opts?.maxTurns) return h.session;
     h?.off();
     const r = this.row(pid);
-    // a bancada tem teto próprio de chamadas e de tempo (o do chat, stop.maxIterations, é pequeno para turnos de ferramenta)
+    // a bancada tem teto próprio de chamadas, tempo e trava de gasto por tier (ECON-22)
     const base = this.cfgDoAgente(pid, bid, a);
-    const cfg = { ...base, stop: limitesDaBancada(base.stop) };
+    const userUsd = this.o.ajustes?.limites().execucaoUsd;
+    const cfg = { ...base, stop: limitesDaBancada(base.stop, a.tier, userUsd) };
     const ajuste = this.config.ajusteDe(def, a, pid);
     const dir = this.dirOf(r);
-    const fases = temFases(def) && a.papel !== "verificador" ? ferramentasDaFase(this.cbDaFase(pid, bid), { tarefas: def.fases!.some((f) => f.agente === a.id && f.tipo === "descoberta") }) : [];
-    const imagens = temFases(def) ? this.ferramentasDeImagem(pid, bid) : [];
-    const s = new Session(cfg, benchWorkflow(def, ajuste, a.id), this.makeLlm(cfg), this.o.store, this.sessionOpts(r, benchSessionId(pid, bid), { extraTools: () => [...this.config.ferramentasDaBancada(pid, bid, def, dir), this.ferramentaArtefato(pid, bid), ...fases, ...imagens] }));
+    const ehVerificador = a.papel === "verificador" || a.papel === "revisor";
+    const ehProduto = def.id === "produto";
+    const temInfraFase = !!def.fases?.some((f) => f.id === "infra") || ehProduto;
+    const imagens = temFases(def) && (def.id === "front-end" || def.fases?.some((f) => f.id === "referencias")) ? this.ferramentasDeImagem(pid, bid) : [];
+    // CONT-01: memória do projeto (teto ~1.000 tokens = 4.000 chars); verificadores/revisores não recebem (recebem pacote)
+    const memoriaProjeto = !ehVerificador ? loadProjectContext(dir, { maxChars: 4000 }).block || undefined : undefined;
+    // CONT-02: <estado_projeto> congelado por execução (fora do verificador)
+    const estadoProjeto = !ehVerificador ? () => this.estadoCongeladoDoProjeto(pid, bid, def) : undefined;
+    const bRow = this.o.projects.benches(pid).find((x) => x.id === bid);
+    const nivel = bRow?.verificacao ?? r.verificacao ?? "equilibrada";
+    const pol = politicaDe(nivel);
+    // EXEC-02 + VERI-03: portões grátis no gancho de parada para agentes que gravam código
+    const ehCodigo = def.tipoEntrega !== "documento" && !ehVerificador && a.gravarEm?.some((p) => !/^plano\/|^docs\/|^artefatos\//.test(p));
+    const gates: SessionOptions["gates"] = ehCodigo
+      ? () => {
+          const antesSnap = this.lives.get(pid)?.antes.get(bid);
+          if (!antesSnap) return [];
+          const verifDiff: Verifier = {
+            name: "portoes-diff-g0",
+            cost: "free",
+            async verify() {
+              const d = await diffSnapshot(dir, antesSnap);
+              if (!d.ok || !d.patch) return { ok: true, veredito: "pass", costUsd: 0, feedback: "sem diff" };
+              const seg = tocouSeguranca(d.patch);
+              if (seg.bloqueia) {
+                return {
+                  ok: false,
+                  bloqueante: true,
+                  veredito: "fail",
+                  costUsd: 0,
+                  feedback: `segredo detectado no diff (${seg.segredos.map((x) => x.arquivo).join(", ")})`,
+                };
+              }
+              const integ = verificarIntegridadeDiff(d.patch);
+              if (integ.bloqueia) {
+                return {
+                  ok: false,
+                  bloqueante: true,
+                  veredito: "fail",
+                  costUsd: 0,
+                  feedback: `integridade de testes/config violada: ${integ.duros.map((x) => x.mensagem).join("; ")}`,
+                };
+              }
+              if (bid === "banco-de-dados") {
+                const sqlLint = lintMigracoesDiff(d.patch);
+                if (!sqlLint.ok) {
+                  return {
+                    ok: false,
+                    bloqueante: true,
+                    veredito: "fail",
+                    costUsd: 0,
+                    feedback: `migração SQL recusada: ${sqlLint.achados.map((x) => x.mensagem).join("; ")}`,
+                  };
+                }
+              }
+              const slopRes = await verificadorSlop(d.patch).verify();
+              if (!slopRes.ok && slopRes.bloqueante !== false) return slopRes;
+              return { ok: true, veredito: "pass", costUsd: 0, feedback: "ok" };
+            },
+          };
+          return [verifDiff];
+        }
+      : undefined;
+    // INC-05 + VERI-02: verificador que encerrar sem `relatar_parecer` nem linha `VEREDITO:` recebe cobrança 1× em cache quente
+    let cobrouVeredito = false;
+    const reviewExtra =
+      a.papel === "verificador"
+        ? ({ output }: { output: string }) => {
+            if (cobrouVeredito) return null;
+            const curBench = this.o.projects.benches(pid).find((x) => x.id === bid);
+            if (curBench?.fase?.passo?.tipo !== "verificar") return null;
+            if (curBench.fase.passo.parecerEstruturado) return null;
+            if (lerParecer(output).veredito !== "inconclusivo") return null;
+            cobrouVeredito = true;
+            return "Seu parecer não trouxe `relatar_parecer` nem a linha obrigatória `VEREDITO: aprovado` ou `VEREDITO: corrigir`. Responda novamente no formato exigido, começando com `VEREDITO: aprovado` ou `VEREDITO: corrigir`.";
+          }
+        : undefined;
+    const extraToolsDinamicas = () => {
+      const curBench = this.o.projects.benches(pid).find((x) => x.id === bid);
+      const passoCur = curBench?.fase?.passo;
+      const fCur = passoCur ? faseDe(def, passoCur.fase) : undefined;
+      const baseTools = [...this.config.ferramentasDaBancada(pid, bid, def, dir, { propor: !!a.principal }), this.ferramentaArtefato(pid, bid), ...imagens];
+      // CONT-15 + CONT-18 ([MEDIR], posição fixa após ferramentas canônicas; só entram se a técnica estiver ligada)
+      const optInTools = [
+        ...(this.tecnicaAtiva("memoria-busca")
+          ? [
+              ferramentaMemoria(this.observacoes, pid, {
+                dirProjeto: dir,
+                fontesExtras: () => ({
+                  decisoes: this.decisoes.listar(pid),
+                  handoffs: this.handoffs.listar(pid),
+                  mensagens: this.o.projects.messages(pid, 100),
+                }),
+              }),
+            ]
+          : []),
+        ...(this.tecnicaAtiva("mapa-codigo") ? [ferramentaMapa(dir)] : []),
+      ];
+      if (!temFases(def)) return [...baseTools, ...optInTools];
+      if (passoCur?.tipo === "checar") {
+        // DESC-10: checagem do construtor só recebe listar_duvidas (somente leitura)
+        return [
+          ferramentaListarDuvidas((duvidas: DuvidaConstrutor[]) => {
+            const cur = this.bench(pid, bid);
+            if (!cur.fase?.passo) return "não há checagem em andamento";
+            cur.fase.passo.duvidas = duvidas;
+            this.saveBench(pid, cur);
+            return null;
+          }),
+        ];
+      }
+      if (passoCur?.tipo === "verificar") {
+        // VERI-02: relatar_parecer ancorado no pacote de revisão (além do fallback textual legado)
+        return [
+          ...baseTools,
+          ferramentaRelatarParecer(
+            (parecer) => {
+              const cur = this.bench(pid, bid);
+              if (!cur.fase?.passo) return "não há verificação em andamento";
+              cur.fase.passo.parecerEstruturado = parecer;
+              this.saveBench(pid, cur);
+            },
+            () => {
+              const pkt = this.pacotesAtivos.get(`${pid}:${bid}`);
+              const curB = this.o.projects.benches(pid).find((x) => x.id === bid);
+              if (!pkt) return undefined;
+              return {
+                arquivosNoPacote: pkt.arquivosNoPacote,
+                conteudoPorArquivo: pkt.conteudoPorArquivo,
+                textoPacote: pkt.diff,
+                ...(passoCur.rodada > 0 && curB?.fase?.parecerEstruturado
+                  ? { achadosAnterioresIds: curB.fase.parecerEstruturado.achados.map((x) => x.id) }
+                  : {}),
+              };
+            },
+          ),
+        ];
+      }
+      if (ehVerificador) return baseTools;
+      const faseTools = ferramentasDaFase(this.cbDaFase(pid, bid), {
+        tarefas: def.fases!.some((f) => f.agente === a.id && (f.tipo === "descoberta" || f.registraTarefas)),
+        suposicao: true,
+        infraestrutura: temInfraFase,
+        plataformas: ehProduto,
+        emImplementacao: fCur?.tipo === "implementacao",
+        concluirTarefa: fCur?.tipo === "implementacao" && !!passoCur?.tarefa,
+        dirProjeto: dir,
+        contratosExistentes: this.contratos.listar(pid).map((c) => c.id),
+      });
+      // EXEC-15: na rodada de correção com parecer estruturado, autor pode contestar ou comprovar cada achado
+      const responderTools =
+        passoCur && passoCur.rodada > 0 && curBench?.fase?.parecerEstruturado?.achados.length
+          ? [
+              ferramentaResponderParecer(
+                (itens) => {
+                  const cur = this.bench(pid, bid);
+                  if (!cur.fase?.passo) return "não há correção em andamento";
+                  cur.fase.passo.respostasParecer = itens;
+                  this.saveBench(pid, cur);
+                },
+                () => ({
+                  achadosObrigatoriosIds: (curBench.fase?.parecerEstruturado?.achados ?? [])
+                    .filter((x) => x.severidade === "grave" || x.severidade === "importante")
+                    .map((x) => x.id),
+                }),
+              ),
+            ]
+          : [];
+      return [...baseTools, ...faseTools, ...responderTools, ...optInTools];
+    };
+    const s = new Session(
+      cfg,
+      benchWorkflow(def, ajuste, a.id, opts),
+      this.makeLlm(cfg),
+      this.o.store,
+      this.sessionOpts(r, benchSessionId(pid, bid), {
+        silencioso: true,
+        tetoLeituraChars: 30_000,
+        afinidade: `proj:${pid}:bancada:${bid}:${a.id}`,
+        maxDevolucoesGate: pol.devolucoesG0,
+        excludePaths: () => extrairZonaExclusao(this.decisoes.listar(pid)).map((e) => ({ padrao: e.alvo, motivo: e.motivo })),
+        ...(memoriaProjeto ? { memoriaProjeto } : {}),
+        ...(estadoProjeto ? { estadoProjeto } : {}),
+        ...(gates ? { gates } : {}),
+        ...(reviewExtra ? { reviewExtra } : {}),
+        extraTools: extraToolsDinamicas,
+      }),
+    );
     live.benches.set(bid, { session: s, off: s.subscribe((e) => this.onEvent(pid, bid, e)), agente: a.id, ...(ajuste?.skills ? { skills: ajuste.skills } : {}), ...(ajuste?.usadas ? { usadas: ajuste.usadas } : {}) });
     s.recover();
     return s;
@@ -1026,76 +1750,118 @@ export class ProjectManager {
     }
   }
 
-  /** Workflow do chat com as ferramentas desligadas na configuração tiradas de cada nó (pelo papel do agente). */
+  /** Workflow do chat com ferramentas desligadas e descrições do app (INC-31) aplicadas por nó. */
   private chatFlow(): WorkflowDef {
     const aj = this.o.ajustes;
     const wf = this.o.chatWorkflow;
     if (!aj) return wf;
+    const tpChat = aj.registry.list("tool-perfil").find((t) => aj.ativa(t) && t.escopo.includes("chat"));
+    const descChat = (tpChat?.dados as { descricoes?: Partial<Record<ToolName, string>> } | undefined)?.descricoes;
     let changed = false;
     const nodes = wf.nodes.map((n) => {
-      const node = n as typeof n & { tools?: unknown; agent?: string; writePaths?: string[] };
+      const node = n as typeof n & { tools?: unknown; agent?: string; writePaths?: string[]; descricoes?: Partial<Record<ToolName, string>> };
       if (!node.tools) return n;
       const base = toolsOf(node.tools);
       const t = aj.ferramentas(aj.papelDoAgente(node.agent), base);
-      if (t.length === base.length) return n;
+      const grava = t.some((x) => x === "write_file" || x === "edit_file");
+      const aplicarDesc = grava && descChat && Object.keys(descChat).length > 0;
+      if (t.length === base.length && !aplicarDesc) return n;
       changed = true;
       const { tools: _t, writePaths, ...rest } = node;
-      return { ...rest, ...(t.length ? { tools: t } : {}), ...(writePaths && t.some((x) => x === "write_file" || x === "edit_file") ? { writePaths } : {}) } as typeof n;
+      return {
+        ...rest,
+        ...(t.length ? { tools: t } : {}),
+        ...(writePaths && grava ? { writePaths } : {}),
+        ...(aplicarDesc ? { descricoes: { ...descChat, ...(node.descricoes ?? {}) } } : {}),
+      } as typeof n;
     });
     return changed ? { ...wf, nodes } : wf;
   }
 
   /**
-   * Contexto do chefe do projeto (vai junto do pedido ao roteador dele): projeto, bancadas (com os ids para o campo
-   * `bench` dos diagramas), bancada em foco, o resumo de estado (etapas, pendências, decisões, execuções, custo) e o
-   * resumo do projeto, mais a instrução dos diagramas. A ordem importa: o corte de tamanho pega o fim, nunca a linha das bancadas.
+   * Contexto do chefe do projeto com orçamento por seção (INC-14, INC-15, INC-55, INC-53):
+   * resumo do projeto, decisões e todos os cartões abertos nunca são cortados no meio.
+   * No modo `consulta` (chat global), omite instruções de orquestração (`BANCADA_HELP`, etc.).
    */
-  private contextText(pid: string): string {
+  private contextText(pid: string, opts: { consulta?: boolean } = {}): string {
     const r = this.o.projects.getProject(pid);
     if (!r) return "";
     const benches = this.o.projects.benches(pid);
     const focus = this.lives.get(pid)?.focus;
-    const dec = [...r.decisions, ...benches.flatMap((b) => b.decisions)].slice(-8).map((d) => `- ${d.q}: ${d.a}`);
+    const ciclo = this.avaliarCicloAtual(r, benches);
     const head = [
       `Projeto: ${r.name} (${KIND_TXT[r.kind]}).`,
+      `Etapa do ciclo: ${ciclo.rotulo}${ciclo.falta.length ? `; falta: ${ciclo.falta.join("; ")}` : ""}.`,
       `Bancadas: ${benches.map((b) => `${b.name} (${this.estadoParaOChefe(b)})`).join(", ")}.`,
       `Ids das bancadas: ${benches.map((b) => `${b.name} = ${b.id}`).join(", ")}.${focus ? ` Em foco: ${focus}.` : ""}`,
     ].join("\n");
+    const abertos = this.aprovacaoParaOChefe(pid).trim();
+    const resumoProj = r.summary ? `Resumo: ${r.summary}` : "";
+    const todasDec = [...r.decisions, ...benches.flatMap((b) => b.decisions)];
+    const decLinhas: string[] = [];
+    let decChars = 0;
+    for (let i = todasDec.length - 1; i >= 0; i--) {
+      const d = todasDec[i];
+      const linha = `- ${d.q}: ${d.a}`;
+      if (decLinhas.length > 0 && decChars + linha.length > 1600) break;
+      decLinhas.unshift(linha);
+      decChars += linha.length + 1;
+    }
+    const decSec = decLinhas.length ? `Decisões:\n${decLinhas.join("\n")}` : "";
     const estado = this.resumo(pid).texto.split("\n").slice(1).filter((l) => !l.startsWith("Bancadas:") && !l.startsWith("Decisões recentes:")).join("\n");
-    const rest = `\n${this.aprovacaoParaOChefe(pid)}${estado}${dec.length ? `\nDecisões:\n${dec.join("\n")}` : ""}${r.summary ? `\nResumo: ${r.summary}` : ""}`;
-    return `${clip(head + rest, 2400)}\n\n${BANCADA_HELP}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
+    const corpo = [head, resumoProj, decSec, abertos, clip(estado, 1200)].filter(Boolean).join("\n");
+    if (opts.consulta) return corpo;
+    return `${corpo}\n\n${BANCADA_HELP}\n\n${DIAGRAM_HELP}\nPedido para ver, desenhar ou mostrar a arquitetura, o fluxo ou o plano como diagrama NÃO é TAREFA: responda com o bloco diagrama.\n\n${ARTEFATO_HELP_BLOCO}\nPedido para ver um painel, uma tabela ou um gráfico NÃO é TAREFA: responda com o bloco artefato.`;
   }
 
   /**
-   * Aprovação de fase aberta, como o chefe lê no contexto: a fase, o artefato dela (com quem fez e em que modelo) e os
-   * modelos dos agentes da bancada. Com isso ele responde perguntas sobre a entrega e repassa ajustes com o bloco bancada.
+   * Todos os cartões abertos do projeto, como o chefe lê no contexto (INC-55): perguntas, aprovações de fase,
+   * paradas e conferências, cada um com o id da bancada.
    */
   private aprovacaoParaOChefe(pid: string): string {
-    const q = this.perguntaAberta(pid);
-    if (q) {
-      const nome = this.o.projects.benches(pid).find((x) => x.id === q.ask!.bench)?.name ?? q.ask!.bench;
-      return `Pergunta aberta: a bancada ${nome} (${q.ask!.bench}) espera a resposta do usuário a “${q.ask!.q}”. Opções: ${q.ask!.opts.join("; ")}${q.ask!.recomendada ? ` (recomendada: ${q.ask!.recomendada})` : ""}${q.ask!.livre ? "; aceita resposta livre" : ""}.\n`;
+    const benches = this.o.projects.benches(pid);
+    const abertos = this.o.projects.messages(pid).filter((m) => m.ask && !m.ask.picked && m.ask.kind !== "menu");
+    if (!abertos.length) return "";
+    const linhas: string[] = [];
+    for (const card of abertos) {
+      const a = card.ask!;
+      const bid = a.bench;
+      const b = bid ? benches.find((x) => x.id === bid) : undefined;
+      const nome = b?.name ?? bid ?? "chat";
+      if (a.kind === "question" && !a.modeloPara && bid) {
+        linhas.push(`Pergunta aberta: a bancada ${nome} (${bid}) espera a resposta do usuário a “${a.q}”. Opções: ${a.opts.join("; ")}${a.recomendada ? ` (recomendada: ${a.recomendada})` : ""}${a.livre ? "; aceita resposta livre" : ""}.`);
+      } else if (a.kind === "phase" && b) {
+        const def = this.defOf(b);
+        if (!def) continue;
+        const f = faseDe(def, a.fase ?? "");
+        const modelos = def.agentes.map((ag) => `${nomeDoAgente(ag.id)} (${ag.id}) → ${this.modeloDoAgente(pid, b.id, ag) || "modelo padrão"}`).join("; ");
+        const art = this.artefatoDaFase(pid, b.id, a.fase ?? "");
+        const autor = f ? def.agentes.find((ag) => ag.id === f.agente) : undefined;
+        const artTxt = art
+          ? ` Artefato da fase: “${art.titulo}” (versão ${art.versao}, artefatos/${art.id}/index.html)${autor ? `, feito pelo ${nomeDoAgente(autor.id)} em ${this.modeloDoAgente(pid, b.id, autor) || "modelo padrão"}` : ""}.`
+          : "";
+        linhas.push(`Aprovação aberta: a bancada ${b.name} (${b.id}) espera o usuário aprovar a fase “${f?.nome ?? a.fase}”.${artTxt} Modelos dos agentes da bancada: ${modelos}.${a.resumo ? ` Entrega: ${clip(a.resumo, 600)}` : ""}`);
+      } else if (a.kind === "parada" && bid) {
+        linhas.push(`Parada aberta: a bancada ${nome} (${bid}) parou (${a.detalhe ?? a.q}). Opções no cartão: ${a.opts.join("; ")}.`);
+      } else if (a.kind === "conferencia" && bid) {
+        linhas.push(`Conferência reprovada aberta: a bancada ${nome} (${bid}) falhou em \`${a.comando ?? "verificação"}\`. Opções no cartão: ${a.opts.join("; ")}.`);
+      } else if (a.kind === "approval") {
+        linhas.push(`Aprovação de plano aberta${bid ? ` (${nome}, ${bid})` : " (chat do projeto)"}: “${a.q}”. Opções: ${a.opts.join("; ")}.`);
+      }
     }
-    const card = this.cartaoDeFaseAberto(pid);
-    if (!card) return "";
-    const bid = card.ask!.bench!;
-    const b = this.o.projects.benches(pid).find((x) => x.id === bid);
-    const def = b && this.defOf(b);
-    if (!b || !def) return "";
-    const f = faseDe(def, card.ask!.fase ?? "");
-    const modelos = def.agentes.map((a) => `${nomeDoAgente(a.id)} (${a.id}) → ${this.modeloDoAgente(pid, bid, a) || "modelo padrão"}`).join("; ");
-    const art = this.artefatoDaFase(pid, bid, card.ask!.fase ?? "");
-    const autor = f ? def.agentes.find((a) => a.id === f.agente) : undefined;
-    const artTxt = art
-      ? ` Artefato da fase: “${art.titulo}” (versão ${art.versao}, artefatos/${art.id}/index.html)${autor ? `, feito pelo ${nomeDoAgente(autor.id)} em ${this.modeloDoAgente(pid, bid, autor) || "modelo padrão"}` : ""}.`
-      : "";
-    return `Aprovação aberta: a bancada ${b.name} (${bid}) espera o usuário aprovar a fase “${f?.nome ?? card.ask!.fase}”.${artTxt} Modelos dos agentes da bancada: ${modelos}.${card.ask!.resumo ? ` Entrega: ${clip(card.ask!.resumo, 600)}` : ""}\n`;
+    const rFila = this.o.projects.getProject(pid);
+    for (const qf of rFila?.filaPerguntas ?? []) {
+      const bn = benches.find((x) => x.id === qf.benchId)?.name ?? qf.benchId;
+      linhas.push(`Pergunta na fila (${bn}, ${qf.benchId}): “${qf.args.pergunta}” (abre automaticamente assim que a pergunta atual for respondida).`);
+    }
+    return linhas.length ? `${linhas.join("\n")}\n` : "";
   }
 
   /** Estado de uma bancada como o chefe lê no contexto (com a descoberta em fases, quando a bancada tem). */
   private estadoParaOChefe(b: BenchRow): string {
+    if (b.state === "nao_se_aplica") return `não se aplica${b.motivoNaoSeAplica ? ` (${b.motivoNaoSeAplica})` : ""}`;
     const def = this.defOf(b);
-    const est = { idle: "parada", running: "rodando", waiting: "esperando o usuário", done: "concluída" }[b.state] ?? b.state;
+    const est = rotuloEstadoBancada(b);
     if (!b.definida || !def) return `${est}, sem definição: não dá para iniciar`;
     if (!temFases(def)) return est;
     const f = b.fase;
@@ -1114,7 +1880,7 @@ export class ProjectManager {
     for (const p of ex.pedidos) {
       const b = benches.find((x) => x.id === p.bench) ?? benches.find((x) => x.name.toLowerCase() === p.bench.toLowerCase());
       if (!b) erros.push(`não existe a bancada “${p.bench}” neste projeto`);
-      else ok.push({ bench: b.id, pedido: p.pedido });
+      else ok.push({ ...p, bench: b.id });
     }
     let t = ex.text;
     if (!t && ok.length) t = `Vou iniciar ${listPt(ok.map((p) => benches.find((x) => x.id === p.bench)!.name))}.`;
@@ -1123,33 +1889,168 @@ export class ProjectManager {
     return ok;
   }
 
+  /** Monta o bloco congelado `<estado_projeto>` para cache entre tarefas (CONT-02). */
+  private estadoCongeladoDoProjeto(pid: string, bid?: string, def?: BancadaDef): string | undefined {
+    const r = this.o.projects.getProject(pid);
+    if (!r) return undefined;
+    const registros = this.decisoes.listar(pid);
+    const handoffs = this.handoffs.recentes(pid, 3);
+    const plataformas = r.plataformas ?? plataformasDoTipo(r.kind);
+    const ds = r.designSystemCompartilhado ?? temDesignSystemCompartilhado(plataformas);
+    if (!registros.length && !handoffs.length && !ds && plataformas.length <= 1) return undefined;
+    const consumidas = def?.consome?.map((c) => c.id);
+    const bloco = montarEstadoProjeto({
+      projeto: {
+        nome: r.name,
+        ...(r.summary ? { resumo: r.summary } : {}),
+        tipo: r.kind,
+        plataformas,
+        ...(ds ? { designSystemCompartilhado: "Design System único compartilhado entre as plataformas visuais (plano/design-system.md)." } : {}),
+      },
+      registros,
+      handoffs,
+      ...(bid ? { bancadaAtual: bid } : {}),
+      ...(consumidas?.length ? { bancadasConsumidas: consumidas } : {}),
+    }).texto;
+    // CONT-18 ([MEDIR]): resumo compacto <mapa_projeto> somente se técnica `mapa-resumo` estiver ativa
+    if (this.tecnicaAtiva("mapa-resumo")) {
+      const mapaBloco = resumoMapaProjeto(this.dirOf(r), 1500);
+      if (mapaBloco) return `${bloco}\n\n${mapaBloco}`;
+    }
+    return bloco;
+  }
+
   /**
-   * Uma bancada terminou: o chefe recebe um aviso no chat dele e decide o próximo passo (em geral, iniciar a próxima
-   * bancada com o bloco ```bancada). Só bancada que o próprio chefe iniciou (a do botão Iniciar é do usuário). Até MAX_AVISOS_SEGUIDOS sem o usuário falar; projeto arquivado não recebe.
+   * Uma bancada terminou: o chefe recebe um aviso no chat dele e decide o próximo passo (CONT-05 + CHEF-13).
+   * Só segue se autonomia não estiver pausada, não houve 2 execuções seguidas sem progresso, e passou pelo portão de encadeamento.
    */
-  private avisarChefe(pid: string, bid: string, detalhe = "") {
+  private avisarChefe(pid: string, bid: string, detalhe = "", opts: { forcar?: boolean; handoff?: HandoffRegistro } = {}) {
     const r = this.o.projects.getProject(pid);
     if (!r || r.archived) return;
     const b = this.o.projects.benches(pid).find((x) => x.id === bid);
     if (!b || b.state !== "done" || !b.peloChefe) return;
     const live = this.live(pid);
+    // CHEF-13: autonomia pausada pelo usuário
+    if (this.autonomiaPausada.has(pid) && !opts.forcar) {
+      this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `${b.name} terminou. O encadeamento automático está pausado; diga no chat ou clique em Continuar quando quiser seguir.` });
+      return;
+    }
+    const prox = this.o.projects.benches(pid).find((x) => x.id !== bid && x.state === "idle" && x.definida);
+    // CHEF-13: duas execuções seguidas sem progresso interrompem o encadeamento automático (quando há próxima bancada)
+    if (b.semAlteracoes) {
+      const n = (this.semProgressoSeguidos.get(pid) ?? 0) + 1;
+      this.semProgressoSeguidos.set(pid, n);
+      if (n >= 2 && prox && !opts.forcar) {
+        this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `${b.name} terminou sem alterações (${n} execuções seguidas sem progresso). Pausei o encadeamento automático para você conferir antes de gastar mais.` });
+        return;
+      }
+    } else {
+      this.semProgressoSeguidos.set(pid, 0);
+    }
+    // CONT-05: portão de encadeamento em código
+    const def = this.defOf(b);
+    const handoff = opts.handoff ?? this.handoffs.ultimo(pid, bid);
+    const nivel = b.verificacao ?? r.verificacao ?? "equilibrada";
+    if (!opts.forcar && handoff) {
+      const supMudaNaoRev = this.decisoes.listar(pid, { status: "ativa", tipo: "suposicao", apenasNaoRevisadas: true }).filter((d) => d.mudaProduto).length;
+      const portao = avaliarPortaoEncadeamento({
+        handoff,
+        tipoEntrega: def?.tipoEntrega ?? (def?.id === "produto" ? "documento" : "codigo"),
+        stopKind: b.lastRun?.stopKind,
+        suposicoesMudaProdutoNaoRevisadas: supMudaNaoRev,
+        nivel,
+      });
+      if (!portao.passou && portao.bloqueante) {
+        const mid = `portao-${randomUUID()}`;
+        const c = montarCartaoPortao({ id: mid, benchId: bid, benchName: b.name, motivos: portao.motivos });
+        b.state = "waiting";
+        this.saveBench(pid, b);
+        this.saveMessage(pid, { id: mid, from: "ai", bench: bid, ts: this.now(), t: c.texto, ask: c.ask });
+        this.setBenchPending(pid, bid, { q: c.ask.q, opts: c.ask.opts, kind: c.ask.kind, ref: mid });
+        this.touch(pid);
+        return;
+      }
+    }
     if (live.avisos >= MAX_AVISOS_SEGUIDOS) {
       this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `${b.name} terminou. O chefe já seguiu sozinho ${MAX_AVISOS_SEGUIDOS} vezes seguidas; para continuar, diga no chat o que fazer.`, ts: this.now() });
       return;
     }
     live.avisos++;
+    if (prox) {
+      this.autonomiaInfo.set(pid, { sigoPara: prox.name, motivo: `${b.name} terminou sem pendências bloqueantes` });
+    } else {
+      this.autonomiaInfo.delete(pid);
+    }
+    const detalheHandoff = handoff
+      ? {
+          entregue: handoff.entregue.map((e) => e.item),
+          pendenciasBloqueantes: handoff.pendente.filter((p) => p.bloqueante).map((p) => p.item),
+          artefatos: handoff.artefatos,
+          suposicoesAbertas: handoff.suposicoes,
+        }
+      : undefined;
     try {
-      this.chat(pid).send(avisoDeFim(b.name, b.id, detalhe));
+      this.chat(pid).send(avisoDeFim(b.name, b.id, detalhe, detalheHandoff));
     } catch (err) {
       this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `${b.name} terminou, mas não consegui avisar o chefe: ${err instanceof Error ? err.message : String(err)}`, ts: this.now() });
     }
   }
 
-  /** Inicia as bancadas pedidas pelo chefe, uma de cada vez; o que não der certo vira aviso no chat. */
+  /** Inicia as bancadas pedidas pelo chefe, uma de cada vez; trata suposições e caminho `direto` (CHEF-15a). */
   private async iniciarPedidos(pid: string, pedidos: PedidoDeBancada[]) {
     for (const p of pedidos) {
       try {
+        // DESC-04: registra suposições declaradas pelo chefe no bloco bancada
+        if (p.suposicoes?.length) {
+          for (const s of p.suposicoes) {
+            this.decisoes.registrar({
+              projeto: pid,
+              tema: s.tema || "geral",
+              texto: s.suposicao,
+              tipo: "suposicao",
+              origem: "chefe",
+              bancada: p.bench,
+              ...(s.motivo ? { porque: s.motivo } : {}),
+              custoSeErrado: s.custo_se_errado ?? "baixo",
+              mudaProduto: !!s.muda_produto,
+              at: this.now(),
+            });
+          }
+        }
         this.live(pid).focus = p.bench;
+        // CHEF-15a: caminho direto sem falta -> snapshot antes, executa focado e abre cartão "Manter" / "Desfazer"
+        if (p.caminho === "direto" && (!p.falta || !p.falta.length)) {
+          await this.executarDireto(pid, p);
+          continue;
+        }
+        // CHEF-15b: caminho curto -> tarefa avulsa escopada na instância da bancada dona (sem plan-and-build.yaml)
+        if (p.caminho === "curto") {
+          const bCurto = this.bench(pid, p.bench);
+          const defCurto = this.defOf(bCurto);
+          if (defCurto && temFases(defCurto) && (bCurto.state === "idle" || bCurto.state === "done")) {
+            const faseImpl = defCurto.fases!.find((f) => f.tipo === "implementacao") ?? defCurto.fases![defCurto.fases!.length - 1];
+            const tid = `curto-${randomUUID().slice(0, 6)}`;
+            const novaTarefa: TarefaFase = {
+              id: tid,
+              fase: faseImpl.id,
+              titulo: clip(p.pedido || `Ajuste em ${bCurto.name}`, 100),
+              foco: p.pedido || `Executar o ajuste solicitado em ${bCurto.name}`,
+              tipo: "alteracao",
+              feita: false,
+            };
+            bCurto.fase = {
+              ...(bCurto.fase ?? estadoInicial(defCurto)),
+              atual: faseImpl.id,
+              tarefas: [...(bCurto.fase?.tarefas ?? []), novaTarefa],
+            };
+            this.saveBench(pid, bCurto);
+            await this.startBench(pid, p.bench, p.pedido || undefined, {
+              passo: { tipo: "autor", fase: faseImpl.id, agente: faseImpl.agente, tarefa: tid, rodada: 0 },
+              peloChefe: true,
+            });
+            continue;
+          }
+        }
         // a bancada espera a aprovação de uma fase: o chefe repassa o ajuste (ou a aprovação) do usuário
         const card = this.cartaoDeFaseAberto(pid, p.bench);
         if (card) {
@@ -1175,10 +2076,54 @@ export class ProjectManager {
     }
   }
 
-  /** Ao subir: bancadas que ficaram "rodando" voltam a parado; sessões de projeto com execução aberta são recriadas (o núcleo retoma ou encerra). */
+  /** Caminho direto (CHEF-15a): aplica ajuste pequeno sem cartão de plano, com snapshot antes e cartão Manter/Desfazer. */
+  async executarDireto(pid: string, p: Pick<PedidoDeBancada, "bench" | "pedido" | "falta">) {
+    if (p.falta?.length) throw new ProjectError(`caminho direto recusado porque ainda falta: ${p.falta.join(", ")}`, 400);
+    const r = this.active(pid);
+    const b = this.bench(pid, p.bench);
+    const def = this.defOf(b);
+    if (!def) throw new ProjectError(`a bancada ${b.name} não tem definição`, 409);
+    const dir = this.dirOf(r);
+    ensureGitignore(dir);
+    const snapAntes = await this.snap.create(dir, `antes direto: ${clip(p.pedido || b.name, 60)}`);
+    if (snapAntes.ok) {
+      b.snapshots = [...b.snapshots, { id: snapAntes.id, label: snapAntes.label, at: this.now() }].slice(-20);
+      this.saveBench(pid, b);
+    }
+    await this.startBench(pid, p.bench, `Ajuste direto (faça só esta mudança pontual, sem abrir plano nem perguntar): ${p.pedido}`, { peloChefe: false });
+    const mid = `direto-${randomUUID()}`;
+    const snapId = snapAntes.ok ? snapAntes.id : undefined;
+    if (snapId) this.diretoSnapshots.set(mid, { snapshotId: snapId, benchId: b.id, arquivos: [...b.files] });
+    const c = montarCartaoDireto({
+      id: mid,
+      benchId: b.id,
+      resumo: p.pedido || `Ajuste em ${b.name}`,
+      arquivos: b.files,
+      snapshotAntes: snapId,
+    });
+    this.saveMessage(pid, { id: mid, from: "ai", bench: b.id, ts: this.now(), t: c.texto, ask: c.ask });
+    this.touch(pid);
+    return { ok: true, cardId: mid, snapshotAntes: snapId };
+  }
+
+  /** Ao subir: migra formatos legados (CONT-21), concilia bancadas abertas e reabre cartões pós-execução (CHEF-21). */
   private reconcile() {
     for (const r of this.o.projects.listProjects()) {
-      for (const b of this.o.projects.benches(r.id)) {
+      const benches = this.o.projects.benches(r.id);
+      // CONT-21: migrações tolerantes e idempotentes (decisões legadas -> project_decisions; TarefaFase.feita -> estado)
+      try {
+        migrarDecisoesLegadas(this.decisoes, r.id, r.decisions, benches);
+      } catch {
+        /* tolerante */
+      }
+      for (const b of benches) {
+        if (b.fase) {
+          const migrada = migrarEstadoFasesLegado(b.fase);
+          if (migrada && JSON.stringify(migrada) !== JSON.stringify(b.fase)) {
+            b.fase = migrada as EstadoFases;
+            this.saveBench(r.id, b);
+          }
+        }
         if (b.state !== "running" && b.state !== "waiting") continue;
         b.state = "idle";
         delete b.pending;
@@ -1192,12 +2137,11 @@ export class ProjectManager {
           m.ask.pending = false;
           this.saveMessage(r.id, { ...m, t: `${m.t}\n\n_(pergunta encerrada: o app foi fechado)_` });
         }
-        // descoberta em fases: a pergunta e o cartão da fase não dependem da execução (que já terminou): continuam abertos
-        if (m.ask && !m.ask.picked && (m.ask.kind === "question" || m.ask.kind === "phase") && m.ask.bench) {
+        // cartões pós-execução (com ou sem fases) não dependem de uma execução aberta em memória: continuam abertos (CHEF-21)
+        if (m.ask && !m.ask.picked && m.ask.pending && ehCartaoPosExecucao(m.ask.kind) && m.ask.bench) {
           const benches = this.o.projects.benches(r.id);
-          const i = benches.findIndex((x) => x.id === m.ask!.bench);
-          const b = benches[i];
-          if (b?.fase) {
+          const b = benches.find((x) => x.id === m.ask!.bench);
+          if (b) {
             b.state = "waiting";
             b.pending = { q: m.ask.q, opts: m.ask.opts, kind: m.ask.kind, ref: m.id, work: "Aguardando sua resposta" };
             b.agents = b.agents.map((a) => ({ ...a, state: "waiting", task: "Aguardando sua resposta" }));
@@ -1289,18 +2233,19 @@ export class ProjectManager {
         if (e.status === "pending") {
           live.waiting.add(ref);
           const q = e.message as string;
+          const opts = [OPC_APROVAR_PLANO, OPC_PEDIR_AJUSTE_PLANO];
           this.saveMessage(pid, {
             id: mid,
             from: "ai",
             t: e.content ? `${q}\n\n${clip(String(e.content), 4000)}` : q,
             ts: this.now(),
             ...(bid ? { bench: bid } : {}),
-            ask: { q, opts: ["Aprovar", "Rejeitar"], picked: null, kind: "approval", ref, pending: true, ...(bid ? { bench: bid } : {}) },
+            ask: { q, opts, recomendada: OPC_APROVAR_PLANO, picked: null, kind: "approval", ref, pending: true, ...(bid ? { bench: bid } : {}) },
           });
-          if (bid) this.setBenchPending(pid, bid, { q, opts: ["Aprovar", "Rejeitar"], kind: "approval", ref });
+          if (bid) this.setBenchPending(pid, bid, { q, opts, kind: "approval", ref });
         } else {
           live.waiting.delete(ref);
-          this.closeAsk(pid, mid, e.status === "approved" ? "Aprovar" : e.status === "revised" ? "Ajustar" : "Rejeitar");
+          this.closeAsk(pid, mid, e.status === "approved" ? OPC_APROVAR_PLANO : e.status === "revised" ? OPC_PEDIR_AJUSTE_PLANO : "Rejeitar");
           if (bid) this.clearBenchPending(pid, bid, ref);
         }
         break;
@@ -1340,6 +2285,24 @@ export class ProjectManager {
             b.files.push(e.path);
             this.saveBench(pid, b);
           }
+          // EXEC-06: registra edição no livro de evidências da execução
+          const evKey = `${pid}:${bid}`;
+          let livro = this.evidencias.get(evKey);
+          if (!livro) this.evidencias.set(evKey, (livro = new LivroEvidencias()));
+          livro.registrarEdicao(e.path, { ts: this.now() });
+        }
+        if (bid && e.name === "bash" && typeof e.args?.command === "string") {
+          const cmdRaw = String(e.args.command);
+          const saidaRaw = typeof e.output === "string" ? e.output : "";
+          const cls = classificarComando("bash", { command: cmdRaw }, saidaRaw);
+          if (cls.verificacao) {
+            const evKey = `${pid}:${bid}`;
+            let livro = this.evidencias.get(evKey);
+            if (!livro) this.evidencias.set(evKey, (livro = new LivroEvidencias()));
+            const ult = saidaRaw.trim().split(/\r?\n/).filter((l: string) => l.trim()).pop() ?? "";
+            const resEv = cls.resultado === "passou" ? "pass" : cls.resultado === "falhou" ? "fail" : "inconclusive";
+            livro.registrarVerificacao(cmdRaw, resEv, clip(ult, 180), { ts: this.now() });
+          }
         }
         // o chat desenha uma linha de ação por evento: quem fez (agent), o comando (bash) e, se falhou, a última linha da saída
         const cmd = e.name === "bash" && typeof e.args?.command === "string" ? clip(String(e.args.command).replace(/\s+/g, " ").trim(), 160) : undefined;
@@ -1363,7 +2326,10 @@ export class ProjectManager {
         const key = bid ?? "chat";
         if (live.runs.get(key) !== run.id) {
           live.runs.set(key, run.id);
-          if (bid) live.writes.set(bid, 0);
+          if (bid) {
+            live.writes.set(bid, 0);
+            this.evidencias.set(`${pid}:${bid}`, new LivroEvidencias());
+          }
           r.filesChars = 0;
           r.toolsChars = 0;
           this.o.projects.updateProject(r);
@@ -1394,26 +2360,57 @@ export class ProjectManager {
     this.touch(pid);
   }
 
-  /** Guarda modelo, custo e turnos dos agentes de cada execução (a medição sai quando a execução termina). */
+  /** Guarda modelo, custo, turnos e tokens dos agentes de cada execução (a medição sai quando a execução termina). */
   private trackAgent(pid: string, bid: string | undefined, a: AgentInfo) {
     if (!this.o.ajustes || !a?.runId) return;
     const live = this.live(pid);
     const key = `${bid ?? "chat"}:${a.runId}`;
     let m = live.medidas.get(key);
     if (!m) live.medidas.set(key, (m = new Map()));
-    m.set(a.id, { model: a.model, cost: a.usage?.costUsd ?? 0, turns: a.turns ?? 1 });
+    m.set(a.id, {
+      model: a.model,
+      cost: a.usage?.costUsd ?? 0,
+      turns: a.turns ?? 1,
+      input: a.usage?.input ?? 0,
+      output: a.usage?.output ?? 0,
+      cacheRead: a.usage?.cacheRead ?? 0,
+      cacheWrite: a.usage?.cacheWrite ?? 0,
+    });
   }
 
-  /** Medição da execução que terminou (custo real, sucesso, turnos, modelo principal e técnicas ativas com a versão). */
+  /** Medição da execução que terminou (INC-17 + INC-19: sucesso honesto + tokens + técnicas efetivas). */
   private medir(pid: string, bid: string | undefined, run: RunInfo) {
     const aj = this.o.ajustes;
     if (!aj) return;
     const live = this.live(pid);
     const key = `${bid ?? "chat"}:${run.id}`;
-    const ags = [...(live.medidas.get(key)?.values() ?? [])];
+    const agEntries = [...(live.medidas.get(key)?.entries() ?? [])];
+    const ags = agEntries.map(([, v]) => v);
     live.medidas.delete(key);
     const top = [...ags].sort((a, b) => b.cost - a.cost)[0];
     const skills = bid ? (live.benches.get(bid)?.skills ?? []) : [];
+    const bench = bid ? this.o.projects.benches(pid).find((x) => x.id === bid) : undefined;
+    const temReprovada = !!bench?.fase?.tarefas?.some((t) => estadoDaTarefa(t) === "reprovada");
+    const checkFalhou = run.verificacao?.veredito === "fail";
+    const parecerFalhou = bench?.fase?.passo?.tipo === "verificar" && bench.fase.parecerVeredito !== undefined && bench.fase.parecerVeredito !== "aprovado";
+    const rProj = this.o.projects.getProject(pid);
+    const nivelVerif = bench?.verificacao ?? rProj?.verificacao ?? "equilibrada";
+    const vereditoExec = checkFalhou
+      ? "fail"
+      : parecerFalhou
+        ? (bench?.fase?.parecerVeredito ?? "corrigir")
+        : run.status === "done"
+          ? "aprovado"
+          : "inconclusivo";
+    const gatilhoExec = !bid
+      ? "chefe"
+      : bench?.fase?.passo?.tipo === "verificar"
+        ? "verificacao"
+        : bench?.fase?.passo?.retomadas
+          ? "retomada"
+          : bench?.fase?.passo?.rodada
+            ? "ajuste"
+            : "tarefa";
     aj.registrar({
       run: run.id,
       origem: bid ? "bancada" : "chat",
@@ -1421,12 +2418,47 @@ export class ProjectManager {
       ...(bid ? { bancada: bid } : {}),
       modelo: top?.model ?? "desconhecido",
       custo: run.totalUsd,
-      sucesso: run.status === "done",
+      custoTabela: run.totalUsd,
+      fonteCusto: "table",
+      custoVerificacao: gatilhoExec === "verificacao" ? run.totalUsd : 0,
+      sucesso: run.status === "done" && !checkFalhou && !temReprovada && !parecerFalhou,
       turnos: ags.reduce((s, a) => s + a.turns, 0),
       status: run.status,
+      veredito: vereditoExec,
+      ...(run.stopKind ? { stopKind: run.stopKind } : {}),
+      rodadasVerificador: bench?.fase?.passo?.rodada ?? 0,
+      semAlteracoes: !!bench?.semAlteracoes,
+      nivelVerificacao: nivelVerif,
+      gatilho: gatilhoExec,
       tecnicas: aj.tecnicasDaExecucao(bid ? "bancada" : "chat", skills, bid ? (live.benches.get(bid)?.usadas ?? []) : undefined),
       ts: this.now(),
+      tokensInput: ags.reduce((s, a) => s + a.input, 0),
+      tokensOutput: ags.reduce((s, a) => s + a.output, 0),
+      cacheRead: ags.reduce((s, a) => s + a.cacheRead, 0),
+      cacheWrite: ags.reduce((s, a) => s + a.cacheWrite, 0),
     });
+    // ECON-01: tabela filha metricas_agentes
+    for (const [agId, a] of agEntries) {
+      aj.metricas.registrarAgente({
+        runId: run.id,
+        projeto: pid,
+        ...(bid ? { bancada: bid } : {}),
+        ...(bench?.fase?.atual ? { fase: bench.fase.atual } : {}),
+        agente: agId,
+        papel: gatilhoExec === "verificacao" ? "verificador" : bid ? "implementador" : "chefe",
+        modelo: a.model,
+        rodada: bench?.fase?.passo?.rodada ?? 0,
+        gatilho: gatilhoExec,
+        custo: a.cost,
+        custoTabela: a.cost,
+        turnos: a.turns,
+        tokensInput: a.input,
+        tokensOutput: a.output,
+        cacheRead: a.cacheRead,
+        cacheWrite: a.cacheWrite,
+        ts: this.now(),
+      });
+    }
   }
 
   /** Teto de gasto do projeto (Configurações): nada novo começa depois de atingido. */
@@ -1568,18 +2600,143 @@ export class ProjectManager {
 
   // ---------------------------------------------------------------- descoberta em fases (src/projects/fases.ts)
 
-  /** Ganchos das ferramentas perguntar, concluir_fase e definir_tarefas (leem e gravam o estado da instância na hora). */
+  /** Ganchos das ferramentas da fase (perguntar, registrar_suposicao, concluir_fase, definir_tarefas, infraestrutura, plataformas). */
   private cbDaFase(pid: string, bid: string) {
     return {
       perguntar: (a: PerguntaArgs) => this.perguntaDaFase(pid, bid, a),
-      concluir: (resumo: string) => {
+      concluir: (resumo: string, handoff?: Omit<ConcluirFaseArgs, "resumo">) => {
         const b = this.bench(pid, bid);
         if (!b.fase?.passo) return "não há fase em andamento nesta bancada";
+        const def = this.defOf(b);
+        const f = def && faseDe(def, b.fase.passo.fase);
+        // DESC-08: valida `exige` da fase contra o plano real e tarefas registradas
+        if (def && f?.exige) {
+          const dir = this.dirOf(this.row(pid));
+          const textoPlano = lerPlanoSeguro(dir, planoDe(def)) ?? "";
+          const tarefasPorFase: Record<string, number> = {};
+          for (const t of b.fase.tarefas ?? []) tarefasPorFase[t.fase] = (tarefasPorFase[t.fase] ?? 0) + 1;
+          const gate = validarGateFase({
+            exige: f.exige,
+            planoTexto: textoPlano,
+            tarefasPorFase,
+            dirProjeto: dir,
+          });
+          if (!gate.ok) {
+            return `a fase “${f.nome}” ainda não pode ser concluída:\n- ${gate.faltando.join("\n- ")}`;
+          }
+        }
+        // VERI-17: aviso não bloqueante se resumo traz frases de enchimento
+        const avTexto = analisarTextoAgente(resumo, "resumo");
+        if (avTexto.length) {
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            bench: bid,
+            ts: this.now(),
+            t: `Aviso de qualidade de texto (${b.name}): ${avTexto.map((x) => x.mensagem).join("; ")}.`,
+          });
+        }
         b.fase.passo.concluiu = resumo;
+        if (handoff) this.handoffsPendentes.set(`${pid}:${bid}`, handoff);
         this.saveBench(pid, b);
         return null;
       },
-      definirTarefas: (fase: string, tarefas: { id: string; titulo: string; foco: string; arquivos?: string[] }[]) => {
+      concluirTarefa: async (a: ConcluirTarefaArgs) => {
+        const b = this.bench(pid, bid);
+        const def = this.defOf(b);
+        const passo = b.fase?.passo;
+        if (!def || !b.fase || !passo?.tarefa) return "não há tarefa de implementação em andamento nesta bancada";
+        const tarefa = b.fase.tarefas?.find((t) => t.id === passo.tarefa);
+        if (!tarefa) return `tarefa desconhecida: ${passo.tarefa}`;
+        // EXEC-15: na rodada de correção com parecer estruturado, exige responder_parecer antes de concluir_tarefa
+        if (passo.rodada > 0 && b.fase.parecerEstruturado) {
+          const criticos = b.fase.parecerEstruturado.achados.filter(
+            (x) => x.severidade === "grave" || x.severidade === "importante",
+          );
+          if (criticos.length > 0 && !(passo.respostasParecer && passo.respostasParecer.length >= criticos.length)) {
+            return "antes de chamar concluir_tarefa numa rodada de correção, responda a cada achado grave/importante com responder_parecer (corrigido ou contestado com evidência)";
+          }
+        }
+        const rProj = this.row(pid);
+        const dir = this.dirOf(rProj);
+        const nivel = b.verificacao ?? rProj.verificacao ?? "equilibrada";
+        const antesSnap = this.lives.get(pid)?.antes.get(bid);
+        let diffTexto = "";
+        let arquivosAlterados: string[] = [];
+        if (antesSnap) {
+          const d = await (this.snap.diff ?? diffSnapshot)(dir, antesSnap).catch(() => ({ ok: false as const, patch: "" }));
+          if (d.ok) {
+            diffTexto = d.patch ?? "";
+            arquivosAlterados = parseDiffUnificado(diffTexto).map((x) => x.caminho);
+          }
+        }
+        if (tarefa.tipo !== "documento" && !diffTexto.trim() && (this.lives.get(pid)?.writes.get(bid) ?? 0) === 0) {
+          return "nenhuma alteração detectada nos arquivos da tarefa (diff vazio); implemente a tarefa antes de chamar concluir_tarefa";
+        }
+        // VERI-09b: arquivos alterados fora do escopo declarado pela tarefa
+        if (tarefa.arquivos?.length && arquivosAlterados.length) {
+          const fora = verificarArquivosForaDoEscopo(arquivosAlterados, tarefa.arquivos);
+          if (fora.extras.length && nivel === "forte") {
+            return `arquivos alterados fora do escopo declarado pela tarefa: ${fora.extras.join(", ")} (permitidos: ${tarefa.arquivos.join(", ")})`;
+          }
+        }
+        // VERI-17 + CONT-11: anti-slop de texto + termos proibidos do glossário
+        if (diffTexto) {
+          const glossario = this.decisoes
+            .listar(pid, { status: "ativa", tipo: "termo" })
+            .map((reg) => {
+              const m = /evitar:\s*([^\n.;]+)/i.exec(reg.texto);
+              const evitar = m ? m[1].split(/[,/]/).map((s) => s.trim()).filter(Boolean) : [];
+              return { termo: reg.tema, evitar };
+            })
+            .filter((g) => g.evitar.length > 0);
+          const txtRes = analisarTextoNoDiff(diffTexto, {
+            faseDetalhes: passo.fase === "detalhes",
+            glossario,
+          });
+          if (txtRes.duros.length) {
+            return `texto de exemplo ou bloqueio encontrado no diff: ${txtRes.duros.map((x) => x.mensagem).join("; ")}`;
+          }
+        }
+        // EXEC-08a: primeiro movimento por tipo de tarefa (Equilibrada/Forte)
+        const livro = this.evidencias.get(`${pid}:${bid}`);
+        if (tarefa.tipo && livro) {
+          const pm = verificarPrimeiroMovimento({
+            tipo: tarefa.tipo,
+            nivel,
+            evidencias: livro.resumir(),
+            arquivosAlterados,
+          });
+          if (!pm.ok && pm.bloqueante) {
+            return `primeiro movimento (${tarefa.tipo}) não cumprido: ${pm.motivos.join("; ")}`;
+          }
+        }
+        // Salvar desvios como suposições visíveis
+        for (const dv of a.desvios ?? []) {
+          this.decisoes.registrar({
+            projeto: pid,
+            tema: dv.tema || "geral",
+            texto: dv.descricao,
+            tipo: "suposicao",
+            origem: `agente:${bid}/${passo.agente}`,
+            bancada: bid,
+            fase: passo.fase,
+            ...(dv.motivo ? { porque: dv.motivo } : {}),
+            custoSeErrado: dv.custoSeErrado ?? "baixo",
+            mudaProduto: false,
+            at: this.now(),
+          });
+        }
+        const evResumo = livro?.resumir().linhaResumo ?? (arquivosAlterados.length ? `${arquivosAlterados.length} arquivo(s) alterado(s)` : "concluída");
+        tarefa.evidencia = evResumo;
+        passo.concluiu = a.resumo;
+        // EXEC-07 + EXEC-11: o Armes marca `- [x]` no plano (nunca o implementador)
+        this.marcarTarefaNoPlano(dir, def, tarefa);
+        this.saveBench(pid, b);
+        return null;
+      },
+      definirTarefas: (fase: string, tarefas: Omit<TarefaFase, "fase" | "feita">[]) => {
         const b = this.bench(pid, bid);
         const def = this.defOf(b);
         const f = def && faseDe(def, fase);
@@ -1592,13 +2749,172 @@ export class ProjectManager {
         this.saveBench(pid, b);
         return null;
       },
+      registrarSuposicao: (s: SuposicaoArgs) => {
+        const b = this.bench(pid, bid);
+        this.decisoes.registrar({
+          projeto: pid,
+          tema: s.tema || "geral",
+          texto: s.suposicao,
+          tipo: "suposicao",
+          origem: `agente:${bid}/${b.fase?.passo?.agente ?? "principal"}`,
+          bancada: bid,
+          ...(b.fase?.atual ? { fase: b.fase.atual } : {}),
+          porque: s.motivo,
+          custoSeErrado: s.custoSeErrado,
+          mudaProduto: s.mudaProduto,
+          ...(s.ondeVale ? { ondeVale: s.ondeVale } : {}),
+          ...(s.alternativas?.length ? { alternativas: s.alternativas } : {}),
+          at: this.now(),
+        });
+        this.sincronizarPlanoDaBancada(pid, bid);
+        this.touch(pid);
+        return null;
+      },
+      definirInfraestrutura: (info: InfraestruturaArgs) => {
+        this.aplicarInfraestrutura(pid, bid, info);
+        return null;
+      },
+      definirPlataformas: (p: PlataformasArgs) => {
+        this.atualizarPlataformas(pid, {
+          plataformas: p.plataformas,
+          ...(p.designSystemCompartilhado !== undefined ? { designSystemCompartilhado: p.designSystemCompartilhado } : {}),
+          ...(p.motivo ? { motivo: p.motivo } : {}),
+        });
+        return null;
+      },
     };
   }
 
-  /** `perguntar`: cartão com opções (e resposta livre) no chat; a bancada fica esperando a resposta. */
+  /** DESC-16a: marca bancadas não necessárias como `nao_se_aplica` (preservando as escolhidas pelo usuário) e adiciona faltantes. */
+  private aplicarInfraestrutura(pid: string, _bid: string, info: InfraestruturaArgs) {
+    const necessarias = new Set(info.bancadasNecessarias.map((x) => slugify(x)));
+    const benches = this.o.projects.benches(pid);
+    const desativadas: string[] = [];
+    const adicionadas: string[] = [];
+    for (const b of benches) {
+      if (b.id === "produto" || b.id === "front-end" || b.id === "interface") continue;
+      if (necessarias.has(b.id) || necessarias.has(b.def ?? "")) {
+        if (b.state === "nao_se_aplica") {
+          b.state = "idle";
+          delete b.motivoNaoSeAplica;
+          this.saveBench(pid, b);
+        }
+        continue;
+      }
+      if (b.escolhidaPeloUsuario || b.state === "running" || b.state === "done") continue;
+      b.state = "nao_se_aplica";
+      b.motivoNaoSeAplica = `${info.nivel}: ${info.porQue}`;
+      this.saveBench(pid, b);
+      desativadas.push(b.name);
+    }
+    let pos = benches.length;
+    for (const reqId of necessarias) {
+      if (benches.some((b) => b.id === reqId || (b.def ?? b.id) === reqId)) continue;
+      const def = this.def(reqId);
+      if (!def) continue;
+      const novo: BenchRow = {
+        id: def.id,
+        name: def.nome,
+        short: def.nomeCurto,
+        icon: def.icone,
+        definida: true,
+        versao: def.versao,
+        state: "idle",
+        steps: def.etapas.map((t) => ({ t, done: false })),
+        agents: [],
+        decisions: [],
+        files: [],
+        diagrams: [],
+        snapshots: [],
+      };
+      this.o.projects.saveBench(pid, pos++, novo);
+      adicionadas.push(novo.name);
+    }
+    this.decisoes.registrar({
+      projeto: pid,
+      tema: "infraestrutura",
+      texto: `Infraestrutura ${info.nivel}: ${info.porQue}`,
+      tipo: "decisao",
+      origem: "usuario",
+      at: this.now(),
+    });
+    const msgs: string[] = [];
+    if (adicionadas.length) msgs.push(`Adicionei ${listPt(adicionadas)} porque a infraestrutura escolhida (${info.nivel}) precisa.`);
+    if (desativadas.length) msgs.push(`${listPt(desativadas)} marcada(s) como não aplicável (${info.nivel}); você pode reativar no painel a qualquer momento.`);
+    if (msgs.length) {
+      this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, ts: this.now(), t: msgs.join(" ") });
+    }
+    this.touch(pid, true);
+  }
+
+  /** Sincroniza marcadores de Decisões, Suposições e Glossário no plano da bancada (CONT-03). */
+  private sincronizarPlanoDaBancada(pid: string, bid: string) {
+    try {
+      const r = this.o.projects.getProject(pid);
+      const b = this.o.projects.benches(pid).find((x) => x.id === bid);
+      const def = b && this.defOf(b);
+      if (!r || !def) return;
+      const dir = this.dirOf(r);
+      const planoPath = join(dir, planoDe(def));
+      if (!existsSync(planoPath)) return;
+      const cur = readFileSync(planoPath, "utf8");
+      const regs = this.decisoes.listar(pid);
+      const next = sincronizarSecoesNoPlano(cur, regs);
+      if (next !== cur) writeFileSync(planoPath, next, "utf8");
+    } catch {
+      /* sincronização best-effort */
+    }
+  }
+
+  /** `perguntar`: recusa tema já decidido (CONT-03), aplica fila única por projeto (DESC-22) e parada na implementação (DESC-18). */
   private perguntaDaFase(pid: string, bid: string, a: PerguntaArgs): string | null {
     const b = this.bench(pid, bid);
     if (!b.fase?.passo) return "não há fase em andamento nesta bancada";
+    if (a.tema && a.tema !== "geral") {
+      const jaDecidido = this.decisoes.ativaNoTema(pid, a.tema);
+      if (jaDecidido && jaDecidido.tipo === "decisao") {
+        return `o tema "${a.tema}" já foi decidido pelo usuário (${jaDecidido.id}: "${jaDecidido.texto}"). Use essa decisão sem perguntar de novo.`;
+      }
+    }
+    const r = this.row(pid);
+    // DESC-15: em projeto existente (pastaExterna), recusa pergunta cuja resposta já está no manifesto
+    if (r.pastaExterna && bid === "produto") {
+      try {
+        const rec = reconhecerRepositorio(this.dirOf(r));
+        const chk = respostaEstaNoManifesto(a.pergunta, rec);
+        if (chk.estaNoManifesto) {
+          return `a resposta já consta no manifesto do projeto (${chk.motivo ?? "manifesto local"}). Leia plano/projeto.md ou o manifesto em vez de perguntar ao usuário.`;
+        }
+      } catch {
+        /* best-effort */
+      }
+    }
+    // DESC-22: no máximo 1 pergunta aberta por projeto; outras entram em fila persistida (sobrevive ao reinício)
+    const jaAberta = this.perguntaAberta(pid);
+    if (jaAberta && jaAberta.ask?.bench !== bid) {
+      const item: FilaPerguntaItem = {
+        id: `q-${randomUUID()}`,
+        benchId: bid,
+        agente: b.fase.passo.agente,
+        args: a,
+        criadaEm: this.now(),
+      };
+      const fila = [...(r.filaPerguntas ?? []), item];
+      r.filaPerguntas = fila;
+      r.updatedAt = this.now();
+      this.o.projects.updateProject(r);
+      jaAberta.ask = { ...jaAberta.ask!, filaPosicao: { atual: 1, total: 1 + fila.length } };
+      this.saveMessage(pid, jaAberta);
+      const cur = this.bench(pid, bid);
+      cur.fase!.passo!.perguntou = true;
+      if (a.parada) cur.fase!.passo!.parada = a.parada;
+      cur.state = "waiting";
+      this.saveBench(pid, cur);
+      this.touch(pid);
+      return null;
+    }
+
+    const totalFila = 1 + (r.filaPerguntas?.length ?? 0);
     const mid = `q-${randomUUID()}`;
     const quem = nomeDoAgente(b.fase.passo.agente);
     this.saveMessage(pid, {
@@ -1609,14 +2925,73 @@ export class ProjectManager {
       bench: bid,
       ask: {
         q: a.pergunta, opts: a.opcoes, picked: null, kind: "question", ref: mid, pending: true, bench: bid,
-        livre: a.livre, ...(a.multipla ? { multipla: true } : {}), ...(a.anexos ? { anexos: true } : {}), ...(a.recomendada ? { recomendada: a.recomendada } : {}),
+        livre: a.livre,
+        ...(a.multipla ? { multipla: true } : {}),
+        ...(a.anexos ? { anexos: true } : {}),
+        ...(a.recomendada ? { recomendada: a.recomendada } : {}),
+        ...(a.muda ? { muda: a.muda } : {}),
+        ...(a.porQueRecomendo ? { porQueRecomendo: a.porQueRecomendo } : {}),
+        ...(a.tema ? { tema: a.tema } : {}),
+        ...(a.tipo ? { tipoPergunta: a.tipo } : {}),
+        ...(totalFila > 1 ? { filaPosicao: { atual: 1, total: totalFila } } : {}),
       },
     });
     const cur = this.bench(pid, bid);
     cur.fase!.passo!.perguntou = true;
+    if (a.parada) cur.fase!.passo!.parada = a.parada;
     this.saveBench(pid, cur);
     this.setBenchPending(pid, bid, { q: a.pergunta, opts: a.opcoes, kind: "question", ref: mid });
     return null;
+  }
+
+  /** DESC-22: abre a próxima pergunta da fila persistida, priorizando a bancada que destrava mais consumidoras. */
+  private abrirProximaPerguntaDaFila(pid: string): void {
+    const r = this.o.projects.getProject(pid);
+    if (!r?.filaPerguntas?.length) return;
+    if (this.perguntaAberta(pid)) return;
+    const benches = this.o.projects.benches(pid);
+    const defs = this.defsMap(benches);
+    const impacto = (benchId: string) => {
+      const produzIds = new Set((defs.get(benchId)?.produz ?? []).map((p) => p.id));
+      let n = 0;
+      for (const [id, d] of defs) {
+        if (id === benchId) continue;
+        if ((d.consome ?? []).some((c) => produzIds.has(c.id))) n++;
+      }
+      return n;
+    };
+    const ordenada = [...r.filaPerguntas].sort((a, b) => impacto(b.benchId) - impacto(a.benchId) || a.criadaEm - b.criadaEm);
+    const prox = ordenada.shift()!;
+    r.filaPerguntas = ordenada;
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+
+    const b = benches.find((x) => x.id === prox.benchId);
+    if (!b) return this.abrirProximaPerguntaDaFila(pid);
+    const total = 1 + ordenada.length;
+    const quem = nomeDoAgente(prox.agente);
+    const a = prox.args;
+    this.saveMessage(pid, {
+      id: prox.id,
+      from: "ai",
+      t: `${b.name} · ${quem} pergunta:`,
+      ts: this.now(),
+      bench: b.id,
+      ask: {
+        q: a.pergunta, opts: a.opcoes, picked: null, kind: "question", ref: prox.id, pending: true, bench: b.id,
+        livre: a.livre,
+        ...(a.multipla ? { multipla: true } : {}),
+        ...(a.anexos ? { anexos: true } : {}),
+        ...(a.recomendada ? { recomendada: a.recomendada } : {}),
+        ...(a.muda ? { muda: a.muda } : {}),
+        ...(a.porQueRecomendo ? { porQueRecomendo: a.porQueRecomendo } : {}),
+        ...(a.tema ? { tema: a.tema } : {}),
+        ...(a.tipo ? { tipoPergunta: a.tipo } : {}),
+        ...(total > 1 ? { filaPosicao: { atual: 1, total } } : {}),
+      },
+    });
+    this.setBenchPending(pid, b.id, { q: a.pergunta, opts: a.opcoes, kind: "question", ref: prox.id });
+    this.touch(pid);
   }
 
   /**
@@ -1663,24 +3038,92 @@ export class ProjectManager {
   }
 
   /** Cartão da fase (entrega para aprovar, ou checkpoint no fim de uma fase de implementação). */
-  private cartaoDaFase(pid: string, bid: string, def: BancadaDef, fase: string, resumo: string, parecer?: string) {
+  private cartaoDaFase(
+    pid: string,
+    bid: string,
+    def: BancadaDef,
+    fase: string,
+    resumo: string,
+    parecer?: string,
+    extra: { veredito?: VereditoParecer; avisos?: string[]; temReprovadas?: boolean } = {},
+  ) {
     const f = faseDe(def, fase);
     if (!f) return;
     const mid = `fase-${randomUUID()}`;
     const b = this.bench(pid, bid);
-    const veredito = parecer ? (/VEREDITO\s*:\s*\**\s*aprovado/i.test(parecer) ? "aprovou" : "ainda aponta correções (rodadas esgotadas)") : "";
-    const opts = opcoesDoCartao(f);
+    const parsed = parecer !== undefined ? lerParecer(parecer) : undefined;
+    const veredito = extra.veredito ?? parsed?.veredito;
+    const avisos = extra.avisos ?? parsed?.avisos ?? [];
+    const temReprov = extra.temReprovadas ?? !!(b.fase?.tarefas?.some((t) => t.fase === f.id && estadoDaTarefa(t) === "reprovada"));
+    const vereditoTxt =
+      veredito === "aprovado"
+        ? "aprovou"
+        : veredito === "corrigir"
+          ? "ainda aponta correções (rodadas esgotadas)"
+          : veredito === "inconclusivo"
+            ? "o verificador não deu parecer (inconclusivo)"
+            : "";
+    const avisosTxt = avisos.length ? `\n\n_Avisos do parecer: ${avisos.join("; ")}._` : "";
+    const opts = opcoesDoCartao(f, temReprov);
     const artefato = this.artefatoDaFase(pid, bid, f.id);
+    const dir = this.dirOf(this.row(pid));
+    // DESC-09: amarra o cartão ao hash sha-256 do plano + artefato da fase
+    const hashPlano = this.hashDoPlanoEFase(dir, def, artefato?.id);
+    const textoPlano = lerPlanoSeguro(dir, planoDe(def)) ?? "";
+    // DESC-06: até 7 critérios P0 em frases simples no cartão do Produto / plano
+    const aceitesP0 = textoPlano ? resumoAceitesP0ParaCartao(lerAceites(textoPlano).criterios, 7).frases : [];
+    const ehAprovarProduto = def.id === "produto" && f.id === "capacidades";
+    const q = temReprov
+      ? `A fase “${f.nome}” terminou com tarefas reprovadas. Como seguir?`
+      : ehAprovarProduto
+        ? "Aprovar o produto?"
+        : `Aprovar a fase “${f.nome}”?`;
+    const supCard = this.decisoes.suposicoesParaCartao(pid, bid, 5);
+    const evLinha = this.evidencias.get(`${pid}:${bid}`)?.resumir().linhaResumo ?? b.ultimaEvidencia;
+    const ask: Ask = {
+      q,
+      opts,
+      picked: null,
+      kind: "phase",
+      ref: mid,
+      pending: true,
+      bench: bid,
+      livre: true,
+      fase: f.id,
+      recomendada: opts[0],
+      hashPlano,
+      ...(aceitesP0.length ? { aceitesP0 } : {}),
+      ...(b.fase?.parecerEstruturado ? { parecerEstruturado: b.fase.parecerEstruturado } : {}),
+      ...(resumo ? { resumo: clip(resumo, 2000) } : {}),
+      ...(parecer ? { parecer: clip(parecer, 4000) } : {}),
+      ...(veredito ? { veredito } : {}),
+      ...(avisos.length ? { avisos } : {}),
+      ...(supCard.visiveis.length
+        ? {
+            suposicoes: supCard.visiveis.map((s) => ({
+              id: s.id,
+              tema: s.tema,
+              texto: s.texto,
+              ...(s.custoSeErrado ? { custoSeErrado: s.custoSeErrado } : {}),
+              ...(s.mudaProduto ? { mudaProduto: true } : {}),
+            })),
+            totalSuposicoes: supCard.total,
+          }
+        : {}),
+      ...(evLinha && f.tipo === "implementacao" ? { evidencia: evLinha } : {}),
+    };
+    const errCard = validarCartao(ask);
+    if (errCard) throw new ProjectError(errCard, 500);
     this.saveMessage(pid, {
       id: mid,
       from: "ai",
       ...(artefato ? { artefato } : {}),
-      t: `${b.name}: a fase **${f.nome}** está pronta para a sua aprovação.${resumo ? `\n\n${clip(resumo, 2000)}` : ""}${veredito ? `\n\n_Verificador de design: ${veredito}._` : ""}`,
+      t: `${b.name}: a fase **${f.nome}** ${temReprov ? "terminou com tarefas reprovadas." : "está pronta para a sua aprovação."}${resumo ? `\n\n${clip(resumo, 2000)}` : ""}${vereditoTxt ? `\n\n_Verificador de design: ${vereditoTxt}._` : ""}${avisosTxt}`,
       ts: this.now(),
       bench: bid,
-      ask: { q: `Aprovar a fase “${f.nome}”?`, opts, picked: null, kind: "phase", ref: mid, pending: true, bench: bid, livre: true, fase: f.id, recomendada: opts[0], ...(resumo ? { resumo: clip(resumo, 2000) } : {}), ...(parecer ? { parecer: clip(parecer, 4000) } : {}) },
+      ask,
     });
-    this.setBenchPending(pid, bid, { q: `Aprovar a fase “${f.nome}”?`, opts, kind: "phase", ref: mid });
+    this.setBenchPending(pid, bid, { q, opts, kind: "phase", ref: mid });
   }
 
   /**
@@ -1700,10 +3143,13 @@ export class ProjectManager {
     if (aberto && !aberto.interrompido && b.lastRun && b.lastRun.status !== "done") aberto.interrompido = b.lastRun.reason || "parou antes de entregar";
     let passo = pedido ?? aberto ?? passoInicial(def, e);
     if (!passo) {
-      // fase de implementação com todas as tarefas feitas: o checkpoint da fase
+      // fase de implementação com todas as tarefas encerradas: o checkpoint da fase
       b.fase = e;
       this.saveBench(pid, b);
-      this.cartaoDaFase(pid, bid, def, e.atual, `Fase concluída.`, e.parecer);
+      this.cartaoDaFase(pid, bid, def, e.atual, resumoDasTarefas(e, e.atual), e.parecer, {
+        ...(e.parecerVeredito ? { veredito: e.parecerVeredito } : {}),
+        ...(e.parecerAvisos?.length ? { avisos: e.parecerAvisos } : {}),
+      });
       return null;
     }
     passo = { ...passo };
@@ -1723,41 +3169,59 @@ export class ProjectManager {
   }
 
   /**
-   * Regra do verificador de design: o modelo dele precisa ser de outro fabricante que o dos agentes em `outroProvedorQue`.
-   * Se não for, escolhe sozinha o modelo mais forte de outro fabricante do catálogo (vale só para esta bancada deste projeto) e avisa no chat.
-   * Só para quando o catálogo não tem nenhum outro fabricante.
+   * Regra do verificador de outro provedor (D9 + ECON-06 antecipado): prefere o modelo mais barato do tier-alvo
+   * `medium` de outro fabricante (nunca `light`; `heavy` só se não houver `medium`). Se o usuário fixou modelo em
+   * Configurações/agente, respeita. Nunca trava a bancada quando o catálogo não tem outro fabricante: roda no mesmo
+   * fabricante com aviso (regra de 2f41a74).
    */
   private checarOutroProvedor(pid: string, bid: string, def: BancadaDef, ag: AgenteDef): boolean {
     const meu = fabricanteDe(this.modeloDoAgente(pid, bid, ag));
     const deles = new Set(ag.outroProvedorQue!.map((id) => def.agentes.find((x) => x.id === id)).filter((x): x is AgenteDef => !!x).map((x) => fabricanteDe(this.modeloDoAgente(pid, bid, x))));
     if (meu && !deles.has(meu)) return true;
     const b = this.bench(pid, bid);
-    const nivel: Record<string, number> = { heavy: 0, medium: 1, light: 2 };
-    const outros = (this.o.ajustes?.modelosDoCatalogo() ?? []).filter((m) => !deles.has(fabricanteDe(m.id))).sort((x, y) => (nivel[x.nivelSugerido] ?? 1) - (nivel[y.nivelSugerido] ?? 1));
+    const catalogo = (this.o.ajustes?.modelosDoCatalogo() ?? []).map((m) => ({
+      id: m.id,
+      nivel: m.nivelSugerido,
+      entrada: m.entrada ?? undefined,
+      saida: m.saida ?? undefined,
+    }));
+    const escolha = escolherModeloVerificador({
+      fixado: b.fase?.modelos?.[ag.id],
+      tierAlvo: "medium",
+      catalogo,
+      excluirFabricantes: deles,
+      fabricanteDe,
+    });
     const quem = nomeDoAgente(ag.id);
     const usados = [...deles].join(", ");
-    if (!outros.length) {
-      b.state = "idle";
-      b.agents = [];
-      this.saveBench(pid, b);
+    if (!escolha.modelo) {
       this.saveMessage(pid, {
-        id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(),
-        t: `${b.name}: o ${quem} precisa rodar num modelo de outro provedor que o dos outros agentes (${usados}), e o catálogo não tem nenhum. Configure um provedor com modelos de outros fabricantes (por exemplo, a chave do OpenRouter em Configurações > Modelos) e inicie a bancada de novo.`,
+        id: randomUUID(),
+        from: "ai",
+        system: true,
+        bench: bid,
+        ts: this.now(),
+        t: `${b.name}: ${escolha.recusado ?? "nenhum modelo de verificação disponível"}; o ${quem} vai conferir com o modelo padrão.`,
       });
-      return false;
+      return true;
     }
-    const escolhido = outros[0].id;
-    b.fase = { ...(b.fase ?? { aprovadas: [] }), modelos: { ...(b.fase?.modelos ?? {}), [ag.id]: escolhido } } as EstadoFases;
+    b.fase = { ...(b.fase ?? { aprovadas: [] }), modelos: { ...(b.fase?.modelos ?? {}), [ag.id]: escolha.modelo } } as EstadoFases;
     this.saveBench(pid, b);
     this.saveMessage(pid, {
-      id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(),
-      t: `${b.name}: o ${quem} confere o trabalho com outro olhar, então roda em \`${escolhido}\`, o modelo mais forte do catálogo de um fabricante diferente dos outros agentes (${usados}).`,
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      bench: bid,
+      ts: this.now(),
+      t: escolha.aviso
+        ? `${b.name}: ${escolha.aviso} (${quem} em \`${escolha.modelo}\`).`
+        : `${b.name}: o ${quem} confere o trabalho com outro olhar em \`${escolha.modelo}\` (fabricante diferente de ${usados}).`,
     });
     return true;
   }
 
-  /** Pedido de um passo (autor ou verificador), com o plano, a fase, os guias, as decisões e o que o usuário disse. */
-  private pedidoDaFase(r: ProjectRow, def: BancadaDef, b: BenchRow, passo: Passo, extra: string): string {
+  /** Pedido de um passo (autor ou verificador), com o plano, a fase, os guias, as plataformas e as decisões. */
+  private pedidoDaFase(r: ProjectRow, def: BancadaDef, b: BenchRow, passo: Passo, extra: string, pacoteRevisao?: string): string {
     const dir = this.dirOf(r);
     const e = b.fase!;
     const f = faseDe(def, passo.fase)!;
@@ -1769,14 +3233,24 @@ export class ProjectManager {
       }
     };
     const ag = def.agentes.find((x) => x.id === passo.agente);
+    const nivel = b.verificacao ?? r.verificacao;
+    const pol = nivel ? politicaDe(nivel) : undefined;
     const guias: [string, string][] =
       passo.tipo === "verificar"
-        ? [...new Set([...(f.guias ?? []).filter((g) => /verifica/.test(g)), "guias/design-verificacao.md"])].map((g): [string, string] => [g, ler(g)]).filter(([, t]) => !!t)
+        ? [...new Set([...(f.guias ?? []), ...(def.id === "front-end" ? ["guias/design-verificacao.md"] : [])])].map((g): [string, string] => [g, ler(g)]).filter(([, t]) => !!t)
         : (f.guias ?? []).map((g): [string, string] => [g, ler(g)]).filter(([, t]) => !!t);
+    const textoPlanoAtual = lerPlanoSeguro(dir, planoDe(def)) ?? "";
+    const mRestr = /##\s+Restri[cç][oõ]es\s+globais[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(textoPlanoAtual);
+    const restricoesGlobais = mRestr?.[1]?.trim() || undefined;
+    const produzidoAntes = (e.tarefas ?? [])
+      .filter((t) => t.fase === passo.fase && t.id !== passo.tarefa && estadoDaTarefa(t) === "aprovada")
+      .flatMap((t) => [...(t.produz ?? []), ...(t.arquivos ?? [])])
+      .slice(0, 30);
     return pedidoDoPasso({
       projeto: r.name,
       tipoTxt: KIND_TXT[r.kind],
       tipo: r.kind,
+      plataformas: r.plataformas ?? plataformasDoTipo(r.kind),
       ...(r.summary ? { resumo: r.summary } : {}),
       def,
       e,
@@ -1786,6 +3260,11 @@ export class ProjectManager {
       planoExiste: existsSync(join(dir, planoDe(def))),
       ...(def.modeloPlano ? { modelo: ler(def.modeloPlano).replace(/\{\{projeto\}\}/g, r.name) } : {}),
       guias,
+      ...(restricoesGlobais ? { restricoesGlobais } : {}),
+      ...(produzidoAntes.length ? { produzidoAntes } : {}),
+      ...(passo.respostasParecer?.length ? { respostasParecer: passo.respostasParecer } : {}),
+      ...(pol ? { maxRodadas: pol.rodadasCorrecao } : {}),
+      ...(pacoteRevisao ? { pacoteRevisao } : {}),
       ...(passo.tipo === "verificar"
         ? { artefatos: this.artefatos.lista(r.id).filter((a) => a.benchId === b.id).map((a) => `${a.id} — “${a.titulo}” (versão ${a.versao})`), arquivos: b.files, captura: !!capturaDoAmbiente() }
         : {}),
@@ -1793,20 +3272,56 @@ export class ProjectManager {
     });
   }
 
-  /** Fim de um passo de bancada com fases: decide o próximo (outro passo, cartão da fase, esperar a resposta ou parar). */
+  /** Fim de um passo de bancada com fases: decide o próximo respeitando a política de verificação (VERI-07a). */
   private depoisDoPassoDaFase(pid: string, bid: string, def: BancadaDef, b: BenchRow, run: RunInfo): DepoisDoPasso {
     const live = this.live(pid);
     const passo = b.fase!.passo!;
     const saida = limparSaida(live.saidas.get(bid) ?? "");
     live.saidas.delete(bid);
-    const d = depoisDoPasso(def, b.fase!, passo, run.status, saida);
+    const rProj = this.o.projects.getProject(pid);
+    const nivel = b.verificacao ?? rProj?.verificacao;
+    const ativas = this.o.ajustes
+      ? new Set(this.o.ajustes.registry.list().filter((t) => this.o.ajustes!.ativa(t)).map((t) => t.id))
+      : undefined;
+    const pol = nivel ? politicaDe(nivel, ativas ? { tecnicasAtivas: ativas } : undefined) : undefined;
+    const ehVisual = def.id === "front-end";
+    // VERI-07b + VERI-05:
+    // - Visual (front-end): Econômica pula verificador; Equilibrada roda por fase; Forte roda por tarefa; legado sem nível roda sempre.
+    // - Código (não visual): revisor independente só liga quando nível explícito habilita revisorCodigo (Forte ou técnica calibrada ativa).
+    const pularVerificador = ehVisual
+      ? pol !== undefined && (pol.verificadorDesign === "nenhum" || (pol.verificadorDesign === "por_fase" && !!passo.tarefa))
+      : !pol || pol.revisorCodigo === "nenhum" || (pol.revisorCodigo === "por_fase" && !!passo.tarefa);
+    const maxRodadas = pol ? pol.rodadasCorrecao : undefined;
+    const d = depoisDoPasso(def, b.fase!, passo, run.status, saida, {
+      ...(maxRodadas !== undefined ? { maxRodadas } : {}),
+      ...(pularVerificador ? { pularVerificador: true } : {}),
+    });
     if (passo.tipo === "verificar" && run.status === "done") {
-      const aprovado = /VEREDITO\s*:\s*\**\s*aprovado/i.test(saida);
+      const textoParecer = passo.parecerEstruturado ? formatarParecerEstruturado(passo.parecerEstruturado) : saida;
+      const parsed = passo.parecerEstruturado
+        ? {
+            veredito: b.fase!.parecerVeredito ?? "aprovado",
+            avisos: b.fase!.parecerAvisos ?? [],
+          }
+        : lerParecer(saida);
       const ag = def.agentes.find((x) => x.id === passo.agente);
       const modelo = ag ? this.modeloDoAgente(pid, bid, ag) : "";
+      const nomeVer = faseDe(def, passo.fase)?.nomeDoVerificador ?? (def.id === "front-end" ? "Verificador de design" : "Revisor");
+      const resumoStatus =
+        parsed.veredito === "aprovado"
+          ? "aprovou"
+          : parsed.veredito === "inconclusivo"
+            ? "não deu parecer no formato exigido (inconclusivo)"
+            : d.acao === "rodar"
+              ? `pediu correções (rodada ${passo.rodada + 1})`
+              : "ainda vê problemas, mas as rodadas de correção acabaram";
+      const avisosTxt = parsed.avisos.length ? `\n\n_Avisos: ${parsed.avisos.join("; ")}._` : "";
       this.saveMessage(pid, {
-        id: randomUUID(), from: "ai", bench: bid, ts: this.now(),
-        t: `Verificador de design${modelo ? ` (\`${modelo}\`)` : ""}: ${aprovado ? "aprovou" : d.acao === "rodar" ? `pediu correções (rodada ${passo.rodada + 1})` : "ainda vê problemas, mas as rodadas de correção acabaram"}.\n\n${clip(saida, 1800)}`,
+        id: randomUUID(),
+        from: "ai",
+        bench: bid,
+        ts: this.now(),
+        t: `${nomeVer}${modelo ? ` (\`${modelo}\`)` : ""}: ${resumoStatus}.${avisosTxt}\n\n${clip(textoParecer, 1800)}`,
       });
     }
     b.steps = passosDaBancada(def, b.fase!);
@@ -1819,9 +3334,11 @@ export class ProjectManager {
     let tries = 0;
     live.proximo.add(bid);
     const go = () => {
+      if (!live.proximo.has(bid)) return; // cancelado por stop()/excluir()/archive()
       const h = live.benches.get(bid);
       // espera a execução anterior acabar de vez: sessão livre e o fim dela (snapshot, estado) já gravado
       if ((h?.session.isBusy || live.terminando.has(bid)) && tries++ < 400) return void setTimeout(go, 25);
+      if (!live.proximo.has(bid)) return;
       live.proximo.delete(bid);
       this.startBench(pid, bid, extra, { passo }).catch((err) => {
         const b = this.o.projects.benches(pid).find((x) => x.id === bid);
@@ -1851,7 +3368,25 @@ export class ProjectManager {
     cur.ask = { ...cur.ask!, picked: answer || (texto ? "Outra resposta" : "Imagens anexadas"), pending: false, ...(texto ? { texto } : {}), ...(anexos.length ? { anexados: anexos } : {}) };
     this.saveMessage(pid, cur);
     const a = [answer, texto, anexos.length ? `imagens: ${anexos.join(", ")}` : ""].filter(Boolean).join(" — ");
-    b.decisions.push({ q: clip(ask.q, 300), a: clip(a, 2000), at: this.now() });
+    // INC-36 + CONT-03: aprovações de fase vão para aprovacoes; respostas a perguntar vão para decisions e project_decisions
+    if (ask.kind === "phase") {
+      b.aprovacoes = [...(b.aprovacoes ?? []), { q: clip(ask.q, 300), a: clip(a, 2000), kind: ask.kind, at: this.now() }];
+    } else {
+      b.decisions.push({ q: clip(ask.q, 300), a: clip(a, 2000), at: this.now() });
+      if (!ask.modeloPara) {
+        this.decisoes.registrar({
+          projeto: pid,
+          tema: ask.tema || "geral",
+          texto: `${clip(ask.q, 200)} → ${clip(a, 400)}`,
+          tipo: "decisao",
+          origem: "usuario",
+          bancada: bid,
+          ...(b.fase?.atual ? { fase: b.fase.atual } : {}),
+          at: this.now(),
+        });
+        this.sincronizarPlanoDaBancada(pid, bid);
+      }
+    }
     delete b.pending;
     b.state = "idle";
     const anexosTxt = anexos.length ? `\nImagens anexadas (olhe com ver_imagem): ${anexos.join(", ")}` : "";
@@ -1863,15 +3398,62 @@ export class ProjectManager {
     } else if (ask.kind === "phase") {
       const f = faseDe(def, ask.fase ?? "");
       const opcao = escolhas[0] ?? OPC_AJUSTE;
+      // DESC-09: se o plano ou artefato mudou desde que o cartão foi aberto, reapresenta o cartão em vez de aprovar versão antiga
+      if (opcao !== OPC_AJUSTE && ask.hashPlano) {
+        const dir = this.dirOf(this.row(pid));
+        const artAtual = this.artefatoDaFase(pid, bid, ask.fase ?? "");
+        const hashAtual = this.hashDoPlanoEFase(dir, def, artAtual?.id);
+        if (hashAtual !== ask.hashPlano) {
+          cur.ask = { ...cur.ask!, picked: "Plano alterado (reapresentado)", pending: false };
+          this.saveMessage(pid, cur);
+          b.state = "waiting";
+          this.saveBench(pid, b);
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            bench: bid,
+            ts: this.now(),
+            t: "O plano mudou desde que foi mostrado. Revise a versão atual abaixo antes de aprovar.",
+          });
+          this.cartaoDaFase(pid, bid, def, ask.fase ?? "", ask.resumo ?? "", ask.parecer, {
+            ...(ask.veredito && ask.veredito !== "fail" ? { veredito: ask.veredito } : {}),
+            avisos: [...(ask.avisos ?? []), "O plano mudou desde que foi mostrado"],
+          });
+          this.touch(pid);
+          return { ok: true, reapresentado: true, motivo: "o plano mudou desde que foi mostrado" };
+        }
+        this.escreverStatusNoPlano(dir, def, ask.fase ?? "", "aprovada", hashAtual);
+      }
       const r = decidirFase(def, b.fase, ask.fase ?? "", opcao, texto);
+      // CONT-14: "Pedir ajuste" registra observação correcao_usuario automaticamente (sem LLM)
+      if (opcao === OPC_AJUSTE) {
+        this.observacoes.registrar({
+          projectId: pid,
+          tipo: "correcao_usuario",
+          chave: normalizarChaveSinal(`ajuste-${bid}-${ask.fase ?? "fase"}-${texto.slice(0, 60)}`),
+          titulo: `Ajuste pedido em ${b.name} (${f?.nome ?? ask.fase ?? "fase"})`,
+          fatos: texto || "Usuário pediu ajuste na entrega da fase.",
+          bancada: bid,
+          dirProjeto: this.dirOf(this.row(pid)),
+        });
+      }
       b.steps = passosDaBancada(def, b.fase);
       if (r.fim) {
         b.state = "done";
         b.agents = b.agents.map((x) => ({ ...x, state: "done", task: "Concluído" }));
         this.saveBench(pid, b);
+        this.sincronizarPlanoDaBancada(pid, bid);
+        this.atualizarContratosDaBancada(pid, bid, def);
         this.saveMessage(pid, { id: randomUUID(), from: "ai", bench: bid, t: `${b.name}: todas as fases aprovadas. O plano está em \`${planoDe(def)}\`.`, ts: this.now() });
+        // VERI-07b: após aprovar o Produto, abrir o cartão de nível de verificação (sem LLM) se ainda não escolhido
+        const projAtual = this.row(pid);
+        if (def.id === "produto" && !projAtual.verificacao) {
+          this.abrirCartaoNivel(pid, bid);
+        }
         this.touch(pid);
         this.live(pid).avisos = 0;
+        this.iniciarProximaNaFila(pid);
         queueMicrotask(() => this.avisarChefe(pid, bid, `Todas as fases foram aprovadas; o plano está em ${planoDe(def)}.`));
         return { ok: true, recorded: { bench: bid, q: ask.q, a } };
       }
@@ -1881,11 +3463,30 @@ export class ProjectManager {
           ? `Ajuste pedido pelo usuário na fase “${f?.nome ?? ask.fase}”: ${texto || "(sem detalhes: pergunte o que ajustar)"}${anexosTxt}${this.notaDoArtefato(pid, bid, ask.fase ?? "")}`
           : `${opcao === OPC_AJUSTE ? "" : `O usuário respondeu “${opcao}” à fase “${f?.nome ?? ask.fase}”.`}${texto ? ` Comentário: ${texto}` : ""}${anexosTxt}`;
     } else {
-      passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
-      extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt} Siga o raciocínio de onde parou: registre a decisão no plano e continue o trabalho a partir dela.`;
+      // DESC-18: parada `plano_impossivel` reabre a fase de planejamento da bancada (D2 / resumo)
+      if (b.fase.passo?.parada === "plano_impossivel") {
+        const fasePlan =
+          def.fases?.find((x) => x.registraTarefas || x.id === "d2-contrato-tarefas" || x.id === "resumo") ??
+          [...(def.fases ?? [])].reverse().find((x) => x.tipo === "descoberta");
+        if (fasePlan) {
+          b.fase.aprovadas = b.fase.aprovadas.filter((x) => x !== fasePlan.id);
+          b.fase.atual = fasePlan.id;
+          delete b.fase.checagemFeita;
+          passo = { tipo: "autor", fase: fasePlan.id, agente: fasePlan.agente, rodada: 0 };
+          extra = `O plano foi reaberto durante a implementação (plano impossível). Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt} Ajuste o plano e redefina as tarefas afetadas.`;
+        } else {
+          passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
+          extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt} Siga o raciocínio de onde parou.`;
+        }
+      } else {
+        passo = b.fase.passo ? { ...b.fase.passo } : passoInicial(def, b.fase);
+        extra = `Resposta do usuário à pergunta “${ask.q}”: ${a || "(sem resposta)"}${anexosTxt} Siga o raciocínio de onde parou: registre a decisão no plano e continue o trabalho a partir dela.`;
+      }
     }
     this.saveBench(pid, b);
     this.saveMessage(pid, { id: randomUUID(), from: "ai", t: `Anotado: ${clip(a, 300)}.`, ts: this.now(), bench: bid });
+    // DESC-22: se havia outras perguntas na fila do projeto, abre a próxima automaticamente
+    if (ask.kind === "question") this.abrirProximaPerguntaDaFila(pid);
     if (passo) this.encadear(pid, bid, passo, extra);
     this.activate(this.row(pid));
     this.touch(pid);
@@ -1967,9 +3568,9 @@ export class ProjectManager {
     const antes = live.antes.get(bid);
     live.antes.delete(bid);
     const writes = live.writes.get(bid) ?? 0;
-    const snap = await createSnapshot(this.dirOf(r), `depois: bancada ${bid} (${run.status})`);
+    const snap = await this.snap.create(this.dirOf(r), `depois: bancada ${bid} (${run.status})`);
     // terminou "done" sem gravar nada (nenhuma gravação e a pasta igual ao snapshot de antes): não é "código entregue"
-    const igual = run.status === "done" && antes && snap.ok ? await sameTree(this.dirOf(r), antes, snap.id) : undefined;
+    const igual = run.status === "done" && antes && snap.ok ? await this.snap.sameTree(this.dirOf(r), antes, snap.id) : undefined;
     const semAlteracoes = run.status === "done" && writes === 0 && igual !== false;
     const b = this.bench(pid, bid);
     if (snap.ok) b.snapshots = [...b.snapshots, { id: snap.id, label: snap.label, at: this.now() }].slice(-20);
@@ -1977,9 +3578,47 @@ export class ProjectManager {
       id: run.id,
       status: run.status,
       ...(semAlteracoes ? { reason: "concluída sem alterações" } : run.stopReason ? { reason: run.stopReason } : {}),
+      ...(run.stopKind ? { stopKind: run.stopKind } : {}),
+      ...(run.verificacao ? { verificacao: run.verificacao } : {}),
       ...(run.endedAt ? { endedAt: run.endedAt } : {}),
     };
     const def = this.defOf(b);
+    const abrirCartaoConferencia = (ver: NonNullable<RunInfo["verificacao"]>) => {
+      const mid = `conf-${randomUUID()}`;
+      const c = montarCartaoConferencia({ id: mid, benchId: bid, benchName: b.name, verificacao: ver });
+      const errCard = validarCartao(c.ask);
+      if (errCard) throw new ProjectError(errCard, 500);
+      this.saveMessage(pid, { id: mid, from: "ai", bench: bid, ts: this.now(), t: c.texto, ask: c.ask });
+      this.setBenchPending(pid, bid, { q: c.ask.q, opts: c.ask.opts, kind: c.ask.kind, ref: mid });
+    };
+    const abrirCartaoParada = (kind: NonNullable<RunInfo["stopKind"]>) => {
+      const mid = `parada-${randomUUID()}`;
+      const c = montarCartaoParada({
+        id: mid,
+        benchId: bid,
+        benchName: b.name,
+        stopKind: kind,
+        stopReason: run.stopReason,
+        custo: fmtUsd(run.totalUsd),
+        arquivos: b.files,
+      });
+      const errCard = validarCartao(c.ask);
+      if (errCard) throw new ProjectError(errCard, 500);
+      this.saveMessage(pid, { id: mid, from: "ai", bench: bid, ts: this.now(), t: c.texto, ask: c.ask });
+      this.setBenchPending(pid, bid, { q: c.ask.q, opts: c.ask.opts, kind: c.ask.kind, ref: mid });
+    };
+
+    // INC-04: check esgotado falhando nunca aprova, não marca etapas e não avisa o chefe antes da decisão do usuário
+    if (run.status === "done" && run.verificacao?.veredito === "fail") {
+      delete b.semAlteracoes;
+      b.state = "waiting";
+      b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" || a.state === "done" ? { ...a, state: "waiting", task: "Conferência não passou" } : a));
+      this.saveBench(pid, b);
+      abrirCartaoConferencia(run.verificacao);
+      this.touch(pid);
+      return;
+    }
+
     if (def && temFases(def) && b.fase?.passo) {
       // descoberta em fases: o passo acabou; o próximo é outro passo, o cartão da fase, a resposta do usuário ou parar
       delete b.semAlteracoes;
@@ -1995,27 +3634,92 @@ export class ProjectManager {
       if (run.status !== "done" && !passo.perguntou && !passo.concluiu) {
         // parou antes de entregar: a próxima execução deste passo continua de onde esta parou (os arquivos ficaram)
         passo.interrompido = run.stopReason || "parou antes de entregar";
-        if (parouPorTurnos(run.stopReason) && (passo.retomadas ?? 0) < MAX_RETOMADAS) {
-          // limite de turnos no meio do trabalho: o app continua sozinho uma vez, em vez de deixar a bancada parada
+        const kind = run.stopKind ?? (run.status === "interrupted" ? "user" : "error");
+        if (podeRetomarAutomaticamente(kind, passo.retomadas ?? 0, MAX_RETOMADAS)) {
           passo.retomadas = (passo.retomadas ?? 0) + 1;
           live.saidas.delete(bid);
           b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "done", task: "Continuando de onde parou" } : a));
           this.saveBench(pid, b);
-          this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `O agente ${passo.agente} da bancada chegou ao limite de turnos antes de entregar. Continuando de onde parou: o que já foi feito fica.` });
+          const msgRetomada =
+            kind === "maxTurns"
+              ? `O agente ${passo.agente} da bancada chegou ao limite de turnos antes de entregar. Continuando de onde parou: o que já foi feito fica.`
+              : `O agente ${passo.agente} da bancada parou antes de entregar (${run.stopReason ?? kind}). Continuando de onde parou: o que já foi feito fica.`;
+          this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: msgRetomada });
           this.encadear(pid, bid, { ...passo });
+          this.touch(pid);
+          return;
+        }
+        // INC-21: parada sem retomada automática (ex.: usd, repeat, erro, 2º limite) abre cartão de parada (salvo Parar do usuário)
+        if (kind !== "user") {
+          live.saidas.delete(bid);
+          b.state = "waiting";
+          b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" || a.state === "done" ? { ...a, state: "waiting", task: "Parado: aguardando decisão" } : a));
+          this.saveBench(pid, b);
+          abrirCartaoParada(kind);
           this.touch(pid);
           return;
         }
       }
       const d = this.depoisDoPassoDaFase(pid, bid, def, b, run);
+      if (d.acao === "avancar") {
+        // DESC-01a / DESC-02a: fase com cartao: false posta resumo na conversa e avança sem bloquear o usuário
+        delete b.pending;
+        this.saveMessage(pid, {
+          id: randomUUID(),
+          from: "ai",
+          bench: bid,
+          ts: this.now(),
+          t: `${b.name} · ${faseDe(def, d.fase)?.nome ?? d.fase}: ${clip(d.resumo, 1600)}`,
+        });
+        if (d.fim) {
+          const semAltTotal = semAlteracoes && b.files.length === 0;
+          if (semAltTotal) {
+            b.semAlteracoes = true;
+            if (b.lastRun) b.lastRun = { ...b.lastRun, reason: "concluída sem alterações" };
+          }
+          b.state = "done";
+          b.agents = b.agents.map((a) => ({ ...a, state: "done", task: semAltTotal ? "Concluído sem alterações" : "Concluído" }));
+          this.saveBench(pid, b);
+          if (semAltTotal) {
+            this.saveMessage(pid, {
+              id: randomUUID(),
+              from: "ai",
+              system: true,
+              bench: bid,
+              t: `${b.name}: concluída sem alterações (nenhum arquivo foi gravado na pasta do projeto).`,
+              ts: this.now(),
+            });
+          }
+          this.sincronizarPlanoDaBancada(pid, bid);
+          this.atualizarContratosDaBancada(pid, bid, def);
+          this.registrarSinaisPosExecucao(pid, bid, def, b);
+          this.touch(pid);
+          this.iniciarProximaNaFila(pid);
+          queueMicrotask(() => this.avisarChefe(pid, bid, semAltTotal ? "Ela terminou sem gravar arquivos." : `Todas as fases concluídas; o plano está em ${planoDe(def)}.`));
+          return;
+        }
+        b.state = "running";
+        b.agents = b.agents.map((a) => ({ ...a, state: "done", task: "Passando para a próxima fase" }));
+        this.saveBench(pid, b);
+        if (d.proximo) this.encadear(pid, bid, d.proximo);
+        this.touch(pid);
+        return;
+      }
       const espera = d.acao === "esperar" || d.acao === "cartao";
       if (!espera) delete b.pending;
       b.state = d.acao === "parar" ? "idle" : d.acao === "rodar" ? "running" : "waiting";
       const task = d.acao === "parar" ? "Parado" : d.acao === "rodar" ? "Passando para o próximo passo" : "Aguardando sua resposta";
       b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" || a.state === "done" ? { ...a, state: d.acao === "rodar" ? "done" : espera ? "waiting" : "idle", task } : a));
       this.saveBench(pid, b);
-      if (d.acao === "cartao") this.cartaoDaFase(pid, bid, def, d.fase, d.resumo, d.parecer);
+      if (d.acao === "cartao") {
+        this.cartaoDaFase(pid, bid, def, d.fase, d.resumo, d.parecer, {
+          ...(d.veredito ? { veredito: d.veredito } : {}),
+          ...(d.avisos?.length ? { avisos: d.avisos } : {}),
+          ...(d.temReprovadas ? { temReprovadas: true } : {}),
+        });
+      }
       if (d.acao === "rodar") this.encadear(pid, bid, d.passo);
+      if (d.acao === "parar" || d.acao === "esperar" || d.acao === "cartao") this.iniciarProximaNaFila(pid);
       this.touch(pid);
       return;
     }
@@ -2023,10 +3727,138 @@ export class ProjectManager {
     if (semAlteracoes) b.semAlteracoes = true;
     else delete b.semAlteracoes;
     if (run.status === "done") {
+      live.retomadas.delete(bid);
       b.state = "done";
       b.steps = b.steps.map((s) => ({ ...s, done: true }));
-    } else b.state = "idle";
-    if (run.status === "done") queueMicrotask(() => this.avisarChefe(pid, bid, semAlteracoes ? "Ela terminou sem gravar arquivos." : ""));
+      // EXEC-06 + CONT-04: grava evidência e handoff validado por código + plano/entregas/<bid>.md
+      const livro = this.evidencias.get(`${pid}:${bid}`);
+      const resEv = livro?.resumir();
+      if (resEv) b.ultimaEvidencia = resEv.linhaResumo;
+      const pendHandoff = this.handoffsPendentes.get(`${pid}:${bid}`);
+      this.handoffsPendentes.delete(`${pid}:${bid}`);
+      let handoffSalvo: HandoffRegistro | undefined;
+      if (pendHandoff || !semAlteracoes) {
+        const verificacoesPos = livro
+          ? livro
+              .listar()
+              .filter((e) => e.tipo === "verificacao")
+              .map((e) => ({ comando: e.comando ?? "", resultado: e.resultado, ultimaLinha: e.ultimaLinha }))
+          : [];
+        const bruto: HandoffRegistro = {
+          id: `ho-${randomUUID().slice(0, 8)}`,
+          projeto: pid,
+          bancada: bid,
+          resumo: semAlteracoes ? "Concluída sem alterações." : `Entrega da bancada ${b.name}.`,
+          entregue: pendHandoff?.entregue ?? b.files.slice(-10).map((f) => ({ item: f, evidencia: { tipo: "arquivo" as const, ref: f } })),
+          pendente: pendHandoff?.pendente ?? [],
+          naoFuncionou: pendHandoff?.naoFuncionou ?? [],
+          aprendido: pendHandoff?.aprendido ?? [],
+          arquivos: [...b.files],
+          verificacoes: verificacoesPos,
+          suposicoes: this.decisoes.listar(pid, { status: "ativa", tipo: "suposicao", bancada: bid }).map((s) => s.texto),
+          artefatos: this.artefatos.lista(pid).filter((a) => a.benchId === bid).map((a) => a.id),
+          custoUsd: run.totalUsd,
+          status: "ativo",
+          semRelatorio: !pendHandoff,
+          at: this.now(),
+        };
+        const val = validarHandoff(bruto, { arquivosDiff: b.files, verificacoesPosEdicao: verificacoesPos });
+        handoffSalvo = val.handoffValidado;
+        this.handoffs.salvar(handoffSalvo);
+        b.ultimoHandoffId = handoffSalvo.id;
+        try {
+          const entDir = join(this.dirOf(r), "plano", "entregas");
+          mkdirSync(entDir, { recursive: true });
+          writeFileSync(join(entDir, `${bid}.md`), renderizarHandoffMarkdown(handoffSalvo), "utf8");
+        } catch {
+          /* best-effort */
+        }
+      }
+      // VERI-14a: checagem cruzada leve de rotas do front x OpenAPI (aviso não bloqueante)
+      if (bid === "front-end" || bid === "interface" || bid === "api") {
+        try {
+          const rotas = verificarRotasFrontApi(this.dirOf(r));
+          if (rotas.aplicavel && rotas.divergencias.length) {
+            const lista = rotas.divergencias.slice(0, 5).map((d) => `\`${d.caminho}\` (${d.arquivo}:${d.linha})`).join(", ");
+            this.saveMessage(pid, {
+              id: randomUUID(),
+              from: "ai",
+              system: true,
+              bench: bid,
+              ts: this.now(),
+              t: `Aviso de contrato (front × API): ${rotas.divergencias.length} rota(s) chamadas no front não constam no OpenAPI: ${lista}.`,
+            });
+          }
+        } catch {
+          /* best-effort */
+        }
+      }
+      // CONT-06: atualiza artefatos produzidos e notifica consumidoras afetadas
+      if (def) this.atualizarContratosDaBancada(pid, bid, def);
+      // CONT-10: verifica se algum arquivo alterado (inclusive via bash) viola zona de exclusão ativa
+      const regrasExcl = extrairZonaExclusao(this.decisoes.listar(pid));
+      if (regrasExcl.length && b.files.length) {
+        const violacoes = b.files
+          .map((arq) => ({ arq, regra: verificarZonaExclusao(arq, regrasExcl) }))
+          .filter((x) => !!x.regra);
+        if (violacoes.length) {
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            bench: bid,
+            ts: this.now(),
+            t: `Pendência bloqueante (zona de exclusão): ${violacoes.map((v) => `\`${v.arq}\` (${v.regra!.motivo})`).join("; ")}.`,
+          });
+        }
+      }
+      // CONT-14 + CONT-19: grava observações derivadas e roda verificações do mapa de código no fim da bancada
+      if (def) this.registrarSinaisPosExecucao(pid, bid, def, b, handoffSalvo);
+      // CHEF-17: grava estado paralelo do snapshot para restauração coerente
+      if (snap.ok) this.salvarEstadoSnapshot(pid, snap.id);
+      this.iniciarProximaNaFila(pid);
+      const detalheAviso = semAlteracoes
+        ? "Ela terminou sem gravar arquivos."
+        : !run.verificacao || run.verificacao.veredito === "inconclusive"
+          ? "Sem prova executável de verificação."
+          : "";
+      queueMicrotask(() => this.avisarChefe(pid, bid, detalheAviso, { ...(handoffSalvo ? { handoff: handoffSalvo } : {}) }));
+    } else {
+      const kind = run.stopKind ?? (run.status === "interrupted" ? "user" : "error");
+      const ret = live.retomadas.get(bid) ?? 0;
+      // CONT-16: recomeço em fronteira de contexto só ocorre quando há handoff válido
+      const podeRetomar =
+        kind === "contexto"
+          ? podeRecomecarNaFronteira({
+              stopKind: kind,
+              temHandoffValido: !!this.handoffs.ultimo(pid, bid),
+              recomecosJaFeitos: ret,
+              maxRecomecos: MAX_RETOMADAS,
+            })
+          : podeRetomarAutomaticamente(kind, ret, MAX_RETOMADAS);
+      if (podeRetomar) {
+        live.retomadas.set(bid, ret + 1);
+        b.state = "running";
+        b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "done", task: "Continuando de onde parou" } : a));
+        this.saveBench(pid, b);
+        this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, ts: this.now(), t: `${b.name} parou antes de concluir (${run.stopReason ?? kind}). Continuando de onde parou: o que já foi gravado fica.` });
+        setTimeout(() => {
+          this.startBench(pid, bid, "Continue de onde a execução anterior parou; o que já foi gravado continua na pasta.", { peloChefe: b.peloChefe }).catch(() => {});
+        }, 0);
+        this.touch(pid);
+        return;
+      }
+      live.retomadas.delete(bid);
+      if (kind !== "user") {
+        b.state = "waiting";
+        b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: "waiting", task: "Parado: aguardando decisão" } : a));
+        this.saveBench(pid, b);
+        abrirCartaoParada(kind);
+        this.touch(pid);
+        return;
+      }
+      b.state = "idle";
+    }
     const fim = run.status === "done" ? (semAlteracoes ? "Concluído sem alterações" : "Concluído") : "Parado";
     b.agents = b.agents.map((a) => (a.state === "working" || a.state === "waiting" ? { ...a, state: run.status === "done" ? "done" : "idle", task: fim } : a.state === "done" && semAlteracoes ? { ...a, task: fim } : a));
     this.saveBench(pid, b);
@@ -2168,9 +4000,34 @@ export class ProjectManager {
     if (!ask.opts.includes(answer)) throw new ProjectError(`resposta fora das opções: ${ask.opts.join(", ")}`);
     if (ask.kind === "proposal") return this.config.decidirCartao(pid, ask.ref ?? "", answer, { explicita: !!body.messageId });
     const live = this.live(pid);
+    // CHEF-21: tabela de despacho de cartões pós-execução (válida com ou sem fases)
+    if (ask.kind === "parada" || ask.kind === "conferencia" || ask.kind === "portao" || ask.kind === "verificacao") {
+      return this.decidirCartaoPosExecucao(pid, m, answer, texto);
+    }
     if (ask.kind === "approval") {
       const s = ask.bench ? live.benches.get(ask.bench)?.session : live.chat?.session;
-      if (!s?.decide(answer === "Aprovar" ? { kind: "approve" } : { kind: "reject" })) throw new ProjectError("essa aprovação não está mais aberta", 409);
+      if (answer === OPC_PEDIR_AJUSTE_PLANO) {
+        if (texto) {
+          if (!s?.decide({ kind: "revise", feedback: texto })) throw new ProjectError("essa aprovação não está mais aberta", 409);
+        } else {
+          if (!s?.pedirAjusteAprovacao()) throw new ProjectError("essa aprovação não está mais aberta", 409);
+          const cur = this.o.projects.getMessage(pid, m.id) ?? m;
+          cur.ask = { ...cur.ask!, picked: answer, pending: false };
+          this.saveMessage(pid, cur);
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            ts: this.now(),
+            ...(ask.bench ? { bench: ask.bench } : {}),
+            t: "Escreva no chat o que você quer ajustar no plano; a próxima mensagem vai direto para refazer o plano.",
+          });
+          this.touch(pid);
+          return { ok: true, recorded: { ...(ask.bench ? { bench: ask.bench } : {}), q: ask.q, a: answer }, aguardandoAjuste: true };
+        }
+      } else {
+        if (!s?.decide(answer === OPC_APROVAR_PLANO ? { kind: "approve" } : { kind: "reject" })) throw new ProjectError("essa aprovação não está mais aberta", 409);
+      }
     } else if (ask.kind === "permission") {
       const s = ask.bench ? live.benches.get(ask.bench)?.session : live.chat?.session;
       if (!ask.ref || !s?.answerPermission(ask.ref, answer === "Permitir")) throw new ProjectError("esse pedido de permissão não está mais aberto", 409);
@@ -2184,21 +4041,194 @@ export class ProjectManager {
       const run = ask.runs?.[ask.opts.indexOf(answer)] ?? answer;
       return this.send(pid, run);
     }
-    const decision = { q: ask.q, a: answer, at: this.now() };
     const where = ask.bench ?? bid;
-    if (where) {
-      const b = this.bench(pid, where);
-      b.decisions.push(decision);
-      this.saveBench(pid, b);
+    // INC-36: aprovações de plano e permissões vão para `aprovacoes`, não poluem `decisions`
+    if (ask.kind === "approval" || ask.kind === "permission") {
+      const reg = { q: ask.q, a: answer, kind: ask.kind, ...(where ? { bench: where } : {}), at: this.now() };
+      if (where) {
+        const b = this.bench(pid, where);
+        b.aprovacoes = [...(b.aprovacoes ?? []), { q: reg.q, a: reg.a, kind: reg.kind, at: reg.at }];
+        this.saveBench(pid, b);
+      } else {
+        r.aprovacoes = [...(r.aprovacoes ?? []), reg];
+        this.o.projects.updateProject(r);
+      }
     } else {
-      r.decisions.push(decision);
-      this.o.projects.updateProject(r);
+      const decision = { q: ask.q, a: answer, at: this.now() };
+      if (where) {
+        const b = this.bench(pid, where);
+        b.decisions.push(decision);
+        this.saveBench(pid, b);
+      } else {
+        r.decisions.push(decision);
+        this.o.projects.updateProject(r);
+      }
     }
     const name = where ? this.bench(pid, where).name : r.name;
     this.saveMessage(pid, { id: randomUUID(), from: "ai", t: `Anotado: ${answer}. Guardei a decisão em ${name}.`, ts: this.now(), ...(where ? { bench: where } : {}) });
     this.activate(r);
     this.touch(pid);
     return { ok: true, recorded: { ...(where ? { bench: where } : {}), q: ask.q, a: answer } };
+  }
+
+  /**
+   * Despacho unificado de cartões pós-execução (CHEF-21: `parada`, `conferencia`, `portao`, `verificacao`),
+   * válido para bancadas com ou sem fases e sobrevive ao reinício do app.
+   */
+  private decidirCartaoPosExecucao(pid: string, m: ProjectMessage, answer: string, texto: string) {
+    const ask = m.ask!;
+    const bid = ask.bench;
+    const cur = this.o.projects.getMessage(pid, m.id) ?? m;
+    cur.ask = { ...cur.ask!, picked: answer, pending: false, ...(texto ? { texto } : {}) };
+    this.saveMessage(pid, cur);
+    const r = this.row(pid);
+    const b = bid ? this.bench(pid, bid) : undefined;
+    if (b) {
+      delete b.pending;
+      b.aprovacoes = [...(b.aprovacoes ?? []), { q: clip(ask.q, 300), a: clip(answer, 300), kind: ask.kind, at: this.now() }];
+    } else {
+      r.aprovacoes = [...(r.aprovacoes ?? []), { q: clip(ask.q, 300), a: clip(answer, 300), kind: ask.kind, at: this.now() }];
+      this.o.projects.updateProject(r);
+    }
+
+    if (ask.kind === "parada" && b) {
+      if (answer === OPC_CONTINUAR) {
+        b.state = "idle";
+        this.saveBench(pid, b);
+        const def = this.defOf(b);
+        if (def && temFases(def) && b.fase?.passo) {
+          this.encadear(pid, b.id, { ...b.fase.passo, retomadas: 0 }, texto || "");
+        } else {
+          const pedido = texto || "Continue de onde a execução anterior parou; o que já foi gravado continua na pasta.";
+          setTimeout(() => {
+            this.startBench(pid, b.id, pedido, { peloChefe: b.peloChefe }).catch(() => {});
+          }, 0);
+        }
+      } else {
+        b.state = "idle";
+        b.agents = b.agents.map((a) => ({ ...a, state: "idle", task: "Parado" }));
+        this.saveBench(pid, b);
+      }
+    } else if (ask.kind === "conferencia" && b) {
+      if (answer === OPC_PEDIR_CORRECAO) {
+        b.state = "idle";
+        this.saveBench(pid, b);
+        const detalhe = ask.detalhe ? `\n\nSaída do erro:\n${clip(ask.detalhe, 1500)}` : "";
+        const pedido = `A conferência automática (\`${ask.comando ?? "verificação"}\`) falhou. Corrija a causa e confirme que passa.${texto ? `\nNota do usuário: ${texto}` : ""}${detalhe}`;
+        const def = this.defOf(b);
+        if (def && temFases(def) && b.fase?.passo) {
+          this.encadear(pid, b.id, { ...b.fase.passo, rodada: 0 }, pedido);
+        } else {
+          setTimeout(() => {
+            this.startBench(pid, b.id, pedido, { peloChefe: b.peloChefe }).catch(() => {});
+          }, 0);
+        }
+      } else {
+        // OPC_ACEITAR_ASSIM: usuário aceitou explicitamente mesmo com conferência falha
+        b.state = "done";
+        b.steps = b.steps.map((s) => ({ ...s, done: true }));
+        b.agents = b.agents.map((a) => ({ ...a, state: "done", task: "Aceito com pendência" }));
+        this.saveBench(pid, b);
+        queueMicrotask(() => this.avisarChefe(pid, b.id, "O usuário aceitou a entrega mesmo com a conferência automática falhando."));
+      }
+    } else if (ask.kind === "verificacao") {
+      const mapaNivel: Record<string, NivelVerificacao> = {
+        econômica: "economica",
+        economica: "economica",
+        equilibrada: "equilibrada",
+        forte: "forte",
+      };
+      const nv = mapaNivel[answer.toLowerCase()] ?? "equilibrada";
+      this.setVerificacao(pid, nv);
+      if (b && b.state === "waiting") {
+        b.state = "idle";
+        this.saveBench(pid, b);
+      }
+      this.saveMessage(pid, { id: randomUUID(), from: "ai", ts: this.now(), t: `Nível de verificação definido como **${politicaDe(nv).rotulo}**. Você pode trocar no painel do projeto a qualquer momento.` });
+    } else if (ask.kind === "portao") {
+      if (ask.ref === "confiar-pasta") {
+        // CHEF-22: confirmação explícita de confiança na pasta existente aberta
+        if (answer === "Confiar nesta pasta") {
+          this.confiarPasta(pid);
+        } else {
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            ts: this.now(),
+            t: "Pasta mantida em modo somente leitura. Nenhum arquivo será alterado nem comando executado até você confirmar confiança.",
+          });
+        }
+      } else if (ask.entrega) {
+        // CHEF-19: cartão único de Entrega
+        if (answer === OPC_GERAR_VERSAO || answer === OPC_PUBLICAR) {
+          r.entregueEm = this.now();
+          const cEnt = this.avaliarCicloAtual(r, this.o.projects.benches(pid));
+          r.ciclo = { etapa: cEnt.etapa, faltas: cEnt.falta };
+          r.updatedAt = this.now();
+          this.o.projects.updateProject(r);
+          this.decisoes.registrar({
+            projeto: pid,
+            tema: "criterio-pronto",
+            texto: answer === OPC_PUBLICAR ? "Entrega finalizada para publicação." : "Versão de entrega gerada após conferência completa.",
+            tipo: "decisao",
+            origem: "usuario",
+            at: this.now(),
+          });
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            ts: this.now(),
+            t:
+              answer === OPC_PUBLICAR
+                ? `${r.name} marcado como **entregue** e pronto para publicação. Use o painel Git ou a bancada Publicação para concluir o envio.`
+                : `${r.name} marcado como **entregue**. Você pode criar o commit/tag da versão pelo painel Git do projeto.`,
+          });
+        } else if (answer === OPC_RESOLVER_ENTREGA) {
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            ts: this.now(),
+            t: `Pendências da entrega mantidas abertas para resolução${texto ? `: ${texto}` : ""}.`,
+          });
+        } else if (answer === OPC_MANTER_COMO_ESTA) {
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            ts: this.now(),
+            t: "Mantido como está. Nada foi apagado nem alterado.",
+          });
+        }
+      } else if (ask.caminho === "direto") {
+        const info = this.diretoSnapshots.get(m.id);
+        this.diretoSnapshots.delete(m.id);
+        if (answer === OPC_DESFAZER && info && (info.benchId || bid)) {
+          void this.restoreBench(pid, info.benchId ?? bid!, info.snapshotId).catch(() => {});
+        }
+      } else if (b) {
+        if (answer === OPC_RESOLVER_BANCADA) {
+          b.state = "idle";
+          this.saveBench(pid, b);
+          const pedido = `Resolva as pendências apontadas antes de seguir: ${ask.detalhe ?? "confira o último handoff"}.${texto ? `\nNota do usuário: ${texto}` : ""}`;
+          setTimeout(() => {
+            this.startBench(pid, b.id, pedido, { peloChefe: b.peloChefe }).catch(() => {});
+          }, 0);
+        } else {
+          // OPC_SEGUIR_ASSIM
+          b.state = "done";
+          this.saveBench(pid, b);
+          queueMicrotask(() => this.avisarChefe(pid, b.id, "O usuário escolheu seguir mesmo com pendências.", { forcar: true }));
+        }
+      }
+    } else if (b) {
+      b.state = "idle";
+      this.saveBench(pid, b);
+    }
+
+    this.activate(this.row(pid));
+    this.touch(pid);
+    return { ok: true, recorded: { ...(bid ? { bench: bid } : {}), q: ask.q, a: answer } };
   }
 
   /**
@@ -2232,6 +4262,64 @@ export class ProjectManager {
       }
     }
     const b = this.bench(pid, bid);
+    // CONT-06 + CHEF-09: verifica se a fase alvo depende de contrato ainda não produzido (ex.: Front-end em `elementos` espera `openapi-spec`)
+    const benchesAntes = this.o.projects.benches(pid);
+    const prontasCheck = proximasProntas(benchesAntes, this.defsMap(benchesAntes), this.contratos.listar(pid));
+    const espContrato = prontasCheck.esperandoContrato[bid];
+    if (espContrato && !opts.passo?.tarefa) {
+      b.esperandoContrato = espContrato;
+      this.saveBench(pid, b);
+      this.saveMessage(pid, {
+        id: randomUUID(),
+        from: "ai",
+        system: true,
+        bench: bid,
+        ts: this.now(),
+        t: `${b.name} está ${espContrato.rotulo.toLowerCase()} (\`${espContrato.contratoId}\`) antes de avançar.`,
+      });
+      this.touch(pid);
+      return { ok: true, bench: benchView(b), waiting: true, esperandoContrato: espContrato };
+    }
+    if (b.esperandoContrato) {
+      delete b.esperandoContrato;
+      this.saveBench(pid, b);
+    }
+    // Registra consumo dos contratos já disponíveis usados por esta bancada
+    for (const cons of def.consome ?? []) {
+      if (this.contratos.obter(pid, cons.id)) {
+        this.contratos.registrarConsumo(pid, cons.id, bid);
+      }
+    }
+    // CHEF-11: no máximo uma bancada escrevendo código por vez no projeto; a segunda entra na fila visível
+    if (!encadeado && this.ehPassoDeCodigo(def, passo)) {
+      const outra = benchesAntes.find((x) => {
+        if (x.id === bid || x.state !== "running") return false;
+        const dx = this.defOf(x);
+        return !!dx && this.ehPassoDeCodigo(dx, x.fase?.passo);
+      });
+      if (outra) {
+        const pedidoFila = typeof task === "string" ? task.trim() : "";
+        b.state = "waiting";
+        b.naFila = {
+          motivo: `Começa quando ${outra.name} terminar`,
+          aposBancada: outra.id,
+          ...(pedidoFila ? { pedido: pedidoFila } : {}),
+        };
+        if (opts.peloChefe) b.peloChefe = true;
+        this.saveBench(pid, b);
+        this.saveMessage(pid, {
+          id: randomUUID(),
+          from: "ai",
+          system: true,
+          bench: bid,
+          ts: this.now(),
+          t: `${b.name} entrou na fila de código: começa sozinha quando ${outra.name} terminar.`,
+        });
+        this.touch(pid);
+        return { ok: true, queued: true, bench: benchView(b) };
+      }
+    }
+    delete b.naFila;
 
     // marca antes de esperar o snapshot: dois pedidos seguidos não começam duas execuções
     const prev = { state: b.state, agents: b.agents, steps: b.steps };
@@ -2270,7 +4358,7 @@ export class ProjectManager {
     let snap: Awaited<ReturnType<typeof createSnapshot>>;
     try {
       ensureGitignore(dir);
-      snap = await createSnapshot(dir, `antes: bancada ${bid}`);
+      snap = await this.snap.create(dir, `antes: bancada ${bid}`);
     } catch {
       live.starting.delete(bid);
       return undo("pasta do projeto ausente: ela foi apagada ou movida");
@@ -2283,17 +4371,48 @@ export class ProjectManager {
     if (live.restoring) return undo("restaurando um snapshot do projeto: tente de novo em instantes");
     if (!existsSync(dir)) return undo("pasta do projeto ausente: ela foi apagada ou movida");
     const extra = typeof task === "string" ? task.trim() : "";
-    const text = passo ? this.pedidoDaFase(r, def, this.bench(pid, bid), passo, extra) : benchTask(r, def, b, extra);
+    let pacoteTexto: string | undefined;
+    if (passo?.tipo === "verificar") {
+      const refSnap = live.antes.get(bid) ?? b.snapshots[b.snapshots.length - 1]?.id;
+      if (refSnap) {
+        const pkt = await pacoteDeRevisao(dir, refSnap, undefined, { diffFn: this.snap.diff ?? diffSnapshot }).catch(() => ({ ok: false as const, motivo: "sem-git" as const }));
+        if (pkt.ok && pkt.arquivos.length > 0) {
+          const cab = `Arquivos alterados (${pkt.arquivos.length}): ${pkt.arquivos.map((f) => `${f.status} ${f.path}`).slice(0, 40).join(", ")}`;
+          const corte = pkt.cortado
+            ? `\nDiff truncado no limite de 40 mil caracteres; omitidos: ${pkt.arquivosOmitidos.join(", ")}.${pkt.caminhoExcedente ? ` Completo em \`${pkt.caminhoExcedente}\`.` : ""}`
+            : "";
+          pacoteTexto = `${cab}${corte}\n\n${pkt.diffSeguro}`;
+          const conteudoPorArquivo: Record<string, string> = {};
+          for (const arq of pkt.arquivos) {
+            try {
+              const abs = join(dir, arq.path);
+              if (existsSync(abs)) conteudoPorArquivo[arq.path] = readFileSync(abs, "utf8");
+            } catch {
+              /* ok */
+            }
+          }
+          this.pacotesAtivos.set(`${pid}:${bid}`, {
+            arquivosNoPacote: pkt.arquivos.map((x) => x.path),
+            conteudoPorArquivo,
+            diff: pkt.diffSeguro,
+          });
+        }
+      }
+    }
+    const text = passo ? this.pedidoDaFase(r, def, this.bench(pid, bid), passo, extra, pacoteTexto) : benchTask(r, def, b, extra);
     let ok = false;
     try {
-      ok = this.benchSession(pid, bid, def, passo?.agente).startTask(text);
+      ok = this.benchSession(pid, bid, def, passo?.agente, pacoteTexto ? { maxTurns: 8 } : undefined).startTask(text);
     } catch (e) {
       ok = false;
       this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: bid, t: `Não consegui iniciar ${b.name}: ${e instanceof Error ? e.message : String(e)}`, ts: this.now() });
     }
     const cur = this.bench(pid, bid);
     if (snap.ok) cur.snapshots = [...cur.snapshots, { id: snap.id, label: snap.label, at: this.now() }].slice(-20);
-    if (snap.ok) live.antes.set(bid, snap.id);
+    if (snap.ok) {
+      live.antes.set(bid, snap.id);
+      this.salvarEstadoSnapshot(pid, snap.id);
+    }
     else live.antes.delete(bid);
     if (!ok) {
       cur.state = prev.state;
@@ -2327,33 +4446,52 @@ export class ProjectManager {
     l.restoring = true;
     try {
       const dir = this.dirOf(r);
-      const backup = await createSnapshot(dir, `antes de restaurar: ${snap.label}`);
-      const res = await restoreSnapshot(dir, snap.id);
+      const backup = await this.snap.create(dir, `antes de restaurar: ${snap.label}`);
+      const res = await this.snap.restore(dir, snap.id);
       if (!res.ok) throw new ProjectError("não consegui restaurar o snapshot", 500);
       ensureGitignore(dir);
-      // o disco voltou: arquivos de cada bancada = os que ainda existem; a bancada restaurada deixa de estar concluída
+      // CHEF-17: restaura o estado coerente das bancadas e handoffs gravado em .armes/estado/<snapId>.json (mantendo decisões do usuário)
+      const afetadas: string[] = [];
+      const estadoSnap = this.lerEstadoSnapshot(pid, snap.id);
       for (const x of this.o.projects.benches(pid)) {
         const files = x.files.filter((f) => existsSync(join(dir, f)));
-        if (x.id === bid || files.length !== x.files.length) {
-          x.files = files;
-          if (x.id !== bid) this.saveBench(pid, x);
+        const salvo = estadoSnap?.benches?.[x.id];
+        let mudou = x.id === bid || files.length !== x.files.length;
+        x.files = files;
+        if (salvo) {
+          x.fase = salvo.fase;
+          x.steps = salvo.steps;
+          if (salvo.state !== "running" && salvo.state !== "waiting") x.state = salvo.state;
+          mudou = true;
+          afetadas.push(x.name);
         }
+        if (mudou && x.id !== bid) this.saveBench(pid, x);
+      }
+      if (estadoSnap?.at) {
+        this.handoffs.marcarRevertidosApos(pid, estadoSnap.at);
       }
       const cur = this.bench(pid, bid);
+      const salvoCur = estadoSnap?.benches?.[bid];
       if (backup.ok) cur.snapshots = [...cur.snapshots, { id: backup.id, label: backup.label, at: this.now() }].slice(-20);
       cur.files = cur.files.filter((f) => existsSync(join(dir, f)));
       if (cur.state === "done") cur.state = "idle";
-      cur.steps = cur.steps.map((s) => ({ ...s, done: false }));
+      if (salvoCur) {
+        cur.fase = salvoCur.fase;
+        cur.steps = salvoCur.steps;
+      } else {
+        cur.steps = cur.steps.map((s) => ({ ...s, done: false }));
+      }
       cur.agents = [];
       delete cur.semAlteracoes;
       cur.restaurado = { id: snap.id, label: snap.label, at: this.now() };
       this.saveBench(pid, cur);
+      const notaAfetadas = afetadas.length > 1 ? ` Bancadas sincronizadas: ${listPt(afetadas)}.` : "";
       this.saveMessage(pid, {
         id: randomUUID(),
         from: "ai",
         system: true,
         bench: bid,
-        t: `Restaurei a pasta do projeto para “${snap.label}” (${res.restored} arquivos; ${res.removed} removidos).${backup.ok ? " O estado anterior ficou guardado em “" + backup.label + "”." : ""}`,
+        t: `Restaurei a pasta do projeto para “${snap.label}” (${res.restored} arquivos; ${res.removed} removidos).${notaAfetadas}${backup.ok ? " O estado anterior ficou guardado em “" + backup.label + "”." : ""}`,
         ts: this.now(),
       });
       this.touch(pid, true);
@@ -2363,13 +4501,34 @@ export class ProjectManager {
     }
   }
 
-  /** Parar tudo do projeto: chat e bancadas (o núcleo aborta chamadas, mata o bash e nega permissões abertas). */
+  /** Parar tudo do projeto: chat e bancadas (o núcleo aborta chamadas, mata o bash, fecha cartões pendentes e libera bancadas esperando). */
   stop(pid: string) {
     this.row(pid);
     const live = this.lives.get(pid);
     let discarded = 0;
     for (const t of live?.starting.values() ?? []) t.cancelled = true; // bancada ainda no snapshot de antes: não começa
+    live?.proximo.clear(); // cancela encadeamentos de próxima fase pendentes
     for (const h of [live?.chat, ...(live ? live.benches.values() : [])]) if (h) discarded += h.session.stop().discarded;
+    let changed = false;
+    for (const b of this.o.projects.benches(pid)) {
+      const sessBusy = live?.benches.get(b.id)?.session.isBusy;
+      if ((b.state === "waiting" || b.naFila) && !sessBusy) {
+        b.state = "idle";
+        delete b.pending;
+        delete b.naFila;
+        b.agents = b.agents.map((a) => (a.state === "waiting" || a.state === "working" ? { ...a, state: "idle", task: "Parado" } : a));
+        this.saveBench(pid, b);
+        changed = true;
+      }
+    }
+    for (const m of this.o.projects.messages(pid, 300)) {
+      if (m.ask && !m.ask.picked && m.ask.pending && m.ask.kind !== "menu") {
+        m.ask = { ...m.ask, picked: "—", pending: false };
+        this.saveMessage(pid, m);
+        changed = true;
+      }
+    }
+    if (changed) this.touch(pid);
     return { ok: true, discarded };
   }
 
@@ -2409,28 +4568,939 @@ export class ProjectManager {
       .map((b) => ({ bancada: b.name, status: b.lastRun!.status, ...(b.lastRun!.reason ? { motivo: b.lastRun!.reason } : {}), ...(b.lastRun!.endedAt ? { fim: b.lastRun!.endedAt } : {}) }))
       .sort((a, b) => (b.fim ?? 0) - (a.fim ?? 0))
       .slice(0, 5);
+    const plataformas = r.plataformas ?? plataformasDoTipo(r.kind);
+    const autoInfo = this.autonomiaInfo.get(pid);
+    const supNaoRev = this.decisoes.listar(pid, { status: "ativa", tipo: "suposicao", apenasNaoRevisadas: true }).length;
     const base: Omit<ResumoEstado, "texto"> = {
-      projeto: { id: r.id, nome: r.name, tipo: r.kind, status, arquivado: r.archived, resumo: r.summary },
+      projeto: {
+        id: r.id,
+        nome: r.name,
+        tipo: r.kind,
+        plataformas,
+        designSystemCompartilhado: r.designSystemCompartilhado ?? temDesignSystemCompartilhado(plataformas),
+        verificacao: r.verificacao ?? "equilibrada",
+        status,
+        arquivado: r.archived,
+        resumo: r.summary,
+      },
       chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
       etapas: this.steps(r, benches, status),
-      bancadas: benches.map((b) => ({
-        id: b.id,
-        nome: b.name,
-        estado: b.state,
-        progresso: progress(b),
-        definida: b.definida,
-        agentesTrabalhando: b.agents.filter((a) => a.state === "working").length,
-        ...(b.pending ? { pendente: b.pending.q } : {}),
-        ...(b.lastRun ? { ultimaExecucao: { status: b.lastRun.status, ...(b.lastRun.reason ? { motivo: b.lastRun.reason } : {}), ...(b.lastRun.endedAt ? { fim: b.lastRun.endedAt } : {}) } } : {}),
-      })),
+      bancadas: benches.map((b) => {
+        const ho = this.handoffs.ultimo(pid, b.id);
+        return {
+          id: b.id,
+          nome: b.name,
+          estado: b.state,
+          rotuloEstado: rotuloEstadoBancada(b),
+          progresso: progress(b),
+          definida: b.definida,
+          agentesTrabalhando: b.agents.filter((a) => a.state === "working").length,
+          ...(b.pending ? { pendente: b.pending.q } : {}),
+          ...(ho ? { ultimaEntrega: clip(ho.resumo, 200), pendenciasBloqueantes: ho.pendente.filter((p) => p.bloqueante).length } : {}),
+          ...(b.lastRun ? { ultimaExecucao: { status: b.lastRun.status, ...(b.lastRun.reason ? { motivo: b.lastRun.reason } : {}), ...(b.lastRun.endedAt ? { fim: b.lastRun.endedAt } : {}) } } : {}),
+        };
+      }),
       decisoes,
+      suposicoesNaoRevisadas: supNaoRev,
       pendencias,
       custo: this.cost(r, benches),
       ultimasExecucoes,
+      autonomia: {
+        pausado: this.autonomiaPausada.has(pid),
+        ...(autoInfo?.sigoPara ? { sigoPara: autoInfo.sigoPara } : {}),
+        ...(autoInfo?.motivo ? { motivo: autoInfo.motivo } : {}),
+      },
       ocupado: !!this.lives.get(pid)?.chat?.session.isBusy,
       atualizadoEm: this.now(),
     };
     return { ...base, texto: textoDoResumo(base) };
+  }
+
+  /** Abre o cartão de escolha de nível de verificação (VERI-07b: contagem real do plano, sem LLM). */
+  abrirCartaoNivel(pid: string, benchId?: string) {
+    const r = this.row(pid);
+    const mid = `verif-${randomUUID()}`;
+    const recomendacao = recomendarNivel({ kind: r.kind, plataformas: r.plataformas, resumo: r.summary });
+    const benches = this.o.projects.benches(pid).filter((b) => b.state !== "nao_se_aplica");
+    const planoResumo = benches.map((b) => {
+      const def = this.defOf(b);
+      return {
+        fases: (def?.fases ?? []).map((f) => ({
+          tipo: f.tipo,
+          verificar: !!f.verificar,
+          tarefasCount: (b.fase?.tarefas ?? []).filter((t) => t.fase === f.id).length || 1,
+        })),
+      };
+    });
+    const passadasPagas: Partial<Record<NivelVerificacao, number>> = {
+      economica: contarPassadasPagas(planoResumo, "economica"),
+      equilibrada: contarPassadasPagas(planoResumo, "equilibrada"),
+      forte: contarPassadasPagas(planoResumo, "forte"),
+    };
+    const c = montarCartaoNivel({ id: mid, ...(benchId ? { benchId } : {}), recomendacao, passadasPagas });
+    this.saveMessage(pid, { id: mid, from: "ai", ...(benchId ? { bench: benchId } : {}), ts: this.now(), t: c.texto, ask: c.ask });
+    this.touch(pid);
+    return mid;
+  }
+
+  // ---------------------------------------------------------------- Onda 2: ciclo, contratos, integração, revisão final, entrega e pendências globais
+
+  private defsMap(benches: readonly BenchRow[]): Map<string, BancadaDef> {
+    const m = new Map<string, BancadaDef>();
+    for (const b of benches) {
+      const d = this.defOf(b);
+      if (d) m.set(b.id, d);
+    }
+    return m;
+  }
+
+  private avaliarCicloAtual(r: ProjectRow, benches = this.o.projects.benches(r.id)) {
+    return avaliarCiclo({
+      benches,
+      integracaoOk: !!r.integracaoOk,
+      revisaoFinalOk: !!r.revisaoFinalOk,
+      entregueEm: r.entregueEm,
+    });
+  }
+
+  /** CHEF-04 + CHEF-09: etapa atual do ciclo, o que falta e bancadas prontas vs esperando contrato. */
+  ciclo(pid: string) {
+    const r = this.row(pid);
+    const benches = this.o.projects.benches(pid);
+    const estado = this.avaliarCicloAtual(r, benches);
+    const prontas = proximasProntas(benches, this.defsMap(benches), this.contratos.listar(pid));
+    r.ciclo = { etapa: estado.etapa, faltas: estado.falta };
+    this.o.projects.updateProject(r);
+    return {
+      ...estado,
+      faltas: estado.falta,
+      prontas: prontas.prontas,
+      esperandoContrato: prontas.esperandoContrato,
+      integracaoOk: !!r.integracaoOk,
+      revisaoFinalOk: !!r.revisaoFinalOk,
+      ...(r.entregueEm ? { entregueEm: r.entregueEm } : {}),
+    };
+  }
+
+  /** CONT-06 + VERI-14b: contratos versionados + checagens cruzadas determinísticas entre bancadas (US$ 0). */
+  contratosDoProjeto(pid: string) {
+    const r = this.row(pid);
+    const benches = this.o.projects.benches(pid);
+    const dir = this.dirOf(r);
+    const aplicaveis = benches.filter((b) => b.state !== "nao_se_aplica");
+    const temApi = aplicaveis.some((b) => b.id === "api" || b.def === "api");
+    const temBanco = aplicaveis.some((b) => b.id === "banco-de-dados" || b.def === "banco-de-dados");
+    const temFront = aplicaveis.some((b) => b.id === "front-end" || b.id === "interface" || b.def === "front-end");
+    const arquivosEsperados = aplicaveis.flatMap((b) =>
+      (b.fase?.tarefas ?? [])
+        .filter((t) => estadoDaTarefa(t) === "aprovada" && t.arquivos?.length)
+        .flatMap((t) => t.arquivos!.filter((a) => !a.includes("*")).map((caminho) => ({ bancada: b.id, caminho }))),
+    );
+    const cruzado = verificarContratosCruzados(dir, { temApi, temBanco, temFront, arquivosEsperados });
+    const prontas = proximasProntas(benches, this.defsMap(benches), this.contratos.listar(pid));
+    return {
+      artefatos: this.contratos.listar(pid),
+      cruzado,
+      esperandoContrato: prontas.esperandoContrato,
+    };
+  }
+
+  /** CHEF-18: etapa real de Integração determinística na árvore atual (US$ 0). */
+  async rodarIntegracao(pid: string, opts: { rodarComandos?: boolean } = {}) {
+    const r = this.active(pid);
+    const benches = this.o.projects.benches(pid);
+    const dir = this.dirOf(r);
+    const aplicaveis = benches.filter((b) => b.state !== "nao_se_aplica");
+    const res = await executarIntegracao(dir, {
+      temApi: aplicaveis.some((b) => b.id === "api" || b.def === "api"),
+      temBanco: aplicaveis.some((b) => b.id === "banco-de-dados" || b.def === "banco-de-dados"),
+      temFront: aplicaveis.some((b) => b.id === "front-end" || b.id === "interface" || b.def === "front-end"),
+      rodarComandos: opts.rodarComandos ?? false,
+    });
+    r.integracaoOk = res.ok;
+    if (!res.ok) delete r.revisaoFinalOk;
+    r.ciclo = (() => {
+      const c = this.avaliarCicloAtual(r, benches);
+      return { etapa: c.etapa, faltas: c.falta };
+    })();
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+    this.saveMessage(pid, {
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      ts: this.now(),
+      t: `Integração: ${res.resumo}${res.divergencias.length ? `\n${res.divergencias.slice(0, 6).map((d) => `- [${d.bancadaDona}] ${d.mensagem}`).join("\n")}` : ""}`,
+    });
+    this.touch(pid, true);
+    return { ok: res.ok, integracao: res, ciclo: r.ciclo };
+  }
+
+  /** CHEF-18: etapa real de Revisão Final determinística na árvore toda (US$ 0). */
+  async rodarRevisaoFinal(pid: string, opts: { diffCompleto?: string; rodarComandos?: boolean } = {}) {
+    const r = this.active(pid);
+    const benches = this.o.projects.benches(pid);
+    const dir = this.dirOf(r);
+    const handoffsAtivos = this.handoffs.listar(pid, { apenasAtivos: true });
+    const decs = this.decisoes.listar(pid);
+    const res = await executarRevisaoFinal(dir, {
+      diffCompleto: opts.diffCompleto,
+      handoffsAtivos,
+      decisoes: decs,
+      rodarComandos: opts.rodarComandos ?? false,
+    });
+    r.revisaoFinalOk = res.ok;
+    r.ciclo = (() => {
+      const c = this.avaliarCicloAtual(r, benches);
+      return { etapa: c.etapa, faltas: c.falta };
+    })();
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+    this.saveMessage(pid, {
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      ts: this.now(),
+      t: `Revisão final: ${res.resumo}`,
+    });
+    this.touch(pid, true);
+    return { ok: res.ok, revisaoFinal: res, ciclo: r.ciclo };
+  }
+
+  /** CHEF-19: avalia o Gate de Entrega na árvore atual e opcionalmente abre o cartão único de Entrega. */
+  async avaliarEntrega(pid: string, opts: { abrirCartao?: boolean; rodarComandos?: boolean } = {}) {
+    const r = this.active(pid);
+    const dir = this.dirOf(r);
+    const handoffsAtivos = this.handoffs.listar(pid, { apenasAtivos: true });
+    const decs = this.decisoes.listar(pid);
+    const planoProd = lerPlanoSeguro(dir, "plano/produto.md");
+    const criterios = planoProd ? lerAceites(planoProd).criterios : [];
+    const g0 =
+      opts.rodarComandos === true
+        ? await rodarG0(dir, { comandos: detectarComandos(dir).comandos })
+        : {
+            veredito: "inconclusive" as const,
+            resumo: "verificação estática pronta",
+            bloqueios: [],
+            avisos: [],
+            comandos: [],
+            nivel: r.verificacao ?? ("equilibrada" as const),
+          };
+    const gate = avaliarGateEntrega({
+      dirProjeto: dir,
+      handoffsAtivos,
+      criterios,
+      decisoes: decs,
+      g0,
+    });
+    let cardId: string | undefined;
+    if (opts.abrirCartao) {
+      // CHEF-19: no máximo um cartão de entrega aberto por vez
+      const existente = this.o.projects.messages(pid).find((m) => m.ask && !m.ask.picked && m.ask.entrega);
+      if (existente) {
+        cardId = existente.id;
+      } else {
+        const mid = `entrega-${randomUUID()}`;
+        const c = montarCartaoEntrega({ id: mid, projetoNome: r.name, gate });
+        c.ask.entrega = true;
+        this.saveMessage(pid, { id: mid, from: "ai", ts: this.now(), t: c.texto, ask: c.ask });
+        cardId = mid;
+        this.touch(pid, true);
+      }
+    }
+    return { ok: gate.pronto, gate, ...(cardId ? { cardId } : {}) };
+  }
+
+  /** CHEF-20: consulta determinística de tudo que espera pelo usuário em todos os projetos ativos (0 LLM). */
+  pendenciasGlobais(): PendenciaGlobal[] {
+    const out: PendenciaGlobal[] = [];
+    for (const r of this.o.projects.listProjects()) {
+      if (r.archived) continue;
+      const benches = this.o.projects.benches(r.id);
+      const etapaCiclo = ROTULO_CICLO[this.avaliarCicloAtual(r, benches).etapa] ?? "Em andamento";
+      const msgs = this.o.projects.messages(r.id, 300);
+      for (const m of msgs) {
+        const a = m.ask;
+        if (!a || a.picked || a.kind === "menu") continue;
+        out.push({
+          projetoId: r.id,
+          projetoNome: r.name,
+          etapaCiclo,
+          tipo: a.kind === "parada" || a.kind === "conferencia" ? "parada" : "cartao",
+          ...(a.bench ? { bancada: a.bench } : {}),
+          titulo: a.q,
+          detalhe: a.muda ?? a.detalhe ?? (a.opts.length ? `Opções: ${a.opts.join(" / ")}` : ""),
+          ref: m.id,
+          ts: m.ts,
+        });
+      }
+      for (const b of benches) {
+        if (b.esperandoContrato) {
+          out.push({
+            projetoId: r.id,
+            projetoNome: r.name,
+            etapaCiclo,
+            tipo: "contrato",
+            bancada: b.id,
+            titulo: b.esperandoContrato.rotulo,
+            detalhe: `Contrato ${b.esperandoContrato.contratoId} ainda não foi produzido por ${b.esperandoContrato.produtor}.`,
+            ts: r.updatedAt,
+          });
+        }
+      }
+      const sups = this.decisoes
+        .listar(r.id, { status: "ativa", tipo: "suposicao", apenasNaoRevisadas: true })
+        .filter((d) => d.custoSeErrado === "alto");
+      for (const s of sups) {
+        out.push({
+          projetoId: r.id,
+          projetoNome: r.name,
+          etapaCiclo,
+          tipo: "suposicao_alto_custo",
+          ...(s.bancada ? { bancada: s.bancada } : {}),
+          titulo: `Suposição de alto custo (${s.tema})`,
+          detalhe: s.texto,
+          ref: s.id,
+          ts: s.at,
+        });
+      }
+    }
+    return out.sort((a, b) => b.ts - a.ts);
+  }
+
+  // ---------------------------------------------------------------- Onda 3: abrir pasta, F0, observações, mapa, lições e stocktake
+
+  private tecnicaAtiva(id: string): boolean {
+    const aj = this.o.ajustes;
+    if (!aj) return false;
+    const t = aj.registry.list().find((x) => x.id === id);
+    return !!t && aj.ativa(t);
+  }
+
+  /**
+   * CHEF-22 + DESC-15: abre uma pasta existente com código sem criar README.md nem tocar em `.git`.
+   * Nasce em modo somente leitura (`pastaConfiavel: false`) com cartão de confirmação de confiança.
+   */
+  async openFolder(input: {
+    dir?: unknown;
+    name?: unknown;
+    benches?: unknown;
+    permissionMode?: unknown;
+    verificacao?: unknown;
+    incluirProduto?: unknown;
+  }) {
+    const rawDir = typeof input.dir === "string" ? input.dir.trim() : "";
+    if (!rawDir) throw new ProjectError("informe o caminho da pasta existente (dir)");
+    let inspecao: ReturnType<typeof inspecionarPastaExistente>;
+    try {
+      inspecao = inspecionarPastaExistente(rawDir);
+    } catch (e) {
+      throw new ProjectError(e instanceof Error ? e.message : "não foi possível inspecionar a pasta", 400);
+    }
+
+    const nameRaw = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : inspecao.nome;
+    const name = (nameRaw || inspecao.nome || "Projeto").slice(0, MAX_NAME);
+    const kind = inspecao.kind;
+    const plataformas = inspecao.plataformas;
+    const designSystemCompartilhado = temDesignSystemCompartilhado(plataformas);
+    const permissionMode = this.checkMode(input.permissionMode) ?? this.o.defaultPermissionMode ?? "acceptEdits";
+    let verificacao: NivelVerificacao | undefined;
+    if (input.verificacao !== undefined && input.verificacao !== null) {
+      if (!(NIVEIS_VERIFICACAO as readonly string[]).includes(String(input.verificacao))) {
+        throw new ProjectError(`verificacao inválida: use ${NIVEIS_VERIFICACAO.join(", ")}`);
+      }
+      verificacao = input.verificacao as NivelVerificacao;
+    }
+
+    let escolhidas: string[] | undefined;
+    if (input.benches !== undefined) {
+      if (!Array.isArray(input.benches) || !input.benches.every((x) => typeof x === "string")) {
+        throw new ProjectError("benches precisa ser uma lista de ids da biblioteca");
+      }
+      escolhidas = [...new Set((input.benches as string[]).map((x) => x.trim()).filter(Boolean))];
+      for (const bid of escolhidas) {
+        if (!this.def(bid)) throw new ProjectError(`a bancada ${bid} não está na biblioteca`, 404);
+      }
+    }
+
+    // CHEF-22: adiciona apenas .armes/ e .scratch/ que faltam no .gitignore, sem criar README.md nem mexer em .git
+    const gi = garantirGitignoreExistente(inspecao.dir);
+    // DESC-15: parte determinística do reconhecimento F0 (0 LLM, somente leitura)
+    const rec = reconhecerRepositorio(inspecao.dir);
+
+    const base = slugify(name).slice(0, 48).replace(/-+$/, "") || "projeto";
+    let slug = base;
+    for (let i = 2; this.o.projects.slugTaken(slug); i++) slug = `${base}-${i}`;
+    const t = this.now();
+    const resumoAuto = rec.temManifesto
+      ? `Pasta existente (${rec.linguagens.slice(0, 3).map((l) => l.nome).join(", ") || "código"}; manifestos: ${rec.manifestos.join(", ")}).`
+      : `Pasta existente (${rec.linguagens.slice(0, 3).map((l) => l.nome).join(", ") || "sem manifesto"}).`;
+
+    const row: ProjectRow = {
+      id: `p-${randomUUID().slice(0, 8)}`,
+      slug,
+      name,
+      kind,
+      plataformas,
+      designSystemCompartilhado,
+      ...(verificacao ? { verificacao } : {}),
+      pastaExterna: inspecao.dir,
+      pastaConfiavel: false,
+      reconhecidoEm: t,
+      status: "draft",
+      summary: resumoAuto,
+      createdAt: t,
+      updatedAt: t,
+      archived: false,
+      permissionMode,
+      decisions: [],
+      filesChars: 0,
+      toolsChars: 0,
+    };
+    this.o.projects.insertProject(row);
+
+    const incluirProduto = input.incluirProduto !== false;
+    const doTipo: [string, string, string][] = escolhidas
+      ? escolhidas.map((bid) => {
+          const d = this.def(bid)!;
+          return [d.nome, d.icone, d.id] as [string, string, string];
+        })
+      : bancadasParaPlataformas(plataformas, { incluirProduto });
+    const benches = doTipo.map(([bname, icon, defId]): BenchRow => {
+      const id = slugify(bname);
+      const def = this.def(defId);
+      const own = defId === id;
+      return {
+        id,
+        ...(own ? {} : { def: defId }),
+        name: own ? (def?.nome ?? bname) : bname,
+        short: own ? (def?.nomeCurto ?? bname) : bname,
+        icon: def?.icone ?? icon,
+        definida: !!def,
+        ...(def ? { versao: def.versao } : {}),
+        ...(escolhidas ? { escolhidaPeloUsuario: true } : {}),
+        state: "idle",
+        steps: (def ? def.etapas : ["Planejar", "Executar", "Verificar"]).map((st) => ({ t: st, done: false })),
+        agents: [],
+        decisions: [],
+        files: [],
+        diagrams: [],
+        snapshots: [],
+      };
+    });
+    benches.forEach((b, i) => this.o.projects.saveBench(row.id, i, b));
+
+    // Snapshot inicial no repositório sombra (nunca toca .git do usuário; pula se grande demais)
+    let snapshotInicial: string | undefined;
+    if (!inspecao.grandeDemaisParaSnapshot) {
+      try {
+        const snap = await this.snap.create(inspecao.dir, "inicial: pasta existente aberta");
+        if (snap.ok) snapshotInicial = snap.id;
+      } catch {
+        /* best-effort */
+      }
+    }
+
+    const avisos: string[] = [...inspecao.avisos];
+    if (gi.alterado) {
+      avisos.push(`Acrescentei ${gi.adicionadas.join(" e ")} ao .gitignore para manter snapshots e rascunhos fora do seu git.`);
+    }
+    if (inspecao.temGit) {
+      avisos.push("Seu repositório Git (HEAD, índice e arquivos) permaneceu intacto.");
+    }
+
+    const resumoRec = renderizarReconhecimentoMarkdown(rec, name);
+    const midTrust = `confiar-${randomUUID()}`;
+    const askTrust: Ask = {
+      q: "Confiar nesta pasta para editar arquivos e rodar comandos?",
+      opts: ["Confiar nesta pasta", "Manter só leitura"],
+      picked: null,
+      kind: "portao",
+      ref: "confiar-pasta",
+      pending: true,
+      recomendada: "Confiar nesta pasta",
+      resumo: `Pasta aberta em modo somente leitura (\`${inspecao.dir}\`). Nenhum comando da pasta roda antes da sua confirmação.\n\n${clip(resumoRec, 1200)}`,
+      ...(avisos.length ? { avisos } : {}),
+    };
+    this.saveMessage(row.id, {
+      id: midTrust,
+      from: "ai",
+      ts: t,
+      t: `Abri a pasta existente **${name}** em modo somente leitura. Revise o reconhecimento inicial e confirme se confia nesta pasta antes de liberar edições ou comandos.`,
+      ask: askTrust,
+    });
+
+    this.observacoes.registrar({
+      projectId: row.id,
+      tipo: "discovery",
+      chave: "abertura-pasta-existente",
+      titulo: `Pasta existente aberta (${name})`,
+      fatos: `${inspecao.totalArquivos} arquivo(s); manifestos: ${rec.manifestos.join(", ") || "nenhum"}; linguagens: ${rec.linguagens.slice(0, 4).map((l) => l.nome).join(", ") || "n/a"}.`,
+      dirProjeto: inspecao.dir,
+    });
+
+    return {
+      ok: true,
+      project: this.view(row.id),
+      inspecao,
+      reconhecimento: rec,
+      gitignore: gi,
+      ...(snapshotInicial ? { snapshotInicial } : {}),
+    };
+  }
+
+  /** CHEF-22: confirma confiança na pasta externa, libera o permissionMode real e grava plano/projeto.md se ausente. */
+  confiarPasta(pid: string) {
+    const r = this.active(pid);
+    const dir = this.dirOf(r);
+    r.pastaConfiavel = true;
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+
+    // Fecha cartão de confiança aberto, se existir
+    for (const m of this.o.projects.messages(pid, 200)) {
+      if (m.ask && !m.ask.picked && m.ask.ref === "confiar-pasta") {
+        m.ask = { ...m.ask, picked: "Confiar nesta pasta", pending: false };
+        this.saveMessage(pid, m);
+      }
+    }
+
+    // DESC-15: grava plano/projeto.md determinístico (< 100 linhas) se ainda não existe
+    let planoCriado = false;
+    try {
+      const planoProj = join(dir, "plano", "projeto.md");
+      if (!existsSync(planoProj)) {
+        const rec = reconhecerRepositorio(dir);
+        mkdirSync(join(dir, "plano"), { recursive: true });
+        writeFileSync(planoProj, renderizarReconhecimentoMarkdown(rec, r.name), "utf8");
+        planoCriado = true;
+      }
+    } catch {
+      /* best-effort */
+    }
+
+    // Recria sessões ociosas para adotarem o permissionMode real do projeto
+    const live = this.lives.get(pid);
+    if (live) {
+      if (live.chat) live.chat.stale = true;
+      for (const h of live.benches.values()) h.stale = true;
+      this.dropStale(pid);
+    }
+
+    this.saveMessage(pid, {
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      ts: this.now(),
+      t: `Confiança confirmada para esta pasta (modo: ${r.permissionMode}).${planoCriado ? " Resumo inicial gravado em `plano/projeto.md`." : ""}`,
+    });
+    this.touch(pid, true);
+    return { ok: true, pastaConfiavel: true, planoCriado, project: this.view(pid) };
+  }
+
+  /** DESC-15: reconhecimento determinístico do repositório do projeto (0 LLM). */
+  reconhecimento(pid: string) {
+    const r = this.row(pid);
+    const dir = this.dirOf(r);
+    const resumoMapa = this.tecnicaAtiva("mapa-resumo") ? resumoMapaProjeto(dir, 1500) : undefined;
+    const rec = reconhecerRepositorio(dir, resumoMapa ? { resumoMapa } : undefined);
+    const markdown = renderizarReconhecimentoMarkdown(rec, r.name);
+    return { ok: true, reconhecimento: rec, markdown };
+  }
+
+  /** CONT-14: lista observações derivadas do projeto (exclui `sensivel` por padrão). */
+  listarObservacoes(pid: string, opts?: ListarObservacoesOptions) {
+    this.row(pid);
+    return this.observacoes.listar(pid, opts);
+  }
+
+  /** CONT-17 + CONT-18: consulta estrutural ao mapa de código TypeScript do projeto (somente leitura, 0 LLM). */
+  consultarMapa(pid: string, q: { acao?: string; alvo?: string; arquivo?: string; profundidade?: number }) {
+    const r = this.row(pid);
+    const dir = this.dirOf(r);
+    const acao = (q.acao ?? "esboco").trim();
+    const mapa = criarMapaCodigo(dir);
+    if (acao === "resumo") {
+      return { ok: true, acao, resumo: resumoMapaProjeto(dir, 1500) };
+    }
+    if (acao === "esboco") {
+      const itens = mapa.esboco(q.arquivo || q.alvo || undefined, { limite: 80 });
+      return { ok: true, acao, itens };
+    }
+    if (acao === "def") {
+      const alvo = (q.alvo ?? "").trim();
+      const itens = alvo ? mapa.def(alvo, q.arquivo || undefined) : [];
+      return { ok: true, acao, alvo, itens, texto: itens.length ? itens.map((i) => i.terso).join("\n") : "desconhecido" };
+    }
+    if (acao === "quem_usa") {
+      const alvo = (q.alvo ?? "").trim();
+      const itens = alvo ? mapa.quemUsa(alvo, q.arquivo || undefined) : [];
+      return { ok: true, acao, alvo, itens, texto: itens.length ? itens.map((i) => i.terso).join("\n") : "desconhecido" };
+    }
+    if (acao === "afetados") {
+      const alvos = (q.alvo ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      const prof = typeof q.profundidade === "number" && q.profundidade >= 1 && q.profundidade <= 5 ? q.profundidade : 2;
+      const res = alvos.length ? mapa.afetados(alvos, prof) : { sementes: [], profundidadeMax: prof, itens: [], arquivos: [] };
+      return { ok: true, acao, ...res };
+    }
+    throw new ProjectError(`acao inválida para mapa: ${acao} (use esboco, def, quem_usa, afetados ou resumo)`);
+  }
+
+  /** ECON-16: lista propostas de lições aprendidas (tela de Técnicas). */
+  listarLicoes(filtro?: { status?: StatusLicao }) {
+    return this.licoes.listar(filtro);
+  }
+
+  /** ECON-16: agrega sinais estruturados de todos os projetos ativos e sincroniza propostas (>= 3 ocorrências). */
+  sincronizarLicoes(limiar = 3) {
+    const sinais: SinalLicao[] = [];
+    for (const r of this.o.projects.listProjects()) {
+      if (r.archived) continue;
+      const obs = this.observacoes.listar(r.id, { limite: 200 });
+      for (const o of obs) {
+        if (o.tipo !== "correcao_usuario" && o.tipo !== "armadilha" && o.tipo !== "tentativa_falha") continue;
+        const fonte = o.tipo === "correcao_usuario" ? "ajuste_usuario" : o.tipo === "armadilha" ? "parecer" : "observacao";
+        for (let i = 0; i < Math.max(1, o.recorrencia); i++) {
+          sinais.push({
+            fonte,
+            chave: o.chave,
+            resumo: `${o.titulo}: ${o.fatos}`.slice(0, 300),
+            ...(o.bancada ? { bancada: o.bancada } : {}),
+            projetoId: r.id,
+            ts: o.updatedAt,
+          });
+        }
+      }
+    }
+    return this.licoes.sincronizarSinais(sinais, limiar);
+  }
+
+  /** ECON-16: aprovação ou rejeição humana de lição (exclusivo da tela de Técnicas). */
+  decidirLicao(id: string, decisao: DecisaoLicao, motivo?: string) {
+    try {
+      return this.licoes.decidir(id, decisao, motivo);
+    } catch (e) {
+      throw new ProjectError(e instanceof Error ? e.message : "não foi possível decidir a lição", 400);
+    }
+  }
+
+  /** ECON-21: inventário periódico determinístico de todas as técnicas (somente leitura, 0 LLM). */
+  stocktakeTecnicas() {
+    const aj = this.o.ajustes;
+    if (!aj) {
+      return gerarStocktakeTecnicas({
+        tecnicas: [],
+        metricasDe: () => ({ amostras: 0, taxaSucesso: null }),
+        agora: this.now(),
+      });
+    }
+    return gerarStocktakeTecnicas({
+      tecnicas: aj.registry.list(),
+      metricasDe: metricasStocktakeDeStore(aj.metricas),
+      agora: this.now(),
+    });
+  }
+
+  /** CONT-14 + CONT-19: grava observações derivadas (sem LLM) e roda verificações do mapa de código no fim da bancada. */
+  private registrarSinaisPosExecucao(pid: string, bid: string, def: BancadaDef, b: BenchRow, handoff?: HandoffRegistro) {
+    const r = this.o.projects.getProject(pid);
+    if (!r) return;
+    const dir = this.dirOf(r);
+    try {
+      // CONT-14: sequência falhou -> editou -> passou vira 1 única observação `tentativa_falha`
+      const livro = this.evidencias.get(`${pid}:${bid}`);
+      if (livro) {
+        const tent = this.observacoes.extrairTentativaFalha(
+          pid,
+          livro.listar().map((ev) => ({
+            seq: ev.seq,
+            tipo: ev.tipo === "edicao" ? "editou" : ev.resultado === "pass" ? "passou" : ev.resultado === "fail" ? "falhou" : ev.tipo,
+            ...(ev.comando ? { comando: ev.comando } : {}),
+            ...(ev.caminho ? { caminho: ev.caminho } : {}),
+            ...(ev.resultado ? { resultado: ev.resultado } : {}),
+            ...(ev.ultimaLinha ? { ultimaLinha: ev.ultimaLinha } : {}),
+            ts: ev.ts,
+          })),
+          { bancada: bid, dirProjeto: dir },
+        );
+        void tent;
+      }
+      if (handoff) {
+        for (const nf of handoff.naoFuncionou ?? []) {
+          this.observacoes.registrar({
+            projectId: pid,
+            tipo: "tentativa_falha",
+            chave: normalizarChaveSinal(`nf-${bid}-${nf.abordagem}`),
+            titulo: `Não funcionou em ${b.name}: ${nf.abordagem}`,
+            fatos: nf.motivo || nf.abordagem,
+            arquivos: handoff.arquivos,
+            bancada: bid,
+            dirProjeto: dir,
+          });
+        }
+        for (const ap of handoff.aprendido ?? []) {
+          this.observacoes.registrar({
+            projectId: pid,
+            tipo: "discovery",
+            chave: normalizarChaveSinal(`apr-${bid}-${ap}`),
+            titulo: `Aprendido em ${b.name}`,
+            fatos: ap,
+            arquivos: handoff.arquivos,
+            bancada: bid,
+            dirProjeto: dir,
+          });
+        }
+      }
+      const pe = b.fase?.parecerEstruturado;
+      if (pe?.achados?.length) {
+        for (const ach of pe.achados.filter((x) => x.severidade === "grave" || x.severidade === "importante").slice(0, 5)) {
+          this.observacoes.registrar({
+            projectId: pid,
+            tipo: "armadilha",
+            chave: normalizarChaveSinal(`rev-${bid}-${ach.categoria}-${ach.falha.slice(0, 60)}`),
+            titulo: `Achado de revisão em ${b.name} (${ach.onde})`,
+            fatos: `${ach.falha} → ${ach.correcao}`,
+            arquivos: [ach.onde.split(":")[0]],
+            bancada: bid,
+            dirProjeto: dir,
+          });
+        }
+      }
+    } catch {
+      /* observações nunca quebram o fluxo da bancada */
+    }
+
+    // CONT-19: verificações estáticas do mapa de código TS e escalada entre bancadas (aviso direto não bloqueante)
+    if (def.tipoEntrega !== "documento" && b.files.length > 0) {
+      try {
+        const benches = this.o.projects.benches(pid);
+        const princ = def.agentes.find((a) => a.principal);
+        const mapaRes = verificarMapaNoDiff({
+          dirProjeto: dir,
+          arquivosAlterados: b.files,
+          bancadaAtual: bid,
+          gravarEmAtual: princ?.gravarEm ?? [],
+          bancadas: benches
+            .filter((x) => x.id !== bid)
+            .map((x) => {
+              const xd = this.defOf(x);
+              const xp = xd?.agentes.find((a) => a.principal);
+              return { id: x.id, gravarEm: xp?.gravarEm ?? [] };
+            }),
+        });
+        if (mapaRes.achados.length) {
+          const itens = mapaRes.achados.slice(0, 5).map((a) => `- ${a.detalhe}`).join("\n");
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            bench: bid,
+            ts: this.now(),
+            t: `Aviso do mapa de código (${b.name}):\n${itens}`,
+          });
+        }
+        for (const afId of mapaRes.bancadasDesatualizadas) {
+          const af = benches.find((x) => x.id === afId);
+          if (!af) continue;
+          af.desatualizadaPor = [...new Set([...(af.desatualizadaPor ?? []), `mapa:${bid}`])];
+          this.saveBench(pid, af);
+        }
+      } catch {
+        /* best-effort */
+      }
+    }
+  }
+
+  /** DESC-09: sha-256 do plano e do artefato atual da fase para amarrar aprovação ao conteúdo exibido. */
+  private hashDoPlanoEFase(dir: string, def: BancadaDef, artefatoId?: string): string {
+    const partes: string[] = [];
+    const plano = lerPlanoSeguro(dir, planoDe(def)) ?? "";
+    partes.push(`plano:${plano}`);
+    if (artefatoId) {
+      const art = lerPlanoSeguro(dir, join("artefatos", artefatoId, "index.html")) ?? "";
+      partes.push(`artefato:${artefatoId}:${art}`);
+    }
+    return sha256Texto(partes.join("\n---\n"));
+  }
+
+  /** DESC-09: escreve status da fase no plano entre marcadores `<!-- armes:status:inicio/fim -->` pelo código do Armes. */
+  private escreverStatusNoPlano(dir: string, def: BancadaDef, faseId: string, status: "rascunho" | "aprovada", hash: string) {
+    try {
+      const planoPath = join(dir, planoDe(def));
+      if (!existsSync(planoPath)) return;
+      const cur = readFileSync(planoPath, "utf8");
+      const linha = `- \`${faseId}\`: **${status}** (hash \`${hash.slice(0, 12)}\`)`;
+      const ini = "<!-- armes:status:inicio -->";
+      const fim = "<!-- armes:status:fim -->";
+      let next: string;
+      if (cur.includes(ini) && cur.includes(fim)) {
+        const re = /<!-- armes:status:inicio -->([\s\S]*?)<!-- armes:status:fim -->/;
+        const match = re.exec(cur);
+        const existentes = (match?.[1] ?? "")
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith(`- \`${faseId}\`:`));
+        existentes.push(linha);
+        next = cur.replace(re, `${ini}\n${existentes.join("\n")}\n${fim}`);
+      } else {
+        next = `${cur.trimEnd()}\n\n## Estado das aprovações\n${ini}\n${linha}\n${fim}\n`;
+      }
+      if (next !== cur) writeFileSync(planoPath, next, "utf8");
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  /** EXEC-07 + EXEC-11: marca `- [x]` da tarefa no plano pelo código do Armes (nunca pelo implementador). */
+  private marcarTarefaNoPlano(dir: string, def: BancadaDef, tarefa: TarefaFase) {
+    try {
+      const planoPath = join(dir, planoDe(def));
+      if (!existsSync(planoPath)) return;
+      const cur = readFileSync(planoPath, "utf8");
+      const esc = tarefa.titulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`^(\\s*-\\s*)\\[ \\](\\s*.*${esc}.*)$`, "im");
+      let next = cur;
+      if (re.test(cur)) {
+        next = cur.replace(re, "$1[x]$2");
+      } else if (!cur.includes(`- [x] ${tarefa.titulo}`)) {
+        next = `${cur.trimEnd()}\n- [x] ${tarefa.titulo}${tarefa.evidencia ? ` (${tarefa.evidencia})` : ""}\n`;
+      }
+      if (next !== cur) writeFileSync(planoPath, next, "utf8");
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  /** CONT-06: registra artefatos produzidos pela bancada e sinaliza consumidoras desatualizadas quando hash muda. */
+  private atualizarContratosDaBancada(pid: string, bid: string, def: BancadaDef) {
+    const r = this.o.projects.getProject(pid);
+    if (!r || !def.produz?.length) return;
+    const dir = this.dirOf(r);
+    const benches = this.o.projects.benches(pid);
+    for (const prod of def.produz) {
+      const abs = join(dir, prod.caminho);
+      if (!existsSync(abs)) continue;
+      let conteudo = "";
+      try {
+        const st = statSync(abs);
+        if (st.isDirectory()) {
+          const arqs = readdirSync(abs).sort();
+          conteudo = arqs
+            .slice(0, 40)
+            .map((f) => `${f}:${readFileSync(join(abs, f), "utf8").slice(0, 8000)}`)
+            .join("\n");
+        } else {
+          conteudo = readFileSync(abs, "utf8");
+        }
+      } catch {
+        continue;
+      }
+      const res = this.contratos.registrarProducao(pid, bid, prod, sha256Texto(conteudo));
+      if (res.mudou && res.afetadas.length) {
+        const prodNome = benches.find((x) => x.id === bid)?.name ?? bid;
+        for (const afId of res.afetadas) {
+          const af = benches.find((x) => x.id === afId);
+          if (!af) continue;
+          af.desatualizadaPor = [...new Set([...(af.desatualizadaPor ?? []), prod.id])];
+          this.saveBench(pid, af);
+          this.saveMessage(pid, {
+            id: randomUUID(),
+            from: "ai",
+            system: true,
+            bench: afId,
+            ts: this.now(),
+            t: `A ${prodNome} mudou depois que ${af.name} usou o contrato \`${prod.id}\`; vou ajustar ${af.name} para acompanhar a nova versão (v${res.registro.versao}).`,
+          });
+        }
+      }
+    }
+    this.reavaliarEsperasDeContrato(pid);
+  }
+
+  /** CONT-06 + CHEF-09: sincroniza `esperandoContrato` em cada bancada a partir de `proximasProntas`. */
+  private reavaliarEsperasDeContrato(pid: string) {
+    const benches = this.o.projects.benches(pid);
+    const prontas = proximasProntas(benches, this.defsMap(benches), this.contratos.listar(pid));
+    for (const b of benches) {
+      const esp = prontas.esperandoContrato[b.id];
+      const mudou = JSON.stringify(b.esperandoContrato ?? null) !== JSON.stringify(esp ?? null);
+      if (!mudou) continue;
+      if (esp) b.esperandoContrato = esp;
+      else delete b.esperandoContrato;
+      this.saveBench(pid, b);
+    }
+  }
+
+  /** CHEF-11: indica se a bancada (ou o passo alvo) escreve código de aplicação. */
+  private ehPassoDeCodigo(def: BancadaDef, passo?: Passo | null): boolean {
+    if (def.tipoEntrega === "documento" || def.id === "produto") return false;
+    if (!temFases(def)) return true;
+    if (!passo) return false;
+    if (passo.tipo !== "autor") return false;
+    const f = faseDe(def, passo.fase);
+    return f?.tipo === "implementacao";
+  }
+
+  /** CHEF-11: inicia a próxima bancada na fila de escrita de código quando a atual termina ou para. */
+  private iniciarProximaNaFila(pid: string) {
+    const r = this.o.projects.getProject(pid);
+    if (!r || r.archived) return;
+    const benches = this.o.projects.benches(pid);
+    const ocupada = benches.some((b) => {
+      if (b.state !== "running") return false;
+      const d = this.defOf(b);
+      return !!d && this.ehPassoDeCodigo(d, b.fase?.passo);
+    });
+    if (ocupada) return;
+    const prox = benches.find((b) => b.naFila);
+    if (!prox) return;
+    const pedido = prox.naFila?.pedido;
+    delete prox.naFila;
+    if (prox.state === "waiting") prox.state = "idle";
+    this.saveBench(pid, prox);
+    this.saveMessage(pid, {
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      bench: prox.id,
+      ts: this.now(),
+      t: `Fila liberada: iniciando ${prox.name} agora.`,
+    });
+    setTimeout(() => {
+      this.startBench(pid, prox.id, pedido, { peloChefe: prox.peloChefe }).catch(() => {});
+    }, 0);
+  }
+
+  /** Grava metadados de estado das bancadas junto do snapshot em `.armes/estado/<snapId>.json` (CHEF-17). */
+  private salvarEstadoSnapshot(pid: string, snapId: string) {
+    try {
+      const r = this.o.projects.getProject(pid);
+      if (!r) return;
+      const estadoDir = join(this.dirOf(r), ".armes", "estado");
+      mkdirSync(estadoDir, { recursive: true });
+      const benches: Record<string, { state: BenchRow["state"]; steps: BenchRow["steps"]; fase?: EstadoFases }> = {};
+      for (const b of this.o.projects.benches(pid)) {
+        benches[b.id] = { state: b.state, steps: b.steps, ...(b.fase ? { fase: b.fase } : {}) };
+      }
+      writeFileSync(join(estadoDir, `${snapId}.json`), JSON.stringify({ at: this.now(), benches }), "utf8");
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  private lerEstadoSnapshot(pid: string, snapId: string): { at: number; benches: Record<string, { state: BenchRow["state"]; steps: BenchRow["steps"]; fase?: EstadoFases }> } | undefined {
+    try {
+      const r = this.o.projects.getProject(pid);
+      if (!r) return undefined;
+      const f = join(this.dirOf(r), ".armes", "estado", `${snapId}.json`);
+      if (!existsSync(f)) return undefined;
+      return JSON.parse(readFileSync(f, "utf8"));
+    } catch {
+      return undefined;
+    }
   }
 
   /** Cartão curto de cada projeto para o chat global (estado, bancadas, pendências, custo). */
@@ -2555,10 +5625,19 @@ export function benchView(b: BenchRow) {
     definida: b.definida,
     ...(b.versao ? { versao: b.versao } : {}),
     state: b.state,
+    rotuloEstado: rotuloEstadoBancada(b),
+    ...(b.verificacao ? { verificacao: b.verificacao } : {}),
+    ...(b.motivoNaoSeAplica ? { motivoNaoSeAplica: b.motivoNaoSeAplica } : {}),
+    ...(b.ultimaEvidencia ? { ultimaEvidencia: b.ultimaEvidencia } : {}),
+    ...(b.ultimoHandoffId ? { ultimoHandoffId: b.ultimoHandoffId } : {}),
+    ...(b.esperandoContrato ? { esperandoContrato: b.esperandoContrato } : {}),
+    ...(b.naFila ? { naFila: b.naFila } : {}),
+    ...(b.desatualizadaPor?.length ? { desatualizadaPor: b.desatualizadaPor } : {}),
     progress: progress(b),
     steps: b.steps,
     agents: b.agents,
     decisions: b.decisions.map(({ q, a }) => ({ q, a })),
+    ...(b.aprovacoes?.length ? { aprovacoes: b.aprovacoes } : {}),
     files: b.files,
     diagrams: b.diagrams,
     ...(b.pending ? { pending: b.pending } : {}),
@@ -2581,7 +5660,7 @@ export function benchView(b: BenchRow) {
   };
 }
 
-/** `.armes/` no .gitignore do projeto (o histórico local, os snapshots e o rascunho do agente não vão para o git). */
+/** `.armes/` e `.scratch/` no .gitignore do projeto (INC-58: snapshots e rascunhos não vão para o git). */
 export function ensureGitignore(dir: string) {
   const f = join(dir, ".gitignore");
   let cur = "";
@@ -2590,18 +5669,41 @@ export function ensureGitignore(dir: string) {
   } catch {
     /* não existe */
   }
-  if (cur.split(/\r?\n/).some((l) => /^\/?\.armes\/?$/.test(l.trim()))) return;
-  writeFileSync(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}.armes/\n`);
+  const linhas = cur.split(/\r?\n/).map((l) => l.trim());
+  const faltam: string[] = [];
+  if (!linhas.some((l) => /^\/?\.armes\/?$/.test(l))) faltam.push(".armes/");
+  if (!linhas.some((l) => /^\/?\.scratch\/?$/.test(l))) faltam.push(".scratch/");
+  if (!faltam.length) return;
+  writeFileSync(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${faltam.join("\n")}\n`);
+}
+
+/**
+ * Heurística de bancada de documento (INC-32): agentes sem ferramentas de código/execução (ou bancadas puramente
+ * documentais como esquematico/placa/publicacao) não recebem o empurrão de "rode os testes" do verifyBeforeStop.
+ */
+function ehBancadaDeDocumento(def: BancadaDef, a: AgenteDef): boolean {
+  if (temFases(def) && a.papel !== "implementador") return true;
+  const tools = toolsOf(a.ferramentas);
+  if (!tools.includes("bash")) return true;
+  if (def.id === "esquematico" || def.id === "placa" || def.id === "publicacao") return true;
+  const paths = a.gravarEm ?? [];
+  if (paths.length && paths.every((p) => /^(docs|plano|artefatos|hardware|pcb|esquematico|publicacao|store|assets)\//i.test(p) || /\.md$/i.test(p))) return true;
+  return false;
 }
 
 /**
  * Workflow de uma bancada: um nó com ferramentas, o agente principal, `writePaths` = `gravarEm`. `ajuste` vem da
  * configuração do usuário (src/ajustes): as ferramentas que sobram para o papel e as skills efetivas do agente.
  */
-export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferramentas?: ToolName[]; prompt?: PromptOpts }, agenteId?: string): WorkflowDef {
+export function benchWorkflow(
+  def: BancadaDef,
+  ajuste?: AjusteBancada | { ferramentas?: ToolName[]; prompt?: PromptOpts },
+  agenteId?: string,
+  opts?: { maxTurns?: number },
+): WorkflowDef {
   const a = (agenteId && def.agentes.find((x) => x.id === agenteId)) || def.agentes.find((x) => x.principal)!;
-  // descoberta em fases: designer, infra e verificador não programam; "teste antes de parar" devolveria o turno à toa
-  const semTeste = temFases(def) && a.papel !== "implementador";
+  // descoberta em fases (designer/infra/verificador) e bancadas de documento não programam: sem empurrão de testes (INC-32)
+  const semTeste = ehBancadaDeDocumento(def, a);
   const aj = (ajuste ?? {}) as AjusteBancada;
   const regra = aj.regra ? `\n\nAntes de encerrar (verificador da bancada): ${aj.regra}` : "";
   // o system do nó passa pelo motor de modelos ({{...}}): chaves duplas da definição viram texto
@@ -2630,7 +5732,11 @@ export function benchWorkflow(def: BancadaDef, ajuste?: AjusteBancada | { ferram
         ...(tools !== undefined && aj.check ? { check: aj.check } : {}),
         ...(aj.perfil || semTeste ? { perfil: { ...(aj.perfil ?? {}), ...(semTeste ? { verifyBeforeStop: 0 } : {}) } } : {}),
         ...(aj.descricoes ? { descricoes: aj.descricoes } : {}),
-        ...(temFases(def) ? { maxTurns: a.papel === "verificador" ? TURNOS_VERIFICADOR : TURNOS_AUTOR } : {}),
+        ...(temFases(def)
+          ? { maxTurns: opts?.maxTurns ?? (a.papel === "verificador" ? TURNOS_VERIFICADOR : TURNOS_AUTOR) }
+          : opts?.maxTurns
+            ? { maxTurns: opts.maxTurns }
+            : {}),
       },
     ],
   });
@@ -2646,12 +5752,14 @@ export function planFileOf(def: BancadaDef): string {
 /** Pedido montado para a bancada: arquivo de plano, projeto, etapas, decisões e o pedido do usuário. */
 export function benchTask(r: ProjectRow, def: BancadaDef, b: BenchRow, extra: string): string {
   const a = def.agentes.find((x) => x.principal)!;
-  const dec = [...r.decisions, ...b.decisions].map((d) => `- ${d.q}: ${d.a}`);
+  const dec = [...(r.decisions ?? []), ...(b.decisions ?? [])].map((d) => `- ${d.q}: ${d.a}`);
+  const diags = b.diagrams?.length ? b.diagrams.map((d) => `- ${d.title} (${d.kind})`) : [];
   return [
     `Registre o plano e o andamento em \`${planFileOf(def)}\`.`,
     `Bancada ${b.name ?? def.nome} do projeto “${r.name}” (${KIND_TXT[r.kind]}).`,
     r.summary ? `Resumo do projeto: ${r.summary}` : "",
     `Etapas da bancada:\n${def.etapas.map((e, i) => `${i + 1}. ${e}`).join("\n")}`,
+    diags.length ? `Diagramas já definidos nesta bancada:\n${diags.join("\n")}` : "",
     dec.length ? `Decisões já tomadas:\n${dec.join("\n")}` : "",
     `Pedido: ${extra || "execute as etapas da bancada, na ordem."}`,
     a.gravarEm ? `Grave só nos caminhos permitidos: ${a.gravarEm.join(", ")}.` : "",

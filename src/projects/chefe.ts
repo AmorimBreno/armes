@@ -28,23 +28,39 @@ export function systemDoChefe(r: Pick<ProjectRow, "name" | "chefe">): string {
 }
 
 export interface ResumoEstado {
-  projeto: { id: string; nome: string; tipo: string; status: string; arquivado: boolean; resumo: string };
+  projeto: {
+    id: string;
+    nome: string;
+    tipo: string;
+    plataformas?: string[];
+    designSystemCompartilhado?: boolean;
+    verificacao?: string;
+    status: string;
+    arquivado: boolean;
+    resumo: string;
+  };
   chefe: { nome: string; instrucoes?: string };
   etapas: { n: string; s: string; b?: string }[];
   bancadas: {
     id: string;
     nome: string;
     estado: string;
+    /** rótulo unificado (CHEF-16a): rodando | esperando você | parada: <motivo> | concluída | não se aplica */
+    rotuloEstado?: string;
     progresso: { done: number; total: number };
     definida: boolean;
     agentesTrabalhando: number;
     pendente?: string;
+    ultimaEntrega?: string;
+    pendenciasBloqueantes?: number;
     ultimaExecucao?: { status: string; motivo?: string; fim?: number };
   }[];
   decisoes: { q: string; a: string; bancada?: string; at: number }[];
+  suposicoesNaoRevisadas?: number;
   pendencias: { q: string; opts: string[]; tipo: string; bancada?: string }[];
   custo: { total: number; parts: [string, number][] };
   ultimasExecucoes: { bancada: string; status: string; motivo?: string; fim?: number }[];
+  autonomia?: { sigoPara?: string; motivo?: string; pausado?: boolean };
   /** o chefe está respondendo ou executando agora */
   ocupado: boolean;
   atualizadoEm: number;
@@ -52,9 +68,28 @@ export interface ResumoEstado {
   texto: string;
 }
 
-const ESTADO_TXT: Record<string, string> = { idle: "parada", running: "rodando", waiting: "esperando você", done: "concluída" };
+export const ESTADO_BANCADA_TXT: Record<string, string> = {
+  idle: "parada",
+  running: "rodando",
+  waiting: "esperando você",
+  done: "concluída",
+  nao_se_aplica: "não se aplica",
+};
+const ESTADO_TXT = ESTADO_BANCADA_TXT;
 const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
 const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+
+/** Rótulo unificado da bancada usado pelo painel, pelo contexto do chefe e pelo chat global (CHEF-16a). */
+export function rotuloEstadoBancada(b: { state: string; lastRun?: { status?: string; reason?: string; stopKind?: string }; motivoNaoSeAplica?: string }): string {
+  if (b.state === "running") return "rodando";
+  if (b.state === "waiting") return "esperando você";
+  if (b.state === "done") return "concluída";
+  if (b.state === "nao_se_aplica") return "não se aplica";
+  if (b.lastRun?.stopKind && b.lastRun.status !== "done") {
+    return `parada: ${b.lastRun.reason ?? "antes de concluir"}`;
+  }
+  return "parada";
+}
 
 /** Texto do resumo de estado, sem custo de modelo (tudo derivado do que o núcleo já guarda). */
 export function textoDoResumo(r: Omit<ResumoEstado, "texto">): string {
@@ -62,7 +97,7 @@ export function textoDoResumo(r: Omit<ResumoEstado, "texto">): string {
   const fim = (t: string) => (/[.?!]$/.test(t) ? t : `${t}.`);
   const linhas = [
     `Estado do projeto ${r.projeto.nome}: ${STATUS_TXT[r.projeto.status] ?? r.projeto.status}${r.projeto.arquivado && r.projeto.status !== "archived" ? " (arquivado)" : ""}${r.ocupado ? "; o chefe está trabalhando agora" : ""}.`,
-    `Bancadas: ${r.bancadas.length ? r.bancadas.map((b) => `${b.nome} ${ESTADO_TXT[b.estado] ?? b.estado} (${b.progresso.done} de ${b.progresso.total} passos)${b.definida ? "" : " sem definição"}`).join("; ") : "nenhuma"}.`,
+    `Bancadas: ${r.bancadas.length ? r.bancadas.map((b) => `${b.nome} ${b.rotuloEstado ?? ESTADO_TXT[b.estado] ?? b.estado} (${b.progresso.done} de ${b.progresso.total} passos)${b.definida ? "" : " sem definição"}`).join("; ") : "nenhuma"}.`,
     `Etapas: ${r.etapas.map((e) => `${e.n} ${e.s === "done" ? "feita" : e.s === "now" ? "em andamento" : "a fazer"}`).join(", ")}.`,
     r.pendencias.length ? fim(`Pendências (esperando o usuário): ${r.pendencias.map((p) => `${p.bancada ? `[${nome(p.bancada)}] ` : ""}${p.q}`).join("; ")}`) : "Pendências: nenhuma.",
     r.decisoes.length ? fim(`Decisões recentes: ${r.decisoes.map((d) => `${d.q} → ${d.a}`).join("; ")}`) : "",

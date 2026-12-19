@@ -26,6 +26,18 @@ export const GLOBAL_SESSION_ID = `${PROJECT_SESSION_PREFIX}${GLOBAL_ID}:chat`;
 const MAX_TEXT = 20_000;
 const MAX_ROUNDS = 4;
 
+export interface PendenciaGlobal {
+  projetoId: string;
+  projetoNome: string;
+  etapaCiclo: string;
+  tipo: "cartao" | "parada" | "suposicao_alto_custo" | "contrato";
+  bancada?: string;
+  titulo: string;
+  detalhe: string;
+  ref?: string;
+  ts: number;
+}
+
 /** O que o chat global precisa do gerente de projetos (só leitura, mais o repasse confirmado). */
 export interface GlobalPorts {
   store: Store;
@@ -34,6 +46,8 @@ export interface GlobalPorts {
   llm: () => Llm;
   /** projetos (inclui arquivados) com o resumo curto do cartão */
   cartao: () => CartaoProjeto[];
+  /** CHEF-20: consulta determinística de tudo que espera pelo usuário em todos os projetos (0 chamadas LLM) */
+  pendencias?: () => PendenciaGlobal[];
   /** resumo de estado do projeto (texto e campos), sem custo de modelo */
   resumo: (pid: string) => { texto: string; chefe: { nome: string }; projeto: { nome: string; arquivado: boolean } };
   /** instruções do chefe + resumo, para perguntar ao chefe por um modelo (modo live) */
@@ -105,7 +119,37 @@ export class GlobalChat {
   }
 
   view() {
-    return { id: GLOBAL_ID, busy: this.busy, messages: this.messages(), projetos: this.p.cartao(), custo: this.custo() };
+    return {
+      id: GLOBAL_ID,
+      busy: this.busy,
+      messages: this.messages(),
+      projetos: this.p.cartao(),
+      pendencias: this.pendencias(),
+      custo: this.custo(),
+    };
+  }
+
+  /** CHEF-20: consulta determinística do que espera pelo usuário em todos os projetos (US$ 0, sem LLM). */
+  pendencias(): PendenciaGlobal[] {
+    return this.p.pendencias?.() ?? [];
+  }
+
+  private textoDasPendencias(): string {
+    const itens = this.pendencias();
+    if (!itens.length) return "Nada esperando por você nos projetos ativos no momento.";
+    const porProjeto = new Map<string, PendenciaGlobal[]>();
+    for (const it of itens) {
+      porProjeto.set(it.projetoNome, [...(porProjeto.get(it.projetoNome) ?? []), it]);
+    }
+    const blocos: string[] = [`O que espera por você (${itens.length} ${itens.length === 1 ? "item" : "itens"}):`];
+    for (const [nome, lista] of porProjeto) {
+      blocos.push(`\n**${nome}** (${lista[0].etapaCiclo}):`);
+      for (const it of lista) {
+        const onde = it.bancada ? `[${it.bancada}] ` : "";
+        blocos.push(`- ${onde}${it.titulo}${it.detalhe ? ` — ${clip(it.detalhe, 180)}` : ""}`);
+      }
+    }
+    return blocos.join("\n");
   }
 
   custo() {
@@ -200,6 +244,11 @@ export class GlobalChat {
         descricao: 'Pede ao usuário confirmação para repassar um texto ao chefe de um projeto. Nada é enviado sem o usuário confirmar. Argumentos: {"projeto": "nome ou id", "texto": "..."}.',
         run: async (a) => this.pedirRepasse(a.projeto, a.texto),
       },
+      {
+        nome: "o_que_espera_por_mim",
+        descricao: "Lista tudo o que espera por decisão ou revisão do usuário em todos os projetos ativos (cartões abertos, paradas, suposições de alto custo e contratos; somente leitura, zero LLM). Argumentos: {}.",
+        run: async () => this.textoDasPendencias(),
+      },
     ];
     for (const t of this.p.propostas?.() ?? []) {
       list.push({
@@ -243,12 +292,13 @@ export class GlobalChat {
         agent: `${ctx.nome} (consulta do chat global)`,
         role: "commander",
         tier: "medium",
-        system: `${ctx.system}\nAgora quem pergunta é o chat global do Armes (não o usuário no chat do projeto). Responda só com o que o estado mostra; não abra tarefa.`,
+        system: `Você é ${ctx.nome}, respondendo a uma consulta somente leitura do chat global do Armes. Responda em português, de forma curta e direta, usando apenas o estado abaixo. Nunca emita bloco bancada nem abra tarefas.`,
         prompt: `${ctx.contexto}\n\nPergunta do chat global: ${q}`,
         signal: this.abort?.signal,
       });
       this.pagar(out.usage.costUsd);
-      return `${base}\n\nResposta do chefe: ${out.text.trim()}`;
+      const limpo = out.text.replace(/```bancada[\s\S]*?```/g, "").trim();
+      return `${base}\n\nResposta do chefe: ${limpo || "(sem detalhes adicionais)"}`;
     } catch (e) {
       if (e instanceof LlmAbortError) {
         this.pagar(e.partial.usage.costUsd);
@@ -347,6 +397,12 @@ export class GlobalChat {
   // ---------------------------------------------------------------- resposta
 
   private async responder(text: string) {
+    // CHEF-20: "o que espera por mim" / "pendências" responde deterministicamente sem gastar tokens em live ou demo
+    const tn = norm(text);
+    if (/(o que espera por mim|o que esta esperando|pendencias gerais|o que precisa de mim|aguardando minha resposta)/.test(tn)) {
+      this.salvar({ id: randomUUID(), from: "ai", t: this.textoDasPendencias(), ts: this.p.now() });
+      return;
+    }
     const llm = this.p.llm();
     if (llm.mode === "demo") return this.responderDemo(text);
     return this.responderLive(text, llm);
@@ -376,6 +432,8 @@ export class GlobalChat {
       out = out.startsWith("ok:") ? "Preparei o repasse. Confirme na pergunta acima para eu entregar ao chefe do projeto." : out.replace(/^erro: /, "Não deu: ");
     } else if (/custo|gasto|quanto|pre[cç]o|dinheiro/.test(t)) {
       out = await tools.get("consultar_custos")!.run({});
+    } else if (/espera por mim|pendencia|aguardando|precisa de mim/.test(t)) {
+      out = await tools.get("o_que_espera_por_mim")!.run({});
     } else if (r) {
       out = await tools.get("consultar_chefe")!.run({ projeto: r.id, pergunta: text });
     } else {
@@ -392,7 +450,7 @@ export class GlobalChat {
       "Ferramentas:",
       ...tools.map((f) => `- ${f.nome}: ${f.descricao}`),
       'Para usar uma ferramenta, responda SOMENTE com uma linha: FERRAMENTA: <nome> {"arg": "valor"}. Você recebe o resultado e continua. Repassar ao chefe exige a confirmação do usuário: depois de pedir, diga que está esperando a confirmação.',
-      "Você é o Armes. Quando o usuário quiser criar uma bancada (um posto de trabalho reutilizável, com agentes, etapas e onde podem gravar), faça perguntas curtas, uma ou duas por vez (o que ela faz, para que tipos de projeto, o que entrega, o que não pode mexer, como conferir o resultado) e, quando tiver o bastante, chame propor_bancada com um desenho no mesmo estilo das bancadas existentes (um agente principal, etapas curtas, gravarEm só no necessário). Nada entra na biblioteca sem o usuário aprovar o cartão.",
+      "Quando o usuário quiser criar uma bancada (um posto de trabalho reutilizável, com agentes, etapas e onde podem gravar), faça perguntas curtas, uma ou duas por vez (o que ela faz, para que tipos de projeto, o que entrega, o que não pode mexer, como conferir o resultado) e, quando tiver o bastante, chame propor_bancada com um desenho no mesmo estilo das bancadas existentes (um agente principal, etapas curtas, gravarEm só no necessário). Nada entra na biblioteca sem o usuário aprovar o cartão.",
       ...(this.p.artefatos ? [this.p.artefatos.ajuda] : []),
     ].join("\n");
   }

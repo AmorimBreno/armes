@@ -26,12 +26,23 @@ source: everything-claude-code (curated Armes adaptation)
 
 ## Contraexemplo (Errado vs. Correto)
 ```sql
--- ERRADO: renomeação destrutiva imediata quebra instâncias em execução e perde dados se revertida
+-- ERRADO: renomeação destrutiva imediata ou DDL + backfill + SET NOT NULL no mesmo bloco/transação
 ALTER TABLE users DROP COLUMN full_name;
 ALTER TABLE users ADD COLUMN display_name text NOT NULL;
-
--- CORRETO (Fase 1 - Expand segura e compatível): adiciona coluna com backfill incremental antes de exigir NOT NULL
+```
+```sql
+-- CORRETO — Migração 1 (Expand): adiciona coluna nullable sem bloquear leituras/escritas
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text;
-UPDATE users SET display_name = full_name WHERE display_name IS NULL;
+```
+```sql
+-- CORRETO — Script/job em lotes fora da migração (Backfill, repetido até 0 linhas afetadas)
+UPDATE users SET display_name = full_name
+WHERE id IN (SELECT id FROM users WHERE display_name IS NULL LIMIT 1000);
+```
+```sql
+-- CORRETO — Migração 2 (Contract, após deploy com escrita dupla e backfill concluído)
+ALTER TABLE users ADD CONSTRAINT users_display_name_not_null CHECK (display_name IS NOT NULL) NOT VALID;
+ALTER TABLE users VALIDATE CONSTRAINT users_display_name_not_null;
 ALTER TABLE users ALTER COLUMN display_name SET NOT NULL;
+ALTER TABLE users DROP CONSTRAINT users_display_name_not_null;
 ```

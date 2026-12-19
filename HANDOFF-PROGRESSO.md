@@ -1,6 +1,8 @@
 # Progresso do HANDOFF (PR #7)
 
-Branch de trabalho: `base-harness` (commit direto, sem PR; nada na `main` até estar tudo medido). Plano atual: `HANDOFF.md` (v2).
+> **Nota (histórico / regra de git atualizada — D1):** o branch ativo confirmado pelo dono é **`main`** (a antiga branch `base-harness` foi encerrada após o merge de 08/12). O plano vigente está em [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
+
+Registro histórico do progresso em `base-harness` antes do merge na `main`. Plano da época: `HANDOFF.md` (v2/v3).
 
 | Tarefa | Estado | Resultado principal | Depende do Breno |
 |---|---|---|---|

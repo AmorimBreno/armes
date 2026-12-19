@@ -7,13 +7,36 @@ icone: server
 versao: 1
 descricao: Planeja a placa de circuito a partir do esquemático, com posicionamento, trilhas, regras de fabricação e guia de montagem.
 tipos: [hardware]
+tipoEntrega: documento
+aprovaPlano: codigo
+verificacaoRecomendada: equilibrada
+plano: plano/placa.md
+fasesBase: descoberta-padrao
+consome:
+  - id: hw-pinagem
+    quando: se_existir
+checklist:
+  - tema: camadas-pcb
+    quem: tecnico
+    resumo: Número de camadas e empilhamento
+  - tema: fabricante-pcb
+    quem: usuario
+    resumo: Fabricante escolhido e regras mínimas de trilha/furo
+  - tema: dimensoes-mecanicas
+    quem: usuario
+    resumo: Tamanho máximo da placa, furos de fixação e posição de conectores
 etapas:
-  - Ler o esquemático e a lista de materiais
-  - Definir tamanho, camadas e posicionamento
-  - Planejar trilhas, alimentação e terra
-  - Conferir regras de fabricação
-  - Escrever o guia de montagem e teste
+  - Contexto e dúvidas
+  - Contrato e tarefas
+  - Implementação
 agentes:
+  - id: planejador
+    papel: planejador
+    tier: medium
+    ferramentas: [read_file, write_file, edit_file, list_dir]
+    gravarEm: [plano/**]
+    prompt: |
+      Você planeja o layout da placa em D1 (camadas, fabricante, dimensões) e D2 (regras de fabricação e tarefas).
   - id: implementador
     papel: implementador
     principal: true
@@ -22,7 +45,6 @@ agentes:
       Você planeja a placa de circuito do projeto a partir de hw/esquematico/ e hw/bom.csv. Defina tamanho e camadas, o
       posicionamento das peças (conectores na borda, desacoplamento perto dos chips), a largura das trilhas de potência e o plano de
       terra, confira as regras do fabricante escolhido e escreva em hw/placa/ o guia de montagem e de teste da placa pronta.
-      Não grave fora de hw/placa/.
   - id: revisor
     papel: revisor
     prompt: |

@@ -75,18 +75,31 @@
   /* ── desenho ── */
   function cardHTML() {
     const G = AD.global || {}, list = (G.projetos || []).filter((p) => !p.arquivado);
+    const pends = Array.isArray(G.pendencias) ? G.pendencias : [];
     const rows = list.length
       ? "<ul>" + list.map((p) => '<li><span class="gp-card__n" title="' + esc(p.nome) + '">' + esc(p.nome) + "</span>" + pill(p.status) +
           '<span class="gp-card__m">' + (p.pendencias ? p.pendencias + (p.pendencias === 1 ? " pendência" : " pendências") + " · " : "") + '<span class="gp-num">' + usd(p.custo) + "</span></span></li>").join("") + "</ul>"
       : '<p class="gp-card__e">Nenhum projeto ainda. Crie um em Novo projeto.</p>';
-    return '<section class="gp-card" aria-labelledby="gp-card-t"><h3 id="gp-card-t">Estado dos projetos agora</h3>' + rows + "</section>";
+    const TIPO_P = { cartao: "Ação pendente", parada: "Execução parada", suposicao_alto_custo: "Suposição de alto custo", contrato: "Aguardando contrato" };
+    const pendCard = pends.length
+      ? '<section class="gp-card gp-card--pend" aria-labelledby="gp-pend-t"><h3 id="gp-pend-t">O que espera por você (' + pends.length + ')</h3><ul class="gp-pends">' +
+          pends.slice(0, 8).map((it) =>
+            '<li><button type="button" class="gp-pend" data-jump-proj="' + esc(it.projetoId) + '"><span class="gp-pend__top"><strong>' + esc(it.projetoNome) + '</strong><span class="gp-pend__tag">' + esc(TIPO_P[it.tipo] || "Pendente") + '</span></span><span class="gp-pend__tx">' + esc(it.titulo) + "</span></button></li>"
+          ).join("") +
+          "</ul></section>"
+      : "";
+    return '<section class="gp-card" aria-labelledby="gp-card-t"><h3 id="gp-card-t">Estado dos projetos agora</h3>' + rows + "</section>" + pendCard;
   }
   function askHTML(m) {
     const a = m.ask;
-    if (a.picked) return '<div class="gp-ask"><span class="gp-ask__q">' + esc(a.q) + '</span><span class="gp-ask__done">' + (a.picked === "—" ? "Pergunta encerrada sem resposta." : "Você escolheu: <strong>" + esc(a.picked) + "</strong>") + "</span></div>";
+    const opts = Array.isArray(a.opts) ? a.opts.filter((x) => typeof x === "string" && x.trim()) : [];
+    const extra = (a.resumo ? '<p class="gp-ask__done">' + esc(a.resumo) + "</p>" : "") +
+      (a.detalhe ? '<details class="gp-ask__det"><summary>Ver detalhes</summary><pre>' + esc(a.detalhe) + "</pre></details>" : "");
+    if (a.picked) return '<div class="gp-ask"><span class="gp-ask__q">' + esc(a.q || "") + "</span>" + extra + '<span class="gp-ask__done">' + (a.picked === "—" ? "Pergunta encerrada sem resposta." : "Você escolheu: <strong>" + esc(a.picked) + "</strong>") + "</span></div>";
     const qid = "gpq-" + esc(m.id);
-    return '<div class="gp-ask"><span class="gp-ask__q" id="' + qid + '">' + esc(a.q) + '</span><div class="gp-ask__acts" role="group" aria-labelledby="' + qid + '">' +
-      a.opts.map((o, i) => '<button type="button" data-ans="' + esc(o) + '"' + (i === 0 ? ' class="is-primary"' : "") + ">" + esc(o) + "</button>").join("") + "</div></div>";
+    if (!opts.length) return '<div class="gp-ask"><span class="gp-ask__q" id="' + qid + '">' + esc(a.q || "") + "</span>" + extra + '<span class="gp-ask__done">Responda no chat para continuar.</span></div>';
+    return '<div class="gp-ask"><span class="gp-ask__q" id="' + qid + '">' + esc(a.q || "") + "</span>" + extra + '<div class="gp-ask__acts" role="group" aria-labelledby="' + qid + '">' +
+      opts.map((o, i) => '<button type="button" data-ans="' + esc(o) + '"' + ((a.recomendada ? o === a.recomendada : i === 0) ? ' class="is-primary"' : "") + ">" + esc(o) + "</button>").join("") + "</div></div>";
   }
   function msgHTML(m) {
     if (m.from === "me") return '<div class="gp-m__b">' + esc(m.t) + "</div>" + (m.failed ? '<span class="gp-m__err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span></span>" : "");
@@ -171,6 +184,12 @@
     const t = e.target, core = AD.core && AD.core.global;
     let x;
     if ((x = t.closest("[data-gp-close]"))) { close(); return; }
+    if ((x = t.closest("[data-jump-proj]"))) {
+      const pid = x.dataset.jumpProj;
+      close();
+      if (pid) location.hash = "#/p/" + encodeURIComponent(pid) + "/chat";
+      return;
+    }
     if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
     if ((x = t.closest("[data-gp-stop]")) && core) { x.disabled = true; core.stop().then(() => { x.disabled = false; }, () => { x.disabled = false; }); return; }
     if ((x = t.closest("[data-ans]")) && core) {

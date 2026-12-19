@@ -14,7 +14,7 @@ import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import { depoisDoPasso, decidirFase, estadoInicial, fabricanteDe, lerParecer, OPC_APROVAR, OPC_PULAR, passoInicial, passosDaBancada, validarPergunta } from "../src/projects/fases.js";
 import { opcoesDaResposta, ProjectManager } from "../src/projects/manager.js";
-import { extrairBancadas, semBancadaAoVivo } from "../src/projects/orquestracao.js";
+import { extrairBancadas, MAX_AVISOS_SEGUIDOS, semBancadaAoVivo } from "../src/projects/orquestracao.js";
 import { ProjectStore, type ProjectMessage } from "../src/projects/store.js";
 import { loadBancadas } from "../src/workbench/bancada.js";
 
@@ -133,7 +133,7 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   el.add("designer", () => [fauxText("Começo pelas referências."), fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Descrevo em palavras", "Não tenho"], recomendada: "Tenho imagens", anexos: true })], () => "não devia chegar aqui");
   el.add("designer", (ctx) => {
     assert.match(String((ctx.messages[0] as any).content), /Resposta do usuário à pergunta “Tem referências de interface\?”: Descrevo em palavras — tipo o Notion, sóbrio/);
-    return [fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências — `aprovada`\n" })];
+    return [fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências\n- Direção sóbria, editorial, inspirada no Notion.\n" })];
   }, () => fauxToolCall("concluir_fase", { resumo: "Direção: sóbrio, editorial, como o Notion." }));
   const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador de PDF minimalista com anotações, post-its e caneta.", benches: ["front-end"] });
   const st = await m.startBench(p.id, "front-end");
@@ -163,7 +163,7 @@ test("descoberta: perguntar encerra e espera; resposta livre continua; concluir_
   const b2 = await estado(projects, p.id, "waiting");
   assert.ok(b2.decisions.some((d) => /tipo o Notion/.test(d.a)));
   // aprovar: a fase fica feita e a próxima (design system) começa
-  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Paleta clara ou escura?", opcoes: ["Clara", "Escura"] }));
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Paleta clara ou escura?", opcoes: ["Clara", "Escura"], recomendada: "Clara" }));
   m.decide(p.id, { messageId: f.id, answer: "Aprovar e seguir" });
   await cartao(projects, p.id, (x) => x.ask!.q === "Paleta clara ou escura?");
   const b3 = bancada(projects, p.id);
@@ -179,7 +179,10 @@ test("artefato da fase vai junto do cartão de aprovação", async () => {
   const { m, projects, el } = setup();
   el.add(
     "designer",
-    () => [fauxToolCall("write_file", { path: "artefatos/direcao/index.html", content: "<!doctype html><title>Direção</title><h1>Direção</h1>" })],
+    () => [
+      fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências\n- Direção visual limpa e editorial.\n" }),
+      fauxToolCall("write_file", { path: "artefatos/direcao/index.html", content: "<!doctype html><title>Direção</title><h1>Direção</h1>" }),
+    ],
     () => [fauxText("Vou apresentar a direção."), fauxToolCall("apresentar_artefato", { caminho: "artefatos/direcao/index.html", titulo: "Direção visual" })],
     () => fauxToolCall("concluir_fase", { resumo: "Direção apresentada no artefato." }),
   );
@@ -199,14 +202,15 @@ test("artefato da fase vai junto do cartão de aprovação", async () => {
   assert.equal(projects.getMessage(p.id, f.id)!.ask!.picked, null);
   await sleep(1500);
   assert.equal(projects.getMessage(p.id, f.id)!.ask!.picked, null, "pergunta não vira ajuste");
-  // o chefe repassa um ajuste com o bloco bancada: vira o "Pedir ajuste" da fase, sobre o artefato dela
+  // o ajuste repassado pelo chefe pela porta pública está coberto em test/fluxo-chefe.test.ts (INC-01);
+  // aqui testamos o fluxo de ajuste pelo botão/decisão da fase sobre o artefato
   el.add("designer", (ctx) => {
     const pr = String((ctx.messages[0] as any).content);
     assert.match(pr, /Ajuste pedido pelo usuário na fase “Referências”: título maior/);
     assert.match(pr, /artefato “Direção visual” \(artefatos\/direcao\/index\.html\)/);
     return fauxToolCall("concluir_fase", { resumo: "Título maior." });
   });
-  await (m as any).iniciarPedidos(p.id, extrairBancadas('```bancada\n{"bench":"front-end","pedido":"título maior"}\n```').pedidos);
+  m.decide(p.id, { messageId: f.id, answer: "Pedir ajuste", texto: "título maior" });
   const resp = projects.getMessage(p.id, f.id)!;
   assert.equal(resp.ask!.picked, "Pedir ajuste");
   assert.equal(resp.ask!.texto, "título maior");
@@ -219,7 +223,7 @@ test("artefato da fase vai junto do cartão de aprovação", async () => {
 test("referências anexadas: a imagem vai para referencias/, a resposta só com imagens vale e o designer olha com ver_imagem", async () => {
   const { m, projects, el } = setup();
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Não tenho"], anexos: true }));
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências de interface?", opcoes: ["Tenho imagens", "Não tenho"], recomendada: "Tenho imagens", anexos: true }));
   el.add(
     "designer",
     (ctx) => {
@@ -257,7 +261,11 @@ test("verificador de design: escolhe sozinho um modelo de outro provedor, pede c
   const b0 = bancada(projects, p.id);
   b0.fase = { atual: "design-system", aprovadas: ["referencias"] };
   projects.saveBench(p.id, 0, b0);
-  el.add("designer", () => fauxToolCall("concluir_fase", { resumo: "Design system v1." }));
+  el.add(
+    "designer",
+    () => fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 2. Design system\n- Paleta editorial neutra com contraste AA.\n" }),
+    () => fauxToolCall("concluir_fase", { resumo: "Design system v1." }),
+  );
   el.add("verificador-design", () => "VEREDITO: corrigir\nNOTAS: hierarquia 3/5\nCORRIGIR:\n- [botão primário] dois primários na mesma tela → deixe um\nSLOP: nenhum");
   el.add("designer", (ctx) => {
     const pr = String((ctx.messages[0] as any).content);
@@ -329,7 +337,7 @@ test("implementação: definir_tarefas vira etapas; uma tarefa por execução co
 test("reinício: a pergunta aberta continua respondível e a bancada volta a esperar", async () => {
   const db = join(tmp(), "armes.db");
   const { m, mk, projects, el } = setup(db);
-  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências?", opcoes: ["Sim", "Não"] }));
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Tem referências?", opcoes: ["Sim", "Não"], recomendada: "Sim" }));
   const p = m.create({ name: "PDF", kind: "web", summary: "Visualizador.", benches: ["front-end"] });
   await m.startBench(p.id, "front-end");
   const q = await cartao(projects, p.id);
@@ -340,7 +348,11 @@ test("reinício: a pergunta aberta continua respondível e a bancada volta a esp
   assert.equal(b.state, "waiting");
   assert.equal(b.pending?.ref, q.id);
   assert.equal(projects.getMessage(p.id, q.id)!.ask!.picked, null);
-  el.add("designer", () => fauxToolCall("concluir_fase", { resumo: "Sem referências; direção sóbria." }));
+  el.add(
+    "designer",
+    () => fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências\n- Sem referências; direção sóbria.\n" }),
+    () => fauxToolCall("concluir_fase", { resumo: "Sem referências; direção sóbria." }),
+  );
   m2.decide(p.id, { messageId: q.id, answer: "Não" });
   await cartao(projects, p.id, (x) => x.ask!.kind === "phase");
   m2.close();
@@ -377,7 +389,7 @@ test("chefe inicia bancadas: o cartão inicial começa a descoberta sem clicar e
   assert.doesNotMatch(fala.t, /```/);
 
   // outro projeto: o usuário pede para construir o app; o chefe inicia a descoberta em vez de escrever código
-  el.add("designer", () => [fauxToolCall("perguntar", { pergunta: "Qual o público?", opcoes: ["Só eu", "Equipe"] })]);
+  el.add("designer", () => [fauxToolCall("perguntar", { pergunta: "Qual o público?", opcoes: ["Só eu", "Equipe"], recomendada: "Só eu" })]);
   const p2 = m.create({ name: "PDF 2", kind: "web", summary: "Visualizador de PDF.", benches: ["front-end"] });
   m.send(p2.id, "Crie o aplicativo visualizador de PDF com anotações");
   const q2 = await cartao(projects, p2.id, (x) => x.ask!.kind === "question");
@@ -400,10 +412,10 @@ test("chefe segue sozinho: quando uma bancada termina, ele inicia a próxima; no
   assert.ok(!msgs.some((x) => x.from === "me" && x.t.startsWith("Aviso do Armes")), "o aviso não aparece como fala do usuário");
   assert.ok(msgs.some((x) => /Sigo para a bancada API/.test(x.t)));
   assert.ok(msgs.some((x) => /chegou ao fim/.test(x.t)), "no fim o chefe avisa que tudo terminou");
-  // limite de avisos seguidos: sem o usuário falar, o chefe para de encadear
-  (m as any).live(p.id).avisos = 6;
+  // limite de avisos seguidos (CHEF-13: teto de segurança 12): sem o usuário falar, o chefe para de encadear
+  (m as any).live(p.id).avisos = MAX_AVISOS_SEGUIDOS;
   (m as any).avisarChefe(p.id, "api");
-  assert.ok(projects.messages(p.id).some((x) => x.system && /seguiu sozinho 6 vezes/.test(x.t)));
+  assert.ok(projects.messages(p.id).some((x) => x.system && new RegExp(`seguiu sozinho ${MAX_AVISOS_SEGUIDOS} vezes`).test(x.t)));
 });
 
 test("excluir projeto: pede o nome exato, para o que roda, apaga a pasta e tudo do banco", async () => {
@@ -456,7 +468,7 @@ test("limite de turnos: o designer recebe o aviso perto do fim; ao bater no limi
     return fauxToolCall("write_file", { path: `artefatos/animacoes/parte-${i}.css`, content: `/* ${i} */` });
   });
   el.add("designer", ...longos);
-  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Animação: pouco ou normal?", opcoes: ["Pouco", "Normal"] }));
+  el.add("designer", () => fauxToolCall("perguntar", { pergunta: "Animação: pouco ou normal?", opcoes: ["Pouco", "Normal"], recomendada: "Pouco" }));
   const p = m.create({ name: "Turnos", kind: "web", benches: ["front-end"] });
   await m.startBench(p.id, "front-end");
   await cartao(projects, p.id, (x) => x.ask!.q === "Animação: pouco ou normal?", 120_000);
@@ -484,11 +496,17 @@ test("pergunta da bancada respondida ao chefe: a resposta vai para a pergunta ab
   await estado(projects, p.id, "waiting");
   // o chefe vê a pergunta no contexto
   assert.match((m as any).contextText(p.id), /Pergunta aberta: a bancada Front-end \(front-end\) espera a resposta do usuário a “Qual nível de animação você quer para o leitor\?”\. Opções: Pouco; Moderado; Bastante \(recomendada: Pouco\)/);
-  el.add("designer", (ctx) => {
-    assert.match(String((ctx.messages[0] as any).content), /Resposta do usuário à pergunta “Qual nível de animação você quer para o leitor\?”: Pouco/);
-    return fauxToolCall("concluir_fase", { resumo: "Animação: pouco." });
-  });
-  await (m as any).iniciarPedidos(p.id, extrairBancadas('```bancada\n{"bench":"front-end","pedido":"pouco, pode seguir"}\n```').pedidos);
+  el.add(
+    "designer",
+    (ctx) => {
+      assert.match(String((ctx.messages[0] as any).content), /Resposta do usuário à pergunta “Qual nível de animação você quer para o leitor\?”: Pouco/);
+      return fauxToolCall("write_file", { path: "plano/front-end.md", content: "# Plano\n## 1. Referências\n- Animação pouco intensa e visual limpo.\n" });
+    },
+    () => fauxToolCall("concluir_fase", { resumo: "Animação: pouco." }),
+  );
+  // pela porta pública `send`: o demoBancadaReply repassa a resposta à pergunta aberta (INC-01)
+  m.send(p.id, "pouco, pode seguir");
+  for (const t0 = Date.now(); Date.now() - t0 < 15_000 && !projects.getMessage(p.id, q.id)!.ask!.picked; ) await sleep(20);
   assert.equal(projects.getMessage(p.id, q.id)!.ask!.picked, "Pouco");
   assert.ok(!projects.messages(p.id).some((x) => /Não consegui iniciar/.test(x.t)));
   await cartao(projects, p.id, (x) => x.ask!.kind === "phase");

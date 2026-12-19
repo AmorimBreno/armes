@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { StopRules } from "./types.js";
+import type { StopKind, StopRules } from "./types.js";
+
+export interface StopHit {
+  kind: StopKind;
+  msg: string;
+}
 
 /**
  * Regras de parada do loop: iterações, dólares, tempo ativo e detector de repetição.
@@ -52,17 +57,22 @@ export class StopGuard {
     if (this.since === null) this.since = this.now();
   }
 
-  /** Chame antes de cada chamada ao modelo. Devolve o motivo da parada, se houver. */
-  check(): string | null {
+  /** Chame antes de cada chamada ao modelo. Devolve motivo estruturado (`kind` + `msg`), se houver (INC-21). */
+  checkHit(): StopHit | null {
     const r = this.rules;
-    if (this.iterations >= r.maxIterations) return `limite de ${r.maxIterations} iterações`;
-    if (this.usd >= r.maxUsd) return `orçamento de US$ ${r.maxUsd.toFixed(2)} esgotado`;
-    if (this.activeMs / 1000 >= r.maxSeconds) return `limite de ${r.maxSeconds}s de tempo ativo`;
+    if (this.iterations >= r.maxIterations) return { kind: "iterations", msg: `limite de ${r.maxIterations} iterações` };
+    if (this.usd >= r.maxUsd) return { kind: "usd", msg: `orçamento de US$ ${r.maxUsd.toFixed(2)} esgotado` };
+    if (this.activeMs / 1000 >= r.maxSeconds) return { kind: "time", msg: `limite de ${r.maxSeconds}s de tempo ativo` };
     return null;
   }
 
-  /** Chame depois de cada chamada. Devolve o motivo da parada se a saída se repetiu. */
-  record(output: string, costUsd: number, estimated = false): string | null {
+  /** Chame antes de cada chamada ao modelo. Devolve o motivo da parada, se houver. */
+  check(): string | null {
+    return this.checkHit()?.msg ?? null;
+  }
+
+  /** Chame depois de cada chamada. Devolve motivo estruturado se a saída se repetiu (INC-21). */
+  recordHit(output: string, costUsd: number, estimated = false): StopHit | null {
     this.iterations++;
     this.usd += costUsd;
     if (estimated) this.estimated = true;
@@ -70,8 +80,13 @@ export class StopGuard {
     this.lastHashes.push(h);
     const n = this.rules.repeatWindow;
     if (n > 1 && this.lastHashes.length >= n && this.lastHashes.slice(-n).every((x) => x === h)) {
-      return `${n} saídas idênticas seguidas (sem progresso)`;
+      return { kind: "repeat", msg: `${n} saídas idênticas seguidas (sem progresso)` };
     }
     return null;
+  }
+
+  /** Chame depois de cada chamada. Devolve o motivo da parada se a saída se repetiu. */
+  record(output: string, costUsd: number, estimated = false): string | null {
+    return this.recordHit(output, costUsd, estimated)?.msg ?? null;
   }
 }

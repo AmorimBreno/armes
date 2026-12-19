@@ -28,6 +28,8 @@ export interface ChainRequest {
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
   images?: { data: string; mimeType: string }[];
+  /** chave de afinidade de roteamento/cache (ECON-04) */
+  afinidade?: string;
 }
 
 export interface AttemptLog {
@@ -151,6 +153,7 @@ export class ProviderChain {
             system: req.system,
             prompt: req.prompt,
             ...(req.images?.length ? { images: req.images } : {}),
+            ...(req.afinidade ? { afinidade: req.afinidade } : {}),
             model: resolved.model,
             reasoning: resolved.reasoning,
             signal: req.signal,

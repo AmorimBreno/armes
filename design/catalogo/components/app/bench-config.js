@@ -109,15 +109,17 @@
     /* ───────── agentes ───────── */
     function vAgentes() {
       const cat = data.catalogo || [];
+      const naoExec = new Set(data.agentesNaoExecutados || []);
       const items = (draft.agentes || []).map((a, i) => {
         const k = "ag" + i, spec = TOOL_SPEC(a.ferramentas), pick = Array.isArray(a.ferramentas) ? a.ferramentas : [];
         const sk = data.skills.filter((s) => s.agentes.includes(a.id));
         const livres = data.skills.filter((s) => s.ativa && !s.agentes.includes(a.id));
+        const inativo = !a._novo && naoExec.has(a.id);
         const chips = spec === "pick" ? `<fieldset class="sv-chips"><legend>Ferramentas escolhidas</legend>${data.ferramentas.map((t) => `<label class="sv-chk"><input type="checkbox" data-tool="${t}" data-i="${i}" data-k="${k}-t-${t}"${pick.includes(t) ? " checked" : ""}>${esc(TOOL[t] || t)}</label>`).join("")}</fieldset>` : "";
         const skills = a._novo ? `<p class="sv-where">Salve a bancada para dar skills a este agente.</p>` : `<div class="bc-skills"><span class="sv-field__l">Skills</span><ul class="bc-tags" aria-label="Skills de ${esc(a.id)}">${sk.map((s) => `<li class="sv-chip" aria-checked="true">${esc(s.nome)}<button type="button" class="bc-x" data-act="sk-rm" data-sk="${esc(s.id)}" data-i="${i}" data-k="${k}-rm-${esc(s.id)}" aria-label="Tirar a skill ${esc(s.nome)} de ${esc(a.id)}">${ico("close", 12)}</button></li>`).join("") || `<li class="sv-mute">Nenhuma skill.</li>`}</ul>
           <div class="acts">${livres.length ? `<label class="hz-sr" for="${k}-add">Acrescentar skill a ${esc(a.id)}</label>${sel([["", "Acrescentar skill…"]].concat(livres.map((s) => [s.id, s.nome])), "", `id="${k}-add" data-act-change="sk-add" data-i="${i}" data-k="${k}-add"`)}` : ""}<button type="button" data-act="colar" data-i="${i}" data-k="${k}-colar" aria-expanded="${colar === i}">Colar skill</button></div>
           ${colar === i ? `<form class="sv-ed" data-form="colar" data-i="${i}"><div class="sv-form">${field("Nome", `<input class="field" name="nome" required maxlength="120" data-k="${k}-cn">`)}${field("Descrição", `<input class="field" name="descricao" required maxlength="300" data-k="${k}-cd">`)}${field("Conteúdo (markdown)", `<textarea class="field sv-md" name="conteudo" required data-k="${k}-cc"></textarea>`, true, "passa pelo filtro de skills do Armes")}</div><div class="acts"><button type="submit" class="is-primary">Criar e dar a ${esc(a.id)}</button><button type="button" data-act="colar-x">Cancelar</button></div></form>` : ""}</div>`;
-        return `<li class="sv-item bc-ag"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(a.id)}${a.principal ? ' <span class="tag">principal</span>' : ""}</strong><p>${esc(PAPEL[a.papel] || a.papel)}${a.principal ? " · conduz a bancada e grava os arquivos" : ""}</p></div>
+        return `<li class="sv-item bc-ag"><div class="sv-item__hd"><div class="sv-item__tx"><strong>${esc(a.id)}${a.principal ? ' <span class="tag">principal</span>' : ""}${inativo ? ' <span class="tag">não executado</span>' : ""}</strong><p>${esc(PAPEL[a.papel] || a.papel)}${a.principal ? " · conduz a bancada e grava os arquivos" : inativo ? " · ainda não participa da execução automática desta bancada" : ""}</p></div>
           <div class="acts">${a.principal ? "" : `<button type="button" data-act="principal" data-i="${i}" data-k="${k}-pr">Tornar principal</button><button type="button" data-act="ag-rm" data-i="${i}" data-k="${k}-x" aria-label="Remover o agente ${esc(a.id)}">${ico("trash", 16)} Remover</button>`}</div></div>
           <div class="sv-grid">
             ${a._novo ? field("Identificador", `<input class="field mono" data-a="id" data-i="${i}" data-k="${k}-id" value="${esc(a.id)}" pattern="[a-z0-9][a-z0-9\\-]*">`) : ""}
@@ -130,7 +132,7 @@
           ${field("Instruções (prompt)", `<textarea class="field sv-md" data-a="prompt" data-i="${i}" data-k="${k}-prompt" maxlength="8000">${esc(a.prompt || "")}</textarea>`, true)}
           ${skills}</li>`;
       }).join("");
-      return `<section class="sec" aria-labelledby="bc-h-a"><div class="row"><div><h2 id="bc-h-a">Agentes</h2><p class="sub">Um agente principal conduz a bancada; os outros são especialistas que ele chama. O orquestrador do projeto não entra aqui.</p></div><div class="acts"><button type="button" data-act="ag-add" data-k="ag-add">${ico("plus", 16)} Adicionar agente</button></div></div><ul class="sv-list">${items}</ul></section>`;
+      return `<section class="sec" aria-labelledby="bc-h-a"><div class="row"><div><h2 id="bc-h-a">Agentes</h2><p class="sub">Um agente principal conduz a bancada; em bancadas com fases, os agentes de cada fase entram na ordem. O orquestrador do projeto não entra aqui.</p></div><div class="acts"><button type="button" data-act="ag-add" data-k="ag-add">${ico("plus", 16)} Adicionar agente</button></div></div><ul class="sv-list">${items}</ul></section>`;
     }
 
     /* ───────── comandos e técnicas ligados nesta bancada ───────── */

@@ -18,6 +18,7 @@
   AD.live = true;
   AD.ready = false;
   AD.health = null;
+  AD.versao = null;
   const base = DESK && typeof DESK.core === "string" && /^https?:\/\/[^/]+/.test(DESK.core) ? DESK.core.replace(/\/+$/, "") : null;
   /* "Reiniciar o núcleo" e "Fechar o Armes" (só no app de desktop): o processo principal reinicia o núcleo com o mesmo token e repassa a chave;
      se o endereço mudou, a janela recarrega sozinha. Devolve { ok, reload, reason? }. */
@@ -74,7 +75,7 @@
     if (d < 60) return "há " + Math.floor(d / 7) + " semanas";
     try { return new Date(ts).toLocaleDateString("pt-BR"); } catch (e) { return ""; }
   }
-  const ICON_FIX = { db: "database", design: "layout" };
+  const ICON_FIX = { db: "database", design: "layout", compass: "sparkle", cpu: "code" };
   function normBench(b) {
     b.agents = Array.isArray(b.agents) ? b.agents : [];
     b.decisions = Array.isArray(b.decisions) ? b.decisions : [];
@@ -135,6 +136,23 @@
     const isNew = !p;
     if (!p) { p = { id: raw.id, benches: [], messages: [], tree: [], steps: [] }; AD.trackSteps(p); }
     p.slug = raw.slug; p.name = raw.name; p.kind = raw.kind; p.status = raw.status || "draft"; p.summary = raw.summary || "";
+    p.plataformas = Array.isArray(raw.plataformas) ? raw.plataformas.slice() : (p.plataformas || []);
+    p.designSystemCompartilhado = !!raw.designSystemCompartilhado;
+    p.verificacao = raw.verificacao || p.verificacao || "equilibrada";
+    p.autonomia = raw.autonomia || p.autonomia || { pausado: false };
+    p.suposicoesNaoRevisadas = typeof raw.suposicoesNaoRevisadas === "number" ? raw.suposicoesNaoRevisadas : (p.suposicoesNaoRevisadas || 0);
+    if (Array.isArray(raw.registrosDecisao)) p.registrosDecisao = raw.registrosDecisao;
+    if (raw.ciclo) p.ciclo = raw.ciclo;
+    if (Array.isArray(raw.contratos)) p.contratos = raw.contratos;
+    p.integracaoOk = !!raw.integracaoOk;
+    p.revisaoFinalOk = !!raw.revisaoFinalOk;
+    if (raw.entregueEm) p.entregueEm = raw.entregueEm;
+    else delete p.entregueEm;
+    p.filaPerguntas = Array.isArray(raw.filaPerguntas) ? raw.filaPerguntas : [];
+    if (raw.pastaExterna) p.pastaExterna = raw.pastaExterna;
+    else delete p.pastaExterna;
+    p.pastaConfiavel = raw.pastaConfiavel !== false;
+    if (raw.reconhecidoEm) p.reconhecidoEm = raw.reconhecidoEm;
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
     p.decisions = Array.isArray(raw.decisions) ? raw.decisions : p.decisions || [];
@@ -156,6 +174,11 @@
   function adoptSummary(s) {
     const p = AD.get(s.id); if (!p) return null;
     p.name = s.name; p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived || s.status === "archived";
+    if (Array.isArray(s.plataformas)) p.plataformas = s.plataformas.slice();
+    if (typeof s.designSystemCompartilhado === "boolean") p.designSystemCompartilhado = s.designSystemCompartilhado;
+    if (s.verificacao) p.verificacao = s.verificacao;
+    if (s.pastaExterna) p.pastaExterna = s.pastaExterna;
+    if (typeof s.pastaConfiavel === "boolean") p.pastaConfiavel = s.pastaConfiavel;
     p.createdTs = s.createdAt; p.createdAt = ago(s.createdAt);
     if (typeof s.ctx === "number" && !p._ctx) p.ctx = s.ctx;
     if (s.cost && typeof s.cost.total === "number") p.cost = Object.assign({ parts: [] }, p.cost, { total: s.cost.total });
@@ -183,6 +206,12 @@
     AD.emit("health", AD.health);
     return AD.health;
   }
+  async function versao() {
+    try { AD.versao = await call("GET", "/api/versao"); }
+    catch (e) { AD.versao = null; }
+    AD.emit("versao", AD.versao);
+    return AD.versao;
+  }
 
   /* ───────── carga inicial e atualização da lista ───────── */
   let booting = null;
@@ -201,7 +230,7 @@
     setConn("loading");
     booting = (async () => {
       try {
-        await Promise.all([loadAll(), health()]);
+        await Promise.all([loadAll(), health(), versao()]);
         AD.ready = true; setConn("ok");
         AD.emit("projects", null);
         core.saldo();
@@ -312,7 +341,7 @@
         if (o.diagram) addDiagram(p, o.diagram.benchId || o.bench, o.diagram, true);
         if (o.from === "ai" && p._notice && p._notice.level !== "err") p._notice = null;
         AD.emit("messages", { projectId: pid, kind: isNew ? "new" : "update", msg: o });
-        if (o.ask && o.ask.picked && o.ask.bench) AD.emit("decision", { projectId: pid, benchId: o.ask.bench });
+        if (o.ask && o.ask.picked && (o.ask.bench || o.bench)) AD.emit("decision", { projectId: pid, benchId: o.ask.bench || o.bench });
         return;
       }
       case "delta": {
@@ -506,12 +535,13 @@
       if (texto) a.texto = texto;
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const body = m.id ? { messageId: m.id, answer } : a.bench ? { bench: a.bench, answer, q: a.q } : { answer };
+        const bench = a.bench || m.bench;
+        const body = m.id ? Object.assign({ messageId: m.id, answer }, bench ? { bench } : {}) : bench ? { bench, answer, q: a.q } : { answer };
         if (texto) body.texto = texto;
         if (anexos.length) body.anexos = anexos;
         const r = await call("POST", pathOf(pid, "/decision"), body);
-        if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !a.bench)) think(p, "Pensando");
-        AD.emit("decision", { projectId: pid, benchId: a.bench });
+        if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !bench)) think(p, "Pensando");
+        AD.emit("decision", { projectId: pid, benchId: bench });
         if (a.kind === "proposal" && r && r.editar) { a.picked = null; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); AD.emit("open-proposal", { projectId: pid, benchId: r.bench, proposalId: r.editar }); }   // Editar: o cartão fica aberto e a aba Configurar abre
         return r;
       } catch (e) {
@@ -569,6 +599,143 @@
       AD.emit("projects", null); return r;
     },
     file(pid, path) { return call("GET", pathOf(pid, "/file?path=" + encodeURIComponent(path))); },
+    versao,
+    async setPlataformas(pid, payload) {
+      const v = await call("PATCH", pathOf(pid, "/plataformas"), payload);
+      const p = adopt(v); AD.emit("bench", { projectId: pid }); AD.emit("projects", p); return p;
+    },
+    async setVerificacao(pid, nivel, bench) {
+      const r = await call("PATCH", pathOf(pid, "/verificacao"), bench ? { nivel, bench } : { nivel });
+      const p = AD.get(pid);
+      if (p) {
+        if (bench) { const b = p.benches.find((x) => x.id === bench); if (b) b.verificacao = r.nivel; }
+        else p.verificacao = r.nivel;
+        AD.emit("bench", { projectId: pid, benchId: bench }); AD.emit("projects", p);
+      }
+      return r;
+    },
+    async reativarBancada(pid, bid) {
+      const r = await call("POST", pathOf(pid, "/benches/" + encodeURIComponent(bid) + "/reativar"), {});
+      const p = AD.get(pid);
+      if (p && r && r.bench) { mergeBench(p, r.bench, false); AD.emit("bench", { projectId: pid, benchId: bid }); AD.emit("projects", p); }
+      return r;
+    },
+    async pausarAutonomia(pid, pausado) {
+      const r = await call("POST", pathOf(pid, "/autonomia"), { pausado: !!pausado });
+      const p = AD.get(pid);
+      if (p) { p.autonomia = Object.assign({}, p.autonomia, { pausado: !!r.pausado }); AD.emit("projects", p); AD.emit("bench", { projectId: pid }); }
+      return r;
+    },
+    custos(pid) { return call("GET", pathOf(pid, "/custos")); },
+    retrabalho(pid) { return call("GET", pathOf(pid, "/retrabalho")); },
+    async decisoes(pid, q) {
+      const sp = new URLSearchParams();
+      if (q && q.status) sp.set("status", q.status);
+      if (q && q.tipo) sp.set("tipo", q.tipo);
+      if (q && q.bancada) sp.set("bancada", q.bancada);
+      if (q && q.naoRevisadas) sp.set("naoRevisadas", "1");
+      const qs = sp.toString();
+      const r = await call("GET", pathOf(pid, "/decisoes" + (qs ? "?" + qs : "")));
+      const p = AD.get(pid);
+      if (p && !qs && r && Array.isArray(r.decisoes)) {
+        p.registrosDecisao = r.decisoes;
+        p.suposicoesNaoRevisadas = r.decisoes.filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada).length;
+      }
+      return r;
+    },
+    async registrarDecisao(pid, body) {
+      const reg = await call("POST", pathOf(pid, "/decisoes"), body);
+      const p = AD.get(pid);
+      if (p) {
+        p.registrosDecisao = (p.registrosDecisao || []).concat([reg]);
+        AD.emit("decision", { projectId: pid }); AD.emit("projects", p);
+      }
+      return reg;
+    },
+    async atualizarDecisao(pid, did, patch) {
+      const reg = await call("PATCH", pathOf(pid, "/decisoes/" + encodeURIComponent(did)), patch);
+      const p = AD.get(pid);
+      if (p && Array.isArray(p.registrosDecisao)) {
+        const i = p.registrosDecisao.findIndex((x) => x.id === did);
+        if (i >= 0) p.registrosDecisao[i] = reg;
+        p.suposicoesNaoRevisadas = p.registrosDecisao.filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada).length;
+        AD.emit("decision", { projectId: pid }); AD.emit("projects", p);
+      }
+      return reg;
+    },
+    handoffs(pid) { return call("GET", pathOf(pid, "/handoffs")); },
+    async ciclo(pid) {
+      const r = await call("GET", pathOf(pid, "/ciclo"));
+      const p = AD.get(pid);
+      if (p && r && r.ciclo) { p.ciclo = r.ciclo; AD.emit("projects", p); }
+      return r;
+    },
+    contratos(pid) { return call("GET", pathOf(pid, "/contratos")); },
+    async integracao(pid, opts) {
+      const r = await call("POST", pathOf(pid, "/integracao"), opts || {});
+      await openProject(pid);
+      return r;
+    },
+    async revisaoFinal(pid, opts) {
+      const r = await call("POST", pathOf(pid, "/revisao-final"), opts || {});
+      await openProject(pid);
+      return r;
+    },
+    async entrega(pid, opts) {
+      const r = await call("POST", pathOf(pid, "/entrega"), opts || { abrirCartao: true });
+      await openProject(pid);
+      return r;
+    },
+    async openFolder(payload) {
+      const r = await call("POST", "/api/projects/open-folder", payload || {});
+      const p = r && r.project ? adopt(r.project) : null;
+      if (p) {
+        const idx = AD.projects.indexOf(p);
+        if (idx >= 0) AD.projects.splice(idx, 1);
+        AD.projects.unshift(p);
+        AD.emit("projects", p);
+      }
+      return Object.assign({}, r, p ? { project: p } : {});
+    },
+    async confiarPasta(pid) {
+      const r = await call("POST", pathOf(pid, "/confiar"), {});
+      if (r && r.project) {
+        const p = adopt(r.project);
+        AD.emit("projects", p);
+        AD.emit("messages", { projectId: pid, kind: "sync" });
+      }
+      return r;
+    },
+    reconhecimento(pid) { return call("GET", pathOf(pid, "/reconhecimento")); },
+    observacoes(pid) { return call("GET", pathOf(pid, "/observacoes")); },
+    mapa(pid, q) {
+      const sp = new URLSearchParams();
+      if (q && q.acao) sp.set("acao", q.acao);
+      if (q && q.alvo) sp.set("alvo", q.alvo);
+      if (q && q.arquivo) sp.set("arquivo", q.arquivo);
+      if (q && q.profundidade) sp.set("profundidade", String(q.profundidade));
+      const qs = sp.toString();
+      return call("GET", pathOf(pid, "/mapa" + (qs ? "?" + qs : "")));
+    },
+    licoes() { return call("GET", "/api/tecnicas/licoes"); },
+    sincronizarLicoes() { return call("POST", "/api/tecnicas/licoes/sincronizar", {}); },
+    decidirLicao(id, decisao, motivo) { return call("POST", "/api/tecnicas/licoes/" + encodeURIComponent(id) + "/decidir", { decisao, ...(motivo ? { motivo } : {}) }); },
+    stocktake() { return call("GET", "/api/tecnicas/stocktake"); },
+    git: {
+      status(pid) { return call("GET", pathOf(pid, "/git/status")); },
+      diff(pid, path, staged) {
+        const sp = new URLSearchParams();
+        if (path) sp.set("path", path);
+        if (staged) sp.set("staged", "1");
+        const qs = sp.toString();
+        return call("GET", pathOf(pid, "/git/diff" + (qs ? "?" + qs : "")));
+      },
+      init(pid, initialBranch) { return call("POST", pathOf(pid, "/git/init"), initialBranch ? { initialBranch } : {}); },
+      branch(pid, name, create) { return call("POST", pathOf(pid, "/git/branch"), { name, create: !!create }); },
+      commit(pid, payload) { return call("POST", pathOf(pid, "/git/commit"), payload || {}); },
+      pull(pid) { return call("POST", pathOf(pid, "/git/pull"), {}); },
+      push(pid, setUpstream) { return call("POST", pathOf(pid, "/git/push"), { setUpstream: !!setUpstream }); },
+    },
     busy(pid) { const p = AD.get(pid); if (!p) return false; return !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p)); },
     /* quanto ainda dá para gastar no OpenRouter (GET /api/saldo): no máximo uma consulta por minuto, salvo `fresco` */
     saldo(fresco) {
@@ -588,7 +755,7 @@
   /* ───────── chat global (fora dos projetos: GET/POST /api/global/*, SSE /api/global/events) ─────────
      AD.global guarda a conversa (sobrevive à troca de tela: o painel lê daqui). O SSE só abre quando o painel abre pela
      primeira vez e continua aberto (retoma com ?after= o último seq visto). Evento do barramento: 'global' ({ kind, msg? }). */
-  const glob = AD.global = { loaded: false, busy: false, messages: [], projetos: [], custo: 0, error: null };
+  const glob = AD.global = { loaded: false, busy: false, messages: [], projetos: [], pendencias: [], custo: 0, error: null };
   let ges = null, gSeq = 0, gTries = 0, gRetry = 0;
   const gEmit = (kind, msg) => AD.emit("global", { kind, msg });
   function gUpsert(m) {
@@ -621,7 +788,9 @@
   async function gLoad() {
     try {
       const v = await call("GET", "/api/global");
-      glob.projetos = Array.isArray(v.projetos) ? v.projetos : []; glob.busy = !!v.busy; glob.custo = +v.custo || 0;
+      glob.projetos = Array.isArray(v.projetos) ? v.projetos : [];
+      glob.pendencias = Array.isArray(v.pendencias) ? v.pendencias : [];
+      glob.busy = !!v.busy; glob.custo = +v.custo || 0;
       const local = glob.messages.filter((m) => m.local);
       glob.messages.length = 0; (v.messages || []).forEach((m) => glob.messages.push(m)); local.forEach((m) => { if (!glob.messages.some((x) => x.from === "me" && x.t === m.t)) glob.messages.push(m); });
       glob.loaded = true; glob.error = null;   // o SSE que abrir depois repassa o histórico: upsert por id, nada duplica
@@ -633,6 +802,12 @@
     /** primeira abertura do painel: carrega a conversa e liga o SSE */
     async open() { const r = await gLoad(); gOpen(); return r; },
     refresh: gLoad,
+    async pendencias() {
+      const r = await call("GET", "/api/global/pendencias");
+      glob.pendencias = Array.isArray(r && r.pendencias) ? r.pendencias : [];
+      gEmit("sync");
+      return glob.pendencias;
+    },
     async send(text) {
       const m = { from: "me", t: text, local: true, ts: Date.now() };
       glob.messages.push(m); glob.busy = true; gEmit("message", m);
@@ -649,8 +824,15 @@
   };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
-  AD.create = async function ({ name, kind, summary, benches }) {
-    const raw = await call("POST", "/api/projects", Object.assign({ name, kind, summary: summary || "" }, Array.isArray(benches) ? { benches } : {}));
+  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches }) {
+    const body = { name, summary: summary || "" };
+    if (kind) body.kind = kind;
+    if (Array.isArray(plataformas)) body.plataformas = plataformas;
+    if (typeof designSystemCompartilhado === "boolean") body.designSystemCompartilhado = designSystemCompartilhado;
+    if (verificacao) body.verificacao = verificacao;
+    if (typeof incluirProduto === "boolean") body.incluirProduto = incluirProduto;
+    if (Array.isArray(benches)) body.benches = benches;
+    const raw = await call("POST", "/api/projects", body);
     const p = adopt(raw);
     AD.projects.splice(AD.projects.indexOf(p), 1); AD.projects.unshift(p);
     AD.emit("projects", p);

@@ -664,9 +664,16 @@ export class ConfigBancadas {
         vale: !!tb?.usadas.includes(t.id),
         ...(t.tipo === "comando" || t.tipo === "mcp" || t.tipo === "verificador" ? { dados: t.dados } : {}),
       }));
+    const agentesExecutaveis = new Set<string>(
+      def.fases?.length
+        ? [...def.fases.map((f) => f.agente), ...def.fases.filter((f) => f.verificar).map((f) => f.verificador ?? def.agentes.find((x) => x.papel === "verificador")?.id).filter((x): x is string => !!x)]
+        : [principal.id],
+    );
+    const agentesNaoExecutados = def.agentes.filter((a) => !agentesExecutaveis.has(a.id)).map((a) => a.id);
     return {
       bench: { id: b.id, name: b.name, state: b.state, ...(b.versaoFixa !== undefined ? { versaoFixa: b.versaoFixa } : {}) },
       definicao: this.editor ? this.getBancada(def.id) : { id: def.id, origem: def.origem, versao: def.versao, bancada: lerBancada(def).raw },
+      ...(agentesNaoExecutados.length ? { agentesNaoExecutados } : {}),
       catalogo: st?.modelos.catalogo ?? [],
       papeis: PAPEIS_BANCADA,
       ferramentas: TOOL_NAMES,

@@ -1,10 +1,11 @@
 /**
  * Provedores HTTP via pi-ai 1.7.0: OpenRouter, Anthropic direto, OpenAI-compatível (vLLM, LM Studio...) e Ollama.
  *
- * Anthropic direto e cache_control: o pi-ai põe `cache_control` no system prompt, na última ferramenta e no
- * último bloco da última mensagem do usuário; `cacheRetention` escolhe none (sem cache), short (5 min) ou
- * long (1 h, `ttl: "1h"`). Para controle fino o pi-ai expõe `onPayload`, que reescreve o corpo antes do
- * envio; o Armes usa isso em `cacheBreakpoints: system` (cache só no system, prompt variável sem escrita).
+ * Anthropic direto / OpenRouter e cache_control: o pi-ai põe `cache_control` no system prompt, na última
+ * ferramenta e no último bloco da última mensagem do usuário; `cacheRetention` escolhe none (sem cache),
+ * short (5 min) ou long (1 h, `ttl: "1h"`). Para controle fino o pi-ai expõe `onPayload`, que reescreve o
+ * corpo antes do envio; o Armes usa isso em `cacheBreakpoints: system` (cache só no system e blocos congelados
+ * `<estado_projeto>`, prompt variável sem escrita) e `afinidade` (`sessionId` -> `x-session-id` / `prompt_cache_key`).
  */
 import {
   createModels,
@@ -52,14 +53,114 @@ export interface PiProviderOptions {
   piProvider?: { provider: PiAiProvider; id: string };
 }
 
-/** Remove `cache_control` das mensagens (fica só no system e nas ferramentas). */
+const ESTADO_PROJETO_MARKER = "<estado_projeto>";
+const MAX_CACHE_BREAKPOINTS = 4;
+
+/** Remove `cache_control` das mensagens de conversa (fica só no system e nas ferramentas). */
 export function stripMessageCacheControl(payload: unknown): unknown {
-  const p = payload as { messages?: { content?: unknown }[] };
+  const p = payload as { messages?: { role?: string; content?: unknown }[] };
   for (const m of p?.messages ?? []) {
+    if (m.role === "system" || m.role === "developer") continue;
     if (!Array.isArray(m.content)) continue;
     for (const block of m.content as Record<string, unknown>[]) delete block.cache_control;
   }
   return payload;
+}
+
+function hasCacheControl(obj: unknown): boolean {
+  return !!obj && typeof obj === "object" && "cache_control" in obj && (obj as Record<string, unknown>).cache_control != null;
+}
+
+function countCacheBreakpoints(payload: {
+  system?: unknown;
+  tools?: unknown[];
+  messages?: { content?: unknown }[];
+}): number {
+  let count = 0;
+  if (Array.isArray(payload.system)) {
+    for (const b of payload.system) if (hasCacheControl(b)) count++;
+  } else if (hasCacheControl(payload.system)) {
+    count++;
+  }
+  if (Array.isArray(payload.tools)) {
+    for (const t of payload.tools) if (hasCacheControl(t)) count++;
+  }
+  if (Array.isArray(payload.messages)) {
+    for (const m of payload.messages) {
+      if (hasCacheControl(m)) count++;
+      if (Array.isArray(m?.content)) {
+        for (const b of m.content) if (hasCacheControl(b)) count++;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * Função pura: inspeciona `payload.messages` (formato Anthropic ou OpenAI-compatível) e marca blocos de texto
+ * congelados contendo `<estado_projeto>` com `cache_control`, respeitando o teto de 4 breakpoints.
+ */
+export function injectEstadoCacheControl(payload: unknown, ttl?: "1h"): unknown {
+  if (!payload || typeof payload !== "object") return payload;
+  const p = payload as {
+    system?: unknown;
+    tools?: unknown[];
+    messages?: Array<{ role?: string; content?: unknown }>;
+  };
+  if (!Array.isArray(p.messages) || p.messages.length === 0) return payload;
+
+  const cc = ttl ? { type: "ephemeral", ttl } : { type: "ephemeral" };
+  let breakpoints = countCacheBreakpoints(p);
+  let changed = false;
+
+  const nextMessages = p.messages.map((m) => {
+    if (!m || typeof m !== "object") return m;
+    if (m.role === "assistant" || m.role === "tool") return m;
+    if (typeof m.content === "string") {
+      if (!m.content.includes(ESTADO_PROJETO_MARKER)) return m;
+      if (breakpoints >= MAX_CACHE_BREAKPOINTS) return m;
+      breakpoints++;
+      changed = true;
+      const closeTag = "</estado_projeto>";
+      const endIdx = m.content.indexOf(closeTag);
+      if (endIdx >= 0) {
+        const prefix = m.content.slice(0, endIdx + closeTag.length);
+        const rest = m.content.slice(endIdx + closeTag.length).trimStart();
+        if (rest) {
+          return {
+            ...m,
+            content: [
+              { type: "text", text: prefix, cache_control: { ...cc } },
+              { type: "text", text: rest },
+            ],
+          };
+        }
+      }
+      return {
+        ...m,
+        content: [{ type: "text", text: m.content, cache_control: { ...cc } }],
+      };
+    }
+    if (!Array.isArray(m.content)) return m;
+    let msgChanged = false;
+    const nextContent = m.content.map((block) => {
+      if (!block || typeof block !== "object") return block;
+      const b = block as Record<string, unknown>;
+      if (b.type !== "text" || typeof b.text !== "string") return block;
+      if (!b.text.includes(ESTADO_PROJETO_MARKER)) return block;
+      if (hasCacheControl(b)) return block;
+      if (breakpoints >= MAX_CACHE_BREAKPOINTS) return block;
+      breakpoints++;
+      msgChanged = true;
+      return { ...b, cache_control: { ...cc } };
+    });
+    if (!msgChanged) return m;
+    changed = true;
+    return { ...m, content: nextContent };
+  });
+
+  if (!changed) return payload;
+  return { ...p, messages: nextMessages };
 }
 
 export class PiProvider implements Provider {
@@ -149,8 +250,11 @@ export class PiProvider implements Provider {
     return { ...tokens, costUsd: u?.cost?.total ?? 0, costSource: "catalog" };
   }
 
-  /** Opções do pi-ai comuns a `generate` e `turn` (chave do ambiente, sem novas tentativas, cache da Anthropic). */
-  private options(model: Model<any>, req: { reasoning?: GenerateRequest["reasoning"]; signal?: AbortSignal }): Record<string, unknown> {
+  /** Opções do pi-ai comuns a `generate` e `turn` (chave do ambiente, sem novas tentativas, cache e afinidade). */
+  private options(
+    model: Model<any>,
+    req: { reasoning?: GenerateRequest["reasoning"]; signal?: AbortSignal; afinidade?: string },
+  ): Record<string, unknown> {
     const keyEnv = keyEnvOf(this.profile);
     // Servidor local sem chave: o adaptador OpenAI do pi-ai exige alguma chave, então vai um marcador
     // (Ollama, vLLM sem --api-key e LM Studio ignoram o cabeçalho).
@@ -164,13 +268,25 @@ export class PiProvider implements Provider {
       reasoning: model.reasoning ? req.reasoning : undefined,
       signal: req.signal,
       maxRetries: 0, // as novas tentativas ficam com a cadeia de provedores (backoff configurável)
+      ...(req.afinidade ? { sessionId: req.afinidade } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(this.opts.fetch ? { fetch: this.opts.fetch } : {}),
       ...(this.profile.timeoutMs ? { timeoutMs: this.profile.timeoutMs } : {}),
     };
-    if (this.type === "anthropic") {
-      options.cacheRetention = this.profile.cache ?? "short";
-      if (this.profile.cacheBreakpoints === "system") options.onPayload = (p: unknown) => stripMessageCacheControl(p);
+    if (this.type === "anthropic" || this.type === "openrouter") {
+      const retention = this.profile.cache ?? "short";
+      options.cacheRetention = retention;
+      const ttl = retention === "long" ? "1h" : undefined;
+      const breakpoints = this.profile.cacheBreakpoints as string | undefined;
+      const onlySystem = breakpoints === "system";
+      if (retention !== "none" && breakpoints !== "none") {
+        options.onPayload = (p: unknown) => {
+          const base = onlySystem ? stripMessageCacheControl(p) : p;
+          return injectEstadoCacheControl(base, ttl);
+        };
+      } else if (onlySystem) {
+        options.onPayload = (p: unknown) => stripMessageCacheControl(p);
+      }
     }
     return options;
   }

@@ -1,0 +1,41 @@
+# Fases-base de descoberta e contrato para bancadas técnicas (DESC-02b).
+# Herdado por `fasesBase: descoberta-padrao`.
+# - D1 (`d1-contexto`): não abre cartão (`cartao: false`); as perguntas são a interação e o resultado vai para o plano.
+# - D2 (`d2-contrato-tarefas`): contrato técnico, plano de reversão (quando aplicável), critérios AC-NNN e tarefas v2
+#   (`registraTarefas: true`, `checar: true`, `cartao: false` pois contratos técnicos são aprovados por código).
+# - Implementação (`implementacao`): executa as tarefas uma por vez (`concluir_tarefa`) com revisão/verificação.
+versao: 1
+conjuntos:
+  descoberta-padrao:
+    - id: d1-contexto
+      nome: Contexto e dúvidas
+      agente: planejador
+      tipo: descoberta
+      objetivo: Ler plano/produto.md e o estado do projeto, checar os itens do checklist da bancada que ainda não foram respondidos pelo Produto, fazer no máximo 3 perguntas que mudam o produto para o usuário (uma por vez via perguntar) e registrar escolhas técnicas como suposições via registrar_suposicao. Escrever o contexto e as decisões no plano da bancada.
+      entrega: Seção "Contexto e decisões" preenchida no plano da bancada sem repetir perguntas já respondidas no Produto.
+      cartao: false
+      exige:
+        secoes:
+          - Contexto
+    - id: d2-contrato-tarefas
+      nome: Contrato e tarefas
+      agente: planejador
+      tipo: descoberta
+      objetivo: Especificar o contrato técnico (rotas/esquemas/migrações/pinagem/checklist), ordem de implantação, janela de compatibilidade e como reverter (quando houver dados ou API), critérios de aceite AC-NNN e registrar as tarefas da fase implementacao usando definir_tarefas (com tipo, arquivos, verificacao e aceite).
+      entrega: Contrato técnico, critérios de aceite e tarefas registradas na fase implementacao.
+      cartao: false
+      checar: true
+      registraTarefas: true
+      exige:
+        secoes:
+          - Contrato
+        tarefas:
+          - implementacao
+    - id: implementacao
+      nome: Implementação
+      agente: principal
+      tipo: implementacao
+      objetivo: Implementar cada tarefa planejada no seu foco e nos caminhos permitidos, executando a verificação antes de encerrar com concluir_tarefa. Não editar plano/**.
+      entrega: Todas as tarefas implementadas e verificadas nos caminhos permitidos.
+      verificar: true
+      cartao: false

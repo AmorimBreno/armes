@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AssistantMessage, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { defaultOnlineProbe } from "../providers/failure.js";
 import { AGENT_PROFILE_V17 as PROFILE, buildAmbienteBlock, createScratchSpill, profileTools } from "../agent/profile.js";
-import { runAgentLoop, testPassed, type ToolOutput, type TurnDriver, type TurnUsage } from "../agent/loop.js";
+import { runAgentLoop, type ToolOutput, type TurnDriver, type TurnUsage } from "../agent/loop.js";
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
+import { classificarComando } from "./loop/comando.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
-import { StopGuard } from "./guard.js";
+import { runVerifiers, type Verifier } from "./loop/verifier.js";
+import { StopGuard, type StopHit } from "./guard.js";
 import { explicarFalha, textoDaFalha, type Falha } from "./falhas.js";
 import {
   compileGraph,
@@ -43,11 +45,13 @@ import {
   type RunInfo,
   type RunStatus,
   type SessionInfo,
+  type StopKind,
   type StoredEvent,
   type Tier,
   type ToolEvent,
   type ToolName,
   type Usage,
+  type VerificacaoResultado,
   type WorkflowDef,
 } from "./types.js";
 
@@ -89,6 +93,32 @@ export interface SessionOptions {
    * MCP aprovado). Quem executa é o núcleo (o `run`), não o modelo; pedidos de aprovação passam por `ctx.autorizar`.
    */
   extraTools?: (node: { id: string; agent: string }) => ExtraTool[];
+  /** sessões de bancada: não emitem "Entendi como uma tarefa" nem chamam summarize via LLM no fim (ECON-05a) */
+  silencioso?: boolean;
+  /** histórico inicial restaurado da tabela de mensagens do projeto ao recriar a sessão (INC-14) */
+  conversaInicial?: { role: "user" | "commander"; text: string }[];
+  /** monta o pedido enviado ao workflow quando o roteador responde "TAREFA:" (INC-26) */
+  pedidoDaTarefa?: (resumoChefe: string, falaLiteral: string) => string;
+  /** revisão extra antes de encerrar um nó com ferramentas (ex.: cobrar formato do parecer, INC-05) */
+  reviewExtra?: (info: { nodeId: string; agent: string; output: string }) => Promise<string | null> | string | null;
+  /** teto de caracteres para saída de read_file e ferramentas extras no app, gravando o resto em .scratch/ (ECON-10) */
+  tetoLeituraChars?: number;
+  /** gancho chamado antes de executar o primeiro nó que grava arquivos (snapshot de TAREFA, INC-26) */
+  antesDeGravar?: () => Promise<void> | void;
+  /** portões determinísticos no gancho de parada do nó com ferramentas (EXEC-02) */
+  gates?: (info: { nodeId: string; agent: string }) => Verifier[];
+  /** limite de devoluções de portões bloqueantes na mesma execução (padrão: 2) */
+  maxDevolucoesGate?: number;
+  /** bloco de memória do projeto (AGENTS.md/CLAUDE.md), montado uma vez por execução (CONT-01) */
+  memoriaProjeto?: string;
+  /** bloco congelado <estado_projeto> enviado antes do pedido do passo, com ponto de cache próprio (CONT-02) */
+  estadoProjeto?: () => string | undefined;
+  /** chave de afinidade de roteamento/cache para provedores compatíveis (ECON-04) */
+  afinidade?: string;
+  /** estratégia do resumo final: "template" determinístico sem chamada LLM ou "llm" (padrão, ECON-05b) */
+  resumo?: "template" | "llm";
+  /** CONT-10: zona de exclusão dinâmica consultada na política de escrita do Workspace */
+  excludePaths?: () => { padrao: string; motivo: string }[];
 }
 
 /** Ferramenta extra de um nó com ferramentas (ver `SessionOptions.extraTools`). */
@@ -201,6 +231,24 @@ export class Session {
   private nextLlm?: Llm;
   private extraTools?: SessionOptions["extraTools"];
   private persona?: SessionOptions["persona"];
+  private silencioso = false;
+  private pedidoDaTarefa?: SessionOptions["pedidoDaTarefa"];
+  private reviewExtra?: SessionOptions["reviewExtra"];
+  private tetoLeituraChars = 0;
+  private antesDeGravar?: SessionOptions["antesDeGravar"];
+  private gates?: SessionOptions["gates"];
+  private maxDevolucoesGate = 2;
+  private memoriaProjeto?: string;
+  private estadoProjeto?: SessionOptions["estadoProjeto"];
+  private afinidade?: string;
+  private resumoModo: "template" | "llm" = "llm";
+  private excludePaths?: SessionOptions["excludePaths"];
+  /** último motivo estruturado de parada da execução atual (INC-21) */
+  private lastStopKind?: StopKind;
+  /** último veredito de check da execução atual (INC-04) */
+  private lastCheckVerdict?: VerificacaoResultado;
+  /** quando o usuário clicou "Pedir ajuste" numa aprovação aberta do TAREFA, a próxima mensagem vai como revise (INC-27) */
+  private esperandoAjuste = false;
 
   constructor(
     private cfg: ArmesConfig,
@@ -220,6 +268,21 @@ export class Session {
     this.context = opts.context;
     this.extraTools = opts.extraTools;
     this.persona = opts.persona;
+    this.silencioso = !!opts.silencioso;
+    this.pedidoDaTarefa = opts.pedidoDaTarefa;
+    this.reviewExtra = opts.reviewExtra;
+    this.tetoLeituraChars = opts.tetoLeituraChars ?? 0;
+    this.antesDeGravar = opts.antesDeGravar;
+    this.gates = opts.gates;
+    this.maxDevolucoesGate = opts.maxDevolucoesGate ?? 2;
+    this.memoriaProjeto = opts.memoriaProjeto;
+    this.estadoProjeto = opts.estadoProjeto;
+    this.afinidade = opts.afinidade;
+    this.resumoModo = opts.resumo ?? "llm";
+    this.excludePaths = opts.excludePaths;
+    if (opts.conversaInicial?.length) {
+      for (const m of opts.conversaInicial) this.remember(m.role, m.text);
+    }
     if (opts.sessionId) {
       this.pinned = opts.sessionId;
       this.sid = opts.sessionId;
@@ -352,8 +415,10 @@ export class Session {
   }
 
   private remember(role: "user" | "commander", text: string) {
-    this.convo.push({ role, text: clip(text, 600) });
-    if (this.convo.length > 8) this.convo.shift();
+    if (role === "user" && text.startsWith("Aviso do Armes:")) return;
+    const limit = role === "user" ? 2000 : 1200;
+    this.convo.push({ role, text: clip(text, limit) });
+    if (this.convo.length > 16) this.convo.shift();
   }
 
   private setAgent(a: AgentInfo, patch: Partial<AgentInfo>) {
@@ -394,7 +459,8 @@ export class Session {
    * anterior começou a responder (primeiro trecho, fim ou erro). Com modelos reais não há fila.
    */
   private call(c: LlmCall): Promise<LlmResult> {
-    if (this.llm.mode !== "demo") return this.llm.run(c);
+    const req = this.afinidade && !c.afinidade ? { ...c, afinidade: this.afinidade } : c;
+    if (this.llm.mode !== "demo") return this.llm.run(req);
     const prev = this.demoGate;
     let release!: () => void;
     this.demoGate = new Promise<void>((r) => (release = r));
@@ -426,13 +492,31 @@ export class Session {
   /** nível do modelo com que o chefe responde no chat (seletor da caixa de texto); vale para as próximas mensagens */
   chatTier: Tier = "medium";
 
-  send(text: string, tier?: Tier, anexos?: Anexos): { queued: boolean; position?: number } {
+  /** Marca que o usuário clicou "Pedir ajuste" numa aprovação aberta: a próxima mensagem vai direto como revise (INC-27). */
+  pedirAjusteAprovacao(): boolean {
+    if (!this.pending) return false;
+    this.esperandoAjuste = true;
+    return true;
+  }
+
+  get aguardandoAjuste(): boolean {
+    return this.esperandoAjuste && !!this.pending;
+  }
+
+  send(text: string, tier?: Tier, anexos?: Anexos): { queued: boolean; position?: number; revised?: boolean } {
     const t = text.trim();
     if (!t) return { queued: false };
     if (tier) this.chatTier = tier;
     const id = randomUUID();
     const ax = anexos?.caminhos.length ? anexos : undefined;
     const doAnexo = ax ? { anexos: ax.caminhos } : {};
+    if (this.esperandoAjuste && this.pending) {
+      this.esperandoAjuste = false;
+      this.emit({ type: "message", id, role: "user", text: t, ...doAnexo });
+      this.remember("user", t);
+      this.decide({ kind: "revise", feedback: t });
+      return { queued: false, revised: true };
+    }
     if (this.busy) {
       this.queue.push({ id, text: t, ...(ax ? { anexos: ax } : {}) });
       this.emit({ type: "message", id, role: "user", text: t, queued: true, ...doAnexo });
@@ -485,6 +569,7 @@ export class Session {
 
   decide(d: Decision) {
     if (!this.pending) return false;
+    this.esperandoAjuste = false;
     const p = this.pending;
     this.pending = undefined;
     p.resolve(d);
@@ -734,7 +819,9 @@ export class Session {
       });
       this.addChatUsage(res.usage, res.model);
       if (res.text.trimStart().toUpperCase().startsWith("TAREFA:")) {
-        await this.execute(text);
+        const resumoChefe = res.text.trimStart().replace(/^TAREFA:\s*/i, "").trim();
+        const pedido = this.pedidoDaTarefa ? this.pedidoDaTarefa(resumoChefe, text) : text;
+        await this.execute(pedido);
         return;
       }
       this.emit({ type: "message", id, role: "commander", text: res.text });
@@ -771,6 +858,9 @@ export class Session {
     this.abort = new AbortController();
     this.runAgents = new Map();
     this.runWrites = 0;
+    this.lastStopKind = undefined;
+    this.lastCheckVerdict = undefined;
+    this.esperandoAjuste = false;
     let runId: string;
 
     if (resume) {
@@ -802,12 +892,14 @@ export class Session {
       this.setRun({});
       this.commander = this.newAgent(runId, "commander", this.chefe, "orquestrador", "medium", "orquestrador");
       this.setAgent(this.commander, { status: "running", startedAt: this.now() });
-      const route = this.wf.nodes
-        .flatMap((n) => (n.type === "task" ? [[n.agent, n.tier] as const] : n.type === "join" && n.agent ? [[n.agent, n.tier ?? "medium"] as const] : []))
-        .map(([a, t]) => `**${a}** → \`${this.llm.modelFor(t)}\` (${t})`)
-        .join(" · ");
-      const approval = this.wf.nodes.some((n) => n.type === "approval") ? " Antes de implementar, você aprova o plano." : "";
-      this.say("commander", `Entendi como uma tarefa. Vou rodar o workflow \`${this.wf.name}\`: ${route}.${approval}`);
+      if (!this.silencioso) {
+        const route = this.wf.nodes
+          .flatMap((n) => (n.type === "task" ? [[n.agent, n.tier] as const] : n.type === "join" && n.agent ? [[n.agent, n.tier ?? "medium"] as const] : []))
+          .map(([a, t]) => `**${a}** → \`${this.llm.modelFor(t)}\` (${t})`)
+          .join(" · ");
+        const approval = this.wf.nodes.some((n) => n.type === "approval") ? " Antes de implementar, você aprova o plano." : "";
+        this.say("commander", `Entendi como uma tarefa. Vou rodar o workflow \`${this.wf.name}\`: ${route}.${approval}`);
+      }
     }
 
     const guard = this.guard;
@@ -862,8 +954,9 @@ export class Session {
       this.setRun({});
       if (quiet) {
         /* motivo já está no chat */
-      } else if (finalStatus === "done") await this.summarize(task, state);
-      else if (finalStatus === "interrupted") {
+      } else if (finalStatus === "done") {
+        if (!this.silencioso) await this.summarize(task, state);
+      } else if (finalStatus === "interrupted") {
         this.say("commander", `Você interrompeu a execução. Custo até aqui: ${usd(guard.spent, guard.costEstimated)}${guard.costEstimated ? " (estimado, pois a chamada foi cortada)" : ""}.`);
       } else {
         const falha = explicarFalha(stopReason ?? "motivo desconhecido");
@@ -872,12 +965,36 @@ export class Session {
     } catch (err) {
       finalStatus = "error";
       stopReason = err instanceof Error ? err.message : String(err);
+      this.lastStopKind ??= /429|5\d\d|timeout|rate|network|connect|provedor/i.test(stopReason) ? "provider" : "error";
       const falha = explicarFalha(stopReason);
       this.say("system", `Erro no Commander: ${textoDaFalha(falha)}`, falha);
     }
 
+    const verificacao = this.lastCheckVerdict as VerificacaoResultado | undefined;
+    let stopKind = this.lastStopKind as StopKind | undefined;
+    if (finalStatus === "done") {
+      stopKind = verificacao?.veredito === "fail" ? "check-fail" : undefined;
+    } else if (!stopKind) {
+      if (finalStatus === "interrupted") stopKind = "user";
+      else if (finalStatus === "error") stopKind = /429|5\d\d|timeout|rate|network|connect|provedor/i.test(stopReason ?? "") ? "provider" : "error";
+      else if (finalStatus === "stopped") {
+        const r = stopReason ?? "";
+        if (/limite de \d+ turnos|maxTurns/i.test(r)) stopKind = "maxTurns";
+        else if (/orçamento|maxUsd/i.test(r)) stopKind = "usd";
+        else if (/tempo ativo|maxSeconds/i.test(r)) stopKind = "time";
+        else if (/iterações|maxIterations/i.test(r)) stopKind = "iterations";
+        else if (/repetid|sem progresso/i.test(r)) stopKind = "repeat";
+        else stopKind = "error";
+      }
+    }
     this.setAgent(this.commander, { status: finalStatus === "done" ? "done" : "idle", endedAt: this.now() });
-    this.setRun({ status: finalStatus, stopReason, endedAt: this.now() });
+    this.setRun({
+      status: finalStatus,
+      stopReason,
+      ...(stopKind ? { stopKind } : {}),
+      ...(verificacao ? { verificacao } : {}),
+      endedAt: this.now(),
+    });
     this.run = undefined;
     this.guard = undefined;
   }
@@ -939,23 +1056,30 @@ export class Session {
   }
 
   /** Regras globais de parada, contando as chamadas ainda em voo dos ramos paralelos (menos a do próprio chamador). */
-  private guardCheck(self = 0): string | null {
+  private guardCheckHit(self = 0): StopHit | null {
     const g = this.guard!;
-    const why = g.check();
-    if (why) return why;
+    const hit = g.checkHit();
+    if (hit) return hit;
     const max = this.cfg.stop.maxIterations;
     const others = this.inflight - self;
-    if (others > 0 && g.calls + others >= max) return `limite de ${max} iterações`;
+    if (others > 0 && g.calls + others >= max) return { kind: "iterations", msg: `limite de ${max} iterações` };
     return null;
+  }
+
+  private guardCheck(self = 0): string | null {
+    const hit = this.guardCheckHit(self);
+    if (hit) this.lastStopKind = hit.kind;
+    return hit?.msg ?? null;
   }
 
   /** Registra uma chamada paga: agente na UI e no SQLite, regras globais e orçamento do ramo. */
   private paid(a: AgentInfo, res: LlmResult, req: TaskRequest, status: "done" | "stopped" = "done") {
     this.setAgent(a, { status, output: res.text, usage: res.usage, model: res.model, endedAt: this.now() });
-    const rep = this.guard!.record(res.text, res.usage.costUsd, res.usage.estimated);
+    const rep = this.guard!.recordHit(res.text, res.usage.costUsd, res.usage.estimated);
+    if (rep) this.lastStopKind = rep.kind;
     req.budget.charge(res.usage.costUsd);
     this.setRun({});
-    return rep;
+    return rep?.msg ?? null;
   }
 
   private startAgent(req: TaskRequest, runId: string, key: string, name: string, tier: Tier, papel: Papel, role: string) {
@@ -1021,7 +1145,14 @@ export class Session {
     const { agent, n } = this.startAgent(req, runId, req.path, req.agent, req.tier, req.papel, req.path);
     let driver: TurnDriver;
     try {
-      const spec: AgentDriverSpec = { agent: req.agent, tier: req.tier, tools: names, demoTask: task, demoFacts: { feedback: req.feedback || undefined, attempt: n } };
+      const spec: AgentDriverSpec = {
+        agent: req.agent,
+        tier: req.tier,
+        tools: names,
+        demoTask: task,
+        demoFacts: { feedback: req.feedback || undefined, attempt: n },
+        ...(this.afinidade ? { afinidade: `${this.afinidade}:${req.node.id}` } : {}),
+      };
       driver = this.toolDriver ? this.toolDriver(spec) : this.llm.agentDriver(spec);
       mkdirSync(this.project, { recursive: true });
     } catch (err) {
@@ -1061,15 +1192,48 @@ export class Session {
         ...patch,
       };
     };
-    const spill = names.includes("bash") ? createScratchSpill(this.project) : undefined;
+    const canWrite = names.some((n) => n === "write_file" || n === "edit_file");
+    if (canWrite && this.antesDeGravar) {
+      await this.antesDeGravar();
+    }
+    const spillFiles: string[] = [];
+    const baseSpill = names.includes("bash") ? createScratchSpill(this.project) : undefined;
+    const spill = baseSpill
+      ? (output: string) => {
+          const f = baseSpill(output);
+          spillFiles.push(f);
+          return f;
+        }
+      : undefined;
+    let leituraSpillSeq = 0;
+    const limitarSaidaApp = (toolName: string, out: string): string => {
+      if (!this.tetoLeituraChars || toolName === "bash" || out.length <= this.tetoLeituraChars) return out;
+      const k = Math.floor(this.tetoLeituraChars * 0.45);
+      const omitido = out.slice(k, out.length - k);
+      const linhasOmitidas = omitido.split("\n").length;
+      const rel = `.scratch/leitura-${++leituraSpillSeq}.txt`;
+      try {
+        mkdirSync(resolve(this.project, ".scratch"), { recursive: true });
+        writeFileSync(resolve(this.project, rel), out, "utf8");
+        spillFiles.push(rel);
+      } catch {
+        /* sem spill em disco */
+      }
+      return `${out.slice(0, k)}\n... [${linhasOmitidas} linhas / ${omitido.length} caracteres omitidos; saída completa em ${rel}] ...\n${out.slice(-k)}`;
+    };
     // queda no meio do nó: o histórico do laço volta do último turno completo (o que já foi gravado no projeto fica)
     const saved = this.store.loadLoopCheckpoint<{ v: 1; turn: number; messages: Message[] }>(runId, req.path);
     const resume = saved?.v === 1 && saved.messages.length ? { messages: saved.messages, turn: saved.turn } : undefined;
     if (resume) write(`[retomado do turno ${resume.turn}: o histórico do agente foi restaurado do último turno completo]
 `);
-    let halt: { kind: "stopped" | "failed"; reason: string } | undefined;
-    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}`;
-    const canWrite = names.some((n) => n === "write_file" || n === "edit_file");
+    let halt: { kind: "stopped" | "failed"; reason: string; stopKind?: StopKind } | undefined;
+    let lastAssistantText = "";
+    const memoria = this.memoriaProjeto?.trim() ? `\n\n${this.memoriaProjeto.trim()}` : "";
+    const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}${memoria}`;
+    const estadoBloco = this.estadoProjeto?.()?.trim();
+    const promptFinal = estadoBloco ? `${estadoBloco}\n\n${req.prompt}` : req.prompt;
+    const hasReview = !!node?.check || !!this.reviewExtra || !!this.gates;
+    const gateTentativas = new Map<string, number>();
 
     this.inflight++;
     try {
@@ -1077,7 +1241,7 @@ export class Session {
         driver,
         {
           system,
-          prompt: req.prompt,
+          prompt: promptFinal,
           tools: [
             ...(node?.perfil || node?.descricoes
               ? profileTools(names, { richTools: prof.richTools, parity: prof.parity }).map((t) => (node?.descricoes?.[t.name as ToolName] ? { ...t, description: node.descricoes[t.name as ToolName]! } : t))
@@ -1102,22 +1266,72 @@ export class Session {
           onOffline: (i) =>
             write(i.waiting ? "\n[sem rede: o agente está em pausa e volta sozinho quando a conexão voltar]\n" : `\n[rede de volta depois de ${Math.round((i.waitedMs ?? 0) / 1000)} s: retomando]\n`),
           onCheckpoint: (s) => this.store.saveLoopCheckpoint(runId, req.path, { v: 1, turn: s.turn, messages: s.messages }),
-          ...(node?.check ? { review: () => this.runCheck(node.check!, req, agent, write) } : {}),
+          ...(hasReview
+            ? {
+                review: async () => {
+                  if (node?.check) {
+                    const fb = await this.runCheck(node.check, req, agent, write);
+                    if (fb) return fb;
+                  }
+                  if (this.gates) {
+                    const vs = this.gates({ nodeId: req.node.id, agent: req.agent });
+                    if (vs.length) {
+                      const fr = await runVerifiers(vs);
+                      if (!fr.passed && fr.failedAt) {
+                        const tent = (gateTentativas.get(fr.failedAt) ?? 0) + 1;
+                        gateTentativas.set(fr.failedAt, tent);
+                        if (tent <= this.maxDevolucoesGate) {
+                          return `Portão automático (${fr.failedAt}, tentativa ${tent}/${this.maxDevolucoesGate}): ${fr.feedback}`;
+                        }
+                        this.lastCheckVerdict = {
+                          veredito: "fail",
+                          comando: fr.failedAt,
+                          saida: fr.feedback.slice(0, 1000),
+                          tentativas: tent,
+                          esgotado: true,
+                        };
+                        return null;
+                      }
+                      if (fr.passed) {
+                        this.lastCheckVerdict ??= {
+                          veredito: "pass",
+                          comando: fr.ran.join(", ") || "gates",
+                          tentativas: 1,
+                        };
+                      }
+                    }
+                  }
+                  if (this.reviewExtra) {
+                    const fb = await this.reviewExtra({ nodeId: req.node.id, agent: req.agent, output: lastAssistantText });
+                    if (fb) return fb;
+                  }
+                  return null;
+                },
+              }
+            : {}),
           check: () => {
-            const g = this.guardCheck(1);
-            if (g) return (halt = { kind: "stopped", reason: g }).reason;
+            const g = this.guardCheckHit(1);
+            if (g) {
+              this.lastStopKind = g.kind;
+              return (halt = { kind: "stopped", reason: g.msg, stopKind: g.kind }).reason;
+            }
             const bb = req.budget.check();
-            if (bb) return (halt = { kind: "failed", reason: bb }).reason;
+            if (bb) {
+              this.lastStopKind = "usd";
+              return (halt = { kind: "failed", reason: bb, stopKind: "usd" }).reason;
+            }
             return null;
           },
           onTurn: ({ message, usage }) => {
+            const txt = message.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+            if (txt.trim()) lastAssistantText = txt;
             // a frase que o agente escreveu antes das ferramentas vira a narração do turno no chat
             if (message.content.some((c) => c.type === "toolCall")) {
-              const said = message.content.map((c) => (c.type === "text" ? c.text : "")).join("").replace(/\s+/g, " ").trim();
+              const said = txt.replace(/\s+/g, " ").trim();
               if (said) this.emit({ type: "narration", runId, agentId: agent.id, stepId: req.path, text: said.length > 400 ? `${said.slice(0, 399)}…` : said });
             }
             const rep = this.toolTurnPaid(agent, usage, message.content, req);
-            if (rep) halt = { kind: "stopped", reason: rep };
+            if (rep) halt = { kind: "stopped", reason: rep, stopKind: "repeat" };
             return rep;
           },
           onDelta: write,
@@ -1131,7 +1345,7 @@ export class Session {
             if (x) {
               const args = (c.arguments ?? {}) as Record<string, unknown>;
               try {
-                return await x.run(args, {
+                const got = await x.run(args, {
                   signal,
                   agent: req.agent,
                   permissionMode: node?.mode ?? this.permMode,
@@ -1140,12 +1354,15 @@ export class Session {
                     return { ok: r.ok, humano: r.by === "human", ...(r.erro ? { erro: r.erro } : {}) };
                   },
                 });
+                if (typeof got === "string") return limitarSaidaApp(c.name, got);
+                return { ...got, text: limitarSaidaApp(c.name, got.text) };
               } catch (e) {
                 return `erro: ${e instanceof Error ? e.message : String(e)}`;
               }
             }
             if (!names.includes(c.name as ToolName)) return `erro: ferramenta ${c.name} não está disponível para este agente (${names.join(", ")})`;
-            return ws.execAsync(c.name, c.arguments as Record<string, unknown>, { signal });
+            const res = await ws.execAsync(c.name, c.arguments as Record<string, unknown>, { signal });
+            return limitarSaidaApp(c.name, res);
           },
           onToolEnd: (c, out, ms) => {
             const o = toolOutcome(c.name, out);
@@ -1162,6 +1379,12 @@ export class Session {
         return { kind: "aborted" };
       }
       if (r.status === "stopped") {
+        if (!this.lastStopKind) {
+          if (halt?.stopKind) this.lastStopKind = halt.stopKind;
+          else if (r.stopReason === "maxTurns") this.lastStopKind = "maxTurns";
+          else if (r.stopReason === "orçamento") this.lastStopKind = "usd";
+          else if (/repetid|sem progresso/i.test(r.stopReason)) this.lastStopKind = "repeat";
+        }
         const reason = halt?.reason ?? (r.stopReason === "maxTurns" ? `${req.agent}: limite de ${node?.maxTurns ?? prof.defaultMaxTurns} turnos` : `${req.agent}: ${r.stopReason}`);
         this.setAgent(agent, { status: "stopped", error: reason, endedAt: this.now() });
         return { kind: halt?.kind ?? "stopped", reason };
@@ -1170,37 +1393,69 @@ export class Session {
       return { kind: "ok", text: r.text };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (!req.signal.aborted) {
+        this.lastStopKind = /429|5\d\d|timeout|rate|network|connect|provedor/i.test(msg) ? "provider" : "error";
+      }
       this.setAgent(agent, { status: req.signal.aborted ? "stopped" : "error", error: msg, endedAt: this.now() });
       return req.signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${req.agent} falhou: ${msg}` };
     } finally {
       this.inflight--;
       this.workspaces.delete(ws);
       this.store.clearLoopCheckpoint(runId, req.path);
+      // limpa saídas temporárias gravadas em .scratch/ nesta execução (INC-58)
+      for (const rel of spillFiles) {
+        try {
+          rmSync(resolve(this.project, rel), { force: true });
+        } catch {
+          /* melhor esforço */
+        }
+      }
       // pedidos ainda abertos deste agente (ex.: erro no meio) não podem ficar pendurados na UI
       for (const a of [...this.asks.values()]) if (a.agent === agent) a.settle("denied", "stop");
     }
   }
 
   private checkRuns = new WeakMap<object, number>();
+  private checkVerdicts = new WeakMap<object, VerificacaoResultado>();
 
-  /** `check` do nó: roda o comando do workflow (não o agente) e devolve a saída se falhar; null = passou ou acabaram as tentativas. */
+  /** `check` do nó: roda o comando do workflow (não o agente) usando o classificador único (INC-07(a), INC-04). */
   private async runCheck(check: { command: string; maxAttempts?: number }, req: TaskRequest, agent: AgentInfo, write: (text: string) => void): Promise<string | null> {
     const max = check.maxAttempts ?? 3;
     const n = this.checkRuns.get(agent) ?? 0;
-    if (n >= max) return null;
+    if (n >= max) {
+      const prev = this.checkVerdicts.get(agent);
+      if (prev) this.lastCheckVerdict = prev;
+      return null;
+    }
     this.checkRuns.set(agent, n + 1);
     const runner = new Workspace(this.project, { policy: AUTONOMOUS_POLICY });
     const out = await runner.execAsync("bash", { command: check.command }, { signal: req.signal });
-    const ok = testPassed(out);
-    write(`\n[conferência ${n + 1}/${max}] ${check.command} → ${ok ? "passou" : "falhou"}\n`);
+    const cls = classificarComando("bash", { command: check.command }, out, { forcarVerificacao: true });
+    const ok = cls.resultado === "passou";
+    const inconclusive = cls.resultado === "recusado" || cls.resultado === "tempo" || cls.resultado === "interrompido";
+    const verdict: VerificacaoResultado = {
+      veredito: ok ? "pass" : inconclusive ? "inconclusive" : "fail",
+      comando: check.command,
+      tentativas: n + 1,
+      resultado: cls.resultado,
+      ...(ok ? {} : { saida: out.slice(-4000) }),
+    };
+    this.checkVerdicts.set(agent, verdict);
+    this.lastCheckVerdict = verdict;
+    write(`\n[conferência ${n + 1}/${max}] ${check.command} → ${ok ? "passou" : inconclusive ? "inconclusivo" : "falhou"}\n`);
     if (ok) return null;
-    return `A conferência automática do projeto (\`${check.command}\`) falhou. Leia a saída, corrija a causa e só encerre quando ela passar.\n\n${out.slice(-6000)}`;
+    return `A conferência automática do projeto (\`${check.command}\`) ${inconclusive ? `não pôde concluir (${cls.resultado})` : "falhou"}. Leia a saída, corrija a causa e só encerre quando ela passar.\n\n${out.slice(-6000)}`;
   }
 
-  /** Política do nó: modo (fixo ou da sessão) mais `writePaths`, se houver. */
+  /** Política do nó: modo (fixo ou da sessão) mais `writePaths` e `excludePaths` (CONT-10), se houver. */
   private nodePolicy(node: { mode?: PermissionMode; writePaths?: string[] } | undefined) {
     const p = policyForMode(node?.mode ?? this.permMode);
-    return node?.writePaths ? { ...p, writePaths: node.writePaths } : p;
+    const ex = this.excludePaths?.() ?? [];
+    return {
+      ...p,
+      ...(node?.writePaths ? { writePaths: node.writePaths } : {}),
+      ...(ex.length ? { excludePaths: ex } : {}),
+    };
   }
 
   /** Um turno pago do agente com ferramentas: soma tokens (com cache) e custo, conta no StopGuard e no ramo. */
@@ -1219,10 +1474,11 @@ export class Session {
     // a assinatura do turno (texto + chamadas, sem os ids gerados pelo provedor) alimenta o detector de
     // repetição: turnos idênticos seguidos = agente preso
     const sig = JSON.stringify(content.map((c) => (c.type === "toolCall" ? [c.name, c.arguments] : c.type === "text" ? c.text : "")));
-    const rep = this.guard!.record(sig, u.costUsd, u.estimated);
+    const rep = this.guard!.recordHit(sig, u.costUsd, u.estimated);
+    if (rep) this.lastStopKind = rep.kind;
     req.budget.charge(u.costUsd);
     this.setRun({});
-    return rep;
+    return rep?.msg ?? null;
   }
 
   /**
@@ -1398,6 +1654,21 @@ export class Session {
       (a) =>
         `- ${a.name} · modelo ${a.model} · nível ${a.tier} · ${a.usage.input + a.usage.output} tokens (${a.usage.input} entrada, ${a.usage.output} saída) · ${usd(a.usage.costUsd, a.usage.estimated)}`,
     );
+    const outcomeTxt =
+      this.runWrites > 0
+        ? `${this.wf.nodes.some((n) => n.type === "approval") ? "Plano aprovado e código entregue" : "Código entregue"} (${this.runWrites} gravação(ões)).`
+        : "Concluída sem alterações (nenhum arquivo gravado).";
+    if (this.resumoModo === "template") {
+      // ECON-05b: resumo determinístico sem chamada LLM extra
+      const texto = [
+        `Concluí a execução. ${outcomeTxt}`,
+        ...rows,
+        `Total: ${usd(total, anyEst)} · tempo ativo: ${(guard.activeMs / 1000).toFixed(0)}s.`,
+      ].join("\n");
+      this.say("commander", texto);
+      this.remember("commander", texto);
+      return;
+    }
     const facts = `Dados reais da execução (cite exatamente estes modelos e custos, não invente):\n${rows.join("\n")}\nCusto total dos agentes: ${usd(total, anyEst)}\nTempo ativo: ${(guard.activeMs / 1000).toFixed(0)}s`;
     const sections = Object.entries(this.wf.state)
       .filter(([k, d]) => d.type === "text" && state[k] != null)

@@ -1,0 +1,12 @@
+# Técnica embutida [MEDIR] (CONT-18, docs/PLANO-FLUXO-DESENVOLVIMENTO.md):
+# Oferece a ferramenta estrutural `mapa` (esboco, def, quem_usa, afetados) aos agentes com ferramentas.
+# Fica desativada por padrão (`ativa: false`) até ser medida no ledger contra a base.
+id: mapa-codigo
+tipo: tool-perfil
+versao: 1
+nome: Ferramenta mapa do código
+descricao: Oferece a ferramenta estrutural mapa (esboco, def, quem_usa, afetados) com saída tersa e busca textual complementar.
+autor: Armes
+ativa: false
+escopo: [bancada, chat]
+fonte: src/mapa/ferramenta.ts (ferramentaMapa)

@@ -219,7 +219,11 @@ test("decisão: menu apresenta o diagrama, tarefa abre o plano, aprovação vira
   // espera o fim da execução (o Implementer grava armes-demo.md no modo acceptEdits)
   for (let i = 0; i < 200 && !existsSync(join(dir, "armes-demo.md")); i++) await new Promise((ok) => setTimeout(ok, 100));
   assert.ok(existsSync(join(dir, "armes-demo.md")), "o agente do chat grava na pasta do projeto");
-  assert.deepEqual(m.view(p.id).decisions, [{ q: ap.message.ask.q, a: "Aprovar" }]);
+  assert.deepEqual(m.view(p.id).decisions, []);
+  assert.equal(m.view(p.id).aprovacoes?.length, 1);
+  assert.equal(m.view(p.id).aprovacoes?.[0].q, ap.message.ask.q);
+  assert.equal(m.view(p.id).aprovacoes?.[0].a, "Aprovar");
+  assert.equal(m.view(p.id).aprovacoes?.[0].kind, "approval");
 
   // decisão livre numa bancada
   const free = m.decide(p.id, { bench: "api", q: "Como o cliente paga?", answer: "Pix" });
@@ -246,7 +250,7 @@ test("bancada roda com o agente principal, grava só em gravarEm na pasta do pro
   const after = lastSeq(m, p.id);
   const started = await m.startBench(p.id, "api");
   assert.equal(started.bench.state, "running");
-  assert.equal(started.agent, "implementador");
+  assert.equal(started.agent, "planejador");
   assert.ok(started.snapshot, "snapshot antes da execução");
   await assert.rejects(m.startBench(p.id, "api"), (e: any) => e.status === 409);
   const done = await waitFor(m, p.id, (e) => e.type === "bench" && e.bench.id === "api" && e.bench.state === "done", after);
@@ -269,8 +273,16 @@ test("bancada roda com o agente principal, grava só em gravarEm na pasta do pro
 });
 
 test("modo default: gravar pede permissão, a bancada espera você e a resposta vira decisão da bancada", async () => {
-  const { m } = setup();
+  const { m, projects } = setup();
   const p = m.create({ name: "Banco", kind: "web", permissionMode: "default" });
+  // posiciona banco-de-dados na fase de implementação (1 tarefa, 1 gravação em db/PLANO-banco-de-dados.md)
+  const bDb = projects.benches(p.id).find((x) => x.id === "banco-de-dados")!;
+  bDb.fase = {
+    atual: "implementacao",
+    aprovadas: ["d1-contexto", "d2-contrato-tarefas"],
+    tarefas: [{ id: "t1", fase: "implementacao", titulo: "Plano do banco", foco: "Gravar db/PLANO-banco-de-dados.md", tipo: "documento", arquivos: ["db/PLANO-banco-de-dados.md"], feita: false }],
+  };
+  projects.saveBench(p.id, 1, bDb);
   let after = lastSeq(m, p.id);
   await m.startBench(p.id, "banco-de-dados");
   const ask = await waitFor(m, p.id, (e) => e.type === "message" && e.message.ask?.kind === "permission" && !e.message.ask.picked, after);
@@ -283,7 +295,11 @@ test("modo default: gravar pede permissão, a bancada espera você e a resposta 
   after = lastSeq(m, p.id);
   m.decide(p.id, { bench: "banco-de-dados", answer: "Permitir" });
   const done = await waitFor(m, p.id, (e) => e.type === "bench" && e.bench.id === "banco-de-dados" && e.bench.state === "done", after);
-  assert.deepEqual(done.bench.decisions, [{ q: ask.message.ask.q, a: "Permitir" }]);
+  assert.deepEqual(done.bench.decisions, []);
+  assert.equal(done.bench.aprovacoes?.length, 1);
+  assert.equal(done.bench.aprovacoes?.[0].q, ask.message.ask.q);
+  assert.equal(done.bench.aprovacoes?.[0].a, "Permitir");
+  assert.equal(done.bench.aprovacoes?.[0].kind, "permission");
   assert.ok(existsSync(join(m.dirOf({ slug: p.slug } as any), "db/PLANO-banco-de-dados.md")));
 });
 
@@ -327,7 +343,7 @@ test("HTTP: rotas de projetos, SSE com Last-Event-ID, chave só local, saúde, b
     assert.deepEqual(health.body, { ok: true, protocol: 1, mode: "demo", hasKey: false, semChave: false, projects: 0 });
 
     const lib = await call("GET", "/api/bancadas");
-    assert.deepEqual(lib.body.bancadas.map((b: any) => b.id).sort(), ["api", "banco-de-dados", "esquematico", "firmware", "front-end", "placa", "publicacao"]);
+    assert.deepEqual(lib.body.bancadas.map((b: any) => b.id).sort(), ["api", "banco-de-dados", "esquematico", "firmware", "front-end", "placa", "produto", "publicacao"]);
     assert.deepEqual(lib.body.issues, []);
     assert.ok(lib.body.bancadas.every((b: any) => b.agentes.filter((x: any) => x.principal).length === 1));
     assert.ok(!JSON.stringify(lib.body).includes(BANCADAS), "sem caminho absoluto");

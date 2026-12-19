@@ -7,12 +7,34 @@ icone: cloud
 versao: 1
 descricao: Prepara o app para as lojas (Google Play e App Store) com build de produção, textos da loja e checklist de envio.
 tipos: [mobile]
+tipoEntrega: documento
+aprovaPlano: codigo
+verificacaoRecomendada: economica
+plano: plano/publicacao.md
+fasesBase: descoberta-padrao
+consome:
+  - id: produto-spec
+    quando: se_existir
+checklist:
+  - tema: lojas-alvo
+    quem: usuario
+    resumo: Em quais lojas publicar (Google Play, App Store, distribuição interna)
+  - tema: identidade-app
+    quem: usuario
+    resumo: Nome público, bundle id/package name e versão inicial
 etapas:
-  - Conferir identidade e versão do app
-  - Configurar o build de produção
-  - Preparar textos e capturas da loja
-  - Montar o checklist de envio
+  - Contexto e dúvidas
+  - Contrato e tarefas
+  - Implementação
 agentes:
+  - id: planejador
+    papel: planejador
+    tier: medium
+    ferramentas: [read_file, write_file, edit_file, list_dir]
+    gravarEm: [plano/**]
+    prompt: |
+      Você planeja a preparação para publicação nas lojas (D1 e D2). Confirme lojas-alvo e identidade do app sem repetir o que
+      o Produto já respondeu e registre as tarefas de build, textos e checklist em definir_tarefas.
   - id: implementador
     papel: implementador
     principal: true
@@ -21,7 +43,7 @@ agentes:
       Você prepara a publicação do app nas lojas. Confira nome, identificador do pacote e versão; configure o build de produção
       (app.json/eas.json ou o equivalente do projeto); escreva em publicacao/ os textos da loja, a política de privacidade em rascunho
       e um checklist de envio para Google Play e App Store. Nunca grave chaves, senhas ou certificados: deixe só o lugar indicado
-      para a pessoa preencher. Não grave fora de publicacao/, app.json, eas.json e package.json.
+      para a pessoa preencher.
   - id: revisor
     papel: revisor
     prompt: |

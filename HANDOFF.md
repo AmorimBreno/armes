@@ -1,5 +1,7 @@
 # HANDOFF v3: Armes (replanejamento de 2026-12-03; divisão base × front atualizada às 21:50 UTC)
 
+> **Nota (histórico / regra de git atualizada — D1):** este handoff é um documento histórico de 2026-12-03, superado por [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md). A branch `base-harness` foi encerrada após o merge de 08/12; **o branch ativo confirmado pelo dono é `main`**.
+
 **Antes de tudo, leia `DIVISAO-CONTAS.md`**: o Breno trabalha com duas contas do Claude como se fossem duas pessoas. **Conta A (nuvem) = BASE do harness** (fases A, B e D deste arquivo). **Conta B (desktop dele) = FRONT-END** (fase C: T19, T20, T21). `DIVISAO-CONTAS.md` traz as pastas de cada dona, o contrato entre front e núcleo (rotas, eventos, o que a UI consome e o que ainda não existe), como rodar e como sincronizar. A seção 9 abaixo foi **substituída** por ele. Substitui o `HANDOFF.md` anterior (PR #7). O estado de T0 a T6 está em `HANDOFF-PROGRESSO.md`. Este arquivo é o plano de T7 em diante, com a nova direção do Breno. Quem executa (outra conta, nuvem ou PC) lê este arquivo inteiro e segue as regras da seção 2.
 
 ## 0. Nova direção (decisão do Breno, 2026-12-03)
@@ -19,13 +21,13 @@ Decisões que continuam valendo: estender o Pi 1.7.0 como biblioteca (fixar vers
 ## 2. Regras de trabalho
 
 1. Português do Brasil em tudo que o Breno lê.
-2. **Branch**: todo o trabalho vai por **commit direto na `base-harness`**, sem PR. **Nunca push na `main`.** Só mesclar na `main` depois de tudo testado, com economia, eficiência e qualidade medidas, e com o ok do Breno.
+2. **Branch (atualizado — D1)**: o branch ativo confirmado pelo dono é **`main`** (a antiga regra de commit direto na `base-harness` não vale mais após o merge de 08/12).
 3. Nunca exponha chaves; `.env` fica no `.gitignore`. Não coloque dados pessoais do Breno em requisições externas.
 4. A nuvem **não tem** `OPENROUTER_API_KEY` e o proxy bloqueia arxiv, aider.chat, OpenAI, Google, OpenRouter, Hugging Face. Acessível: agentes Claude via CLI (`claude -p`, subagentes), `git clone` público, `platform.claude.com/docs/en/*.md`. O que precisa de chave vira comando pronto para o Breno rodar no PC, com `--budget-usd`, marcado **pendente**. Afirmação de fonte não lida: **[M]**.
 5. **Honestidade de medição**: cada tabela diz o que é *real*, *simulado* ou *estimado*; ameaças à validade sempre listadas; erro de API não conta como falha do modelo (repete); nunca pular ou desligar teste; verificador corrigido depois de ver resultado é declarado **pós-hoc**; número de réplicas e intervalo de confiança em toda comparação.
-6. Reversível: decida e avise. Irreversível (apagar dados do Breno, gastar API paga sem teto, publicar fora do repo, merge na `main`): pare e pergunte.
+6. Reversível: decida e avise. Irreversível (apagar dados do Breno, gastar API paga sem teto, publicar fora do repo): pare e pergunte.
 7. Testes: `npm run typecheck && npm test`. Em falha, reexecute só o que falhou. Subagentes só para repetição paralela de runs ou tarefas realmente independentes (~46k tokens de overhead fixo por chamada).
-8. Cada tarefa termina com: commit na `base-harness`, linha atualizada em `HANDOFF-PROGRESSO.md`, números reais no `docs/IMPLEMENTACAO.md` ou em `bench/<tema>/RESULTADOS.md`.
+8. Cada tarefa termina com: commit na **`main`** (branch ativo confirmado em D1), testes passando e documentação atualizada conforme [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
 
 ## 3. Estado de T0 a T6 (feito; detalhes em `HANDOFF-PROGRESSO.md`)
 

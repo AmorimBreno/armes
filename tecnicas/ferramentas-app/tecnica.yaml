@@ -1,0 +1,16 @@
+# Técnica embutida (docs/TECNICAS.md): perfil de ferramentas padrão do app (INC-31).
+# Mantém as descrições ricas e os parâmetros de paridade da v17 (PARITY_RICH_TOOLS em src/agent/profile.ts),
+# mas substitui a descrição de `write_file` para remover a proibição do bench ("Não grave nos arquivos de teste visíveis")
+# sem alterar `src/agent/profile.ts`.
+id: ferramentas-app
+tipo: tool-perfil
+versao: 1
+nome: Ferramentas do app (sem proibição de testes do bench)
+descricao: Sobrescreve apenas a descrição de write_file no app para permitir gravar testes novos em test/ e proibir apagar ou afrouxar testes existentes, mantendo as demais descrições ricas da v17.
+autor: Armes
+ativa: true
+escopo: [bancada, chat]
+ferramentas: [read_file, write_file, edit_file, list_dir, bash]
+descricoes:
+  write_file: "Grava (cria ou sobrescreve) um arquivo inteiro. Use para arquivos novos ou reescritas completas; para mudanças pequenas prefira edit_file. Não apague nem afrouxe testes existentes para fazê-los passar; escreva testes novos em test/."
+fonte: src/agent/profile.ts (PARITY_RICH_TOOLS, write_file adaptada ao app)

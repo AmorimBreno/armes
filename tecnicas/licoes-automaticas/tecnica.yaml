@@ -1,0 +1,12 @@
+# Técnica embutida [MEDIR] (ECON-16, docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
+# Desativada por padrão (`ativa: false`): coleta determinística de sinais recorrentes (3+ ocorrências)
+# só vira regra ativa no checklist do juiz ou na descrição de ferramentas após aprovação humana na tela de Técnicas.
+id: licoes-automaticas
+tipo: verificador
+versao: 1
+nome: Lições com aprovação humana
+descricao: Agrupa sinais recorrentes (3 ou mais ocorrências) de ajustes, pareceres e falhas em propostas de lição que só entram em vigor após aprovação humana na tela de Técnicas.
+autor: Armes
+ativa: false
+escopo: [bancada]
+regra: Aplicar somente lições explicitamente aprovadas na tela de Técnicas ao checklist do juiz ou às descrições das ferramentas, preservando versão e proveniência.

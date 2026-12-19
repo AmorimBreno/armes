@@ -7,13 +7,44 @@ icone: file
 versao: 1
 descricao: Escolhe os componentes, liga o circuito e entrega a lista de materiais e a pinagem para o firmware.
 tipos: [hardware]
+tipoEntrega: documento
+aprovaPlano: codigo
+verificacaoRecomendada: equilibrada
+plano: plano/esquematico.md
+fasesBase: descoberta-padrao
+produz:
+  - id: hw-pinagem
+    caminho: hw/esquematico
+    obrigatorio: true
+    fase: implementacao
+consome:
+  - id: produto-spec
+    quando: se_existir
+checklist:
+  - tema: tensoes
+    quem: usuario
+    resumo: Tensões de alimentação e níveis lógicos esperados
+  - tema: fonte-energia
+    quem: usuario
+    resumo: Alimentação (USB, bateria, rede) e autonomia desejada
+  - tema: conectores
+    quem: usuario
+    resumo: Conectores físicos, interfaces externas e sensores acoplados
+  - tema: normas-eletricas
+    quem: tecnico
+    resumo: Proteções elétricas, ESD, fusíveis e conformidade necessária
 etapas:
-  - Levantar requisitos elétricos
-  - Escolher os componentes
-  - Ligar o circuito e a alimentação
-  - Gerar lista de materiais e pinagem
-  - Revisar níveis de tensão e corrente
+  - Contexto e dúvidas
+  - Contrato e tarefas
+  - Implementação
 agentes:
+  - id: planejador
+    papel: planejador
+    tier: medium
+    ferramentas: [read_file, write_file, edit_file, list_dir]
+    gravarEm: [plano/**]
+    prompt: |
+      Você planeja o esquemático em D1 (tensões, fonte, conectores, normas sem repetir o Produto) e D2 (contrato de pinagem e tarefas).
   - id: implementador
     papel: implementador
     principal: true
@@ -22,7 +53,7 @@ agentes:
       Você desenha o esquemático do projeto de hardware. Registre os requisitos (tensão, corrente, consumo), escolha componentes
       fáceis de comprar e justifique cada um, descreva as ligações e a alimentação, e entregue em hw/esquematico/ a pinagem que o
       firmware vai usar e em hw/bom.csv a lista de materiais (referência, peça, quantidade). Confira níveis lógicos e correntes
-      máximas de cada pino. Não grave fora de hw/esquematico/ e hw/bom.csv.
+      máximas de cada pino.
   - id: revisor
     papel: revisor
     prompt: |

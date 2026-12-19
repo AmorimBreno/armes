@@ -38,6 +38,8 @@ export interface LlmCall {
   demoFacts?: DemoFacts;
   onDelta?: (text: string) => void;
   signal?: AbortSignal;
+  /** chave de afinidade de roteamento/cache (ECON-04) */
+  afinidade?: string;
 }
 
 export interface LlmResult {
@@ -73,6 +75,8 @@ export interface AgentDriverSpec {
   /** só o modo demo */
   demoTask?: string;
   demoFacts?: DemoFacts;
+  /** chave de afinidade de roteamento/cache (ECON-04) */
+  afinidade?: string;
 }
 
 const estTokens = (chars: number) => Math.ceil(chars / 4);
@@ -217,7 +221,7 @@ export class Llm {
     return {
       model,
       turn: async (ctx, t) => {
-        const r = await turn({ model, reasoning, context: ctx, signal: t.signal, onDelta: t.onDelta, onActivity: t.onActivity });
+        const r = await turn({ model, reasoning, context: ctx, ...(spec.afinidade ? { afinidade: spec.afinidade } : {}), signal: t.signal, onDelta: t.onDelta, onActivity: t.onActivity });
         const u = r.usage;
         let usage = { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, costUsd: u.costUsd, estimated: u.costSource === "estimated" };
         if (u.input + u.output + u.cacheRead + u.cacheWrite === 0) {
@@ -239,7 +243,7 @@ export class Llm {
   private async runLive(call: LlmCall, role?: Role): Promise<LlmResult> {
     const chain = this.chain!;
     try {
-      const r = await chain.generate({ tier: call.tier, role, system: call.system, prompt: call.prompt, ...(call.images?.length ? { images: call.images } : {}), signal: call.signal, onDelta: call.onDelta });
+      const r = await chain.generate({ tier: call.tier, role, system: call.system, prompt: call.prompt, ...(call.images?.length ? { images: call.images } : {}), ...(call.afinidade ? { afinidade: call.afinidade } : {}), signal: call.signal, onDelta: call.onDelta });
       return {
         text: r.text,
         model: r.model,

@@ -1,0 +1,12 @@
+# Técnica embutida [MEDIR] (CONT-18, docs/PLANO-FLUXO-DESENVOLVIMENTO.md):
+# Injeta o bloco compacto <mapa_projeto> (até 1.500 caracteres) no <estado_projeto>.
+# Separada de `mapa-codigo` para medir os três braços (base × ferramenta × ferramenta + resumo) no ledger.
+id: mapa-resumo
+tipo: tool-perfil
+versao: 1
+nome: Resumo compacto do mapa do projeto
+descricao: Injeta o bloco <mapa_projeto> de até 1.500 caracteres no <estado_projeto> com módulos e pontos de entrada.
+autor: Armes
+ativa: false
+escopo: [bancada, chat]
+fonte: src/mapa/ferramenta.ts (resumoMapaProjeto)

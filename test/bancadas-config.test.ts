@@ -92,7 +92,7 @@ test("editor: cria em branco, duplica, recusa inválida e sobrepõe a embutida s
   assert.equal(errOf(() => c.criarBancada({ id: "documentacao", nome: "X" })).status, 409);
 
   const dup = c.criarBancada({ id: "api-2", nome: "API 2", de: "api" });
-  assert.equal((dup.bancada.agentes as any[]).length, 3, "duplicar copia os agentes");
+  assert.equal((dup.bancada.agentes as any[]).length, 4, "duplicar copia os agentes (planejador + implementador + verificador + revisor)");
   assert.equal(dup.versao, 1);
   assert.ok(m.library().bancadas.find((b) => b.id === "api-2")!.agentes.find((a) => a.principal)!.skills!.length > 0, "skills.dir relativo resolve na biblioteca embutida");
 
@@ -138,7 +138,7 @@ test("editor: bancada usada por N projetos pede escolha; aplicar a todos ou cria
   const v2 = c.salvarBancada("api", { bancada: { ...raw, etapas: ["A", "B"] }, aplicar: "nova-versao" });
   assert.equal(v2.versao, 2);
   assert.ok(existsSync(join(dataDir, "bancadas", "api", "versoes", "1", "bancada.yaml")), "versão anterior arquivada");
-  assert.equal((m.view(p1.id).benches.find((b) => b.id === "api") as any).steps.length, 5, "projeto que já usava segue na versão 1");
+  assert.equal((m.view(p1.id).benches.find((b) => b.id === "api") as any).steps.length, 3, "projeto que já usava segue na versão 1");
   assert.equal(c.view(p1.id, "api").bench.versaoFixa, 1);
 });
 
@@ -206,6 +206,9 @@ test("comando na bancada: o agente pede rodar_comando, a pergunta sem resposta n
   });
   aj.registry.criarTecnica({ id: "versao-node", tipo: "comando", versao: 1, nome: "Versão do Node", descricao: "node -v", comando: ["node", "-v"] });
   const p = m.create({ name: "Cmd", kind: "web", permissionMode: "default" });
+  const bCmd = (m as any).o.projects.benches(p.id).find((x: any) => x.id === "api");
+  bCmd.fase = { atual: "implementacao", aprovadas: ["d1-contexto", "d2-contrato-tarefas"] };
+  (m as any).o.projects.saveBench(p.id, 2, bCmd);
   await assert.rejects(m.config.rodarComando(p.id, "api", "versao-node"), (e: any) => e.status === 409, "não ligado na bancada");
   m.config.ligarTecnica("api", "versao-node", true);
   const done = waitBench(m, p.id, "api", "done");
@@ -231,6 +234,9 @@ test("propostas: pendente não vale; aprovar ativa; recusar descarta (skill e ag
     ],
   });
   const p = m.create({ name: "Prop", kind: "web" });
+  const bProp = (m as any).o.projects.benches(p.id).find((x: any) => x.id === "api");
+  bProp.fase = { atual: "implementacao", aprovadas: ["d1-contexto", "d2-contrato-tarefas"] };
+  (m as any).o.projects.saveBench(p.id, 2, bProp);
   const done = waitBench(m, p.id, "api", "done");
   await m.startBench(p.id, "api");
   await done;
