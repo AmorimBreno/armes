@@ -1,0 +1,29 @@
+{
+  "task": "hard",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 16,
+  "toolCalls": 18,
+  "input": 5856,
+  "output": 11596,
+  "cacheRead": 0,
+  "cacheWrite": 130112,
+  "costUsd": 0.22647599999999998,
+  "stopReason": "orçamento",
+  "wallMs": 62567,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 85.7,
+  "features": "1/4",
+  "failures": [
+    "parse/estrela: Expected values to be strictly deep-equal:",
+    "invalid/passo: Missing expected exception (SyntaxError).",
+    "invalid/intervalo: Missing expected exception (SyntaxError).",
+    "invalid/caracteres: Missing expected exception (SyntaxError).",
+    "invalid/nao string: The error is expected to be an instance of \"SyntaxError\". Received \"TypeError\"",
+    "next/desempenho: lento"
+  ],
+  "loc": 189
+}

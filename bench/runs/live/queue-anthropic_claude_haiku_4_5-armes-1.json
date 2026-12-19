@@ -1,0 +1,26 @@
+{
+  "task": "queue",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 17,
+  "toolCalls": 17,
+  "input": 13202,
+  "output": 8000,
+  "cacheRead": 0,
+  "cacheWrite": 122149,
+  "costUsd": 0.20588825,
+  "stopReason": "concluiu",
+  "wallMs": 57910,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 91.7,
+  "features": "6/7",
+  "failures": [
+    "order/prioridade e FIFO em empate: Expected values to be strictly deep-equal:",
+    "order/FIFO puro: Expected values to be strictly deep-equal:",
+    "order/retry mantém posição original: Expected values to be strictly deep-equal:"
+  ],
+  "loc": 73
+}

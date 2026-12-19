@@ -1,0 +1,163 @@
+[
+  {
+    "t": "basic",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "costUsd": 0.20646675000000003,
+    "score": 100,
+    "turns": 19,
+    "input": 6578,
+    "output": 6043,
+    "cacheRead": 0,
+    "stop": "orçamento",
+    "ms": 46467
+  },
+  {
+    "t": "basic",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "costUsd": 0.07396775,
+    "score": 97.8,
+    "turns": 7,
+    "input": 6509,
+    "output": 5755,
+    "cacheRead": 0,
+    "stop": "concluiu",
+    "ms": 29236
+  },
+  {
+    "t": "medium",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "erro": true
+  },
+  {
+    "t": "medium",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "erro": true
+  },
+  {
+    "t": "hard",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "erro": true
+  },
+  {
+    "t": "hard",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "erro": true
+  },
+  {
+    "t": "rx",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "erro": true
+  },
+  {
+    "t": "rx",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "costUsd": 0.21163825,
+    "score": 55.3,
+    "turns": 9,
+    "input": 6142,
+    "output": 15761,
+    "cacheRead": 0,
+    "stop": "orçamento",
+    "ms": 61854
+  },
+  {
+    "t": "queue",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "costUsd": 0.07728025000000001,
+    "score": 88.9,
+    "turns": 10,
+    "input": 10784,
+    "output": 3671,
+    "cacheRead": 0,
+    "stop": "concluiu",
+    "ms": 29028
+  },
+  {
+    "t": "queue",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "costUsd": 0.20588825,
+    "score": 91.7,
+    "turns": 17,
+    "input": 13202,
+    "output": 8000,
+    "cacheRead": 0,
+    "stop": "concluiu",
+    "ms": 57910
+  },
+  {
+    "t": "orders",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "costUsd": 0.21714849999999997,
+    "score": 100,
+    "turns": 18,
+    "input": 6126,
+    "output": 8457,
+    "cacheRead": 0,
+    "stop": "orçamento",
+    "ms": 51304
+  },
+  {
+    "t": "orders",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "costUsd": 0.21712225000000002,
+    "score": 100,
+    "turns": 22,
+    "input": 6116,
+    "output": 7274,
+    "cacheRead": 0,
+    "stop": "orçamento",
+    "ms": 51970
+  },
+  {
+    "t": "ambig",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "costUsd": 0.018814,
+    "score": 100,
+    "turns": 7,
+    "input": 11849,
+    "output": 1393,
+    "cacheRead": 0,
+    "stop": "concluiu",
+    "ms": 13958
+  },
+  {
+    "t": "ambig",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "armes",
+    "s": 1,
+    "costUsd": 0.12225149999999999,
+    "score": 100,
+    "turns": 22,
+    "input": 25589,
+    "output": 2689,
+    "cacheRead": 0,
+    "stop": "concluiu",
+    "ms": 35663
+  }
+]

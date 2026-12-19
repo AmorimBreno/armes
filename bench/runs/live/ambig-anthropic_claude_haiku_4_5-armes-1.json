@@ -1,0 +1,22 @@
+{
+  "task": "ambig",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 22,
+  "toolCalls": 21,
+  "input": 25589,
+  "output": 2689,
+  "cacheRead": 0,
+  "cacheWrite": 66574,
+  "costUsd": 0.12225149999999999,
+  "stopReason": "concluiu",
+  "wallMs": 35663,
+  "prunedResults": 0,
+  "truncatedResults": 5,
+  "score": 100,
+  "features": "2/2",
+  "failures": [],
+  "loc": 5
+}

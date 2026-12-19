@@ -1,0 +1,16 @@
+[
+  {
+    "t": "rx",
+    "m": "anthropic/claude-haiku-4.5",
+    "c": "baseline",
+    "s": 1,
+    "costUsd": 0.2189685,
+    "score": 83.6,
+    "turns": 9,
+    "input": 6201,
+    "output": 20162,
+    "cacheRead": 0,
+    "stop": "orçamento",
+    "ms": 78249
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "task": "orders",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 22,
+  "toolCalls": 29,
+  "input": 6116,
+  "output": 7274,
+  "cacheRead": 0,
+  "cacheWrite": 139709,
+  "costUsd": 0.21712225000000002,
+  "stopReason": "orçamento",
+  "wallMs": 51970,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 100,
+  "features": "5/5",
+  "failures": [],
+  "loc": 192
+}

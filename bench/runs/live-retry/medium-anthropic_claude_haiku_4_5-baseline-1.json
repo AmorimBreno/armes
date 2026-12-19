@@ -1,0 +1,28 @@
+{
+  "task": "medium",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "baseline",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 13,
+  "toolCalls": 15,
+  "input": 11341,
+  "output": 17220,
+  "cacheRead": 0,
+  "cacheWrite": 101422,
+  "costUsd": 0.2242185,
+  "stopReason": "orçamento",
+  "wallMs": 71365,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 91.1,
+  "features": "6/9",
+  "failures": [
+    "auth/tokens customizados: Expected values to be strictly deep-equal:",
+    "list/limite maximo e invalidos: Expected values to be strictly deep-equal:",
+    "list/sort prioridade: Expected values to be strictly deep-equal:",
+    "list/sort dueDate sem data por ultimo: Expected values to be strictly deep-equal:",
+    "errors/json nao objeto: The expression evaluated to a falsy value:"
+  ],
+  "loc": 507
+}

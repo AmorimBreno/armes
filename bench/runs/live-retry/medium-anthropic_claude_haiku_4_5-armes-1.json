@@ -1,0 +1,26 @@
+{
+  "task": "medium",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "armes",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 16,
+  "toolCalls": 17,
+  "input": 14103,
+  "output": 12001,
+  "cacheRead": 0,
+  "cacheWrite": 112778,
+  "costUsd": 0.21508049999999998,
+  "stopReason": "orçamento",
+  "wallMs": 79954,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 94.6,
+  "features": "6/9",
+  "failures": [
+    "create/tags invalidas: Expected values to be strictly deep-equal:",
+    "list/limite maximo e invalidos: Expected values to be strictly deep-equal:",
+    "errors/json nao objeto: The expression evaluated to a falsy value:"
+  ],
+  "loc": 599
+}

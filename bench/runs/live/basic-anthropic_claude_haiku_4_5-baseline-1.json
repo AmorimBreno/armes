@@ -1,0 +1,22 @@
+{
+  "task": "basic",
+  "model": "anthropic/claude-haiku-4.5",
+  "config": "baseline",
+  "runtime": "armes+pi-ai",
+  "measured": "real",
+  "turns": 19,
+  "toolCalls": 21,
+  "input": 6578,
+  "output": 6043,
+  "cacheRead": 0,
+  "cacheWrite": 135739,
+  "costUsd": 0.20646675000000003,
+  "stopReason": "orçamento",
+  "wallMs": 46467,
+  "prunedResults": 0,
+  "truncatedResults": 0,
+  "score": 100,
+  "features": "6/6",
+  "failures": [],
+  "loc": 335
+}
