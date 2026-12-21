@@ -311,7 +311,7 @@ test("ECON-17b: invariantes do ProjectManager com snapshots falsos (send, decide
       assert.equal(pm.view(p.id).cost.total, custoAntes, "reinício não pode duplicar custo");
     }
 
-    // Parar fecha tudo coerentemente: bancada não pode ficar parada (idle) com cartão pending aberto
+    // Parar não apaga a pergunta que já estava feita (nada dela está rodando): bancada e cartão continuam esperando juntos
     pm.stop(p.id);
     for (let t = 0; t < 50; t++) {
       const live = (pm as any).lives.get(p.id);
@@ -319,9 +319,9 @@ test("ECON-17b: invariantes do ProjectManager com snapshots falsos (send, decide
       await sleep(10);
     }
     const bAfterStop = projects.benches(p.id).find((b) => b.id === "produto")!;
-    assert.equal(bAfterStop.state, "idle");
+    assert.equal(bAfterStop.state, "waiting");
     const leaked = projects.messages(p.id).filter((m) => m.ask && !m.ask.picked && m.ask.pending && m.ask.bench === "produto");
-    assert.equal(leaked.length, 0, "stop nunca deixa cartão pendente aberto para bancada idle");
+    assert.equal(leaked.length, 1, "a pergunta continua aberta depois do Parar");
 
     // Restauração de snapshot falso funciona e preserva decisões registradas
     const reg = pm.registrarDecisaoManual(p.id, { tema: "publico", texto: "Usuários finais", tipo: "decisao" });
@@ -330,6 +330,9 @@ test("ECON-17b: invariantes do ProjectManager com snapshots falsos (send, decide
       await pm.restoreBench(p.id, "produto", snapId);
       const decDepois = pm.listarDecisoes(p.id);
       assert.ok(decDepois.some((d) => d.id === reg.id), "restoreBench preserva decisões do usuário");
+      // a pasta voltou no tempo: a pergunta daquele trabalho fecha junto com a espera
+      assert.equal(projects.benches(p.id).find((b) => b.id === "produto")!.state, "idle");
+      assert.ok(!projects.messages(p.id).some((m) => m.ask && !m.ask.picked && m.ask.pending && m.ask.bench === "produto"));
     }
   }
 

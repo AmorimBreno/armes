@@ -22,6 +22,10 @@ import {
  *   POST /api/projects/:id/git/commit  { message, files?, stageAll? }
  *   POST /api/projects/:id/git/pull
  *   POST /api/projects/:id/git/push    { setUpstream? }
+ *
+ * Pasta aberta pelo usuário só passa daqui depois da confirmação de confiança: o próprio `git status` roda
+ * programas escolhidos pelo `.git/config` da pasta. Trocar de branch e receber commits mudam a pasta
+ * inteira, então pedem que nenhum agente esteja trabalhando.
  */
 export async function gitApi(o: {
   method: string;
@@ -48,14 +52,20 @@ export async function gitApi(o: {
     if (!ms.includes(method)) throw new ProjectError(`método não permitido (use ${ms.join(" ou ")})`, 405);
   };
 
+  const confiar = projects.faltaConfiar(id);
   if (acao === "status") {
     only("GET");
+    if (confiar) {
+      json(res, 200, { ok: false, gitDisponivel: true, isRepo: false, precisaConfiar: true, error: confiar, branch: null, branches: [], ahead: 0, behind: 0, staged: [], modified: [], untracked: [], conflicted: [], log: [] });
+      return true;
+    }
     const dir = projects.dirOfId(id, false);
     const st = await gitStatus(dir);
     json(res, 200, st);
     return true;
   }
 
+  if (confiar) throw new ProjectError(confiar, 409);
   if (acao === "diff") {
     only("GET");
     const dir = projects.dirOfId(id, false);
@@ -88,6 +98,7 @@ export async function gitApi(o: {
   if (acao === "branch") {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const create = b.create === true;
+    projects.exigirParado(id, create ? "criar uma branch" : "trocar de branch");
     const r = await gitBranch(dir, { name, create });
     if (!r.ok && /inv[aá]lid/i.test(r.error ?? "")) {
       json(res, 400, r);
@@ -111,6 +122,7 @@ export async function gitApi(o: {
   }
 
   if (acao === "pull") {
+    projects.exigirParado(id, "receber commits");
     const r = await gitPull(dir);
     json(res, r.ok ? 200 : 409, r);
     return true;

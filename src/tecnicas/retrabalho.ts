@@ -119,6 +119,8 @@ export interface RetrabalhoInput {
   arquivosModificados?: ArquivoModificado[];
   /** sobrescreve/informa a contagem explícita de critérios de aceite entregues */
   criteriosEntregues?: number;
+  /** quando algo foi entregue pela primeira vez (null = nada ainda): antes disso, mensagem é pedido, não correção */
+  primeiraEntregaEm?: number | null;
   /** contagem explícita opcional de fases reabertas */
   fasesReabertas?: number;
   /** contagem explícita opcional de arquivos regravados após aprovação */
@@ -339,34 +341,26 @@ export function calcularRetrabalho(input: RetrabalhoInput): RelatorioRetrabalho 
     else if (f.tipo === "descoberta") implFases.delete(f.id);
   }
 
-  // 1. "Pedir ajuste" (sem dupla contagem entre ask cards e aprovacoes registradas no mesmo instante <= 5s)
-  const ajustesRegistrados: { base: string; ts: number }[] = [];
-  let ajustesCards = 0;
-  for (const m of mensagens) {
-    if (m.ask?.picked && IS_AJUSTE(m.ask.picked)) {
-      ajustesCards++;
-      ajustesRegistrados.push({ base: `${norm(m.ask.q ?? "")}|${norm(m.ask.fase ?? "")}`, ts: m.ts ?? 0 });
-    }
-  }
-  let ajustesExtrasAprov = 0;
-  for (const ap of aprovacoes) {
-    if (!IS_AJUSTE(ap.a)) continue;
-    const base = `${norm(ap.q)}|${norm(ap.fase ?? "")}`;
-    const ts = ap.at ?? 0;
-    const duplicado = ajustesRegistrados.some((x) => x.base === base && Math.abs(x.ts - ts) <= 5_000);
-    if (!duplicado) {
-      ajustesRegistrados.push({ base, ts });
-      ajustesExtrasAprov++;
-    }
-  }
+  // 1. "Pedir ajuste": o mesmo clique fica no cartão (com a hora em que o cartão abriu) e em `aprovacoes` (com a hora da
+  // resposta), então a hora não serve para casar os dois. Por pergunta, vale o lugar que guardou mais cliques.
+  const ajustesPorPergunta = new Map<string, { cartoes: number; aprovacoes: number }>();
+  const contarAjuste = (q: string, onde: "cartoes" | "aprovacoes") => {
+    const c = ajustesPorPergunta.get(norm(q)) ?? { cartoes: 0, aprovacoes: 0 };
+    c[onde]++;
+    ajustesPorPergunta.set(norm(q), c);
+  };
+  for (const m of mensagens) if (m.ask?.picked && IS_AJUSTE(m.ask.picked)) contarAjuste(m.ask.q ?? "", "cartoes");
+  for (const ap of aprovacoes) if (IS_AJUSTE(ap.a)) contarAjuste(ap.q, "aprovacoes");
+  const ajustesCliques = [...ajustesPorPergunta.values()].reduce((s, c) => s + Math.max(c.cartoes, c.aprovacoes), 0);
   const ajustesMedicoes = medicoes.reduce((s, m) => s + (m.ajustesPedidos ?? 0), 0);
-  const ajustesPedidos = Math.max(ajustesCards + ajustesExtrasAprov, ajustesMedicoes);
+  const ajustesPedidos = Math.max(ajustesCliques, ajustesMedicoes);
 
   // 2. Mensagens de correção e mudanças de ideia (classificador determinístico)
   let mensagensCorrecao = 0;
   let mudancasDeIdeia = 0;
   for (const m of mensagens) {
     if (m.from !== "me" || m.system || m.discarded) continue;
+    if (input.primeiraEntregaEm === null || (input.primeiraEntregaEm !== undefined && m.ts < input.primeiraEntregaEm)) continue;
     if (IS_AJUSTE(m.t) && norm(m.t) === "pedir ajuste") continue; // ação de botão já contada em ajustesPedidos
     const cls = classificarMensagemUsuario(m.t);
     if (cls === "correcao") mensagensCorrecao++;
@@ -468,9 +462,8 @@ export function calcularRetrabalho(input: RetrabalhoInput): RelatorioRetrabalho 
     } else if (!temGatilho) {
       const custoTotal = medicoes.reduce((s, m) => s + (m.custo ?? 0), 0);
       custoPorPerguntaRespondida = r6(custoTotal / perguntasRespondidas);
-    } else {
-      custoPorPerguntaRespondida = 0;
     }
+    // com gatilho e sem execução de "resposta": não medido, e não "custou zero"
   }
 
   // 6. Indicadores secundários

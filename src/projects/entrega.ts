@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
-import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
+import { ehArquivoTeste } from "../core/loop/detectors.js";
+import { testeFocado, verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import type { CriterioAceite } from "./aceite.js";
 import { verificarContratosCruzados, type DivergenciaCruzada } from "./contratos.js";
 import type { RegistroDecisao } from "./decisoes.js";
@@ -54,6 +56,29 @@ export interface ResultadoGateEntrega {
   suposicoesAltoCusto: { id: string; tema: string; texto: string }[];
 }
 
+export type ExecutorProjeto = (cmd: string) => Promise<{ exit: number | null; saida: string; ms: number }>;
+
+/** Roda tipos, lint, build e testes do projeto. Comando que existe e não foi rodado nunca conta como aprovado. */
+export async function conferirComandos(dirProjeto: string, opts: { rodarComandos?: boolean; executar?: ExecutorProjeto } = {}): Promise<ResultadoG0> {
+  const { comandos } = detectarComandos(dirProjeto);
+  const semComandos = !Object.keys(comandos).length;
+  if (!semComandos && opts.rodarComandos !== false && opts.executar) return rodarG0(dirProjeto, { comandos, executar: opts.executar });
+  return {
+    veredito: "inconclusive",
+    resumo: semComandos ? "o projeto não tem build nem testes para rodar" : "os comandos do projeto não foram rodados",
+    bloqueios: [],
+    avisos: [],
+    comandos: [],
+    nivel: "equilibrada",
+    ...(semComandos ? { semComandos: true } : {}),
+  };
+}
+
+const g0Aprova = (g0: ResultadoG0) => g0.veredito === "pass" || !!g0.semComandos;
+
+const detalheG0 = (g0: ResultadoG0) =>
+  g0.veredito === "pass" ? `Passou: ${g0.comandos.filter((c) => c.passou).map((c) => `\`${c.comando}\``).join(", ")}.` : g0.bloqueios[0] ?? g0.resumo;
+
 /**
  * Executa a etapa de Integração determinística (CHEF-18, US$ 0):
  * - Checagens cruzadas entre bancadas (rotas Front × OpenAPI, tabelas API × migrações, arquivos de tarefas)
@@ -68,24 +93,13 @@ export async function executarIntegracao(
     temFront?: boolean;
     arquivosEsperados?: { bancada: string; caminho: string }[];
     rodarComandos?: boolean;
-    executar?: (cmd: string) => Promise<{ exit: number | null; saida: string; ms: number }>;
+    executar?: ExecutorProjeto;
+    /** resultado dos comandos já rodados nesta mesma conferência */
+    g0?: ResultadoG0;
   } = {},
 ): Promise<ResultadoIntegracao> {
   const cruzado = verificarContratosCruzados(dirProjeto, opts);
-  const g0: ResultadoG0 =
-    opts.rodarComandos === false
-      ? {
-          veredito: "inconclusive",
-          resumo: "checagem de comandos ignorada",
-          bloqueios: [],
-          avisos: [],
-          comandos: [],
-          nivel: "equilibrada",
-        }
-      : await rodarG0(dirProjeto, {
-          comandos: detectarComandos(dirProjeto).comandos,
-          ...(opts.executar ? { executar: opts.executar } : {}),
-        });
+  const g0 = opts.g0 ?? (await conferirComandos(dirProjeto, opts));
 
   // Smoke determinístico: verifica se há ponto de entrada ou arquivo buildado/readme coerente
   const temPkg = existsSync(join(dirProjeto, "package.json"));
@@ -100,7 +114,7 @@ export async function executarIntegracao(
   for (const d of cruzado.divergencias) {
     itensPorBancada[d.bancadaDona] = [...(itensPorBancada[d.bancadaDona] ?? []), d.mensagem];
   }
-  const g0Falhou = g0.veredito === "fail";
+  const g0Falhou = !g0Aprova(g0);
   if (g0Falhou) {
     itensPorBancada.geral = [...(itensPorBancada.geral ?? []), g0.resumo];
   }
@@ -109,7 +123,7 @@ export async function executarIntegracao(
   const partes: string[] = [];
   partes.push(ok ? "Integração aprovada." : "Integração encontrou pendências.");
   if (cruzado.divergencias.length) partes.push(`${cruzado.divergencias.length} divergência(s) entre bancadas.`);
-  if (g0.comandos.length || g0Falhou) partes.push(`Verificação automática: ${g0.resumo}.`);
+  partes.push(`Verificação automática: ${detalheG0(g0).replace(/\.$/, "")}.`);
   if (!smokeOk) partes.push(smokeNota);
 
   return {
@@ -136,25 +150,14 @@ export async function executarRevisaoFinal(
     handoffsAtivos?: readonly HandoffRegistro[];
     decisoes?: readonly RegistroDecisao[];
     rodarComandos?: boolean;
-    executar?: (cmd: string) => Promise<{ exit: number | null; saida: string; ms: number }>;
+    executar?: ExecutorProjeto;
+    /** resultado dos comandos já rodados nesta mesma conferência */
+    g0?: ResultadoG0;
   } = {},
 ): Promise<ResultadoRevisaoFinal> {
-  const g0: ResultadoG0 =
-    opts.rodarComandos === false
-      ? {
-          veredito: "inconclusive",
-          resumo: "sem comandos",
-          bloqueios: [],
-          avisos: [],
-          comandos: [],
-          nivel: "equilibrada",
-        }
-      : await rodarG0(dirProjeto, {
-          comandos: detectarComandos(dirProjeto).comandos,
-          ...(opts.executar ? { executar: opts.executar } : {}),
-        });
+  const g0 = opts.g0 ?? (await conferirComandos(dirProjeto, opts));
 
-  const achadosDuros: string[] = [];
+  const achadosDuros = varrerArvore(dirProjeto);
   if (opts.diffCompleto) {
     const seg = tocouSeguranca(opts.diffCompleto);
     if (seg.bloqueia) {
@@ -181,10 +184,10 @@ export async function executarRevisaoFinal(
     .filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada && d.custoSeErrado === "alto")
     .map((d) => ({ id: d.id, tema: d.tema, texto: d.texto }));
 
-  const ok = g0.veredito !== "fail" && achadosDuros.length === 0 && pendenciasBloqueantes.length === 0;
+  const ok = g0Aprova(g0) && achadosDuros.length === 0 && pendenciasBloqueantes.length === 0;
   const resumo = ok
     ? `Revisão final aprovada.${suposicoesAltoCusto.length ? ` Há ${suposicoesAltoCusto.length} suposição(ões) de alto custo para conferir na entrega.` : ""}`
-    : `Revisão final encontrou ${achadosDuros.length} problema(s) duro(s) e ${pendenciasBloqueantes.length} pendência(s) bloqueante(s).`;
+    : `Revisão final encontrou pendências: ${[...(g0Aprova(g0) ? [] : [detalheG0(g0)]), ...achadosDuros, ...pendenciasBloqueantes].slice(0, 5).join("; ")}.`;
 
   return { ok, g0, achadosDuros, pendenciasBloqueantes, suposicoesAltoCusto, resumo };
 }
@@ -201,9 +204,27 @@ export function avaliarGateEntrega(o: {
   g0: ResultadoG0;
   achadosDuros?: readonly string[];
   temIntegracaoExterna?: boolean;
+  /** nomes das bancadas que ainda não terminaram */
+  bancadasAbertas?: readonly string[];
+  /** o que a conferência entre as bancadas encontrou (rotas, contratos, arquivos que faltam) */
+  divergencias?: readonly string[];
 }): ResultadoGateEntrega {
   const itens: ItemGateEntrega[] = [];
   const bloqueios: string[] = [];
+
+  // 0. Trabalho terminado e partes que se encaixam
+  if (o.bancadasAbertas) {
+    const abertas = o.bancadasAbertas;
+    const detalhe = abertas.length ? `Ainda não terminaram: ${abertas.join(", ")}.` : "Todas terminaram.";
+    itens.push({ id: "bancadas", rotulo: "Bancadas", ok: !abertas.length, detalhe });
+    if (abertas.length) bloqueios.push(detalhe);
+  }
+  if (o.divergencias) {
+    const ok = !o.divergencias.length;
+    const detalhe = ok ? "As partes do projeto se encaixam." : o.divergencias.slice(0, 3).join("; ");
+    itens.push({ id: "integracao", rotulo: "Integração", ok, detalhe });
+    if (!ok) bloqueios.push(`Integração: ${o.divergencias[0]}`);
+  }
 
   // 1. Bancadas sem pendência bloqueante
   const pendBloq = o.handoffsAtivos.flatMap((h) =>
@@ -218,14 +239,14 @@ export function avaliarGateEntrega(o: {
   if (pendBloq.length) bloqueios.push(`Há ${pendBloq.length} pendência(s) bloqueante(s) aberta(s).`);
 
   // 2. Verificação automática (build/testes/lint)
-  const g0Passou = o.g0.veredito !== "fail";
+  const g0Passou = g0Aprova(o.g0);
   itens.push({
     id: "verificacao",
     rotulo: "Verificação automática",
     ok: g0Passou,
-    detalhe: o.g0.resumo || (g0Passou ? "Sem falhas." : "Falhou na verificação automática."),
+    detalhe: detalheG0(o.g0),
   });
-  if (!g0Passou) bloqueios.push(`A verificação automática falhou (${o.g0.resumo}).`);
+  if (!g0Passou) bloqueios.push(`Verificação automática: ${detalheG0(o.g0)}`);
 
   // 3. Achados duros de qualidade/segurança
   const duros = o.achadosDuros ?? [];
@@ -279,6 +300,8 @@ export function avaliarGateEntrega(o: {
   const criteriosManuais = (o.criterios ?? [])
     .filter((c) => c.executavel?.tipo === "manual")
     .map((c) => ({ id: c.id, titulo: c.titulo || c.esperado }));
+  // nada automático provou que funciona: o teste é da pessoa, e o cartão diz isso
+  if (o.g0.semComandos) criteriosManuais.unshift({ id: ID_TESTE_MANUAL, titulo: "abrir e testar o projeto (não há build nem testes automáticos)" });
 
   const suposicoesAltoCusto = (o.decisoes ?? [])
     .filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada && d.custoSeErrado === "alto")
@@ -292,6 +315,57 @@ export function avaliarGateEntrega(o: {
     criteriosManuais,
     suposicoesAltoCusto,
   };
+}
+
+const ID_TESTE_MANUAL = "teste-manual";
+const ARQUIVO_MAX = 1_000_000;
+
+/** Problemas que barram a entrega na árvore inteira do projeto: segredo gravado em arquivo e teste focado (`.only`). */
+export function varrerArvore(dirProjeto: string): string[] {
+  const achados: string[] = [];
+  for (const rel of listarArquivosTextoProjeto(dirProjeto)) {
+    if (/(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml)$/.test(rel)) continue;
+    let texto: string;
+    try {
+      const abs = join(dirProjeto, rel);
+      if (statSync(abs).size > ARQUIVO_MAX) continue;
+      texto = readFileSync(abs, "utf8");
+    } catch {
+      continue;
+    }
+    const linhas = texto.split(/\r?\n/);
+    if (tocouSeguranca(`--- /dev/null\n+++ b/${rel}\n@@ -0,0 +1,${linhas.length} @@\n${linhas.map((l) => `+${l}`).join("\n")}`).bloqueia) achados.push(`Segredo gravado em ${rel}`);
+    if (ehArquivoTeste(rel) && linhas.some(testeFocado)) achados.push(`Teste focado (.only) em ${rel}: o resto dos testes não roda`);
+  }
+  return achados;
+}
+
+/** Assinatura da árvore conferida: se mudar, o cartão de entrega aberto não vale mais. */
+export function assinaturaDaArvore(dirProjeto: string): string {
+  const h = createHash("sha256");
+  const walk = (d: string, rel: string) => {
+    let entries;
+    try {
+      entries = readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isSymbolicLink() || CONFORMIDADE_IGNORE_DIRS.has(e.name)) continue;
+      const abs = join(d, e.name);
+      if (e.isDirectory()) walk(abs, `${rel}${e.name}/`);
+      else if (e.isFile()) {
+        try {
+          const st = statSync(abs);
+          h.update(`${rel}${e.name}:${st.size}:${st.mtimeMs}\n`);
+        } catch {
+          /* sumiu durante a leitura */
+        }
+      }
+    }
+  };
+  walk(dirProjeto, "");
+  return h.digest("hex").slice(0, 16);
 }
 
 /** Monta o cartão único da etapa de Entrega (CHEF-19, sem jargão interno). */
@@ -315,8 +389,13 @@ export function montarCartaoEntrega(o: {
     linhas.join("\n"),
   ].join("\n\n");
 
+  const testeManual = o.gate.criteriosManuais.some((c) => c.id === ID_TESTE_MANUAL);
   const ask: Ask = {
-    q: o.gate.pronto ? "Tudo conferido. Como você quer finalizar a entrega?" : "Resolva as pendências antes de gerar a versão?",
+    q: !o.gate.pronto
+      ? "Resolva as pendências antes de gerar a versão?"
+      : testeManual
+        ? "Não há testes automáticos neste projeto: teste você mesmo antes. Como quer finalizar a entrega?"
+        : "Tudo conferido. Como você quer finalizar a entrega?",
     opts,
     recomendada: o.gate.pronto ? OPC_GERAR_VERSAO : OPC_RESOLVER_ENTREGA,
     picked: null,

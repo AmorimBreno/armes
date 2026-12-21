@@ -794,7 +794,7 @@ test("CONT-21: migrarEstadoFasesLegado normaliza TarefaFase.feita e tolera fases
   const normSemMapa = migrarEstadoFasesLegado(fixtureAntiga)!;
   assert.equal(normSemMapa.atual, "resumo");
   assert.equal(normSemMapa.tarefas?.[0].estado, "aprovada");
-  assert.equal(normSemMapa.tarefas?.[1].estado, "pendente");
+  assert.equal(normSemMapa.tarefas?.[1].estado, "aberta");
   assert.equal(normSemMapa.tarefas?.[2].estado, "reprovada");
   assert.ok(normSemMapa.fasesLegadas?.includes("resumo"));
   assert.ok(normSemMapa.fasesLegadas?.includes("infra"));

@@ -130,13 +130,13 @@ export function proximasProntas(
   contratos: readonly ArtefatoPassagem[],
 ): ResultadoProntas {
   const byContrato = new Map(contratos.map((c) => [c.id, c]));
-  const produtorPorContrato = new Map<string, { benchId: string; benchName: string }>();
+  const produtorPorContrato = new Map<string, { benchId: string; benchName: string; terminou: boolean }>();
 
   for (const b of benches) {
     if (b.state === "nao_se_aplica") continue;
     const def = defs.get(b.def ?? b.id);
     for (const prod of def?.produz ?? []) {
-      produtorPorContrato.set(prod.id, { benchId: b.id, benchName: b.name });
+      produtorPorContrato.set(prod.id, { benchId: b.id, benchName: b.name, terminou: b.state === "done" });
     }
   }
 
@@ -161,7 +161,8 @@ export function proximasProntas(
       const produtor = produtorPorContrato.get(cons.id);
       if (!produtor || produtor.benchId === b.id) continue; // produtor não existe ou é nao_se_aplica
       const jaProduzido = byContrato.has(cons.id);
-      if (jaProduzido) continue;
+      // quem produziria já terminou sem gravar o contrato: esperar não adianta, segue com o que existe
+      if (jaProduzido || produtor.terminou) continue;
 
       // Se `antesDe` está definido, só bloqueia quando a bancada chegou (ou passou) naquela fase
       if (cons.antesDe && def?.fases?.length) {

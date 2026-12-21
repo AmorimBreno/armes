@@ -308,8 +308,48 @@ export function demoFileOf(task: string): string {
   return m ? m[1] : "armes-demo.md";
 }
 
+/** Plano de produto do modo demo: as seções e o critério de aceite que a descoberta do Produto exige. */
+const DEMO_PLANO_PRODUTO = [
+  "## Visão",
+  "- Resolver o problema descrito no resumo do projeto com o menor número de passos (modo demo).",
+  "",
+  "## Público e situação",
+  "- Uma pessoa usando sozinha no dia a dia, no computador ou no celular (modo demo).",
+  "",
+  "## Plataformas e Design System",
+  "- As plataformas escolhidas na criação, com um único design system (modo demo).",
+  "",
+  "## Anti-objetivos",
+  "- Não virar uma suíte com recursos que ninguém pediu (modo demo).",
+  "",
+  "## Escopo v1",
+  "- Criar, listar, editar e apagar os registros principais (modo demo).",
+  "",
+  "## Fora de escopo",
+  "- Relatórios, integrações e contas de equipe (modo demo).",
+  "",
+  "## Capacidades",
+  "- Registrar um item e encontrá-lo depois (modo demo).",
+  "",
+  "## Regras, estados, dados e papéis",
+  "- Um item fica ativo ou arquivado; só quem criou pode mudar (modo demo).",
+  "",
+  "## Critérios de aceite",
+  "### AC-001 [P0] Registrar um item",
+  "- Cenário: pessoa na tela principal",
+  "- Ação: preenche o título e clica em Salvar",
+  "- Esperado: o item aparece no topo da lista",
+  "- Não pode: duplicar o item no duplo clique",
+  "- Verificação: manual, criando um item na tela principal",
+  "",
+  "## Contratos externos",
+  "- Nenhuma integração externa na v1 (modo demo).",
+  "",
+];
+
 function demoFileContent(file: string, task: string): string {
   const t = topic(task);
+  if (file === "plano/produto.md") return [`# ${t}`, "", ...DEMO_PLANO_PRODUTO].join("\n");
   if (/^plano\/.+\.md$/i.test(file)) {
     return [
       `# ${t}`,
@@ -388,7 +428,10 @@ export function demoToolTurn(agent: string, task: string, tools: string[], ctx: 
     return `${demoReply(agent, task, facts)}\n\n_Pasta do projeto lida antes de planejar: ${seen ? `${seen} item(ns)` : "vazia"}._`;
   }
   const mArq = /^Arquivos:\s*([^\n,]+)/m.exec(task);
-  const file = allTools.includes("concluir_tarefa") && mArq ? mArq[1].trim() : demoFileOf(task);
+  const citado = allTools.includes("concluir_tarefa") && mArq ? mArq[1].trim() : demoFileOf(task);
+  // quem implementa não grava no plano, que é o arquivo que o pedido da fase cita
+  const implementa = /Fase atual: (?:Implementação|Layout em mockup|Elementos|Animações na interface|Detalhes e acabamento)\./.test(task);
+  const file = implementa && citado.startsWith("plano/") ? demoImplFileFor(agent) : citado;
   if (turn === 0) return [fauxText(`Gravo \`${file}\` seguindo o plano.`), fauxToolCall("write_file", { path: file, content: demoFileContent(file, task) })];
   if (turn === 1) {
     if (/^erro/.test(result)) return `Não consegui gravar \`${file}\`: ${result.replace(/^erro:\s*/, "")}. Nada foi alterado no projeto.`;
@@ -429,11 +472,11 @@ export function demoToolTurn(agent: string, task: string, tools: string[], ctx: 
     ];
   }
   // modo demo em bancadas com fases (ex.: Produto, Front-end, API): grava o plano e conclui a fase
-  if (allTools.includes("concluir_fase") && !allTools.includes("bash") && turn >= 2) {
+  if (allTools.includes("concluir_fase") && turn >= 2) {
     return [
       fauxText("Plano registrado; concluo esta fase para aprovação."),
       fauxToolCall("concluir_fase", {
-        resumo: `Fase concluída no modo demo com o arquivo \`${file}\` gravado.`,
+        resumo: `Fase concluída no modo demo com o arquivo \`${file}\` gravado.${/Fase atual: Detalhes/.test(task) ? " Estados carregando, vazio, erro, parcial, sucesso e sem permissão: não se aplicam a este arquivo de demonstração." : ""}`,
         entregue: [{ item: `Arquivo ${file} criado`, evidencia: { tipo: "arquivo", ref: file } }],
       }),
     ];

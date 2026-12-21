@@ -92,12 +92,16 @@ function readInside(pasta: string, rel: string, bad: (m: string) => void, max = 
 /**
  * Sanitiza o markdown de uma skill (sem front-matter executável, sem comentários HTML, limite único sem corte silencioso
  * e varredura de segurança). A blocklist específica do ECC (ex.: `architect.md`) só se aplica quando `origem === "ecc"`.
+ * No texto do próprio usuário a varredura só avisa; `jaGravada` também dispensa o limite de linhas, para uma skill que
+ * já estava em uso não sumir (o limite de caracteres continua valendo).
  */
-export function sanitizarSkill(nomeArquivo: string, raw: string, opts?: { origem?: OrigemTecnica }) {
+export function sanitizarSkill(nomeArquivo: string, raw: string, opts?: { origem?: OrigemTecnica; jaGravada?: boolean }) {
+  const doUsuario = opts?.origem === "usuario";
   if (raw.length > MAX_SKILL_CHARS) throw new Error(`conteúdo grande demais (${raw.length} caracteres; máximo ${MAX_SKILL_CHARS})`);
   const s = sanitizeEccMarkdown(nomeArquivo, raw, {
-    maxLines: MAX_SKILL_LINES,
+    maxLines: doUsuario && opts?.jaGravada ? MAX_SKILL_CHARS : MAX_SKILL_LINES,
     enforceEccBlocklist: opts?.origem === "ecc",
+    soAvisar: doUsuario,
   });
   if (!s.clean.trim()) throw new Error("o conteúdo da skill ficou vazio depois da sanitização");
   return s;
@@ -123,8 +127,8 @@ registrarTipo("skill", {
     const txt = readInside(pasta, arquivo, bad);
     if (txt === undefined) return {};
     try {
-      const s = sanitizarSkill(arquivo, txt, { origem });
-      return { arquivo, conteudo: s.clean, linhas: s.lines, estTokens: s.estTokens, ...(s.stripped.length ? { removidos: s.stripped } : {}) };
+      const s = sanitizarSkill(arquivo, txt, { origem, jaGravada: true });
+      return { arquivo, conteudo: s.clean, linhas: s.lines, estTokens: s.estTokens, ...(s.stripped.length ? { removidos: s.stripped } : {}), ...(s.avisos ? { avisos: s.avisos } : {}) };
     } catch (e) {
       bad(`skill: ${(e as Error).message}`);
       return {};
@@ -501,7 +505,7 @@ export class TecnicaRegistry {
    */
   criarSkill(input: { id: string; nome: string; descricao: string; conteudo: string; autor?: string }): Tecnica {
     const { id, nome, descricao, conteudo } = input;
-    const s = sanitizarSkill("SKILL.md", conteudo);
+    const s = sanitizarSkill("SKILL.md", conteudo, { origem: "usuario" });
     const manifest = { id, tipo: "skill", versao: 1, nome, descricao, autor: input.autor || "você", ativa: true, escopo: ["bancada"], arquivo: "SKILL.md" };
     return this.criarTecnica(manifest, { "SKILL.md": `${s.clean}\n` }, "Skill criada pela página de Configurações do Armes (docs/TECNICAS.md).");
   }

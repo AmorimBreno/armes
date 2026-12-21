@@ -47,7 +47,7 @@ test("Llm live: papel inferido do agente escolhe o modelo do perfil; uso detalha
   assert.equal(fake.calls[0].reasoning, "low");
   assert.equal(r.provider, "anthropic");
   assert.deepEqual(deltas, ["resposta"]);
-  assert.deepEqual(r.usage, { input: 125, output: 7, costUsd: 0.003 });
+  assert.deepEqual(r.usage, { input: 125, output: 7, costUsd: 0.003, costSource: "provider", providerUsd: 0.003 });
   assert.equal(r.tokens?.cacheRead, 100);
   await llm.run({ agent: "Planner", tier: "light", system: "s", prompt: "p" });
   assert.equal(fake.calls[1].model, "claude-haiku-5-5"); // sem sobrescrita: o nível pedido manda

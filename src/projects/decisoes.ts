@@ -460,7 +460,8 @@ export class DecisoesStore {
         ? input.substituirMesmoTema
         : input.origem === "usuario" && ehDecisaoOuSuposicao;
 
-    const anterior = ehDecisaoOuSuposicao
+    // "geral" não é um assunto: é onde caem respostas sem tema, que não têm nada a ver umas com as outras
+    const anterior = ehDecisaoOuSuposicao && temaNorm !== "geral"
       ? this.ativaNoTemaInterno(input.projeto, temaNorm, ["decisao", "suposicao"])
       : undefined;
 
@@ -634,6 +635,13 @@ export class DecisoesStore {
     }
 
     return novo;
+  }
+
+  /** Liga um registro à resposta de onde ele veio (`fonteLegada`): a migração não cria outro para a mesma resposta. */
+  vincularFonte(pid: string, id: string, fonte: string): void {
+    const atual = this.obter(pid, id);
+    if (!atual) return;
+    this.db.prepare("UPDATE project_decisions SET payload = ? WHERE project_id = ? AND id = ?").run(JSON.stringify({ ...atual, fonte }), pid, id);
   }
 
   /** Marca explicitamente um registro como revisado (ou não revisado) sem alterar seu status. */

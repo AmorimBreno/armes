@@ -188,6 +188,8 @@ export interface SanitizeEccOptions {
   enforceEccBlocklist?: boolean;
   /** Opções de exceção (com motivo escrito) repassadas à varredura de segurança. */
   scanOptions?: ScanImportedOptions;
+  /** Conteúdo escrito pelo próprio usuário: o que a varredura acha vira aviso em vez de recusa. */
+  soAvisar?: boolean;
 }
 
 export interface SanitizedEccResult {
@@ -196,6 +198,8 @@ export interface SanitizedEccResult {
   sha256: string;
   lines: number;
   estTokens: number;
+  /** O que a varredura achou quando `soAvisar` está ligado. */
+  avisos?: string[];
 }
 
 export interface EccManifestItem {
@@ -692,7 +696,8 @@ export function sanitizeEccMarkdown(
 
   // 5. Varredura determinística de segurança no conteúdo resultante
   const scan = scanImportedContent(collapsed, opts?.scanOptions);
-  if (!scan.ok) {
+  const achados = scan.violations.map((v) => `linha ${v.line}: ${v.message}`);
+  if (!scan.ok && !opts?.soAvisar) {
     const details = scan.violations
       .map((v) => `[${v.kind}] linha ${v.line}: ${v.message}`)
       .join("; ");
@@ -710,6 +715,7 @@ export function sanitizeEccMarkdown(
     sha256,
     lines,
     estTokens,
+    ...(achados.length ? { avisos: achados } : {}),
   };
 }
 

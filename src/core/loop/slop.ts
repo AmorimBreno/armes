@@ -185,6 +185,10 @@ function detectarCatchVazioNoBloco(
   while ((m = catchRe.exec(limpo)) !== null) {
     const lineIdx = limpo.slice(0, m.index).split("\n").length - 1;
     const item = bloco[lineIdx] ?? bloco[0];
+    // catch vazio com o motivo escrito num comentário é decisão explícita, não erro engolido sem aviso
+    const fim = lineIdx + m[0].split("\n").length;
+    const original = bloco.slice(lineIdx, fim).map((b) => b.texto).join("\n");
+    if (/\bcatch\b(?:\s*\([^)]*\))?\s*\{\s*(?:\/\/\s*\S|\/\*[\s*]*[^\s*/])/.test(original.slice(Math.max(0, original.search(/\bcatch\b/))))) continue;
     achados.push({
       arquivo,
       linha: item.linha,

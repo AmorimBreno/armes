@@ -517,7 +517,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "integracao": {
         only("POST");
         const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
-        json(res, 200, await projects.rodarIntegracao(id, { rodarComandos: b.rodarComandos === true }));
+        json(res, 200, await projects.rodarIntegracao(id, { rodarComandos: b.rodarComandos !== false }));
         return true;
       }
       case "revisao-final": {
@@ -528,7 +528,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           200,
           await projects.rodarRevisaoFinal(id, {
             ...(typeof b.diffCompleto === "string" ? { diffCompleto: b.diffCompleto } : {}),
-            rodarComandos: b.rodarComandos === true,
+            rodarComandos: b.rodarComandos !== false,
           }),
         );
         return true;
@@ -541,7 +541,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           200,
           await projects.avaliarEntrega(id, {
             abrirCartao: b.abrirCartao !== false,
-            rodarComandos: b.rodarComandos === true,
+            rodarComandos: b.rodarComandos !== false,
           }),
         );
         return true;

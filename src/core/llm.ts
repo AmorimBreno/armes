@@ -193,7 +193,8 @@ export class Llm {
       costUsd = this.estimateCost(call.tier, input, output, provider, model);
       estimated = true;
     }
-    return { input, output, costUsd, ...(estimated ? { estimated: true } : {}) };
+    const costSource = estimated ? "estimated" : u!.costSource;
+    return { input, output, costUsd, costSource, ...(costSource === "provider" ? { providerUsd: costUsd } : {}), ...(estimated ? { estimated: true } : {}) };
   }
 
   /**
@@ -230,7 +231,7 @@ export class Llm {
           const output = estTokens(r.message.content.map((c) => (c.type === "text" ? c.text : "")).join("").length);
           usage = { input, output, cacheRead: 0, cacheWrite: 0, costUsd: this.estimateCost(spec.tier, input, output, provider, model), estimated: true };
         }
-        return { message: r.message, usage: usage.estimated ? usage : { ...usage, estimated: undefined } };
+        return { message: r.message, usage: { ...usage, estimated: usage.estimated || undefined, costSource: usage.estimated ? "estimated" : u.costSource } };
       },
     };
   }

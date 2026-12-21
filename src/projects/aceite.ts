@@ -390,7 +390,7 @@ export function validarGateFase(o: {
     }
     const faltamEstados = ESTADOS_TELA_OBRIGATORIOS.filter((est) => !planoNorm.includes(est));
     if (faltamEstados.length) {
-      faltando.push(`Estados de tela obrigatórios ausentes no plano: ${faltamEstados.join(", ")}.`);
+      faltando.push(`Estados de tela sem resposta: ${faltamEstados.join(", ")}. Diga no resumo de concluir_fase como cada um ficou nas telas, ou por que não se aplica.`);
     }
   }
 

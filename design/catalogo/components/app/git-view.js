@@ -168,6 +168,11 @@
         return;
       }
 
+      if (!status.isRepo && status.ok === false) {
+        el.innerHTML = `<div class="gv-box">${fbHtml}<div class="gv-state">${ico("warning", 24)}<h3>${status.precisaConfiar ? "Confirme que confia nesta pasta" : "Não consegui ler o Git"}</h3><p>${esc(status.error || "Tente de novo em instantes.")}</p></div></div>`;
+        return;
+      }
+
       if (!status.isRepo) {
         el.innerHTML = `<div class="gv-box">${fbHtml}
           <div class="gv-state">

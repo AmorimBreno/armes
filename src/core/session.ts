@@ -62,6 +62,9 @@ export interface Anexos {
   images: { data: string; mimeType: string }[];
 }
 
+/** Tempo de cada comando de conferência (testes e tipos do projeto). */
+const TEMPO_CONFERENCIA_MS = 600_000;
+
 export interface SessionOptions {
   now?: () => number;
   /** pasta do projeto onde os agentes com ferramentas trabalham (padrão: `project` da config ou `.armes/projeto`) */
@@ -106,7 +109,12 @@ export interface SessionOptions {
   /** gancho chamado antes de executar o primeiro nó que grava arquivos (snapshot de TAREFA, INC-26) */
   antesDeGravar?: () => Promise<void> | void;
   /** portões determinísticos no gancho de parada do nó com ferramentas (EXEC-02) */
-  gates?: (info: { nodeId: string; agent: string }) => Verifier[];
+  gates?: (info: {
+    nodeId: string;
+    agent: string;
+    /** roda um comando na pasta do projeto com a permissão da sessão (o modo do projeto decide: roda, pergunta ou recusa) */
+    exec: (comando: string) => Promise<string>;
+  }) => Verifier[];
   /** limite de devoluções de portões bloqueantes na mesma execução (padrão: 2) */
   maxDevolucoesGate?: number;
   /** bloco de memória do projeto (AGENTS.md/CLAUDE.md), montado uma vez por execução (CONT-01) */
@@ -160,7 +168,14 @@ interface Resume {
 }
 
 /** stepId da aprovação que confirma a retomada de uma execução cortada no meio. */
-const RESUME_STEP = "$retomar";
+/** Soma a origem do custo: quanto o provedor informou e de onde veio a última chamada. */
+const origemDoCusto = (a: Usage, u: { costUsd: number; costSource?: Usage["costSource"] }): Pick<Usage, "providerUsd" | "costSource"> => {
+  const providerUsd = (a.providerUsd ?? 0) + (u.costSource === "provider" ? u.costUsd : 0);
+  const costSource = u.costSource ?? a.costSource;
+  return { ...(providerUsd ? { providerUsd } : {}), ...(costSource ? { costSource } : {}) };
+};
+
+export const RESUME_STEP = "$retomar";
 
 const usd = (n: number, est = false) => `${est ? "~" : ""}US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.01 ? 4 : 3)}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n[…cortado]" : s);
@@ -448,9 +463,10 @@ export class Session {
       input: c.input + u.input,
       output: c.output + u.output,
       costUsd: c.costUsd + u.costUsd,
+      ...origemDoCusto(c, u),
       ...(c.estimated || u.estimated ? { estimated: true } : {}),
     };
-    this.emit({ type: "chat", usage: this.chatUsage, model });
+    this.emit({ type: "chat", usage: this.chatUsage, model, turno: u });
   }
 
   /**
@@ -503,14 +519,15 @@ export class Session {
     return this.esperandoAjuste && !!this.pending;
   }
 
-  send(text: string, tier?: Tier, anexos?: Anexos): { queued: boolean; position?: number; revised?: boolean } {
+  /** `automatico`: aviso do próprio Armes, que nunca vale como o ajuste de plano que o usuário ficou de escrever. */
+  send(text: string, tier?: Tier, anexos?: Anexos, opts: { automatico?: boolean } = {}): { queued: boolean; position?: number; revised?: boolean } {
     const t = text.trim();
     if (!t) return { queued: false };
     if (tier) this.chatTier = tier;
     const id = randomUUID();
     const ax = anexos?.caminhos.length ? anexos : undefined;
     const doAnexo = ax ? { anexos: ax.caminhos } : {};
-    if (this.esperandoAjuste && this.pending) {
+    if (this.esperandoAjuste && this.pending && !opts.automatico) {
       this.esperandoAjuste = false;
       this.emit({ type: "message", id, role: "user", text: t, ...doAnexo });
       this.remember("user", t);
@@ -1274,7 +1291,11 @@ export class Session {
                     if (fb) return fb;
                   }
                   if (this.gates) {
-                    const vs = this.gates({ nodeId: req.node.id, agent: req.agent });
+                    const vs = this.gates({
+                      nodeId: req.node.id,
+                      agent: req.agent,
+                      exec: (command) => ws.execAsync("bash", { command, timeout_ms: TEMPO_CONFERENCIA_MS }, { signal: req.signal }),
+                    });
                     if (vs.length) {
                       const fr = await runVerifiers(vs);
                       if (!fr.passed && fr.failedAt) {
@@ -1294,7 +1315,8 @@ export class Session {
                       }
                       if (fr.passed) {
                         this.lastCheckVerdict ??= {
-                          veredito: "pass",
+                          // sem nenhum comando rodado não há prova: os portões estáticos sozinhos não valem "passou"
+                          veredito: fr.veredito === "inconclusive" ? "inconclusive" : "pass",
                           comando: fr.ran.join(", ") || "gates",
                           tentativas: 1,
                         };
@@ -1432,7 +1454,7 @@ export class Session {
     const out = await runner.execAsync("bash", { command: check.command }, { signal: req.signal });
     const cls = classificarComando("bash", { command: check.command }, out, { forcarVerificacao: true });
     const ok = cls.resultado === "passou";
-    const inconclusive = cls.resultado === "recusado" || cls.resultado === "tempo" || cls.resultado === "interrompido";
+    const inconclusive = cls.resultado === "recusado" || cls.resultado === "tempo" || cls.resultado === "interrompido" || cls.resultado === "incerto";
     const verdict: VerificacaoResultado = {
       veredito: ok ? "pass" : inconclusive ? "inconclusive" : "fail",
       comando: check.command,
@@ -1468,6 +1490,7 @@ export class Session {
       costUsd: a.costUsd + u.costUsd,
       cacheRead: (a.cacheRead ?? 0) + u.cacheRead,
       cacheWrite: (a.cacheWrite ?? 0) + u.cacheWrite,
+      ...origemDoCusto(a, u),
       ...(a.estimated || u.estimated ? { estimated: true } : {}),
     };
     this.setAgent(agent, { usage, turns: (agent.turns ?? 0) + 1 });
@@ -1712,6 +1735,7 @@ export class Session {
         input: c.input + u.input,
         output: c.output + u.output,
         costUsd: c.costUsd + u.costUsd,
+        ...origemDoCusto(c, u),
         ...(c.estimated || u.estimated ? { estimated: true } : {}),
       },
     });

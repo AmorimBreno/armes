@@ -132,8 +132,10 @@ export interface Ask {
   /** EXEC-06: linha de evidência executável */
   evidencia?: string;
   /** CHEF-15a: cartão "o que mudou" do caminho direto */
-  caminho?: "direto" | "curto" | "bancada";
-  mudou?: { resumo: string; arquivos: string[]; snapshotAntes?: string };
+  caminho?: "direto" | "curto" | "bancada" | "entrega" | "contrato";
+  /** portao `contrato`: bancada que a resposta recomendada inicia */
+  alvo?: string;
+  mudou?: { resumo: string; arquivos: string[]; snapshotAntes?: string; snapshotDepois?: string };
   /** DESC-09: sha-256 do plano e artefatos da fase quando o cartão foi aberto */
   hashPlano?: string;
   /** DESC-06: até 7 critérios de aceite P0 em frases simples no cartão do produto/plano */
@@ -144,6 +146,8 @@ export interface Ask {
   filaPosicao?: { atual: number; total: number };
   /** CHEF-19: identifica o cartão único de entrega */
   entrega?: boolean;
+  /** entrega: assinatura dos arquivos conferidos; se o projeto mudar, o cartão não vale mais */
+  assinatura?: string;
 }
 
 export interface ProjectMessage {
@@ -228,10 +232,21 @@ export interface BenchRow {
   ultimoHandoffId?: string;
   /** linha de evidência executável da última execução (EXEC-06) */
   ultimaEvidencia?: string;
+  /** bancada sem fases: snapshot de antes da entrega em aberto (base do diff dos portões); as em fases usam `fase.bases` */
+  base?: string;
   /** CONT-06 / CHEF-09: bancada aguardando contrato produzido por outra bancada */
-  esperandoContrato?: { contratoId: string; produtor: string; rotulo: string };
+  esperandoContrato?: {
+    contratoId: string;
+    produtor: string;
+    rotulo: string;
+    /** alguém já pediu para começar: ela começa sozinha (com este pedido) assim que o contrato existir */
+    iniciar?: boolean;
+    pedido?: string;
+  };
   /** CHEF-11: bancada aguardando sua vez na fila de escrita de código */
   naFila?: { motivo: string; aposBancada: string; pedido?: string };
+  /** CHEF-15a: ajuste direto em andamento; no fim a bancada volta ao estado de `antes` e abre o cartão Manter/Desfazer */
+  direto?: { pedido: string; snapshot?: string; antes: { state: BenchState; steps: { t: string; done: boolean }[]; files: string[]; fase?: EstadoFases } };
   /** CONT-06: ids de contratos cujo conteúdo mudou depois de consumidos por esta bancada */
   desatualizadaPor?: string[];
 }

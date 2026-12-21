@@ -77,8 +77,11 @@ export interface DuvidaConstrutor {
   importancia: "alta" | "media" | "baixa";
 }
 
+const ESTADOS_TAREFA: readonly EstadoTarefa[] = ["aberta", "aprovada", "aceita-com-pendencias", "reprovada", "inconclusiva"];
+
+/** Estado ausente ou desconhecido (ex.: `pendente`, gravado por uma versão anterior) vem de `feita`: tarefa por fazer nunca some. */
 export function estadoDaTarefa(t: TarefaFase): EstadoTarefa {
-  return t.estado ?? (t.feita ? "aprovada" : "aberta");
+  return t.estado && ESTADOS_TAREFA.includes(t.estado) ? t.estado : t.feita ? "aprovada" : "aberta";
 }
 
 /** Um passo = uma execução: o autor da fase (ou da tarefa), a checagem do construtor ou o verificador conferindo a entrega. */
@@ -129,6 +132,8 @@ export interface EstadoFases {
   passo?: Passo;
   /** entrega da fase guardada enquanto o verificador confere (vira o cartão da fase) */
   entrega?: string;
+  /** relatório de passagem do último `concluir_fase` (pendências, tentativas): vira o handoff quando a bancada termina */
+  passagem?: Omit<ConcluirFaseArgs, "resumo">;
   /** último parecer do verificador nesta fase (vai no cartão) */
   parecer?: string;
   /** último parecer estruturado do verificador nesta fase (VERI-02) */
@@ -139,6 +144,11 @@ export interface EstadoFases {
   parecerAvisos?: string[];
   /** id da última fase que já passou pela checagem do construtor (DESC-10: uma passada só, sem laço) */
   checagemFeita?: string;
+  /**
+   * snapshot de antes da primeira execução de cada entrega em aberto (id da tarefa, ou da fase sem tarefas): base do
+   * diff dos portões e do verificador. Correções não movem a base, então um problema reprovado não some do diff.
+   */
+  bases?: Record<string, string>;
   /** nome da fase atual (para o front, que não conhece a definição) */
   atualNome?: string;
   /** modelos escolhidos nesta instância por agente (ex.: verificador de outro provedor); não mexe na definição */
@@ -216,16 +226,36 @@ export interface ResultadoParecer {
   avisos: string[];
 }
 
+/** Itens escritos na seção CORRIGIR do parecer em texto ("nenhum" e vazio não contam). */
+function itensACorrigir(t: string): string[] {
+  const linhas = t.split(/\r?\n/);
+  const i = linhas.findIndex((l) => /^[\s>#*_-]*CORRIGIR[\s*_]*:/.test(l));
+  if (i < 0) return [];
+  const itens = [linhas[i].replace(/^[^:]*:/, "")];
+  for (const l of linhas.slice(i + 1)) {
+    if (/^[\s>#*_-]*[A-ZÀ-Ú][A-ZÀ-Ú ]{2,}[\s*_]*:/.test(l)) break;
+    itens.push(l);
+  }
+  return itens.map((l) => l.replace(/^[\s>*_`\-\d.)]+|[\s*_`]+$/g, "")).filter((l) => l && !/^(?:nenhum|nenhuma|nada|sem|zero|n\/a)\b/i.test(l));
+}
+
 /**
  * Leitura única do parecer do verificador (INC-05).
- * Fail-closed: exige `VEREDITO: aprovado | corrigir`. Sem a linha, devolve `inconclusivo` (nunca aprova).
+ * Fail-closed: exige a linha `VEREDITO: aprovado | corrigir`. Sem ela, citada no meio de uma frase, com dois vereditos
+ * diferentes ou aprovando com itens em CORRIGIR, devolve `inconclusivo` (nunca aprova).
  * Nota abaixo de 4 ou SLOP presente junto de `aprovado` gera aviso visível no cartão.
  */
 export function lerParecer(text: string): ResultadoParecer {
   const t = (text ?? "").trim();
-  const m = /VEREDITO\s*:\s*\**\s*(aprovado|corrigir)\b/i.exec(t);
-  const veredito: VereditoParecer = m ? (m[1].toLowerCase() as "aprovado" | "corrigir") : "inconclusivo";
+  const ditos = new Set([...t.matchAll(/^[\s>#*_`-]*VEREDITO[\s*_]*:[\s*_`]*(?:(aprovado)[\s*_`.!]*$|(corrigir)\b)/gim)].map((m) => (m[1] ?? m[2]).toLowerCase() as "aprovado" | "corrigir"));
+  const pendentes = itensACorrigir(t);
   const avisos: string[] = [];
+  let veredito: VereditoParecer = ditos.size === 1 ? [...ditos][0] : "inconclusivo";
+  if (ditos.size > 1) avisos.push("o parecer aprova e pede correção ao mesmo tempo");
+  if (veredito === "aprovado" && pendentes.length) {
+    veredito = "inconclusivo";
+    avisos.push(`o parecer aprova, mas lista o que corrigir (${clip(pendentes.slice(0, 3).join("; "), 200)})`);
+  }
   if (veredito === "aprovado") {
     const notasBaixas = [...t.matchAll(/([a-záàâãéêíóôõúç][^,\n:]*?)\s+([0-3])\s*\/\s*5\b/gi)].map((x) => `${x[1].trim()} ${x[2]}/5`);
     if (notasBaixas.length) avisos.push(`nota abaixo de 4 junto de aprovado (${notasBaixas.slice(0, 4).join(", ")})`);
@@ -252,8 +282,78 @@ export interface OpcoesDepoisDoPasso {
   pularVerificador?: boolean;
   /** se true, pula a checagem do construtor (DESC-10) neste passo */
   pularChecagem?: boolean;
+  /** revisor que confere a fase inteira depois da última tarefa (nível que revisa "ao fim de cada etapa") */
+  revisorDaFase?: AgenteDef;
+  /** revisor de código das fases de implementação que não pedem `verificar` na definição (VERI-05) */
+  revisorDeCodigo?: AgenteDef;
   /** para fases de implementação: se false, mostra aviso/avança sem cartão bloqueante quando não há reprovadas */
   cartaoImplementacaoBloqueia?: boolean;
+}
+
+/** Fecha a fase sem cartão e aponta o começo da próxima (ou o fim da bancada). */
+function avancarFase(def: BancadaDef, e: EstadoFases, f: FaseDef, resumo: string): DepoisDoPasso {
+  if (!e.aprovadas.includes(f.id)) e.aprovadas.push(f.id);
+  e.tarefas = (e.tarefas ?? []).map((t) =>
+    t.fase === f.id && estadoDaTarefa(t) === "aberta" ? { ...t, feita: true, estado: "aprovada" as const } : t,
+  );
+  delete e.entrega;
+  e.atual = proximaFase(def, e);
+  if (!e.atual) return { acao: "avancar", fase: f.id, resumo, proximo: null, fim: true };
+  const prox = passoInicial(def, e) ?? { tipo: "autor", fase: e.atual, agente: faseDe(def, e.atual)!.agente, rodada: 0 };
+  return { acao: "avancar", fase: f.id, resumo, proximo: prox, fim: false };
+}
+
+/** Uma tarefa acabou: a próxima aberta da fase, ou o fechamento da fase (com cartão ou direto). */
+function proximaTarefaOuCartao(def: BancadaDef, e: EstadoFases, f: FaseDef, revisorDaFase?: AgenteDef): DepoisDoPasso {
+  const prox = passoInicial(def, e);
+  if (prox && prox.tarefa) return { acao: "rodar", passo: prox };
+  const reprov = (e.tarefas ?? []).some((t) => t.fase === f.id && estadoDaTarefa(t) === "reprovada");
+  const resumo = resumoDasTarefas(e, f.id);
+  if (revisorDaFase && !reprov) {
+    e.entrega = resumo;
+    return { acao: "rodar", passo: { tipo: "verificar", fase: f.id, agente: revisorDaFase.id, rodada: 0 } };
+  }
+  if (f.cartao === false && !reprov) return avancarFase(def, e, f, resumo);
+  return {
+    acao: "cartao",
+    fase: f.id,
+    resumo,
+    ...(e.parecer ? { parecer: e.parecer } : {}),
+    ...(e.parecerVeredito ? { veredito: e.parecerVeredito } : {}),
+    ...(e.parecerAvisos?.length ? { avisos: e.parecerAvisos } : {}),
+    ...(reprov ? { temReprovadas: true } : {}),
+    checkpoint: true,
+  };
+}
+
+/**
+ * O usuário aceitou a entrega do passo atual com a conferência falhando ("Aceitar assim"): vale só para a tarefa (ou
+ * fase) do cartão; o resto da bancada continua por fazer. Muda `e` e devolve o próximo movimento.
+ */
+export function aceitarPasso(def: BancadaDef, e: EstadoFases, p: Passo): DepoisDoPasso {
+  const f = faseDe(def, p.fase);
+  if (!f) return { acao: "parar" };
+  if (p.tarefa) {
+    marcarEstadoTarefa(e, p.tarefa, "aceita-com-pendencias");
+    return proximaTarefaOuCartao(def, e, f);
+  }
+  const resumo = p.concluiu ?? e.entrega ?? "Entrega aceita com a conferência automática falhando.";
+  e.entrega = resumo;
+  if (f.cartao === false) return avancarFase(def, e, f, resumo);
+  return { acao: "cartao", fase: f.id, resumo, checkpoint: f.tipo === "implementacao" };
+}
+
+/** Entregas fechadas (tarefa aprovada ou aceita, fase aprovada) não precisam mais da base do diff. */
+export function limparBases(e: EstadoFases) {
+  if (!e.bases) return;
+  const fechadas = new Set([
+    ...e.aprovadas,
+    ...(e.puladas ?? []),
+    ...(e.tarefas ?? []).filter((t) => ["aprovada", "aceita-com-pendencias"].includes(estadoDaTarefa(t))).map((t) => t.id),
+  ]);
+  const vivas = Object.entries(e.bases).filter(([k]) => !fechadas.has(k));
+  if (vivas.length) e.bases = Object.fromEntries(vivas);
+  else delete e.bases;
 }
 
 /**
@@ -272,37 +372,12 @@ export function depoisDoPasso(
   const f = faseDe(def, p.fase);
   if (!f) return { acao: "parar" };
   const maxRodadas = opts.maxRodadas ?? MAX_RODADAS;
-  const avancarSemCartao = (resumo: string): DepoisDoPasso => {
-    if (!e.aprovadas.includes(f.id)) e.aprovadas.push(f.id);
-    e.tarefas = (e.tarefas ?? []).map((t) =>
-      t.fase === f.id && estadoDaTarefa(t) === "aberta" ? { ...t, feita: true, estado: "aprovada" as const } : t,
-    );
-    delete e.entrega;
-    e.atual = proximaFase(def, e);
-    if (!e.atual) return { acao: "avancar", fase: f.id, resumo, proximo: null, fim: true };
-    const prox = passoInicial(def, e) ?? { tipo: "autor", fase: e.atual, agente: faseDe(def, e.atual)!.agente, rodada: 0 };
-    return { acao: "avancar", fase: f.id, resumo, proximo: prox, fim: false };
-  };
-  const proxTarefaOuCartao = (): DepoisDoPasso => {
-    const prox = passoInicial(def, e);
-    if (prox && prox.tarefa) return { acao: "rodar", passo: prox };
-    const reprov = (e.tarefas ?? []).some((t) => t.fase === f.id && estadoDaTarefa(t) === "reprovada");
-    const resumo = resumoDasTarefas(e, f.id);
-    if (f.cartao === false && !reprov) return avancarSemCartao(resumo);
-    return {
-      acao: "cartao",
-      fase: f.id,
-      resumo,
-      ...(e.parecer ? { parecer: e.parecer } : {}),
-      ...(e.parecerVeredito ? { veredito: e.parecerVeredito } : {}),
-      ...(e.parecerAvisos?.length ? { avisos: e.parecerAvisos } : {}),
-      ...(reprov ? { temReprovadas: true } : {}),
-      checkpoint: true,
-    };
-  };
+  const avancarSemCartao = (resumo: string) => avancarFase(def, e, f, resumo);
+  const proxTarefaOuCartao = () => proximaTarefaOuCartao(def, e, f, opts.revisorDaFase);
+  const revisor = () => (opts.pularVerificador ? undefined : f.verificar ? verificadorDe(def, f) : f.tipo === "implementacao" ? opts.revisorDeCodigo : undefined);
   if (p.tipo === "autor") {
     if (p.perguntou) return { acao: "esperar" };
-    const ver = f.verificar && !opts.pularVerificador ? verificadorDe(def, f) : undefined;
+    const ver = revisor();
     if (f.tipo === "descoberta" || !p.tarefa) {
       const entrega = p.concluiu ?? clip(saida, LIMITES_PERGUNTA.resumo);
       e.entrega = entrega;
@@ -419,12 +494,17 @@ export function resumoDasTarefas(e: EstadoFases, fase: string): string {
 /** Resposta ao cartão da fase. Muda `e` e devolve o passo seguinte (null = a bancada terminou). */
 export function decidirFase(def: BancadaDef, e: EstadoFases, fase: string, opcao: string, texto?: string): { passo: Passo | null; fim: boolean } {
   const f = faseDe(def, fase);
-  if (!f) return { passo: null, fim: false };
   delete e.entrega;
   delete e.parecer;
   delete e.parecerEstruturado;
   delete e.parecerVeredito;
   delete e.parecerAvisos;
+  if (!f) {
+    // cartão de uma fase que saiu da definição (projeto antigo): segue na próxima fase que ainda existe
+    if (!faseDe(def, e.atual)) e.atual = proximaFase(def, e);
+    if (!e.atual) return { passo: null, fim: true };
+    return { passo: passoInicial(def, e) ?? { tipo: "autor", fase: e.atual, agente: faseDe(def, e.atual)!.agente, rodada: 0 }, fim: false };
+  }
   if (opcao === OPC_AJUSTE) {
     delete e.checagemFeita;
     // ajuste: se há tarefas reprovadas na fase, reabre essas tarefas; senão o autor da fase refaz com o pedido
@@ -1043,7 +1123,7 @@ export function ferramentasDaFase(
     contratosExistentes?: string[];
   },
 ): ExtraTool[] {
-  const encerrar = (text: string, verificarAntesDeEncerrar = false) => ({ text, encerrar: true, ...(verificarAntesDeEncerrar ? { verificarAntesDeEncerrar: true } : {}) });
+  const encerrar = (text: string, verificarAntesDeEncerrar = false, cutucarUmaVez = false) => ({ text, encerrar: true, ...(verificarAntesDeEncerrar ? { verificarAntesDeEncerrar: true } : {}), ...(cutucarUmaVez ? { cutucarUmaVez: true } : {}) });
   const tools: ExtraTool[] = [
     {
       tool: {
@@ -1164,7 +1244,7 @@ export function ferramentasDaFase(
           handoff.aprendido = args.aprendido.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim());
         }
         const err = cb.concluir(resumo, Object.keys(handoff).length ? handoff : undefined);
-        return err ? `erro: ${err}` : encerrar("ok: fase entregue para aprovação. A execução termina aqui.", true);
+        return err ? `erro: ${err}` : encerrar("ok: fase entregue para aprovação. O Armes confere agora; se algo falhar, volta para você corrigir.", true, true);
       },
     },
   ];
@@ -1277,7 +1357,7 @@ export function ferramentasDaFase(
       tool: {
         name: "concluir_tarefa",
         description:
-          "Encerra a tarefa de implementação atual depois de executar as verificações. Regras de primeiro movimento (verificadas pelo Armes): em `correcao`, edite/crie o teste, observe a falha antes da correção e só conclua com a suíte verde; em `alteracao`, garanta teste cobrindo os arquivos alterados; em `refatoracao`, mantenha testes intocados e verdes; em `nova`, crie teste novo (exceto `visual` e `documento`). Exige diff não vazio (salvo `documento`), verificação verde e ausência de bloqueios. Quando passar, o Armes marca `- [x]` no plano automaticamente; se falhar, devolve os fatos para você corrigir sem encerrar.",
+          "Encerra a tarefa de implementação atual depois de executar as verificações. Regras de primeiro movimento (verificadas pelo Armes): em `correcao`, edite/crie o teste, observe a falha antes da correção e só conclua com a suíte verde; em `alteracao`, garanta teste cobrindo os arquivos alterados; em `refatoracao`, mantenha testes intocados e verdes; em `nova`, crie teste novo (exceto `visual` e `documento`). Exige diff não vazio (salvo `documento`), verificação verde e ausência de bloqueios. O Armes roda a verificação da tarefa e os testes do projeto: quando passam, marca `- [x]` no plano; se falham, devolve os fatos para você corrigir sem encerrar.",
         parameters: {
           type: "object",
           properties: {
@@ -1323,7 +1403,7 @@ export function ferramentasDaFase(
         const err = await cb.concluirTarefa!({ resumo, ...(desvios.length ? { desvios } : {}) });
         return err
           ? `erro: ${err}`
-          : encerrar("ok: tarefa concluída e verificada. O Armes atualizou o plano. A execução termina aqui.");
+          : encerrar("ok: entrega recebida. O Armes confere agora (verificação da tarefa, testes e portões); se algo falhar, volta para você corrigir.", true, true);
       },
     });
   }

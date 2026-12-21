@@ -184,6 +184,8 @@ export interface ResultadoG0 {
   slop?: AchadoSlop[];
   escopo?: ResultadoEscopo;
   comandos: ResultadoComandoG0[];
+  /** o projeto não tem build, tipos, lint nem testes: não há o que rodar, e a conferência fica com a pessoa */
+  semComandos?: boolean;
   nivel: "economica" | "equilibrada" | "forte";
 }
 
@@ -275,6 +277,8 @@ export async function rodarG0(dir: string, opts: OpcoesG0 = {}): Promise<Resulta
         { forcarVerificacao: true },
       );
       const passou = passouVerificacao(classificacao) && execRes.exit === 0;
+      // saiu com 0 sem conferir nada (nenhum teste rodou): não reprova nem vale como prova
+      const incerto = classificacao.resultado === "incerto" && execRes.exit === 0;
       resultadosCmd.push({
         etapa,
         comando,
@@ -284,12 +288,15 @@ export async function rodarG0(dir: string, opts: OpcoesG0 = {}): Promise<Resulta
         passou,
       });
 
+      if (incerto) {
+        avisos.push(`\`${comando}\` terminou sem conferir nada: nenhum teste rodou`);
+        continue;
+      }
       if (!passou) {
-        const detalheExit = execRes.exit !== null ? `, exit ${execRes.exit}` : "";
-        const detalheLinha = classificacao.ultimaLinha ? `: ${classificacao.ultimaLinha}` : "";
-        bloqueios.push(
-          `comando de ${etapa} (\`${comando}\`) falhou (${classificacao.resultado}${detalheExit})${detalheLinha}`,
-        );
+        const motivo = classificacao.resultado === "tempo" ? "não terminou no tempo" : classificacao.resultado === "recusado" ? "foi recusado" : "falhou";
+        // a última linha é o marcador `[exit N]`: para a pessoa vale a última coisa que o comando disse
+        const ultima = execRes.saida.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^\[(?:exit|tempo|interrompido)/i.test(l)).pop();
+        bloqueios.push(`\`${comando}\` ${motivo}${execRes.exit !== null ? ` (exit ${execRes.exit})` : ""}${ultima ? `: ${ultima.slice(0, 200)}` : ""}`);
         break;
       }
     }
@@ -307,6 +314,22 @@ export async function rodarG0(dir: string, opts: OpcoesG0 = {}): Promise<Resulta
       ...(escopo ? { escopo } : {}),
       comandos: resultadosCmd,
       nivel,
+    };
+  }
+
+  if (resultadosCmd.length > 0 && !resultadosCmd.some((c) => c.passou)) {
+    return {
+      veredito: "inconclusive",
+      resumo: avisos[avisos.length - 1],
+      bloqueios,
+      avisos,
+      ...(seguranca ? { seguranca } : {}),
+      ...(integridade ? { integridade } : {}),
+      ...(slop ? { slop } : {}),
+      ...(escopo ? { escopo } : {}),
+      comandos: resultadosCmd,
+      nivel,
+      semComandos: true,
     };
   }
 

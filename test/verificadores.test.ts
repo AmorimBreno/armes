@@ -289,12 +289,14 @@ test("I2: depois de restaurar, files, estado e progresso refletem o disco", asyn
 
 test("I3: bancada que termina sem gravar nada fica 'concluída sem alterações' (aviso no chat)", async () => {
   const { m } = setup({ driver: ["Li o pedido e não precisei mudar nada."] });
+  m.config.criarBancada({ id: "sem-fases", nome: "Sem fases" });
   const p = m.create({ name: "Nada", kind: "web" });
-  const done = waitBench(m, p.id, "api", (b) => b.state === "done");
-  await m.startBench(p.id, "api");
+  m.addBench(p.id, { id: "sem-fases" });
+  const done = waitBench(m, p.id, "sem-fases", (b) => b.state === "done");
+  await m.startBench(p.id, "sem-fases");
   await done;
   await new Promise((ok) => setTimeout(ok, 300));
-  const b = benchOf(m, p.id, "api");
+  const b = benchOf(m, p.id, "sem-fases");
   assert.equal(b.semAlteracoes, true);
   assert.equal(b.lastRun.reason, "concluída sem alterações");
   assert.ok(m.view(p.id).messages.some((x: any) => /concluída sem alterações/.test(x.t)));

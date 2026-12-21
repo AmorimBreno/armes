@@ -11,6 +11,9 @@
  * - Validação estrita de caminhos (contra travessia `..`, absolutos, null byte, flags `-`) e de
  *   nomes de branch.
  * - `gitPull` usa apenas `--ff-only` (sem merge silencioso); `gitPush` NUNCA usa `--force`.
+ * - `core.fsmonitor`, diff externo e textconv ficam sempre desligados: a configuração da pasta não escolhe
+ *   programa para rodar. Filtros e hooks não têm como desligar por aqui, então as rotas só chamam esta
+ *   camada depois que o usuário confirma que confia na pasta (`src/server/git-api.ts`).
  * - URLs de remotos têm credenciais embutidas removidas antes de retornar.
  * - Nenhuma função lança exceção não tratada: todas retornam resultado estruturado `{ ok, ... }`.
  */
@@ -75,6 +78,8 @@ export interface GitActionResult {
 const DEFAULT_MAX_DIFF_CHARS = 60_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const REMOTE_TIMEOUT_MS = 30_000;
+/** Commit roda os hooks do projeto (lint, testes), que passam fácil do prazo comum. */
+const COMMIT_TIMEOUT_MS = 180_000;
 const MAX_COMMIT_MSG_CHARS = 500;
 const BINARY_CHECK_BYTES = 8_192;
 const REQUIRED_IGNORE_ENTRIES = [".armes/", ".scratch/"] as const;
@@ -241,7 +246,7 @@ function execGit(
   const env = buildSafeEnv(workTree);
   const baseArgs = opts.raw
     ? []
-    : ["-c", "core.quotepath=off", "-c", "core.longpaths=true"];
+    : ["-c", "core.quotepath=off", "-c", "core.longpaths=true", "-c", "core.fsmonitor=false"];
   const timeout = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   return new Promise((res) => {
@@ -607,7 +612,7 @@ export async function gitDiff(
         }
       }
 
-      const args = ["diff", "--no-color", ...(staged ? ["--cached"] : []), "--", normPath];
+      const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", ...(staged ? ["--cached"] : []), "--", normPath];
       const res = await execGit(root, args);
       if (!res.ok) {
         return {
@@ -621,7 +626,7 @@ export async function gitDiff(
       return { ok: true, diff: cut.diff, truncated: cut.truncated, untracked: false, path: normPath };
     }
 
-    const args = ["diff", "--no-color", ...(staged ? ["--cached"] : [])];
+    const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", ...(staged ? ["--cached"] : [])];
     const res = await execGit(root, args);
     if (!res.ok) {
       return { ok: false, error: sanitizeTextUrls(res.stderr.trim() || "falha ao obter diff"), diff: "" };
@@ -738,7 +743,8 @@ export async function gitBranch(
     if (!(await isGitAvailable(root))) return { ok: false, error: "git não encontrado no PATH" };
     if (!(await hasDotGit(root))) return { ok: false, error: "diretório não é um repositório Git" };
 
-    const args = input.create ? ["checkout", "-b", name] : ["checkout", name];
+    // o `--` final diz que o nome é branch: sem ele, um arquivo com o mesmo nome teria as mudanças descartadas
+    const args = input.create ? ["checkout", "-b", name] : ["checkout", name, "--"];
     const res = await execGit(root, args);
     if (!res.ok) {
       return {
@@ -777,6 +783,8 @@ export async function gitCommit(
     if (!(await isGitAvailable(root))) return { ok: false, error: "git não encontrado no PATH" };
     if (!(await hasDotGit(root))) return { ok: false, error: "diretório não é um repositório Git" };
 
+    // com arquivos escolhidos, só eles entram: o que já estava preparado fica para o próximo commit
+    let soEstes: string[] = [];
     if (Array.isArray(input.files) && input.files.length > 0) {
       const validated: string[] = [];
       for (const f of input.files) {
@@ -784,10 +792,19 @@ export async function gitCommit(
         if (!norm) return { ok: false, error: `caminho inválido para staging: ${String(f)}` };
         validated.push(norm);
       }
-      const addRes = await execGit(root, ["add", "--", ...validated]);
-      if (!addRes.ok) {
-        return { ok: false, error: sanitizeTextUrls(addRes.stderr.trim() || "falha ao adicionar arquivos ao stage") };
+      const st = await execGit(root, ["status", "--porcelain=v2", "-uall", "-z"]);
+      const preparados = st.ok ? parsePorcelainV2Z(st.stdout).staged : [];
+      const saiu = new Set(preparados.filter((f) => f.status === "D").map((f) => f.path));
+      const adicionar = validated.filter((f) => !saiu.has(f));
+      if (adicionar.length) {
+        const addRes = await execGit(root, ["--literal-pathspecs", "add", "--", ...adicionar]);
+        if (!addRes.ok) {
+          return { ok: false, error: sanitizeTextUrls(addRes.stderr.trim() || "falha ao adicionar arquivos ao stage") };
+        }
       }
+      // arquivo renomeado: o nome antigo vai junto, senão a remoção dele sobra preparada
+      const antigos = preparados.filter((f) => f.status === "R" && f.origPath && validated.includes(f.path)).map((f) => f.origPath!);
+      soEstes = [...new Set([...validated, ...antigos])];
     } else if (input.stageAll) {
       // Garante que `.armes/` está ignorado antes de `git add -A` para nunca commitar o repo sombra
       const ignored = await execGit(root, ["check-ignore", "-q", "--", ".armes/"]);
@@ -804,8 +821,13 @@ export async function gitCommit(
       }
     }
 
-    const commitRes = await execGit(root, ["commit", "-m", rawMsg]);
+    const commitRes = await execGit(
+      root,
+      soEstes.length ? ["--literal-pathspecs", "commit", "-m", rawMsg, "--only", "--", ...soEstes] : ["commit", "-m", rawMsg],
+      { timeoutMs: COMMIT_TIMEOUT_MS },
+    );
     if (!commitRes.ok) {
+      if (commitRes.timedOut) return { ok: false, error: "O commit passou de 3 minutos e foi interrompido. Veja se um hook do projeto ficou travado." };
       const combined = `${commitRes.stderr}\n${commitRes.stdout}`;
       if (/author identity unknown|please tell me who you are|unable to auto-detect email|empty ident name/i.test(combined)) {
         return {

@@ -118,7 +118,7 @@ fases:
     nome: Detalhes e acabamento
     agente: implementador
     tipo: implementacao
-    objetivo: Microinterações, estados carregando, vazio, erro, parcial, sucesso e sem permissão caprichados em todas as telas, acessibilidade (navegação por teclado, rótulos acessíveis, contraste e foco visível), responsivo quando o plano ou a plataforma pedir e os últimos detalhes. Escreva os testes dos componentes e só encerre com eles passando.
+    objetivo: Microinterações, estados carregando, vazio, erro, parcial, sucesso e sem permissão caprichados em todas as telas, acessibilidade (navegação por teclado, rótulos acessíveis, contraste e foco visível), responsivo quando o plano ou a plataforma pedir e os últimos detalhes. Escreva os testes dos componentes e só encerre com eles passando, dizendo no resumo de concluir_fase como ficou cada um dos seis estados (ou por que não se aplica).
     guias: [guias/implementacao.md, guias/design-verificacao.md]
     verificar: true
     exige:

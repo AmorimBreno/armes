@@ -12,6 +12,8 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 export type FonteCusto = "provider" | "table" | "catalog" | "demo";
 export type VereditoMedicao = "aprovado" | "corrigir" | "inconclusivo" | "fail" | "pass";
 export type NivelVerificacao = "economica" | "equilibrada" | "forte";
+/** `status` de uma resposta do chefe na conversa: só custo, nem entrega nem execução perdida */
+export const STATUS_CONVERSA = "conversa";
 export type GatilhoExecucao = "tarefa" | "resposta" | "ajuste" | "retomada" | "verificacao" | "chefe" | "direto";
 
 export interface Medicao {

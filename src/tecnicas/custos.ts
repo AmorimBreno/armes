@@ -1,4 +1,4 @@
-import { totalTokensPrompt, type MedicaoAgente, type MedicaoRegistro, type Metricas } from "./metricas.js";
+import { STATUS_CONVERSA, totalTokensPrompt, type MedicaoAgente, type MedicaoRegistro, type Metricas } from "./metricas.js";
 
 /**
  * Livro de custo por componente e guarda de regressão (ECON-02).
@@ -236,7 +236,9 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
     }
 
     const entregue = e.sucesso && !e.semAlteracoes;
-    if (entregue) {
+    if (e.status === STATUS_CONVERSA) {
+      // conversa com o chefe: entra no custo, não é entrega nem perda
+    } else if (entregue) {
       entregas++;
     } else if (e.custo > 0) {
       execucoesSemEntrega.push({

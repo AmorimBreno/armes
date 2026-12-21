@@ -12,6 +12,9 @@ export const OPC_PEDIR_CORRECAO = "Pedir correção";
 export const OPC_ACEITAR_ASSIM = "Aceitar assim";
 export const OPC_APROVAR_PLANO = "Aprovar";
 export const OPC_PEDIR_AJUSTE_PLANO = "Pedir ajuste";
+/** "Retomar a execução interrompida?": não é um plano, então não há o que ajustar */
+export const OPC_RETOMAR = "Retomar";
+export const OPC_ENCERRAR = "Encerrar";
 export const OPC_RESOLVER_BANCADA = "Pedir à bancada que resolva";
 export const OPC_SEGUIR_ASSIM = "Seguir mesmo assim";
 export const OPC_MANTER = "Manter";
@@ -81,10 +84,12 @@ export function montarCartaoParada(o: {
   benchName: string;
   stopKind: StopKind;
   stopReason?: string;
+  /** frase pronta para o usuário no lugar da frase do `stopKind` */
+  motivo?: string;
   custo?: string;
   arquivos?: string[];
 }): { texto: string; ask: Ask } {
-  const motivo = motivoParadaLegivel(o.stopKind, o.stopReason);
+  const motivo = o.motivo ?? motivoParadaLegivel(o.stopKind, o.stopReason);
   const opts = [OPC_CONTINUAR, OPC_PARAR_AQUI];
   const arqs = (o.arquivos ?? []).slice(-8);
   const custoTxt = o.custo ?? "US$ 0,00";
@@ -137,12 +142,41 @@ export function montarCartaoPortao(o: {
   return { texto, ask };
 }
 
+export const OPC_ESPERAR = "Esperar";
+
+/** Uma bancada não pode começar sem o que outra ainda vai produzir, e essa outra nem começou. */
+export function montarCartaoContrato(o: {
+  id: string;
+  benchId: string;
+  benchName: string;
+  produtorId: string;
+  produtorNome: string;
+}): { texto: string; ask: Ask } {
+  const comecar = `Começar por ${o.produtorNome}`;
+  return {
+    texto: `${o.benchName} depende do que ${o.produtorNome} vai definir, e ${o.produtorNome} ainda não começou.`,
+    ask: {
+      q: `Começar por ${o.produtorNome}? ${o.benchName} começa sozinha quando ${o.produtorNome} terminar.`,
+      opts: [comecar, OPC_ESPERAR],
+      recomendada: comecar,
+      picked: null,
+      kind: "portao",
+      ref: o.id,
+      pending: false,
+      bench: o.benchId,
+      caminho: "contrato",
+      alvo: o.produtorId,
+    },
+  };
+}
+
 export function montarCartaoDireto(o: {
   id: string;
   benchId?: string;
   resumo: string;
   arquivos: string[];
   snapshotAntes?: string;
+  snapshotDepois?: string;
   evidencia?: string;
 }): { texto: string; ask: Ask } {
   const opts = [OPC_MANTER, OPC_DESFAZER];
@@ -165,7 +199,7 @@ export function montarCartaoDireto(o: {
     ...(o.benchId ? { bench: o.benchId } : {}),
     caminho: "direto",
     ...(o.evidencia ? { evidencia: o.evidencia } : {}),
-    mudou: { resumo: o.resumo, arquivos: arqs, ...(o.snapshotAntes ? { snapshotAntes: o.snapshotAntes } : {}) },
+    mudou: { resumo: o.resumo, arquivos: arqs, ...(o.snapshotAntes ? { snapshotAntes: o.snapshotAntes } : {}), ...(o.snapshotDepois ? { snapshotDepois: o.snapshotDepois } : {}) },
   };
   return { texto, ask };
 }

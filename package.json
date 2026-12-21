@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.7.0",
+    "typescript": "^5.9.0",
     "yaml": "^2.8.0"
   },
   "devDependencies": {
@@ -35,7 +36,6 @@
     "react-dom": "^19.0.0",
     "react-markdown": "^10.0.0",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0",
     "vite": "^7.0.0"
   }
 }

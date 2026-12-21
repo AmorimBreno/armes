@@ -22,6 +22,8 @@ export interface TurnUsage {
   costUsd: number;
   /** tokens ou custo estimados (ex.: turno interrompido sem contagem do provedor) */
   estimated?: boolean;
+  /** de onde veio `costUsd` */
+  costSource?: "provider" | "table" | "catalog" | "estimated";
 }
 
 export interface TurnResult {
@@ -91,6 +93,8 @@ export interface ToolOutput {
   encerrar?: boolean;
   /** se true junto com `encerrar`, aplica verifyBeforeStop/review quando houver arquivos alterados não verificados (INC-20) */
   verificarAntesDeEncerrar?: boolean;
+  /** quem chama roda a conferência por conta própria (`review`): o pedido de "rode os testes" vale uma vez só na execução */
+  cutucarUmaVez?: boolean;
 }
 
 export interface AgentLoopHooks {
@@ -247,7 +251,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   const recent: string[] = [];
   const t0 = Date.now();
   const age = new Map<number, number>();
-  let dirty = false, lastBashFailed = false, nudges = 0, wrote = false, ownCheck = false, ownNudges = 0;
+  let dirty = false, lastBashFailed = false, nudges = 0, cutucou = false, wrote = false, ownCheck = false, ownNudges = 0;
   let lastTest: boolean | null = null;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
   for (let turn = o.resume?.turn ?? 0; ; turn++) {
@@ -314,6 +318,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     let failedSig = "";
     let encerrar = false;
     let encerrarVerificar = false;
+    let umaVez = false;
     for (const c of calls) {
       if (o.signal?.aborted) break;
       r.toolCalls++;
@@ -325,6 +330,7 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       if (rich?.encerrar) {
         encerrar = true;
         if (rich.verificarAntesDeEncerrar) encerrarVerificar = true;
+        if (rich.cutucarUmaVez) umaVez = true;
       }
       h.onToolEnd?.(c, out, Date.now() - ts);
       if (o.verifyResult) {
@@ -355,8 +361,9 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
       if (encerrarVerificar) {
         const pending = o.verifyResult ? lastTest === null : dirty;
         const failed = o.verifyResult ? lastTest === false : lastBashFailed;
-        if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || failed)) {
+        if (o.verifyBeforeStop && (umaVez ? !cutucou : nudges < o.verifyBeforeStop) && (pending || failed)) {
           nudges++;
+          cutucou = true;
           msgs.push({
             role: "user",
             content: pending

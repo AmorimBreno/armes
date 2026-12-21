@@ -1,3 +1,4 @@
+import { ehArquivoTeste } from "./detectors.js";
 import { parseDiffUnificado } from "./escopo.js";
 
 export type ClasseSeguranca = "segredo" | "estreita" | "larga" | "nenhuma";
@@ -93,6 +94,12 @@ function ehPlaceholderGenerico(valor: string): boolean {
   return PLACEHOLDER_PALAVRA_RE.test(v);
 }
 
+/** Valor de atribuição com cara de segredo: rótulo ("Chave de API") e nome de campo ("campo_segredo") não são. */
+function pareceSegredo(valor: string): boolean {
+  const v = valor.trim();
+  return !ehPlaceholderGenerico(v) && !/\s/.test(v) && (/\d/.test(v) || v.length >= 20);
+}
+
 function ehPlaceholderPrefixo(token: string): boolean {
   return /<[^>]+>|example|exemplo|placeholder|sua-chave|your-key|xxx{2,}/i.test(token);
 }
@@ -102,6 +109,11 @@ const PREFIX_SECRET_PATTERNS: { regra: string; re: RegExp; filtrarExemplo: boole
   { regra: "chave-anthropic", re: /\bsk-ant-[A-Za-z0-9_-]{6,}\b/, filtrarExemplo: true },
   { regra: "chave-openai-proj", re: /\bsk-proj-[A-Za-z0-9_-]{6,}\b/, filtrarExemplo: true },
   { regra: "token-github", re: /\bghp_[A-Za-z0-9]{10,}\b/, filtrarExemplo: true },
+  { regra: "token-github", re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/, filtrarExemplo: true },
+  { regra: "chave-openai", re: /\bsk-[A-Za-z0-9]{32,}\b/, filtrarExemplo: true },
+  { regra: "chave-stripe", re: /\b[sr]k_live_[A-Za-z0-9]{10,}\b/, filtrarExemplo: true },
+  { regra: "chave-google", re: /\bAIza[0-9A-Za-z_-]{30,}/, filtrarExemplo: true },
+  { regra: "token-slack", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/, filtrarExemplo: true },
   { regra: "chave-aws", re: /\bAKIA[0-9A-Z]{16}\b/, filtrarExemplo: false },
   { regra: "chave-privada-pem", re: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, filtrarExemplo: false },
 ];
@@ -172,11 +184,12 @@ export function tocouSeguranca(diff: string): ResultadoSeguranca {
           }
         }
 
-        if (!achouSegredoNaLinha && !ENV_LOOKUP_RE.test(semComent)) {
+        // em teste, atribuição genérica é quase sempre valor fictício; chave com prefixo de provedor continua barrada acima
+        if (!achouSegredoNaLinha && !ehArquivoTeste(arq.caminho) && !ENV_LOOKUP_RE.test(semComent)) {
           const mq = QUOTED_SECRET_ASSIGN_RE.exec(semComent);
           if (mq) {
             const [, chave, valor] = mq;
-            if (!ehPlaceholderGenerico(valor)) {
+            if (pareceSegredo(valor)) {
               segredos.push({
                 classe: "segredo",
                 regra: "atribuicao-segredo",
@@ -190,7 +203,7 @@ export function tocouSeguranca(diff: string): ResultadoSeguranca {
             const me = ENV_SECRET_ASSIGN_RE.exec(texto);
             if (me) {
               const [, chave, valor] = me;
-              if (!ehPlaceholderGenerico(valor) && !/^[a-zA-Z_$][\w$.]*$/.test(valor)) {
+              if (pareceSegredo(valor) && !/^[a-zA-Z_$][\w$.]*$/.test(valor)) {
                 segredos.push({
                   classe: "segredo",
                   regra: "atribuicao-segredo",

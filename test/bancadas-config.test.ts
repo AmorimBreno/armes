@@ -202,10 +202,10 @@ test("comando na bancada: o agente pede rodar_comando, a pergunta sem resposta n
   let saw: string | undefined;
   const { m, aj, audit } = setup({
     askTimeoutMs: 200,
-    driver: [[fauxText("rodo os testes"), fauxToolCall("rodar_comando", { id: "versao-node" })], (ctx) => ((saw = JSON.stringify(ctx.messages[ctx.messages.length - 1])), "fim")],
+    driver: [[fauxText("rodo os testes"), fauxToolCall("rodar_comando", { id: "versao-node" })], (ctx) => ((saw = JSON.stringify(ctx.messages[ctx.messages.length - 1])), fauxToolCall("write_file", { path: "src/a.ts", content: "export const a = 1;\n" })), "fim"],
   });
   aj.registry.criarTecnica({ id: "versao-node", tipo: "comando", versao: 1, nome: "Versão do Node", descricao: "node -v", comando: ["node", "-v"] });
-  const p = m.create({ name: "Cmd", kind: "web", permissionMode: "default" });
+  const p = m.create({ name: "Cmd", kind: "web", permissionMode: "acceptEdits" });
   const bCmd = (m as any).o.projects.benches(p.id).find((x: any) => x.id === "api");
   bCmd.fase = { atual: "implementacao", aprovadas: ["d1-contexto", "d2-contrato-tarefas"] };
   (m as any).o.projects.saveBench(p.id, 2, bCmd);
@@ -230,6 +230,7 @@ test("propostas: pendente não vale; aprovar ativa; recusar descarta (skill e ag
       [fauxToolCall("propor_skill", { nome: "Padrão de commits", descricao: "Mensagens curtas.", conteudo: "# Commits\n\nUse o imperativo.", motivo: "o projeto pediu" })],
       [fauxToolCall("propor_agente", { id: "conferente", papel: "verificador", prompt: "Confira.", gravarEm: ["/etc/**"], motivo: "conferir" })],
       [fauxToolCall("propor_agente", { id: "conferente", papel: "verificador", prompt: "Confira a API.", gravarEm: [".scratch/**"], motivo: "conferir" })],
+      [fauxToolCall("write_file", { path: "src/a.ts", content: "export const a = 1;\n" })],
       "pronto",
     ],
   });

@@ -49,7 +49,7 @@ function elenco() {
   return { add, driver, pedidos, resta: (a: string) => filas.get(a)?.length ?? 0 };
 }
 
-function setup(dbPath = ":memory:") {
+function setup(dbPath = ":memory:", demo = false) {
   const dataDir = tmp();
   const cfg = loadConfig();
   cfg.stop = { ...cfg.stop, maxIterations: 200, maxSeconds: 900 };
@@ -69,7 +69,7 @@ function setup(dbPath = ":memory:") {
       chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
       audit: new AuditLog(),
       ajustes: aj,
-      toolDriver: el.driver as never,
+      ...(demo ? {} : { toolDriver: el.driver as never }),
     });
   return { m: mk(), mk, projects, el, dataDir };
 }
@@ -315,9 +315,9 @@ test("implementação: definir_tarefas vira etapas; uma tarefa por execução co
   assert.deepEqual(b1.fase!.tarefas!.map((t) => t.id), ["estrutura", "layout-2"]);
   assert.ok(b1.steps.some((s) => s.t === "Layout em mockup: Estrutura e rotas"));
   // aprovar o resumo: tarefa 1 (implementador) → verificador → tarefa 2 → verificador → checkpoint da fase layout
-  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Estrutura e rotas\nFoco: só a grade e a navegação/), "estrutura feita"));
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Estrutura e rotas\nFoco: só a grade e a navegação/), fauxToolCall("write_file", { path: "public/estrutura.html", content: "<main></main>\n" })), () => "estrutura feita");
   el.add("verificador-design", () => "VEREDITO: aprovado");
-  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Tela do leitor/), "leitor feito"));
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Tarefa: Tela do leitor/), fauxToolCall("write_file", { path: "public/leitor.html", content: "<main></main>\n" })), () => "leitor feito");
   el.add("verificador-design", () => "VEREDITO: aprovado");
   m.decide(p.id, { messageId: f.id, answer: "Aprovar e seguir" });
   const ck = await cartao(projects, p.id, (x) => x.ask!.fase === "layout");
@@ -328,7 +328,7 @@ test("implementação: definir_tarefas vira etapas; uma tarefa por execução co
   assert.equal(el.pedidos.filter((x) => x.agente === "implementador").length, 2);
   assert.equal(el.resta("implementador"), 0);
   // pedir ajuste na fase de implementação: o implementador refaz a fase com o pedido e volta ao cartão
-  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Ajuste pedido pelo usuário na fase “Layout em mockup”: sidebar à esquerda/), "ajustado"));
+  el.add("implementador", (ctx) => (assert.match(String((ctx.messages[0] as any).content), /Ajuste pedido pelo usuário na fase “Layout em mockup”: sidebar à esquerda/), fauxToolCall("write_file", { path: "public/leitor.html", content: "<aside></aside>\n" })), () => "ajustado");
   el.add("verificador-design", () => "VEREDITO: aprovado");
   m.decide(p.id, { messageId: ck.id, answer: "Pedir ajuste", texto: "sidebar à esquerda" });
   await cartao(projects, p.id, (x) => x.ask!.fase === "layout" && x.id !== ck.id);
@@ -399,7 +399,7 @@ test("chefe inicia bancadas: o cartão inicial começa a descoberta sem clicar e
 });
 
 test("chefe segue sozinho: quando uma bancada termina, ele inicia a próxima; no fim avisa que acabou", async () => {
-  const { m, projects } = setup();
+  const { m, projects } = setup(":memory:", true);
   const p = m.create({ name: "Loja", kind: "web", summary: "Loja simples.", benches: ["banco-de-dados", "api"] });
   m.send(p.id, "Inicie a bancada Banco de dados");
   const st = (id: string) => projects.benches(p.id).find((b) => b.id === id)!.state;

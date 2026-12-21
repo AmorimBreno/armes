@@ -15,6 +15,10 @@ export interface Usage {
   cacheRead?: number;
   /** tokens de prompt gravados no cache (já contados em `input`) */
   cacheWrite?: number;
+  /** parte de `costUsd` que o próprio provedor informou (o resto veio da tabela de preços ou é estimativa) */
+  providerUsd?: number;
+  /** de onde veio o custo da última chamada somada aqui */
+  costSource?: "provider" | "table" | "catalog" | "estimated";
 }
 
 /**
@@ -122,7 +126,8 @@ export type ArmesEvent =
   | { type: "agent"; agent: AgentInfo }
   | { type: "run"; run: RunInfo }
   | { type: "conversation" }
-  | { type: "chat"; usage: Usage; model: string }
+  /** `usage` é o acumulado da conversa; `turno`, só esta resposta */
+  | { type: "chat"; usage: Usage; model: string; turno?: Usage }
   | {
       type: "approval";
       runId: string;

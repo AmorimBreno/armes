@@ -398,7 +398,11 @@ test("INC-21: parada por orçamento em bancada sem fases grava stopKind e abre c
 test("snapshot git real: ProjectManager sem snapshot injetado grava snapshot real", async () => {
   const { m, projects, multi } = setup({ realGit: true });
   const p = m.create({ name: "GitReal", kind: "web", summary: "App", benches: ["api"] });
+  const b0 = projects.benches(p.id).find((x) => x.id === "api")!;
+  b0.fase = { atual: "implementacao", aprovadas: ["d1-contexto", "d2-contrato-tarefas"] };
+  projects.saveBench(p.id, 0, b0);
   multi(() => fauxToolCall("write_file", { path: "src/ok.ts", content: "export const ok = true;\n" }), () => "feito");
+  multi(() => "VEREDITO: aprovado");
   await m.startBench(p.id, "api", "Crie src/ok.ts");
   const b = await ate(() => {
     const cur = projects.benches(p.id).find((x) => x.id === "api");

@@ -10,7 +10,7 @@ import type { EstadoFases, EstadoTarefa, TarefaFase } from "./fases.js";
  * - `planoDe`: caminho único `plano/<id>.md` (INC-49).
  * - `migrarPlanoLegado`: move planos antigos (`src/PLANO-<id>.md`, `db/PLANO-<id>.md`, `docs/PLANO-<id>.md`, `PLANO-<id>.md`)
  *   para `plano/<id>.md` sem sobrescrever se o destino já existir.
- * - `migrarEstadoFasesLegado`: normaliza `TarefaFase.feita` -> `estado: "aprovada" | "pendente"` e tolera fases antigas
+ * - `migrarEstadoFasesLegado`: normaliza `TarefaFase.feita` -> `estado: "aprovada" | "aberta"` e tolera fases antigas
  *   renomeadas/removidas (`resumo`, `infra`) sem quebrar.
  * - `migrarDecisoesLegadas`: migra uma única vez (idempotente) decisões antigas para `project_decisions`.
  * - `precisaAvisoPreProduto` + `MENSAGEM_PRE_PRODUTO`: identifica projetos iniciados antes da etapa de Produto.
@@ -80,10 +80,8 @@ export function migrarPlanoLegado(dir: string, benchId: string): ResultadoMigrac
 
 // ---------------------------------------------------------------- CONT-21: EstadoFases legado
 
-export type EstadoTarefaMigrado = EstadoTarefa | "pendente";
-
 export interface TarefaFaseMigrada extends Omit<TarefaFase, "estado"> {
-  estado: EstadoTarefaMigrado;
+  estado: EstadoTarefa;
 }
 
 export interface EstadoFasesMigrado extends Omit<EstadoFases, "tarefas"> {
@@ -116,16 +114,17 @@ function normalizarTarefaLegada(raw: unknown, idx: number, mapa: Record<string, 
       ? t.feita
       : estadoBruto === "aprovada" || estadoBruto === "aceita-com-pendencias";
 
-  const estado: EstadoTarefaMigrado =
+  // por fazer = "aberta", o único estado que o fluxo procura; "pendente" foi gravado por uma versão anterior desta migração
+  const estado: EstadoTarefa =
     estadoBruto === "aprovada" ||
     estadoBruto === "aberta" ||
-    estadoBruto === "pendente" ||
     estadoBruto === "aceita-com-pendencias" ||
-    estadoBruto === "reprovada"
+    estadoBruto === "reprovada" ||
+    estadoBruto === "inconclusiva"
       ? estadoBruto
       : feita
         ? "aprovada"
-        : "pendente";
+        : "aberta";
 
   const arquivos = Array.isArray(t.arquivos)
     ? t.arquivos.filter((a): a is string => typeof a === "string" && a.length > 0)
@@ -145,7 +144,7 @@ function normalizarTarefaLegada(raw: unknown, idx: number, mapa: Record<string, 
 
 /**
  * Normaliza um `EstadoFases` gravado em formato antigo:
- * - Deriva `TarefaFase.estado` (`"aprovada" | "pendente"`) a partir de `feita` quando `estado` está ausente.
+ * - Deriva `TarefaFase.estado` (`"aprovada" | "aberta"`) a partir de `feita` quando `estado` está ausente.
  * - Tolera fases antigas renomeadas/removidas (`resumo`, `infra`) sem quebrar, remapeando quando `fasesValidas` é informado.
  */
 export function migrarEstadoFasesLegado(
@@ -227,13 +226,14 @@ export function migrarEstadoFasesLegado(
       const ren = mapa[passo.fase];
       if (ren && validas.has(ren)) {
         passo.fase = ren;
-      } else if (atual) {
-        passo.fase = atual;
+      } else {
+        // a fase (e talvez o agente dela) não existe mais: o passo recomeça pela fase atual
+        passo = undefined;
       }
     }
   }
 
-  const { tarefas: _tarefasOrig, ...resto } = f as unknown as EstadoFases;
+  const { tarefas: _tarefasOrig, passo: _passoOrig, ...resto } = f as unknown as EstadoFases;
   const out: EstadoFasesMigrado = {
     ...resto,
     atual,
@@ -261,7 +261,11 @@ export interface ResultadoMigracaoDecisoes {
   ids: string[];
 }
 
-function fingerprintLegada(escopo: string, d: DecisaoLegada): string {
+/**
+ * Identifica uma resposta guardada na bancada ou no projeto. Quem grava a resposta e o registro ao mesmo tempo usa a
+ * mesma fonte nos dois, e a migração (que roda a cada abertura) sabe que ela já está lá.
+ */
+export function fonteLegada(escopo: string, d: DecisaoLegada): string {
   const hash = createHash("sha256")
     .update(`${escopo}|${d.q ?? ""}|${d.a ?? ""}|${d.at ?? 0}`)
     .digest("hex")
@@ -289,6 +293,11 @@ export function migrarDecisoesLegadas(
   const existentes = decisoesStore.listar(pid);
   const fontesVistas = new Set(existentes.map((r) => r.fonte).filter((x): x is string => !!x));
 
+  // versões anteriores gravavam a resposta nos dois lugares sem ligar um ao outro
+  const semFonte = existentes.filter((r) => !r.fonte && r.origem === "usuario" && r.tipo === "decisao");
+  const gemeo = (d: DecisaoLegada, bancada?: string) =>
+    semFonte.find((r) => r.bancada === bancada && !!d.q && !!d.a && r.texto.startsWith(d.q.slice(0, 150)) && r.texto.includes(d.a.slice(0, 150)));
+
   let migradas = 0;
   let ignoradas = 0;
   const ids: string[] = [];
@@ -300,7 +309,19 @@ export function migrarDecisoesLegadas(
         ignoradas++;
         continue;
       }
-      const fonte = fingerprintLegada(escopo, d);
+      const fonte = fonteLegada(escopo, d);
+      const par = gemeo(d, bancada);
+      if (par) {
+        // a cópia que a abertura anterior criou sai de cena; vale o registro com tema
+        const copia = existentes.find((r) => r.fonte === fonte);
+        if (copia?.status === "ativa") decisoesStore.atualizarStatus(pid, copia.id, "substituida");
+        if (copia) decisoesStore.vincularFonte(pid, copia.id, `${fonte}:copia`);
+        decisoesStore.vincularFonte(pid, par.id, fonte);
+        semFonte.splice(semFonte.indexOf(par), 1);
+        fontesVistas.add(fonte);
+        ignoradas++;
+        continue;
+      }
       if (fontesVistas.has(fonte)) {
         ignoradas++;
         continue;

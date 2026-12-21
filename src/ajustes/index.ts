@@ -361,6 +361,7 @@ export class Ajustes {
         origem: t.origem,
         escopo: t.escopo,
         ativa: this.ativa(t),
+        ...(Array.isArray(t.dados.avisos) ? { avisos: t.dados.avisos as string[] } : {}),
         metricas: resumo.get(t.id) ?? { amostras: 0, custoTotal: 0, custoMedio: 0, taxaSucesso: null, turnosMedios: 0 },
       })),
       issues: this.registry.issues().map((i) => ({ tecnica: i.tecnica, origem: i.origem, message: i.message })),

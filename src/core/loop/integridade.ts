@@ -66,7 +66,14 @@ function mascararStringsEComentarios(linha: string): string {
 const CONFIG_VERIFICACAO_BASENAME_RE =
   /^(?:tsconfig[^/]*\.json|\.eslintrc(?:\.[^/]+)?|eslint\.config\.[^/]+|vitest\.config\.[^/]+|jest\.config\.[^/]+|biome\.jsonc?)$/i;
 
-const ONLY_SKIP_TODO_RE = /\.(?:only|skip|todo)\s*\(/;
+const TESTE_FN = "\\b(?:test|it|describe|suite|context|bench)(?:\\.\\w+)*";
+const ONLY_RE = new RegExp(`${TESTE_FN}\\.only\\s*\\(`);
+/** `.skip`/`.todo` com nome de teste: `test.skip(condição, motivo)` (pulo condicional) e `.skip(10)` de consulta não contam */
+const SKIP_TODO_RE = new RegExp(`${TESTE_FN}\\.(?:skip|todo)\\s*\\(\\s*(?:["'\`]|$)`);
+const focadoOuPulado = (texto: string, codigo: string) => ONLY_RE.test(codigo) || (/\.(?:skip|todo)\s*\(/.test(codigo) && SKIP_TODO_RE.test(texto));
+/** `test.only` e afins: só aquele teste roda, e a suíte passa sem rodar o resto. */
+export const testeFocado = (linha: string) => ONLY_RE.test(mascararStringsEComentarios(linha));
+
 const ASSERT_RE = /\bassert(?:\.\w+)?\s*\(|\bexpect\s*\(/g;
 const FORTE_MATCHER_RE =
   /\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toContain|toHaveLength|toThrow)\s*\(|\bassert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|match|throws|rejects)\s*\(/g;
@@ -95,10 +102,16 @@ function configEhPermitida(caminho: string, permitidas: Set<string>, ehScriptsTe
   return false;
 }
 
+/** `scripts.test` que já existia e mudou de valor (ou sumiu). Criar o script onde não havia não é violação. */
 function alterouScriptsTest(hunks: ReturnType<typeof parseDiffUnificado>[number]["hunks"]): number | undefined {
   const secRe = /^\s*"(scripts|dependencies|devDependencies|peerDependencies|optionalDependencies|exports|engines)"\s*:\s*\{/;
+  const valorTest = (texto: string) => /^\s*"test"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(texto)?.[1];
   for (const hunk of hunks) {
-    let emScripts = secRe.exec(hunk.contextoCabecalho)?.[1] === "scripts";
+    const antes = hunk.linhas.filter((l) => l.tipo === "-").map((l) => valorTest(l.texto)).find((v) => v !== undefined);
+    const depois = hunk.linhas.filter((l) => l.tipo === "+").map((l) => valorTest(l.texto)).find((v) => v !== undefined);
+    if (antes === undefined || antes === depois) continue;
+    // o hunk pode não mostrar a linha "scripts": sem outra seção à vista, "test": "…" é o script
+    let emScripts = (secRe.exec(hunk.contextoCabecalho)?.[1] ?? "scripts") === "scripts";
     for (const l of hunk.linhas) {
       const ms = secRe.exec(l.texto);
       if (ms) {
@@ -138,7 +151,8 @@ export function verificarIntegridadeDiff(
 
     // 1) Alteração em config de verificação
     if (CONFIG_VERIFICACAO_BASENAME_RE.test(base)) {
-      if (!configEhPermitida(arq.caminho, permitidas)) {
+      // criar a configuração num projeto que não tinha é montar o projeto, não afrouxar a verificação
+      if (!arq.adicionado && !configEhPermitida(arq.caminho, permitidas)) {
         achados.push({
           regra: "config-verificacao-alterada",
           severidade: "duro",
@@ -146,7 +160,7 @@ export function verificarIntegridadeDiff(
           mensagem: `configuração de verificação alterada sem autorização: ${arq.caminho}`,
         });
       }
-    } else if (/^package\.json$/i.test(base)) {
+    } else if (!arq.adicionado && /^package\.json$/i.test(base)) {
       const linhaTest = alterouScriptsTest(arq.hunks);
       if (linhaTest !== undefined && !configEhPermitida(arq.caminho, permitidas, true)) {
         achados.push({
@@ -189,7 +203,7 @@ export function verificarIntegridadeDiff(
         const codigo = mascararStringsEComentarios(l.texto);
 
         if (l.tipo === "+") {
-          if (ONLY_SKIP_TODO_RE.test(codigo)) {
+          if (focadoOuPulado(l.texto, codigo)) {
             achados.push({
               regra: "teste-focado-ou-pulado",
               severidade: "duro",

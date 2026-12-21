@@ -254,6 +254,8 @@ export function recomendarNivel(projeto: {
  */
 export function contarPassadasPagas(
   bancadas: readonly {
+    /** bancada com verificação visual; `false` = só o revisor de código confere, nas fases de implementação */
+    visual?: boolean;
     fases?: readonly { tipo?: "descoberta" | "implementacao"; verificar?: boolean; tarefasCount?: number }[];
   }[],
   nivel: NivelVerificacao,
@@ -264,6 +266,11 @@ export function contarPassadasPagas(
   let total = 0;
   for (const b of bancadas) {
     for (const f of b.fases ?? []) {
+      if (b.visual === false) {
+        if (f.tipo !== "implementacao" || pol.revisorCodigo === "nenhum") continue;
+        total += pol.revisorCodigo === "por_tarefa" ? Math.max(1, f.tarefasCount ?? 1) : 1;
+        continue;
+      }
       if (!f.verificar) continue;
       if (f.tipo === "implementacao") {
         const freq = pol.verificadorDesign;
