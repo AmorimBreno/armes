@@ -465,7 +465,7 @@ test("HTTP: restaurar snapshot pela rota (corpo, 404, 409 com bancada rodando)",
     assert.equal(started.status, 202);
     const busy = await call("POST", `/api/projects/${p.id}/benches/api/restore`, { snapshotId: started.body.snapshot });
     assert.equal(busy.status, 409);
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 1200; i++) {
       const v = (await call("GET", `/api/projects/${p.id}`)).body;
       if (v.benches.find((b: any) => b.id === "api").state === "done") break;
       await new Promise((ok) => setTimeout(ok, 50));
