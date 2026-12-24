@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { ESFORCOS, type Esforco, type ModeloEEsforco } from "../conversa/tipos.js";
 import type { ArmesConfig, Tier } from "../core/types.js";
 import { profilesOf } from "../providers/index.js";
 import { lookupPrice, type PriceTable } from "../providers/pricing.js";
@@ -24,18 +25,31 @@ export interface SkillAjuste {
   agentes?: string[];
 }
 
+/** Modelos do chat simples que o usuário escolheu; ausente = o do perfil do provedor (`providers.<perfil>.conversa`). */
+export interface ModelosDaConversa {
+  chefe?: ModeloEEsforco;
+  segundoRevisor?: { ligado: boolean } & Partial<ModeloEEsforco>;
+}
+
 export interface Settings {
   versao: 1;
-  modelos: { niveis: Partial<Record<Tier, string>>; papeis: Partial<Record<PapelConfig, string>> };
-  limites: { projetoUsd?: number; execucaoUsd?: number };
+  modelos: { niveis: Partial<Record<Tier, string>>; papeis: Partial<Record<PapelConfig, string>>; conversa: ModelosDaConversa };
+  /** `mensalUsd` ausente = MENSAL_USD_PADRAO: o limite do mês não se desliga */
+  limites: { projetoUsd?: number; execucaoUsd?: number; mensalUsd?: number };
   tools: Record<string, { ativa?: boolean; papeis?: Partial<Record<PapelConfig, boolean>> }>;
   skills: Record<string, SkillAjuste>;
   tecnicas: Record<string, { ativa?: boolean }>;
 }
 
-export const defaultSettings = (): Settings => ({ versao: 1, modelos: { niveis: {}, papeis: {} }, limites: {}, tools: {}, skills: {}, tecnicas: {} });
+export const defaultSettings = (): Settings => ({ versao: 1, modelos: { niveis: {}, papeis: {}, conversa: {} }, limites: {}, tools: {}, skills: {}, tecnicas: {} });
 
 export const MAX_USD = 10_000;
+/** limite mensal: padrão e menor valor aceito, em US$ */
+export const MENSAL_USD_PADRAO = 30;
+export const MENSAL_USD_MIN = 1;
+export const mensalValido = (v: unknown): v is number => typeof v === "number" && v >= MENSAL_USD_MIN && v <= MAX_USD;
+export const ESFORCO_PADRAO: Esforco = "high";
+export const ehEsforco = (v: unknown): v is Esforco => (ESFORCOS as readonly unknown[]).includes(v);
 
 // ---------------------------------------------------------------- catálogo de modelos
 
@@ -74,13 +88,19 @@ export function nomeDoModelo(id: string): string {
   return out;
 }
 
+/** prefixos da tabela de preços que valem para o provedor principal: o nome do perfil e o tipo dele */
+const prefixosDePreco = (cfg: ArmesConfig) => [...new Set([cfg.provider, profilesOf(cfg)[cfg.provider]?.type].filter(Boolean) as string[])];
+
+/** Entrada da tabela de preços de um modelo do provedor principal. */
+export const precoNaTabela = (cfg: ArmesConfig, table: PriceTable, id: string) => lookupPrice(table, prefixosDePreco(cfg).map((p) => `${p}/${id}`).concat([id]))?.price;
+
 /**
  * Modelos do provedor principal: as entradas da tabela de preços (`src/providers/pricing.yaml` + bloco `pricing` da
  * config) com o prefixo do perfil principal ou do tipo dele, mais os modelos que os níveis já usam. Preço por 1M tokens.
  */
 export function catalogoModelos(cfg: ArmesConfig, table: PriceTable): ModeloCatalogo[] {
   const profile = profilesOf(cfg)[cfg.provider];
-  const prefixes = [...new Set([cfg.provider, profile?.type].filter(Boolean) as string[])];
+  const prefixes = prefixosDePreco(cfg);
   const ids = new Set<string>();
   for (const k of Object.keys(table.models)) {
     if (k.includes("*")) continue;
@@ -96,10 +116,10 @@ export function catalogoModelos(cfg: ArmesConfig, table: PriceTable): ModeloCata
   }
   const out: ModeloCatalogo[] = [];
   for (const id of ids) {
-    const hit = lookupPrice(table, prefixes.map((p) => `${p}/${id}`).concat([id]));
-    const entrada = hit ? hit.price.input : null;
-    const saida = hit ? hit.price.output : null;
-    const cache = hit && typeof hit.price.cacheRead === "number" ? hit.price.cacheRead : null;
+    const preco = precoNaTabela(cfg, table, id);
+    const entrada = preco ? preco.input : null;
+    const saida = preco ? preco.output : null;
+    const cache = preco && typeof preco.cacheRead === "number" ? preco.cacheRead : null;
     const sug: Tier = tierModel.get(id) ?? (saida === null ? "medium" : saida >= 15 ? "heavy" : saida >= 5 ? "medium" : "light");
     out.push({ id, nome: nomeDoModelo(id), entrada, saida, cache, nivelSugerido: sug });
   }
@@ -110,6 +130,32 @@ export function catalogoModelos(cfg: ArmesConfig, table: PriceTable): ModeloCata
 // ---------------------------------------------------------------- arquivo
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Escolhas do chat simples no arquivo. Modelo fora do catálogo fica guardado, com aviso, em vez de sumir como nos níveis:
+ * descartar trocaria o modelo do Chefe em silêncio, e `Ajustes.modeloDoChefe` tem de dizer que ele falta.
+ */
+function lerConversa(raw: unknown, catalogo: Set<string>, avisos: string[]): ModelosDaConversa {
+  const out: ModelosDaConversa = {};
+  if (!isObj(raw)) return out;
+  const ler = (v: Record<string, unknown>, onde: string): Partial<ModeloEEsforco> => {
+    const r: Partial<ModeloEEsforco> = {};
+    if (typeof v.modelo === "string" && v.modelo) r.modelo = v.modelo;
+    else if (v.modelo !== undefined && v.modelo !== null) avisos.push(`modelo inválido em ${onde}: ${String(v.modelo)}`);
+    if (r.modelo && !catalogo.has(r.modelo)) avisos.push(`modelo fora do catálogo em ${onde}: ${r.modelo} (escolha outro em Configurações)`);
+    if (ehEsforco(v.esforco)) r.esforco = v.esforco;
+    else if (v.esforco !== undefined && v.esforco !== null) avisos.push(`esforço inválido em ${onde}: ${String(v.esforco)}`);
+    return r;
+  };
+  if (isObj(raw.chefe)) {
+    const { modelo, esforco } = ler(raw.chefe, "modelos.conversa.chefe");
+    if (modelo) out.chefe = { modelo, esforco: esforco ?? ESFORCO_PADRAO };
+  }
+  // sem `ligado` no arquivo vale o padrão, que é ligado
+  if (isObj(raw.segundoRevisor)) out.segundoRevisor = { ligado: raw.segundoRevisor.ligado !== false, ...ler(raw.segundoRevisor, "modelos.conversa.segundoRevisor") };
+  return out;
+}
+
 const strList = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined);
 
 /**
@@ -131,6 +177,7 @@ export function parseSettings(raw: unknown, catalogo: Set<string>): { settings: 
     else if (typeof v !== "string" || !catalogo.has(v)) avisos.push(`modelo fora do catálogo em modelos.papeis.${k}: ${String(v)} (voltou ao padrão)`);
     else s.modelos.papeis[k as PapelConfig] = v;
   }
+  s.modelos.conversa = lerConversa(m.conversa, catalogo, avisos);
   const l = isObj(raw.limites) ? raw.limites : {};
   for (const k of ["projetoUsd", "execucaoUsd"] as const) {
     const v = l[k];
@@ -138,6 +185,8 @@ export function parseSettings(raw: unknown, catalogo: Set<string>): { settings: 
     if (typeof v === "number" && v > 0 && v <= MAX_USD) s.limites[k] = v;
     else avisos.push(`limites.${k} inválido: ${String(v)}`);
   }
+  if (mensalValido(l.mensalUsd)) s.limites.mensalUsd = l.mensalUsd;
+  else if (l.mensalUsd !== undefined && l.mensalUsd !== null) avisos.push(`limites.mensalUsd inválido: ${String(l.mensalUsd)} (vale o padrão, US$ ${MENSAL_USD_PADRAO})`);
   for (const [name, t] of Object.entries(isObj(raw.tools) ? raw.tools : {})) {
     if (!isObj(t)) continue;
     const e: Settings["tools"][string] = {};

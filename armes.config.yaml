@@ -37,6 +37,11 @@ providers:
     type: openrouter
     apiKeyEnv: OPENROUTER_API_KEY
     # sem tiers: herda os do topo
+    # Chat simples: modelos padrão do Chefe e do segundo revisor (outro fabricante, no nível Máximo). A escolha em
+    # Configurações vence. Perfil sem este bloco não ganha substituto: o app pede ao usuário que escolha.
+    conversa:
+      chefe:           { model: google/gemini-4-carbon, reasoning: high }
+      segundo_revisor: { model: openai/o3, reasoning: high }
 
   anthropic:                       # API da Anthropic direto (controle de cache_control)
     type: anthropic

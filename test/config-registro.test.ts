@@ -119,7 +119,7 @@ test("config.json: escrita atômica, relida na subida; modelo fora do catálogo 
   assert.equal(v.modelos.niveis.light.atual, "anthropic/claude-haiku-5.5");
   assert.equal(v.modelos.papeis.implementador.atual, "anthropic/claude-opus-5.5");
   assert.equal(v.modelos.papeis.pesquisador.atual, "anthropic/claude-haiku-5.5", "papel sem escolha segue o nível");
-  assert.deepEqual(v.limites, { projetoUsd: 2, execucaoUsd: 0.25, execucaoPadrao: loadConfig().stop.maxUsd });
+  assert.deepEqual(v.limites, { projetoUsd: 2, execucaoUsd: 0.25, execucaoPadrao: loadConfig().stop.maxUsd, mensalUsd: 30 });
   const file = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
   assert.equal(file.modelos.niveis.light, "anthropic/claude-haiku-5.5");
   assert.ok(!existsSync(join(dir, `config.json.${process.pid}.tmp`)));

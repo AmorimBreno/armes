@@ -1,9 +1,12 @@
 import { dirname, join } from "node:path";
 import { policyForMode } from "../agent/permissions.js";
 import { profileTools } from "../agent/profile.js";
+import { ESFORCOS, type ModeloEEsforco, type ModeloFaltando } from "../conversa/tipos.js";
+import type { PrecoPorMilhao } from "../core/conta-mes.js";
 import { toolsOf } from "../core/tool-events.js";
-import { PERMISSION_MODES, TOOL_NAMES, type ArmesConfig, type Role, type Tier, type ToolName } from "../core/types.js";
+import { PERMISSION_MODES, TOOL_NAMES, type ArmesConfig, type Role, type Tier, type TierConfig, type ToolName } from "../core/types.js";
 import { inferRole, profilesOf } from "../providers/index.js";
+import { aceitaImagem } from "../providers/pi.js";
 import { basePriceTable, mergePriceTable, type PriceTable } from "../providers/pricing.js";
 import { podePromoverTecnica } from "../tecnicas/ledger.js";
 import { MetricStore, type Medicao } from "../tecnicas/metricas.js";
@@ -12,12 +15,19 @@ import { PAPEL_PADRAO, type AgenteDef, type BancadaDef, type PapelBancada, type 
 import { createSkillLoader } from "../workbench/loader.js";
 import {
   catalogoModelos,
+  ehEsforco,
+  ESFORCO_PADRAO,
   MAX_USD,
+  mensalValido,
+  MENSAL_USD_MIN,
+  MENSAL_USD_PADRAO,
   PAPEIS_CONFIG,
   parseSettings,
+  precoNaTabela,
   SettingsFile,
   TIERS,
   type ModeloCatalogo,
+  type ModelosDaConversa,
   type PapelConfig,
   type Settings,
   type SkillAjuste,
@@ -125,8 +135,48 @@ export class Ajustes {
     return clone(this.s);
   }
 
+  /** `mensalUsd` vem sempre: sem escolha, o padrão. */
   limites() {
-    return { ...this.s.limites };
+    return { ...this.s.limites, mensalUsd: this.s.limites.mensalUsd ?? MENSAL_USD_PADRAO };
+  }
+
+  // ---------------------------------------------------------------- modelos do chat simples
+
+  private get perfil() {
+    return profilesOf(this.o.cfg)[this.o.cfg.provider];
+  }
+
+  /** Escolha do usuário, depois o perfil do provedor. Faltou, ou está fora do catálogo: diz o que falta, sem trocar por outro. */
+  private modeloDaConversa(papel: ModeloFaltando["papel"], escolha: Partial<ModeloEEsforco> | undefined, padrao: TierConfig | undefined): ModeloEEsforco | ModeloFaltando {
+    const quem = papel === "chefe" ? "o Chefe" : "o segundo revisor";
+    const modelo = escolha?.modelo ?? padrao?.model;
+    if (!modelo) return { papel, motivo: `O provedor "${this.o.cfg.provider}" não tem um modelo definido para ${quem}. Escolha um em Configurações, Modelos.` };
+    if (!this.ids().has(modelo)) return { papel, motivo: `O modelo "${modelo}", definido para ${quem}, não está no catálogo do provedor "${this.o.cfg.provider}". Escolha outro em Configurações, Modelos.` };
+    // o esforço do perfil foi pensado para o modelo do perfil: não acompanha um modelo escolhido pelo usuário
+    return { modelo, esforco: escolha?.esforco ?? (escolha?.modelo ? undefined : padrao?.reasoning) ?? ESFORCO_PADRAO };
+  }
+
+  modeloDoChefe(): ModeloEEsforco | ModeloFaltando {
+    return this.modeloDaConversa("chefe", this.s.modelos.conversa.chefe, this.perfil?.conversa?.chefe);
+  }
+
+  /** Ligado por padrão (só o nível Máximo o usa). Ligado sem modelo: `falta` diz por quê. */
+  segundoRevisor(): { ligado: boolean; modelo?: ModeloEEsforco; falta?: ModeloFaltando } {
+    const escolha = this.s.modelos.conversa.segundoRevisor;
+    if (escolha?.ligado === false) return { ligado: false };
+    const r = this.modeloDaConversa("segundo-revisor", escolha, this.perfil?.conversa?.segundo_revisor);
+    return "motivo" in r ? { ligado: true, falta: r } : { ligado: true, modelo: r };
+  }
+
+  /** Preço da tabela por 1 milhão de tokens; undefined = a tabela não conhece o modelo. */
+  precoDe(id: string): PrecoPorMilhao | undefined {
+    const p = precoNaTabela(this.o.cfg, this.prices, id);
+    return p && { input: p.input, output: p.output, cacheRead: p.cacheRead ?? p.input, cacheWrite: p.cacheWrite ?? p.input };
+  }
+
+  /** O modelo lê imagem? Modelo desconhecido: não. */
+  veImagem(id: string): boolean {
+    return !!this.perfil && aceitaImagem(this.perfil.type, id);
   }
 
   close() {
@@ -344,7 +394,21 @@ export class Ajustes {
         return [p, { nivel, escolhido: papeis[p] ?? null, atual: papeis[p] ?? (nivel ? nv[nivel].atual : null) }];
       }),
     );
-    return { provedor: this.o.cfg.provider, asOf: this.prices.asOf, niveis: nv, papeis: pp, catalogo: this.catalogo };
+    return { provedor: this.o.cfg.provider, asOf: this.prices.asOf, niveis: nv, papeis: pp, conversa: this.conversaView(), catalogo: this.catalogo };
+  }
+
+  /** `atual` = o que vai rodar; null com `falta` = o usuário precisa escolher */
+  private conversaView() {
+    const { chefe, segundoRevisor } = this.s.modelos.conversa;
+    const perfil = this.perfil?.conversa;
+    const padrao = (t: TierConfig | undefined): ModeloEEsforco | null => (t ? { modelo: t.model, esforco: t.reasoning ?? ESFORCO_PADRAO } : null);
+    const situacao = (r: ModeloEEsforco | ModeloFaltando) => ("motivo" in r ? { atual: null, falta: r.motivo } : { atual: r, falta: null });
+    const { ligado, ...revisor } = segundoRevisor ?? { ligado: true };
+    return {
+      chefe: { padrao: padrao(perfil?.chefe), escolhido: chefe ?? null, ...situacao(this.modeloDoChefe()) },
+      // desligado também mostra o modelo: é o que volta a valer ao ligar
+      segundoRevisor: { ligado, padrao: padrao(perfil?.segundo_revisor), escolhido: Object.keys(revisor).length ? revisor : null, ...situacao(this.modeloDaConversa("segundo-revisor", revisor, perfil?.segundo_revisor)) },
+    };
   }
 
   tecnicasView() {
@@ -372,7 +436,7 @@ export class Ajustes {
   view() {
     return {
       modelos: this.modelosView(),
-      limites: { projetoUsd: this.s.limites.projetoUsd ?? null, execucaoUsd: this.s.limites.execucaoUsd ?? null, execucaoPadrao: this.o.cfg.stop.maxUsd },
+      limites: { projetoUsd: this.s.limites.projetoUsd ?? null, execucaoUsd: this.s.limites.execucaoUsd ?? null, execucaoPadrao: this.o.cfg.stop.maxUsd, mensalUsd: this.limites().mensalUsd },
       tools: this.toolsView(),
       skills: this.registry.list("skill").map((t) => this.skillView(t)),
       papeis: PAPEIS_CONFIG,
@@ -396,10 +460,41 @@ export class Ajustes {
     return v;
   }
 
-  /** PUT /api/settings/models `{ niveis?, papeis?, limites? }` (null volta ao padrão). */
+  /** `{ modelo?, esforco? }` do corpo por cima do que já estava escolhido; null volta ao padrão daquele campo. */
+  private escolhaDaConversa(atual: Partial<ModeloEEsforco>, v: unknown, onde: string, campos: string[]): Partial<ModeloEEsforco> {
+    if (!isObj(v)) throw new AjustesError(`${onde} precisa ser um objeto { ${campos.join(", ")} } (ou null para o padrão)`);
+    const extra = Object.keys(v).filter((k) => !campos.includes(k));
+    if (extra.length) throw new AjustesError(`campos não aceitos em ${onde}: ${extra.join(", ")} (use ${campos.join(", ")})`);
+    if (v.esforco !== undefined && v.esforco !== null && !ehEsforco(v.esforco)) throw new AjustesError(`esforço desconhecido em ${onde}: ${String(v.esforco)} (use ${ESFORCOS.join(", ")})`);
+    const modelo = v.modelo === undefined ? atual.modelo : this.modelo(v.modelo, onde);
+    const esforco = v.esforco === undefined ? atual.esforco : ehEsforco(v.esforco) ? v.esforco : undefined;
+    return { ...(modelo ? { modelo } : {}), ...(esforco ? { esforco } : {}) };
+  }
+
+  private setConversa(c: ModelosDaConversa, body: unknown) {
+    if (!isObj(body)) throw new AjustesError("conversa precisa ser um objeto { chefe?, segundoRevisor? }");
+    const extra = Object.keys(body).filter((k) => !["chefe", "segundoRevisor"].includes(k));
+    if (extra.length) throw new AjustesError(`campos não aceitos em conversa: ${extra.join(", ")} (use chefe, segundoRevisor)`);
+    if (body.chefe === null) delete c.chefe;
+    else if (body.chefe !== undefined) {
+      const { modelo, esforco } = this.escolhaDaConversa(c.chefe ?? {}, body.chefe, "conversa.chefe", ["modelo", "esforco"]);
+      if (!modelo) throw new AjustesError("informe o modelo em conversa.chefe (ou null para o padrão)");
+      c.chefe = { modelo, esforco: esforco ?? ESFORCO_PADRAO };
+    }
+    if (body.segundoRevisor === null) delete c.segundoRevisor;
+    else if (body.segundoRevisor !== undefined) {
+      const { ligado: antes = true, ...atual } = c.segundoRevisor ?? {};
+      const escolha = this.escolhaDaConversa(atual, body.segundoRevisor, "conversa.segundoRevisor", ["ligado", "modelo", "esforco"]);
+      const ligado = (body.segundoRevisor as Record<string, unknown>).ligado ?? antes;
+      if (typeof ligado !== "boolean") throw new AjustesError("conversa.segundoRevisor.ligado precisa ser true ou false");
+      c.segundoRevisor = { ligado, ...escolha };
+    }
+  }
+
+  /** PUT /api/settings/models `{ niveis?, papeis?, limites?, conversa? }` (null volta ao padrão). */
   setModelos(body: Record<string, unknown>) {
-    const extra = Object.keys(body).filter((k) => !["niveis", "papeis", "limites"].includes(k));
-    if (extra.length) throw new AjustesError(`campos não aceitos: ${extra.join(", ")} (use niveis, papeis, limites)`);
+    const extra = Object.keys(body).filter((k) => !["niveis", "papeis", "limites", "conversa"].includes(k));
+    if (extra.length) throw new AjustesError(`campos não aceitos: ${extra.join(", ")} (use niveis, papeis, limites, conversa)`);
     const next = this.settings();
     if (body.niveis !== undefined) {
       if (!isObj(body.niveis)) throw new AjustesError("niveis precisa ser um objeto { heavy?, medium?, light? }");
@@ -419,11 +514,13 @@ export class Ajustes {
         else delete next.modelos.papeis[k as PapelConfig];
       }
     }
+    if (body.conversa !== undefined) this.setConversa(next.modelos.conversa, body.conversa);
     if (body.limites !== undefined) {
-      if (!isObj(body.limites)) throw new AjustesError("limites precisa ser um objeto { projetoUsd?, execucaoUsd? }");
+      if (!isObj(body.limites)) throw new AjustesError("limites precisa ser um objeto { projetoUsd?, execucaoUsd?, mensalUsd? }");
       for (const [k, v] of Object.entries(body.limites)) {
-        if (k !== "projetoUsd" && k !== "execucaoUsd") throw new AjustesError(`limite desconhecido: ${k} (use projetoUsd, execucaoUsd)`);
+        if (k !== "projetoUsd" && k !== "execucaoUsd" && k !== "mensalUsd") throw new AjustesError(`limite desconhecido: ${k} (use projetoUsd, execucaoUsd, mensalUsd)`);
         if (v === null) delete next.limites[k];
+        else if (k === "mensalUsd" && !mensalValido(v)) throw new AjustesError(`mensalUsd precisa ser um valor em US$ de ${MENSAL_USD_MIN} a ${MAX_USD} (ou null para voltar a ${MENSAL_USD_PADRAO}: o limite do mês não se desliga)`);
         else if (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= MAX_USD) next.limites[k] = Math.round(v * 1e4) / 1e4;
         else throw new AjustesError(`${k} precisa ser um valor em US$ maior que 0 e até ${MAX_USD} (ou null para tirar o teto)`);
       }

@@ -68,7 +68,7 @@ export type RunStatus = "running" | "waiting_approval" | "done" | "stopped" | "i
 
 export const FINAL_RUN: RunStatus[] = ["done", "stopped", "interrupted", "rejected", "error"];
 
-export type StopKind = "maxTurns" | "iterations" | "time" | "usd" | "repeat" | "provider" | "check-fail" | "contexto" | "error" | "user";
+export type StopKind = "maxTurns" | "iterations" | "time" | "usd" | "repeat" | "provider" | "check-fail" | "contexto" | "mes" | "error" | "user";
 
 export interface VerificacaoResultado {
   veredito: "pass" | "fail" | "inconclusive";
@@ -282,6 +282,8 @@ export interface ProviderProfile {
   baseUrl?: string;
   tiers?: Partial<Record<Tier, TierConfig>>;
   roles?: Partial<Record<Role, RoleOverride>>;
+  /** chat simples: modelo do Chefe e do segundo revisor; ausente = o app pede ao usuário, não troca por outro */
+  conversa?: { chefe?: TierConfig; segundo_revisor?: TierConfig };
   /** Anthropic direto: retenção do cache de prompt (none, short = 5 min, long = 1 h). */
   cache?: "none" | "short" | "long";
   /** Anthropic direto: onde pôr `cache_control` (só no system, ou no system e no prompt). */

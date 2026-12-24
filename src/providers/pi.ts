@@ -21,7 +21,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type { ProviderProfile, ProviderType } from "../core/types.js";
-import { costFromPrice, lookupPrice, type PriceTable } from "./pricing.js";
+import { basePriceTable, costFromPrice, lookupPrice, type PriceTable } from "./pricing.js";
 import {
   classifyErrorMessage,
   ProviderAbortError,
@@ -43,6 +43,22 @@ const DEFAULT_BASE_URL: Partial<Record<ProviderType, string>> = { ollama: "http:
 export const keyEnvOf = (p: ProviderProfile): string | undefined => p.apiKeyEnv ?? DEFAULT_KEY_ENV[p.type];
 /** O perfil só funciona com chave no ambiente? */
 export const requiresKey = (p: ProviderProfile): boolean => p.type === "openrouter" || p.type === "anthropic" || !!p.apiKeyEnv;
+
+const CATALOGOS: Partial<Record<ProviderType, () => PiAiProvider>> = { openrouter: openrouterProvider, anthropic: anthropicProvider };
+const catalogosAbertos = new Map<ProviderType, ReturnType<typeof createModels>>();
+
+/** O modelo aceita imagem, segundo o catálogo do pi-ai? Id desconhecido, ou perfil sem catálogo (servidor local, claude-cli): não. */
+export function aceitaImagem(tipo: ProviderType, id: string): boolean {
+  const abrir = CATALOGOS[tipo];
+  if (!abrir) return false;
+  let catalogo = catalogosAbertos.get(tipo);
+  if (!catalogo) {
+    catalogo = createModels();
+    catalogo.setProvider(abrir());
+    catalogosAbertos.set(tipo, catalogo);
+  }
+  return !!catalogo.getModel(tipo, id)?.input.includes("image");
+}
 
 export interface PiProviderOptions {
   env?: NodeJS.ProcessEnv;
@@ -227,13 +243,23 @@ export class PiProvider implements Provider {
     } as Model<"openai-completions">;
   }
 
-  /** Modelo do catálogo; fora do catálogo, copia um modelo do mesmo provedor trocando o id. */
+  private preco(id: string) {
+    return lookupPrice(this.opts.prices ?? basePriceTable(), [`${this.name}/${id}`, `${this.type}/${id}`]);
+  }
+
+  /**
+   * Modelo do catálogo. Fora dele, copia um modelo do mesmo provedor trocando o id, mas só com preço na tabela: id
+   * errado não pode virar outro modelo em silêncio, com custo zero. Servidor local não tem catálogo, então aceita tudo.
+   */
   private model(id: string): Model<any> {
     const found = this.models.getModel(this.providerId, id);
+    const local = this.profile.type === "openai-compatible" || this.profile.type === "ollama";
+    if (!found && !local && !this.preco(id))
+      throw new ProviderError("unavailable", `${this.name}: modelo "${id}" não existe no provedor nem na tabela de preços`, { provider: this.name });
     const base = found ?? this.models.getModels(this.providerId)[0];
     if (!base) throw new ProviderError("unavailable", `${this.name}: modelo "${id}" não existe no provedor`, { provider: this.name });
     const m = found ? base : { ...base, id, name: id, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
-    return this.profile.baseUrl && this.profile.type !== "openai-compatible" && this.profile.type !== "ollama" ? { ...m, baseUrl: this.profile.baseUrl } : m;
+    return this.profile.baseUrl && !local ? { ...m, baseUrl: this.profile.baseUrl } : m;
   }
 
   private usage(u: PiUsage | undefined, modelId: string): ProviderUsage {
@@ -245,9 +271,14 @@ export class PiProvider implements Provider {
       ...(u?.cacheWrite1h ? { cacheWrite1h: u.cacheWrite1h } : {}),
     };
     if (u?.cost?.totalFromProvider) return { ...tokens, costUsd: u.cost.total, costSource: "provider" };
-    const hit = this.opts.prices && lookupPrice(this.opts.prices, [`${this.name}/${modelId}`, `${this.type}/${modelId}`]);
+    const hit = this.preco(modelId);
     if (hit) return { ...tokens, costUsd: costFromPrice(tokens, hit.price), costSource: "table" };
     return { ...tokens, costUsd: u?.cost?.total ?? 0, costSource: "catalog" };
+  }
+
+  /** Uso de uma chamada que não terminou bem; undefined = o provedor não contou nada, e o app não inventa valor. */
+  private cobrado(modelId: string, ...candidatos: (PiUsage | undefined)[]): ProviderUsage | undefined {
+    return candidatos.map((u) => this.usage(u, modelId)).find((u) => u.input + u.output + u.cacheRead + u.cacheWrite > 0 || u.costUsd > 0);
   }
 
   /** Opções do pi-ai comuns a `generate` e `turn` (chave do ambiente, sem novas tentativas, cache e afinidade). */
@@ -264,7 +295,7 @@ export class PiProvider implements Provider {
     const options: Record<string, unknown> = {
       // Teto da resposta. Sem ele o pi-ai usa o máximo do modelo e o OpenRouter reserva o crédito disso tudo
       // (já pediu 940 mil tokens de saída e recusou com 402 por limite da chave).
-      maxTokens: tetoDaResposta(model.maxTokens, this.profile.maxTokens),
+      maxTokens: tetoDaResposta(model.maxTokens, this.profile.maxTokens || TETO_DO_MODELO[model.id]),
       reasoning: model.reasoning ? req.reasoning : undefined,
       signal: req.signal,
       maxRetries: 0, // as novas tentativas ficam com a cadeia de provedores (backoff configurável)
@@ -299,9 +330,11 @@ export class PiProvider implements Provider {
   async turn(req: TurnRequest): Promise<{ message: AssistantMessage; usage: ProviderUsage }> {
     const model = this.model(req.model);
     const options = this.options(model, req);
+    let parcial: AssistantMessage | undefined;
     try {
       const stream = this.models.streamSimple(model, req.context, options);
       for await (const ev of stream) {
+        if ("partial" in ev) parcial = ev.partial;
         req.onActivity?.();
         if (ev.type === "text_delta") req.onDelta?.(ev.delta);
       }
@@ -309,7 +342,7 @@ export class PiProvider implements Provider {
       if (message.stopReason === "error" && !req.signal?.aborted) {
         const msg = message.errorMessage ?? "chamada ao modelo falhou";
         const c = classifyErrorMessage(msg);
-        throw new ProviderError(c.kind, `${this.name}: ${msg}`, { provider: this.name, status: c.status });
+        throw new ProviderError(c.kind, `${this.name}: ${msg}`, { provider: this.name, status: c.status, usage: this.cobrado(req.model, message.usage, parcial?.usage) });
       }
       return { message, usage: this.usage(message.usage, req.model) };
     } catch (err) {
@@ -317,11 +350,11 @@ export class PiProvider implements Provider {
       if (req.signal?.aborted) {
         const message = { role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, stopReason: "aborted", timestamp: Date.now(),
           usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } as AssistantMessage;
-        return { message, usage: this.usage(undefined, req.model) };
+        return { message, usage: this.usage(parcial?.usage, req.model) };
       }
       const message = err instanceof Error ? err.message : String(err);
       const c = classifyErrorMessage(message);
-      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, cause: err });
+      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, usage: this.cobrado(req.model, parcial?.usage), cause: err });
     }
   }
 
@@ -342,9 +375,11 @@ export class PiProvider implements Provider {
 
     let text = "";
     let msg;
+    let parcial: AssistantMessage | undefined;
     try {
       const stream = this.models.streamSimple(model, context, options);
       for await (const ev of stream) {
+        if ("partial" in ev) parcial = ev.partial;
         if (ev.type === "text_delta") {
           text += ev.delta;
           req.onDelta?.(ev.delta);
@@ -352,21 +387,17 @@ export class PiProvider implements Provider {
       }
       msg = await stream.result();
     } catch (err) {
-      if (req.signal?.aborted) throw new ProviderAbortError(text);
+      const usage = this.cobrado(req.model, parcial?.usage);
+      if (req.signal?.aborted) throw new ProviderAbortError(text, usage);
       const message = err instanceof Error ? err.message : String(err);
       const c = classifyErrorMessage(message);
-      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, cause: err });
+      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, usage, cause: err });
     }
     if (msg.stopReason === "aborted" || req.signal?.aborted) throw new ProviderAbortError(text, this.usage(msg.usage, req.model));
     if (msg.stopReason === "error") {
       const message = msg.errorMessage ?? "chamada ao modelo falhou";
       const c = classifyErrorMessage(message);
-      const used = this.usage(msg.usage, req.model);
-      throw new ProviderError(c.kind, `${this.name}: ${message}`, {
-        provider: this.name,
-        status: c.status,
-        usage: used.input + used.output + used.cacheRead + used.cacheWrite > 0 ? used : undefined,
-      });
+      throw new ProviderError(c.kind, `${this.name}: ${message}`, { provider: this.name, status: c.status, usage: this.cobrado(req.model, msg.usage, parcial?.usage) });
     }
     return { text, model: req.model, usage: this.usage(msg.usage, req.model) };
   }
@@ -374,6 +405,9 @@ export class PiProvider implements Provider {
 
 /** Teto padrão de tokens de uma resposta: cabe um arquivo grande ou uma chamada de ferramenta longa, sem reservar o contexto inteiro. */
 export const TETO_RESPOSTA = 32_000;
+
+/** Exceção ao teto padrão: o Carbon em esforço alto gasta 32 mil só raciocinando, e o turno é pago e se perde. */
+const TETO_DO_MODELO: Record<string, number | undefined> = { "google/gemini-4-carbon": 65_536 };
 
 /** Teto da resposta: o do perfil (`maxTokens`) quando definido; senão o padrão. Nunca passa do máximo do modelo. */
 export function tetoDaResposta(doModelo: number | undefined, doPerfil: number | undefined): number {

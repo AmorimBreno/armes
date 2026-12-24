@@ -14,6 +14,8 @@ const TIERS: Tier[] = ["heavy", "medium", "light"];
 const SECRET_FIELD = /^(api[_-]?key|key|token|secret|password|auth)$/i;
 const SECRET_VALUE = /^(sk-|sk_|AIza|ghp_|xox[bp]-)/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const PAPEIS_DA_CONVERSA = ["chefe", "segundo_revisor"];
+const REASONING = ["minimal", "low", "medium", "high"];
 
 function checkProfile(name: string, p: ProviderProfile, where = `providers.${name}`): void {
   if (!p || typeof p !== "object") throw new Error(`Config inválida: ${where} deve ser um objeto`);
@@ -32,6 +34,14 @@ function checkProfile(name: string, p: ProviderProfile, where = `providers.${nam
     if (!ROLES.includes(r as never)) throw new Error(`Config inválida: ${where}.roles.${r} não é um papel (${ROLES.join(", ")})`);
     if (ov?.tier && !TIERS.includes(ov.tier)) throw new Error(`Config inválida: ${where}.roles.${r}.tier inválido`);
     if (!ov?.tier && !ov?.model) throw new Error(`Config inválida: ${where}.roles.${r} precisa de tier ou model`);
+  }
+  if (p.conversa !== undefined) {
+    if (!p.conversa || typeof p.conversa !== "object" || Array.isArray(p.conversa)) throw new Error(`Config inválida: ${where}.conversa deve ser um objeto (${PAPEIS_DA_CONVERSA.join(", ")})`);
+    for (const [k, m] of Object.entries(p.conversa)) {
+      if (!PAPEIS_DA_CONVERSA.includes(k)) throw new Error(`Config inválida: ${where}.conversa.${k} não existe (use ${PAPEIS_DA_CONVERSA.join(", ")})`);
+      if (typeof m?.model !== "string" || !m.model) throw new Error(`Config inválida: ${where}.conversa.${k}.model ausente`);
+      if (m.reasoning !== undefined && !REASONING.includes(m.reasoning)) throw new Error(`Config inválida: ${where}.conversa.${k}.reasoning deve ser um de ${REASONING.join(", ")}`);
+    }
   }
   if (p.maxBudgetUsd !== undefined && !(p.maxBudgetUsd > 0)) throw new Error(`Config inválida: ${where}.maxBudgetUsd deve ser > 0`);
   if (p.cache !== undefined && !["none", "short", "long"].includes(p.cache)) throw new Error(`Config inválida: ${where}.cache deve ser none, short ou long`);
