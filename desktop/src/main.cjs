@@ -56,6 +56,7 @@ function saveState() {
 let win = null;
 let core = null; // núcleo (servidor do harness) em processo filho: core.cjs
 let cap = null; // servidor de captura de tela (captura.cjs), ou null
+let saindo = null; // promessa do fechamento do núcleo e da captura; null enquanto o app está aberto
 let pageCore = null; // endereço do núcleo que a página aberta recebeu do preload (armes:core:info); muda só ao recarregar
 
 function pickBounds() {
@@ -319,7 +320,9 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     setupSession();
     buildMenu();
     // O núcleo sobe antes da janela: a CSP (connect-src) e o preload precisam da porta. Se falhar, a janela abre só com o aviso de ligação (sem dados de exemplo).
-    cap = await captura.iniciar({ BrowserWindow, session }).catch(() => null);
+    // A porta do núcleo é lida a cada pedido de captura: ele sobe depois dela e pode trocar de porta num reinício.
+    const portaDoNucleo = () => (core && core.url ? Number(new URL(core.url).port) : undefined);
+    cap = await captura.iniciar({ BrowserWindow, session, portaDoNucleo }).catch(() => null);
     core = createCore({ app, appRoot: ROOT, keystore, env: () => (cap ? { ARMES_CAPTURA_URL: cap.url, ARMES_CAPTURA_TOKEN: cap.token } : {}) });
     core.onStatus((s) => {
       if (win && !win.isDestroyed()) win.webContents.send("armes:core:status", { state: s.state, url: s.url });
@@ -329,11 +332,21 @@ if (!TEST && !app.requestSingleInstanceLock()) {
       }
     });
     await core.start();
+    if (saindo) return; // fecharam o app enquanto o núcleo subia
     createWindow();
     app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on("window-all-closed", () => app.quit());
   // Fechou o app: o núcleo vai junto (se o app morrer sem passar aqui, o core-watchdog.cjs fecha o núcleo pelo stdin).
-  app.on("will-quit", () => { if (core) core.stop(); if (cap) cap.stop(); });
-  process.on("exit", () => { if (core) core.stop(); });
+  // A saída espera o núcleo fechar as conversas e os processos delas; o prazo geral evita um app sem janela preso na memória.
+  let podeSair = false;
+  app.on("will-quit", (e) => {
+    if (podeSair) return;
+    e.preventDefault();
+    if (saindo) return;
+    const fechar = async () => { try { if (core) await core.stop(); } finally { if (cap) await cap.stop(); } };
+    saindo = Promise.race([fechar().catch((err) => console.error("[armes] falha ao fechar:", err && err.message)), new Promise((ok) => setTimeout(ok, 9000))])
+      .then(() => { podeSair = true; app.quit(); });
+  });
+  process.on("exit", () => { if (core) core.matarJa(); });
 }

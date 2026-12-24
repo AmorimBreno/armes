@@ -9,7 +9,10 @@
    - Segurança: escuta só em 127.0.0.1; um token aleatório por abertura (ARMES_CORE_TOKEN no filho) que a
      página manda em x-armes-token. A chave do OpenRouter NÃO vai por variável: segue por POST /api/config/key
      depois que o núcleo responde (só o processo principal consegue: a rota recusa pedidos com Origin).
-   - Se o app morrer sem avisar, o filho percebe o stdin fechado (core-watchdog.cjs) e sai junto. */
+   - Fechar: o app fecha o stdin do filho e espera; o core-watchdog.cjs pede o encerramento ao main.ts, que fecha as conversas
+     e sai. Prazos: 3 s no main.ts, 4 s no core-watchdog.cjs, 5 s aqui (só então o filho é derrubado).
+   - Se o app morrer sem avisar: no Windows o sistema derruba o filho junto, sem encerramento limpo, e o que as conversas tinham
+     aberto fica para a limpeza da próxima abertura. Se o filho sobreviver ao app, o stdin fechado leva ao caminho de cima. */
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -18,6 +21,8 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const HEALTH_TIMEOUT_MS = Number(process.env.ARMES_CORE_TIMEOUT_MS) || 20000;
+const PRAZO_SAIDA_MS = 5000; // para o núcleo sair sozinho depois que o stdin fecha
+const PRAZO_QUEDA_MS = 2000; // depois de derrubar: só para o app não ficar preso se o sistema não avisar a saída
 
 function freePort() {
   return new Promise((ok, fail) => {
@@ -54,6 +59,8 @@ function createCore(opts) {
   const log = opts.log || ((lvl, m) => (lvl === "error" ? console.error : console.log)("[armes][núcleo] " + m));
   const token = crypto.randomBytes(32).toString("base64url"); // novo a cada abertura do app
   let child = null;
+  const vivos = new Set(); // todo filho que ainda não saiu, inclusive o que já deixou de ser o `child` e está fechando
+  let fechando = Promise.resolve(); // a saída do último filho que mandamos fechar
   let port = 0;
   let url = null;
   let stopping = false;
@@ -109,19 +116,21 @@ function createCore(opts) {
     proc.stderr.on("data", grab("error"));
     proc.stdin.on("error", () => {});
     proc.on("error", (e) => log("error", "não consegui iniciar: " + e.message));
-    proc.on("exit", (code, signal) => onExit(proc, code, signal));
+    if (proc.pid) vivos.add(proc);
+    proc.on("exit", (code, signal) => { vivos.delete(proc); onExit(proc, code, signal); });
     return proc;
   }
 
   let loc = null;
 
   async function boot() {
+    if (stopping) return false; // o app fechou enquanto esperávamos: um filho novo agora ficaria sem dono
     child = spawnChild(loc);
     url = `http://127.0.0.1:${port}`;
     const ok = await health(HEALTH_TIMEOUT_MS);
     if (!ok) {
-      killChild();
-      url = null;
+      url = null; // antes de esperar: um reinício pedido nesse meio tempo já grava o endereço dele
+      await killChild();
       return false;
     }
     await pushKey();
@@ -138,12 +147,13 @@ function createCore(opts) {
       const t0 = Date.now();
       const ok = await boot();
       if (ok) { log("info", `no ar em ${url} (pid ${child && child.pid}, ${Date.now() - t0} ms)`); emit({ state: "up", url }); return true; }
+      if (stopping) return false;
       log("error", "o núcleo não respondeu em /api/health; o app abre sem núcleo (só o aviso de ligação)." + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
       emit({ state: "off", url: null, reason: "sem resposta" });
       return false;
     } catch (e) {
       log("error", "falha ao subir o núcleo: " + (e && e.message) + ". O app abre só com o aviso de ligação.");
-      killChild(); url = null;
+      await killChild(); url = null;
       emit({ state: "off", url: null, reason: String(e && e.message) });
       return false;
     }
@@ -159,6 +169,7 @@ function createCore(opts) {
     log("info", "reiniciando (1 vez) na mesma porta…");
     // mesma porta e mesmo token: a página e a CSP continuam valendo sem recarregar
     const ok = await boot().catch(() => false);
+    if (stopping || manual) return; // o app fechou, ou a pessoa pediu outro reinício, no meio deste: não é queda
     if (ok) { url = `http://127.0.0.1:${port}`; log("info", `reiniciado em ${url} (pid ${child && child.pid})`); emit({ state: "restarted", url }); }
     else { url = `http://127.0.0.1:${port}`; log("error", "não voltou depois de reiniciar."); emit({ state: "down", url, reason: "não reiniciou" }); }
   }
@@ -176,10 +187,10 @@ function createCore(opts) {
         if (!loc || loc.error) loc = locate(app, appRoot);
         if (loc.error) { emit({ state: last.state === "off" ? "off" : "down", url, reason: loc.error }); return { ok: false, url, moved: false, reason: loc.error }; }
         stopping = false;
-        killChild();
+        await killChild(); // a mesma porta e o mesmo armes.db: o anterior tem de sair antes
         if (!port) port = await freePort();
         let ok = await boot().catch(() => false);
-        if (!ok) { port = await freePort(); ok = await boot().catch(() => false); }
+        if (!ok && !stopping) { port = await freePort(); ok = await boot().catch(() => false); }
         if (ok) {
           restarts = 0;
           log("info", `reiniciado a pedido em ${url} (pid ${child && child.pid})`);
@@ -187,11 +198,12 @@ function createCore(opts) {
           return { ok: true, url, moved: url !== before };
         }
         url = before;
+        if (stopping) return { ok: false, url, moved: false, reason: "o app está fechando" };
         log("error", "não voltou depois do reinício pedido." + (tail.length ? " Últimas linhas: " + tail.slice(-5).join(" | ") : ""));
         emit({ state: before ? "down" : "off", url, reason: "não reiniciou" });
         return { ok: false, url, moved: false, reason: "não reiniciou" };
       } catch (e) {
-        killChild(); url = before;
+        await killChild(); url = before;
         emit({ state: before ? "down" : "off", url, reason: String(e && e.message) });
         return { ok: false, url, moved: false, reason: String(e && e.message) };
       } finally { manual = null; }
@@ -219,21 +231,40 @@ function createCore(opts) {
     return false;
   }
 
+  /** Fecha o stdin do filho e espera a saída; passou do prazo, derruba. Sem filho, devolve a espera que já corre. Nunca rejeita. */
   function killChild() {
     const p = child; child = null;
-    if (!p || p.exitCode !== null) return;
-    try { p.stdin.end(); } catch { /* já fechado */ }
-    try { p.kill(); } catch { /* já saiu */ }
+    if (p) fechando = sair(p);
+    return fechando;
   }
 
-  function stop() { stopping = true; killChild(); }
+  function sair(p) {
+    if (!vivos.has(p)) return Promise.resolve(); // já saiu, ou nem chegou a abrir
+    return new Promise((ok) => {
+      let prazo = setTimeout(() => {
+        log("error", `o núcleo (pid ${p.pid}) não saiu em ${PRAZO_SAIDA_MS / 1000} s; derrubando.`);
+        derrubar(p);
+        prazo = setTimeout(ok, PRAZO_QUEDA_MS);
+      }, PRAZO_SAIDA_MS);
+      p.once("exit", () => { clearTimeout(prazo); ok(); });
+      try { p.stdin.end(); } catch { /* já fechado */ }
+    });
+  }
+
+  function derrubar(p) { try { p.kill("SIGKILL"); } catch { /* já saiu */ } }
+
+  /** Fecha o núcleo e só resolve quando ele saiu. Pode ser chamado mais de uma vez. */
+  function stop() { stopping = true; return killChild(); }
+
+  /** Para o process.on("exit"), que não espera promessa: derruba na hora o que ainda estiver aberto. */
+  function matarJa() { stopping = true; for (const p of vivos) derrubar(p); }
 
   let listeners = [];
   let last = { state: "starting", url: null };
   function emit(s) { last = s; for (const fn of listeners) try { fn(s); } catch { /* quem ouve não derruba o núcleo */ } }
 
   return {
-    start, stop, restart, pushKey, token,
+    start, stop, matarJa, restart, pushKey, token,
     get url() { return url; },
     get status() { return last; },
     get pid() { return child ? child.pid : null; },
