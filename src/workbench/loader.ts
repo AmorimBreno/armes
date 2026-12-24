@@ -21,6 +21,10 @@ export interface SkillLoaderOptions {
   maxChars?: number;
   /** Tamanho máximo da descrição no índice (padrão 120). */
   maxDescriptionChars?: number;
+  /** Linhas por guia (padrão: as 110 da ECC). */
+  maxLines?: number;
+  /** Texto que vem dentro do app: sai como está, sem o filtro de conteúdo importado, que recusa endereços e comandos como `npx`. */
+  doApp?: boolean;
 }
 
 export interface SkillIndexEntry {
@@ -158,8 +162,8 @@ export function createSkillLoader(opts: SkillLoaderOptions): SkillLoader {
       if (left <= 0) throw new Error(`Orçamento de skills esgotado (${maxChars} caracteres)`);
 
       const abs = resolveInside(dirReal, cand.relPath);
-      const sanitized = sanitizeEccMarkdown(cand.relPath, readFileSync(abs, "utf8"));
-      let content = sanitized.clean;
+      const raw = readFileSync(abs, "utf8");
+      let content = opts.doApp ? raw.replace(/\r\n/g, "\n").trim() : sanitizeEccMarkdown(cand.relPath, raw, opts.maxLines ? { maxLines: opts.maxLines } : undefined).clean;
       let truncated = false;
       if (content.length > left) {
         const keep = left - TRUNCATION_NOTICE.length;
