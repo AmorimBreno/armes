@@ -57,7 +57,7 @@ test("plano: motivo que o Chefe não deu vem em destaque, não como escolha pens
 
 test("plano: a estimativa é escrita como estimativa e avisa quando passa do que resta no mês", () => {
   const t = (r?: number) => texto(PlanoCard.html(plano(), { restanteUsd: r }));
-  assert.match(t(30), /Custo estimado US\$ 2,00 a US\$ 5,00 Resta no mês US\$ 30,00 É uma estimativa/);
+  assert.match(t(30), /Custo estimado do que falta US\$ 2,00 a US\$ 5,00 Resta no mês US\$ 30,00 É uma estimativa/);
   assert.doesNotMatch(t(30), /parar no meio/);
   assert.doesNotMatch(t(5), /parar no meio/);
   assert.match(t(3), /pode parar no meio/);
@@ -140,7 +140,7 @@ test("ultracode: depois do teste mostra custo e acerto reais, a estimativa e qua
   const h = UltracodeCard.html(cartao(), estado()), t = texto(h);
   assert.match(t, /Rodei 3 itens de 40\. Sigo com os outros\?/);
   assert.match(t, /2 prontos, 1 falhou, 37 faltam/);
-  assert.match(t, /Custo do teste US\$ 0,06 Custo estimado US\$ 0,74/);
+  assert.match(t, /Custo do teste US\$ 0,06 Custo estimado do que falta US\$ 0,74/);
   assert.match(t, /libera mais 25 agentes, até 4 ao mesmo tempo\. Depois deles, pergunto de novo/);
   assert.match(t, /O que falhou Falhou b\.tsx sem resposta/);
   assert.deepEqual(botoes(h), ["Continuar", "Parar"]);

@@ -38,7 +38,7 @@
     const pct = (v) => (total ? Math.min(100, v / total * 100) : 0).toFixed(1) + "%";
     /* depois do teste, o que conta é o gasto dos itens, não só o do teste */
     const gasto = itens.reduce((s, i) => s + (+i.custoUsd || 0), 0), alem = gasto > (+c.custoPiloto || 0) + 1e-9;
-    const fatos = [alem ? ["Gasto até aqui", usd(gasto)] : ["Custo do teste", usd(c.custoPiloto)]].concat(fase === "fim" || fase === "parado" ? [] : [["Custo estimado", usd(c.projecaoUsd)]]);
+    const fatos = [alem ? ["Gasto até aqui", usd(gasto)] : ["Custo do teste", usd(c.custoPiloto)]].concat(fase === "fim" || fase === "parado" ? [] : [["Custo estimado do que falta", usd(c.projecaoUsd)]]);
     return '<section class="gask is-phase ulc" aria-label="Muitos itens iguais"><p class="ulc__crumb">' + ico("list", 14) + "Muitos itens iguais, só leitura</p>" +
       '<h4 class="ulc__q">' + titulo(fase, total, feitos, falharam, pede) + "</h4>" +
       '<div class="ulc__box"><span class="ulc__bar" aria-hidden="true"><i class="is-ok" style="width:' + pct(feitos) + '"></i><i class="is-err" style="width:' + pct(falharam) + '"></i></span>' +
