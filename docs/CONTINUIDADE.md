@@ -51,35 +51,31 @@ Regras que valem para quem retomar:
 
 ## Em andamento agora
 
-Atualizado em 24/12/2026, às 18h17.
+Atualizado em 24/12/2026, às 19h55, já na segunda conta.
 
-**Próximo passo:** olhar `git status` e `git diff`; terminar e conferir a onda 0 (`npm run typecheck`, `npm test`);
-fazer commit; seguir para a onda 1.
+**Próximo passo:** `git status` e `git log`. O que estiver sem commit é das tarefas marcadas como "rodando" abaixo: conferir cada uma
+com o teste dela (`test/<nome>.test.ts`, citado no plano), completar o que faltar e fazer commit da onda.
 
 | Frente | Situação | Como retomar |
 |---|---|---|
-| Onda 0 do código (T0.1 divide `conversa.ts`; T0.2 tira o chat de `manager.ts` e `server.ts`) | rodando, **sem commit e não testada**. Mudanças em `src/` e `test/` agora: `src/agent/permissions.ts`, `src/projects/manager.ts`, `src/server/server.ts`, `src/workbench/git-snapshot.ts`, `src/projects/conversa-projeto.ts`, `src/server/conversa-api.ts` | ler o diff; continuar pelo roteiro `onda-0.js` ou descartar |
-| Pesquisa | 16 de 22 relatórios; faltam `api-e-banco`, `mobile`, `testes-e-revisao`, `infra-e-desempenho`, `produto-e-plano`, `mcps` | roteiro `pesquisa-especialistas.js`, só com o que falta |
-| Conferência da pesquisa (segundo agente, seção no fim do arquivo) | **nenhum** relatório tem a seção "Conferência" ainda (só títulos como "Como conferir", que são parte do relatório) | conferir todos os que não ganharem a seção |
-| Plano de implementação | primeira versão em commit (`fe44e45`); dois críticos lendo; falta a versão final | roteiro `arquitetura-niveis.js`, só críticas e revisão |
-| Prompts: guia e três exemplares (Chefe, ui, revisor-fluxo) | começou; ainda não há arquivo: nem `GUIA-DE-REDACAO.md`, nem a pasta `textos/`. Só vão para `agentes/` quando o código da onda 1 ler o cabeçalho novo | roteiro `guia-e-exemplares.js` |
+| Onda 0 | **pronta** (`0df161a`): módulos divididos e todos os contratos da seção 2 escritos em `tipos.ts` e `conta-mes.ts` | |
+| Onda 1 (T1.1 a T1.14) | rodando, um agente por tarefa ou par de tarefas | tarefa sem arquivo ou com teste vermelho: refazer pelo plano |
+| Adiantadas, por não dependerem da conversa: T2.4 e T2.6; T3.2 a T3.6; T5.1, T5.2 e T5.4 | rodando | igual |
+| Textos (T2.5, T3.7, T3.8, T5.3) | rodando, oito redatores por área; gravam em `docs/estudos/especialistas-2026-12/textos/` e conferem a pesquisa que ainda não tinha segunda leitura | mover para `agentes/` quando a T1.6 estiver pronta |
+| Depois | T2.1a → T2.1b → T2.1c em fila, com T2.2 e T2.3 ao lado; T3.1; T4.1 a T4.3; T6.1 a T6.3; T7.1 a T7.3 | |
 
-- Roteiros em `docs/estudos/especialistas-2026-12/roteiros/`: scripts da ferramenta Workflow. Passe o arquivo em `scriptPath`, tirando o que já está
-  pronto. `onda-0.js` e `guia-e-exemplares.js` ainda não estão em commit.
-- **Pausa não é travamento.** O limite de 5 horas acabou às 14h26 e renovou às 18h10; os agentes esperaram e continuaram
-  sozinhos. Ritmo: uma janela de 5 horas dá cerca de 1 hora com 14 agentes; a semana estava em 20% às 18h13.
+- Regras que todo agente recebe: `docs/estudos/especialistas-2026-12/roteiros/regras-codigo.md` e `regras-texto.md` (os roteiros .js da
+  primeira conta ficaram só como registro).
+- Suíte inteira em cerca de 4 minutos: `node scripts/suite-paralela.mjs`. Aceita nomes de arquivo para rodar só alguns.
 - `main` local à frente de `origin/main`, sem push.
 
 ## Estado do código
 
-- Base antes da onda 0: `npm run typecheck` passava (13h58). `npm test` com a máquina cheia: 936 testes, 25 falhas;
-  rodando os dez arquivos com falha um a um, 218 de 219 passam. A que sobra mede tempo (`test/permissions.test.ts`,
-  `overhead da decisão por chamada é pequeno`). A espera do teste de restaurar snapshot passou de 15 s para 60 s.
-  **Não há defeito conhecido na base.** A suíte inteira não foi repetida com a máquina livre.
+- Depois da onda 0: `npm run typecheck` passa; 951 testes, 950 passam. A que falha mede tempo (`test/permissions.test.ts`,
+  `overhead da decisão por chamada é pequeno`) e só falha com a máquina cheia.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`, `test/conversa-falhas.test.ts`): não refazer.
-- Pendências das correções (vêm do handoff, não conferidas no código): testes não são comparados com o estado de antes;
-  fechar o app com pergunta aberta perde o trabalho em espera; só o Revisor tem reserva no nível pesado; o ajuste no
-  parecer das bancadas (`src/core/session.ts`) não tem teste.
+- Pendências das correções (vêm do handoff): fechar o app com pergunta aberta perde o trabalho em espera (T2.1a resolve); testes não são
+  comparados com o estado de antes (T2.1b resolve); o ajuste no parecer das bancadas (`src/core/session.ts`) não tem teste.
 
 ## Estado das etapas
 
@@ -88,8 +84,8 @@ a numeração pode mudar na versão final). As listas de arquivos das tarefas de
 
 | Onda | O que entrega | Etapas | Prompts nesta onda | Estado |
 |---|---|---|---|---|
-| 0 (T0.1, T0.2) | código dividido, nada muda na tela | A | | **em andamento** |
-| 1 (T1.1 a T1.13) | peças soltas: limite mensal, registro, cabeçalho novo, skills, MCP, imagem | A, B, C | | a fazer |
+| 0 (T0.1, T0.2) | código dividido, nada muda na tela | A | | **pronta** |
+| 1 (T1.1 a T1.14) | peças soltas: limite mensal, registro, cabeçalho novo, skills, MCP, imagem | A, B, C | | **em andamento** |
 | 2 (T2.1 a T2.5) | **Baixo e Médio** | D | T2.5: Chefe e quem só lê | a fazer |
 | 3 (T3.1 a T3.8) | peças de revisão, contrato, web, tela e MCP | E, F | T3.7 e T3.8: quem revisa, constrói e planeja | a fazer |
 | 4 (T4.1 a T4.3) | **Alto e Extra** | E, F | | a fazer |
@@ -154,3 +150,5 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
 - **24/12/2026, terceiro marco (18h17)** Pausa pelo limite de 5 horas, das 14h26 às 18h10. Pesquisa: 16 de 22
   (último commit: `a43741b`). Plano de implementação em primeira versão. Começaram a onda 0 e a escrita dos prompts.
   Falta: terminar e testar a onda 0, fechar a pesquisa e a conferência, versão final do plano.
+- **24/12/2026, quarto marco (19h55, segunda conta)** Onda 0 fechada e em commit, com os contratos completos. Pesquisa: 22 de 22 relatórios;
+  a conferência que faltava em oito está com os redatores. Vinte e cinco agentes na onda 1, nas peças adiantadas e nos textos.
