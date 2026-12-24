@@ -18,6 +18,7 @@ import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
 import { artefatosApi } from "./artefatos-api.js";
 import { gitApi } from "./git-api.js";
+import { conversaApi } from "./conversa-api.js";
 import { consultarSaldoOpenRouter, type SaldoOpenRouter } from "../providers/saldo-openrouter.js";
 
 const MIME: Record<string, string> = {
@@ -316,6 +317,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (await gitApi({ method, p, url, res, projects, body, json })) return true;
+    if (await conversaApi({ method, p, url, res, projects, json })) return true;
     if (p === "/api/bancadas") {
       only("GET");
       json(res, 200, projects.library());
@@ -393,22 +395,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       json(res, 200, projects.atualizarDecisao(pidDec, did, await body()));
       return true;
     }
-    const agMatch = p.match(/^\/api\/projects\/([^/]+)\/agentes\/([^/]+)\/parar$/);
-    if (agMatch) {
-      // chat simples: para um especialista (o principal e os outros seguem)
-      only("POST");
-      let pidAg: string;
-      let aid: string;
-      try {
-        pidAg = decodeURIComponent(agMatch[1]);
-        aid = decodeURIComponent(agMatch[2]);
-      } catch {
-        throw new HttpError(400, "id inválido");
-      }
-      json(res, 200, projects.pararAgente(pidAg, aid));
-      return true;
-    }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|delegacoes|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -475,11 +462,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "stop":
         only("POST");
         json(res, 200, projects.stop(id));
-        return true;
-      case "delegacoes":
-        // chat simples: árvore das delegações por mensagem (quem chamou quem, entregas, gasto e disparos)
-        only("GET");
-        json(res, 200, projects.delegacoes(id, url.searchParams.get("limite") ?? undefined));
         return true;
       case "resumo":
         // resumo de estado do chefe do projeto (derivado, sem custo de modelo)
@@ -891,8 +873,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     close: () =>
       new Promise((ok) => {
         server.closeAllConnections?.();
-        server.close(() => {
-          projects.close();
+        server.close(async () => {
+          await projects.close();
           projectStore.close();
           ajustes.close();
           store.close();

@@ -6,15 +6,19 @@ import type { ExtraTool } from "../core/session.js";
 import type { ArmesConfig, PermissionMode, Role } from "../core/types.js";
 import { createSkillLoader } from "../workbench/loader.js";
 import type { PapelBancada, TipoProjeto } from "../workbench/bancada.js";
-import type { CatalogoSkills, HostConversa, NivelConversa, SpecDriver } from "./conversa.js";
+import type { CatalogoSkills, HostConversa, NivelConversa, SpecDriver } from "./tipos.js";
 import { carregarEspecialistas, type Especialista } from "./especialistas.js";
 import type { RegistroConversa } from "./registro.js";
+
+/** O que passa direto para o anfitrião, sem adaptar nada aqui. Tudo opcional: quem não entrega fica com o de hoje. */
+const REPASSADOS = ["mes", "preco", "veImagem", "trabalhos", "modeloDoChefe", "segundoRevisor", "desktop", "web", "mcpChat", "textosDoChefe", "compararTestes", "conferenciaLiberada", "liberarConferencia", "agora"] as const;
+type Repassados = Pick<HostConversa, (typeof REPASSADOS)[number]>;
 
 /**
  * Peças que o ProjectManager entrega para montar o anfitrião da conversa de um projeto (src/conversa/conversa.ts).
  * Ficam aqui para o gerenciador só ligar os fios.
  */
-export interface DepsConversa {
+export interface DepsConversa extends Repassados {
   projeto: string;
   dir(): string;
   /** tipo do projeto: filtra os especialistas que só servem para alguns tipos */
@@ -34,7 +38,8 @@ export interface DepsConversa {
   snapshot(label: string): Promise<string | undefined>;
   diff(snapshot: string): Promise<string | undefined>;
   comandosDeTeste(): string[];
-  limiteUsd(): number;
+  /** teto do agente principal por trabalho; ausente = sem teto (vale o limite do mês) */
+  limiteUsd?(): number;
   tetoAtingido?: () => string | undefined;
   registro: RegistroConversa;
   audit?: AuditLog;
@@ -62,6 +67,9 @@ export function driverDemo(spec: SpecDriver, cfg: ArmesConfig): TurnDriver {
     },
   };
 }
+
+/** os campos ausentes ficam ausentes, e não `undefined` */
+const repassar = (d: Repassados): Repassados => Object.fromEntries(REPASSADOS.filter((c) => d[c] !== undefined).map((c) => [c, d[c]]));
 
 export function hostDoProjeto(d: DepsConversa): HostConversa {
   const avisados = new Set<string>();
@@ -113,7 +121,7 @@ export function hostDoProjeto(d: DepsConversa): HostConversa {
     snapshot: d.snapshot,
     diff: d.diff,
     comandosDeTeste: d.comandosDeTeste,
-    limiteUsd: d.limiteUsd,
+    ...(d.limiteUsd ? { limiteUsd: d.limiteUsd } : {}),
     ...(d.tetoAtingido ? { tetoAtingido: d.tetoAtingido } : {}),
     registro: d.registro,
     ...(d.audit ? { audit: d.audit } : {}),
@@ -123,5 +131,6 @@ export function hostDoProjeto(d: DepsConversa): HostConversa {
     evento: d.evento,
     custo: d.custo,
     ...(d.terminou ? { terminou: d.terminou } : {}),
+    ...repassar(d),
   };
 }

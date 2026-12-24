@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { BotaoTrabalho, CartaoConversa, Contrato, Nivel, Recibo } from "../conversa/tipos.js";
 import type { PermissionMode, StopKind, VerificacaoResultado } from "../core/types.js";
 import type { Falha } from "../core/falhas.js";
 import type { TipoProjeto } from "../workbench/bancada.js";
@@ -87,7 +88,7 @@ export interface Ask {
   opts: string[];
   picked: string | null;
   /** proposal = cartão Aprovar/Editar/Recusar; parada/conferencia/portao/verificacao = cartões pós-execução (CHEF-21) */
-  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay" | "phase" | "parada" | "conferencia" | "portao" | "verificacao";
+  kind: "menu" | "approval" | "permission" | "question" | "proposal" | "relay" | "phase" | "parada" | "conferencia" | "portao" | "verificacao" | "limite" | "plano" | "mcp" | "ultracode";
   bench?: string;
   /** a bancada está parada esperando esta resposta */
   pending?: boolean;
@@ -97,6 +98,11 @@ export interface Ask {
   runs?: string[];
   /** relay (chat global): projeto e texto que vão para o chefe do projeto se o usuário confirmar */
   relay?: { projeto: string; texto: string };
+  /** cartões do chat simples por nível (kind de mesmo nome) */
+  limite?: CartaoConversa["limite"];
+  plano?: CartaoConversa["plano"];
+  mcp?: CartaoConversa["mcp"];
+  ultracode?: CartaoConversa["ultracode"];
   /** question/phase (descoberta em fases, src/projects/fases.ts): aceita resposta livre (campo de texto) */
   livre?: boolean;
   /** question do chat simples: nome do especialista que pergunta (conversa direta); ausente = o chefe */
@@ -180,6 +186,13 @@ export interface ProjectMessage {
   falha?: Falha;
   /** imagens que o usuário colou na mensagem (caminhos em referencias/) */
   anexos?: string[];
+  /** chat simples por nível: src/conversa/tipos.ts, MensagemConversa */
+  nivel?: Nivel;
+  soNesta?: boolean;
+  trabalho?: string;
+  recibo?: Recibo;
+  contrato?: Contrato;
+  acoes?: BotaoTrabalho[];
 }
 
 export interface DiagramRef {

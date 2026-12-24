@@ -358,6 +358,15 @@ export function normProtected(rel: string): string {
     .map((s) => s.toLowerCase().replace(/:.*$/, "").replace(/[. ]+$/, (m) => (s === "." || s === ".." ? m : "")))
     .join("/");
 }
+/** Modelos de `.env` sem segredo, feitos para ir ao repositório. Só o nome sai da conta: a pasta continua valendo (`.ssh/.env.example`). */
+const ENV_DE_EXEMPLO = /(^|[\\/])\.env\.(example|sample|template)$/i;
+/**
+ * `p` é um arquivo de segredo? Para as ferramentas de arquivo do chat (o bash usa SECRET_FILE direto, sem as exceções).
+ * Confere também o caminho como o Windows o abre: `.env::$DATA` e `.env ` são o mesmo arquivo que `.env`.
+ */
+export function arquivoDeSegredo(p: string): boolean {
+  return [p, normProtected(p)].some((c) => SECRET_FILE.test(c.replace(ENV_DE_EXEMPLO, "$1")));
+}
 /** `.armes/` (snapshots, histórico, hooks do repositório sombra) não pode ser tocado pelo agente. */
 const ARMES_DIR = /(^|\/)\.armes(\/|$)/;
 /** Motivo da recusa se `rel` (relativo à raiz) é interno do git ou do Armes; `write` protege o `.git` inteiro. */

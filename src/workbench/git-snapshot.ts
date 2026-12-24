@@ -23,6 +23,7 @@
  *   pasta do projeto.
  */
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, rm, rmdir, writeFile, access, constants, lstat, readdir, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve, relative, isAbsolute } from "node:path";
 
@@ -345,8 +346,9 @@ export async function diffSnapshot(
     const ctx = await existingShadow(projectDir);
     await writeExcludes(ctx, await findReparsePoints(ctx.workTree));
     const full = await resolveId(ctx, id);
-    // Índice temporário: estado atual da pasta, comparado com o snapshot.
-    tmpIndex = join(ctx.gitDir, `index.diff-${process.pid}-${Date.now()}`);
+    // Índice temporário: estado atual da pasta, comparado com o snapshot. Nome sorteado: dois diffs no mesmo
+    // milissegundo não podem dividir o índice.
+    tmpIndex = join(ctx.gitDir, `index.diff-${process.pid}-${randomUUID()}`);
     const tctx: GitCtx = { ...ctx, indexFile: tmpIndex };
     await git(tctx, ["add", "-A", "--", "."]);
     const ns = (await git(tctx, ["diff", "--cached", "--name-status", "-z", "--no-renames", full]))
