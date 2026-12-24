@@ -13,6 +13,7 @@ import {
   textoDaEntrega,
   TOOL_ENTREGAR,
   type Entrega,
+  type EvidenciasConferidas,
   type PedidoDelegacao,
 } from "./entrega.js";
 import { modeloExplicito, nivelDoModelo, type Especialista } from "./especialistas.js";
@@ -48,10 +49,10 @@ export class Delegacao {
     const recusa = (texto: string): ResultadoDelegacao => ({ id: "", agente: typeof args.agente === "string" ? args.agente : "", texto, estado: "falhou", modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito() });
     const todos = this.h.especialistas();
     const disponiveis = todos.filter((e) => !this.n.equipe.desligados.has(e.id));
-    const pedido = lerPedido(args, todos.map((e) => e.id));
+    const pedido = lerPedido(args, todos.map((e) => e.id), (a) => todos.find((e) => e.id === a)?.escrita ?? []);
     if ("faltou" in pedido) {
       this.h.registro.disparo(ctx.raiz, `pedido recusado: falta ${pedido.faltou.join(", ")}`);
-      return recusa(`erro: pedido recusado. Falta: ${pedido.faltou.join("; ")}. Mande de novo com tarefa e pronto_quando preenchidos.`);
+      return recusa(`erro: pedido recusado. Falta: ${pedido.faltou.join("; ")}. Corrija isso e mande de novo.`);
     }
     const esp = disponiveis.find((e) => e.id === pedido.agente);
     if (!esp) {
@@ -173,7 +174,7 @@ export class Delegacao {
     const arquivos = new Set<string>();
     let entrega: Entrega | undefined;
     let devolvida = false;
-    let conf = { validas: [] as Entrega["evidencias"], descartadas: [] as Entrega["evidencias"] };
+    let conf: EvidenciasConferidas = { validas: [], antigas: [], descartadas: [] };
     let custo = 0;
     let turnos = 0;
     let input = 0;
@@ -182,6 +183,7 @@ export class Delegacao {
       `Pedido do agente principal:\n${pedido.tarefa}`,
       pedido.contexto ? `Contexto:\n${pedido.contexto}` : "",
       pedido.arquivos?.length ? `Arquivos relevantes: ${pedido.arquivos.join(", ")}` : "",
+      pedido.fora_do_escopo ? `Fora do escopo: ${pedido.fora_do_escopo}` : "",
       `Pronto quando: ${pedido.pronto_quando}`,
     ]
       .filter(Boolean)
@@ -193,11 +195,11 @@ export class Delegacao {
       tool: TOOL_ENTREGAR,
       run: async (a) => {
         const e = lerEntrega(a);
-        conf = conferirEvidencias(e, feito.rodados);
+        conf = conferirEvidencias(e, feito);
         const dev = devolvida ? null : devolucaoDaEntrega(e, conf, arquivos.size > 0);
         if (dev) {
           devolvida = true;
-          this.h.registro.disparo(id, `entrega recusada: ok sem evidência (${conf.descartadas.length} descartada(s))`);
+          this.h.registro.disparo(id, `entrega recusada: ok sem evidência (${conf.descartadas.length} descartada(s), ${conf.antigas.length} de antes da última gravação)`);
           return dev;
         }
         entrega = e;
@@ -216,7 +218,7 @@ export class Delegacao {
           prompt,
           tools: conjunto.tools,
           maxTurns: esp.maxTurnos,
-          maxUsd: esp.tetoUsd,
+          maxUsd: Infinity,
           repeatWindow: 3,
           truncateChars: 30_000,
           ...(grava ? { verifyBeforeStop: 3, requireWrite: false } : {}),
@@ -270,11 +272,11 @@ export class Delegacao {
       ativo.estado = "done";
       const parouNoTeto = r.status === "stopped" ? traduzirParada(r.stopReason) : undefined;
       if (r.status === "aborted") {
-        entrega ??= { estado: "parcial", resumo: "Parado pelo usuário antes de entregar.", evidencias: [], pendente: [], perguntas: [] };
+        entrega ??= { estado: "parcial", resumo: "Parado pelo usuário antes de entregar.", evidencias: [], nao_conferido: [], pendente: [], perguntas: [] };
       } else if (!entrega) {
         entrega = parouNoTeto
-          ? { estado: "parcial", resumo: r.text.trim() || "Parou no teto antes de entregar.", evidencias: [], pendente: [`parou no teto: ${parouNoTeto}`], perguntas: [] }
-          : { estado: "falhou", resumo: `Encerrou sem chamar entregar. Última resposta: ${clip(r.text.trim() || "(vazia)", 600)}`, evidencias: [], pendente: [], perguntas: [] };
+          ? { estado: "parcial", resumo: r.text.trim() || "Parou no teto antes de entregar.", evidencias: [], nao_conferido: [], pendente: [`parou no teto: ${parouNoTeto}`], perguntas: [] }
+          : { estado: "falhou", resumo: `Encerrou sem chamar entregar. Última resposta: ${clip(r.text.trim() || "(vazia)", 600)}`, evidencias: [], nao_conferido: [], pendente: [], perguntas: [] };
       }
       // portão ainda aberto depois das devoluções (ou de uma parada no teto): a entrega não vale como "ok"
       if (snapshot && r.status !== "aborted") {
@@ -283,10 +285,10 @@ export class Delegacao {
         if (portao) entrega = { ...entrega, estado: entrega.estado === "ok" ? "parcial" : entrega.estado, pendente: [...entrega.pendente, portao] };
       }
       if (entrega.estado === "falhou") this.n.equipe.contarFalha(esp);
-      this.h.registro.fechar(id, { estado: r.status === "aborted" ? "parado" : entrega.estado, entrega: { ...entrega, arquivos: [...arquivos], evidenciasValidas: conf.validas, evidenciasDescartadas: conf.descartadas } });
+      this.h.registro.fechar(id, { estado: r.status === "aborted" ? "parado" : entrega.estado, entrega: { ...entrega, arquivos: [...arquivos], evidenciasValidas: conf.validas, evidenciasAntigas: conf.antigas, evidenciasDescartadas: conf.descartadas } });
       return {
         ...medido(),
-        texto: textoDaEntrega({ agente: esp.nome, entrega, validas: conf.validas, descartadas: conf.descartadas, arquivos: [...arquivos], custoUsd: custo, turnos, ...(parouNoTeto ? { parouNoTeto } : {}), ...(trocouPara ? { reserva: trocouPara } : {}) }),
+        texto: textoDaEntrega({ agente: esp.nome, entrega, conferidas: conf, arquivos: [...arquivos], custoUsd: custo, turnos, ...(parouNoTeto ? { parouNoTeto } : {}), ...(trocouPara ? { reserva: trocouPara } : {}) }),
         estado: entrega.estado,
         ...(r.status === "aborted" ? { parou: "usuario" as const } : r.stopReason === "maxTurns" ? { parou: "turnos" as const } : {}),
       };

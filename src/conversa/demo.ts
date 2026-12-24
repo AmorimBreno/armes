@@ -143,7 +143,10 @@ function areas(ctx: Context): string[] {
 
 const pastaDe = (padrao: string) => padrao.replace(/\*\*?.*$/, "").replace(/\/+$/, "") || ".";
 
-/** Roteiro de um especialista. */
+/** Primeiro arquivo de texto na raiz, na saída de `list_dir`. */
+const arquivoNaRaiz = (listagem: string) => /^(\S.*\.(?:md|txt|json|[cm]?[jt]sx?|html|css|ya?ml)) \(\d+b\)$/m.exec(listagem)?.[1];
+
+/** Roteiro de um especialista. Sem `bash`, ele lê com `read_file` e a evidência é o trecho lido. */
 export function roteiroEspecialista(agente: string, ctx: Context): Reply {
   const i0 = ctx.messages.findIndex((m) => m.role === "user");
   const pedido = i0 >= 0 ? textOf(ctx.messages[i0]) : "";
@@ -178,6 +181,18 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
       const resposta = feitas("perguntar")[0]?.resultado;
       return [fauxText(`Gravo \`${arq}\`.`), fauxToolCall("write_file", { path: arq, content: `# ${agente}\n\n${pedido.split("\n")[0]}\n${resposta ? `\nDecisão do usuário: ${resposta}\n` : ""}` })];
     }
+    if (!ferramentas.has("bash")) {
+      if (!feitas("read_file").length && ferramentas.has("read_file")) return [fauxText("Releio o que gravei."), fauxToolCall("read_file", { path: arq })];
+      return [
+        fauxText("Entrego."),
+        fauxToolCall("entregar", {
+          estado: "parcial",
+          resumo: `Gravei \`${arq}\` no modo demo.`,
+          evidencias: feitas("read_file").length ? [{ arquivo: arq, linhas: "1", mostra: "o título do que gravei" }] : [],
+          nao_conferido: ["Nenhum comando rodou, porque não tenho terminal."],
+        }),
+      ];
+    }
     if (!feitas("bash").length) return [fauxText("Confiro o que gravei."), fauxToolCall("bash", { command: `cat ${arq}` })];
     const semEvidencia = /\[demo:sem-evidencia\]/.test(pedido) && !/^Entrega recusada/.test(ultimo) && !feitas("entregar").length;
     return [
@@ -191,7 +206,11 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
   }
 
   if (!feitas("list_dir").length && ferramentas.has("list_dir")) return [fauxText("Leio a pasta do projeto."), fauxToolCall("list_dir", { path: "." })];
-  const itens = (feitas("list_dir")[0]?.resultado ?? "").split("\n").filter((l) => l.trim()).length;
+  const listagem = feitas("list_dir")[0]?.resultado ?? "";
+  const itens = listagem.split("\n").filter((l) => l.trim()).length;
+  const alvo = ferramentas.has("bash") || !ferramentas.has("read_file") ? undefined : arquivoNaRaiz(listagem);
+  if (alvo && !feitas("read_file").length) return [fauxText(`Abro \`${alvo}\`.`), fauxToolCall("read_file", { path: alvo })];
+  const evidencias = alvo && !/^erro/.test(feitas("read_file")[0].resultado) ? [{ arquivo: alvo, linhas: "1", mostra: "o começo do arquivo" }] : [];
   const resumo = /revis/i.test(agente) ? "Nenhum defeito encontrado no modo demo." : `Li a pasta: ${itens} item(ns).`;
-  return [fauxText("Entrego o que achei."), fauxToolCall("entregar", { estado: "ok", resumo, evidencias: [] })];
+  return [fauxText("Entrego o que achei."), fauxToolCall("entregar", { estado: "ok", resumo, evidencias })];
 }
