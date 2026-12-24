@@ -1,0 +1,32 @@
+/* Armes · cartão de muitos itens iguais (ultracode-card.js). Só tokens de shared/tokens.css; a caixa, os botões, os avisos e as
+   etiquetas são os do cartão de pergunta (.gask, global-chat.css). */
+.ulc { font-size: var(--fs-14); line-height: 1.5; overflow-wrap: anywhere; }
+.ulc :is(p, h4, h5, ul, dl, dd) { margin: 0; max-width: none; }
+.ulc b { font-weight: 500; }
+.ulc .gask__stag { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 500 var(--fs-12)/1.5 var(--font-ui); }
+.ulc .gask__stag.is-ok { background: var(--st-done-bg); color: var(--st-done-fg); }
+.ulc .gask__stag.is-err { color: color-mix(in srgb, var(--st-error-fg) 80%, var(--ink)); }   /* só o token dá 4,2:1 no claro */
+.ulc__crumb { display: flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--ink-3); }
+.ulc__crumb svg { flex: none; }
+.ulc__q { font: 600 var(--fs-16)/1.35 var(--font-display); letter-spacing: var(--track-display); }
+.ulc__box { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); }
+.ulc__bar { display: flex; gap: 2px; height: var(--s-2); border-radius: var(--r-chip); background: var(--surface-3); overflow: hidden; }
+.ulc__bar i { height: 100%; }
+.ulc__bar .is-ok { background: var(--a-green); }
+.ulc__bar .is-err { background: var(--a-red); }
+.ulc__num { font-weight: 500; }
+.ulc__box dl { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); }
+.ulc__box dt { font-size: var(--fs-12); color: var(--ink-3); }
+.ulc__box dd { font: 500 var(--fs-16)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+.ulc__mudo { font-size: var(--fs-12); color: var(--ink-2); }
+.ulc__sub { font: 600 var(--fs-12)/1.5 var(--font-ui); padding-bottom: var(--s-1); }
+.ulc__l { list-style: none; padding: var(--s-3) var(--s-4); display: grid; gap: var(--s-3); border-radius: var(--r-control); background: var(--surface); font-size: var(--fs-12); color: var(--ink-2); }
+.ulc__in { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); color: var(--ink); }
+.ulc__in b { min-width: 0; font-size: var(--fs-14); }
+.ulc__det > summary { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); cursor: pointer; list-style: none; }
+.ulc__det > summary::-webkit-details-marker { display: none; }
+.ulc__det > summary:hover { color: var(--ink); }
+.ulc__det > summary svg { flex: none; transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease-out); }
+.ulc__det[open] > summary { margin-bottom: var(--s-2); }
+.ulc__det[open] > summary svg { transform: none; }
+@media (prefers-reduced-motion: reduce) { .ulc__det > summary svg { transition: none; } }

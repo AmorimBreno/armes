@@ -1,0 +1,109 @@
+/* Armes · PlanoCard: o cartão que o Máximo mostra antes de gravar qualquer código: resumo, custo estimado, etapas e partes, o que o
+   crítico achou e TODOS os especialistas, com caixa de marcar e o motivo. Só devolve HTML; quem liga no chat é o global-chat.js.
+   CSS em plano-card.css.
+
+   PlanoCard.html(plano, { respondido, restanteUsd, substituido, especialistas, texto, acoes }) → HTML   (plano: forma PlanoMaximo)
+     respondido     a escolha feita (ask.picked) ou true: sem botões nem caixas, e o plano inteiro fica recolhido
+     restanteUsd    o que resta no mês (usoMes.restanteUsd)
+     substituido    já existe uma versão mais nova: igual, com o aviso
+     especialistas  project.especialistas: diz quem está indisponível ({ id, disponivel, motivo }); sem ela, ninguém aparece assim
+     texto          o recado que a pessoa escreveu (ask.texto); na falta dele, vale plano.aprovacao.nota
+     acoes          os rótulos que o app mandou (ask.opts); o primeiro é o principal
+   Botões [data-act="rótulo"] e recado em [data-txt], como nos outros cartões.
+   PlanoCard.marcados(cartao) → ids marcados, na ordem em que aparecem na tela */
+(function (g) {
+  "use strict";
+  const ACOES = ["Aprovar", "Pedir mudança", "Parar"];
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ico = (n, s) => (g.Hz && g.Hz.ico ? g.Hz.ico(n, s) : "");
+  const lista = (x) => (Array.isArray(x) ? x.filter(Boolean) : []);
+  const usd = (v) => "US$ " + (v > 0 && v < 0.01 ? v.toFixed(4) : (+v || 0).toFixed(2)).replace(".", ",");
+  const num = (v) => typeof v === "number" && isFinite(v);
+  const plural = (n, um, varios) => n + " " + (n === 1 ? um : varios);
+  const frase = (s) => { s = String(s || ""); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
+  const FAZ = { ler: "lê", planejar: "planeja", construir: "constrói", revisar: "revisa" };
+  const GRAVE = { grave: ["Grave", "is-err"], importante: ["Importante", "is-warn"], menor: ["Menor", ""] };
+  const PROVA = { comando: "prova por comando", tela: "prova na tela", manual: "prova à mão, fora do app" };
+  const nomeDe = (id, p) => {
+    if (id === "chefe") return "Chefe";
+    const e = lista(p.equipe).find((x) => x.id === id); if (e && e.nome) return e.nome;
+    const t = String(id || "").split(/[-_]+/).join(" ").trim(); return t ? t[0].toUpperCase() + t.slice(1) : "Chefe";
+  };
+  const aviso = (t) => '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>" + t + "</span></p>";
+  const selo = (t, tom, i) => '<span class="gask__stag ' + (tom || "") + '">' + (i ? ico(i, 12) : "") + t + "</span>";
+
+  function custoHtml(p, restante) {
+    const e = p.estimativa, tem = e && num(e.usdDe) && num(e.usdAte);
+    const faixa = !tem ? "Sem estimativa" : usd(e.usdDe) === usd(e.usdAte) ? "Cerca de " + usd(e.usdAte) : usd(e.usdDe) + " a " + usd(e.usdAte);
+    const passa = tem && num(restante) && e.usdAte > restante;
+    return '<div class="plc__custo"><dl><div><dt>Custo estimado</dt><dd>' + faixa + "</dd></div>" + (num(restante) ? "<div><dt>Resta no mês</dt><dd>" + usd(restante) + "</dd></div>" : "") + "</dl>" +
+      (tem ? '<p class="plc__mudo">É uma estimativa. O gasto de verdade pode ser menor ou maior.</p>' : "") + "</div>" +
+      (passa ? aviso(e.usdDe > restante ? "A estimativa é maior do que resta no mês. O trabalho deve parar no meio." : "A estimativa pode passar do que resta no mês. O trabalho pode parar no meio.") : "");
+  }
+
+  function parteHtml(x, p) {
+    const dep = lista(x.depende).map((id) => { const d = lista(p.partes).find((y) => y.id === id); return d ? "“" + esc(d.titulo) + "”" : esc(id); });
+    const mais = [["Como testa", esc(x.teste)], ["Mexe em", lista(x.arquivos).map((a) => "<code>" + esc(a) + "</code>").join(" ")], ["Combinado com as outras partes", esc(x.interface)]].filter((d) => d[1]);
+    return '<li class="plc__parte"><p class="plc__pt"><b>' + esc(x.titulo) + "</b></p>" + '<p class="plc__mudo">Quem faz: ' + esc(nomeDe(x.autor, p)) + (dep.length ? ", depois de " + dep.join(" e ") : "") + ".</p>" +
+      (mais.length ? '<details class="plc__det"><summary>' + ico("chevron-down", 12) + "<span>Teste e arquivos</span></summary><dl>" + mais.map((d) => "<div><dt>" + d[0] + "</dt><dd>" + d[1] + "</dd></div>").join("") + "</dl></details>" : "") + "</li>";
+  }
+  function etapasHtml(p) {
+    const marcos = lista(p.marcos), partes = lista(p.partes), soltas = partes.filter((x) => !marcos.some((m) => m.n === x.marco));
+    const um = (n, titulo, funciona, ps) => '<li class="plc__marco"><span class="plc__n" aria-hidden="true">' + n + '</span><div class="plc__mc"><p class="plc__mt">' + titulo + "</p>" + (funciona ? "<p>No fim, já funciona: " + funciona + "</p>" : "") + (ps.length ? '<ul class="plc__partes">' + ps.map((x) => parteHtml(x, p)).join("") + "</ul>" : "") + "</div></li>";
+    if (!marcos.length && !partes.length) return "";
+    return '<div class="plc__bl"><h4 class="plc__h">' + (marcos.length > 1 ? "Em " + marcos.length + " etapas" : "O que vai ser feito") + '</h4><ol class="plc__marcos">' +
+      marcos.map((m) => um(esc(m.n), esc(m.titulo), esc(m.funciona), partes.filter((x) => x.marco === m.n))).join("") + (soltas.length ? um("–", "Partes sem etapa", "", soltas) : "") + "</ol></div>";
+  }
+
+  function criticaHtml(p) {
+    const c = p.critica, cab = '<div class="plc__bl"><h4 class="plc__h">O que o crítico achou</h4>';
+    if (!c) return cab + '<p class="plc__mudo">Nenhum crítico leu este plano.</p></div>';
+    if (c.semCritico) return cab + aviso("O crítico não conseguiu ler este plano: " + esc(c.semCritico)) + "</div>";
+    const as = lista(c.achados), rs = lista(c.respostas);
+    if (!as.length) return cab + '<p class="plc__mudo">Outro agente leu o plano sem ver a conversa e não apontou problema.</p></div>';
+    return cab + '<ul class="plc__achados">' + as.map((a) => {
+      const gr = GRAVE[a.gravidade] || ["Achado", ""], r = rs.find((x) => x.id === a.id);
+      return "<li><p>" + selo(gr[0], gr[1]) + " " + esc(a.problema) + "</p>" + (a.sugestao ? '<p class="plc__mudo">Sugestão: ' + esc(a.sugestao) + "</p>" : "") +
+        '<p class="plc__resp">' + (r ? "<b>O Chefe " + (r.decisao === "aceito" ? "aceitou" : "recusou") + (r.motivo ? ":</b> " + esc(r.motivo) : ".</b>") : "<b>O Chefe não respondeu a este ponto.</b>") + "</p></li>";
+    }).join("") + "</ul></div>";
+  }
+
+  /* depois do ok, vale o que foi aprovado; antes, o que está marcado no plano */
+  function pessoaHtml(e, p, o, travado) {
+    const info = lista(o.especialistas).find((x) => x.id === e.id), fora = !!info && info.disponivel === false;
+    const on = !fora && (p.aprovacao ? lista(p.aprovacao.marcados).includes(e.id) : !!e.marcado), partes = lista(p.partes).filter((x) => x.autor === e.id);
+    const faz = e.serve ? e.tarefa || partes.map((x) => x.titulo).join("; ") : "";
+    const tx = '<span class="plc__ec"><span class="plc__en"><b>' + esc(e.nome || nomeDe(e.id, p)) + '</b><span class="plc__faz">' + (FAZ[e.grupo] || "") + "</span>" + (fora ? selo("Indisponível", "", "lock") : "") + (e.semMotivo ? selo("O Chefe não explicou", "is-warn", "warning") : "") + (p.aprovacao && !fora ? selo(on ? "Entrou" : "Não entrou", on ? "is-ok" : "", on ? "check" : "") : "") + "</span>" +
+      (faz ? "<span>" + esc(faz) + "</span>" : "") + (fora ? "<span>" + esc(info.motivo || "Não pode ser chamado agora.") + "</span>" : "") + (e.semMotivo ? "" : '<span class="plc__mot">' + (faz ? "Por quê: " + esc(e.motivo) : esc(frase(e.motivo))) + "</span>") + "</span>";
+    if (fora || travado) return '<li class="plc__e' + (fora ? " is-fora" : "") + '">' + tx + "</li>";
+    return '<li class="plc__e"><label><input type="checkbox" data-especialista value="' + esc(e.id) + '"' + (on ? " checked" : "") + ">" + tx + "</label></li>";
+  }
+  function equipeHtml(p, o, travado) {
+    const eq = lista(p.equipe), sim = eq.filter((e) => e.serve), nao = eq.filter((e) => !e.serve);
+    const grupo = (t, l) => (l.length ? '<div role="group" aria-label="' + t + '"><h5 class="plc__sub">' + t + " (" + l.length + ')</h5><ul class="plc__eq">' + l.map((e) => pessoaHtml(e, p, o, travado)).join("") + "</ul></div>" : "");
+    if (!eq.length) return "";
+    return '<div class="plc__bl"><h4 class="plc__h">Quem trabalha</h4>' + (travado ? "" : '<p class="plc__mudo">Marque ou desmarque quem você quiser. Se você tirar quem faz uma parte, o Chefe faz no lugar.</p>') + grupo("O Chefe indica", sim) + grupo("O Chefe acha que não precisa", nao) + "</div>";
+  }
+  function contratoHtml(p) {
+    const c = p.contrato || {}, itens = lista(c.itens), fora = lista(c.fora);
+    if (!itens.length) return "";
+    return '<div class="plc__bl"><h4 class="plc__h">Como você vai saber que ficou pronto</h4><ol class="plc__prontos">' + itens.map((i) => "<li>" + esc(i.comportamento) + ' <span class="plc__mudo">(' + ((i.prova && PROVA[i.prova.tipo]) || "sem prova definida") + ")</span></li>").join("") + "</ol>" + (fora.length ? '<p class="plc__mudo">Fica de fora: ' + fora.map(esc).join("; ") + ".</p>" : "") + "</div>";
+  }
+
+  let n = 0;
+  function html(p, o) {
+    if (!p) return "";
+    o = o || {};
+    const travado = !!(o.respondido || o.substituido), v = +p.versao || 1, id = "plc-" + (++n), acoes = lista(o.acoes).length ? lista(o.acoes) : ACOES, nota = o.texto || (p.aprovacao && p.aprovacao.nota) || "";
+    const fim = o.substituido ? "" : o.respondido ? '<p class="gm__done">' + (o.respondido === "—" ? "Plano encerrado sem resposta." : o.respondido === true ? "Já respondido." : "Você escolheu: <strong>" + esc(o.respondido) + "</strong>") + "</p>" + (nota ? '<p class="plc__nota">“' + esc(nota) + "”</p>" : "")
+      : '<label class="plc__rec" for="' + id + '-t">Recado para o Chefe<small>Para pedir mudança, escreva aqui o que mudar.</small></label><textarea class="gask__txt" id="' + id + '-t" data-txt rows="2" maxlength="2000"></textarea>' +
+        '<div class="gask__opts" role="group" aria-label="Resposta ao plano">' + acoes.map((a, i) => '<button type="button" data-act="' + esc(a) + '"' + (i ? "" : ' class="is-pri"') + ">" + esc(a) + "</button>").join("") + "</div>";
+    const corpo = custoHtml(p, travado ? undefined : o.restanteUsd) + etapasHtml(p) + contratoHtml(p) + criticaHtml(p) + equipeHtml(p, o, travado);
+    return '<section class="gask is-phase plc" aria-labelledby="' + id + '" data-versao="' + v + '"><div class="plc__top"><h4 class="plc__tit" id="' + id + '">' + (travado ? "Plano" : "Este é o plano. Posso começar?") + "</h4>" + selo("versão " + v) + "</div>" +
+      (o.substituido ? aviso("Este plano foi trocado por uma versão mais nova. Responda no cartão mais novo.") : "") +
+      '<p class="plc__res">' + esc(p.resumo) + "</p>" + (travado ? '<details class="plc__det plc__tudo"><summary>' + ico("chevron-down", 12) + "<span>Ver o plano inteiro</span></summary>" + corpo + "</details>" : '<p class="plc__mudo">Nenhum código é gravado antes do seu ok.</p>' + corpo) + fim + "</section>";
+  }
+  const marcados = (el) => (el ? [...el.querySelectorAll("input[data-especialista]:checked")].map((i) => i.value) : []);
+
+  g.PlanoCard = { html, marcados, ACOES };
+})(window);
