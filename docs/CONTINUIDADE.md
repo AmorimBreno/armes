@@ -10,7 +10,7 @@ Cole numa conversa nova do Claude Code, aberta em `C:\Users\breno\Projects\armes
 
 ```text
 Continue o trabalho descrito em docs/CONTINUIDADE.md. Leia esse arquivo primeiro, confira o estado com git log e
-npm test, e siga da primeira etapa que não estiver pronta. As decisões já estão tomadas: não pergunte de novo.
+npm test, e siga da primeira onda que não estiver pronta (veja também git status). As decisões já estão tomadas: não pergunte de novo.
 ```
 
 Regras que valem para quem retomar:
@@ -51,69 +51,72 @@ Regras que valem para quem retomar:
 
 ## Em andamento agora
 
-Atualizado em 24/12/2026, às 14h30. Duas rodadas de agentes na conversa de origem; a dos repositórios terminou.
+Atualizado em 24/12/2026, às 18h17.
 
-| Rodada | Grava em | Como retomar se parar |
+**Próximo passo:** olhar `git status` e `git diff`; terminar e conferir a onda 0 (`npm run typecheck`, `npm test`);
+fazer commit; seguir para a onda 1.
+
+| Frente | Situação | Como retomar |
 |---|---|---|
-| 1. Pesquisa: **22 relatórios** (4 sobre prompts e orquestração, 18 de área), cada um conferido na fonte por um segundo agente | `docs/estudos/especialistas-2026-12/<id>.md` | o roteiro completo, com o pedido de cada relatório, está em `docs/estudos/especialistas-2026-12/roteiros/pesquisa-especialistas.js`. Refazer só os ids sem arquivo; conferir os que não passaram pelo segundo agente |
-| 2. Especificação das etapas A a G, com dois críticos | `docs/PLANO-IMPLEMENTACAO-NIVEIS.md` (**primeira versão gravada às 14h23**; os dois críticos e a revisão ainda não passaram) | roteiro em `docs/estudos/especialistas-2026-12/roteiros/arquitetura-niveis.js`: rodar só as fases dos críticos e da revisão |
+| Onda 0 do código (T0.1 divide `conversa.ts`; T0.2 tira o chat de `manager.ts` e `server.ts`) | rodando, **sem commit e não testada**. Mudanças em `src/` e `test/` agora: `src/agent/permissions.ts`, `src/projects/manager.ts`, `src/server/server.ts`, `src/workbench/git-snapshot.ts`, `src/projects/conversa-projeto.ts`, `src/server/conversa-api.ts` | ler o diff; continuar pelo roteiro `onda-0.js` ou descartar |
+| Pesquisa | 16 de 22 relatórios; faltam `api-e-banco`, `mobile`, `testes-e-revisao`, `infra-e-desempenho`, `produto-e-plano`, `mcps` | roteiro `pesquisa-especialistas.js`, só com o que falta |
+| Conferência da pesquisa (segundo agente, seção no fim do arquivo) | **nenhum** relatório tem a seção "Conferência" ainda (só títulos como "Como conferir", que são parte do relatório) | conferir todos os que não ganharem a seção |
+| Plano de implementação | primeira versão em commit (`fe44e45`); dois críticos lendo; falta a versão final | roteiro `arquitetura-niveis.js`, só críticas e revisão |
+| Prompts: guia e três exemplares (Chefe, ui, revisor-fluxo) | começou; ainda não há arquivo: nem `GUIA-DE-REDACAO.md`, nem a pasta `textos/`. Só vão para `agentes/` quando o código da onda 1 ler o cabeçalho novo | roteiro `guia-e-exemplares.js` |
 
-- Os roteiros são scripts da ferramenta Workflow do Claude Code: dá para passar o arquivo em `scriptPath`, tirando da
-  lista o que já está pronto.
-- **O limite de uso de 5 horas da conta estava em 83% às 14h25** (renova às 18h10). Se os agentes pararam no meio, foi
-  por isso: retomar pelos arquivos que faltam.
-- **Em commit na `main` local, sem push:** `3536cda` (skills de terceiros) e `01f438c` (documentos, estudos e handoff).
+- Roteiros em `docs/estudos/especialistas-2026-12/roteiros/`: scripts da ferramenta Workflow. Passe o arquivo em `scriptPath`, tirando o que já está
+  pronto. `onda-0.js` e `guia-e-exemplares.js` ainda não estão em commit.
+- **Pausa não é travamento.** O limite de 5 horas acabou às 14h26 e renovou às 18h10; os agentes esperaram e continuaram
+  sozinhos. Ritmo: uma janela de 5 horas dá cerca de 1 hora com 14 agentes; a semana estava em 20% às 18h13.
+- `main` local à frente de `origin/main`, sem push.
 
 ## Estado do código
 
-Conferido em 24/12/2026. Nenhum código mudou depois de `d9c2c39`; só documentos.
-
-- `test/conversa-falhas.test.ts`, sozinho: 24 passam, 0 falham.
-- `npm test` completo **não passou limpo** (936 testes, 25 falhas, com cerca de 20 agentes rodando na máquina; o
-  handoff registra 935 de 936 com a máquina livre): falha `HTTP: restaurar snapshot pela rota` em
-  `test/projetos-recursos.test.ts` (esperava 200, veio 409). Falhou de novo rodando só esse arquivo (11 passam,
-  1 falha). Causa não investigada. O teste demorou 24 s, com agentes rodando na máquina: pode ser lentidão, mas isso
-  não foi verificado. Repetir com a máquina livre antes de começar a etapa A.
-- `npm run typecheck`: passa (24/12/2026, 13h58).
-- As 25 falhas eram de máquina cheia: rodando os dez arquivos um a um, 218 de 219 passam. A que sobra é `overhead da
-  decisão por chamada é pequeno` (`test/permissions.test.ts`), que mede tempo. A espera do teste de restaurar snapshot
-  passou de 15 s para 60 s. **Não há defeito conhecido na base.**
-
-Pendências que sobraram das correções (vêm do handoff, não conferidas no código):
-
-- O app não compara os testes com o estado de antes: o que já falhava aparece como "Testes falhando".
-- Fechar o app com uma pergunta aberta perde o trabalho que esperava; a resposta começa outro, com tetos novos (etapa B).
-- Só a reserva do Revisor mudou para o nível pesado; os outros especialistas usam o leve como reserva.
-- O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
+- Base antes da onda 0: `npm run typecheck` passava (13h58). `npm test` com a máquina cheia: 936 testes, 25 falhas;
+  rodando os dez arquivos com falha um a um, 218 de 219 passam. A que sobra mede tempo (`test/permissions.test.ts`,
+  `overhead da decisão por chamada é pequeno`). A espera do teste de restaurar snapshot passou de 15 s para 60 s.
+  **Não há defeito conhecido na base.** A suíte inteira não foi repetida com a máquina livre.
+- As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`, `test/conversa-falhas.test.ts`): não refazer.
+- Pendências das correções (vêm do handoff, não conferidas no código): testes não são comparados com o estado de antes;
+  fechar o app com pergunta aberta perde o trabalho em espera; só o Revisor tem reserva no nível pesado; o ajuste no
+  parecer das bancadas (`src/core/session.ts`) não tem teste.
 
 ## Estado das etapas
 
-| Etapa | Estado | Onde |
-|---|---|---|
-| Pesquisa por área e de prompts | em andamento | `docs/estudos/especialistas-2026-12/` |
-| Skills externas | **trazidas**: 12 repositórios, 40 entradas, sem alteração, com licença, commit, hash e aviso. Falta o app saber abri-las (`usar_skill`) | `agentes/skills-externas/manifesto.json`; `node scripts/skills-externas.mjs conferir`; vereditos em `docs/estudos/especialistas-2026-12/repos/vereditos.json` |
-| Catálogo de MCPs | a fazer, a partir de `mcps.md` | `agentes/mcp/catalogo.yaml` |
-| Prompts do Chefe e dos especialistas | a fazer (o desenho está no PLANO-ESPECIALISTAS; `agentes/` segue como antes) | `agentes/` |
-| A. Base | a fazer. As **nove** falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas em `d9c2c39` (adiantam partes de A, C, D, E e F): não refazer, olhar o código antes | `test/conversa-falhas.test.ts` |
-| B. Registro | a fazer | |
-| C. Limite mensal | a fazer | |
-| D. Níveis Baixo e Médio | a fazer | |
-| E. Revisão (Alto) | a fazer | |
-| Análise de imagem e captura de tela | a fazer | |
-| F. Extra | a fazer | |
-| G. Máximo e ultracode de leitura | a fazer | |
-| H. Paralelo com cópia isolada | só se a medição mandar | |
+As ondas e tarefas estão no [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md), seção 6 (primeira versão:
+a numeração pode mudar na versão final). As listas de arquivos das tarefas de uma onda não se cruzam.
+
+| Onda | O que entrega | Etapas | Prompts nesta onda | Estado |
+|---|---|---|---|---|
+| 0 (T0.1, T0.2) | código dividido, nada muda na tela | A | | **em andamento** |
+| 1 (T1.1 a T1.13) | peças soltas: limite mensal, registro, cabeçalho novo, skills, MCP, imagem | A, B, C | | a fazer |
+| 2 (T2.1 a T2.5) | **Baixo e Médio** | D | T2.5: Chefe e quem só lê | a fazer |
+| 3 (T3.1 a T3.8) | peças de revisão, contrato, web, tela e MCP | E, F | T3.7 e T3.8: quem revisa, constrói e planeja | a fazer |
+| 4 (T4.1 a T4.3) | **Alto e Extra** | E, F | | a fazer |
+| 5 (T5.1 a T5.4) | peças do Máximo e do ultracode | G | T5.3: textos do Máximo | a fazer |
+| 6 (T6.1 a T6.3) | **Máximo** e ultracode de leitura | G | | a fazer |
+| 7 (T7.1 a T7.3) | cenários de ponta a ponta, documentação, instalador | | | a fazer |
+| fora das ondas | H: paralelo com cópia isolada | H | | só se a medição mandar |
+
+Skills de terceiros: **trazidas** (`3536cda`), 12 repositórios, 40 entradas, em `agentes/skills-externas/`;
+`node scripts/skills-externas.mjs conferir` passou. Falta o app saber abri-las. Ficaram de fora: `shader-extract` e
+`web-shader-extractor` (mandam extrair chave de API de site alheio), os 50 DESIGN.md Pro e os componentes do React Bits
+(a licença proíbe redistribuir) e o AnyMachine (sem skill). Do taste-skill, imagens, vídeos e fontes não vieram.
 
 ## Relatórios e documentos
 
 | Documento | Para quê |
 |---|---|
 | [PLANO-NIVEIS.md](PLANO-NIVEIS.md) | cinco níveis; manda na ordem A a H |
+| [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md) | o que programar: ondas 0 a 7 e tarefas. É o guia do código |
 | [PLANO-ESPECIALISTAS.md](PLANO-ESPECIALISTAS.md) | quem são os especialistas, formato dos prompts, guias, MCPs e análise de imagem |
 | [PLANO-AMBIENTE-AGENTICO.md](PLANO-AMBIENTE-AGENTICO.md) | ambiente e ferramentas (etapas F0 a F5) |
 | [PLANO-AMBIENTE-AGENTICO-PROMPTS.md](PLANO-AMBIENTE-AGENTICO-PROMPTS.md) | textos de partida dos prompts |
 | [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md) | desenho de base do chat |
 | [estudos/niveis-2026-12/](estudos/niveis-2026-12/) | evidências e conta de custo dos níveis |
+| [orquestracao.md](estudos/especialistas-2026-12/orquestracao.md) | como o Chefe delega |
+| [prompts-sistema.md](estudos/especialistas-2026-12/prompts-sistema.md) | como escrever prompts de sistema |
+| [estudos/especialistas-2026-12/](estudos/especialistas-2026-12/) | um relatório por área; roteiros em `roteiros/` |
 | [prompts-gemini.md](estudos/especialistas-2026-12/prompts-gemini.md) | como escrever prompt para o Gemini (Chefe) |
 | [prompts-claude-e-outros.md](estudos/especialistas-2026-12/prompts-claude-e-outros.md) | como escrever prompt para os modelos dos especialistas |
 | [../handoff-2026-12-24/LEIA-PRIMEIRO.md](../handoff-2026-12-24/LEIA-PRIMEIRO.md) | entrega anterior, com as respostas preenchidas. Os planos dessa pasta são cópias: vale `docs/`, e para retomar vale a mensagem deste documento |
@@ -148,3 +151,6 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   e o `web-shader-extractor` (mandam extrair chave de API de site de terceiro), os 50 DESIGN.md Pro e os componentes do
   React Bits (a licença proíbe redistribuir) e o AnyMachine (não tem skill). Do taste-skill vieram texto e código; as
   imagens, os vídeos e as fontes (87 MB) não.
+- **24/12/2026, terceiro marco (18h17)** Pausa pelo limite de 5 horas, das 14h26 às 18h10. Pesquisa: 16 de 22
+  (último commit: `a43741b`). Plano de implementação em primeira versão. Começaram a onda 0 e a escrita dos prompts.
+  Falta: terminar e testar a onda 0, fechar a pesquisa e a conferência, versão final do plano.
