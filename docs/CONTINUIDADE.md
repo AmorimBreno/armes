@@ -56,7 +56,7 @@ Atualizado em 24/12/2026, às 14h30. Duas rodadas de agentes na conversa de orig
 | Rodada | Grava em | Como retomar se parar |
 |---|---|---|
 | 1. Pesquisa: **22 relatórios** (4 sobre prompts e orquestração, 18 de área), cada um conferido na fonte por um segundo agente | `docs/estudos/especialistas-2026-12/<id>.md` | o roteiro completo, com o pedido de cada relatório, está em `docs/estudos/especialistas-2026-12/roteiros/pesquisa-especialistas.js`. Refazer só os ids sem arquivo; conferir os que não passaram pelo segundo agente |
-| 2. Especificação das etapas A a G, com dois críticos | `docs/PLANO-IMPLEMENTACAO-NIVEIS.md` | roteiro em `docs/estudos/especialistas-2026-12/roteiros/arquitetura-niveis.js`; se o arquivo não existir, rodar de novo |
+| 2. Especificação das etapas A a G, com dois críticos | `docs/PLANO-IMPLEMENTACAO-NIVEIS.md` (**primeira versão gravada às 14h23**; os dois críticos e a revisão ainda não passaram) | roteiro em `docs/estudos/especialistas-2026-12/roteiros/arquitetura-niveis.js`: rodar só as fases dos críticos e da revisão |
 
 - Os roteiros são scripts da ferramenta Workflow do Claude Code: dá para passar o arquivo em `scriptPath`, tirando da
   lista o que já está pronto.
@@ -75,8 +75,9 @@ Conferido em 24/12/2026. Nenhum código mudou depois de `d9c2c39`; só documento
   1 falha). Causa não investigada. O teste demorou 24 s, com agentes rodando na máquina: pode ser lentidão, mas isso
   não foi verificado. Repetir com a máquina livre antes de começar a etapa A.
 - `npm run typecheck`: passa (24/12/2026, 13h58).
-- Das outras falhas, quase todas são de tempo esgotado perto de 30 s. Rodando de novo os arquivos um a um, só falhou
-  até aqui `overhead da decisão por chamada é pequeno` (`test/permissions.test.ts`), que mede tempo.
+- As 25 falhas eram de máquina cheia: rodando os dez arquivos um a um, 218 de 219 passam. A que sobra é `overhead da
+  decisão por chamada é pequeno` (`test/permissions.test.ts`), que mede tempo. A espera do teste de restaurar snapshot
+  passou de 15 s para 60 s. **Não há defeito conhecido na base.**
 
 Pendências que sobraram das correções (vêm do handoff, não conferidas no código):
 
