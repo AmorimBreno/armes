@@ -51,7 +51,8 @@ Regras que valem para quem retomar:
 
 ## Em andamento agora
 
-Atualizado em 24/12/2026, às 19h30, já na segunda conta.
+Atualizado em 24/12/2026, às 20h35, já na segunda conta. O limite de 5 horas parou os 25 agentes no meio; os 17 de código foram
+retomados às 20h30 com o que já tinham gravado, e os 8 de texto entram conforme aqueles terminam.
 
 **Próximo passo:** `git status` e `git log`. O que estiver sem commit é das tarefas marcadas como "rodando" abaixo: conferir cada uma
 com o teste dela (`test/<nome>.test.ts`, citado no plano), completar o que faltar e fazer commit da onda.
@@ -61,7 +62,7 @@ com o teste dela (`test/<nome>.test.ts`, citado no plano), completar o que falta
 | Onda 0 | **pronta** (`0df161a`): módulos divididos e todos os contratos da seção 2 escritos em `tipos.ts` e `conta-mes.ts` | |
 | Onda 1 (T1.1 a T1.14) | rodando, um agente por tarefa ou par de tarefas | tarefa sem arquivo ou com teste vermelho: refazer pelo plano |
 | Adiantadas, por não dependerem da conversa: T2.4 e T2.6; T3.2 a T3.6; T5.1, T5.2 e T5.4 | rodando | igual |
-| Textos (T2.5, T3.7, T3.8, T5.3) | rodando, oito redatores por área; gravam em `docs/estudos/especialistas-2026-12/textos/` e conferem a pesquisa que ainda não tinha segunda leitura | mover para `agentes/` quando a T1.6 estiver pronta |
+| Textos (T2.5, T3.7, T3.8, T5.3) | **parada antes de escrever**: nenhum texto novo gravado. Oito redatores por área gravam em `docs/estudos/especialistas-2026-12/textos/` e conferem a pesquisa que ainda não tinha segunda leitura | mover para `agentes/` quando a T1.6 estiver pronta |
 | Depois | T2.1a → T2.1b → T2.1c em fila, com T2.2 e T2.3 ao lado; T3.1; T4.1 a T4.3; T6.1 a T6.3; T7.1 a T7.3 | |
 
 - Regras que todo agente recebe: `docs/estudos/especialistas-2026-12/roteiros/regras-codigo.md` e `regras-texto.md` (os roteiros .js da
