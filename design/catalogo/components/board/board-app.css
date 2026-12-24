@@ -52,11 +52,17 @@
 .bf-sub .bf-vp { border-radius: var(--r-sheet); }
 
 /* Dica do quadro vazio */
-.bf-hint { position: absolute; left: 50%; top: 36%; translate: -50% -50%; display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; color: var(--ink-3); font-size: var(--fs-14); pointer-events: none; transition: opacity var(--dur-2) var(--ease-out); }
+/* com o chat aberto o JS põe left e max-width no meio da área livre ao lado dele (width: max-content para não encolher pela metade da janela) */
+.bf-hint { position: absolute; left: 50%; top: 36%; translate: -50% -50%; width: max-content; box-sizing: border-box; display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; color: var(--ink-3); font-size: var(--fs-14); pointer-events: none; transition: opacity var(--dur-2) var(--ease-out); }
 .bf-hint[hidden] { display: none; }
 .bf-hint__ic { width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--r-card); background: var(--surface); color: var(--ink-2); box-shadow: var(--e1); }
 .bf-hint b { font: 600 var(--fs-20)/1.2 var(--font-display); letter-spacing: var(--track-display); color: var(--ink); }
 .bf-hint p { max-width: 36ch; }
+.bf-hint.is-narrow { padding: var(--s-4); }
+.bf-hint.is-narrow p { display: none; }
+.bf-hint.is-tiny { visibility: hidden; }   /* faixa ao lado do chat estreita demais até para o título: não quebra "Quadro / vazio" */
+/* chat empilhado (faixa ao lado dele estreita demais): barra e vista ficam embaixo, na largura toda; o minimapa não cabe e some */
+.bf-win.is-stack .bf-map { display: none; }
 
 /* Laço de seleção */
 .bf-lasso { position: absolute; left: 0; top: 0; z-index: 3; border-radius: var(--r-control); background: color-mix(in srgb, var(--a-blue) 10%, transparent); outline: 1.5px solid var(--a-blue); pointer-events: none; }
@@ -65,6 +71,11 @@
 .bt-i { width: 24px; height: 24px; flex: none; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
 .bt-dock { position: absolute; z-index: 7; left: 50%; bottom: var(--s-5); transform: translateX(calc(-50% + var(--dx, 0px))); transition: transform var(--dur-3) var(--ease-out); }
 .bt-dock.is-tight { --bt-btn: 40px; }
+.bt-dock.is-tighter { --bt-btn: 36px; }
+/* chat aberto num cartão estreito: a barra quebra em linhas (a largura vem do JS, com o mesmo número de botões por linha) */
+.bt-dock.is-wrap .bt-central { flex-wrap: wrap; justify-content: center; row-gap: 4px; border-radius: var(--r-card); }
+.bt-dock.is-wrap .bt-gap { display: none; }
+.bt-props.is-wrap { flex-wrap: wrap; width: max-content; row-gap: 4px; border-radius: var(--r-card); }
 /* a 1ª medida e o redimensionar da janela posicionam sem animar */
 .bf-win.is-snap :is(.bt-dock, .bf-view, .bf-map) { transition: none; }
 .bt-pill { display: flex; align-items: center; gap: 4px; padding: var(--bt-pad); background: var(--tool-bg); border-radius: var(--r-chip); box-shadow: var(--e3); }
@@ -170,12 +181,19 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-crumb.is-cur { color: var(--ink); font-weight: 500; }
 .bf-sep { display: inline-grid; color: var(--ink-3); }
 .bf-crumbs[hidden], .bf-crumbs [hidden] { display: none; }
+.bf-crumbs.is-drop-target { outline: 2px solid var(--a-blue); outline-offset: 2px; color: var(--ink); }
+.bf-name { height: 36px; width: 220px; max-width: 40vw; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font: inherit; font-size: var(--fs-14); font-weight: 500; }
+.bf-name:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .bf-win :is(.bf-crumb, .bf-back, .bf-handle, .bf-zbtn):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ── Popovers (chat) ── */
 
 /* ── Aviso curto ── */
 .bf-toast { position: absolute; left: 50%; top: calc(var(--s-4) + 44px + var(--s-3)); z-index: 10; translate: -50% -6px; max-width: calc(100% - 48px); padding: var(--s-2) var(--s-4); border-radius: var(--r-chip); background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); box-shadow: var(--e2); opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+.bf-toast.has-act { display: flex; align-items: center; gap: var(--s-3); padding-right: var(--s-2); }
+.bf-toast__b { height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.bf-toast__b:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.bf-toast__b:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .bf-toast.is-on { opacity: 1; visibility: visible; translate: -50% 0; transition-delay: 0s; }
 
 /* ── Chat (mock) com chip de contexto ── */
@@ -202,6 +220,10 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-zsep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
 .bf-map { position: absolute; right: var(--s-4); bottom: calc(var(--s-4) + 44px + var(--s-3)); z-index: 6; width: 168px; height: 104px; border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e2); overflow: hidden; cursor: pointer; translate: 0 calc(-1 * var(--bf-lift, 0px)); transition: translate var(--dur-3) var(--ease-out); }
 .bf-map[hidden] { display: none; }
+/* propriedades à vista em cima da barra e sob o painel de vista erguido: painel e minimapa sobem mais (--bf-lift-p vem do JS) */
+.bf-win:has(.bt-props.is-above:not([data-empty="true"])) :is(.bf-view, .bf-map) { translate: 0 calc(-1 * (var(--bf-lift, 0px) + var(--bf-lift-p, 0px))); }
+/* erguidos, painel e minimapa ficam no caminho do menu de uma propriedade: somem enquanto ele está aberto */
+.bf-win.is-raised:has(.bt-props [aria-expanded="true"]) :is(.bf-view, .bf-map) { opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
 .bf-map__c { position: absolute; left: 0; top: 0; width: 168px; height: 104px; color: var(--ink-3); pointer-events: none; }
 .bf-map i { position: absolute; left: 0; top: 0; border-radius: 2px; background: var(--ink-3); opacity: .7; will-change: transform; pointer-events: none; }
 .bf-map i.is-view { background: color-mix(in srgb, var(--a-blue) 16%, transparent); outline: 1.5px solid var(--a-blue); opacity: 1; border-radius: 3px; }

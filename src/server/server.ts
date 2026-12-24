@@ -60,6 +60,10 @@ export interface ServerOptions {
    * `tecnicas/` (técnicas do usuário). No app de desktop é o userData (a pasta do armes.db).
    */
   dataDir?: string;
+  /** especialistas do chat simples (padrão: ARMES_AGENTES_DIR ou agentes/ do repositório) */
+  agentesDir?: string;
+  /** modo dos projetos novos quando o pedido não diz (padrão: ARMES_MODO_PADRAO ou bancadas) */
+  modoPadrao?: "conversa" | "bancadas";
 }
 
 export interface RunningServer {
@@ -170,6 +174,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
     userBancadasDir: resolve(dataDir, "bancadas"),
+    agentesDir: resolve(opts.agentesDir ?? process.env.ARMES_AGENTES_DIR ?? resolve(ROOT, "agentes")),
+    userAgentesDir: resolve(dataDir, "agentes"),
+    ...((opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) === "conversa" || (opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) === "bancadas"
+      ? { modoPadrao: (opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) as "conversa" | "bancadas" }
+      : {}),
     propostasFile: resolve(dataDir, "propostas.json"),
     artefatosGlobaisDir: resolve(dataDir, "artefatos-globais"),
     chatWorkflow: loadGraphFile(resolve(ROOT, opts.projectWorkflow ?? process.env.ARMES_PROJECT_WORKFLOW ?? "workflows/plan-and-build.yaml")),
@@ -384,7 +393,22 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       json(res, 200, projects.atualizarDecisao(pidDec, did, await body()));
       return true;
     }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
+    const agMatch = p.match(/^\/api\/projects\/([^/]+)\/agentes\/([^/]+)\/parar$/);
+    if (agMatch) {
+      // chat simples: para um especialista (o principal e os outros seguem)
+      only("POST");
+      let pidAg: string;
+      let aid: string;
+      try {
+        pidAg = decodeURIComponent(agMatch[1]);
+        aid = decodeURIComponent(agMatch[2]);
+      } catch {
+        throw new HttpError(400, "id inválido");
+      }
+      json(res, 200, projects.pararAgente(pidAg, aid));
+      return true;
+    }
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|delegacoes|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
     let bid: string | undefined;
@@ -441,7 +465,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         {
           exigeModelo();
           const b = await body();
-          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos));
+          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos, b.modelo, b.esforco));
         }
         return true;
       case "decision":
@@ -451,6 +475,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       case "stop":
         only("POST");
         json(res, 200, projects.stop(id));
+        return true;
+      case "delegacoes":
+        // chat simples: árvore das delegações por mensagem (quem chamou quem, entregas, gasto e disparos)
+        only("GET");
+        json(res, 200, projects.delegacoes(id, url.searchParams.get("limite") ?? undefined));
         return true;
       case "resumo":
         // resumo de estado do chefe do projeto (derivado, sem custo de modelo)

@@ -92,10 +92,20 @@ test("registro: ponto de extensão por tipo (registrarTipo) sem mexer no carrega
 test("catálogo de modelos: vem da tabela de preços do provedor principal, com preço por 1M e nível sugerido", () => {
   const cat = catalogoModelos(loadConfig(), basePriceTable());
   const opus = cat.find((m) => m.id === "anthropic/claude-opus-5.5")!;
-  assert.deepEqual(opus, { id: "anthropic/claude-opus-5.5", nome: "Claude Opus 5.5", entrada: 4, saida: 20, nivelSugerido: "heavy" });
+  assert.deepEqual(opus, { id: "anthropic/claude-opus-5.5", nome: "Claude Opus 5.5", entrada: 4, saida: 20, cache: 0.2, nivelSugerido: "heavy" });
   assert.equal(cat.find((m) => m.id === "anthropic/claude-haiku-5.5")?.nivelSugerido, "light");
   assert.equal(cat.find((m) => m.id === "deepseek/deepseek-v4.1-flash")?.nivelSugerido, "light");
   assert.equal(nomeDoModelo("claude-opus-5-5"), "Claude Opus 5.5");
+  // grafia oficial: GPT com hífen, série o em minúsculas, siglas e marcas como a casa escreve
+  assert.equal(nomeDoModelo("openai/gpt-5.5"), "GPT-5.5");
+  assert.equal(nomeDoModelo("openrouter/openai/gpt-5.2-codex"), "GPT-5.2 Codex");
+  assert.equal(nomeDoModelo("openai/gpt-6-sol"), "GPT-6 Sol");
+  assert.equal(nomeDoModelo("openai/gpt-5-mini"), "GPT-5 Mini");
+  assert.equal(nomeDoModelo("openai/o3"), "o3");
+  assert.equal(nomeDoModelo("openai/o4-mini"), "o4-mini");
+  assert.equal(nomeDoModelo("deepseek/deepseek-v4.1-flash"), "DeepSeek V4.1 Flash");
+  assert.equal(nomeDoModelo("google/gemini-3.1-pro-preview"), "Gemini 3.1 Pro Preview");
+  assert.equal(nomeDoModelo("anthropic/claude-sonnet-4-20250514"), "Claude Sonnet 4 20250514");
 });
 
 test("config.json: escrita atômica, relida na subida; modelo fora do catálogo é recusado (API) ou descartado com aviso (arquivo)", () => {

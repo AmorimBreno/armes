@@ -77,6 +77,9 @@ html, body { height: 100%; overflow: hidden; }
 .acts button:hover { background: var(--surface-3); }
 .acts .is-primary { background: var(--ink); color: var(--ink-inverse); }
 .acts .is-primary:hover { background: var(--ink); }
+/* desligado (ex.: "Excluir de vez" antes de digitar o nome) parece desligado */
+.acts button:disabled { opacity: .4; cursor: not-allowed; }
+.acts button:not(.is-primary):disabled:hover { background: var(--surface-2); }
 .danger { display: grid; gap: var(--s-3); padding-top: var(--s-3); }
 .danger span { font-size: var(--fs-14); color: var(--ink-2); }
 .danger { user-select: none; }   /* cliques repetidos nos botões não selecionam o texto do aviso */
@@ -302,15 +305,15 @@ html, body { height: 100%; overflow: hidden; }
 .bpick__tx small { color: var(--ink-3); font-size: var(--fs-12); overflow-wrap: anywhere; }
 .bpick__new { display: inline-flex; align-items: center; gap: var(--s-2); justify-self: start; height: 36px; padding: 0 var(--s-4); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 500 var(--fs-14)/1 var(--font-ui); cursor: pointer; }
 .bpick__new:hover { background: var(--surface-2); color: var(--ink); }
-/* Novo projeto, passo 3: duas colunas. Esquerda: tipo, nome e resumo. Direita: bancadas iniciais, uma coluna só */
+/* Novo projeto, passo 2: duas colunas. Esquerda: nome, plataformas e verificação. Direita: como o chat trabalha e, com Bancadas, as bancadas iniciais
+   (a lista cresce com o passo; quem rola é o miolo do cartão, ver "#/new, passos 1 e 2" mais abaixo) */
 .sum { width: min(900px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-6); align-items: start; }
 .sum__col { display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
-.sum > .sum__row:has(.bpick-wrap) { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
+.sum .sum__row:has(.bpick-wrap) { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
 .sum > p { grid-column: 1 / -1; }
-.bpick { grid-template-columns: 1fr; max-height: 400px; overflow: auto; padding-right: var(--s-1); }
+.bpick { grid-template-columns: 1fr; }
 .bpick__msg, .bpick__new { grid-column: auto; }
 .bpick__tx small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-@media (max-width: 760px) { .sum { grid-template-columns: 1fr; } }
 
 /* criação evolutiva multiplataforma + verificação inicial + editor de plataformas no popover */
 .formcol--wide { width: min(760px, 100%); }
@@ -353,3 +356,62 @@ html, body { height: 100%; overflow: hidden; }
 .of-card__err { margin: 0; color: var(--err, #c43); font-size: var(--t-sm); }
 .of-card__acts { display: flex; gap: var(--s-2); align-items: center; }
 
+
+/* ───────── barra de cima ─────────
+   Sobrepõe sidebar.css (`.app.has-sb .top`, colunas iguais; por isso o #app no seletor): a coluna da direita nunca fica menor que os botões dela. */
+#app .screen .top { grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
+/* barra do projeto (rodada 6): uma linha nome | Chat | Whiteboard | botões. O nome usa todo o espaço livre e só ele encolhe;
+   a margem do seletor (--c-ml, calculada por fitTop() em app.js) o põe no centro quando cabe, senão ele encosta à direita do nome */
+#app .screen .top.top--pj { display: flex; }
+.top--pj > .top__l { flex: 0 1 auto; }
+.top--pj > .pj-mode { flex: none; margin-left: var(--c-ml, 0px); }
+.top--pj > .top__r { flex: none; margin-left: auto; }
+.top--pj #p-name { max-width: none; }
+/* no cartão (mesma cor das pílulas), principalmente no escuro, a sombra some: uma linha fina separa as pílulas do fundo */
+.app.has-sb .top :is(.pj-name, .pj-mode, .pj-panel, .pj-back, .pj-cbtn, .usage__btn, .dr-id, .fpill, .ico-btn) { box-shadow: var(--e2), 0 0 0 1px var(--line); }
+.app.has-sb .top :is(.pj-name, .pj-panel, .pj-back, .pj-cbtn, .usage__btn, .fpill, .ico-btn):hover { box-shadow: var(--e3), 0 0 0 1px var(--line); }
+/* as mensagens do chat do projeto somem num esmaecido logo abaixo da barra de cima, em vez de aparecer cortadas entre os botões */
+.app .pbody--chat .cv-col--chat::after { content: ""; position: absolute; z-index: 3; top: 0; left: 0; right: var(--s-3); height: var(--s-5); background: linear-gradient(var(--surface), color-mix(in srgb, var(--surface) 0%, transparent)); pointer-events: none; }
+
+/* ───────── #/new (rodada 2) ─────────
+   A barra de cima (Cancelar) fica fora da área que rola: nada passa por baixo dela. Só o passo de agora ocupa o cartão
+   (antes o passo 2 herdava a altura do passo 1 e ficava com um vazio em cima). */
+.app[data-route="new"] .nw { top: 76px; padding-top: var(--s-2); }
+.nstep:not(.is-on):not(.is-out) { display: none; }
+#cancel[hidden] { display: none; }
+
+/* balão do projeto: as caixas de plataforma em linha (vence `.info label`, que é grade); a área de arquivar/excluir some vazia */
+.info .info-plat { display: inline-flex; }
+#i-danger:not(:has(> :not([hidden]))) { display: none; }
+.of-card__err a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* configurações: aviso de conexão e respiro menor nas laterais quando o cartão é estreito (as abas cabem numa linha) */
+.st-conn { margin: 0; }
+@media (max-width: 1100px) { .app .scroller { padding-inline: var(--s-6); } }
+/* #/new, passos 1 e 2 (rodada 6): o cartão nunca passa da tela. Ele vai no máximo até a altura disponível; dentro dele só o miolo
+   do passo (.nstep__body) rola, e o rodapé (Continuar / Voltar e Criar projeto) fica fora dessa rolagem, embaixo, sem cobrir nada.
+   Uma rolagem só: a lista de bancadas cresce com o miolo, sem caixa própria. */
+.app[data-route="new"] .nw { overflow: hidden; padding-bottom: var(--s-5); }
+.flowcard { max-height: 100%; grid-template-rows: minmax(0, 1fr); container: nwcard / inline-size; }
+.nstep[data-step="1"], .nstep[data-step="2"] { min-height: 0; grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; gap: 0; padding: 0; }
+.nstep__body { min-height: 0; width: 100%; overflow: auto; overscroll-behavior: contain; display: grid; justify-items: center; align-content: start; gap: var(--s-6); padding: var(--s-5) var(--s-4) var(--s-4); }
+.nstep[data-step="2"] > .nstep__body { align-content: safe center; }
+.nstep > .actions { justify-self: stretch; padding-top: var(--s-4); box-shadow: 0 -1px 0 var(--line); }
+.nstep > .banner { margin-top: var(--s-3); }
+@media (max-height: 940px) { .nstep__body { gap: var(--s-4); padding: var(--s-3) var(--s-4); } }
+/* resumo do passo 2: duas colunas só com cartão largo; abaixo de ~1000 px de cartão vira uma coluna (as opções não ficam espremidas) */
+@container nwcard (max-width: 940px) { .sum { width: min(620px, 100%); grid-template-columns: minmax(0, 1fr); } }
+/* pasta aberta: enquanto o cartão "Confiar nesta pasta?" espera resposta no chat, ele é o único caminho; a faixa de cima
+   (chat-view.js) só aparece depois, se você escolheu "Manter só leitura", para confiar mais tarde */
+.cv-col--chat:has(.gask [data-act="Confiar nesta pasta"]) > .cv-trust { display: none; }
+/* projeto arquivado ou excluído fora desta janela (app.js, sumiuProjeto): a tela fica parada sob um aviso curto */
+.pj-gone { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--s-6); background: color-mix(in srgb, var(--surface) 72%, transparent); backdrop-filter: blur(2px); animation: ap-in var(--dur-2) var(--ease-out) both; }
+.pj-gone__card { width: min(440px, 100%); display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3), 0 0 0 1px var(--line); }
+.pj-gone__ico { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2); }
+.pj-gone__card h2 { margin: 0; font-size: var(--fs-20); }
+.pj-gone__card p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); max-width: 40ch; }
+.pj-gone__err { color: var(--st-error-fg) !important; }
+.pj-gone__err[hidden] { display: none; }
+.pj-gone__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); margin-top: var(--s-2); }
+.pj-gone__acts .fpill { box-shadow: var(--e2), 0 0 0 1px var(--line); }
+@media (prefers-reduced-motion: reduce) { .pj-gone { animation: none; } }

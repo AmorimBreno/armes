@@ -30,7 +30,8 @@
   const okObj = (o) => obj(o) && obj(o.p) && obj(o.g0) && num(o.dx) && num(o.dy) && num(o.p.width) && COLORS.indexOf(o.p.color) > -1
     && (o.type === "pencil" ? Array.isArray(o.pts) && o.pts.length > 0 && o.pts.every((p) => Array.isArray(p) && num(p[0]) && num(p[1]))
       : o.type === "shape" && SHAPES.indexOf(o.p.shape) > -1 && num(o.g0.x0) && num(o.g0.y0) && num(o.g0.x1) && num(o.g0.y1));
-  const okFolder = (f) => obj(f) && typeof f.id === "string" && typeof f.titulo === "string" && num(f.sw) && num(f.bx) && num(f.by) && Array.isArray(f.items) && f.items.every(okItem);
+  const okFolder = (f) => obj(f) && typeof f.id === "string" && typeof f.titulo === "string" && num(f.sw) && num(f.bx) && num(f.by) && Array.isArray(f.items) && f.items.every(okItem)
+    && (f.objs === undefined || (Array.isArray(f.objs) && f.objs.every(okObj)));
   function validBoard(b) {
     return obj(b) && b.v === 1 && obj(b.n) && num(b.n.idN) && num(b.n.folderN) && num(b.n.objN) && obj(b.n.cnt)
       && obj(b.pan) && num(b.pan.x) && num(b.pan.y) && num(b.z) && b.z > 0

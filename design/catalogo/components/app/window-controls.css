@@ -8,3 +8,5 @@
 .wc__b:hover { background: var(--surface-2); }
 .wc__b--x:hover { background: #d92d20; color: #fff; }
 .wc__b:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* com a barra lateral, a tela é um cartão a 8 px da borda: a reserva para os botões da janela é só a largura deles (sem a margem de fora) */
+.has-wc .app.has-sb .top { right: var(--wc-w); }

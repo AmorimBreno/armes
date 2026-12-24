@@ -142,6 +142,26 @@ test("chat global em demo: lista os projetos, consulta o chefe pelo resumo e res
   m.close();
 });
 
+test("chat global: projeto de chat simples é descrito pelo chat (parado, tarefas), não por bancadas", async () => {
+  const { m } = setup();
+  m.create({ name: "Diário simples", kind: "web", modo: "conversa" });
+  m.create({ name: "Loja da Ana", kind: "web" });
+  const cartao = m.global.view().projetos.find((x) => x.nome === "Diário simples")!;
+  assert.deepEqual(cartao.conversa, { ocupada: false, tarefas: 0, feitas: 0, especialistas: 0 });
+  const tools = new Map(m.global.ferramentas().map((f) => [f.nome, f]));
+  const lista = await tools.get("listar_projetos")!.run({});
+  const linha = lista.split("\n").find((l) => l.includes("Diário simples"))!;
+  assert.match(linha, /parado, esperando um pedido/);
+  assert.doesNotMatch(linha, /bancada|em andamento/);
+  assert.match(lista.split("\n").find((l) => l.includes("Loja da Ana"))!, /\d+ bancadas/);
+  m.global.send("como estão os projetos?");
+  await idle(m);
+  const last = m.global.messages().at(-1)!;
+  assert.doesNotMatch(last.t, /0 bancadas|Chefe: /);
+  assert.match(await tools.get("consultar_chefe")!.run({ projeto: "Diário simples" }), /Chat: parado, esperando um pedido/);
+  m.close();
+});
+
 test("repassar ao chefe exige confirmação: sem ela nada chega ao projeto; Cancelar não repassa; Confirmar vira mensagem do chefe", async () => {
   const { m } = setup();
   const a = m.create({ name: "Loja da Ana", kind: "web" });

@@ -1,8 +1,10 @@
 /* Armes · ChatView: visão de chat do projeto. Chat do chefe no meio; o que se abre vira aba num painel à direita.
    Requer: shared/icons.js, harness/project-art.js, harness/harness.js (Hz), app/app-data.js (AppData).
    Opcionais (de outros módulos): GlobalChat, DiagramEmbed.
-   API: ChatView.mount(el, { projectId, chat }) -> { el, openTab(id), destroy(), chat }
-   ids de aba: 'summary' | 'tree' | 'd:<diagramId>' | 'b:<benchId>' | 'f:<caminho>' | 'a:<artefatoId>'. openTab também aceita um id de diagrama ou de bancada.
+   API: ChatView.mount(el, { projectId, chat, enxuto, onPanel }) -> { el, openTab(id), togglePanel(), panelOpen(), destroy(), chat }
+   enxuto (app com barra lateral): o chat não tem cabeçalho nem os atalhos Resumo, Decisões, Arquivos e Git; quem monta põe o botão
+   do painel onde quiser (togglePanel) e recebe onPanel({ open, n }). Os atalhos ficam no "+" da barra de abas do painel.
+   ids de aba: 'summary' | 'tree' | 'agents' (só no chat simples) | 'd:<diagramId>' | 'b:<benchId>' | 'f:<caminho>' | 'a:<artefatoId>'. openTab também aceita um id de diagrama ou de bancada.
    Escuta AppData: 'diagram' (abre/cria a aba), 'open-diagram' (foca a aba) e 'decision' (atualiza bancadas e decisões). */
 (function (g) {
   const { ico, esc, blobHTML, pill } = g.Hz;
@@ -84,9 +86,10 @@
     const sideId = uid("side");
     el.innerHTML = `
       <section class="cv-col cv-col--chat" aria-label="Chat com o chefe do projeto"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-trust" data-trust-bar hidden role="status"><span>Pasta existente em modo somente leitura. Confirme confiança para permitir edições e comandos.</span><button type="button" data-trust-ok>Confirmar confiança</button></div><div class="cv-chat" data-chat></div></section>
+      <div class="cv-veil" data-veil aria-hidden="true"></div>
       <div class="cv-split" role="separator" aria-orientation="vertical" aria-controls="${sideId}" aria-label="Largura do painel" tabindex="0" title="Arraste para mudar a largura do painel" data-split></div>
       <section class="cv-col cv-col--side" id="${sideId}" aria-label="Painel do projeto" data-side>
-        <div class="cv-tabsbar"><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do painel" data-tabs></div></div><button class="cv-hide" type="button" data-hide aria-label="Fechar o painel" title="Fechar o painel (as abas continuam abertas)">${ico("close", 16)}</button></div>
+        <div class="cv-tabsbar"><div class="cv-tabs-wrap" data-wrap><div class="cv-tabs" role="tablist" aria-label="Abas do painel" data-tabs></div></div><span class="cv-addw" data-morew hidden><button class="cv-hide" type="button" data-more aria-haspopup="menu" aria-expanded="false" aria-label="Todas as abas" title="Todas as abas (algumas não cabem na barra)">${ico("chevron-down", 16)}</button><span class="cv-addmenu cv-moremenu" role="menu" aria-label="Todas as abas" data-moremenu hidden></span></span><span class="cv-addw"><button class="cv-hide" type="button" data-add aria-haspopup="menu" aria-expanded="false" aria-label="Abrir no painel" title="Abrir no painel">${ico("plus", 16)}</button><span class="cv-addmenu" role="menu" aria-label="Abrir no painel" data-addmenu hidden><button type="button" role="menuitem" data-open="tree">${ico("folder", 16)}Arquivos</button>${P.modo === "conversa" ? `<button type="button" role="menuitem" data-open="agents">${ico("agent", 16)}Agentes</button>` : ""}<button type="button" role="menuitem" data-open="git">${ico("code", 16)}Git</button><button type="button" role="menuitem" data-open="summary">${ico("project", 16)}Resumo</button><button type="button" role="menuitem" data-open="decisions">${ico("list", 16)}Decisões</button></span></span><button class="cv-hide" type="button" data-hide aria-label="Fechar o painel" title="Fechar o painel (as abas continuam abertas)">${ico("close", 16)}</button></div>
         <div class="cv-panels" data-panels></div>
       </section>`;
     const $ = (s) => el.querySelector(s);
@@ -104,20 +107,38 @@
     function save() {
       if (booting || dead) return;
       const subs = {}; tabs.forEach((t) => { if (t.kind === "bench" && t.sub) subs[t.id] = t.sub; });
-      P._tabs = { open: tabs.map((t) => t.id), active, subs, seen: AD.allDiagrams(projectId).map((d) => d.id), tree: [...open], sel: selPath, panel: panelOpen, w: sideW };
+      P._tabs = { open: tabs.map((t) => t.id), active, subs, seen: AD.allDiagrams(projectId).map((d) => d.id), tree: [...open], sel: selPath, panel: panelOpen || autoHid, w: sideW };
     }
 
     /* ── painel da direita: some quando não há nada aberto; abre sozinho quando algo é aberto (aba nova ativa) ── */
     let panelOpen = false, sideW = saved && saved.w > 0 ? saved.w : 0;   // largura em px escolhida no divisor (0 = padrão do CSS)
-    const mq = g.matchMedia ? g.matchMedia("(max-width: 1099px)") : null;   // janela estreita: o painel passa por cima do chat
-    const narrow = () => !!(mq && mq.matches);
+    /* tela estreita: a visão (não a janela) tem menos de NARROW px, porque não cabem o chat (420) e o painel (420) lado a lado.
+       Conta a largura real: barra lateral fixa e o painel do Armes aberto estreitam a visão sem mudar a janela.
+       Estreita, o painel só abre por cima do chat a pedido; ao estreitar ele fecha sozinho (autoHid) e reabre quando o espaço volta. */
+    const NARROW = 860;
+    let isNarrow = false, autoHid = false, holdPanel = false, settleUntil = 0;
+    const narrow = () => isNarrow;
+    /* abrir o painel a pedido, com o Armes aberto e sem espaço para o chat (420 px) e o painel lado a lado: o Armes fecha,
+       como abrir o Armes fecha o painel. Vale o último que você abriu, e o chat do projeto continua à vista.
+       Em janela larga o Armes empurra a tela: se ao fechar ele o painel couber ao lado, o painel já abre como coluna
+       (sem passar por cima do chat enquanto a tela alarga). */
+    function makeRoom() {
+      const A = g.ArmesGlobal;
+      if (panelOpen || !narrow() || !A || !A.isOpen || !A.isOpen()) return;
+      const gp = document.getElementById("gp"), pushes = !!(g.matchMedia && g.matchMedia("(min-width: 1100px)").matches);
+      const gain = pushes && gp ? gp.getBoundingClientRect().width + 16 : 0;
+      A.close();
+      if (cvW() + gain >= NARROW) { isNarrow = false; el.classList.remove("is-narrow"); settleUntil = Date.now() + 500; later(onSize, 520); }
+    }
+    const cvW = () => el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || g.innerWidth;
     function applyW() {
       if (!sideW) { el.style.removeProperty("--cv-side"); return; }
-      const max = Math.max(360, el.clientWidth - 420);   // o chat nunca fica com menos de 420 px
+      const max = Math.max(360, el.clientWidth - 428);   // o chat nunca fica com menos de 420 px (+ o divisor)
       el.style.setProperty("--cv-side", Math.round(Math.max(360, Math.min(max, sideW))) + "px");
     }
     function showPanel(v, focus) {
       v = !!v && tabs.length > 0;
+      autoHid = false;   // abrir ou fechar de propósito vale mais que o fechamento automático
       const was = panelOpen; panelOpen = v;
       el.classList.toggle("has-side", v);
       sideEl.inert = !v; splitEl.hidden = !v;
@@ -126,9 +147,16 @@
         if (!reduce()) sideEl.animate([{ opacity: 0, transform: "translateX(var(--s-4))" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
         later(edges, 0);
       }
-      if (!v && was && focus) { const b = el.querySelector("[data-toggle]"); if (b) b.focus({ preventScroll: true }); }
+      if (!v && was && focus) focusToggle();
       if (v && focus) { const t = byId(active); if (t) tabBtn(t).focus({ preventScroll: true }); }
       save();
+    }
+    /* devolve o foco ao botão que abre o painel: o do chat ou, no modo enxuto, o da barra de cima do app (#panel-btn) */
+    function focusToggle() {
+      const vis = (b) => b && !b.hidden && b.offsetParent !== null;
+      const b = [el.querySelector("[data-toggle]"), document.getElementById("panel-btn"), el.querySelector(".cv-tools [data-open]")].find(vis);
+      if (b) b.focus({ preventScroll: true });
+      else { const c = el.querySelector("[data-chat] textarea"); if (c) c.focus({ preventScroll: true }); }
     }
     function syncTools() {
       el.querySelectorAll("[data-open]").forEach((b) => b.setAttribute("aria-pressed", String(panelOpen && active === b.dataset.open)));
@@ -140,6 +168,7 @@
       }
       const tb = el.querySelector("[data-trust-bar]");
       if (tb) tb.hidden = !(P && P.pastaExterna && P.pastaConfiavel === false);
+      if (opts.onPanel) { try { opts.onPanel({ open: panelOpen, n: tabs.length }); } catch (e) {} }
       const tg = el.querySelector("[data-toggle]"); if (!tg) return;
       const n = tabs.length;
       tg.hidden = !n;
@@ -156,13 +185,14 @@
       const c = opts.chat, box = $("[data-chat]");
       const GC = (c && typeof c.mount === "function") ? c : g.GlobalChat;
       if (c && c.el && typeof c.mount !== "function") { box.appendChild(c.el); chatApi = c; }
-      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId, noBlob: true }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
+      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId, noBlob: true, noHead: !!opts.enxuto }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
       else box.innerHTML = `<p class="cv-empty">O Armes ainda não está disponível.</p>`;
       /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
       const tools = document.createElement("div");
       tools.className = "cv-tools"; tools.setAttribute("role", "group"); tools.setAttribute("aria-label", "Abrir no painel da direita");
       /* Resumo | Decisões | Arquivos | Git num controle segmentado; o botão do painel fica à parte, só ícone, com a contagem de abas num selo */
       tools.innerHTML = `<div class="cv-seg"><button class="cv-tool" type="button" data-open="summary" aria-pressed="false" title="Visão geral, etapas e bancadas do projeto">${ico("project", 16)}<span class="cv-tool__l">Resumo</span></button><button class="cv-tool" type="button" data-open="decisions" aria-pressed="false" title="Decisões e suposições do projeto">${ico("list", 16)}<span class="cv-tool__l">Decisões</span><span class="cv-tool__badge" data-dec-n hidden></span></button><button class="cv-tool" type="button" data-open="tree" aria-pressed="false" title="Arquivos e pastas do projeto">${ico("folder", 16)}<span class="cv-tool__l">Arquivos</span></button><button class="cv-tool" type="button" data-open="git" aria-pressed="false" title="Branches, alterações e commits Git">${ico("code", 16)}<span class="cv-tool__l">Git</span></button></div><button class="cv-tool cv-tool--panel" type="button" data-toggle aria-controls="${sideId}" aria-expanded="false" hidden><span class="cv-tool__flip">${ico("sidebar", 16)}</span><span class="cv-tool__n" data-n aria-hidden="true"></span></button>`;
+      if (opts.enxuto) return;   // sem atalhos no chat: o botão do painel mora na barra de cima do app e os atalhos no "+" do painel
       const head = box.querySelector(".gc-head");
       if (head) head.appendChild(tools); else { tools.classList.add("cv-tools--top"); box.parentNode.insertBefore(tools, box); }
     })();
@@ -176,7 +206,7 @@
       t.panel = document.createElement("div");
       t.panel.className = "cv-panel"; t.panel.id = uid("panel"); t.panel.hidden = true;
       t.panel.setAttribute("role", "tabpanel");
-      const first = t.id === "summary";   // o Resumo volta sempre para a primeira posição (fica preso à esquerda)
+      const first = t.id === "summary";   // o Resumo volta sempre para a primeira posição
       if (first) tabs.unshift(t); else tabs.push(t);
       panelsEl.appendChild(t.panel);
       const w = document.createElement("div"); w.className = "cv-tab" + (activate && !booting && !reduce() ? " is-new" : ""); w.dataset.wrap = t.id;
@@ -190,8 +220,7 @@
 
     /* mostra a aba inteira na barra (só a barra rola, nunca a página) */
     function reveal(w) {
-      if (w.dataset.wrap === "summary") return;   // o Resumo fica sempre à vista (preso à esquerda)
-      const pin = Math.max(0, pinW), l = w.offsetLeft - pin, r = w.offsetLeft + w.offsetWidth, v = tabsEl.scrollLeft, vw = tabsEl.clientWidth, pad = 28;
+      const l = w.offsetLeft, r = w.offsetLeft + w.offsetWidth, v = tabsEl.scrollLeft, vw = tabsEl.clientWidth, pad = 28;
       let to = v; if (l - pad < v) to = Math.max(0, l - pad); else if (r + pad > v + vw) to = r + pad - vw;
       if (Math.abs(to - v) > 1) tabsEl.scrollTo({ left: to, behavior: reduce() || booting ? "auto" : "smooth" });
     }
@@ -211,10 +240,11 @@
       else if (t.kind === "bench") renderBench(t);
       else if (t.kind === "decisions" && t.refresh) t.refresh();
       else if (t.kind === "git" && t.git && t.git.refresh) t.git.refresh();
+      else if (t.kind === "agents" && t.agentes) t.agentes.refresh();
       if (t.kind === "file") revealInTree(t.path);
       const b = tabBtn(t);
       /* abrir/ativar uma aba mostra o painel (na montagem, só se ele estava aberto) */
-      if (!booting && !panelOpen) showPanel(true);
+      if (!booting && !panelOpen && !holdPanel) showPanel(true);
       if (focus) b.focus({ preventScroll: true });
       reveal(b.parentNode); edges(); syncTools(); save();
     }
@@ -223,6 +253,7 @@
       const i = tabs.findIndex((x) => x.id === id), t = tabs[i]; if (!t || !t.closable) return;
       if (t.embed && t.embed.destroy) t.embed.destroy();
       if (t.git && t.git.destroy) t.git.destroy();
+      if (t.agentes) t.agentes.destroy();
       if (t.code) t.code.destroy();
       if (t.closeSc) t.closeSc(false);
       const wasActive = active === id, w = tabBtn(t).parentNode;
@@ -238,7 +269,7 @@
       }
       w.remove();
       if (ghost) tabsEl.appendChild(ghost);
-      if (!tabs.length) { active = null; showPanel(false); const b = el.querySelector("[data-open]"); if (b) b.focus({ preventScroll: true }); }   // fechou a última: o painel some e o chat volta a ocupar tudo
+      if (!tabs.length) { active = null; showPanel(false); focusToggle(); }   // fechou a última: o painel some e o chat volta a ocupar tudo
       else if (wasActive) { const n = tabs[Math.min(i, tabs.length - 1)]; active = null; select(n.id, true); }
       edges(); syncTools(); save();
       if (ghost) {
@@ -250,15 +281,51 @@
       }
     }
 
-    let pinW = -1;
+    /* abas que passam da barra: as bordas esmaecem do lado em que há abas escondidas (o Resumo não fica preso: nada some atrás dele) */
+    const moreW = $("[data-morew]"), moreB = $("[data-more]"), moreM = $("[data-moremenu]");
     function edges() {
-      const pin = tabsEl.firstElementChild && tabsEl.firstElementChild.dataset.wrap === "summary" ? tabsEl.firstElementChild.offsetWidth : 0;
-      if (pin !== pinW) { pinW = pin; wrapEl.style.setProperty("--pin", pin + "px"); }
-      wrapEl.classList.toggle("is-l", tabsEl.scrollLeft > 2);
-      wrapEl.classList.toggle("is-r", tabsEl.scrollLeft + tabsEl.clientWidth < tabsEl.scrollWidth - 2);
+      const l = tabsEl.scrollLeft > 2, r = tabsEl.scrollLeft + tabsEl.clientWidth < tabsEl.scrollWidth - 2;
+      wrapEl.classList.toggle("is-l", l);
+      wrapEl.classList.toggle("is-r", r);
+      /* abas que não cabem: o botão "Todas as abas" aparece e lista todas (as escondidas também) */
+      const over = l || r;
+      if (moreW.hidden === over) {
+        moreW.hidden = !over; if (!over) closeMore();
+        const t = byId(active); if (t) reveal(tabBtn(t).parentNode);   // o botão tomou (ou devolveu) espaço da barra: a aba ativa continua à vista
+      }
     }
     tabsEl.addEventListener("scroll", edges, { passive: true });
     const ro = g.ResizeObserver ? new ResizeObserver(edges) : null; if (ro) ro.observe(tabsEl);
+    /* a roda do mouse (vertical) rola a barra de abas na horizontal */
+    tabsEl.addEventListener("wheel", (e) => {
+      if (tabsEl.scrollWidth <= tabsEl.clientWidth + 1 || e.ctrlKey) return;
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (!d) return;
+      e.preventDefault(); tabsEl.scrollLeft += d * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? tabsEl.clientWidth : 1);
+    }, { passive: false });
+    function closeMore(focus) {
+      if (moreM.hidden) return;
+      moreM.hidden = true; moreB.setAttribute("aria-expanded", "false");
+      if (focus) moreB.focus({ preventScroll: true });
+    }
+    function openMore() {
+      moreM.innerHTML = tabs.map((t) => `<button type="button" role="menuitemradio" aria-checked="${t.id === active}" data-pick="${esc(t.id)}" title="${esc(t.title)}">${t.kind === "file" ? fico(t.path, 16) : ico(t.icon, 16)}<span>${esc(t.title)}</span></button>`).join("");
+      moreM.hidden = false; moreB.setAttribute("aria-expanded", "true");
+      const f = moreM.querySelector('[aria-checked="true"]') || moreM.querySelector("button"); if (f) f.focus({ preventScroll: true });
+    }
+    moreB.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const am = el.querySelector("[data-addmenu]"); if (am && !am.hidden) { am.hidden = true; el.querySelector("[data-add]").setAttribute("aria-expanded", "false"); }   // um menu de cada vez
+      if (moreM.hidden) openMore(); else closeMore();
+    });
+    moreM.addEventListener("click", (e) => { e.stopPropagation(); const b = e.target.closest("[data-pick]"); if (!b) return; closeMore(); select(b.dataset.pick, true); });
+    moreM.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); closeMore(true); return; }
+      const list = [...moreM.querySelectorAll("button")], at = list.indexOf(document.activeElement);
+      const to = { ArrowDown: (at + 1) % list.length, ArrowUp: (at - 1 + list.length) % list.length, Home: 0, End: list.length - 1 }[e.key];
+      if (to == null || !list.length) return; e.preventDefault(); list[to].focus({ preventScroll: true });
+    });
+    const offMore = (e) => { if (!moreW.contains(e.target)) closeMore(); };
+    document.addEventListener("pointerdown", offMore, true); cleanups.push(() => document.removeEventListener("pointerdown", offMore, true));
 
     tabsEl.addEventListener("click", (e) => {
       const x = e.target.closest("[data-close]"); if (x) { closeTab(x.dataset.close); return; }
@@ -278,6 +345,10 @@
       if (t.kind === "summary") renderSummary(t);
       else if (t.kind === "decisions") renderDecisions(t);
       else if (t.kind === "git") renderGit(t);
+      else if (t.kind === "agents") {   // chat simples: a árvore das delegações, por mensagem (agentes-view.js)
+        if (g.AgentesView) t.agentes = g.AgentesView.mount(t.panel, { projectId });
+        else t.panel.innerHTML = `<p class="cv-empty">A aba Agentes ainda não está disponível.</p>`;
+      }
       else if (t.kind === "tree") {
         t.panel.classList.add("cv-panel--tree");
         t.panel.innerHTML = `<div class="cv-files"></div>`;   // sem título: a aba já diz "Arquivos"
@@ -826,12 +897,14 @@
     function openDecisions(activate) { return addTab({ id: "decisions", kind: "decisions", title: "Decisões", icon: "list", closable: true }, activate !== false); }
     function openTree(activate) { return addTab({ id: "tree", kind: "tree", title: "Arquivos", icon: "folder", closable: true }, activate !== false); }
     function openGit(activate) { return addTab({ id: "git", kind: "git", title: "Git", icon: "code", closable: true }, activate !== false); }
+    function openAgents(activate) { return P.modo === "conversa" ? addTab({ id: "agents", kind: "agents", title: "Agentes", icon: "agent", closable: true }, activate !== false) : null; }
     function openTab(id) {
       if (!id) return;
       if (id === "summary") return openSummary(true);
       if (id === "decisions") return openDecisions(true);
       if (id === "tree") return openTree(true);
       if (id === "git") return openGit(true);
+      if (id === "agents") return openAgents(true);
       if (id.startsWith("b:")) return openBench(id.slice(2), true);
       if (id.startsWith("d:")) return openDiagram(id.slice(2), true);
       if (id.startsWith("f:")) return openFile(id.slice(2), true);
@@ -900,8 +973,18 @@
 
     /* ── atalhos do chat e botão de fechar o painel ── */
     el.addEventListener("click", (e) => {
+      const add = e.target.closest("[data-add]"), menu = el.querySelector("[data-addmenu]");
+      if (add) { const open = menu.hidden; menu.hidden = !open; add.setAttribute("aria-expanded", String(open)); if (open) { const f = menu.querySelector("button"); if (f) f.focus({ preventScroll: true }); } return; }
+      if (menu && !menu.hidden) { menu.hidden = true; el.querySelector("[data-add]").setAttribute("aria-expanded", "false"); }
+      if (e.target.closest("[data-veil]")) { showPanel(false, true); return; }   // tela estreita: a faixa escurecida do chat fecha o painel
+      if (e.target.closest("[data-open], [data-toggle]")) makeRoom();
       const o = e.target.closest("[data-open]");
       if (o) {   // Resumo / Decisões / Arquivos / Git: abre a aba; se já é a aba à vista, fecha o painel
+        if (o.closest("[data-addmenu]")) {   // o menu fechou com o foco num item dele: o foco vai para a aba aberta
+          const t = ({ summary: openSummary, decisions: openDecisions, git: openGit, agents: openAgents, tree: openTree })[o.dataset.open](true);
+          const b = t && byId(t.id) && tabBtn(t); if (b) b.focus({ preventScroll: true });
+          return;
+        }
         if (panelOpen && active === o.dataset.open) showPanel(false);
         else if (o.dataset.open === "summary") openSummary(true);
         else if (o.dataset.open === "decisions") openDecisions(true);
@@ -913,10 +996,29 @@
       if (e.target.closest("[data-hide]")) showPanel(false, true);
     });
     /* janela estreita: o painel fica por cima do chat; Esc dentro dele o fecha */
+    el.addEventListener("keydown", (e) => {   // Esc fecha o menu "+" do painel antes de tudo
+      const menu = el.querySelector("[data-addmenu]");
+      if (e.key === "Escape" && menu && !menu.hidden) { e.stopPropagation(); e.preventDefault(); menu.hidden = true; const b = el.querySelector("[data-add]"); b.setAttribute("aria-expanded", "false"); b.focus({ preventScroll: true }); }
+    });
     el.addEventListener("keydown", (e) => { if (e.key === "Escape" && panelOpen && narrow() && sideEl.contains(e.target) && !e.defaultPrevented) { e.stopPropagation(); showPanel(false, true); } });
-    const onMq = () => { el.classList.toggle("is-narrow", narrow()); applyW(); };
-    if (mq) { mq.addEventListener("change", onMq); cleanups.push(() => mq.removeEventListener("change", onMq)); }
-    onMq();
+    /* a visão mudou de largura (janela, barra lateral, painel do Armes): estreitou com o painel aberto → ele fecha sozinho
+       (o chat nunca some); alargou depois disso → ele reabre */
+    function onSize() {
+      const n = cvW() < NARROW;
+      if (n && !isNarrow && Date.now() < settleUntil) return;   // a tela ainda está alargando depois de o Armes fechar (makeRoom)
+      if (n !== isNarrow) {
+        isNarrow = n; el.classList.toggle("is-narrow", n);
+        if (!booting && !dead) {
+          if (n && panelOpen) { const inSide = sideEl.contains(document.activeElement); showPanel(false, inSide); autoHid = true; save(); }
+          else if (!n && autoHid && tabs.length) showPanel(true);
+        }
+      }
+      applyW();
+      if (panelOpen) { const t = byId(active); if (t) reveal(tabBtn(t).parentNode); edges(); }
+    }
+    const roCv = g.ResizeObserver ? new ResizeObserver(() => onSize()) : null;
+    if (roCv) { roCv.observe(el); cleanups.push(() => roCv.disconnect()); }
+    onSize();
 
     /* ── divisor: arrastar ou setas mudam a largura do painel (guardada no projeto) ── */
     (function () {
@@ -942,11 +1044,14 @@
     /* ── eventos do app ── */
     const offs = [];
     offs.push(AD.on("diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId); openDiagram(ev.diagram.id, true); tabs.forEach((x) => { if (x.built && x.refresh && (x.kind === "summary" || x.benchId === ev.benchId)) x.refresh(); }); }));
-    offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
-    offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; openTab(ev.id); }));   // arquivo, bancada ou agentes citados no chat
+    /* o Armes abriu com o painel por cima do chat (tela estreita): o painel fecha, como em janela larga quando o Armes estreita
+       a tela; vale o último que você abriu. O botão do painel mostra a contagem; ele não reabre sozinho por cima do chat. */
+    offs.push(AD.on("armes", (ev) => { if (!ev || !ev.open || dead || !panelOpen || !narrow()) return; showPanel(false, sideEl.contains(document.activeElement)); autoHid = true; save(); }));
+    offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; makeRoom(); openDiagram(ev.diagramId, true); }));
+    offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; makeRoom(); openTab(ev.id); }));   // arquivo, bancada ou agentes citados no chat (a pedido: abre espaço como o botão do painel)
     /* artefato HTML: o novo abre como aba (como o diagrama); versão nova de um aberto atualiza a própria aba; "Ver artefato" no chat foca a aba */
     offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (AD.artefatosNaFila) return drenarFila(); if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
-    offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
+    offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; makeRoom(); if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
     /* "Editar" no cartão de proposta: abre a bancada na aba Configurar, com a proposta em foco */
     offs.push(AD.on("open-proposal", (ev) => { if (!ev || ev.projectId !== projectId || !ev.benchId) return; const t = openBench(ev.benchId, true); if (!t) return; t.sub = "cfg"; t.proposalId = ev.proposalId; if (t.refresh) t.refresh(); else renderBench(t, true); }));
     /* a IA registrou uma decisão (e a bancada pode ter voltado a andar): Resumo e abas de bancada refletem na hora */
@@ -980,21 +1085,22 @@
       if (dead || booting || !AD.artefatosNaFila) return;
       tabs.forEach((x) => { if (x.kind === "bench" && x.sub === "art" && x.refresh) x.refresh(); });   // a lista de Artefatos da bancada acompanha
       const l = AD.artefatosNaFila(projectId); if (!l.length) return;
-      l.forEach((a, i) => openArtefato(a.id, i === l.length - 1, a));
-      showPanel(true); save();
+      holdPanel = narrow() && !panelOpen;   // tela estreita: o que estava na fila não cobre o chat sozinho; o botão do painel mostra a contagem
+      try { l.forEach((a, i) => openArtefato(a.id, i === l.length - 1, a)); } finally { const held = holdPanel; holdPanel = false; if (held) { autoHid = true; syncTools(); save(); } else { showPanel(true); save(); } }
     }
 
     /* ── início: só o chat. Reabre as abas e o painel como estavam (P._tabs); diagrama que chegou enquanto estava no whiteboard abre no painel ── */
     renderTree();
     let show = false, last = null;
     if (saved) {
-      saved.open.forEach((id) => { const t = id === "summary" ? openSummary(false) : id === "decisions" ? openDecisions(false) : id === "tree" ? openTree(false) : id === "git" ? openGit(false) : id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
+      saved.open.forEach((id) => { const t = id === "summary" ? openSummary(false) : id === "decisions" ? openDecisions(false) : id === "tree" ? openTree(false) : id === "git" ? openGit(false) : id === "agents" ? openAgents(false) : id.startsWith("b:") ? openBench(id.slice(2), false) : id.startsWith("d:") ? openDiagram(id.slice(2), false) : id.startsWith("f:") ? openFile(id.slice(2), false) : id.startsWith("a:") ? openArtefato(id.slice(2), false) : null; if (t && t.kind === "bench" && saved.subs && saved.subs[id]) t.sub = saved.subs[id]; });
       const seen = new Set(saved.seen || []);
       AD.allDiagrams(projectId).forEach((d) => { if (!seen.has(d.id) && openDiagram(d.id, false)) last = "d:" + d.id; });
       show = saved.panel === true || !!last;
     }
     if (tabs.length) select(last || (byId(saved.active) ? saved.active : tabs[0].id));
-    showPanel(show);
+    showPanel(show && !narrow());
+    if (show && narrow() && tabs.length) autoHid = true;   // tela estreita: entra no chat; o painel fica lembrado e reabre quando couber ao lado
     booting = false; save();
     drenarFila();
 
@@ -1002,11 +1108,14 @@
       el, chat: chatApi, openTab,
       /* janela estreita: o painel cobre o chat; o "C" e "Perguntar sobre isto" chamam isto antes de focar a caixa de mensagem */
       showChat() { if (narrow() && panelOpen) showPanel(false); },
+      /* botão do painel (fora do chat): sem nada aberto, abre Arquivos */
+      togglePanel() { makeRoom(); if (!panelOpen && !tabs.length) openTree(true); else showPanel(!panelOpen, true); },
+      panelOpen: () => panelOpen,
       destroy() {
         if (dead) return; dead = true;
         offs.forEach((f) => f && f()); cleanups.forEach((f) => f()); timers.forEach(clearTimeout); timers.length = 0;
         if (ro) ro.disconnect();
-        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); if (t.git && t.git.destroy) t.git.destroy(); if (t.code) t.code.destroy(); });
+        tabs.forEach((t) => { if (t.embed && t.embed.destroy) t.embed.destroy(); if (t.git && t.git.destroy) t.git.destroy(); if (t.agentes) t.agentes.destroy(); if (t.code) t.code.destroy(); });
         if (ownChat && chatApi && chatApi.destroy) chatApi.destroy();
         el.classList.remove("cv"); el.innerHTML = "";
       }

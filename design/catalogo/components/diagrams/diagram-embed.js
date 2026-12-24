@@ -704,14 +704,16 @@
 
   /* Aquecimento: a primeira vez que cada espécie é pintada na sessão a GPU rasteriza as ~30 sombras de filtro (drop-shadow) do desenho
      pela primeira vez: um quadro de 130 a 250 ms, sem nenhum script (só estilo/layout/raster), que some na segunda montagem. Para a
-     primeira prévia no chat não pagar isso, o kit monta as três espécies, uma por vez, num canto da tela com 2% de opacidade
-     (aria-hidden, sem ponteiro) quando o app está ocioso, e por fim uma aba interativa de arquitetura em tamanho cheio. Medido: primeira
+     primeira prévia no chat não pagar isso, o kit monta as três espécies, uma por vez, num canto da tela, atrás do app e com 2% de opacidade
+     (aria-hidden, inert, sem ponteiro) quando o app está ocioso, e por fim uma aba interativa de arquitetura em tamanho cheio. Medido: primeira
      prévia de arquitetura 133 ms -> 17 ms; primeira mensagem do chat com diagrama (prévia + aba) 83 ms -> 34 ms no pior quadro. */
   let warmDone; const warmup = new Promise((res) => { warmDone = res; });
   function warm() {
     if (document.hidden) { warmDone(false); return; }
-    const host = document.createElement("div"); host.setAttribute("aria-hidden", "true"); host.setAttribute("data-dge-warm", "");
-    host.style.cssText = "position:fixed;right:4px;bottom:4px;width:200px;height:120px;opacity:.02;pointer-events:none;z-index:2147483000;overflow:hidden";
+    /* a camada fica ATRÁS da tela (z-index negativo, sob o fundo opaco do app), não por cima: com 2% de opacidade e z-index máximo ela
+       aparecia como um fantasma sobre a interface. inert + aria-hidden: os botões do diagrama de aquecimento não recebem Tab nem clique. */
+    const host = document.createElement("div"); host.setAttribute("aria-hidden", "true"); host.setAttribute("data-dge-warm", ""); host.inert = true;
+    host.style.cssText = "position:fixed;right:4px;bottom:4px;width:200px;height:120px;opacity:.02;pointer-events:none;z-index:-1;overflow:hidden;contain:strict";
     document.body.appendChild(host);
     const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
     (async () => {

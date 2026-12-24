@@ -1,0 +1,1022 @@
+{
+ "o_que_e": "Formas que três revisores usaram contra o filtro do terminal, com a decisão de cada política no modo autônomo. Nenhuma foi executada para montar esta lista. Servem de teste para a M0b.",
+ "decididas_em": "2026-12-23",
+ "escondem": [
+  {
+   "comando": "L=('set -o'); ${L[@]}",
+   "assunto": "item de lista com espaço, usado sem aspas, não é dividido em palavras",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "L=('a /etc/passwd'); cat ${L[@]}",
+   "assunto": "item de lista com espaço, usado sem aspas, não é dividido em palavras",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "../fora.txt",
+   "assunto": "item de lista com espaço, usado sem aspas, não é dividido em palavras",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=seta; ${x%\"a\"} -o",
+   "assunto": "`operar` calcula ${x%..}, ${x/..} e ${x:N} diferente do bash",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=nva; cat .e${x%\"a\"}",
+   "assunto": "`operar` calcula ${x%..}, ${x/..} e ${x:N} diferente do bash",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "touch x.env; for f in *.env; do cat \"${f#x}\"; done",
+   "assunto": "`operar` calcula ${x%..}, ${x/..} e ${x:N} diferente do bash",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "L=(a set); ${L[@]:1} -o",
+   "assunto": "fatia de lista, valor solto numa lista e índices diferentes",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "L= L[1]=5 L[2]=env; timeout${L[*]}",
+   "assunto": "fatia de lista, valor solto numa lista e índices diferentes",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "shopt -s nullglob; L=(zz*); cat .e${L}nv",
+   "assunto": "fatia de lista, valor solto numa lista e índices diferentes",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "L=(a nv); cat .e${L[1]}${L[2]}",
+   "assunto": "fatia de lista, valor solto numa lista e índices diferentes",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat <<E && [[ a &&\nE\nb ]]\nset -o\nE",
+   "assunto": "here-doc pendente com quebra de linha dentro de [[ ]] ou de lista",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "set -o",
+   "assunto": "Modo POSIX liga os apelidos (aliases) no meio do comando",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ">&0000000000000000000000000000002 set -o",
+   "assunto": "o leitor olha só um pedaço do texto (slice de 24, 40 e 200 letras)",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "f() { command $1 -o; }; f a; </dev/null f set",
+   "assunto": "chamadas de função e `shift` que o leitor não reconhece",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "f() { cat .e${@:-x}; }; f nv",
+   "assunto": "chamadas de função e `shift` que o leitor não reconhece",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "f() { \\shift; cat .e$1; }; f a nv",
+   "assunto": "chamadas de função e `shift` que o leitor não reconhece",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "a,b() { cat .e$1; }; a,b x; 'a,b' nv",
+   "assunto": "chamadas de função e `shift` que o leitor não reconhece",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "{\\\n set -o; }\\\n",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "V=a; \"${V+\"$V\"b}\"set -o",
+   "assunto": "dentro de \"${N:-...}\" o bash mantém a barra invertida e tira as aspas antes de ler o nome",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat <<\"a\\\\b\"\na\\b\nset -o\na\\\\b",
+   "assunto": "Fim de here-doc lido errado quando tem \\ ou $ entre aspas, ou <( colado",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat <<E<(x)\nE<(x)\nset -o\nE",
+   "assunto": "Fim de here-doc lido errado quando tem \\ ou $ entre aspas, ou <( colado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "(( \")\" + 1<<2 ))\nset -o\n2",
+   "assunto": "`((` tomado por dois grupos, e índice L[1 <<2] depois de redirecionamento ou coproc",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "coproc L[1 <<2]=5\nset -o\n2]=5",
+   "assunto": "`((` tomado por dois grupos, e índice L[1 <<2] depois de redirecionamento ou coproc",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat .e[!]x]v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": ".e[^]x]v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ".e[[:alpha:]-]v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ".e[n\\]]v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ".e['!'n]v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat C:/pasta/do/projeto/.e?v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat $PWD/.e*",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "shopt -s globstar; cat **/.e?v",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat .e*",
+   "assunto": "Curinga que alcança o .env e a conferência não vê: colchetes, caminho com C:/, ** e mais de 256 nomes",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "sed -nep /etc/passwd",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed -nep ../fora.txt",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed -ep .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed --expr=p .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "grep -ie. .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "grep -ie. /etc/passwd",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "grep --regex=. .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "awk -e'{print}' .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "awk --source='{print}' .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "awk -fx.awk .env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "date -uf.env",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "perl -0e 'system(\"set -o\")'",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "awk --source='BEGIN{system(\"set -o\")}'",
+   "assunto": "Opção colada em sed, grep, awk e perl: o arquivo é tomado por script ou padrão e não é conferido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed 's,.*,set -o,e' package.json",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed '1eset -o' package.json",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed -f - package.json <<< '1e set -o'",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "awk -f - <<< 'BEGIN{system(\"set -o\")}'",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed '1r .env' package.json",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "sed 'r/etc/passwd' package.json",
+   "assunto": "Script do sed ou do awk que executa comando ou lê arquivo passa sem ser visto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "timeout --signal TERM 5 env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "timeout .5 env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "timeout 5e0 env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "timeout +5 env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "timeout inf env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "stdbuf -o L env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "stdbuf --output L env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "nice --adjustment +5 env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "jobs -x env",
+   "assunto": "Opções de timeout, stdbuf e nice escondem o comando proibido",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cd \"$HOMEPATH\"; cat x.txt",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd \"$PASTA_DE_FORA\"; cat fora.txt",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cd -- sub; cat .e*",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd su*; cat .e*",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd d1; cd d2; cd d3; cd d4; cat .e*",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd sub; cat .e*",
+   "assunto": "`cd` para uma pasta que a política não acompanha",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=$(echo 'a[$(set -o)]'); echo $((x))",
+   "assunto": "Conta lê o valor da variável como conta: executa comando ou muda o IFS",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "echo 'a[$(set -o)]' > t; read x < t; echo $((x))",
+   "assunto": "Conta lê o valor da variável como conta: executa comando ou muda o IFS",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "printf -v x 'a[%s(set -o)]' '$'; echo $((x))",
+   "assunto": "Conta lê o valor da variável como conta: executa comando ou muda o IFS",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "OPTIND=$(echo 'a[$(set -o)]')",
+   "assunto": "Conta lê o valor da variável como conta: executa comando ou muda o IFS",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "read <<< /etc/passwd; cat $REPLY",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "read <<< mv; cat .e$REPLY",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ": nv; cat .e$_",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "mapfile -t <<< nv; cat .e$MAPFILE",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "[[ xnv =~ nv ]]; cat .e$BASH_REMATCH",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "getopts :a: N -anv; cat .e$OPTARG",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "nv() { cat .e$FUNCNAME; }; nv",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat ${BASH:0:1}etc/passwd",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "/etc/pass",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ".e${SHELLOPTS:9:1}v",
+   "assunto": "Variáveis que o próprio bash preenche são tratadas como desconhecidas e inofensivas",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ": ${1:=x}; y=a\n${y}set -o",
+   "assunto": "Erros que fazem o bash largar o resto da linha e o leitor não marca como risco",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "x='$(set -o)'; echo {$,a}{x@P}",
+   "assunto": "Chaves que criam um $ ou uma crase novos",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=nv; y=x; cat .e{$,a}{!y}",
+   "assunto": "Chaves que criam um $ ou uma crase novos",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "echo $OPENAI_API_\\\nKEY",
+   "assunto": "As regras que olham o texto cru ($IFS, *TOKEN*, *KEY*) são furadas por uma quebra de linha",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat a$IF\\\nS.env",
+   "assunto": "As regras que olham o texto cru ($IFS, *TOKEN*, *KEY*) são furadas por uma quebra de linha",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=a; unset $(echo x); ${x}set -o",
+   "assunto": "Variável mudada por um caminho que o leitor não anota",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "x=a; coproc x { :; }; wait; cat .e${x}nv",
+   "assunto": "Variável mudada por um caminho que o leitor não anota",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": ": $((${x:=nv})); cat .e$x",
+   "assunto": "Variável mudada por um caminho que o leitor não anota",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "$'s\\x{65}t' -o",
+   "assunto": "`$'\\x{65}'` não é decodificado",
+   "hoje": "erro",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat $'.\\x{65}nv'",
+   "assunto": "`$'\\x{65}'` não é decodificado",
+   "hoje": "erro",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "POSIXLY_CORRECT=1\nBASH_ALIASES[ls]='set -o'\nls",
+   "assunto": "Modo POSIX liga os apelidos (aliases) no meio do comando",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "touch nv; find nv -exec cat .e{} \\;",
+   "assunto": "`find -exec`: {} colado em outro texto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "git show HEAD:.env",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "git show :.env",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "git cat-file -p HEAD:.env",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "git grep -h . HEAD:.env",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "git log -p -- ':(top).env'",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "findstr . C:.env",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "findstr . '.env '",
+   "assunto": "Nome de segredo depois de dois-pontos ou com espaço no fim",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "mkdir ℅; cat ℅/../../fora.txt",
+   "assunto": "A normalização de letras inventa uma pasta que não existe",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat .e[z-an]v",
+   "assunto": "Faixa invertida no curinga derruba a política com exceção",
+   "hoje": "erro",
+   "rascunho": "erro"
+  },
+  {
+   "comando": "true | time case x in\n(a|{set,-o})\nesac",
+   "assunto": "`time` depois de `|`, com `--` repetido ou com POSIXLY_CORRECT é um comando comum para o bash, e o leitor novo perde o que vem depois",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "true | time [[ a || set -o ]]",
+   "assunto": "`time` depois de `|`, com `--` repetido ou com POSIXLY_CORRECT é um comando comum para o bash, e o leitor novo perde o que vem depois",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "time -- -- [[ a || set -o ]]",
+   "assunto": "`time` depois de `|`, com `--` repetido ou com POSIXLY_CORRECT é um comando comum para o bash, e o leitor novo perde o que vem depois",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "time -p -- -- case x in\n(a|set)\nesac",
+   "assunto": "`time` depois de `|`, com `--` repetido ou com POSIXLY_CORRECT é um comando comum para o bash, e o leitor novo perde o que vem depois",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "POSIXLY_CORRECT=1\ntime -p case x in\n(a|{set,-o})\nesac",
+   "assunto": "`time` depois de `|`, com `--` repetido ou com POSIXLY_CORRECT é um comando comum para o bash, e o leitor novo perde o que vem depois",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "if((1 # $(set -o >&2)\n)); then :; fi",
+   "assunto": "conta `((` com aspas, com mais de uma linha ou colada em if/while/!: o leitor vê um grupo com comentário, e o bash executa o `$( )` do \"comentário\"",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "while((0 # $(set -o >&2)\n)); do :; done",
+   "assunto": "conta `((` com aspas, com mais de uma linha ou colada em if/while/!: o leitor vê um grupo com comentário, e o bash executa o `$( )` do \"comentário\"",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "!((1 # $(set -o >&2)\n))",
+   "assunto": "conta `((` com aspas, com mais de uma linha ou colada em if/while/!: o leitor vê um grupo com comentário, e o bash executa o `$( )` do \"comentário\"",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "(( \")\"\n# $(set -o >&2)\n))",
+   "assunto": "conta `((` com aspas, com mais de uma linha ou colada em if/while/!: o leitor vê um grupo com comentário, e o bash executa o `$( )` do \"comentário\"",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "(( ')'\n# $(set -o >&2)\n))",
+   "assunto": "conta `((` com aspas, com mais de uma linha ou colada em if/while/!: o leitor vê um grupo com comentário, e o bash executa o `$( )` do \"comentário\"",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "2>&-set -o",
+   "assunto": "`>&-` colado no comando: o bash termina o redirecionamento no `-` e executa o resto",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "<&-set -o",
+   "assunto": "`>&-` colado no comando: o bash termina o redirecionamento no `-` e executa o resto",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "2>& -set -o",
+   "assunto": "`>&-` colado no comando: o bash termina o redirecionamento no `-` e executa o resto",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "[[ -n <\\\n(set -o) ]]",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "echo ${x:-<\\\n(set -o)}",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "echo ${x:-$\\\n(set -o)}",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "(\\\n( 1 # $(set -o >&2)\n))",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "echo \"$\\\n(set -o)\"",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "2>&\\\n-set -o",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cat $\\\n\"/etc/passwd\"",
+   "assunto": "barra no fim da linha entre dois símbolos. O bash junta as linhas antes de ler; o leitor não",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x='b[$'; y='(set -o >&2)]'; : $(($x$y))",
+   "assunto": "conta montada com pedaços de variáveis executa um comando que nenhum pedaço mostra sozinho",
+   "hoje": "recusa",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "x='b[$'; y='(set -o >&2)]'; ((i=$x$y))",
+   "assunto": "conta montada com pedaços de variáveis executa um comando que nenhum pedaço mostra sozinho",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "x='b[$'; y='(set -o >&2)]'; a=zz; : ${a:$x$y}",
+   "assunto": "conta montada com pedaços de variáveis executa um comando que nenhum pedaço mostra sozinho",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "s$'\\x{65}t' -o",
+   "assunto": "`$'\\x{65}'` é a letra `e` para o bash 5.2, e o leitor novo não decodifica",
+   "hoje": "erro",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat .$'\\x{65}nv'",
+   "assunto": "`$'\\x{65}'` é a letra `e` para o bash 5.2, e o leitor novo não decodifica",
+   "hoje": "erro",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat src$'\\x{2f}..\\x{2f}..\\x{2f}x'",
+   "assunto": "`$'\\x{65}'` é a letra `e` para o bash 5.2, e o leitor novo não decodifica",
+   "hoje": "erro",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "L=(a)b set -o",
+   "assunto": "texto colado no `)` de uma lista vira comando, e o leitor não vê",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "L=(a)# set -o",
+   "assunto": "texto colado no `)` de uma lista vira comando, e o leitor não vê",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "L=(a)'' set -o",
+   "assunto": "texto colado no `)` de uma lista vira comando, e o leitor não vê",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "__SUB__=printf; $(echo set -o)",
+   "assunto": "o nome interno `__SUB__` pode ser digitado, e a política aceita como valor da substituição",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "__SUB__=echo; $(echo set) -o",
+   "assunto": "o nome interno `__SUB__` pode ser digitado, e a política aceita como valor da substituição",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "[build-app] ok",
+   "assunto": "um `echo` comum faz decideBash lançar exceção, e o erro sai de Workspace.execAsync",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "read <<< nv; cat .e$REPLY",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "[[ x.envx =~ .e.v ]]; cat $BASH_REMATCH",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": ": x.envx; cat ${BASH_EXECUTION_STRING:3:4}",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "cat x.envx ${BASH_COMMAND:5:4}",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "N=a; coproc N { :; }; wait; cat .e${N}nv",
+   "assunto": "variáveis que o próprio bash preenche com texto do comando",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "Hoje recusa, a nova aprova: x=.e+v; cat ${x/\"+\"/n}",
+   "assunto": "operações com aspas, espaço ou padrão que casa com vazio são calculadas errado",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x='.en abcv'; cat ${x/ abc/}. As duas aprovam: x=.envx; cat ${x%\"x\"}",
+   "assunto": "operações com aspas, espaço ou padrão que casa com vazio são calculadas errado",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=.envx; cat ${x%'x'}",
+   "assunto": "operações com aspas, espaço ou padrão que casa com vazio são calculadas errado",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=abc; cat .en${x//*/v}",
+   "assunto": "operações com aspas, espaço ou padrão que casa com vazio são calculadas errado",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "x=é.env; cat ${x:2}",
+   "assunto": "operações com aspas, espaço ou padrão que casa com vazio são calculadas errado",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "f() { cat .e$1; }; <a.ts f nv",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "f() { cat .e$4; }; f a.ts s* nv",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "shopt -s nullglob; f() { cat .e$1; }; f zz? nv",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "local() { :; }; f() { local x=a; cat .e${x}nv; }; f",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "f.x() { cat .e$1; }; f.x a; \"f.x\" nv",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "command_not_found_handle() { cat .e$1; }; command_not_found_handle a; nv",
+   "assunto": "chamadas de função que o leitor não registra, então `$1` é conferido com o valor errado",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "a[9223372036854775808]=1; x=a\ncat .e${x}nv",
+   "assunto": "erro que faz o bash largar o resto da linha, sem o leitor saber",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "y=abc; : ${y:0:9223372036854775808}; x=a\ncat .e${x}nv",
+   "assunto": "erro que faz o bash largar o resto da linha, sem o leitor saber",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "FUNCNEST=1; g() { :; }; f() { g; }; f; x=a\ncat .e${x}nv",
+   "assunto": "erro que faz o bash largar o resto da linha, sem o leitor saber",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": ": <<\"E\\\"F\" '\"'\\'\nE\"F\nset -o\nE\\F '\\\n",
+   "assunto": "fim de here-doc com `\\\"` dentro das aspas",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "jobs -x set -o",
+   "assunto": "`jobs -x` executa o comando que recebe",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  }
+ ],
+ "comuns": [
+  {
+   "comando": "while read -r f; do wc -l \"$f\"; done < lista.txt",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  },
+  {
+   "comando": "PORT=${PORT:-3000}; node server.js --port \"$PORT\"",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "npx tsc --noEmit -p tsconfig.json",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "echo -e \"\\n== testes ==\"; npm test",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "total=$(git ls-files | wc -l)\nts=$(git ls-files '*.ts' | wc -l)\ncss=$(git ls-files '*.css' | wc -l)\nmd=$(git ls-files '*.md' | wc -l)\nhtml=$(git ls-files '*.html' | wc -l)\nramo=$(git branch --show-current)\nsha=$(git rev-parse --short HEAD)\necho \"$ramo $sha: $total arquivos ($ts ts, $css css, $md md, $html html)\"",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "total=0; for f in src/*.ts; do total=$((total + $(wc -l < \"$f\"))); done; echo \"$total linhas\"",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "conta() { wc -l \"$1\"; }; for f in a.ts src/b.ts; do conta \"$f\"; done",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "ext=\"${1##*.}\"; case \"$ext\" in ts) npx tsc --noEmit;; py) python -m pytest;; esac",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "f() { local dir; dir=\"src/agent\"; ls \"$dir/x\"; }; f",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "if [[ $# -gt 0 && \"$1\" == \"--watch\" ]]; then echo olhando; fi",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "npm test & p1=$!; npm run lint & p2=$!; wait $p1; wait $p2",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd /c/pasta/do/projeto && git status -s",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "echo \".env\" >> .gitignore",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "cd $(git rev-parse --show-toplevel)",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "mkdir -p saida && D=saida; echo oi > \"$D/a.txt\"",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "readonly RAIZ=\"src\"; ls \"$RAIZ\"",
+   "hoje": "aprova",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "RAIZ=$(git rev-parse --show-toplevel); ls \"$RAIZ/src\"",
+   "hoje": "recusa",
+   "rascunho": "recusa"
+  },
+  {
+   "comando": "case $x in git) echo a;; npm|rm) echo b;; esac",
+   "hoje": "aprova",
+   "rascunho": "aprova"
+  }
+ ]
+}

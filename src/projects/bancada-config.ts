@@ -141,6 +141,24 @@ export class ConfigBancadas {
     return out;
   }
 
+  /**
+   * Ferramentas de técnica para o chat simples (src/conversa): sem `ids`, as técnicas aprovadas para o projeto
+   * (comandos e MCP); com `ids`, só os servidores MCP ativos com esses ids (os do arquivo do especialista).
+   */
+  ferramentasDaConversa(pid: string, projeto: string, ids?: string[]): ExtraTool[] {
+    const aj = this.p.ajustes;
+    if (!aj) return [];
+    if (ids) {
+      return ids
+        .map((id) => aj.registry.get(id))
+        .filter((t): t is Tecnica => !!t && t.tipo === "mcp" && aj.ativa(t))
+        .map((t) => this.toolMcp(t, projeto));
+    }
+    const proj = this.tecnicasDoProjeto(pid);
+    const comandos = proj.filter((t) => t.tipo === "comando");
+    return [...(comandos.length ? [this.toolComando(comandos, projeto)] : []), ...proj.filter((t) => t.tipo === "mcp").map((t) => this.toolMcp(t, projeto))];
+  }
+
   /** Extras de escopo `projeto` (técnicas e skills aprovadas só para este projeto). */
   private extrasDe(pid: string): NonNullable<ProjectRow["extras"]> {
     try {

@@ -1,0 +1,106 @@
+/* Armes · moldura com barra lateral (sidebar.js): a barra fica no fundo da janela e a tela é um cartão claro com
+   cantos arredondados ao lado dela. Recolhida, a barra some e sobra uma faixa estreita com o botão que a mostra de novo
+   (.sb-open, no canto de cima, fora do cartão); parar o mouse no canto esquerdo também a mostra por cima. */
+.app.has-sb { --sb-w: 264px; --sb-gap: 8px; --sb-rail: 52px; --c-shell: var(--surface-2); background: var(--c-shell); }
+:root[data-theme="dark"] .app.has-sb { --c-shell: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .app.has-sb { --c-shell: var(--bg); } }
+
+.app.has-sb > .screen { top: var(--sb-gap); right: var(--sb-gap); bottom: var(--sb-gap); left: var(--sb-w); border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--e1); overflow: hidden; transition: left var(--dur-3) var(--ease-out); }
+.app.has-sb.sb-off > .screen { left: var(--sb-rail); }
+.sb-open { position: absolute; z-index: 67; top: var(--sb-gap); left: var(--sb-gap); width: 36px; height: 36px; display: none; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.app.has-sb.sb-off .sb-open { display: grid; }
+.sb-open:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.sb-open svg { width: 18px; height: 18px; }
+.has-wc .sb-open { -webkit-app-region: no-drag; }
+
+.sb { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: var(--sb-w); display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-3); background: var(--c-shell); color: var(--ink); transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3) var(--ease-out); }
+.app.sb-off .sb { transform: translateX(calc(-100% - 8px)); }
+.app.sb-off.sb-peek .sb { transform: none; box-shadow: var(--e3); border-radius: 0 18px 18px 0; z-index: 70; }
+.sb-edge { position: fixed; z-index: 66; top: 0; bottom: 0; left: 0; width: 10px; display: none; }
+.app.sb-off .sb-edge { display: block; }
+
+.sb button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.sb-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 40px; }
+.has-wc .sb-top { -webkit-app-region: drag; }
+.has-wc .sb-top button { -webkit-app-region: no-drag; }
+.sb-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sb-tabs button { display: grid; place-items: center; width: 36px; height: 30px; border-radius: var(--r-chip); color: var(--ink-3); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sb-tabs button:hover { color: var(--ink); }
+.sb-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--e1); }
+.sb-ib { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sb-ib:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.sb-ib svg { width: 18px; height: 18px; }
+
+.sb-acts { display: grid; gap: 1px; }
+.sb-it { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 34px; padding: 0 var(--s-3); border-radius: 10px; color: var(--ink-2); text-decoration: none; font-size: var(--fs-14); text-align: left; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sb-it svg { flex: none; color: var(--ink-3); }
+.sb-it:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.sb-it.is-on, .sb-it[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-weight: 500; }
+.sb-it.is-on svg, .sb-it[aria-expanded="true"] svg { color: var(--ink); }
+.sb-it__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sb-sec { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; margin-top: var(--s-3); padding-right: var(--s-1); }
+.sb-sec__t { margin: 0 0 var(--s-1); padding: 0 var(--s-3); font: 600 var(--fs-12)/2 var(--font-ui); color: var(--ink-3); letter-spacing: 0; }
+/* uma coluna que não cresce com o nome mais longo: o nome encolhe com reticências e o ponto de status fica à vista */
+.sb-pjs, .sb-pj__l { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.sb-pjs > li, .sb-pj__l > li { min-width: 0; }
+.sb-pj__l { padding: 1px 0 var(--s-1) var(--s-4); }
+.sb-pj__l[hidden] { display: none; }
+.sb-pj__h { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 34px; padding: 0 var(--s-3) 0 var(--s-2); border-radius: 10px; color: var(--ink); font-size: var(--fs-14); font-weight: 500; text-align: left; transition: background var(--dur-2) var(--ease-out); }
+.sb-pj__h:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sb-pj__chev { display: inline-flex; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+.sb-pj.is-open .sb-pj__chev { transform: rotate(90deg); }
+.sb-pj__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.sb-dot--run { background: var(--a-blue); animation: sb-pulse 1.4s ease-in-out infinite; }
+.sb-dot--wait { background: var(--a-orange); }
+@keyframes sb-pulse { 50% { opacity: .35; } }
+.sb-empty { margin: var(--s-2) 0 0; padding: 0 var(--s-3); color: var(--ink-3); font-size: var(--fs-12); }
+
+.sb-foot { display: flex; align-items: center; gap: var(--s-1); padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.sb-foot .sb-it { flex: 1; }
+.sb-foot [data-theme-toggle] svg { width: 18px; height: 18px; }
+
+@media (prefers-reduced-motion: reduce) { .sb, .app.has-sb > .screen, .sb-pj__chev { transition: none; } .sb-dot--run { animation: none; } }
+
+/* projeto dentro do cartão: chat em fundo claro, sem cartão dentro do cartão; o painel da direita fica separado por uma linha */
+.app.has-sb .pbody--chat { background: var(--surface); }
+.app.has-sb .cv { --cv-page: var(--surface); }
+.app.has-sb .cv-col--chat { margin: 0; border-radius: 0; box-shadow: none; }
+.app.has-sb .cv.has-side .cv-col--side { border-left: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 40%, var(--surface)); }
+.app.has-sb .cv-split { margin-right: -1px; }
+/* botão do painel da direita, na barra de cima do projeto */
+.pj-panel { display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; min-width: 44px; padding: 0 var(--s-3); justify-content: center; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); color: var(--ink-2); transition: box-shadow var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+.pj-panel[hidden] { display: none; }
+.pj-panel:hover { box-shadow: var(--e3); color: var(--ink); }
+.pj-panel[aria-expanded="true"] { background: var(--ink); color: var(--ink-inverse); }
+.pj-panel__i { display: inline-flex; transform: scaleX(-1); }
+.pj-panel__n { font: 500 var(--fs-12)/1 var(--font-mono); }
+.pj-panel__n:empty { display: none; }
+/* barra de cima do projeto no cartão (mais estreito que a janela): o nome encolhe antes de passar por baixo de Chat | Whiteboard;
+   com a barra lateral à vista, a seta de voltar e o selo de plataforma saem (a barra já leva aos projetos) */
+.app.has-sb .top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.app.has-sb:not(.sb-off) .pj-back { display: none; }
+/* no projeto, a seta "Voltar ao chat" leva ao próprio chat (Chat | Whiteboard já está ao lado); recolhida, quem leva aos projetos é .sb-open */
+.app.has-sb[data-route="project"] .pj-back { display: none; }
+.app.has-sb .pj-name .chip { display: none; }
+
+/* início (#/inicio): só a caixa de texto no centro, como um chat novo */
+.ini { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: var(--s-7) var(--s-5); }
+.ini__c { width: min(720px, 100%); display: grid; gap: var(--s-4); margin-top: -8vh; }
+.ini__t { margin: 0 0 var(--s-2); text-align: center; font: 600 clamp(1.75rem, 3vw, 2.25rem)/1.15 var(--font-display); letter-spacing: var(--track-display); }
+.ini__box { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-3); border-radius: 22px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); transition: box-shadow var(--dur-2) var(--ease-out); }
+.ini__box:focus-within { box-shadow: 0 0 0 1px var(--line), 0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent); }
+.ini__box textarea { width: 100%; min-height: 72px; resize: none; border: 0; background: none; color: var(--ink); font: 400 var(--fs-16)/1.5 var(--font-ui); outline: none; }
+.app .ini__box textarea:focus-visible { outline: none; }
+.ini__box textarea::placeholder { color: var(--ink-3); }
+.ini__row { display: flex; align-items: center; gap: var(--s-2); }
+.ini__hint { color: var(--ink-3); font-size: var(--fs-12); }
+.ini__send { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ink-inverse); cursor: pointer; transition: opacity var(--dur-2) var(--ease-out); }
+.ini__send[disabled] { opacity: .35; cursor: default; }
+.ini__err { margin: 0; color: var(--ink); font-size: var(--fs-14); }
+.ini__err[hidden] { display: none; }
+.ini__alt { margin: 0; text-align: center; color: var(--ink-3); font-size: var(--fs-14); }
+.ini__alt a, .ini__alt button { color: var(--ink-2); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ini__alt a:hover, .ini__alt button:hover { color: var(--ink); }
+.ini .demo-note { margin: 0 auto; }

@@ -39,6 +39,8 @@
 .ce-trail__head[aria-expanded="true"] .ce-chev { transform: rotate(90deg); }
 .ce-trail__sum { display: inline-flex; gap: var(--s-3); }
 .ce-trail__sum b { color: var(--ink); font-weight: 600; }
+.ce-trail__sum .ce-trail__blk { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--st-run-fg) 65%, var(--ink)); }   /* âmbar escurecido: texto de 12 px legível no claro */
+.ce-trail__sum .ce-trail__blk b { color: inherit; }
 .ce-lines { list-style: none; margin: 0; padding: 0; position: relative; display: grid; }
 .ce-lines[hidden] { display: none; }
 /* tudo alinha pela primeira linha: ícone, título e tempo na mesma altura; o que vier embaixo (a saída de um erro) só cresce a linha para baixo */
@@ -48,7 +50,9 @@
 .ce-line > .ce-ic svg { width: 16px; height: 16px; }
 .ce-line.ce-k--done { --line-c: var(--ink); }
 .ce-line.ce-k--error { --line-c: var(--st-error-fg); }
-.ce-line.ce-k--denied { --line-c: var(--ink-3); }
+.ce-line.ce-k--denied { --line-c: var(--st-run-fg); }
+/* ação bloqueada (pasta só leitura, permissão negada): o motivo em âmbar discreto, ao lado do que se tentou */
+.ce-line__why { color: color-mix(in srgb, var(--st-run-fg) 65%, var(--ink)); font-size: var(--fs-12); white-space: nowrap; }
 .ce-line.ce-k--warn { --line-c: var(--st-run-fg); }
 .ce-line__t { min-width: 0; overflow-wrap: anywhere; line-height: 24px; }
 .ce-line > .ce-time { line-height: 24px; }
@@ -242,7 +246,8 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-note__f { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
 .ce-note p { margin: 0; color: var(--ink); line-height: 24px; text-wrap: pretty; }
 /* entidade dentro do texto corrido (reconhecedor): menor, para não abrir a linha */
-.ce-ent--in { gap: 4px; font-size: inherit; line-height: inherit; }
+/* a linha de base vem do nome (o ícone fica centrado): sem isso o selo sobe uns 3 px em relação ao texto em volta */
+.ce-ent--in { gap: 4px; font-size: inherit; line-height: inherit; align-items: baseline; }
 .ce-ent--in .ce-ent__i { width: 20px; height: 20px; border-radius: 6px; }
 .ce-ent--in .ce-ent__i svg { width: 12px; height: 12px; }
 .ce-ent__i--file { background: none; }

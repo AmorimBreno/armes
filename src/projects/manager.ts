@@ -150,6 +150,9 @@ import { MAX_INSTRUCOES, nomeDoChefe, rotuloEstadoBancada, systemDoChefe, textoD
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type FilaPerguntaItem, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
 import { detectarComandos } from "./verificacao-projeto.js";
+import { Conversa, ESFORCOS, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
+import { hostDoProjeto } from "../conversa/projeto.js";
+import { RegistroConversa } from "../conversa/registro.js";
 import { contarPassadasPagas, escolherModeloVerificador, montarCartaoNivel, NIVEIS_VERIFICACAO, politicaDe, recomendarNivel, type NivelVerificacao } from "./verificacao.js";
 
 /**
@@ -214,6 +217,11 @@ const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 /** Dólares com a precisão que o valor pede (teto de 0.001 não vira "US$ 0.00"). */
 export const fmtUsd = (n: number) => `US$ ${n >= 0.01 || n === 0 ? n.toFixed(2) : String(Number(n.toFixed(6)))}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+/** " Li o seu resumo: “…”." sem ponto dobrado quando o resumo já termina em pontuação. */
+const citaResumo = (summary: string) => {
+  const c = clip(summary.trim(), 160);
+  return ` Li o seu resumo: “${c}”${/[.!?…]$/.test(c) ? "" : "."}`;
+};
 /** nome do agente para frases ("o designer pergunta"): ids conhecidos ganham nome por extenso, os outros perdem o hífen */
 const nomeDoAgente = (id: string) => ({ "verificador-design": "verificador de design", "infra-front": "responsável pela infra do front" } as Record<string, string>)[id] ?? id.replace(/-/g, " ");
 /** saída do agente sem as linhas de ferramenta e de retomada (o texto que ele escreveu) */
@@ -227,6 +235,13 @@ const limparSaida = (s: string) =>
 const MAX_COBRANCAS_ENTREGA = 2;
 const PEDIDO_CONTINUAR = "Continue de onde a execução anterior parou; o que já foi gravado continua na pasta.";
 const LIMITE_TEXTO_LIVRE = LIMITES_PERGUNTA.texto;
+/** O que o chefe pode fazer em cada modo de permissão, em texto para pessoa (sem o nome interno do modo). */
+const O_QUE_O_CHEFE_PODE: Record<PermissionMode, string> = {
+  default: "O chefe pede a sua aprovação antes de editar arquivos nesta pasta.",
+  acceptEdits: "O chefe já pode editar arquivos nesta pasta; comandos arriscados ainda pedem a sua aprovação.",
+  plan: "O chefe só planeja: não edita arquivos nem roda comandos nesta pasta.",
+  autonomous: "O chefe já pode editar arquivos e rodar comandos nesta pasta sem pedir aprovação.",
+};
 const listPt = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} e ${a[a.length - 1]}` : (a[0] ?? ""));
 
 /** prefixo da pasta de um projeto excluído enquanto ela é apagada */
@@ -298,6 +313,11 @@ export interface ProjectManagerOptions {
   artefatosGlobaisDir?: string;
   /** operações de snapshot git (padrão: src/workbench/git-snapshot.ts; injetável nos testes) */
   snapshot?: SnapshotOps;
+  /** especialistas do chat simples (`agentes/` do Armes) e os do usuário (`<dados>/agentes`), docs/PLANO-VERSAO-SIMPLES.md */
+  agentesDir?: string;
+  userAgentesDir?: string;
+  /** como nascem os projetos novos: `conversa` (chat simples com especialistas) ou `bancadas` (fluxo antigo). Padrão: bancadas */
+  modoPadrao?: "bancadas" | "conversa";
 }
 
 interface Handle {
@@ -391,8 +411,14 @@ export class ProjectManager {
   private semProgressoSeguidos = new Map<string, number>();
   private autonomiaInfo = new Map<string, { sigoPara?: string; motivo?: string }>();
 
+  /** chat simples de cada projeto em modo `conversa` (src/conversa) */
+  private conversas = new Map<string, Conversa>();
+  /** registro das delegações (árvore por mensagem) e histórico do agente principal */
+  readonly registroConversa: RegistroConversa;
+
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
+    this.registroConversa = new RegistroConversa(o.projects.conexao);
     this.makeLlm = o.makeLlm;
     this.snap = o.snapshot ?? { create: createSnapshot, restore: restoreSnapshot, sameTree };
     mkdirSync(o.projectsDir, { recursive: true });
@@ -614,7 +640,7 @@ export class ProjectManager {
 
   private active(id: string): ProjectRow {
     const r = this.row(id);
-    if (r.archived) throw new ProjectError("projeto arquivado: restaure antes (PATCH com archived: false)", 409);
+    if (r.archived) throw new ProjectError("Este projeto está arquivado. Restaure para continuar.", 409);
     return r;
   }
 
@@ -636,7 +662,7 @@ export class ProjectManager {
   /** Recusa uma ação que muda a pasta inteira enquanto alguém trabalha nela. */
   exigirParado(id: string, acao: string) {
     const live = this.lives.get(id);
-    const ocupado = this.o.projects.benches(id).some((x) => x.state === "running") || live?.chat?.session.isBusy || [...(live?.benches.values() ?? [])].some((h) => h.session.isBusy) || (live?.starting.size ?? 0) > 0 || live?.restoring;
+    const ocupado = this.conversas.get(id)?.estaOcupada || this.o.projects.benches(id).some((x) => x.state === "running") || live?.chat?.session.isBusy || [...(live?.benches.values() ?? [])].some((h) => h.session.isBusy) || (live?.starting.size ?? 0) > 0 || live?.restoring;
     if (ocupado) throw new ProjectError(`há trabalho rodando no projeto: pare antes de ${acao}, porque isso muda os arquivos da pasta inteira`, 409);
   }
 
@@ -674,7 +700,10 @@ export class ProjectManager {
     summary?: unknown;
     permissionMode?: unknown;
     benches?: unknown;
+    modo?: unknown;
   }) {
+    if (input.modo !== undefined && input.modo !== "bancadas" && input.modo !== "conversa") throw new ProjectError("modo inválido: use conversa ou bancadas");
+    const modo = (input.modo as "bancadas" | "conversa" | undefined) ?? this.o.modoPadrao ?? "bancadas";
     const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
     if (!name) throw new ProjectError("informe o nome do projeto (name)");
     if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
@@ -748,6 +777,7 @@ export class ProjectManager {
       decisions: [],
       filesChars: 0,
       toolsChars: 0,
+      ...(modo === "conversa" ? { modo } : {}),
     };
     const dir = this.dirOf(row);
     mkdirSync(dir, { recursive: true });
@@ -762,6 +792,17 @@ export class ProjectManager {
       );
     }
     this.o.projects.insertProject(row);
+    if (modo === "conversa") {
+      // chat simples: sem bancadas nem menu; o principal faz e chama especialistas quando vale a pena
+      this.saveMessage(row.id, {
+        id: randomUUID(),
+        from: "ai",
+        t: `Criei o projeto ${name}.${summary ? citaResumo(summary) : ""} Me diga o que fazer. Eu faço o trabalho e, quando a tarefa for grande, chamo especialistas e mostro cada um aqui.`,
+        ts: t,
+      });
+      this.touch(row.id);
+      return this.view(row.id);
+    }
 
     const incluirProduto = input.incluirProduto === true || temPlataformas;
     const doTipo: [string, string, string][] = escolhidas
@@ -794,7 +835,7 @@ export class ProjectManager {
     });
     benches.forEach((b, i) => this.o.projects.saveBench(row.id, i, b));
 
-    const sum = summary ? ` Li o seu resumo: “${clip(summary, 160)}”.` : " Você não escreveu um resumo, então começo só pelo tipo e pelo nome.";
+    const sum = summary ? citaResumo(summary) : " Você não escreveu um resumo, então começo só pelo tipo e pelo nome.";
     const dsNota = designSystemCompartilhado ? " As plataformas vão compartilhar o mesmo Design System." : "";
     const platNota = temPlataformas && !plataformas.length ? " Ainda sem plataforma fixa: definimos juntos na descoberta do Produto." : "";
     // bancada com descoberta em fases (Produto ou Front-end): começar por ela é a recomendação; o chefe a inicia pelo chat
@@ -1121,6 +1162,8 @@ export class ProjectManager {
       cost: { total: this.cost(r, benches).total },
       benches: benches.map((b) => ({ id: b.id, name: b.name, state: b.state, rotuloEstado: rotuloEstadoBancada(b), progress: progress(b) })),
       agentsWorking: benches.reduce((n, b) => n + b.agents.filter((a) => a.state === "working").length, 0),
+      // trabalhando agora (chat simples, chat do chefe ou bancada rodando): o ponto da barra lateral lê daqui sem abrir o projeto
+      ocupado: !!(this.conversas.get(r.id)?.estaOcupada || this.lives.get(r.id)?.chat?.session.isBusy || benches.some((b) => b.state === "running")),
     };
   }
 
@@ -1172,7 +1215,9 @@ export class ProjectManager {
       updatedAt: r.updatedAt,
       archived: r.archived,
       permissionMode: r.permissionMode,
-      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
+      modo: r.modo ?? "bancadas",
+      ...(r.modo === "conversa" ? { conversa: this.conversas.get(r.id)?.estado() ?? { ocupada: false, tarefas: [], agentes: [], desligados: [] } } : {}),
+      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
       cost: this.cost(r, benches),
@@ -1190,16 +1235,16 @@ export class ProjectManager {
     };
   }
 
-  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown; chefe?: unknown }) {
+  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown; chefe?: unknown; modo?: unknown }) {
     const r = this.row(id);
-    const known = ["name", "summary", "permissionMode", "archived", "chefe"];
+    const known = ["name", "summary", "permissionMode", "archived", "chefe", "modo"];
     const extra = Object.keys(patch).filter((k) => !known.includes(k));
     if (extra.length) throw new ProjectError(`campos não aceitos: ${extra.join(", ")} (use ${known.join(", ")})`);
     if (patch.archived !== undefined) {
       if (typeof patch.archived !== "boolean") throw new ProjectError("archived precisa ser true ou false");
       if (patch.archived) return this.archive(id);
       r.archived = false;
-    } else if (r.archived) throw new ProjectError("projeto arquivado: restaure antes (archived: false)", 409);
+    } else if (r.archived) throw new ProjectError("Este projeto está arquivado. Restaure para continuar.", 409);
     if (patch.name !== undefined) {
       const name = typeof patch.name === "string" ? patch.name.replace(/\s+/g, " ").trim() : "";
       if (!name) throw new ProjectError("o nome não pode ficar vazio");
@@ -1209,16 +1254,29 @@ export class ProjectManager {
     }
     if (patch.chefe !== undefined) {
       const c = patch.chefe as { instrucoes?: unknown } | null;
-      if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => k !== "instrucoes")) throw new ProjectError("chefe aceita só { instrucoes: texto }");
-      if (c.instrucoes !== undefined && typeof c.instrucoes !== "string") throw new ProjectError("chefe.instrucoes precisa ser texto");
-      const ins = ((c.instrucoes as string | undefined) ?? "").trim();
+      const cc = c as { instrucoes?: unknown; conselho?: unknown } | null;
+      if (!cc || typeof cc !== "object" || Array.isArray(cc) || Object.keys(cc).some((k) => k !== "instrucoes" && k !== "conselho")) throw new ProjectError("chefe aceita só { instrucoes: texto, conselho: true/false }");
+      if (cc.instrucoes !== undefined && typeof cc.instrucoes !== "string") throw new ProjectError("chefe.instrucoes precisa ser texto");
+      if (cc.conselho !== undefined && typeof cc.conselho !== "boolean") throw new ProjectError("chefe.conselho precisa ser true ou false");
+      // `{ conselho }` sozinho mantém as instruções; `{}` ou `{ instrucoes: "" }` apaga, como antes
+      const ins = (cc.instrucoes !== undefined ? (cc.instrucoes as string) : cc.conselho !== undefined ? (r.chefe?.instrucoes ?? "") : "").trim();
       if (ins.length > MAX_INSTRUCOES) throw new ProjectError(`instruções do chefe longas demais (máximo ${MAX_INSTRUCOES} caracteres)`);
-      r.chefe = ins ? { instrucoes: ins } : undefined;
+      const conselho = cc.conselho !== undefined ? cc.conselho === true : r.chefe?.conselho === true;
+      r.chefe = ins || conselho ? { ...(ins ? { instrucoes: ins } : {}), ...(conselho ? { conselho: true } : {}) } : undefined;
     }
     if (patch.summary !== undefined) {
       if (typeof patch.summary !== "string") throw new ProjectError("summary precisa ser texto");
       if (patch.summary.length > MAX_SUMMARY) throw new ProjectError(`resumo longo demais (máximo ${MAX_SUMMARY} caracteres)`);
       r.summary = patch.summary.trim();
+    }
+    if (patch.modo !== undefined) {
+      if (patch.modo !== "bancadas" && patch.modo !== "conversa") throw new ProjectError("modo inválido: use conversa ou bancadas");
+      if (patch.modo !== (r.modo ?? "bancadas")) {
+        const live = this.lives.get(id);
+        const ocupado = this.conversas.get(id)?.estaOcupada || [live?.chat, ...(live ? live.benches.values() : [])].some((h) => h?.session.isBusy);
+        if (ocupado) throw new ProjectError("o projeto está trabalhando: pare antes de trocar o modo do chat", 409);
+        r.modo = patch.modo;
+      }
     }
     const mode = this.checkMode(patch.permissionMode);
     if (mode && mode !== r.permissionMode) {
@@ -1268,6 +1326,8 @@ export class ProjectManager {
     for (let i = 0; i < 100 && (handles().some((h) => h.session.isBusy) || (live?.terminando.size ?? 0) > 0 || (live?.starting.size ?? 0) > 0); i++) await new Promise((ok) => setTimeout(ok, 50));
     for (const h of handles()) h.off();
     this.lives.delete(id);
+    for (let i = 0; i < 100 && this.conversas.get(id)?.estaOcupada; i++) await new Promise((ok) => setTimeout(ok, 50));
+    this.conversas.delete(id);
     // CHEF-22: pasta externa aberta pelo usuário NUNCA é renomeada nem apagada ao excluir o projeto do Armes
     let lixo: string | undefined;
     if (!ehPastaExterna && existsSync(dir)) {
@@ -1282,6 +1342,7 @@ export class ProjectManager {
     try {
       this.artefatos.removerProjeto(id);
       this.observacoes.removerProjeto(id);
+      this.registroConversa.removerProjeto(id);
       this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
       this.o.projects.deleteProject(id);
     } catch (e) {
@@ -1409,6 +1470,8 @@ export class ProjectManager {
       if (v) parts.push([`Teste: ${b.name}`, r6(v)]);
     }
     parts.push(["Chat", r6(usd(chatSessionId(r.id)) ?? 0)]); // a conversa com o chefe do projeto (nome mantido: o front e os testes leem "Chat")
+    const conversa = this.registroConversa.custoTotal(r.id);
+    if (conversa > 0) parts.push(["Conversa", r6(conversa)]);
     return { total: r6(parts.reduce((s, p) => s + p[1], 0)), parts };
   }
 
@@ -1577,6 +1640,174 @@ export class ProjectManager {
     live.chat = { session: s, off: s.subscribe((e) => this.onEvent(pid, undefined, e)) };
     s.recover();
     return s;
+  }
+
+  /** Chat simples do projeto (modo `conversa`, src/conversa): uma instância por projeto, criada no primeiro uso. */
+  private conversa(pid: string): Conversa {
+    const pronta = this.conversas.get(pid);
+    if (pronta) return pronta;
+    const row = () => this.o.projects.getProject(pid) ?? this.row(pid);
+    const dir = () => this.dirOf(row());
+    const conv = new Conversa(
+      hostDoProjeto({
+        projeto: pid,
+        dir,
+        tipo: () => row().kind,
+        nomeChefe: () => nomeDoChefe(row().name),
+        modoPermissao: () => (row().pastaConfiavel === false ? "plan" : row().permissionMode),
+        nivel: () => row().verificacao ?? "equilibrada",
+        conselho: () => row().chefe?.conselho === true,
+        memoria: () => {
+          const r = row();
+          const mem = loadProjectContext(this.dirOf(r), { maxChars: 4000 }).block;
+          const ins = r.chefe?.instrucoes ? `Instruções do usuário para este projeto:\n${r.chefe.instrucoes}` : "";
+          return [mem, ins].filter(Boolean).join("\n\n") || undefined;
+        },
+        cfg: (alvo) => {
+          const base = this.o.ajustes?.cfgPara(this.o.cfg, alvo) ?? this.o.cfg;
+          return { ...base, stop: limitesDoChat(base.stop, this.o.ajustes?.limites().execucaoUsd) };
+        },
+        makeLlm: (cfg) => this.makeLlm(cfg),
+        agentesDirs: [
+          ...(this.o.agentesDir ? [{ dir: this.o.agentesDir, origem: "armes" as const }] : []),
+          ...(this.o.userAgentesDir ? [{ dir: this.o.userAgentesDir, origem: "usuario" as const }] : []),
+        ],
+        skillsDirs: [...(this.o.agentesDir ? [join(this.o.agentesDir, "skills")] : []), join(this.o.bancadasDir, "ecc", "skills"), ...(this.o.userAgentesDir ? [join(this.o.userAgentesDir, "skills")] : [])],
+        mcp: (ids) => this.config.ferramentasDaConversa(pid, dir(), ids),
+        snapshot: async (label) => {
+          try {
+            ensureGitignore(dir());
+            const s = await this.snap.create(dir(), label);
+            return s.ok ? s.id : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        diff: async (id) => {
+          const d = await (this.snap.diff ?? diffSnapshot)(dir(), id).catch(() => undefined);
+          return d?.ok ? d.patch : undefined;
+        },
+        comandosDeTeste: () => {
+          const { tipos, testes } = detectarComandos(dir()).comandos;
+          return [tipos, testes].map((c) => c?.trim()).filter((c): c is string => !!c);
+        },
+        limiteUsd: () => {
+          const c = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
+          return limitesDoChat(c.stop, this.o.ajustes?.limites().execucaoUsd).maxUsd ?? 2;
+        },
+        tetoAtingido: () => {
+          try {
+            this.checkCap(row());
+            return undefined;
+          } catch (e) {
+            return (e as Error).message;
+          }
+        },
+        registro: this.registroConversa,
+        ...(this.o.audit ? { audit: this.o.audit } : {}),
+        ...(this.o.askTimeoutMs !== undefined ? { askTimeoutMs: this.o.askTimeoutMs } : {}),
+        mensagem: (m) => {
+          const antes = this.o.projects.getMessage(pid, m.id);
+          const ask: Ask | undefined = m.ask
+            ? { q: m.ask.q, opts: m.ask.opts, picked: null, kind: m.ask.kind, ref: m.ask.id, pending: true, ...(m.ask.livre ? { livre: true } : {}), ...(m.ask.recomendada ? { recomendada: m.ask.recomendada } : {}), ...(m.quem ? { quem: m.quem.nome } : {}) }
+            : antes?.ask;
+          this.saveMessage(pid, {
+            id: m.id,
+            from: m.from,
+            t: m.t,
+            ts: antes?.ts ?? this.now(),
+            ...(m.quem ? { quem: m.quem } : {}),
+            ...(m.system ? { system: true } : {}),
+            ...(m.queued ? { queued: true } : {}),
+            ...(m.discarded ? { discarded: true } : {}),
+            ...(m.anexos?.length ? { anexos: m.anexos } : {}),
+            ...(ask ? { ask } : {}),
+          });
+          if (m.from === "ai") this.touch(pid);
+        },
+        fecharCartao: (id, escolha, nota, texto) => this.closeAsk(pid, id, escolha, nota, texto),
+        evento: (e) => this.emit(pid, e, e.type === "tool" || e.type === "narration"),
+        custo: (c) => this.medirAgenteConversa(pid, c),
+        terminou: () => this.touch(pid, true),
+        avisarErro: (erro) => this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, t: `Um arquivo de especialista foi ignorado: ${erro}`, ts: this.now() }),
+      }),
+    );
+    this.conversas.set(pid, conv);
+    return conv;
+  }
+
+  /** Resposta a um cartão do chat simples (pergunta do principal, de um especialista em conversa direta, ou permissão). */
+  private decidirConversa(pid: string, messageId: unknown, escolhas: string[], texto: string) {
+    const conv = this.conversa(pid);
+    const abertas = this.o.projects.messages(pid, 300).filter((m) => m.ask && !m.ask.picked);
+    const m = typeof messageId === "string" ? this.o.projects.getMessage(pid, messageId) : abertas[abertas.length - 1];
+    if (!m?.ask) throw new ProjectError("não há pergunta aberta", 404);
+    if (m.ask.picked) throw new ProjectError("essa pergunta já foi respondida", 409);
+    if (!escolhas.length && !(texto && m.ask.livre)) throw new ProjectError(m.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
+    const fora = escolhas.filter((x) => !m.ask!.opts.includes(x));
+    if (fora.length) throw new ProjectError(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
+    if (m.ask.ref === "confiar-pasta") {
+      // cartão de confiança da pasta aberta: não é da conversa, vale o mesmo que no fluxo de bancadas
+      this.closeAsk(pid, m.id, escolhas[0] ?? "");
+      this.responderConfiancaPasta(pid, escolhas[0] ?? "");
+      this.touch(pid);
+      return { ok: true };
+    }
+    // a resposta começa uma execução nova: as mesmas travas de uma mensagem digitada, com o cartão ainda aberto
+    if (conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind)) {
+      if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+      this.checkCap(this.row(pid));
+    }
+    if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto)) {
+      // cartão de uma execução que já acabou (app reaberto): fecha e, se for pergunta, manda a resposta como mensagem
+      this.closeAsk(pid, m.id, escolhas[0] ?? "Outra resposta", undefined, texto || undefined);
+      if (m.ask.kind === "question") conv.enviar(`Resposta à pergunta “${m.ask.q}”: ${[escolhas[0], texto].filter(Boolean).join(". ")}`);
+    }
+    this.touch(pid);
+    return { ok: true };
+  }
+
+  /** Árvore das delegações do chat simples (uma raiz por mensagem do usuário, os especialistas embaixo). */
+  delegacoes(pid: string, limite?: unknown) {
+    const r = this.row(pid);
+    // abrir a conversa fecha os nós que ficaram "rodando" quando o app fechou no meio
+    const conv = r.modo === "conversa" ? this.conversa(pid) : undefined;
+    const n = typeof limite === "string" ? Number(limite) : typeof limite === "number" ? limite : 200;
+    return {
+      modo: r.modo ?? "bancadas",
+      arvore: this.registroConversa.arvore(pid, Number.isFinite(n) && n > 0 ? Math.min(1000, n) : 200),
+      // tamanho do histórico do principal (o que vai em toda mensagem nova): a medição vê se delegar alivia o contexto
+      historicoChars: JSON.stringify(this.registroConversa.historico(pid)).length,
+      // nome e papel de cada especialista, para a tela (o registro guarda só o id)
+      agentes: conv?.nomesDosEspecialistas() ?? {},
+      ...(conv ? { estado: conv.estado() } : {}),
+    };
+  }
+
+  /** Medição de um especialista sozinho (bench/conversa): só em projetos no modo conversa. */
+  medirEspecialista(pid: string, pedido: Record<string, unknown>) {
+    if (this.row(pid).modo !== "conversa") throw new ProjectError("a medição de especialistas roda em projetos no modo conversa", 409);
+    return this.conversa(pid).medirEspecialista(pedido);
+  }
+
+  /** Para um especialista do chat simples (o principal e os outros seguem). */
+  pararAgente(pid: string, id: unknown) {
+    this.row(pid);
+    if (typeof id !== "string" || !id) throw new ProjectError("informe o id do agente");
+    if (!this.conversas.get(pid)?.pararAgente(id)) throw new ProjectError("esse agente não está rodando", 404);
+    return { ok: true };
+  }
+
+  /** Medição de um turno de um agente do chat simples (tela de Medições e custo do projeto). */
+  private medirAgenteConversa(pid: string, c: { agente: string; papel: string; modelo: string; input: number; output: number; custoUsd: number; turnos: number }) {
+    const aj = this.o.ajustes;
+    if (c.custoUsd > 0 || c.input + c.output > 0) this.touch(pid);
+    if (!aj || !(c.custoUsd > 0 || c.input + c.output > 0)) return;
+    const run = `conversa-${randomUUID()}`;
+    const ts = this.now();
+    const tokens = { tokensInput: c.input, tokensOutput: c.output, cacheRead: 0, cacheWrite: 0 };
+    aj.registrar({ run, origem: "chat", projeto: pid, modelo: c.modelo, custo: c.custoUsd, custoTabela: c.custoUsd, sucesso: true, turnos: c.turnos, status: STATUS_CONVERSA, gatilho: "chefe", tecnicas: [], ts, ...tokens });
+    aj.metricas.registrarAgente({ runId: run, projeto: pid, agente: c.agente, papel: c.papel, modelo: c.modelo, gatilho: "chefe", custo: c.custoUsd, custoTabela: c.custoUsd, turnos: c.turnos, ts, ...tokens });
   }
 
   /** O chefe mudou de identidade (nome do projeto): a sessão do chat é refeita quando ficar livre. */
@@ -2664,11 +2895,13 @@ export class ProjectManager {
     }
   }
 
-  private closeAsk(pid: string, mid: string, picked: string, note?: string) {
+  /** Fecha um cartão. `texto` é a resposta escrita pelo usuário: fica em ask.texto (a tela mostra entre aspas). */
+  private closeAsk(pid: string, mid: string, picked: string, note?: string, texto?: string) {
     const m = this.o.projects.getMessage(pid, mid);
     if (!m?.ask || m.ask.picked) return;
     m.ask.picked = picked;
     m.ask.pending = false;
+    if (texto) m.ask.texto = texto;
     this.saveMessage(pid, note ? { ...m, t: `${m.t}\n\n_(${note})_` } : m);
   }
 
@@ -3451,7 +3684,7 @@ export class ProjectManager {
       if (!def || !temFases(def)) continue; // sem fases, o plano continua em PLANO-<id>.md (planFileOf)
       try {
         const m = migrarPlanoLegado(dir, def.id);
-        if (m.migrado) this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: b.id, ts: this.now(), t: `Encontrei o plano antigo de ${b.name} em \`${m.de}\` e movi para \`${m.para}\`.` });
+        if (m.migrado) this.saveMessage(pid, { id: randomUUID(), from: "ai", system: true, bench: b.id, ts: this.now(), t: `Encontrei o plano antigo de ${b.name} em ${m.de} e movi para ${m.para}.` });
       } catch {
         /* arquivo em uso: fica para o próximo início */
       }
@@ -4286,7 +4519,7 @@ export class ProjectManager {
   // ---------------------------------------------------------------- ações
 
   /** Mensagem no chat do projeto: o chefe do projeto responde ou abre o workflow na pasta do projeto. */
-  send(pid: string, text: unknown, bench?: unknown, tier?: unknown, anexos?: unknown) {
+  send(pid: string, text: unknown, bench?: unknown, tier?: unknown, anexos?: unknown, modelo?: unknown, esforco?: unknown) {
     this.checkCap(this.active(pid));
     const ax = this.anexosDaMensagem(pid, anexos);
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
@@ -4295,6 +4528,14 @@ export class ProjectManager {
     // restauração em andamento reescreve a pasta inteira: o chat (que pode gravar) espera
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     this.closeMenus(pid);
+    if (this.row(pid).modo === "conversa") {
+      const escolha = this.escolhaDoChat(modelo, esforco);
+      this.activate(this.row(pid));
+      const r = this.conversa(pid).enviar(text, {
+        ...(escolha ? { escolha } : {}), ...(ax?.images.length ? { imagens: ax.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) } : {}), ...(ax?.caminhos.length ? { anexos: ax.caminhos } : {}) });
+      this.touch(pid);
+      return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}), ...(r.resposta ? { resposta: true } : {}) };
+    }
     if (bench !== undefined && bench !== null) {
       // bancada aberta na tela (getContext().benchId do chat do projeto): vai no contexto do chefe e recebe os diagramas do chat
       if (typeof bench !== "string") throw new ProjectError("bench precisa ser o id da bancada");
@@ -4304,6 +4545,18 @@ export class ProjectManager {
     this.live(pid).avisos = 0;
     const r = this.chat(pid).send(text, (tier ?? undefined) as "light" | "medium" | "heavy" | undefined, ax);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) };
+  }
+
+  /** Modelo e esforço escolhidos na caixa de texto do chat simples. O modelo precisa estar no catálogo (GET /api/settings). */
+  private escolhaDoChat(modelo: unknown, esforco: unknown): EscolhaModelo | undefined {
+    if ((modelo === undefined || modelo === null) && (esforco === undefined || esforco === null)) return undefined;
+    if (modelo !== undefined && modelo !== null) {
+      if (typeof modelo !== "string" || !modelo.trim()) throw new ProjectError("modelo precisa ser o id de um modelo do catálogo");
+      const cat = this.o.ajustes?.modelosDoCatalogo();
+      if (cat && !cat.some((m) => m.id === modelo)) throw new ProjectError(`modelo fora do catálogo: ${modelo}`);
+    }
+    if (esforco !== undefined && esforco !== null && !(ESFORCOS as readonly unknown[]).includes(esforco)) throw new ProjectError(`esforço precisa ser um destes: ${ESFORCOS.join(", ")}`);
+    return { ...(typeof modelo === "string" ? { modelo } : {}), ...(typeof esforco === "string" ? { esforco: esforco as Esforco } : {}) };
   }
 
   /** Imagens coladas na mensagem: caminhos em referencias/ (enviados antes por /asset), lidos para o chefe ver. */
@@ -4343,6 +4596,7 @@ export class ProjectManager {
     if (body.anexos !== undefined && (!Array.isArray(body.anexos) || body.anexos.some((x) => typeof x !== "string"))) throw new ProjectError("anexos precisa ser uma lista de caminhos");
     const anexos = ((body.anexos as string[] | undefined) ?? []).map((x) => x.replace(/\\/g, "/").trim()).filter(Boolean);
     if (anexos.some((x) => !/^referencias\/[^/]+$/.test(x) || x.includes(".."))) throw new ProjectError("anexos precisam estar em referencias/ (envie as imagens antes)");
+    if (r.modo === "conversa") return this.decidirConversa(pid, body.messageId, escolhas, texto);
     if (body.messageId !== undefined && typeof body.messageId === "string") {
       const q = this.o.projects.getMessage(pid, body.messageId);
       if (q?.ask && !q.ask.picked && (q.ask.kind === "question" || q.ask.kind === "phase") && q.ask.bench && this.defOf(this.bench(pid, q.ask.bench))?.fases?.length) {
@@ -4550,18 +4804,7 @@ export class ProjectManager {
       this.saveMessage(pid, { id: randomUUID(), from: "ai", ts: this.now(), t: `Nível de verificação definido como **${politicaDe(nv).rotulo}**. Você pode trocar no painel do projeto a qualquer momento.` });
     } else if (ask.kind === "portao") {
       if (ask.ref === "confiar-pasta") {
-        // CHEF-22: confirmação explícita de confiança na pasta existente aberta
-        if (answer === "Confiar nesta pasta") {
-          this.confiarPasta(pid);
-        } else {
-          this.saveMessage(pid, {
-            id: randomUUID(),
-            from: "ai",
-            system: true,
-            ts: this.now(),
-            t: "Pasta mantida em modo somente leitura. Nenhum arquivo será alterado nem comando executado até você confirmar confiança.",
-          });
-        }
+        this.responderConfiancaPasta(pid, answer);
       } else if (ask.caminho === "contrato") {
         const produtor = ask.alvo ? this.o.projects.benches(pid).find((x) => x.id === ask.alvo) : undefined;
         if (answer === ask.recomendada && produtor?.state === "idle") this.encadear(pid, produtor.id, undefined);
@@ -4854,7 +5097,7 @@ export class ProjectManager {
     const rodando = (x: BenchRow) => x.state === "running" || (x.state === "waiting" && !this.esperaCartao(pid, x));
     if (rodando(b)) throw new ProjectError("essa bancada está rodando: pare antes de restaurar", 409);
     const live = this.lives.get(pid);
-    const busy = this.o.projects.benches(pid).some(rodando) || live?.chat?.session.isBusy;
+    const busy = this.o.projects.benches(pid).some(rodando) || live?.chat?.session.isBusy || this.conversas.get(pid)?.estaOcupada;
     if (busy) throw new ProjectError("há trabalho rodando no projeto: pare antes de restaurar (o snapshot vale para a pasta inteira)", 409);
     if (live?.restoring) throw new ProjectError("já existe uma restauração em andamento", 409);
     const l = this.live(pid);
@@ -4951,6 +5194,7 @@ export class ProjectManager {
     let discarded = 0;
     for (const t of live?.starting.values() ?? []) t.cancelled = true; // bancada ainda no snapshot de antes: não começa
     live?.proximo.clear(); // cancela encadeamentos de próxima fase pendentes
+    discarded += this.conversas.get(pid)?.parar().discarded ?? 0;
     for (const h of [live?.chat, ...(live ? live.benches.values() : [])]) if (h) discarded += h.session.stop().discarded;
     let changed = false;
     for (const b of this.o.projects.benches(pid)) {
@@ -5056,10 +5300,20 @@ export class ProjectManager {
         ...(autoInfo?.sigoPara ? { sigoPara: autoInfo.sigoPara } : {}),
         ...(autoInfo?.motivo ? { motivo: autoInfo.motivo } : {}),
       },
-      ocupado: !!this.lives.get(pid)?.chat?.session.isBusy,
+      ocupado: !!(this.conversas.get(pid)?.estaOcupada || this.lives.get(pid)?.chat?.session.isBusy),
       atualizadoEm: this.now(),
     };
-    return { ...base, texto: textoDoResumo(base) };
+    let texto = textoDoResumo(base);
+    // chat simples: não há bancadas; a linha delas vira o estado do chat (parado ou trabalhando, tarefas)
+    if (r.modo === "conversa") {
+      const c = this.resumoDaConversa(pid);
+      const linha = `Chat: ${c.ocupada ? "o chefe está trabalhando agora" : "parado, esperando um pedido"}${c.tarefas ? `; ${c.feitas} de ${c.tarefas} tarefas feitas` : ""}${c.especialistas ? `; ${c.especialistas} especialista(s) trabalhando` : ""}.`;
+      texto = texto
+        .split("\n")
+        .map((l, i) => (i === 0 && !c.ocupada && !r.archived ? l.replace(/: em andamento\./, ".") : l.startsWith("Bancadas:") ? linha : l))
+        .join("\n");
+    }
+    return { ...base, texto };
   }
 
   private tecnicasAtivas(): Set<string> {
@@ -5372,7 +5626,9 @@ export class ProjectManager {
     permissionMode?: unknown;
     verificacao?: unknown;
     incluirProduto?: unknown;
+    modo?: unknown;
   }) {
+    if (input.modo !== undefined && input.modo !== "bancadas" && input.modo !== "conversa") throw new ProjectError("modo inválido: use conversa ou bancadas");
     const rawDir = typeof input.dir === "string" ? input.dir.trim() : "";
     if (!rawDir) throw new ProjectError("informe o caminho da pasta existente (dir)");
     let inspecao: ReturnType<typeof inspecionarPastaExistente>;
@@ -5410,7 +5666,12 @@ export class ProjectManager {
       }
     }
 
+    // chat simples é o padrão da tela; bancadas só se pedidas (modo ou lista de bancadas)
+    const modo: "bancadas" | "conversa" = (input.modo as "bancadas" | "conversa" | undefined) ?? (escolhidas ? "bancadas" : "conversa");
+
     // CHEF-22: adiciona apenas .armes/ e .scratch/ que faltam no .gitignore, sem criar README.md nem mexer em .git
+    const tinhaGitignore = existsSync(join(inspecao.dir, ".gitignore"));
+    const tinhaArmes = existsSync(join(inspecao.dir, ".armes"));
     const gi = garantirGitignoreExistente(inspecao.dir);
     // DESC-15: parte determinística do reconhecimento F0 (0 LLM, somente leitura)
     const rec = reconhecerRepositorio(inspecao.dir);
@@ -5443,11 +5704,13 @@ export class ProjectManager {
       decisions: [],
       filesChars: 0,
       toolsChars: 0,
+      ...(modo === "conversa" ? { modo } : {}),
     };
     this.o.projects.insertProject(row);
 
     const incluirProduto = input.incluirProduto !== false;
-    const doTipo: [string, string, string][] = escolhidas
+    // chat simples: sem bancadas (o principal faz e chama especialistas)
+    const doTipo: [string, string, string][] = modo === "conversa" ? [] : escolhidas
       ? ordenarPeloFluxo(kind, escolhidas).map((bid) => {
           const d = this.def(bid)!;
           return [d.nome, d.icone, d.id] as [string, string, string];
@@ -5488,13 +5751,23 @@ export class ProjectManager {
       }
     }
 
-    const avisos: string[] = [...inspecao.avisos];
-    if (gi.alterado) {
-      avisos.push(`Acrescentei ${gi.adicionadas.join(" e ")} ao .gitignore para manter snapshots e rascunhos fora do seu git.`);
-    }
-    if (inspecao.temGit) {
-      avisos.push("Seu repositório Git (HEAD, índice e arquivos) permaneceu intacto.");
-    }
+    // o aviso "Faltam linhas no .gitignore" da inspeção foi calculado antes de garantirGitignoreExistente: já não vale
+    const avisos: string[] = inspecao.avisos.filter((a) => !(gi.alterado && /^Faltam linhas no \.gitignore/.test(a)));
+    // um aviso só, com o que o Armes gravou de fato na pasta antes da confiança
+    const linhas = gi.adicionadas.join(" e ");
+    const criouArmes = !tinhaArmes && existsSync(join(inspecao.dir, ".armes"));
+    const copia = "a pasta .armes/, com uma cópia de segurança inicial dos arquivos";
+    const gravado = gi.alterado
+      ? tinhaGitignore
+        ? `Acrescentei ${linhas} ao seu .gitignore${criouArmes ? ` e criei ${copia}` : ""}.`
+        : `Criei um .gitignore (com ${linhas})${criouArmes ? ` e ${copia}` : ""}.`
+      : criouArmes
+        ? `Criei ${copia}.`
+        : "";
+    // o que o Armes gravou é informação, não alerta: vai em "notas" (a tela mostra sem o triângulo laranja)
+    const notas: string[] = [];
+    if (gravado) notas.push(`${gravado} As pastas internas do Armes ficam fora do seu Git.`);
+    if (inspecao.temGit) notas.push("Seu repositório Git (commits, branch e índice) não foi alterado.");
 
     const resumoRec = renderizarReconhecimentoMarkdown(rec, name);
     const midTrust = `confiar-${randomUUID()}`;
@@ -5508,6 +5781,7 @@ export class ProjectManager {
       recomendada: "Confiar nesta pasta",
       resumo: `Pasta aberta em modo somente leitura (\`${inspecao.dir}\`). Nenhum comando da pasta roda antes da sua confirmação.\n\n${clip(resumoRec, 1200)}`,
       ...(avisos.length ? { avisos } : {}),
+      ...(notas.length ? { notas } : {}),
     };
     this.saveMessage(row.id, {
       id: midTrust,
@@ -5534,6 +5808,21 @@ export class ProjectManager {
       gitignore: gi,
       ...(snapshotInicial ? { snapshotInicial } : {}),
     };
+  }
+
+  /** CHEF-22: resposta ao cartão de confiança da pasta aberta (bancadas e chat simples). */
+  private responderConfiancaPasta(pid: string, answer: string) {
+    if (answer === "Confiar nesta pasta") {
+      this.confiarPasta(pid);
+      return;
+    }
+    this.saveMessage(pid, {
+      id: randomUUID(),
+      from: "ai",
+      system: true,
+      ts: this.now(),
+      t: "Pasta mantida em modo somente leitura. Nenhum arquivo será alterado nem comando executado até você confirmar confiança.",
+    });
   }
 
   /** CHEF-22: confirma confiança na pasta externa, libera o permissionMode real e grava plano/projeto.md se ausente. */
@@ -5579,7 +5868,7 @@ export class ProjectManager {
       from: "ai",
       system: true,
       ts: this.now(),
-      t: `Confiança confirmada para esta pasta (modo: ${r.permissionMode}).${planoCriado ? " Resumo inicial gravado em `plano/projeto.md`." : ""}`,
+      t: `Confiança confirmada. ${O_QUE_O_CHEFE_PODE[r.permissionMode] ?? ""}${planoCriado ? " Gravei um resumo inicial em plano/projeto.md." : ""}`.replace(/\s+$/, ""),
     });
     this.touch(pid, true);
     return { ok: true, pastaConfiavel: true, planoCriado, project: this.view(pid) };
@@ -6014,6 +6303,17 @@ export class ProjectManager {
     }
   }
 
+  /** Estado do chat simples em números (ocupado, tarefas, especialistas trabalhando), para o chat global e o resumo. */
+  private resumoDaConversa(pid: string) {
+    const e = this.conversas.get(pid)?.estado();
+    return {
+      ocupada: !!e?.ocupada,
+      tarefas: e?.tarefas.length ?? 0,
+      feitas: e?.tarefas.filter((t) => t.estado === "feito").length ?? 0,
+      especialistas: e?.agentes.filter((a) => a.estado === "working").length ?? 0,
+    };
+  }
+
   /** Cartão curto de cada projeto para o chat global (estado, bancadas, pendências, custo). */
   cartao(): CartaoProjeto[] {
     return this.o.projects.listProjects().map((r) => {
@@ -6029,6 +6329,7 @@ export class ProjectManager {
         rodando: benches.filter((b) => b.state === "running").length,
         pendencias: Math.max(abertas, benches.filter((b) => b.state === "waiting").length),
         custo: this.cost(r, benches).total,
+        ...(r.modo === "conversa" ? { conversa: this.resumoDaConversa(r.id) } : {}),
       };
     });
   }

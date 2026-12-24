@@ -1,0 +1,19 @@
+// Lado do app: o painel Resumo de fábrica é código do app que devolve a mesma árvore de peças. Um mod pode receber essa árvore e devolver outra.
+let versao = 1, acoesApp = [], chamadas = [], mod = null, ultimo = null; const host = document.getElementById("alvo"), LIMITE = 250;
+const n = (t, k, p, f) => ({ t, k, p: p || {}, f: f || [] }), fn = (f) => ({ acao: "o:" + (acoesApp.push(f) - 1) });
+const fabrica = (d) => { acoesApp = []; const custo = n("secao", versao === 1 ? "custo" : "gasto", { titulo: "Custo" }, [n("numero", "v", { valor: d.custo, formato: "dolar", tamanho: "grande" })]);
+  const tarefas = n("secao", "tarefas", { titulo: "Tarefas" }, d.tarefas.map((t) => n("linha", t.id, { entre: true }, [n("texto", "a", { texto: t.texto }), n("botao", "b", { texto: "Abrir", aoClicar: fn(() => chamadas.push(t.id)) })])));
+  const arquivos = n("secao", "arquivos", { titulo: "Arquivos mudados" }, [n("texto", "a", { texto: d.arquivos + " arquivos" })]);
+  return n("coluna", undefined, {}, [custo, ...(versao === 2 ? [n("secao", "conferencias", { titulo: "Conferências" }, [n("texto", "a", { texto: "Testes passaram" })])] : []), tarefas, arquivos]); };
+const clicar = (a, v) => (typeof a === "string" && a.startsWith("o:") ? acoesApp[+a.slice(2)]?.(v) : mod?.porta.postMessage({ clique: a, valor: v }));
+const pintar = (arv, de) => { ArmesPintor.pintar(host, arv, clicar); ultimo = { de, em: performance.now() }; };
+addEventListener("message", (e) => { if (!e.data || !e.data.mod) return; const m = (mod = { porta: e.ports[0], erros: [], avisos: [], esp: null, pronto: null }); m.porta.onmessage = ({ data: d }) => { if (d.pronto) return m.pronto && m.pronto(); if (d.pong) return m.pong && m.pong(); if (d.erro || d.arvore) m.esp && m.esp(d); }; });
+window.Casca = {
+  ligar: () => new Promise((ok) => { const v = () => (mod ? (mod.pronto = () => ok(true)) : setTimeout(v, 1)); v(); }), desligar: () => { mod = null; host.textContent = ""; host.pintado = false; }, versao: (v) => { versao = v; },
+  async dados(d, abrir) { const t0 = performance.now(), original = fabrica(d); if (!mod) { pintar(original, "original"); return { de: "original", ms: performance.now() - t0 }; }
+    const m = mod, r = await new Promise((ok) => { const t = setTimeout(() => ok({ demorou: true }), LIMITE); m.esp = (x) => { clearTimeout(t); ok(x); }; m.porta.postMessage({ dados: d, original, ...(abrir ? { abrir: "resumo", guardados: {} } : {}) }); });
+    let motivo = r.demorou ? "não respondeu em " + LIMITE + " ms" : r.erro; if (r.arvore) try { pintar(r.arvore, "mod"); m.avisos = r.avisos || []; } catch (e) { motivo = e.message; } if (motivo) { pintar(original, "original"); m.erros.push(motivo); } return { de: ultimo.de, ms: performance.now() - t0, motivo, avisos: m.avisos }; },
+  async serie(k) { const r = []; for (let i = 0; i < k; i++) { r.push((await Casca.dados({ ...D, custo: 1 + (i % 9) / 10 })).ms); await new Promise((x) => setTimeout(x, 4)); } r.sort((a, b) => a - b); return { mediana: +r[k >> 1].toFixed(2), pior: +r.at(-1).toFixed(2) }; },
+  blocos: () => [...host.firstChild.children].map((e) => (e.querySelector(".p-secao-t")?.textContent || "bloco do mod") + ": " + [...e.children].filter((x) => !x.matches(".p-secao-t")).map((x) => x.innerText.replace(/\s+/g, " ")).join(" / ").slice(0, 60)), clicar: (i) => { [...host.querySelectorAll("button")][i].click(); return chamadas.slice(); },
+  qps: (ms) => new Promise((ok) => { let c = 0, pior = 0, ult = performance.now(); const t0 = ult; const f = () => { const a = performance.now(); pior = Math.max(pior, a - ult); ult = a; c++; a - t0 < ms ? requestAnimationFrame(f) : ok({ qps: Math.round((c / (a - t0)) * 1000), piorMs: Math.round(pior) }); }; requestAnimationFrame(f); }) };
+const D = (window.D = { custo: 1.2, limite: 5, arquivos: 4, tarefas: [{ id: "t1", texto: "Criar a tela de login" }, { id: "t2", texto: "Validar o e-mail" }] });

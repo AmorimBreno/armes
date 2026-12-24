@@ -1,0 +1,197 @@
+import { fauxText, fauxToolCall, type Context, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
+
+/**
+ * Roteiros do modo demo do chat simples. Não chamam modelo nenhum: decidem pelo texto do pedido e pelo que já
+ * aconteceu no histórico. Marcas no pedido ligam caminhos para os testes:
+ * - `[delegar:a,b]` delega aos especialistas a e b (no mesmo turno, em paralelo);
+ * - `[demo:pergunta]` faz o principal perguntar ao usuário;
+ * - `[demo:only]` grava um teste com `.only` (o portão de integridade barra);
+ * - `[demo:sem-evidencia]` faz o especialista entregar "ok" sem evidência na primeira vez;
+ * - `[demo:fora]` faz o especialista tentar gravar fora da área dele;
+ * - `[demo:falha]` derruba o modelo principal do especialista (entra o de reserva);
+ * - `[demo:falha-tudo]` derruba também o de reserva;
+ * - `[demo:lento]` faz o especialista demorar uns segundos no primeiro turno (testes de parar um agente).
+ */
+
+type Reply = string | FauxContentBlock | FauxContentBlock[];
+
+const textOf = (m: Message): string =>
+  typeof m.content === "string" ? m.content : (m.content as { type: string; text?: string }[]).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("");
+
+/** Mensagens que o próprio Armes põe no histórico (lembretes do laço, conferências): não são o pedido da pessoa. */
+export const ehLembrete = (t: string) =>
+  /^(\[(Armes|turnos|orçamento|Resumo|revisão|verificação|lembrete)|Você ainda não gravou|Você alterou arquivos|O último comando|Antes de encerrar|Entrega recusada)/i.test(t.trim());
+
+/** Índice da última mensagem da pessoa no histórico. */
+function ultimoPedido(ctx: Context): number {
+  for (let i = ctx.messages.length - 1; i >= 0; i--) {
+    const m = ctx.messages[i];
+    if (m.role === "user" && !ehLembrete(textOf(m))) return i;
+  }
+  return 0;
+}
+
+interface Passado {
+  pedido: string;
+  chamadas: { id: string; name: string; args: Record<string, unknown>; resultado: string }[];
+  ultimoLembrete?: string;
+}
+
+function passado(ctx: Context): Passado {
+  const i0 = ultimoPedido(ctx);
+  const pedido = ctx.messages[i0] ? textOf(ctx.messages[i0]) : "";
+  const chamadas: Passado["chamadas"] = [];
+  let ultimoLembrete: string | undefined;
+  for (let i = i0 + 1; i < ctx.messages.length; i++) {
+    const m = ctx.messages[i];
+    if (m.role === "assistant") {
+      for (const c of m.content) if (c.type === "toolCall") chamadas.push({ id: c.id, name: c.name, args: (c.arguments ?? {}) as Record<string, unknown>, resultado: "" });
+    } else if (m.role === "toolResult") {
+      const ch = chamadas.find((c) => c.id === m.toolCallId) ?? chamadas.find((c) => !c.resultado);
+      if (ch) ch.resultado = textOf(m) || "(vazio)";
+    } else if (m.role === "user") ultimoLembrete = textOf(m);
+  }
+  return { pedido, chamadas, ...(ultimoLembrete ? { ultimoLembrete } : {}) };
+}
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "pedido";
+
+const ACAO = /\b(adicion|cri[ae]|troqu|mud[ae]|corrij|implement|grav[ae]|escrev|faça|faca|ajust)/i;
+
+/** Roteiro do agente principal. */
+export function roteiroPrincipal(ctx: Context): Reply {
+  const { pedido, chamadas, ultimoLembrete } = passado(ctx);
+  const ferramentas = new Set((ctx.tools ?? []).map((t) => t.name));
+  const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+
+  if (/^Resposta à pergunta/i.test(pedido)) return `Anotado. ${pedido.replace(/^Resposta à pergunta[^:]*:\s*/i, "Você escolheu: ")}`;
+
+  if (/\[demo:pergunta\]/.test(pedido) && ferramentas.has("perguntar") && !feitas("perguntar").length) {
+    return [
+      fauxText("Preciso de uma decisão sua antes de seguir."),
+      fauxToolCall("perguntar", { pergunta: "Qual caminho você prefere?", opcoes: ["Caminho A", "Caminho B"], recomendada: "Caminho A", porque: "É o mais simples de desfazer." }),
+    ];
+  }
+
+  // delegações pedidas por marca ([delegar:a,b]) ou pelo assunto
+  const marca = /\[delegar:([a-z0-9,\- ]+)\]/i.exec(pedido);
+  const alvos = marca ? marca[1].split(",").map((s) => s.trim()).filter(Boolean) : /\bdescoberta\b/i.test(pedido) ? ["produto"] : [];
+  if (alvos.length && ferramentas.has("delegar")) {
+    const delegou = feitas("delegar");
+    if (!delegou.length) {
+      const tarefas = feitas("tarefas");
+      const blocos: FauxContentBlock[] = [fauxText(alvos.length > 1 ? `Divido o trabalho entre ${alvos.join(" e ")}.` : `Passo isto para ${alvos[0]}.`)];
+      if (!tarefas.length && ferramentas.has("tarefas")) blocos.push(fauxToolCall("tarefas", { itens: [...alvos.map((a) => ({ texto: `Trabalho de ${a}`, estado: "andamento" })), { texto: "Conferir o resultado", estado: "falta" }] }));
+      alvos.forEach((a, i) =>
+        blocos.push(
+          fauxToolCall("delegar", {
+            agente: a,
+            tarefa: `${pedido}${alvos.length > 1 ? ` (parte ${i + 1})` : ""}`,
+            contexto: "Pedido vindo do chat do projeto.",
+            pronto_quando: "entrega com o que foi feito e como conferiu",
+          }),
+        ),
+      );
+      return blocos;
+    }
+    const resumo = delegou.map((d) => d.resultado.split("\n")[0]).join(" ");
+    if (ferramentas.has("tarefas") && feitas("tarefas").length < 2) return [fauxText("Confiro o que voltou."), fauxToolCall("tarefas", { itens: [...alvos.map((a) => ({ texto: `Trabalho de ${a}`, estado: "feito" })), { texto: "Conferir o resultado", estado: "feito" }] })];
+    return `Pronto. ${resumo}`;
+  }
+
+  if (ACAO.test(pedido) && ferramentas.has("write_file")) {
+    const comOnly = /\[demo:only\]/.test(pedido);
+    const arq = comOnly ? `test/${slug(pedido)}.test.ts` : `demo/${slug(pedido)}.md`;
+    const gravou = feitas("write_file").length + feitas("edit_file").length;
+    if (ultimoLembrete && /^\[Armes\][^\n]*(integridade|\.only)/i.test(ultimoLembrete) && comOnly && feitas("edit_file").length === 0) {
+      return [fauxText("Tiro o `.only` que barrava o resto dos testes."), fauxToolCall("edit_file", { path: arq, old: "it.only(", new: "it(" })];
+    }
+    if (!feitas("list_dir").length) return [fauxText("Vejo o que já existe na pasta."), fauxToolCall("list_dir", { path: "." })];
+    if (!gravou) {
+      const conteudo = comOnly ? `import { it } from "node:test";\nit.only("pedido", () => {});\n` : `# ${pedido.replace(/\[[^\]]*\]/g, "").trim()}\n\nFeito no modo demo.\n`;
+      return [fauxText(`Gravo \`${arq}\`.`), fauxToolCall("write_file", { path: arq, content: conteudo })];
+    }
+    // gravação negada: diz que não gravou em vez de dar como feito (sem crase: o arquivo não existe para virar link)
+    const negada = [...feitas("write_file"), ...feitas("edit_file")].find((c) => /^erro/.test(c.resultado));
+    if (negada && !feitas("write_file").some((c) => /^ok/.test(c.resultado))) {
+      if (/desativad|somente leitura|só leitura/i.test(negada.resultado)) return `Não consegui gravar ${arq}: a pasta está em modo somente leitura, então nada foi gravado.`;
+      if (/requer aprovação/i.test(negada.resultado)) return `Não gravei ${arq}: a gravação não foi aprovada.`;
+      return `Não consegui gravar ${arq}: ${negada.resultado.replace(/^erro:\s*/, "").replace(/\.$/, "")}.`;
+    }
+    const ultima = chamadas[chamadas.length - 1];
+    if (ultima && ultima.name !== "bash") return [fauxText("Confiro o resultado."), fauxToolCall("bash", { command: `cat ${arq}` })];
+    return `Feito: gravei \`${arq}\` e conferi o conteúdo.`;
+  }
+
+  return `No modo demo eu respondo sem ferramentas. Você disse: “${pedido.replace(/\[[^\]]*\]/g, "").trim().slice(0, 200)}”.`;
+}
+
+/** Áreas de gravação que o sistema do especialista declara (linha "Áreas de gravação: a, b"). */
+function areas(ctx: Context): string[] {
+  const m = /Áreas de gravação: ([^\n]+)/.exec(ctx.systemPrompt ?? "");
+  if (!m || /nenhuma/i.test(m[1])) return [];
+  return m[1].split(",").map((s) => s.trim().replace(/`/g, "")).filter(Boolean);
+}
+
+const pastaDe = (padrao: string) => padrao.replace(/\*\*?.*$/, "").replace(/\/+$/, "") || ".";
+
+/** Roteiro de um especialista. */
+export function roteiroEspecialista(agente: string, ctx: Context): Reply {
+  const i0 = ctx.messages.findIndex((m) => m.role === "user");
+  const pedido = i0 >= 0 ? textOf(ctx.messages[i0]) : "";
+  const p = passado({ ...ctx, messages: ctx.messages.slice(Math.max(0, i0)) });
+  const ferramentas = new Set((ctx.tools ?? []).map((t) => t.name));
+  const feitas = (n: string) => p.chamadas.filter((c) => c.name === n);
+  const ultimo = p.ultimoLembrete ?? "";
+
+  if (/\[demo:lento\]/.test(pedido) && !p.chamadas.length) return [fauxText(`Leio tudo com calma. ${"Ainda lendo. ".repeat(250)}`), fauxToolCall("list_dir", { path: "." })];
+
+  // conversa direta: pergunta primeiro
+  if (ferramentas.has("perguntar")) {
+    const perguntas = feitas("perguntar");
+    if (!perguntas.length) {
+      return [
+        fauxText("Começo pela pergunta que mais muda o produto."),
+        fauxToolCall("perguntar", { pergunta: "Para quem é o produto, antes de tudo?", opcoes: ["Pacientes", "Recepção da clínica"], recomendada: "Pacientes", porque: "São quem mais usa no dia a dia." }),
+      ];
+    }
+    if (/devolveu a conversa/i.test(perguntas[0].resultado)) {
+      return [fauxText("Devolvo o que tenho."), fauxToolCall("entregar", { estado: "parcial", resumo: "O usuário devolveu a conversa antes do fim da descoberta.", pendente: ["Terminar a descoberta"] })];
+    }
+  }
+
+  const grava = ferramentas.has("write_file");
+  const zona = areas(ctx);
+  const arq = `${pastaDe(zona[0] ?? "demo")}/demo-${agente}.md`.replace(/^\.\//, "");
+  if (grava && zona.length) {
+    const gravacoes = [...feitas("write_file")];
+    if (/\[demo:fora\]/.test(pedido) && !gravacoes.length) return [fauxText("Gravo uma nota fora da minha área."), fauxToolCall("write_file", { path: "fora-da-area/nota.md", content: "não devia\n" })];
+    if (!gravacoes.some((g) => /^ok/.test(g.resultado))) {
+      const resposta = feitas("perguntar")[0]?.resultado;
+      return [fauxText(`Gravo \`${arq}\`.`), fauxToolCall("write_file", { path: arq, content: `# ${agente}\n\n${pedido.split("\n")[0]}\n${resposta ? `\nDecisão do usuário: ${resposta}\n` : ""}` })];
+    }
+    if (!feitas("bash").length) return [fauxText("Confiro o que gravei."), fauxToolCall("bash", { command: `cat ${arq}` })];
+    const semEvidencia = /\[demo:sem-evidencia\]/.test(pedido) && !/^Entrega recusada/.test(ultimo) && !feitas("entregar").length;
+    return [
+      fauxText("Entrego."),
+      fauxToolCall("entregar", {
+        estado: "ok",
+        resumo: `Gravei \`${arq}\` no modo demo.`,
+        evidencias: semEvidencia ? [{ comando: "npm test", resultado: "passou" }] : [{ comando: `cat ${arq}`, resultado: "conteúdo conferido" }],
+      }),
+    ];
+  }
+
+  if (!feitas("list_dir").length && ferramentas.has("list_dir")) return [fauxText("Leio a pasta do projeto."), fauxToolCall("list_dir", { path: "." })];
+  const itens = (feitas("list_dir")[0]?.resultado ?? "").split("\n").filter((l) => l.trim()).length;
+  const resumo = /revis/i.test(agente) ? "Nenhum defeito encontrado no modo demo." : `Li a pasta: ${itens} item(ns).`;
+  return [fauxText("Entrego o que achei."), fauxToolCall("entregar", { estado: "ok", resumo, evidencias: [] })];
+}

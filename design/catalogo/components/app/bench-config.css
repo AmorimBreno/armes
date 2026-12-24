@@ -7,7 +7,7 @@
 .bc pre:focus-visible, .bc-prop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bc-yaml { max-height: 420px; }
 /* Salvar/Descartar sempre à vista: o rodapé gruda na base da área que rola enquanto o formulário passa por baixo */
-.bc .bc-save { position: sticky; bottom: var(--s-2); z-index: 2; box-shadow: var(--e2); padding-top: var(--s-4); padding-bottom: var(--s-4); }
+.bc .bc-save { position: sticky; bottom: calc(var(--s-2) - var(--s-9));   /* o .scroller tem folga de var(--s-9) embaixo: sem descontar, a barra ficava presa 120 px acima do fim da tela */ z-index: 2; box-shadow: var(--e2); padding-top: var(--s-4); padding-bottom: var(--s-4); }
 .bc .bc-save .sv-mute:focus { outline: none; }
 .bc .bc-save .sv-mute:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-control); }
 .bc-novo .sv-form { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }

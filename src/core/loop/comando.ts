@@ -23,7 +23,7 @@ const VERIFY_CMD =
 
 const NO_HEREDOC = (c: string) => c.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");
 
-const RECUSA_RE = /^erro:\s*(?:permiss[aã]o|negad|recusad|bloquead|proibid|fora da pasta|comando n[aã]o permitido|sem permiss[aã]o)/i;
+const RECUSA_RE = /^erro:\s*(?:requer aprova|permiss[aã]o|negad|recusad|bloquead|proibid|fora da pasta|comando n[aã]o permitido|sem permiss[aã]o)/i;
 const TEST_FAIL_RE =
   /(?:\b[1-9]\d*\s+failed\b|\bFAIL\s+\S|\bFAILED\b|Tests:\s+[1-9]\d*\s+failed|(#|ℹ)\s*fail\s+[1-9]|\bAssertionError\b|\bTraceback \(most recent call last\):|\bpanic:)/;
 
@@ -124,10 +124,12 @@ export function classificarComando(
   if (RECUSA_RE.test(texto.trimStart())) {
     return { verificacao, resultado: "recusado", ultimaLinha };
   }
-  if (/\[tempo esgotado\]/i.test(texto) || /\[exit null\]/i.test(texto)) {
+  // quem foi parado também sai com `[exit null]`: o Parar é conferido antes
+  const interrompido = /\[interrompido\]/i.test(texto) || /^erro:\s*interrompid/i.test(texto.trimStart());
+  if (/\[tempo esgotado\]/i.test(texto) || (!interrompido && /\[exit null\]/i.test(texto))) {
     return { verificacao, resultado: "tempo", exitCode: null, ultimaLinha };
   }
-  if (/\[interrompido\]/i.test(texto)) {
+  if (interrompido) {
     return { verificacao, resultado: "interrompido", ultimaLinha };
   }
   if (/^erro:/i.test(texto.trimStart())) {

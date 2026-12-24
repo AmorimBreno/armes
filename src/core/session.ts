@@ -1245,6 +1245,7 @@ export class Session {
 `);
     let halt: { kind: "stopped" | "failed"; reason: string; stopKind?: StopKind } | undefined;
     let lastAssistantText = "";
+    let parteCortada = "";
     const memoria = this.memoriaProjeto?.trim() ? `\n\n${this.memoriaProjeto.trim()}` : "";
     const system = `${req.system.trimEnd()}\n\n${toolNote(names)}${buildAmbienteBlock(this.project)}${memoria}`;
     const estadoBloco = this.estadoProjeto?.()?.trim();
@@ -1346,7 +1347,9 @@ export class Session {
           },
           onTurn: ({ message, usage }) => {
             const txt = message.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-            if (txt.trim()) lastAssistantText = txt;
+            if (txt.trim()) lastAssistantText = parteCortada + txt;
+            // resposta cortada que o laço manda continuar: os trechos valem como uma resposta só
+            parteCortada = message.stopReason === "length" && !message.content.some((c) => c.type === "toolCall") ? parteCortada + txt : "";
             // a frase que o agente escreveu antes das ferramentas vira a narração do turno no chat
             if (message.content.some((c) => c.type === "toolCall")) {
               const said = txt.replace(/\s+/g, " ").trim();

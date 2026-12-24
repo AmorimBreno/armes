@@ -77,6 +77,10 @@ export interface AgentDriverSpec {
   demoFacts?: DemoFacts;
   /** chave de afinidade de roteamento/cache (ECON-04) */
   afinidade?: string;
+  /** troca o modelo que a cadeia resolveria (escolha do usuário no chat simples); mesmo perfil de provedor */
+  modelo?: string;
+  /** troca o esforço de raciocínio do nível (só vale em modelos que raciocinam) */
+  reasoning?: "minimal" | "low" | "medium" | "high";
 }
 
 const estTokens = (chars: number) => Math.ceil(chars / 4);
@@ -217,7 +221,8 @@ export class Llm {
     const turn = e.provider.turn?.bind(e.provider);
     if (!turn)
       throw new Error(`o perfil ${e.provider.name} (${e.provider.type}) não roda agentes com ferramentas no app; use openrouter, anthropic, openai-compatible ou ollama`);
-    const { model, reasoning } = e.resolved;
+    const model = spec.modelo ?? e.resolved.model;
+    const reasoning = spec.reasoning ?? e.resolved.reasoning;
     const provider = e.provider.name;
     return {
       model,

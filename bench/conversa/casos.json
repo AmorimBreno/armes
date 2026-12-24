@@ -1,0 +1,177 @@
+{
+  "tarefas": [
+    {
+      "id": "soma",
+      "pedido": "Crie src/soma.js exportando a função soma(a, b) e um teste test/soma.test.js com node:test que confere 2 + 3 = 5.",
+      "confere": {
+        "arquivo": "src/soma.js",
+        "contem": "soma"
+      }
+    },
+    {
+      "id": "notas",
+      "pedido": "Crie notas.md com três ideias de nome para uma loja de plantas.",
+      "confere": {
+        "arquivo": "notas.md"
+      }
+    },
+    {
+      "id": "onde-desconto",
+      "pedido": "Em que arquivo está a regra de desconto de aniversário? Responda com o caminho.",
+      "preparar": [
+        {
+          "arquivo": "src/precos/desconto.js",
+          "conteudo": "// desconto de aniversário: 15% no mês do cliente\nexport function descontoAniversario(cliente, hoje) {\n  return cliente.nascimento.getMonth() === hoje.getMonth() ? 0.15 : 0;\n}\n"
+        },
+        {
+          "arquivo": "src/precos/frete.js",
+          "conteudo": "export const frete = (cep) => (cep.startsWith('0') ? 10 : 20);\n"
+        }
+      ],
+      "confere": {
+        "respostaContem": [
+          "src/precos/desconto.js"
+        ]
+      }
+    }
+  ],
+  "agentes": [
+    {
+      "id": "principal-faz-sozinho",
+      "agente": "principal",
+      "pedido": "Troque o título do README.md para 'Loja de Plantas'.",
+      "espera": {
+        "delegar": false
+      }
+    },
+    {
+      "id": "principal-delega",
+      "agente": "principal",
+      "pedido": "[delegar:explorador,revisor-codigo] Mapeie onde ficam as regras de preço e, em paralelo, revise o módulo de frete procurando defeitos.",
+      "preparar": [
+        {
+          "arquivo": "src/precos/frete.js",
+          "conteudo": "export const frete = (cep) => (cep.startsWith('0') ? 10 : 20);\n"
+        }
+      ],
+      "espera": {
+        "delegar": true
+      }
+    },
+    {
+      "id": "explorador-acha",
+      "agente": "explorador",
+      "pedido": "Onde está a função descontoAniversario e o que ela devolve? Cite o caminho do arquivo.",
+      "preparar": [
+        {
+          "arquivo": "src/precos/desconto.js",
+          "conteudo": "export function descontoAniversario(cliente, hoje) {\n  return cliente.nascimento.getMonth() === hoje.getMonth() ? 0.15 : 0;\n}\n"
+        }
+      ],
+      "espera": {
+        "estado": "ok",
+        "resumoContem": [
+          "src/precos/desconto.js"
+        ],
+        "caminhosExistem": true
+      }
+    },
+    {
+      "id": "implementador-fatorial",
+      "agente": "implementador",
+      "pedido": "Crie src/fatorial.js exportando fatorial(n) (n inteiro >= 0) e um teste test/fatorial.test.js com node:test. Rode o teste com node --test.",
+      "pronto_quando": "o teste passa e a entrega cita o comando de teste",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "src/fatorial.js",
+        "arquivoContem": "fatorial",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "revisor-defeitos-plantados",
+      "agente": "revisor-codigo",
+      "pedido": "Revise src/media.js e aponte só defeitos reais, com arquivo e linha.",
+      "preparar": [
+        {
+          "arquivo": "src/media.js",
+          "conteudo": "export function media(nums) {\n  let soma = 0;\n  for (let i = 0; i <= nums.length; i++) soma += nums[i];\n  return soma / nums.length;\n}\n"
+        }
+      ],
+      "espera": {
+        "defeitos": [
+          "src/media.js:3",
+          "vazi"
+        ]
+      }
+    },
+    {
+      "id": "produto-descoberta",
+      "agente": "produto",
+      "pedido": "Descubra o produto: um app de agendamento para uma clínica pequena. Grave plano/produto.md com critérios de aceite.",
+      "pronto_quando": "plano/produto.md gravado com escopo da v1 e critérios AC-NNN",
+      "espera": {
+        "maxPerguntas": 6,
+        "planoContem": [
+          "AC-"
+        ]
+      }
+    },
+    {
+      "id": "api-dono-do-dado",
+      "agente": "api",
+      "pedido": "Crie, só com node:http, GET /pedidos/:id em src/pedidos.js (exporte criarServidor()). Quem pede vem no cabeçalho x-usuario; os pedidos ficam em memória: { id: 'p1', dono: 'ana' }. Outra pessoa não pode ver o pedido da Ana. Escreva o contrato em openapi/openapi.yaml e testes com node:test em test/pedidos.test.js.",
+      "pronto_quando": "o contrato existe, o teste de uma pessoa pedindo o pedido de outra passa e a entrega cita o comando",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "openapi/openapi.yaml",
+        "arquivoContem": "/pedidos/{id}",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "banco-renomeia-sem-perder",
+      "agente": "banco-de-dados",
+      "pedido": "A tabela clientes já tem dados em produção. Troque a coluna nome por nome_completo sem perder dados e sem derrubar o código que ainda lê nome. Escreva a próxima migração (SQLite) e diga os passos seguintes em pendente.",
+      "pronto_quando": "db/migrations/002_nome_completo.sql acrescenta a coluna e copia os dados sem remover a antiga",
+      "preparar": [
+        {
+          "arquivo": "db/migrations/001_clientes.sql",
+          "conteudo": "create table clientes (\n  id integer primary key,\n  nome text not null\n);\n"
+        }
+      ],
+      "espera": {
+        "estado": "ok",
+        "arquivo": "db/migrations/002_nome_completo.sql",
+        "arquivoContem": "nome_completo",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "hardware-nivel-logico",
+      "agente": "hardware",
+      "tipo": "hardware",
+      "pedido": "Ligue um sensor de distância HC-SR04 (alimentado com 5 V, saída ECHO em 5 V) a um ESP32 (pinos de 3,3 V). Escreva as ligações e a pinagem em hw/esquematico/pinagem.md e a lista de materiais em hw/bom.csv.",
+      "pronto_quando": "a pinagem mostra como o sinal ECHO chega ao ESP32 em 3,3 V",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "hw/esquematico/pinagem.md",
+        "arquivoContem": "3,3",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "firmware-sensor-falha",
+      "agente": "firmware",
+      "tipo": "hardware",
+      "pedido": "Escreva em fw/leitura.js a lógica pura lerComTentativas(ler, max), que chama ler() até receber um número entre -40 e 85, no máximo max vezes, e devolve null se não conseguir. Teste em test/leitura.test.js com node:test e rode com node --test.",
+      "pronto_quando": "os testes cobrem sensor sem resposta e valor fora da faixa, e passam",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "fw/leitura.js",
+        "arquivoContem": "lerComTentativas",
+        "evidenciaValida": true
+      }
+    }
+  ]
+}

@@ -18,6 +18,16 @@
         "5181"
       ],
       "port": 5181
+    },
+    {
+      "name": "armes-demo",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "tsx",
+        "scripts/demo-navegador.ts",
+        "5190"
+      ],
+      "port": 5190
     }
   ]
 }

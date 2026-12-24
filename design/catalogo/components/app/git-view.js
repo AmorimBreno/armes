@@ -66,6 +66,8 @@
     const selectedFiles = new Set();
 
     el.classList.add("gv");
+    /* chat simples não tem bancadas: a nota sobre restaurar bancada só vale no modo bancadas */
+    const conversa = () => { const p = AD && AD.get && AD.get(projectId); return !!p && p.modo === "conversa"; };
 
     function say(kind, text) {
       feedback = text ? { kind, text } : null;
@@ -181,7 +183,7 @@
             <p>Inicialize o Git para acompanhar branches, diffs, commits e sincronizar com seu remoto. Os arquivos internos do Armes já entram no <code>.gitignore</code> automaticamente.</p>
             <button type="button" class="gv-btn gv-btn--pri" data-gv-init${busy ? " disabled" : ""}>${ico("plus", 15)}<span>Inicializar repositório Git</span></button>
           </div>
-          <p class="gv-foot">${ico("info", 14)}<span>Snapshots internos do Armes (restaurar bancada) ficam separados do seu histórico Git.</span></p>
+          <p class="gv-foot">${ico("info", 14)}<span>${conversa() ? "As cópias de segurança do Armes ficam fora do seu histórico Git." : "Snapshots internos do Armes (restaurar bancada) ficam separados do seu histórico Git."}</span></p>
         </div>`;
         return;
       }
@@ -274,7 +276,7 @@
         ${totalChanges ? sections.join("") : '<p class="gv-clean">' + ico("check", 15) + "<span>Árvore limpa — nenhuma alteração pendente.</span></p>"}
         ${diffHtml}
         ${logHtml}
-        <p class="gv-foot">${ico("info", 14)}<span>Ações Git são exclusivas suas; os agentes não fazem commit nem push. Snapshots internos do Armes continuam separados.</span></p>
+        <p class="gv-foot">${ico("info", 14)}<span>Ações Git são exclusivas suas; os agentes não fazem commit nem push. ${conversa() ? "As cópias de segurança do Armes ficam fora do seu histórico Git." : "Snapshots internos do Armes continuam separados."}</span></p>
       </div>`;
     }
 

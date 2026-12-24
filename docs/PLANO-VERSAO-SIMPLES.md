@@ -1,6 +1,6 @@
 # Plano da versão simples do Armes
 
-- **Estado:** proposta, à espera das decisões do dono (seção 8). Nada foi implementado.
+- **Estado:** E0 a E5 implementadas e testadas em modo demo (21/12/2026). E6 tem a régua pronta e só rodou no demo; falta a rodada com modelos reais. E7 não foi feita: espera a aprovação do dono depois da medição. Detalhes na seção 10.
 - **Data:** 20/12/2026. Base: branch `main`, commit `381e5d9`, mais os consertos dos defeitos críticos e altos que ainda não foram commitados (ver [REVISAO-IMPLEMENTACAO-FLUXO.md](REVISAO-IMPLEMENTACAO-FLUXO.md)).
 - **Relação com o plano anterior:** este plano troca o centro do [PLANO-FLUXO-DESENVOLVIMENTO.md](PLANO-FLUXO-DESENVOLVIMENTO.md). Aquele organiza o trabalho em bancadas com fases, cartões e passagens. Este organiza tudo em volta de um agente principal que trabalha e delega. As regras de qualidade daquele plano continuam valendo. A máquina de fases fica congelada.
 - **Insumos:**
@@ -106,7 +106,7 @@ DEFEITOS: ...
 | Designer | E5 | pesado | `plano/**`, `artefatos/**` | bancada Front-end (guia contra "AI slop") |
 | Verificador de design | E5 | outro fabricante | não | verificador da Front-end (formato VEREDITO/NOTAS/CORRIGIR/SLOP) |
 
-As demais bancadas (banco de dados, firmware, placa, publicação...) viram especialistas ou skills na etapa E5. Um especialista novo só entra quando houver uma fronteira clara de trabalho que o justifique.
+As demais bancadas foram migradas na E5: API, Banco de dados, Hardware (Esquemático e Placa) e Firmware são especialistas; Publicação é uma skill. Um especialista novo só entra quando houver uma fronteira clara de trabalho que o justifique.
 
 ### 3.4 A ferramenta `delegar`
 
@@ -347,3 +347,38 @@ Cada agente novo só entra no padrão com o seu conjunto de casos.
 | Agentes que negociam entre si quem pega cada tarefa | o próprio artigo diz que a maioria dos sistemas em produção usa roteamento explícito, por previsibilidade; aqui quem decide é o principal |
 | A2A, o protocolo para delegar a agentes de outros sistemas | não há agente externo para chamar agora; o MCP já cobre ferramentas de fora |
 | Memória compartilhada entre agentes | o especialista recebe o pedido e a memória do projeto (`AGENTS.md`); uma memória comum a todos repetiria o vazamento entre bancadas que a gravação mostrou |
+
+## 10. Andamento (21/12/2026)
+
+Tudo abaixo foi feito em modo demo, sem chamada paga. Os testes entram pela API HTTP do núcleo.
+
+| Etapa | Estado | Onde está |
+|---|---|---|
+| E0 | feita: commit `4ccad7e` (local, sem push) | — |
+| E1 | feita | `src/conversa/conversa.ts` (principal, `perguntar`, `tarefas`, `usar_skill`, MCP aprovado no projeto, snapshot por mensagem, histórico podado), `src/conversa/projeto.ts` (ligação com o projeto), modo `conversa` no projeto (`POST /api/projects` e `PATCH` com `modo`) |
+| E2 | feita | `agentes/*.md` e `src/conversa/especialistas.ts`; `delegar`/`entregar` e a conferência na passagem em `src/conversa/entrega.ts`; registro em árvore em `src/conversa/registro.ts` e `GET /api/projects/:id/delegacoes` |
+| E3 | feita | portões do diff (segredo, integridade dos testes, slop duro) no principal e em cada especialista, só na área dele; Equilibrada roda os testes do projeto no fim; Forte chama o Revisor sozinho; conselho com dois revisores de modelos diferentes quando `chefe.conselho` está ligado [MEDIR]; modelo de reserva e disjuntor depois de 2 falhas |
+| E4 | feita | `delegar` roda em paralelo (`parallelTools` no laço); quem grava em áreas que se cruzam espera a vez; linha da equipe ao lado do chefe no chat, e um clique num especialista para só ele (`POST /api/projects/:id/agentes/:id/parar`) |
+| E5 | feita | Produto (com conversa direta), Designer e Verificador de design são especialistas; os guias das bancadas Produto e Front-end viraram skills em `agentes/skills/`. As outras bancadas foram decididas uma a uma: **API** e **Banco de dados** viraram especialistas; **Esquemático** e **Placa** viraram um só, o **Hardware**; **Firmware** virou especialista; **Publicação** virou a skill `guia-publicacao-lojas`, que o principal carrega quando precisa. Hardware e Firmware só são oferecidos em projeto de hardware (`tipos` no cabeçalho do especialista). Os revisores próprios das bancadas antigas saíram: o Revisor de código e as listas de conferência dos guias cobrem o papel deles. A qualidade com modelo real ainda não foi medida (E6) |
+| E6 | régua pronta, só demo | `bench/conversa/` (casos e `medir.ts`), `src/conversa/medicao.ts`; relatório do demo em `bench/conversa/resultados/`. No demo os roteiros não escrevem conteúdo real, então só os casos do principal passam: o número mede a régua, não os modelos. **Falta:** a rodada real (`npx tsx bench/conversa/medir.ts --live --teto <US$>`) e a comparação com o fluxo antigo e o `claude -p` |
+| E7 | não feita | espera a aprovação do dono depois da E6 |
+
+**Decisões da seção 8 tomadas com o padrão recomendado** (o dono pode trocar qualquer uma):
+1. o principal se chama "Chefe" (na tela, "Chefe do projeto <nome>");
+2. o projeto continua na tela como "pasta com conversas";
+3. o chat global ficou como estava (congelado, não fala com o chat simples);
+4. as duas levas de especialistas são as da tabela da seção 3.3;
+5. escrita em paralelo só em áreas que não se cruzam (as que se cruzam vão em fila);
+6. o nível padrão é Equilibrada;
+7. E0 commitada;
+8. E6 só no demo, até o dono dar o teto;
+9. só o Produto tem conversa direta.
+
+**Como o chat novo convive com o antigo:** a escolha é por projeto, na criação ("Como o chat trabalha": Chat simples, marcado, ou Bancadas). Pela API, sem `modo`, o projeto nasce com bancadas, para não mudar quem já usa a API. `ARMES_MODO_PADRAO=conversa` troca esse padrão. Dá para trocar o modo de um projeto parado com `PATCH { modo }`.
+
+**Para conferir a tela sem o app de desktop:** `npx tsx scripts/demo-navegador.ts 5190` e abrir `http://127.0.0.1:5190/`.
+
+**Resolvido depois da primeira rodada:**
+- quem pergunta aparece como autor: a pergunta e o pedido de permissão de um especialista saem com o nome e o rosto dele;
+- a resposta do principal aparece enquanto é escrita. Se um portão recusa a resposta, ela sai da tela; se o usuário para no meio, o que ele já leu fica, marcado como interrompido;
+- a árvore das delegações tem tela: aba "Agentes" do painel da direita (botão "+"), com uma linha por mensagem e, dentro dela, o que o chefe e cada especialista fizeram, entregaram e custaram.

@@ -75,6 +75,11 @@ export interface AgentLoopOptions {
   idleTimeoutMs?: number;
   /** retoma de um checkpoint: histórico completo até o fim do último turno e o índice do próximo turno */
   resume?: { messages: Message[]; turn: number };
+  /**
+   * ferramentas que podem rodar ao mesmo tempo quando o modelo pede várias no mesmo turno (ex.: `delegar`): as chamadas
+   * com esses nomes começam juntas e os resultados entram no histórico na ordem pedida. As demais seguem em fila.
+   */
+  parallelTools?: string[];
   /** fila offline: se as tentativas acabam por falha de conectividade, o laço PAUSA (não falha) e consulta esta sonda até a rede voltar; ausente = desliga */
   onlineProbe?: () => Promise<boolean>;
   /** quanto esperar a rede voltar antes de desistir (padrão 30 min) */
@@ -142,6 +147,8 @@ export interface AgentLoopResult {
   apiRetries: number;
   /** custo das tentativas que falharam; fica fora de `costUsd` */
   apiErrorCostUsd: number;
+  /** histórico completo no fim (para continuar a conversa numa próxima execução) */
+  messages?: Message[];
 }
 
 /** O laço desistiu por erro do provedor. `partial` guarda o que já tinha sido gasto. */
@@ -152,6 +159,10 @@ export class AgentLoopError extends Error {
   }
 }
 
+/** quantas vezes seguidas o laço pede para continuar uma resposta cortada no limite de saída */
+export const MAX_CONTINUACOES = 3;
+const CHAMADA_CORTADA =
+  "erro: a sua resposta foi cortada no limite de saída e esta chamada ficou incompleta; nada foi executado. Refaça em partes menores (por exemplo, grave o arquivo em pedaços).";
 /** quantos turnos antes do limite o agente recebe o aviso para fechar o trabalho */
 export const AVISO_TURNOS = 5;
 const SCRATCH = /(^|\/)\.scratch\//;
@@ -253,6 +264,8 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
   const age = new Map<number, number>();
   let dirty = false, lastBashFailed = false, nudges = 0, cutucou = false, wrote = false, ownCheck = false, ownNudges = 0;
   let lastTest: boolean | null = null;
+  // texto das respostas cortadas em sequência: a continuação é emendada nele
+  let parcial = "", cortes = 0;
   const stop = (status: AgentLoopStatus, why: string) => { r.status = status; r.stopReason = why; };
   for (let turn = o.resume?.turn ?? 0; ; turn++) {
     if (o.signal?.aborted) { stop("aborted", "interrompido"); break; }
@@ -280,12 +293,26 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     const aborted = a.stopReason === "aborted" || !!o.signal?.aborted;
     r.turns++; r.input += u.input; r.output += u.output; r.cacheRead += u.cacheRead; r.cacheWrite += u.cacheWrite; r.costUsd += u.costUsd;
     if (u.estimated) r.estimated = true;
+    const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
+    const cortada = a.stopReason === "length";
     const text = textOf(a);
-    if (text.trim()) r.text = text;
+    if (text.trim()) r.text = parcial + text;
+    parcial = cortada && !calls.length ? parcial + text : "";
+    if (!parcial && !cortada) cortes = 0;
     const after = h.onTurn?.({ turn, message: a, usage: u });
     if (aborted) { stop("aborted", "interrompido"); break; }
     msgs.push(a);
-    const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
+    if (cortada && !calls.length) {
+      if (cortes >= MAX_CONTINUACOES) { stop("stopped", "resposta cortada no limite de saída"); break; }
+      cortes++;
+      // só raciocínio, sem texto: não há o que continuar e uma fala vazia no histórico pode ser recusada
+      if (!text.trim()) msgs.pop();
+      msgs.push({ role: "user", content: "[Armes] A sua resposta foi cortada no limite de saída. Continue exatamente de onde parou, sem repetir o que já escreveu. Se ia chamar uma ferramenta, chame agora, em partes menores.", timestamp: Date.now() });
+      continue;
+    }
+    // a chamada em que o texto foi cortado é sempre o último bloco: os argumentos dela podem estar pela metade
+    const ultimo = a.content[a.content.length - 1];
+    const incompleta = cortada && ultimo?.type === "toolCall" ? ultimo : undefined;
     if (!calls.length) {
       const pending = o.verifyResult ? lastTest === null : dirty;
       if (o.verifyBeforeStop && nudges < o.verifyBeforeStop && (pending || (o.verifyResult ? lastTest === false : lastBashFailed) || (o.requireWrite !== false && !wrote))) {
@@ -319,12 +346,30 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     let encerrar = false;
     let encerrarVerificar = false;
     let umaVez = false;
+    // chamadas paralelas: começam todas agora; o laço abaixo só espera o resultado de cada uma, na ordem
+    const par = new Set(o.parallelTools ?? []);
+    const adiantadas = new Map<ToolCall, { ts: number; p: Promise<string | ToolOutput> }>();
+    if (par.size && calls.filter((c) => par.has(c.name)).length > 1 && !o.signal?.aborted) {
+      for (const c of calls) {
+        if (!par.has(c.name) || c === incompleta) continue;
+        h.onToolStart?.(c);
+        adiantadas.set(c, { ts: Date.now(), p: h.exec(c, o.signal).catch((e) => `erro: ${e instanceof Error ? e.message : String(e)}`) });
+      }
+    }
     for (const c of calls) {
-      if (o.signal?.aborted) break;
+      if (o.signal?.aborted && !adiantadas.has(c)) break;
       r.toolCalls++;
-      h.onToolStart?.(c);
-      const ts = Date.now();
-      const got = await h.exec(c, o.signal);
+      if (c === incompleta) {
+        h.onToolStart?.(c);
+        h.onToolEnd?.(c, CHAMADA_CORTADA, 0);
+        msgs.push({ role: "toolResult", toolCallId: c.id, toolName: c.name, content: [{ type: "text", text: CHAMADA_CORTADA }], isError: false, timestamp: Date.now() });
+        age.set(msgs.length - 1, turn);
+        continue;
+      }
+      const ad = adiantadas.get(c);
+      if (!ad) h.onToolStart?.(c);
+      const ts = ad?.ts ?? Date.now();
+      const got = ad ? await ad.p : await h.exec(c, o.signal);
       const rich = typeof got === "string" ? undefined : got;
       let out = typeof got === "string" ? got : got.text;
       if (rich?.encerrar) {
@@ -409,5 +454,6 @@ export async function runAgentLoop(driver: TurnDriver, o: AgentLoopOptions, h: A
     h.onCheckpoint?.({ turn: turn + 1, messages: msgs });
   }
   r.wallMs = Date.now() - t0;
+  r.messages = msgs;
   return r;
 }

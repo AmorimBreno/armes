@@ -45,18 +45,33 @@ export interface ModeloCatalogo {
   /** US$ por 1 milhão de tokens (null = a tabela não tem o preço) */
   entrada: number | null;
   saida: number | null;
+  /** leitura de cache, US$ por 1M tokens (null = a tabela não tem) */
+  cache: number | null;
   nivelSugerido: Tier;
 }
 
-/** "anthropic/claude-opus-5.5" → "Claude Opus 5.5" */
+/** grafia oficial de pedaços que não seguem "primeira letra maiúscula" */
+const GRAFIA: Record<string, string> = { gpt: "GPT", deepseek: "DeepSeek", glm: "GLM", oss: "OSS" };
+
+/** "anthropic/claude-opus-5.5" → "Claude Opus 5.5"; "openai/gpt-5.2-codex" → "GPT-5.2 Codex"; "openai/o3" → "o3" */
 export function nomeDoModelo(id: string): string {
   const last = id.split("/").pop() ?? id;
-  return last
-    .split(/[-_ ]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(" ")
-    .replace(/(\d) (\d)/g, "$1.$2");
+  // série o da OpenAI (o3, o4-mini): o nome oficial é em minúsculas
+  if (/^o\d/i.test(last)) return last.toLowerCase();
+  // números curtos seguidos viram versão: claude-opus-5-5 → 5.5 (datas como 20250514 ficam de fora)
+  const partes: string[] = [];
+  for (const w of last.split(/[-_ ]+/).filter(Boolean)) {
+    const ant = partes[partes.length - 1];
+    if (ant !== undefined && /^\d{1,2}$/.test(w) && /^\d{1,2}$/.test(ant)) partes[partes.length - 1] = `${ant}.${w}`;
+    else partes.push(w);
+  }
+  let out = "";
+  for (const w of partes) {
+    const nome = GRAFIA[w.toLowerCase()] ?? w[0].toUpperCase() + w.slice(1);
+    // GPT emenda a versão com hífen: GPT-5.5
+    out += !out ? nome : out.endsWith("GPT") && /^\d/.test(nome) ? `-${nome}` : ` ${nome}`;
+  }
+  return out;
 }
 
 /**
@@ -84,8 +99,9 @@ export function catalogoModelos(cfg: ArmesConfig, table: PriceTable): ModeloCata
     const hit = lookupPrice(table, prefixes.map((p) => `${p}/${id}`).concat([id]));
     const entrada = hit ? hit.price.input : null;
     const saida = hit ? hit.price.output : null;
+    const cache = hit && typeof hit.price.cacheRead === "number" ? hit.price.cacheRead : null;
     const sug: Tier = tierModel.get(id) ?? (saida === null ? "medium" : saida >= 15 ? "heavy" : saida >= 5 ? "medium" : "light");
-    out.push({ id, nome: nomeDoModelo(id), entrada, saida, nivelSugerido: sug });
+    out.push({ id, nome: nomeDoModelo(id), entrada, saida, cache, nivelSugerido: sug });
   }
   const order = { heavy: 0, medium: 1, light: 2 } as const;
   return out.sort((a, b) => order[a.nivelSugerido] - order[b.nivelSugerido] || (b.saida ?? 0) - (a.saida ?? 0) || a.id.localeCompare(b.id));

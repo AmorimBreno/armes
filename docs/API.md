@@ -96,7 +96,7 @@ Quando a IA apresenta um diagrama, o SSE do projeto (`GET /api/projects/:id/even
 
 ### Quadro no front e imagens da pasta do projeto
 
-O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../board` antes de montar o whiteboard e grava com `PUT` depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos), na hora ao sair do quadro, ao esconder a janela e ao fechar (`keepalive` quando o corpo cabe). Se o `GET` falhar, o quadro abre vazio com aviso e **nada** é gravado por cima. Fotos que apontam para a pasta do projeto ficam gravadas como `armes-asset:<id do projeto>/<caminho>`; na tela viram `…/api/projects/<id>/asset?path=…&token=…` e voltam ao formato estável ao gravar (o token muda a cada abertura do app). A CSP do app libera o núcleo em `img-src`.
+O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../board` antes de montar o whiteboard e grava com `PUT` depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos), na hora ao sair do quadro, ao esconder a janela e ao fechar (`keepalive` quando o corpo cabe). Se o `GET` falhar, o quadro abre vazio com aviso e **nada** é gravado por cima. Fotos que apontam para a pasta do projeto ficam gravadas como `armes-asset:<id do projeto>/<caminho>`; na tela viram `…/api/projects/<id>/asset?path=…&token=…` e voltam ao formato estável ao gravar (o token muda a cada abertura do app). A CSP do app libera o núcleo em `img-src`. Imagens trazidas pela pessoa (arrastadas, coladas ou escolhidas) nascem como `blob:`; antes do `PUT` o app envia cada uma, uma vez, por `POST …/asset` (vai para `referencias/`) e grava o endereço estável; formato que o núcleo recusa (SVG) entra como data URL. Cada pasta do quadro tem `items` e `objs` (os desenhos feitos dentro dela, no mesmo formato dos do quadro).
 
 ## Regras gerais
 
@@ -113,8 +113,8 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/projects` | lista (sem os arquivados; `?archived=1` inclui) |
-| `POST /api/projects` | `{ name, kind: "web"\|"mobile"\|"hardware", summary?, permissionMode? }` → 201 com o projeto inteiro |
+| `GET /api/projects` | lista (sem os arquivados; `?archived=1` inclui). Cada item traz `ocupado` (chat simples, chat do chefe ou bancada trabalhando agora), que o ponto de "trabalhando" da barra lateral usa |
+| `POST /api/projects` | `{ name, kind: "web"\|"mobile"\|"hardware", summary?, permissionMode?, modo?: "conversa"\|"bancadas" }` → 201 com o projeto inteiro. `modo: "conversa"` cria o chat simples (sem bancadas; padrão `bancadas`, ou `ARMES_MODO_PADRAO`) |
 | `GET /api/projects/:id` | projeto inteiro (formato abaixo) |
 | `PATCH /api/projects/:id` | `{ name?, summary?, permissionMode?, archived?: false }` (renomear não muda a pasta) |
 | `DELETE /api/projects/:id` | arquiva (para o que estiver rodando; nada é apagado) → `{ ok, archived: true, project }` |
@@ -123,11 +123,13 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link simbólico/junção, arquivo com link físico (`nlink > 1`), `.git`/`.armes`/`node_modules` sem diferenciar maiúsculas nem ponto/espaço final (`.ARMES/x`, `sub/.Git./config`): 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
 | `GET /api/projects/:id/board` | quadro (whiteboard) do projeto: `{ board, updatedAt, rev }`; `board: null` (rev 0) enquanto nada foi gravado. Arquivado também lê |
 | `PUT /api/projects/:id/board` | `{ board }` com o JSON que o BoardApp serializa (`{ v: 1, n, pan: {x,y}, z, items[], folders[], objs[], ... }`) → `{ ok, updatedAt, rev }`; `{ board: null }` limpa. Confere só a forma de cima (versão, listas, vista, `id`/`kind`/`spec`/`x`/`y` dos itens); o resto é do front. Corpo até 5 MB (413). 400 forma inválida ou JSON quebrado; 415 sem `application/json`; 404 projeto; 409 arquivado. A gravação troca a linha inteira numa instrução do SQLite (tabela `project_boards`): nunca fica meio escrita. Sem evento SSE |
-| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe) |
+| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe). No chat simples (`modo: "conversa"`) aceita também `modelo` (id do catálogo de `GET /api/settings`, 400 fora dele) e `esforco` (`minimal`, `low`, `medium` ou `high`): valem para o agente principal desta mensagem em diante |
 | `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões) |
 | `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }`. A execução nova zera o progresso (etapas). 409: bancada rodando, restauração em andamento, teto de gasto, **pasta do projeto ausente** (sem caminho na mensagem) e **Parar/arquivar durante o snapshot de antes** (o início é desfeito: a bancada volta ao estado anterior e nenhuma sessão começa) |
 | `POST /api/projects/:id/benches/:bid/restore` | `{ snapshotId }` (um dos `benches[].snapshots[].id` desta bancada) → 200 `{ ok, restored, removed, backup?, bench }`. Volta a **pasta inteira** do projeto para o snapshot; antes tira o snapshot `antes de restaurar: …` (`backup`; restaurar ele desfaz). 400 sem `snapshotId`; 404 projeto, bancada ou snapshot (de outra bancada também é 404); 409 projeto arquivado, bancada rodando/esperando, outra bancada ou o chat ocupado, ou outra restauração em andamento; 500 se o git falhar. Durante a restauração, `POST .../messages` e `.../start` dão 409. Depois dela: `files` de cada bancada = os que ainda existem no disco; a bancada restaurada volta a `idle` (se estava `done`), com o progresso zerado e `restaurado: { id, label, at }`. Links e junções da pasta nunca são seguidos: são removidos (só o link) e nada é gravado ou apagado do outro lado (docs/PERMISSOES.md) |
 | `POST /api/projects/:id/stop` | para chat e bancadas do projeto → `{ ok, discarded }` |
+| `GET /api/projects/:id/delegacoes` | chat simples (projeto com `modo: "conversa"`): árvore das delegações, uma raiz por mensagem do usuário com os especialistas embaixo (pedido, entrega, estado, modelo, reserva, custo, turnos, ferramentas, disparos) → `{ modo, arvore, agentes, historicoChars, estado? }` (`agentes`: `{ [id]: { nome, papel } }`, para mostrar quem é cada um). `?limite=` (padrão 200) |
+| `POST /api/projects/:id/agentes/:agente/parar` | chat simples: para um especialista só; o principal e os outros seguem → `{ ok }`; 404 se ele não está rodando |
 | `GET /api/projects/:id/events` | SSE do projeto (abaixo) |
 
 Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
@@ -165,7 +167,7 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 - `steps` é derivado das bancadas (regra de `app-data.js` `stepsOf`): Escopo, uma por bancada, Integração, Entrega.
 - `cost`: gasto **real** das sessões do núcleo (`runs` + conversa) de cada bancada que já rodou e do Chat.
 - `ctx`: estimativa por caracteres (~4 por token, janela de 200 mil tokens); arquivos e ferramentas contam só a execução atual.
-- `messages[].ask.kind`: `menu` (próximos passos: escolher envia o pedido ao chat), `approval` (aprovação do plano: Aprovar/Rejeitar), `permission` (ferramenta pedindo permissão: Permitir/Negar), `question`. `bench` diz a bancada; `pending: true` = alguém está parado esperando.
+- `messages[].ask.kind`: `menu` (próximos passos: escolher envia o pedido ao chat), `approval` (aprovação do plano: Aprovar/Rejeitar), `permission` (ferramenta pedindo permissão: Permitir/Negar), `question`. `bench` diz a bancada; `pending: true` = alguém está parado esperando. No chat simples, `messages[].quem` (`{ nome, papel }`) diz qual especialista fala ou pede (sem ele, é o chefe) e `ask.quem` repete o nome.
 - `createdAt`/`updatedAt` em ms (o front formata "há 3 dias").
 
 ## Decisões
@@ -263,7 +265,7 @@ curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application
 | `bench` | `bench`: bancada atualizada (estado, agentes, arquivos, pendência, snapshots) |
 | `usage` | `cost`, `ctx`, `ctxParts` quando o custo muda |
 | `tool` | `bench?`, `name`, `status`, `path?`, `ms` (ferramenta terminou) |
-| `delta` | ao vivo, sem `seq`: `bench?`, `target` (`message`\|`agent`), `id`, `text` (`start: true` abre uma resposta); nunca traz o bloco do diagrama |
+| `delta` | ao vivo, sem `seq`: `bench?`, `target` (`message`\|`agent`), `id`, `text` (`start: true` abre uma resposta); nunca traz o bloco do diagrama. No chat simples, a resposta do chefe chega assim, com `target: "message"` e o mesmo `id` da mensagem final; `cancel: true` manda tirar da tela o texto daquele `id` (era só uma frase antes de uma ferramenta, ou uma conferência recusou a resposta) |
 | `diagram` | `projectId`, `benchId`, `diagram` (contrato no topo deste arquivo) |
 | `artefato` | `projectId`, `benchId?`, `artefato` (resumo: `id`, `titulo`, `versao`, `origem`, `tamanho`, `avisos?`...); também no SSE do global (`projectId: "$global"`). Ver "Artefatos HTML" abaixo |
 
@@ -387,4 +389,4 @@ Bloco e não ferramenta: o chefe do projeto não tem ferramentas, o mesmo format
 - Marcação de etapa por etapa durante a execução (todas ficam feitas ao concluir).
 - A seleção do whiteboard (`board-selection`) ainda não vai ao núcleo: só a bancada em foco (`bench`) entra no contexto.
 - O app chama esta API quando roda no Electron (ponte aplicada, ver docs/PONTE-DESKTOP.md). Não há mais dados de exemplo no front: sem o núcleo, a página mostra só o aviso de ligação ("Tentar de novo"); o Rascunho continua abrindo.
-- Imagens importadas por arrastar no quadro de um **projeto** ainda viram endereços `blob:` (somem ao fechar o app); só o Rascunho as converte em data URL. Imagens que moram na pasta do projeto (como as do importador do Armes) persistem pela rota `/asset`.
+- O item "Arquivo" do whiteboard guarda só o nome e o tamanho: o conteúdo do arquivo não é copiado nem abre pelo quadro.

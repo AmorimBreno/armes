@@ -207,7 +207,7 @@ test("registro pela ferramenta da bancada: versões, restaurar, evento SSE, mens
     assert.match(await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "" }, ctx), /^erro: informe o título/);
     // arquivado: não registra nem restaura
     m.archive(p.id);
-    assert.match(await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas" }, ctx), /^erro: projeto arquivado/);
+    assert.match(await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas" }, ctx), /^erro: .*arquivado/);
     assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 1), /arquivado/);
   })();
 });

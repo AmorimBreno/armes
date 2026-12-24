@@ -121,7 +121,15 @@
   function mergeMessages(p, list) {
     const byId = new Map(p.messages.filter((m) => m.id).map((m) => [m.id, m]));
     const out = list.map((m) => { m = normMsg(p.id, m); const o = byId.get(m.id); return o ? replaceIn(o, m, localKey) : m; });
-    p.messages.filter((m) => m.local || m.streaming).forEach((m) => { if (!out.includes(m)) out.push(m); });   // envio ainda sem resposta do núcleo
+    const casados = new Set();
+    p.messages.filter((m) => m.local || m.streaming).forEach((m) => {
+      if (out.includes(m)) return;
+      if (m.local && !m.id && m.from === "me") {   // o núcleo já tem este envio (veio na carga do projeto antes do SSE): a cópia local vira a dele
+        const i = out.findIndex((x) => x.from === "me" && x.id && !byId.has(x.id) && !casados.has(x) && x.t === m.t);
+        if (i >= 0) { const s_ = out[i]; casados.add(s_); Object.assign(m, s_); delete m.local; delete m.failed; delete m.error; delete m.queuedPos; out[i] = m; return; }
+      }
+      out.push(m);   // envio ainda sem resposta do núcleo
+    });
     p.messages.length = 0; out.forEach((m) => p.messages.push(m));
   }
   function setUsage(p, ctx, parts, cost) {
@@ -131,6 +139,17 @@
     if (cost) p.cost = { total: +cost.total || 0, parts: Array.isArray(cost.parts) ? cost.parts : (p.cost && p.cost.parts) || [] };
   }
   /** projeto inteiro (GET /api/projects/:id) → objeto do AppData (o mesmo objeto, se já existe) */
+  /* chat simples (modo conversa): o estado da equipe vem no GET do projeto e no evento 'equipe' */
+  function equipeDe(c) {
+    if (Array.isArray(c.agentes) && c.agentes.length && c.agentes[0].role) return { ocupada: !!c.ocupada, agentes: c.agentes, tarefas: c.tarefas || [] };
+    return {
+      ocupada: !!c.ocupada,
+      agentes: (c.agentes || []).map((a) => ({ id: a.id, role: a.papel, state: a.estado, task: a.nome + ": " + (a.tarefa || ""), nome: a.nome })),
+      tarefas: (c.tarefas || []).map((t) => ({ t: t.texto || t.t, done: t.estado === "feito" || !!t.done, now: t.estado === "andamento" || !!t.now })),
+    };
+  }
+  /* chat simples parado: bolha de texto ao vivo que ficou para trás (a ligação caiu no meio) sai; a resposta vem do núcleo */
+  function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming && !p.messages[i].bench) p.messages.splice(i, 1); }
   function adopt(raw) {
     let p = AD.get(raw.id);
     const isNew = !p;
@@ -155,6 +174,8 @@
     if (raw.reconhecidoEm) p.reconhecidoEm = raw.reconhecidoEm;
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
+    p.modo = raw.modo || "bancadas";
+    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); }
     p.decisions = Array.isArray(raw.decisions) ? raw.decisions : p.decisions || [];
     (raw.benches || []).forEach((b) => mergeBench(p, b, !isNew));
     p.benches.splice(0, p.benches.length, ...(raw.benches || []).map((b) => p.benches.find((x) => x.id === b.id)));
@@ -233,6 +254,7 @@
         await Promise.all([loadAll(), health(), versao()]);
         AD.ready = true; setConn("ok");
         AD.emit("projects", null);
+        vigiarLogo();
         core.saldo();
         if (AD.current) openProject(AD.current);
       } catch (e) {
@@ -276,7 +298,13 @@
   }
   async function openProject(pid) {
     if (!pid || pid === AD.draft.id) return;
-    if (esPid !== pid) { esPid = pid; openStream(); }
+    if (esPid !== pid) {
+      const old = esPid && AD.get(esPid), novo = AD.get(pid);
+      if (old) soltar(old);
+      /* o projeto que entra no SSE: até o GET chegar, vale o que a vigia sabia dele (o retrato antigo da equipe pode estar velho) */
+      if (novo && novo.equipe) novo.equipe.ocupada = !!(novo._remoto && novo._remoto.ocupada);
+      esPid = pid; openStream(); vigiarLogo();
+    }
     try { const v = await call("GET", pathOf(pid)); const p = adopt(v); AD.emit("projects", p); AD.emit("bench", { projectId: pid }); AD.emit("usage", pid); AD.emit("tree", { projectId: pid }); AD.emit("messages", { projectId: pid, kind: "sync" }); }
     catch (e) { if (e.offline) setConn("down", e.message); }
   }
@@ -287,6 +315,61 @@
       catch (e) { /* a árvore volta na próxima mudança */ }
     }, wait == null ? 350 : wait);
   }
+
+  /* ───────── projetos fora do SSE: a vigia ─────────
+     Só o projeto aberto (esPid) recebe eventos. Os outros não podem usar o que ficou na memória (o "Pensando" e a equipe de
+     quando saíram): a cada 4 s (VIGIA_MS), com a janela à vista, a vigia pergunta ao núcleo se cada um está trabalhando
+     (GET /api/projects: cada resumo traz "ocupado") e emite 'equipe'
+     ({ projectId }) para o projeto que mudou. A barra lateral repinta o ponto de "trabalhando" com esse evento. */
+  const VIGIA_MS = 4000;
+  let vigiaT = 0, vigiando = false;
+  const remoto = (p) => p._remoto || (p._remoto = { ocupada: false });
+  const ocupadoAqui = (p) => !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p) || (p.equipe && p.equipe.ocupada));
+  function ocupado(p) { return p.id === esPid ? ocupadoAqui(p) : !!remoto(p).ocupada || benchBusy(p); }
+  /* o projeto sai do SSE: o estado vivo dele vira o último que se sabe (a vigia confere logo) e o "Pensando" velho sai */
+  function soltar(p) { remoto(p).ocupada = ocupadoAqui(p); chatOf(p).thinking = null; }
+  function vigiarLogo(ms) { clearTimeout(vigiaT); vigiaT = setTimeout(vigiar, ms == null ? 1200 : ms); }
+  async function vigiar() {
+    vigiaT = 0;
+    if (vigiando) return;
+    /* roda mesmo sem outros projetos: um projeto criado fora desta janela (outra janela, a API, o chat do Armes) só aparece por aqui */
+    if (AD.ready && AD.conn.state === "ok" && document.visibilityState !== "hidden") {
+      vigiando = true;
+      const outros = AD.projects.filter((p) => p.id !== esPid && !p.archived && (!AD.draft || p.id !== AD.draft.id));
+      const antes = new Map(outros.map((p) => [p.id, ocupado(p) + "|" + p.status]));
+      try {
+        const list = (await call("GET", "/api/projects")) || [];   // uma chamada só: cada resumo traz "ocupado"
+        /* a lista mudou fora daqui (projeto novo, ou um que sumiu: arquivado ou excluído): recarrega como na abertura e avisa a barra */
+        const ids = new Set(list.map((x) => x.id));
+        const mudou = list.some((x) => !AD.get(x.id) || AD.get(x.id).archived) || AD.projects.some((p) => !p.archived && !ids.has(p.id));
+        if (mudou) await loadAll();
+        list.forEach((x) => {
+          if (x.id === esPid) return;
+          adoptSummary(x);
+          const p = AD.get(x.id); if (p && typeof x.ocupado === "boolean") remoto(p).ocupada = x.ocupado;
+        });
+        if (mudou) AD.emit("projects", null);
+      } catch (e) { /* tenta de novo na próxima volta */ }
+      vigiando = false;
+      outros.forEach((p) => { if (p.id !== esPid && antes.get(p.id) !== ocupado(p) + "|" + p.status) AD.emit("equipe", { projectId: p.id }); });
+    }
+    vigiarLogo(VIGIA_MS);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") vigiarLogo(0); });
+  /* endereço de um projeto que esta janela ainda não conhece (criado fora daqui há menos de uma volta da vigia): o app mostra
+     "Não encontrei esse projeto"; a lista é relida uma vez e, se ele apareceu, a tela é montada de novo (o app.js ouve o hashchange) */
+  const buscando = new Set();
+  g.addEventListener("hashchange", () => {
+    const m = /^#\/p\/([^/?]+)/.exec(location.hash); if (!m || !AD.ready) return;
+    let id; try { id = decodeURIComponent(m[1]); } catch (e) { return; }
+    if (AD.get(id) || buscando.has(id)) return;
+    buscando.add(id);
+    refresh().then(() => {
+      buscando.delete(id);
+      const p = AD.get(id);
+      if (p && !p.archived && location.hash.indexOf(m[0]) === 0) g.dispatchEvent(new HashChangeEvent("hashchange"));
+    }, () => buscando.delete(id));
+  });
 
   /* ───────── eventos do SSE ───────── */
   const chatOf = (p) => p._chat || (p._chat = { thinking: null });
@@ -301,7 +384,7 @@
   /* retrato da bancada só quando os agentes ou o estado mudam (o progresso sozinho não interessa ao chat) */
   function actBench(p, b, ts) {
     const c = chatOf(p), last = c._bsig || (c._bsig = {});
-    const agents = (b.agents || []).map((a) => ({ id: a.id, color: a.color, role: a.role, state: a.state, task: a.task }));
+    const agents = (b.agents || []).map((a) => ({ id: a.id, color: a.color, role: a.role, state: a.state, task: a.task, ...(a.nome ? { nome: a.nome } : {}) }));
     const steps = (b.steps || []).map((s) => ({ t: s.t, done: !!s.done }));   // o checklist do turno
     const sig = b.state + "|" + JSON.stringify(agents) + "|" + JSON.stringify(steps);
     if (last[b.id] === sig) return; last[b.id] = sig;
@@ -347,6 +430,13 @@
       case "delta": {
         if (e.target === "message") {
           let o = p.messages.find((x) => x.id === e.id);
+          if (e.cancel) {   // chat simples: o texto era narração antes de uma ferramenta, ou uma conferência devolveu o turno: a bolha sai
+            if (!o || !o.streaming) return;
+            p.messages.splice(p.messages.indexOf(o), 1);
+            if (p.equipe && p.equipe.ocupada) chatOf(p).thinking = "Trabalhando no pedido";
+            AD.emit("messages", { projectId: pid, kind: "state" });
+            return;
+          }
           if (e.start || !o) {
             if (!o) { o = { id: e.id, from: "ai", t: "", streaming: true }; if (e.bench) o.bench = e.bench; p.messages.push(o); }
             if (!e.bench) think(p, null);
@@ -387,6 +477,15 @@
         if (e.status === "ok" || e.path) refreshTree(pid);
         if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
         return;
+      case "equipe": {
+        /* chat simples: especialistas e lista de tarefas do principal; vira um "retrato" de bancada virtual no chat */
+        p.equipe = equipeDe(e);
+        if (!p.equipe.ocupada) soltarVivas(p);
+        actBench(p, { id: "conversa", name: "Equipe", icon: "sparkle", state: e.ocupada ? "running" : "done", agents: p.equipe.agentes, steps: p.equipe.tarefas }, e.ts || Date.now());
+        think(p, e.ocupada ? "Trabalhando no pedido" : null);
+        AD.emit("equipe", { projectId: pid });
+        return;
+      }
       case "narration":   // a frase do agente antes das ferramentas: o chat a põe entre as linhas de ação
         if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, text: String(e.text) });
         return;
@@ -426,7 +525,9 @@
      mudança e avisa 'board-saved'; aqui o PUT sai depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos mexendo) e na hora ao sair do
      quadro (flush), ao esconder a janela e ao fechar (pagehide, com keepalive quando cabe). Se o quadro salvo não abriu, nada é gravado por cima.
      Imagens da pasta do projeto: no núcleo ficam como `armes-asset:<id>/<caminho>`; na tela viram a rota /asset (com ?token=, porque <img> não manda
-     cabeçalho) e voltam ao formato estável ao gravar. */
+     cabeçalho) e voltam ao formato estável ao gravar.
+     Imagens trazidas pela pessoa nascem com um endereço blob:, que morre quando o app fecha: antes do PUT cada uma vai uma vez para referencias/ do
+     projeto (ou, se o núcleo não aceita o formato, como SVG, entra no quadro como data URL). O quadro vivo continua com o blob: enquanto a sessão durar. */
   const B_DELAY = 700, B_MAXWAIT = 4000, B_RETRY = 5000;
   const bst = {};                                   // pid → { loaded, failed, board, sent, t, tMax, running, hold }
   const ASSET_RE = /^armes-asset:([^/]+)\/(.+)$/;
@@ -436,7 +537,25 @@
     try { const u = new URL(src), m = u.pathname.match(/^\/api\/projects\/([^/]+)\/asset$/), p = u.searchParams.get("path"); return m && p ? "armes-asset:" + decodeURIComponent(m[1]) + "/" + p : src; } catch (e) { return src; }
   };
   const eachItem = (b, fn) => { (b.items || []).forEach(fn); (b.folders || []).forEach((f) => (f.items || []).forEach(fn)); };
-  const boardJson = (b) => JSON.stringify({ board: b }, (k, v) => (k === "src" ? fromUrl(v) : v));
+  const imgs = {};                                  // pid → Map(blob: → endereço que dura)
+  const imgsOf = (pid) => imgs[pid] || (imgs[pid] = new Map());
+  const isBlob = (s) => typeof s === "string" && s.slice(0, 5) === "blob:";
+  const boardJson = (b, pid) => JSON.stringify({ board: b }, (k, v) => (k === "src" ? (isBlob(v) && imgsOf(pid).get(v)) || fromUrl(v) : v));
+  const lerDados = (f) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = () => no(rd.error); rd.readAsDataURL(f); });
+  /** guarda na pasta do projeto as imagens do quadro que só existem nesta sessão */
+  async function guardarImagens(pid, b) {
+    const m = imgsOf(pid), falta = new Map();
+    eachItem(b, (q) => { const s = q && q.spec && q.spec.src; if (isBlob(s) && !m.has(s)) falta.set(s, q.spec.alt || q.spec.title || "imagem"); });
+    for (const [u, nome] of falta) {
+      const f = g.BoardApp && g.BoardApp.blobFile && g.BoardApp.blobFile(u); if (!f) continue;   // já não há de onde ler: fica como está
+      let dados = /^image\/(png|jpeg|gif|webp)$/.test(f.type) && f.size <= 8 * 1024 * 1024 ? await lerDados(f) : null;
+      if (!dados) { const r = g.ArmesDraft ? await g.ArmesDraft.prepareImage(f) : null; dados = (r && r.src) || null; }
+      if (!dados) continue;
+      if (!/^data:image\/(png|jpeg|gif|webp)/.test(dados)) { m.set(u, dados); continue; }
+      try { const r = await call("POST", pathOf(pid, "/asset"), { nome, dados }); m.set(u, "armes-asset:" + pid + "/" + r.caminho); }
+      catch (e) { if (e.status === 400 || e.status === 413 || e.status === 415) m.set(u, dados); else throw e; }   // o núcleo não aceitou este arquivo: vai dentro do quadro
+    }
+  }
   const bState = (pid) => bst[pid] || (bst[pid] = { loaded: false, failed: false, board: null, sent: null, t: 0, tMax: 0, running: null, hold: false });
   const bStatus = (pid, state, error) => AD.emit("board-status", { projectId: pid, state, error: error || null });
   async function loadBoard(pid) {
@@ -446,7 +565,7 @@
       const b = r && r.board && r.board.v === 1 ? r.board : null;
       if (b) eachItem(b, (q) => { if (q && q.spec && typeof q.spec.src === "string") q.spec.src = toUrl(q.spec.src); });
       if (p) p.board = b;
-      s.loaded = true; s.failed = false; s.hold = false; s.board = b; s.sent = b ? boardJson(b) : null;
+      s.loaded = true; s.failed = false; s.hold = false; s.board = b; s.sent = b ? boardJson(b, pid) : null;
       return { ok: true };
     } catch (e) {
       s.loaded = false; s.failed = true;
@@ -463,14 +582,14 @@
     const s = bState(pid); bCancel(s);
     if (s.running) return s.running;
     if (!s.loaded || s.hold || !s.board) return Promise.resolve();
-    const json = boardJson(s.board);
-    if (json === s.sent) return Promise.resolve();
-    s.running = call("PUT", pathOf(pid, "/board"), json).then(() => { s.sent = json; bStatus(pid, "ok"); }, (e) => {
+    if (boardJson(s.board, pid) === s.sent) return Promise.resolve();
+    const b = s.board;
+    s.running = guardarImagens(pid, b).then(() => { const json = boardJson(b, pid); return call("PUT", pathOf(pid, "/board"), json).then(() => { s.sent = json; }); }).then(() => { bStatus(pid, "ok"); }, (e) => {
       if (e.status === 409 || e.status === 413 || e.status === 400) s.hold = true;   // arquivado, grande demais, forma recusada: só uma mudança da pessoa tenta de novo
       else if (!s.t) s.t = setTimeout(() => bRun(pid), B_RETRY);                     // sem núcleo agora: tenta de novo sozinho
       if (e.offline) setConn("down", e.message);
       bStatus(pid, "failed", e.status === 413 ? "O quadro passou de 5 MB e não foi salvo. Tire algumas imagens grandes." : e.message);
-    }).then(() => { s.running = null; });
+    }).then(() => { s.running = null; if (s.board !== b && !s.hold && !s.t) bSchedule(pid); });   // mudou enquanto gravava: grava de novo
     return s.running;
   }
   async function flushBoard(pid) {
@@ -482,7 +601,7 @@
     Object.keys(bst).forEach((pid) => {
       const s = bst[pid]; bCancel(s);
       if (!s.loaded || s.hold || !s.board) return;
-      const json = boardJson(s.board); if (json === s.sent) return;
+      const json = boardJson(s.board, pid); if (json === s.sent) return;
       const headers = { "content-type": "application/json" }; if (token) headers["x-armes-token"] = token;
       try { fetch(base + pathOf(pid, "/board"), { method: "PUT", headers, body: json, keepalive: json.length < 60000 }).catch(() => {}); s.sent = json; } catch (e) { /* segue */ }
     });
@@ -501,11 +620,12 @@
   const core = {
     base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
-    async send(pid, text, tier, anexos) {
+    async send(pid, text, tier, anexos, escolha) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
       const m = { from: "me", t: text, local: true, ts: Date.now() };
       if (anexos && anexos.length) m.anexos = anexos;   // imagens coladas (já em referencias/): o chefe as vê junto do texto
       if (tier) m.tier = tier;   // nível do modelo com que o chefe responde (seletor da caixa de texto)
+      if (escolha && escolha.modelo) m.escolha = { modelo: escolha.modelo, esforco: escolha.esforco };   // chat simples: modelo e esforço escolhidos (model-menu.js)
       p.messages.push(m);
       AD.emit("messages", { projectId: pid, kind: "new", msg: m });
       return core.resend(pid, m);
@@ -516,7 +636,7 @@
       think(p, "Pensando");
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}));
+        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}, m.escolha ? { modelo: m.escolha.modelo, ...(m.escolha.esforco ? { esforco: m.escolha.esforco } : {}) } : {}));
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
       } catch (e) {
@@ -576,6 +696,15 @@
       const r = await call("DELETE", pathOf(pid, "/benches/" + encodeURIComponent(bid)));
       if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid }); AD.emit("projects", p); }
       return r;
+    },
+    /* chat simples: para um especialista só (o chefe e os outros seguem) */
+    pararAgente(pid, aid) { return call("POST", pathOf(pid, "/agentes/" + encodeURIComponent(aid) + "/parar"), {}); },
+    /* chat simples: árvore das delegações (quem chamou quem, entregas, gasto) */
+    delegacoes(pid, limite) { return call("GET", pathOf(pid, "/delegacoes" + (limite ? "?limite=" + limite : ""))); },
+    /** catálogo de modelos do provedor (GET /api/settings → modelos.catalogo), lido uma vez por sessão do app */
+    modelos() {
+      if (!core._modelos) core._modelos = call("GET", "/api/settings").then((r) => (r && r.modelos && r.modelos.catalogo) || [], (e) => { core._modelos = null; throw e; });
+      return core._modelos;
     },
     async stop(pid) {
       const r = await call("POST", pathOf(pid, "/stop"), {});
@@ -736,7 +865,8 @@
       pull(pid) { return call("POST", pathOf(pid, "/git/pull"), {}); },
       push(pid, setUpstream) { return call("POST", pathOf(pid, "/git/push"), { setUpstream: !!setUpstream }); },
     },
-    busy(pid) { const p = AD.get(pid); if (!p) return false; return !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p)); },
+    /* trabalhando agora: o projeto aberto pelo SSE; os outros pela vigia (o que ficou na memória deles é velho) */
+    busy(pid) { const p = AD.get(pid); return p ? ocupado(p) : false; },
     /* quanto ainda dá para gastar no OpenRouter (GET /api/saldo): no máximo uma consulta por minuto, salvo `fresco` */
     saldo(fresco) {
       if (saldoP) return saldoP;
@@ -824,8 +954,9 @@
   };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
-  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches }) {
+  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches, modo }) {
     const body = { name, summary: summary || "" };
+    if (modo === "conversa" || modo === "bancadas") body.modo = modo;
     if (kind) body.kind = kind;
     if (Array.isArray(plataformas)) body.plataformas = plataformas;
     if (typeof designSystemCompartilhado === "boolean") body.designSystemCompartilhado = designSystemCompartilhado;

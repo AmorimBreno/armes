@@ -1,0 +1,1531 @@
+diff --git a/src/agent/leitor-bash.ts b/src/agent/leitor-bash.ts
+new file mode 100644
+index 0000000..476e94d
+--- /dev/null
++++ b/src/agent/leitor-bash.ts
+@@ -0,0 +1,858 @@
++/**
++ * Leitor de comandos bash da política de permissões (`permissions.ts`).
++ *
++ * Separa o texto nos mesmos comandos simples e nas mesmas palavras que o bash vai executar: aspas, comentários, here-docs,
++ * substituições, contas, chaves e variáveis que o próprio comando define.
++ *
++ * Regra deste arquivo: o que não dá para garantir que o bash lerá do mesmo jeito vira `Ilegivel`, e a política recusa.
++ * Um leitor que adivinha deixa passar comando escondido. Quem prova a igualdade é `test/leitor-bash.test.ts`, que compara
++ * comandos sorteados com o bash da máquina.
++ */
++
++/** Forma que este leitor não garante ler igual ao bash. */
++export class Ilegivel extends Error {}
++const ilegivel = (motivo: string): never => { throw new Ilegivel(motivo); };
++
++/**
++ * Trecho do comando em que uma atribuição com certeza já aconteceu. Um valor dado depois de `&&`, num `if`, num laço ou num
++ * `( )` pode não existir fora dali: para o bash a variável fica vazia, e `.e${x}nv` vira `.env`.
++ */
++export class Escopo {
++  private readonly certas = new Set<string>();
++  /** corpo de função: `$1` e `$@` vêm de quem chama */
++  corpo = false;
++  /** linha do comando: o que ela define vale nas próximas */
++  linha = false;
++  /** lista ligada por `&&` e `||`: o que ela define vale depois, a não ser que termine em `&`, que a manda inteira para outro processo */
++  lista = false;
++  emFundo = false;
++  /** trecho depois de `comando &&`: vale fora dele se esse comando com certeza dá certo */
++  antes: SimpleCmd | null = null;
++  /** tem expansão que pode dar erro (`$((1/0))`): o bash larga o resto da linha e segue na próxima. Na raiz: alguma linha tem */
++  risco = false;
++  /** na raiz: nomes das funções que o comando define */
++  readonly funcoes = new Set<string>();
++  /** na raiz: argumentos de cada chamada dessas funções; `null` quando não dá para saber */
++  chamadas: (string[] | null)[] = [];
++  constructor(readonly pai: Escopo | null = null) {}
++  get raiz(): Escopo { return this.pai?.raiz ?? this; }
++  get emFuncao(): boolean { return this.corpo || (this.pai?.emFuncao ?? false); }
++  certa(nome: string): boolean { return this.certas.has(nome) || (this.pai?.certa(nome) ?? false); }
++  definir(nome: string): void {
++    this.certas.add(nome);
++    const { raiz } = this;
++    if (this.linha ? !this.risco && !(raiz.risco && raiz.funcoes.size) : this.lista ? !this.emFundo : this.antes?.passa) this.pai?.definir(nome);
++  }
++}
++
++/** Comando simples depois da leitura. As palavras ainda têm marcas: quem usa passa por `abrir`. */
++export interface SimpleCmd {
++  words: string[];
++  /** recebe a saída de outro comando por `|` */
++  piped: boolean;
++  /** está dentro de `$(...)`, crase ou `<(...)`: a saída vira argumento de outro comando */
++  inSub: boolean;
++  /** corpo de here-doc (`<<EOF`) que vai para a entrada padrão */
++  stdin: string | null;
++  /** o bash troca as variáveis do corpo (delimitador sem aspas) */
++  vivo: boolean;
++  escopo: Escopo;
++  /** é o primeiro a rodar: nada antes dele mexeu em pastas ou funções */
++  primeiro?: boolean;
++  /** quem confere marca quando o comando com certeza dá certo (`cd` para uma pasta que existe) */
++  passa?: boolean;
++}
++
++/** Marcadores internos. Um comando que já traz estes caracteres é recusado. */
++const REDIR_OUT = "\0>";
++const REDIR_IN = "\0<";
++const HERESTRING = "\0<<<";
++/** Resultado de substituição de comando: valor desconhecido na análise estática. */
++const SUB = "__SUB__";
++/** Começo de comando fictício para `nome=(a b c)`: as palavras são valores, não um comando. */
++export const LISTA = "__lista__";
++
++/** O que veio entre aspas ou com barra é texto comum para o bash: vira marca de uso privado até as chaves e variáveis serem abertas. */
++const COMUNS = "{},.$";
++/** `$` de variável entre aspas duplas: troca pelo valor, mas não divide em palavras. */
++const VIVA = "\uE005";
++/** Espaço que veio de variável sem aspas: divide a palavra. */
++const QUEBRA = "\uE006";
++/** Começo e fim de um trecho entre aspas: separa `$V"a"` de `$Va` e faz `""` valer como palavra (palavra vazia sem aspas some, como no bash). */
++const LIMITE = "\uE007";
++const RESERVADOS = /[\0\x01\x7f\uE000-\uE007]/; // \x01 e \x7f são marcas internas do bash
++export const citar = (t: string, quais = COMUNS): string => t.replace(/[{},.$]/g, (c) => (quais.includes(c) ? String.fromCharCode(0xe000 + COMUNS.indexOf(c)) : c));
++const descitar = (t: string): string => t.replace(/[\uE000-\uE004]/g, (c) => COMUNS[c.charCodeAt(0) - 0xe000]);
++
++/** `nome=`, `nome+=` e `nome[1]=` no começo de um comando. */
++export const ENV_ASSIGN = /^([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?\+?=/;
++/** Palavras do shell depois das quais o bash ainda espera um comando ou outra palavra dessas (`fi fi`, `done }`). */
++const RESERVADAS = /^(then|do|else|elif|if|while|until|time|!|fi|done|esac)$/;
++/** `time -p --` */
++const opcaoDoTime = (w: string[], k: number): boolean => (w[k] === "-p" && w[k - 1] === "time") || (w[k] === "--" && (w[k - 1] === "time" || opcaoDoTime(w, k - 1)));
++/** Quantas palavras do começo são do shell ou atribuições. */
++const inicioDe = (w: string[]): number => { let k = 0; while (k < w.length && (RESERVADAS.test(w[k]) || opcaoDoTime(w, k))) k++; while (k < w.length && ENV_ASSIGN.test(w[k])) k++; return k; };
++/** Depois de `w`, o bash ainda reconhece `{`, `if`, `for`…? Atribuição e redirecionamento já fazem parte de um comando simples. */
++const esperaComando = (w: string[]): boolean => {
++  for (let k = 0; k < w.length; k++) {
++    if (w[k] === "function") k++; // o nome
++    else if (!RESERVADAS.test(w[k]) && !opcaoDoTime(w, k)) return false;
++  }
++  return true;
++};
++const SEPARA = /[ \t\n;&|()<>]/;
++/** Espaço ou controle que não é separador para o bash, mas parece ser. */
++const ESTRANHO = /[\x02-\x08\x0b-\x1f\x85]|[^\S \t\n]/;
++/** Barra e quebra de linha em `i`, no meio de um símbolo (`&` e `&`, `<` e `<`, `(` e `(`): o bash emenda as linhas antes de ler. */
++const semPartir = (cmd: string, i: number): void => {
++  const depois = /^(?:\\\n)+([^])/.exec(cmd.slice(i, i + 200))?.[1] ?? " ";
++  if (/([&|;(][&|<>;()-]|([{[$<>]|[<>]&)[^ \t\n])$/.test(cmd.slice(Math.max(0, i - 2), i) + depois)) ilegivel("símbolo partido em duas linhas");
++};
++const comum = (c: string): string => (ESTRANHO.test(c) ? ilegivel("espaço ou caractere de controle especial") : c);
++/** `a[$(…)]` guardado como texto: o bash executa o que está dentro quando o texto entra numa conta. */
++const semComando = (t: string): string => (/[A-Za-z_]\w*\[[^\]]*(\$\(|`)/.test(descitar(t)) ? ilegivel("comando dentro de [ ], que o bash executa ao fazer contas") : t);
++
++function decodeAnsiC(s: string): string {
++  return s.replace(/\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c.|.)/gs, (tudo, e: string) => {
++    const k = e[0];
++    if ((k === "x" || k === "u" || k === "U") && e.length > 1) {
++      const n = parseInt(e.slice(1), 16);
++      return n > 0x10ffff ? ilegivel("caractere inválido em $'…'") : String.fromCodePoint(n);
++    }
++    if (/[0-7]/.test(k)) return String.fromCharCode(parseInt(e, 8) & 255);
++    if (k === "c" && e.length > 1) return String.fromCharCode(e.charCodeAt(1) & 31);
++    return ({ n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" } as Record<string, string>)[k] ?? tudo;
++  });
++}
++
++class Leitor {
++  /** a linha em leitura tem expansão que pode dar erro */
++  private risco = false;
++  constructor(private readonly cmd: string, private readonly out: SimpleCmd[], private elo: Escopo, private readonly fundo = 0, private i = 0) {
++    if (fundo > 12) ilegivel("substituições aninhadas demais");
++  }
++
++  /** Lê comandos até o fim do texto ou, em `$(…)`, até o `)` que fecha. */
++  comandos(inSub = false, ateFechar = false): void {
++    const { cmd, out } = this; const base = this.elo;
++    const novo = (piped: boolean): SimpleCmd => ({ words: [], piped, inSub, stdin: null, vivo: false, escopo: this.elo });
++    let atual = novo(false);
++    let tok = ""; let has = false; let aspado = false; let nivel = 0; let lista = false; let leuDoc = false;
++    const docs: { fim: string; semTab: boolean; literal: boolean; alvo: SimpleCmd }[] = [];
++    const palavra = (w: string) => { atual.words.push(w); };
++    const pushTok = () => {
++      if (!has) return;
++      if (!aspado && (tok === "coproc" || tok === "select" || (tok === "case" && ateFechar)) && esperaComando(atual.words)) ilegivel(ateFechar ? `${tok} dentro de $( )` : tok);
++      palavra(tok); tok = ""; has = aspado = false;
++    };
++    // blocos abertos (`(`, `{`, `if`, laço, `case`) e o escopo de cada um; `this.elo` é o da cadeia de `&&` em leitura
++    let bloco = base; let cadeia = base; let isolado = false; let segue = false;
++    const novaLista = () => { cadeia = this.elo = new Escopo(bloco); cadeia.lista = true; };
++    let padrao = false; // lendo o padrão de um ramo do `case` (`a|b)`), que não é comando
++    const blocos: { tipo: string; bloco: Escopo; cadeia: Escopo; elo: Escopo }[] = [];
++    let corpo = false; // o próximo bloco é o corpo de uma função
++    const abre = (tipo: string) => { blocos.push({ tipo, bloco, cadeia, elo: this.elo }); bloco = new Escopo(this.elo); novaLista(); isolado = false; if (tipo !== "(" || !vazio()) { bloco.corpo = corpo; corpo = false; } };
++    const vazio = () => /^\((?:[ \t]|\\\n)*\)/.test(cmd.slice(this.i, this.i + 40));
++    const topo = () => blocos.at(-1)?.tipo ?? "";
++    /** Num comando com bloco mal fechado o bash não executa nada; aqui, é sinal de que as duas leituras divergiram. */
++    const fecha = (...tipos: string[]) => { if (!tipos.includes(topo())) ilegivel("bloco fechado fora de ordem"); const b = blocos.pop()!; bloco = b.bloco; cadeia = b.cadeia; this.elo = b.elo; };
++    const abreLinha = () => { bloco = new Escopo(base); bloco.linha = true; novaLista(); };
++    const fechaLinha = () => { bloco.risco = this.risco; if (this.risco) base.raiz.risco = true; this.risco = false; };
++    abreLinha();
++    /** Termina o comando em leitura no separador `sep` (vazio: um grupo ou lista começa ou termina aqui). */
++    const pushCmd = (sep = "") => {
++      pushTok();
++      const w = atual.words; let k = 0;
++      for (; k < w.length; k++) {
++        const p = w[k];
++        if (p === "function") { this.elo.raiz.funcoes.add(w[k + 1] ?? ilegivel("function sem nome")); corpo = true; w.splice(k--, 2); }
++        else if (p === "if" || p === "while" || p === "until") abre("todo");
++        else if (p === "then" || p === "do") { if (!/^(todo|laco)$/.test(topo())) ilegivel(`${p} fora do lugar`); abre("ramo"); }
++        else if (p === "else") { fecha("ramo"); abre("ramo"); }
++        else if (p === "elif") fecha("ramo");
++        else if (p === "fi" || p === "done" || p === "esac") { fecha("ramo"); fecha("todo", "laco"); }
++        else if (!RESERVADAS.test(p) && !opcaoDoTime(w, k)) break;
++      }
++      const laco = w[k] === "for" || w[k] === "case";
++      const deLado = isolado || atual.piped || sep === "|" || sep === "&"; // roda em outro processo, ou só se o anterior falhar
++      if (laco) abre(w[k] === "case" ? "todo" : "laco"); // a variável do laço só vale dentro dele
++      const escopo = deLado && !laco ? new Escopo(this.elo) : this.elo;
++      if (w.length || atual.stdin !== null) { atual.escopo = escopo; out.push(atual); }
++      if (sep === "&&") { if (!w.length || !w.every((x) => !ENV_ASSIGN.exec(x)?.[2] && ENV_ASSIGN.test(x) && !x.includes(SUB))) { this.elo = new Escopo(this.elo); this.elo.antes = atual; } }
++      else if (sep === ";" || sep === "&") { cadeia.emFundo = sep === "&"; novaLista(); }
++      if (w[k] === "case") abre("ramo");
++      if (sep) isolado = sep === "||";
++      segue = sep === "&&" || sep === "||" || sep === "|";
++      padrao = w[k] === "case" && w.length === k + 3 && w[k + 2] === "in";
++      atual = novo(sep === "|");
++    };
++
++    while (this.i < cmd.length) {
++      const c = cmd[this.i]; const p = cmd[this.i + 1];
++      // pedaços de palavra
++      if (c === "'") { tok += this.aspaSimples(); has = aspado = true; continue; }
++      if (c === "$" && p === "'") { tok += this.ansi(); has = aspado = true; continue; }
++      if (c === '"' || (c === "$" && p === '"')) { this.i += c === "$" ? 2 : 1; tok += this.aspasDuplas(); has = aspado = true; continue; }
++      if (c === "\\") { if (p !== undefined && p !== "\n") { tok += LIMITE + citar(p); has = aspado = true; } else semPartir(cmd, this.i); this.i += 2; continue; }
++      if (c === "$" || c === "`") { tok += this.cifrao(false); has = true; continue; }
++      if (c === "#" && !has) { const f = cmd.indexOf("\n", this.i); this.i = f < 0 ? cmd.length : f; continue; }
++      if (c === " " || c === "\t") {
++        pushTok(); this.i++; const w = atual.words;
++        if (w.at(-1) === "in" && w.at(-3) === "case" && esperaComando(w.slice(0, -3))) pushCmd(); // daqui em diante vêm os padrões
++        continue;
++      }
++      if (lista && c !== ")") {
++        if (c === "\n") { pushTok(); this.i++; continue; }
++        if (SEPARA.test(c)) ilegivel("lista com operador dentro");
++        tok += comum(c); has = true; this.i++; continue;
++      }
++      if ((c === "<" || c === ">") && p === "(") { this.i++; this.substituicao(); tok += `${VIVA}{${SUB}}`; has = true; continue; }
++      if (c === "\n") {
++        pushTok(); const noMeio = (segue || padrao) && !atual.words.length; // `a &&` e `case x in` continuam na linha seguinte
++        if (!noMeio) pushCmd(";");
++        this.i++; leuDoc ||= docs.length > 0; this.corpos(docs.splice(0), ateFechar);
++        if (!noMeio && !blocos.length) { fechaLinha(); abreLinha(); }
++        continue;
++      }
++      if (c === "&" && p === ">") { pushTok(); palavra(REDIR_OUT); this.i += cmd[this.i + 2] === ">" ? 3 : 2; continue; }
++      if (padrao && (c === "(" || c === ")" || (c === "|" && p !== "|"))) {
++        pushTok(); const w = atual.words;
++        if (c === "(" ? w.length || /^\([ \t]*esac\b/.test(cmd.slice(this.i, this.i + 40)) : w.length !== 1) ilegivel("padrão de case");
++        if (w[0] !== "esac") { padrao = c !== ")"; atual = novo(false); this.i++; continue; }
++      }
++      if (c === "(") {
++        if (has && !aspado && /^[A-Za-z_]\w*\+?=$/.test(tok)) { // nome=(a b c)
++          const nome = tok; tok = ""; has = false; const { piped } = atual; pushCmd(); atual.piped = piped; palavra(LISTA); palavra(nome); lista = true; this.i++; continue;
++        }
++        const fim = has ? 0 : this.conta(this.i);
++        if (fim) { this.trechosVivos(cmd.slice(this.i + 2, fim - 2), true); pushCmd(); corpo = false; this.i = fim; continue; }
++        if (vazio()) { this.elo.raiz.funcoes.add(has ? tok : atual.words.at(-1) ?? ""); corpo = true; }
++        nivel++; pushCmd(); abre("("); this.i++; continue;
++      }
++      if (c === ")") {
++        if (lista) {
++          pushTok(); lista = false;
++          if (!/^\)([ \t]*($|[;&|)\n])|[ \t]+#)/.test(cmd.slice(this.i, this.i + 200))) { atual.words[1] = atual.words[1].replace(/\+?=$/, "+="); const { piped } = atual; pushCmd(); atual.piped = piped; } // `L=(a b) comando`: a lista não chega ao comando, nem dura depois dele
++          this.i++; continue; // o separador que vem depois termina a lista: em `L=(a b) | x` ela não vale fora dali
++        }
++        pushCmd(); this.i++;
++        if (nivel > 0) { nivel--; fecha("("); }
++        else if (ateFechar) { if (docs.length) ilegivel("here-doc sem fim"); if (blocos.length) ilegivel("bloco sem fechar"); fechaLinha(); return; }
++        else ilegivel("parêntese fora do lugar");
++        continue;
++      }
++      if (c === ";" || c === "&" || c === "|") {
++        if (c === ";" && ateFechar && (leuDoc || docs.length)) ilegivel("; depois de here-doc dentro de $( )"); // o bash 5.2 perde esse `;` e junta os dois comandos
++        const dobro = p === c;
++        if (dobro || (c === "|" && p === "&")) this.i++;
++        pushCmd(dobro ? c + c : c); this.i++;
++        if (c === ";" && (dobro || p === "&")) { fecha("ramo"); abre("ramo"); padrao = true; if (cmd[this.i] === "&") this.i++; } // `;;` e `;&` passam para outro ramo do `case`
++        continue;
++      }
++      // { e } isolados agrupam comandos no lugar de um comando; depois de uma palavra são só argumento
++      if ((c === "{" || c === "}") && !has && (p === undefined || (SEPARA.test(p) && !(/[<>]/.test(p) && cmd[this.i + 2] === "(")))) {
++        if (!esperaComando(atual.words)) palavra(citar(c));
++        else if (c === "{") { pushCmd(); abre("{"); }
++        else { pushCmd(); fecha("{"); if (topo() === "laco") fecha("laco"); } // `for x in a; { …; }` não tem `done`
++        this.i++; continue;
++      }
++      if (c === "[" && !has && /^\[\[([ \t\n;&|()<>]|$)/.test(cmd.slice(this.i, this.i + 3)) && esperaComando(atual.words)) {
++        palavra("[["); this.i += 2; this.condicao(palavra); pushCmd(); corpo = false; continue;
++      }
++      if (c === ">" || c === "<") {
++        if (/^(\d+|\{[A-Za-z_]\w*(\[[^\]]*\])?\})$/.test(tok) && !aspado) { tok = ""; has = false; } // descritor (`2>`, `{fd}>`) não é argumento
++        pushTok();
++        if (c === "<" && p === "<") {
++          if (cmd[this.i + 2] === "<") { palavra(HERESTRING); this.i += 3; } else docs.push({ ...this.delimitador(), alvo: atual });
++          continue;
++        }
++        this.i++;
++        if (cmd[this.i] === ">" || (c === ">" && cmd[this.i] === "|")) this.i++; // >> >| <>
++        if (cmd[this.i] === "&") { // >&2, <&0, >&- duplicam um descritor; >&arquivo grava no arquivo
++          const m = /^&(\d+-?|-)(?=$|[ \t\n;&|()<>])/.exec(cmd.slice(this.i, this.i + 24));
++          this.i += m ? m[0].length : 1;
++          if (m) continue;
++        }
++        palavra(c === ">" ? REDIR_OUT : REDIR_IN);
++        continue;
++      }
++      if (c === "[" && has && !aspado && /^[A-Za-z_]\w*$/.test(tok) && inicioDe(atual.words) === atual.words.length) {
++        if (!/^\[[^[\]"'`\\()<>;&|#\s]*\]/.test(cmd.slice(this.i))) ilegivel("índice de lista com conta");
++        if (!/^\[\d+\]/.test(cmd.slice(this.i))) this.risco = true;
++      }
++      tok += comum(c); has = true; this.i++;
++    }
++    if (ateFechar || lista) ilegivel("parêntese sem fechar");
++    pushCmd(";"); fechaLinha();
++    if (docs.length) ilegivel("here-doc sem fim");
++    if (blocos.length) ilegivel("bloco sem fechar");
++  }
++
++  /** Depois de `[[`, até o `]]`: aqui `<`, `>`, `&&`, `||` e `( )` comparam, e não separam comandos. */
++  private condicao(palavra: (w: string) => void): void {
++    const { cmd } = this; let tok = ""; let has = false; let aspado = false; let antes = "";
++    while (this.i < cmd.length) {
++      const c = cmd[this.i]; const p = cmd[this.i + 1];
++      if (c === "'") { tok += this.aspaSimples(); has = aspado = true; continue; }
++      if (c === "$" && p === "'") { tok += this.ansi(); has = aspado = true; continue; }
++      if (c === '"' || (c === "$" && p === '"')) { this.i += c === "$" ? 2 : 1; tok += this.aspasDuplas(); has = aspado = true; continue; }
++      if (c === "\\") { if (p !== undefined && p !== "\n") { tok += LIMITE + citar(p); has = aspado = true; } else semPartir(cmd, this.i); this.i += 2; continue; }
++      if (c === "$" || c === "`") { tok += this.cifrao(false); has = true; continue; }
++      const regex = antes === "=~";
++      if ((c === "(" && (has || regex)) || (c === "|" && regex && p !== "|")) { // padrão: `^(a|b)$`, `@(a|b)`
++        const m = /^(\||\((?:[^()\s"'`$\\#;&<>]|\$(?=[|)])|\\[^\n]|\((?:[^()\s"'`$\\#;&<>]|\\[^\n])*\))*\))/.exec(cmd.slice(this.i));
++        if (!m) return ilegivel("padrão complicado dentro de [[ ]]");
++        tok += citar(m[0]); has = true; this.i += m[0].length; continue;
++      }
++      if (SEPARA.test(c)) {
++        if (has) { palavra(tok); if (tok === "]]" && !aspado) return; antes = aspado ? "" : tok; tok = ""; has = aspado = false; continue; }
++        if ((c === "<" || c === ">") && p === "(") { this.i++; this.substituicao(); tok += `${VIVA}{${SUB}}`; has = true; continue; }
++        if (c === ";" || ((c === "&" || c === "|") && p !== c)) ilegivel("[[ sem fechar");
++        this.i += c === "&" || c === "|" ? 2 : 1; continue;
++      }
++      if (c === "#" && !has) ilegivel("comentário dentro de [[ ]]");
++      tok += comum(c); has = true; this.i++;
++    }
++    palavra(tok); if (tok !== "]]" || aspado) ilegivel("[[ sem fechar");
++  }
++
++  private aspaSimples(): string {
++    const f = this.cmd.indexOf("'", this.i + 1);
++    if (f < 0) ilegivel("aspa simples sem fechar");
++    const t = citar(this.cmd.slice(this.i + 1, f)); this.i = f + 1;
++    return LIMITE + t + LIMITE;
++  }
++
++  /** `$'…'`. Como no bash, um byte nulo termina o texto. */
++  private ansi(): string {
++    const { cmd } = this; let j = this.i + 2;
++    while (j < cmd.length && cmd[j] !== "'") j += cmd[j] === "\\" ? 2 : 1;
++    if (j >= cmd.length) ilegivel("$'…' sem fechar");
++    const t = decodeAnsiC(cmd.slice(this.i + 2, j)).split("\0")[0]; this.i = j + 1;
++    if (RESERVADOS.test(t)) ilegivel("caractere reservado");
++    return LIMITE + citar(t) + LIMITE;
++  }
++
++  /** Depois da `"` que abre, até a que fecha. */
++  private aspasDuplas(): string {
++    const { cmd } = this; let t = LIMITE;
++    while (this.i < cmd.length) {
++      const c = cmd[this.i];
++      if (c === '"') { this.i++; return t + LIMITE; }
++      if (c === "\\") {
++        const p = cmd[this.i + 1] ?? ilegivel("aspas duplas sem fechar");
++        if (p !== "\n") t += '$`"\\'.includes(p) ? citar(p) : "\\" + citar(p);
++        this.i += 2; continue;
++      }
++      if (c === "$" || c === "`") { t += this.cifrao(true); continue; }
++      t += citar(c); this.i++;
++    }
++    return ilegivel("aspas duplas sem fechar");
++  }
++
++  /** `$x`, `${…}`, `$(…)`, `$((…))` e crase: avança e devolve o texto marcado. */
++  private cifrao(aspas: boolean): string {
++    const { cmd } = this; const p = cmd[this.i + 1];
++    if (p === "\\" && cmd[this.i + 2] === "\n") ilegivel("símbolo partido em duas linhas");
++    const abre = aspas ? VIVA : "$"; const resultado = `${abre}{${SUB}}`;
++    if (cmd[this.i] === "`") {
++      let f = this.i + 1;
++      while (f < cmd.length && cmd[f] !== "`") f += cmd[f] === "\\" ? 2 : 1;
++      if (f >= cmd.length) ilegivel("crase sem fechar");
++      const dentro = cmd.slice(this.i + 1, f).replace(aspas ? /\\([$`\\"])/g : /\\([$`\\])/g, "$1");
++      new Leitor(dentro, this.out, new Escopo(this.elo), this.fundo + 1).comandos(true);
++      this.i = f + 1; return resultado;
++    }
++    if (p === "(") {
++      const fim = this.conta(this.i + 1);
++      if (fim) { this.trechosVivos(cmd.slice(this.i + 3, fim - 2), true); this.i = fim; return resultado; }
++      if (cmd[this.i + 2] === "(") ilegivel("$(( que não é conta: separe com espaço"); // o bash acha o fim contando parênteses, sem ver here-doc nem aspas
++      this.i++; this.substituicao(); return resultado;
++    }
++    if (p === "[") ilegivel("conta no formato antigo $[ ]");
++    if (p === "{") { this.i += 2; return abre + "{" + this.variavel(aspas) + "}"; }
++    const nome = /^[A-Za-z_][A-Za-z0-9_]*|^[0-9@*#?$!-]/.exec(cmd.slice(this.i + 1, this.i + 200))?.[0];
++    this.i += 1 + (nome ?? "").length;
++    return nome ? abre + nome : aspas ? citar("$") : "$"; // o nome só é lido depois das chaves: `$V{1,2}` é `$V1 $V2`
++  }
++
++  /** A partir do `(`: lê os comandos de dentro e avança para depois do `)`. */
++  private substituicao(): void {
++    const l = new Leitor(this.cmd, this.out, new Escopo(this.elo), this.fundo + 1, this.i + 1);
++    l.comandos(true, true); this.i = l.i;
++  }
++
++  /** Depois de `${`, até o `}`. Como no bash, o primeiro `}` fora de aspas fecha. */
++  private variavel(aspas: boolean): string {
++    const { cmd } = this; let t = "";
++    while (this.i < cmd.length) {
++      const c = cmd[this.i]; const p = cmd[this.i + 1];
++      if (c === "}") { this.i++; return this.forma(t); }
++      if (c === "\\") { if (p !== undefined && p !== "\n") t += LIMITE + citar(p); this.i += 2; continue; }
++      if (c === '"') { this.i++; t += this.aspasDuplas(); continue; }
++      if (c === "'" || (c === "$" && p === "'")) { if (aspas) ilegivel("aspa simples dentro de \"${ }\""); t += c === "'" ? this.aspaSimples() : this.ansi(); continue; }
++      if (c === "$" || c === "`") { t += this.cifrao(aspas); continue; }
++      if (!aspas && (c === "<" || c === ">") && p === "(") ilegivel("substituição de processo dentro de ${ }");
++      t += aspas ? citar(c, "{}") : /[ \t\n]/.test(c) ? QUEBRA : citar(comum(c), "{}"); this.i++;
++    }
++    return ilegivel("${ sem fechar");
++  }
++
++  /** Recusa a `${…}` que o bash não aceita ou que executa texto (`${x@P}`, `${!x}`) e anota a que pode dar erro. */
++  private forma(t: string): string {
++    const m = /^#?(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(\[[^\]]*\])?(|:?[-=+?][^]*|[%#/^,][^]*|:[^]*)$/.exec(t);
++    if (!m) return ilegivel("forma de ${ } que não dá para conferir");
++    const conta = (m[1] ?? "") + (/^:[^-=+?]/.test(m[2]) ? m[2] : "");
++    if (/=|\+\+|--/.test(conta)) ilegivel("conta que muda variável dentro de ${ }");
++    if (!/^(\[(\d+|[@*])\])?(:(0|[1-9]\d*)(:(0|[1-9]\d*))?)?$/.test(conta)) this.risco = true; // `08` não é número para o bash
++    return semComando(t);
++  }
++
++  /** Índice depois do `))` quando o `((` em `j` é uma conta; 0 quando são dois grupos, como `((a); b)`. */
++  private conta(j: number): number {
++    const { cmd } = this;
++    if (cmd[j + 1] !== "(") return 0;
++    let n = 0;
++    for (let k = j + 1; k < cmd.length; k++) {
++      if (cmd[k] === "(") n++;
++      else if (cmd[k] === ")" && --n === 0) {
++        if (cmd[k + 1] !== ")") return 0;
++        if (/["'`\\\n]/.test(cmd.slice(j, k))) ilegivel("conta com aspas ou com mais de uma linha");
++        this.risco = true; return k + 2;
++      }
++    }
++    return ilegivel("(( sem fechar");
++  }
++
++  /** Comandos dentro de um texto em que só `$` e crase valem (corpo de here-doc, conta). */
++  private trechosVivos(texto: string, conta = false): void {
++    // `((x=5))` e `$((x++))` mudam a variável
++    if (conta) for (const m of texto.matchAll(/([A-Za-z_]\w*)(?:\[[^\]]*\])?\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?!=)|\+\+|--)|(?:\+\+|--)\s*([A-Za-z_]\w*)/g))
++      this.out.push({ words: [`${m[1] ?? m[2]}=\${${SUB}}`], piped: false, inSub: false, stdin: null, vivo: false, escopo: new Escopo(this.elo) });
++    const l = new Leitor(texto, this.out, new Escopo(this.elo), this.fundo + 1);
++    while (l.i < texto.length) {
++      const c = texto[l.i];
++      if (c === "\\") l.i += 2; else if (c === "$" || c === "`") l.cifrao(true); else l.i++;
++    }
++    this.risco ||= l.risco;
++  }
++
++  private delimitador(): { fim: string; semTab: boolean; literal: boolean } {
++    const { cmd } = this; this.i += 2;
++    const semTab = cmd[this.i] === "-"; if (semTab) this.i++;
++    while (cmd[this.i] === " " || cmd[this.i] === "\t") this.i++;
++    let fim = ""; let literal = false;
++    while (this.i < cmd.length && !SEPARA.test(cmd[this.i])) {
++      const c = cmd[this.i];
++      if (c === "$" || c === "`") ilegivel("fim de here-doc com variável");
++      if (c === "'" || c === '"') {
++        const f = cmd.indexOf(c, this.i + 1);
++        if (f < 0 || cmd.slice(this.i, f).includes("\n")) ilegivel("fim de here-doc sem fechar");
++        if (c === '"' && cmd.slice(this.i, f).includes("\\")) ilegivel("fim de here-doc com barra");
++        literal = true; fim += cmd.slice(this.i + 1, f); this.i = f + 1; continue;
++      }
++      if (c === "\\") { literal = true; this.i++; }
++      fim += comum(cmd[this.i++] ?? "");
++    }
++    return { fim, semTab, literal };
++  }
++
++  /** Corpos de here-doc: começam na linha seguinte ao comando. */
++  private corpos(docs: { fim: string; semTab: boolean; literal: boolean; alvo: SimpleCmd }[], ateFechar: boolean): void {
++    const { cmd } = this;
++    const linha = () => { let f = cmd.indexOf("\n", this.i); if (f < 0) f = cmd.length; const l = cmd.slice(this.i, f); this.i = f + 1; return l; };
++    for (const d of docs) {
++      const corpo: string[] = []; let fechou = false;
++      while (!fechou && this.i < cmd.length) {
++        let l = linha();
++        if (!d.literal) while (/(^|[^\\])(\\\\)*\\$/.test(l) && this.i < cmd.length) l = l.slice(0, -1) + linha(); // barra no fim junta as linhas
++        const semRecuo = d.semTab ? l.replace(/^\t+/, "") : l;
++        if (semRecuo === d.fim) { fechou = true; break; }
++        if (ateFechar && semRecuo.startsWith(d.fim) && semRecuo.includes(")")) ilegivel("fim de here-doc colado no parêntese");
++        corpo.push(l);
++      }
++      if (!fechou) ilegivel("here-doc sem fim");
++      const texto = corpo.join("\n");
++      d.alvo.stdin = (d.alvo.stdin ?? "") + texto; d.alvo.vivo ||= !d.literal;
++      if (!d.literal) this.trechosVivos(texto);
++    }
++  }
++}
++
++/** Separa o comando em comandos simples por `;`, `&&`, `||`, `|`, `&`, quebra de linha, grupos e substituições, em todos os níveis. */
++function tokenize(cmd: string, jaDefinidas: string[]): SimpleCmd[] {
++  if (RESERVADOS.test(cmd)) ilegivel("caractere reservado");
++  const texto = cmd.replace(/\r+(?=\n|$)/g, "");
++  if (texto.includes("\r")) ilegivel("retorno de carro no meio da linha"); // o bash do Git para Windows apaga: `cu\\rrl` é `curl`
++  const out: SimpleCmd[] = []; const raiz = new Escopo();
++  for (const n of jaDefinidas) raiz.definir(n);
++  new Leitor(texto, out, raiz).comandos();
++  if (raiz.funcoes.size) for (const { words } of out) {
++    const nome = inicioDe(words);
++    if (nome >= words.length) continue;
++    if (raiz.funcoes.has(words[nome].replaceAll(LIMITE, ""))) raiz.chamadas.push(argumentos(words.slice(nome + 1)));
++    else if (words[nome] === "shift" || /[{$*?[\uE005]/.test(words[nome].replace(/^\[\[?$/, ""))) raiz.chamadas.push(null); // pode ser uma chamada escondida
++  }
++  return out;
++}
++
++/** Argumentos de uma chamada de função, ou `null` se algum depende de variável. */
++function argumentos(words: string[]): string[] | null {
++  const args: string[] = [];
++  for (let i = 0; i < words.length; i++) {
++    if (words[i][0] === "\0") { i++; continue; }
++    for (const x of abrirChaves(words[i])) { if (/[$\uE005]/.test(x)) return null; args.push(pronto(semComando(x))); }
++  }
++  return args;
++}
++
++// ---------- chaves ----------
++
++/** Fim do grupo aberto em `i`: como no bash, só vale o `}` que vem depois de uma vírgula ou de `..` no mesmo nível. -1 se não fecha. */
++function fimDasChaves(w: string, i: number): number {
++  let nivel = 0; let separou = false;
++  for (let j = i + 1; j < w.length; j++) {
++    const c = w[j];
++    if (c === "}" && nivel === 0 && separou) return j;
++    if (c === "{") nivel++;
++    else if (c === "}" && nivel > 0) nivel--;
++    else if (nivel === 0 && (c === "," || (c === "." && w[j + 1] === "." && w[j + 2] !== "}"))) separou = true;
++  }
++  return -1;
++}
++
++/** `1..5`, `01..10..2` ou `a..e`. `undefined`: não é sequência. */
++function sequencia(t: string, max: number): string[] | undefined {
++  const m = /^(?:([A-Za-z])\.\.([A-Za-z])|([+-]?\d+)\.\.([+-]?\d+))(?:\.\.([+-]?\d+))?$/.exec(t);
++  if (!m) return undefined;
++  if ([m[3], m[4], m[5]].some((n) => n !== undefined && n.length > 15)) ilegivel("chaves com número grande demais");
++  const letra = m[1] !== undefined;
++  const a = letra ? m[1].charCodeAt(0) : Number(m[3]); const b = letra ? m[2].charCodeAt(0) : Number(m[4]);
++  const passo = Math.abs(Number(m[5] ?? 1)) || 1;
++  if (Math.abs(b - a) / passo >= max) ilegivel("chaves que geram itens demais");
++  const largura = !letra && [m[3], m[4]].some((n) => /^-?0\d/.test(n)) ? Math.max(m[3].length, m[4].length) : 0;
++  const out: string[] = [];
++  for (let k = 0; k <= Math.floor(Math.abs(b - a) / passo); k++) {
++    const n = a + (b >= a ? k : -k) * passo;
++    if (letra) out.push(n === 92 ? "" : String.fromCharCode(n)); // a barra invertida some na retirada das aspas
++    else out.push(n < 0 ? "-" + String(-n).padStart(largura - 1, "0") : String(n).padStart(largura, "0"));
++  }
++  return out;
++}
++
++const abreVar = (w: string, i: number) => (w[i] === "$" || w[i] === VIVA) && w[i + 1] === "{";
++/** Índice do `}` que fecha a `${` cujo `{` está em `i`. */
++function fimDaVar(w: string, i: number): number {
++  let n = 0;
++  for (let j = i; j < w.length; j++) { if (w[j] === "{") n++; else if (w[j] === "}" && --n === 0) return j; }
++  return w.length;
++}
++
++/** Abre as chaves como o bash faz antes de tudo: `{a,b}`, `{a..e}`, aninhadas. */
++function abrirChaves(w: string, max = 1000): string[] {
++  if (w.length > 500 && w.split("{").length > 500) ilegivel("chaves demais");
++  for (let i = 0; i < w.length; i++) {
++    if (abreVar(w, i)) { i = fimDaVar(w, i + 1); continue; } // ${x,,} é variável, não lista
++    if (w[i] === "{" && w[i + 1] === "}" && i === 0) continue; // `{}` no começo da palavra é texto comum, por causa do find
++    const fim = w[i] === "{" ? fimDasChaves(w, i) : -1;
++    if (fim < 0) continue;
++    const dentro = w.slice(i + 1, fim);
++    let partes: string[] = [];
++    if (dentro.includes(",")) {
++      let nivel = 0; let de = 0;
++      for (let j = 0; j <= dentro.length; j++) {
++        if (dentro[j] === "{") nivel++;
++        else if (dentro[j] === "}" && nivel > 0) nivel--;
++        else if (j === dentro.length || (dentro[j] === "," && nivel === 0)) { partes.push(...abrirChaves(dentro.slice(de, j), max)); de = j + 1; }
++      }
++    } else partes = sequencia(dentro, max) ?? [w.slice(i, fim + 1)];
++    if (partes.some((x) => x.endsWith("$"))) ilegivel("cifrão solto dentro de chaves"); // `{$,a}{V}` vira `${V}`
++    const resto = abrirChaves(w.slice(fim + 1), max);
++    if (partes.length * resto.length > max) ilegivel("chaves que geram itens demais");
++    return partes.flatMap((x) => resto.map((y) => w.slice(0, i) + x + y));
++  }
++  return [w];
++}
++
++// ---------- variáveis ----------
++
++/** Variáveis que o próprio bash muda: o valor dado pelo comando não vale. */
++const DO_BASH = /^(_|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|MAPFILE|OPTARG|OPTIND|OLDPWD|DIRSTACK|PIPESTATUS|FUNCNAME|GROUPS|HISTCMD|EPOCH\w+|BASH\w*|COMP\w*)$/;
++/** Atribuir a uma destas é erro, e o bash larga o resto da linha. */
++const SO_LEITURA = /^(E?UID|PPID|BASHOPTS|SHELLOPTS|BASH_VERSINFO)$/;
++
++/** O que o próprio comando diz sobre cada variável. */
++export class Variaveis {
++  /** `noAmbiente`: a variável já existe quando o bash começa */
++  constructor(readonly noAmbiente: (nome: string) => boolean = () => false) {}
++  /** todos os valores já dados: um `if` ou um laço pode escolher qualquer um */
++  readonly valores = new Map<string, Set<string>>();
++  /** itens de `nome=(a b c)`, para `${nome[@]}` */
++  readonly listas = new Map<string, string[]>();
++  /** variáveis com um valor que este leitor não calcula */
++  readonly montadas = new Set<string>();
++  /** variáveis que podem perder o valor conhecido (`unset`, `local x`, `read x < arquivo`) */
++  readonly apagadas = new Set<string>();
++  /** o comando traz texto escrito para a entrada de alguém (`<<<`, `<<E`) */
++  temTexto = false;
++  /** apareceu uma variável do ambiente que o comando não define com certeza. Só dá para dizer isso depois de ler tudo */
++  deFora = false;
++  leuTudo = false;
++  /** de quais variáveis saiu o valor de cada uma: `x=$x/..` num laço cresce a cada volta */
++  private readonly origens = new Map<string, Set<string>>();
++
++  /** Tudo o que o comando muda. */
++  get nomes(): string[] { return [...this.valores.keys(), ...this.montadas]; }
++  /** Cresce quando aparece algo novo. */
++  get tamanho(): number { let n = Number(this.temTexto) + this.montadas.size + this.apagadas.size + this.listas.size; for (const v of this.valores.values()) n += v.size; return n; }
++  definir(nome: string, valor: string): void {
++    if (this.listas.has(nome)) this.montadas.add(nome);
++    this.valor(nome, valor);
++  }
++  private valor(nome: string, valor: string): void {
++    if (SO_LEITURA.test(nome)) ilegivel(`${nome} não aceita valor`);
++    if (DO_BASH.test(nome)) this.montadas.add(nome);
++    const v = this.valores.get(nome) ?? new Set<string>();
++    v.add(semComando(valor)); this.valores.set(nome, v);
++    if (v.size > 400) ilegivel("valores demais para uma variável");
++  }
++  lista(nome: string, itens: string[]): void {
++    const antes = this.listas.get(nome);
++    // mais de uma lista, com índice ou misturada com `nome=a`: não dá para saber o que vale
++    if (antes ? antes.join("\0") !== itens.join("\0") : this.valores.has(nome) || itens.some((x) => /^\[[^\]]*\]\+?=/.test(x))) this.montadas.add(nome);
++    this.listas.set(nome, itens); for (const x of itens) this.valor(nome, x);
++  }
++  vieramDe(nome: string, usadas: Set<string>): void {
++    const o = this.origens.get(nome) ?? new Set<string>();
++    for (const u of usadas) { o.add(u); for (const x of this.origens.get(u) ?? []) o.add(x); }
++    this.origens.set(nome, o);
++    if (o.has(nome)) this.montadas.add(nome);
++  }
++}
++
++interface Ref { i: number; fim: number; nome: string; resto: string; dividir: boolean; todos: boolean; indice: boolean; /** `"${a[*]}"`: uma palavra só */ junto: boolean }
++
++/** Próxima `${…}` viva de `w`. O `resto` vem depois do nome (e do índice, se for lista): `:-a`, `%.ts`… */
++function proximaVar(w: string, de = 0): Ref | null {
++  for (let i = de; i < w.length; i++) {
++    if (!abreVar(w, i)) continue;
++    const fim = fimDaVar(w, i + 1); const dentro = w.slice(i + 2, fim);
++    const m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(\[[^\]]*\])?/.exec(dentro);
++    return { i, fim: fim + 1, nome: m?.[1] ?? "", resto: dentro.slice(m?.[0].length ?? 0), dividir: w[i] === "$", junto: w[i] === VIVA && (m?.[1] === "*" || m?.[2] === "[*]"), todos: /^\[[@*]\]$/.test(m?.[2] ?? ""), indice: !/^(\[[0@*]\])?$/.test(m?.[2] ?? "") };
++  }
++  return null;
++}
++const PADRAO = /^:?[-=+?]/;
++/** Dentro de `${ }`: aspas, barra, chave ou til. O bash lê cada caso de um jeito, conforme as aspas de fora; aqui, o valor fica desconhecido. */
++const TORTO = /[\uE000\uE001\uE007~]/;
++/** Itens no lugar de `$@` ou `${a[@]}`. */
++const espalhar = (itens: string[], r: Ref): string => (r.junto ? LIMITE + itens.join(" ") : itens.map((x) => (r.dividir ? x.replace(/[ \t\n]+/g, QUEBRA) : LIMITE + x)).join(QUEBRA));
++/** Variável ou substituição que ficou à vista no texto final. */
++const DESCONHECIDO = /\$\{[^}]*\}|\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/g;
++/** Chave da escolha do valor: `${x[1]}` pode estar vazia mesmo quando `$x` não está. */
++const escolha = (r: Ref): string => r.nome + (r.indice ? "[]" : "");
++/** Chave da escolha "qual chamada da função": não é nome de variável possível. */
++const CHAMADA = " ";
++/** `$x` vira `${x}`, já com as chaves abertas. `"$@"` e `"${a[@]}"` sem nenhum item somem, mesmo entre aspas. */
++const comChaves = (t: string) => t.replace(/([$\uE005])([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/g, "$1{$2}").replace(/\uE007(\uE005\{(?:@|[A-Za-z_][A-Za-z0-9_]*\[@\])\})\uE007/g, "$1");
++
++function* refsDe(w: string): Generator<Ref> {
++  for (let r = proximaVar(w); r; r = proximaVar(w, r.fim)) { yield r; yield* refsDe(r.resto); }
++}
++
++/** Padrão do bash (`*`, `?`) como expressão regular; `null` se usa mais que isso. */
++function padrao(t: string): string | null {
++  return /[[\]\\\uE006]|[$\uE005]\{|\*[^]*\*[^]*\*/.test(t) ? null : descitar(t).replace(/[.*+?^${}()|/]/g, (c) => (c === "*" ? "[^]*" : c === "?" ? "[^]" : "\\" + c));
++}
++
++/** `${x%.ts}`, `${x##*.}`, `${x/a/b}`, `${x,,}`, `${x:2}` sobre um valor conhecido. `null`: não calculamos. */
++function operar(v: string, op: string): string | null {
++  if (v.length > 300 || /[^ -~]|\$|[A-Za-z]:\\/.test(v)) return null; // `C:\a` é a pasta do projeto, que o bash do Windows mostra como `/c/a`
++  const m = /^(%%?|##?)([^]*)$/.exec(op);
++  if (m) {
++    const p = padrao(m[2]); if (p === null) return null;
++    const re = new RegExp(`^(?:${p})$`); const fim = m[1][0] === "%"; const maior = m[1].length === 2;
++    let achou: string | null = null;
++    for (let k = 0; k <= v.length; k++) {
++      const n = maior ? v.length - k : k;
++      if (re.test(fim ? v.slice(v.length - n) : v.slice(0, n))) { achou = fim ? v.slice(0, v.length - n) : v.slice(n); break; }
++    }
++    return achou ?? v;
++  }
++  const c = /^(\^\^?|,,?)$/.exec(op.replace(/\uE002/g, ","));
++  if (c) { const f = (t: string) => (c[1][0] === "^" ? t.toUpperCase() : t.toLowerCase()); return c[1].length === 2 ? f(v) : f(v.slice(0, 1)) + v.slice(1); }
++  const s = /^:(0|[1-9]\d{0,5})(?::(0|[1-9]\d{0,5}))?$/.exec(op);
++  if (s) return v.slice(Number(s[1]), s[2] === undefined ? undefined : Number(s[1]) + Number(s[2]));
++  const t = /^\/(\/?)([^/#%][^/]*)(?:\/([^]*))?$/.exec(op);
++  if (t) {
++    const p = padrao(t[2]); const por = t[3] ?? "";
++    return p === null || /^\**$/.test(t[2]) || /[$\uE005]\{|&/.test(por) ? null : v.replace(new RegExp(p, t[1] ? "g" : ""), () => descitar(por));
++  }
++  return null;
++}
++
++const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
++/** Caracteres invisíveis e formas de largura cheia viram o caractere comum. */
++export function normalizeWord(w: string): string { return w.normalize("NFKC").replace(INVISIBLE, ""); }
++
++/** Tira as marcas. */
++const pronto = (t: string): string => normalizeWord(descitar(t.replaceAll(QUEBRA, " ").replaceAll(LIMITE, "")));
++
++/** Um comando simples pronto para conferir. */
++export interface Aberto {
++  words: string[];
++  saidas: string[];
++  entradas: string[];
++  stdin: string | null;
++  /** usa uma variável cujo valor o próprio comando montou de um jeito que não calculamos */
++  incerto: boolean;
++  /** o mesmo, no texto que vai para a entrada padrão */
++  textoIncerto: boolean;
++  /** quantas palavras do começo são do shell (`then`, `!`) ou atribuições */
++  inicio: number;
++}
++
++/**
++ * As formas que o comando simples pode ter quando o bash executar, na ordem dele: chaves, variáveis, divisão em palavras.
++ * Mais de uma quando uma variável tem mais de um valor possível. Variável desconhecida é conferida de dois jeitos:
++ * com o nome à vista (`$x`) e vazia, porque o bash troca por nada a que não existe.
++ */
++export function abrir(sc: SimpleCmd, v: Variaveis): Aberto[] {
++  const partes: { tipo: "palavra" | "reservada" | "atribui" | "saida" | "entrada" | "texto"; t: string }[] = [];
++  let prefixo = true; // em `X={a,b} comando` o bash não abre as chaves do valor
++  for (let i = 0; i < sc.words.length; i++) {
++    const w = sc.words[i];
++    let tipo: (typeof partes)[number]["tipo"] = w === REDIR_OUT ? "saida" : w === REDIR_IN ? "entrada" : w === HERESTRING ? "texto" : "palavra";
++    const t = tipo === "palavra" ? w : sc.words[++i] ?? ilegivel("redirecionamento sem destino");
++    if (t[0] === "\0") ilegivel("redirecionamento sem destino");
++    if (tipo === "palavra" && prefixo) { if (ENV_ASSIGN.test(t)) tipo = "atribui"; else if (partes.at(-1)?.tipo !== "atribui" && (RESERVADAS.test(t) || opcaoDoTime(sc.words, i))) tipo = "reservada"; else prefixo = false; }
++    for (const x of tipo === "atribui" || tipo === "texto" ? [t] : abrirChaves(t)) partes.push({ tipo, t: comChaves(x) });
++  }
++
++  // escolhas: valor de cada variável conhecida, texto padrão de `${x:-a}` e variável desconhecida vazia
++  const escolhas = new Map<string, (string | null)[]>();
++  const { raiz, emFuncao } = sc.escopo;
++  /** argumentos possíveis de `$1`, `$@`: os de cada chamada; fora de função, nenhum */
++  const args: (string[] | null)[] = raiz.funcoes.size ? [...raiz.chamadas, ...(emFuncao ? [] : [[]])] : [[]];
++  if (!args.length) args.push(null);
++  let incerto = false; let textoIncerto = false;
++  const corpo = sc.stdin !== null && sc.vivo ? comChaves(sc.stdin) : null;
++  for (const { tipo, t } of corpo === null ? partes : [...partes, { tipo: "texto" as const, t: corpo }]) {
++    const usadas = new Set<string>(); let duvida = false;
++    for (const r of refsDe(t)) {
++      usadas.add(r.nome); if (TORTO.test(r.resto)) duvida = true;
++      if (/^([1-9]\d*|[@*])$/.test(r.nome)) {
++        if (args.includes(null) || (r.resto && !PADRAO.test(r.resto))) duvida = true;
++        escolhas.set(CHAMADA, args.map((_, k) => String(k)));
++        if (PADRAO.test(r.resto)) escolhas.set(`${r.nome}${r.resto}`, ["", "padrão"]);
++        continue;
++      }
++      if (v.montadas.has(r.nome)) duvida = true;
++      const existe = sc.escopo.certa(r.nome) && !v.apagadas.has(r.nome) && !r.indice;
++      if (!existe && !DO_BASH.test(r.nome) && v.noAmbiente(r.nome)) { v.deFora = true; duvida ||= v.leuTudo; } // `$OneDrive` é uma pasta da pessoa, `${PATH:0:1}` vale `/`
++      if (r.todos && (!existe || r.resto)) duvida = true;
++      const todos = v.montadas.has(r.nome) ? [] : [...v.valores.get(r.nome) ?? []]; // valor montado: nunca confiar no último conhecido
++      const vistos = todos.filter((x) => x.replace(DESCONHECIDO, "") !== "" || !x.includes("$")); // o resto saiu inteiro de `$( )`
++      const sabe = vistos.flatMap((x) => (x.includes("$") ? [x, x.replace(DESCONHECIDO, "")] : [x])); // a parte à vista conta, com e sem a desconhecida
++      const certa = vistos.length === todos.length && existe;
++      escolhas.set(sabe.length ? escolha(r) : "", certa && sabe.length ? sabe : [...sabe, null, ""]);
++      if (PADRAO.test(r.resto)) { escolhas.set(`${r.nome}${r.resto}`, ["", "padrão"]); if (/^:?=/.test(r.resto)) v.montadas.add(r.nome); }
++      else if (r.resto && !r.todos && sabe.some((x) => operar(x, r.resto) === null)) duvida = true;
++    }
++    if (tipo === "atribui") { const m = ENV_ASSIGN.exec(t)!; if (duvida || m[0].endsWith("+=")) v.montadas.add(m[1]); v.vieramDe(m[1], usadas); }
++    else if (tipo === "texto") textoIncerto ||= duvida;
++    else incerto ||= duvida;
++  }
++
++  const chaves = [...escolhas.keys()];
++  const total = [...escolhas.values()].reduce((n, o) => n * o.length, 1);
++  if (total > 1000) ilegivel("combinações demais de variáveis");
++  const out: Aberto[] = [];
++  for (let n = 0; n < total; n++) {
++    const agora = new Map<string, string | null>(); let resto = n;
++    for (const k of chaves) { const o = escolhas.get(k)!; agora.set(k, o[resto % o.length]); resto = Math.floor(resto / o.length); }
++    const trocar = (t: string): string => {
++      let s = ""; let de = 0;
++      for (let r = proximaVar(t); r; r = proximaVar(t, r.fim)) {
++        s += t.slice(de, r.i); de = r.fim;
++        if (r.todos && !r.resto && v.listas.has(r.nome) && !v.montadas.has(r.nome) && sc.escopo.certa(r.nome) && !v.apagadas.has(r.nome)) { s += espalhar(v.listas.get(r.nome)!, r); continue; }
++        const dados = args[Number(agora.get(CHAMADA) ?? 0)] ?? null;
++        if (/^[@*]$/.test(r.nome) && dados && !r.resto) { s += espalhar(dados, r); continue; }
++        const sabe = /^[1-9]\d*$/.test(r.nome) && dados ? dados[Number(r.nome) - 1] ?? "" : agora.has(escolha(r)) && r.nome !== "" ? agora.get(escolha(r))! : null;
++        let x: string;
++        if (PADRAO.test(r.resto) && agora.get(`${r.nome}${r.resto}`) === "padrão" && !/^:?\?/.test(r.resto)) x = trocar(r.resto.replace(PADRAO, ""));
++        else if (sabe !== null) { x = r.resto && !PADRAO.test(r.resto) ? operar(sabe, r.resto) ?? sabe : sabe; if (r.dividir) x = x.replace(/[ \t\n]+/g, QUEBRA); }
++        else if (agora.get(escolha(r)) === undefined && agora.get("") === "") x = "";
++        else x = /[A-Za-z0-9_]/.test(t[r.fim] ?? "") ? citar("${") + r.nome + citar("}") : citar("$") + r.nome;
++        s += x || (r.dividir ? "" : LIMITE);
++      }
++      return s + t.slice(de);
++    };
++    const a: Aberto = { inicio: partes.filter((p) => p.tipo === "atribui" || p.tipo === "reservada").length, words: [], saidas: [], entradas: [], stdin: corpo === null ? sc.stdin : `${sc.stdin}\n${pronto(trocar(corpo))}`, incerto, textoIncerto };
++    for (const { tipo, t } of partes) {
++      const x = trocar(t);
++      if (tipo === "texto") a.stdin = (a.stdin ?? "") + pronto(x);
++      else if (tipo === "atribui" || tipo === "reservada") a.words.push(pronto(x));
++      else (tipo === "saida" ? a.saidas : tipo === "entrada" ? a.entradas : a.words).push(...x.split(QUEBRA).filter(Boolean).map(pronto));
++    }
++    out.push(a);
++  }
++  return out;
++}
++
++/** Nomes de variável citados em `textos`. */
++const nomes = (textos: string[]): string[] => textos.flatMap((t) => t.match(/[A-Za-z_]\w*/g) ?? []);
++
++/** Anota o que um comando faz com as variáveis: atribuição, `for`, `read`, `unset`… Recebe todas as formas que ele pode ter. */
++function anotar(sc: SimpleCmd, formas: Aberto[], v: Variaveis): void {
++  if (sc.stdin !== null || sc.words.includes(HERESTRING)) v.temTexto = true;
++  for (const { words, inicio, stdin } of formas) {
++    const dadas: string[] = [];
++    for (const w of words.slice(0, inicio)) { const m = ENV_ASSIGN.exec(w); if (m) { v.definir(m[1], w.slice(m[0].length)); if (m[2]) v.montadas.add(m[1]); else dadas.push(m[1]); } }
++    let i = inicio;
++    while (/^(command|builtin|-p|--)$/.test(words[i] ?? "")) i++;
++    const cab = words[i]; const resto = words.slice(i + 1); const nome = resto[0] ?? "";
++    if (i >= words.length) { if (i === inicio) for (const k of dadas) sc.escopo.definir(k); continue; } // `X=a comando` só vale para o comando
++    if (cab === LISTA) { const k = ENV_ASSIGN.exec(nome)![1]; if (nome.endsWith("+=")) v.montadas.add(k); v.lista(k, resto.slice(1)); sc.escopo.definir(k); continue; }
++    if (cab === "for" && nome) {
++      if (resto[1] !== "in") v.montadas.add(nome); // `for x; do` percorre os argumentos
++      for (const w of resto.slice(2)) v.definir(nome, w);
++      if (formas.every((f) => f.words.length > f.inicio + 3)) sc.escopo.definir(nome);
++    } else if (/^(local|declare|typeset|export|readonly)$/.test(cab)) {
++      if (cab === "readonly" || resto.some((w) => w[0] === "-")) ilegivel(`${cab} com opção que muda a variável`);
++      for (const w of resto) { const m = ENV_ASSIGN.exec(w); if (m) { v.definir(m[1], w.slice(m[0].length)); if (cab !== "local" || sc.escopo.emFuncao) sc.escopo.definir(m[1]); } else if (cab !== "export") for (const k of nomes([w])) v.apagadas.add(k); }
++    } else if (cab === "unset") for (const k of nomes(resto)) v.apagadas.add(k);
++    else if (/^(read|mapfile|readarray|getopts|let|wait)$/.test(cab)) {
++      if (/^(mapfile|readarray)$/.test(cab) && resto.some((w) => /^-\w*C/.test(w))) ilegivel(`${cab} -C, que executa um comando`);
++      // o que `read` traz de um arquivo ou de outro comando é dado, como `$(cat lista)`; o que vem de texto escrito aqui pode ser montagem
++      const dado = !v.temTexto && /^(read|mapfile|readarray)$/.test(cab);
++      const usual = cab === "read" ? "REPLY" : cab === "getopts" ? "OPTARG" : /^(mapfile|readarray)$/.test(cab) ? "MAPFILE" : "";
++      for (const k of [...nomes(resto.map((w) => w.replace(/^-[a-zA-Z]*?a/, ""))), ...(usual ? [usual] : [])]) (dado ? v.apagadas : v.montadas).add(k);
++    } else if (cab === "printf" && nome.startsWith("-v")) for (const k of nomes([nome.slice(2) || (resto[1] ?? "")])) v.montadas.add(k);
++    if (cab === "[[" && resto.some((w) => /^-(eq|ne|lt|le|gt|ge)$/.test(w)) && resto.some((w) => /\w=|\+\+|--/.test(w))) ilegivel("conta que muda variável dentro de [[ ]]");
++    if (/^(let|unset|test|\[|\[\[|read|mapfile|readarray|getopts|wait|local|declare|typeset)$/.test(cab) || (cab === "printf" && nome.startsWith("-v"))) { resto.forEach(semComando); semComando(stdin ?? ""); }
++  }
++}
++
++/**
++ * Entrega a `confere` cada comando simples, em todas as formas que pode ter, e devolve a primeira resposta que não for `null`.
++ * Repete enquanto aparecem valores novos: num laço ou numa função, um uso pode vir antes da atribuição no texto e rodar depois.
++ */
++export function percorrer<T>(cmd: string, v: Variaveis, confere: (sc: SimpleCmd, a: Aberto) => T | null, comeca: () => void = () => {}): T | null {
++  const jaDefinidas = [...v.valores.keys()]; let palavras = 0;
++  for (let volta = 0; volta < 12; volta++) {
++    const antes = v.tamanho; comeca();
++    const lidos = tokenize(cmd, jaDefinidas); const [um] = lidos;
++    if (um && !um.words.some((w) => proximaVar(comChaves(w)))) um.primeiro = true;
++    for (const sc of lidos) {
++      const formas = abrir(sc, v);
++      for (const a of formas) {
++        if ((palavras += a.words.length + 1) > 20_000) ilegivel("combinações demais de variáveis");
++        const r = confere(sc, a); if (r) return r;
++      }
++      anotar(sc, formas, v);
++    }
++    if (v.tamanho === antes) { if (!v.deFora || v.leuTudo) return null; v.leuTudo = true; }
++  }
++  return ilegivel("variáveis que mudam demais");
++}
+diff --git a/src/agent/permissions.ts b/src/agent/permissions.ts
+index ba5e301..c077338 100644
+--- a/src/agent/permissions.ts
++++ b/src/agent/permissions.ts
+@@ -1,7 +1,8 @@
+-import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
++import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+ import { DatabaseSync } from "node:sqlite";
+ import { LIMITE_DO_BASH } from "./bash-path.js";
++import { abrir, citar, ENV_ASSIGN, Ilegivel, LISTA, normalizeWord, percorrer, Variaveis, type Aberto, type SimpleCmd } from "./leitor-bash.js";
+ 
+ /**
+  * Permissões das ferramentas do agente (T5/T15). IMPORTANTE: isto NÃO é um sandbox de sistema operacional.
+@@ -134,202 +135,8 @@ export function isWindowsAbsolute(p: string): boolean {
+   return /^[A-Za-z]:([\\/]|$)/.test(p) || /^\\\\/.test(p);
+ }
+ 
+-// ---------- comandos bash: tokenização ----------
+-
+-/** Comando simples depois da tokenização. */
+-interface SimpleCmd {
+-  words: string[];
+-  /** recebe a saída de outro comando por `|` */
+-  piped: boolean;
+-  /** está dentro de `$(...)`, crase ou `<(...)`: a saída vira argumento de outro comando */
+-  inSub: boolean;
+-  /** corpo de here-doc (`<<EOF`) ou here-string (`<<<`) que vai para a entrada padrão */
+-  stdin: string | null;
+-}
+-
+-/** Marcadores internos que nunca aparecem em comandos reais (o comando com \0 é barrado antes). */
+-const REDIR_OUT = "\0>";
+-const REDIR_IN = "\0<";
+-const HERESTRING = "\0<<<";
+-/** Resultado de substituição de comando: valor desconhecido na análise estática. */
+-const SUB = "$__SUB__";
+-
+-function decodeAnsiC(s: string): string {
+-  return s.replace(/\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c.|.)/gs, (_, e: string) => {
+-    const k = e[0];
+-    if (k === "x" || k === "u" || k === "U") return String.fromCodePoint(parseInt(e.slice(1), 16));
+-    if (/[0-7]/.test(k)) return String.fromCharCode(parseInt(e, 8));
+-    if (k === "c") return String.fromCharCode(e.charCodeAt(1) & 31);
+-    return ({ n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", v: "\v" } as Record<string, string>)[k] ?? k;
+-  });
+-}
+-
+-/** Lê `$(...)` ou `<(...)` a partir do índice do `(`; devolve o conteúdo e o índice depois do `)` correspondente. */
+-function readParen(cmd: string, open: number): { inner: string; end: number } {
+-  let depth = 0;
+-  let q: string | null = null;
+-  for (let i = open; i < cmd.length; i++) {
+-    const c = cmd[i];
+-    if (q) { if (c === "\\" && q === '"') { i++; continue; } if (c === q) q = null; continue; }
+-    if (c === "\\") { i++; continue; }
+-    if (c === "'" || c === '"') { q = c; continue; }
+-    if (c === "(") depth++;
+-    else if (c === ")" && --depth === 0) return { inner: cmd.slice(open + 1, i), end: i + 1 };
+-  }
+-  return { inner: cmd.slice(open + 1), end: cmd.length };
+-}
+-
+-function readBacktick(cmd: string, open: number): { inner: string; end: number } {
+-  for (let i = open + 1; i < cmd.length; i++) {
+-    if (cmd[i] === "\\") { i++; continue; }
+-    if (cmd[i] === "`") return { inner: cmd.slice(open + 1, i), end: i + 1 };
+-  }
+-  return { inner: cmd.slice(open + 1), end: cmd.length };
+-}
+-
+-/** Substituições `$(...)` e crase dentro de um texto (corpo de here-doc sem aspas). */
+-function substitutionsIn(text: string): string[] {
+-  const out: string[] = [];
+-  for (let i = 0; i < text.length; i++) {
+-    if (text[i] === "\\") { i++; continue; }
+-    if (text[i] === "$" && text[i + 1] === "(") { const r = readParen(text, i + 1); out.push(r.inner); i = r.end - 1; }
+-    else if (text[i] === "`") { const r = readBacktick(text, i); out.push(r.inner); i = r.end - 1; }
+-  }
+-  return out;
+-}
+-
+-/**
+- * Divide o comando em comandos simples por ; & | && || quebra de linha, grupos e subshells.
+- * Respeita aspas simples, duplas e ANSI-C (`$'\x2f'` é decodificado), barra invertida, here-doc e here-string.
+- * O conteúdo de `$(...)`, crase e `<(...)` vira comando próprio (marcado `inSub`) e o lugar dele vira `$__SUB__`.
+- */
+-function tokenize(cmd: string, inSub = false, depth = 0): SimpleCmd[] {
+-  const out: SimpleCmd[] = [];
+-  let cur: SimpleCmd = { words: [], piped: false, inSub, stdin: null };
+-  let tok = "";
+-  let has = false;
+-  const heredocs: { delim: string; strip: boolean; quoted: boolean; target: SimpleCmd }[] = [];
+-  const pushTok = () => { if (has) cur.words.push(tok); tok = ""; has = false; };
+-  const pushCmd = (piped = false) => { pushTok(); if (cur.words.length || cur.stdin !== null) out.push(cur); cur = { words: [], piped, inSub, stdin: null }; };
+-  const sub = (inner: string) => { if (depth < 8) out.push(...tokenize(inner, true, depth + 1)); tok += SUB; has = true; };
+-  const isWs = (c: string | undefined) => c === undefined || c === " " || c === "\t" || c === "\n";
+-  let i = 0;
+-  while (i < cmd.length) {
+-    const c = cmd[i];
+-    if (c === "'") { const j = cmd.indexOf("'", i + 1); const end = j < 0 ? cmd.length : j; tok += cmd.slice(i + 1, end); has = true; i = end + 1; continue; }
+-    if (c === "$" && cmd[i + 1] === "'") {
+-      let j = i + 2; let raw = "";
+-      while (j < cmd.length && cmd[j] !== "'") { if (cmd[j] === "\\" && j + 1 < cmd.length) { raw += cmd[j] + cmd[j + 1]; j += 2; continue; } raw += cmd[j++]; }
+-      tok += decodeAnsiC(raw); has = true; i = j + 1; continue;
+-    }
+-    if (c === '"' || (c === "$" && cmd[i + 1] === '"')) {
+-      i += c === "$" ? 2 : 1; has = true;
+-      while (i < cmd.length && cmd[i] !== '"') {
+-        const d = cmd[i];
+-        if (d === "\\" && i + 1 < cmd.length) { if ('$`"\\\n'.includes(cmd[i + 1])) { if (cmd[i + 1] !== "\n") tok += cmd[i + 1]; } else tok += d + cmd[i + 1]; i += 2; continue; }
+-        if (d === "$" && cmd[i + 1] === "(") { const r = readParen(cmd, i + 1); sub(r.inner); i = r.end; continue; }
+-        if (d === "`") { const r = readBacktick(cmd, i); sub(r.inner); i = r.end; continue; }
+-        tok += d; i++;
+-      }
+-      i++; continue;
+-    }
+-    if (c === "\\") { if (cmd[i + 1] === "\n") { i += 2; continue; } if (i + 1 < cmd.length) { tok += cmd[i + 1]; has = true; } i += 2; continue; }
+-    if (c === "$" && cmd[i + 1] === "(") { const r = readParen(cmd, i + 1); sub(r.inner); i = r.end; continue; }
+-    if (c === "`") { const r = readBacktick(cmd, i); sub(r.inner); i = r.end; continue; }
+-    if ((c === "<" || c === ">") && cmd[i + 1] === "(") { pushTok(); const r = readParen(cmd, i + 1); sub(r.inner); pushTok(); i = r.end; continue; }
+-    if (c === "\n") {
+-      pushCmd();
+-      i++;
+-      // corpos de here-doc começam na linha seguinte
+-      for (const h of heredocs.splice(0)) {
+-        const lines: string[] = [];
+-        while (i < cmd.length) {
+-          let e = cmd.indexOf("\n", i); if (e < 0) e = cmd.length;
+-          const line = cmd.slice(i, e);
+-          i = e + 1;
+-          if ((h.strip ? line.replace(/^\t+/, "") : line) === h.delim) break;
+-          lines.push(line);
+-        }
+-        const body = lines.join("\n");
+-        h.target.stdin = (h.target.stdin ?? "") + body;
+-        if (!h.quoted) for (const s of substitutionsIn(body)) if (depth < 8) out.push(...tokenize(s, true, depth + 1));
+-      }
+-      continue;
+-    }
+-    if (c === "&" && cmd[i + 1] === ">") { pushTok(); cur.words.push(REDIR_OUT); i += cmd[i + 2] === ">" ? 3 : 2; continue; }
+-    if (c === ";" || c === "&" || c === "|" || c === "(" || c === ")") {
+-      const piped = c === "|" && cmd[i + 1] !== "|";
+-      if ((c === "|" || c === "&" || c === ";") && cmd[i + 1] === c) i++;
+-      else if (c === "|" && cmd[i + 1] === "&") i++;
+-      pushCmd(piped); i++; continue;
+-    }
+-    // { e } só agrupam quando são palavras isoladas; senão fazem parte da palavra (expansão de chaves)
+-    if ((c === "{" || c === "}") && !has && isWs(cmd[i + 1] === ";" ? undefined : cmd[i + 1])) { pushCmd(); i++; continue; }
+-    if (c === ">" || c === "<") {
+-      if (/^\d+$/.test(tok)) { tok = ""; has = false; } // descritor (2>) não é argumento
+-      pushTok();
+-      if (c === "<" && cmd.startsWith("<<<", i)) { cur.words.push(HERESTRING); i += 3; continue; }
+-      if (c === "<" && cmd[i + 1] === "<") {
+-        i += 2; const strip = cmd[i] === "-"; if (strip) i++;
+-        while (cmd[i] === " " || cmd[i] === "\t") i++;
+-        let delim = ""; let quoted = false;
+-        while (i < cmd.length && !isWs(cmd[i]) && !";|&<>()".includes(cmd[i])) {
+-          if (cmd[i] === "'" || cmd[i] === '"') { quoted = true; const q = cmd[i]; const j = cmd.indexOf(q, i + 1); const e = j < 0 ? cmd.length : j; delim += cmd.slice(i + 1, e); i = e + 1; continue; }
+-          if (cmd[i] === "\\") { quoted = true; i++; }
+-          delim += cmd[i++] ?? "";
+-        }
+-        heredocs.push({ delim, strip, quoted, target: cur });
+-        if (cur.stdin === null) cur.stdin = "";
+-        continue;
+-      }
+-      i++;
+-      if (cmd[i] === ">" || cmd[i] === "|") i++; // >> e >|
+-      if (c === "<" && cmd[i] === ">") i++; // <>
+-      if (cmd[i] === "&") { // >&2, <&0, >&- : duplicação de descritor, sem alvo
+-        i++; while (/[0-9-]/.test(cmd[i] ?? "")) i++;
+-        continue;
+-      }
+-      cur.words.push(c === ">" ? REDIR_OUT : REDIR_IN);
+-      continue;
+-    }
+-    if (c === " " || c === "\t" || c === "\r") { pushTok(); i++; continue; }
+-    tok += c; has = true; i++;
+-  }
+-  pushCmd();
+-  // corpo de here-doc sem quebra de linha depois: fica vazio
+-  return out;
+-}
+-
+-/** Expansão de chaves `{a,b}` (como o bash faz antes de executar). Limitada para não explodir. */
+-function expandBraces(w: string, limit = 64): string[] {
+-  let depth = 0; let start = -1;
+-  for (let i = 0; i < w.length; i++) {
+-    if (w[i] === "{") { if (depth++ === 0) start = i; }
+-    else if (w[i] === "}" && depth > 0 && --depth === 0) {
+-      const inner = w.slice(start + 1, i);
+-      const parts: string[] = []; let d = 0; let last = 0;
+-      for (let j = 0; j < inner.length; j++) {
+-        if (inner[j] === "{") d++; else if (inner[j] === "}") d--;
+-        else if (inner[j] === "," && d === 0) { parts.push(inner.slice(last, j)); last = j + 1; }
+-      }
+-      if (!parts.length) continue; // {x} ou {1..3}: deixa como está
+-      parts.push(inner.slice(last));
+-      const pre = w.slice(0, start); const post = w.slice(i + 1);
+-      const res: string[] = [];
+-      for (const p of parts) for (const e of expandBraces(pre + p + post, limit)) { if (res.length >= limit) return res; res.push(e); }
+-      return res;
+-    }
+-  }
+-  return [w];
+-}
+-
+-const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+-/** Normaliza homóglifos de compatibilidade (／ → /, ｃ → c, ．． → ..) e remove caracteres invisíveis. */
+-function normalizeWord(w: string): string { return w.normalize("NFKC").replace(INVISIBLE, ""); }
+-
+ // ---------- comandos bash: regras ----------
+ 
+-const ENV_ASSIGN = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
+ const WRAPPERS = new Set(["command", "builtin", "time", "nice", "ionice", "chrt", "taskset", "timeout", "stdbuf", "coproc", "!", "then", "do", "else", "elif", "if", "while", "until"]);
+ /** Variáveis de ambiente que mudam o que o shell/interpretador executa: atribuir é proibido. */
+ const DANGEROUS_ENV = /^(LD_\w+|DYLD_\w+|BASH_ENV|ENV|BASH_FUNC_.*|PROMPT_COMMAND|PS4|SHELLOPTS|BASHOPTS|IFS|CDPATH|GLOBIGNORE|NODE_OPTIONS|PYTHONSTARTUP|PYTHONINSPECT|PERL5OPT|PERL5DB|RUBYOPT|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|GIT_(?!AUTHOR_|COMMITTER_|PAGER$)\w+|SSH_\w+|npm_config_\w+|NPM_CONFIG_\w+|[a-z]*_proxy|[A-Z]*_PROXY|HOME|USERPROFILE|TMPDIR|XDG_\w+)$/;
+@@ -422,7 +229,7 @@ function codeLiterals(code: string): string[] {
+   const out: string[] = [];
+   for (const m of code.matchAll(/(['"])((?:\\.|(?!\1)[^\\\n])*)\1/g)) {
+     const s = m[2];
+-    if (/^\/[^/\s]/.test(s) || s.startsWith("~") || isWindowsAbsolute(s) || /(^|[\\/])\.\.([\\/]|$)/.test(s) || SECRET_FILE.test(s) || OUTSIDE_VAR.test(s)) out.push(s);
++    if (/^\/[^/\s]/.test(s) || s.startsWith("~") || (isWindowsAbsolute(s) && !/^\\\\[^\w.?\\]/.test(s)) || /(^|[\\/])\.\.([\\/]|$)/.test(s) || SECRET_FILE.test(s) || OUTSIDE_VAR.test(s)) out.push(s);
+   }
+   return out;
+ }
+@@ -434,6 +241,7 @@ function globRe(seg: string): RegExp {
+     if (c === "*") re += "[^/]*";
+     else if (c === "?") re += "[^/]";
+     else if (c === "[") {
++      if (/^\[[!^]?[^\]]*\[[:.=]/.test(seg.slice(i))) { const f = seg.slice(i).search(/[:.=]\]\]/); re += "[^/]"; i = f < 0 ? seg.length : i + f + 2; continue; }
+       const j = seg.indexOf("]", i + 2);
+       if (j < 0) { re += "\\["; continue; }
+       let cls = seg.slice(i + 1, j); if (cls[0] === "!") cls = "^" + cls.slice(1);
+@@ -472,18 +280,14 @@ interface BashCtx {
+   pol: PermissionPolicy;
+   /** diretórios em que o comando pode estar (raiz + destinos de cd); caminhos relativos são checados contra todos */
+   cwds: string[];
+-  /** atribuições vistas no comando (substituição estática de $VAR) */
+-  vars: Map<string, string>;
++  /** o que o comando diz sobre as variáveis dele */
++  vars: Variaveis;
+   /** arquivos gravados por redirecionamento/tee e arquivos executados (detecta "grava script e executa") */
+   written: Set<string>;
+   executed: Set<string>;
+   ask: string | null;
+ }
+ 
+-function expandVars(w: string, vars: Map<string, string>): string {
+-  return w.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => vars.get(a ?? b) ?? m);
+-}
+-
+ /** Partes de uma palavra que podem ser caminho: ela mesma, o valor de `--opcao=valor`, de `-Ivalor` e de `VAR=a:b`. */
+ function pathCandidates(w: string): string[] {
+   const out = [w];
+@@ -547,23 +351,25 @@ function headName(raw: string): string {
+   return h;
+ }
+ 
++/** Variáveis que o bash cria mesmo quando não estão no ambiente do Armes. */
++const CRIADAS = /^(PATH|SHELL|TERM|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|USERNAME|USERDOMAIN|LOGONSERVER|TEMP|TMP|TMPDIR|SYSTEMROOT|SYSTEMDRIVE|WINDIR|EXEPATH|MSYSTEM|PLINK_PROTOCOL|IFS|PS4)$/;
++/** Caminho que o Windows e o bash leem igual: sem espaço ou ponto no fim, que o Windows ignora. */
++const NOME_SIMPLES = /^(\.|[\w-]+(\.[\w-]+)*)(\/[\w-]+(\.[\w-]+)*)*\/?$/;
++const ehPasta = (p: string): boolean => { try { return statSync(p).isDirectory(); } catch { return false; } };
+ const deny = (reason: string): Decision => ({ action: "deny", reason });
+ 
+ /** Analisa um comando simples; devolve a recusa ou null (e pode marcar ctx.ask). */
+ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
++  for (const a of abrir(sc, ctx.vars)) { const r = analyzeOne(sc, a, ctx); if (r) return r; }
++  return null;
++}
++
++/** Comandos que só escrevem ou comparam o texto que recebem: uma variável montada não muda o que eles tocam. */
++const SO_TEXTO = new Set(["echo", "printf", "test", "[", "[[", ":", "true", "false", "basename", "dirname", "expr", "seq"]);
++
++function analyzeOne(sc: SimpleCmd, a: Aberto, ctx: BashCtx): Decision | null {
+   const b = ctx.pol.bash;
+-  // normaliza, substitui variáveis conhecidas e expande chaves
+-  const norm = sc.words.map((w) => (w.startsWith("\0") ? w : expandVars(normalizeWord(w), ctx.vars)));
+-  const words: string[] = [];
+-  const outTargets: string[] = [];
+-  const inTargets: string[] = [];
+-  let stdin = sc.stdin;
+-  for (let i = 0; i < norm.length; i++) {
+-    const w = norm[i];
+-    if (w === REDIR_OUT || w === REDIR_IN) { const t = norm[i + 1]; if (t !== undefined && !t.startsWith("\0")) { (w === REDIR_OUT ? outTargets : inTargets).push(t); i++; } continue; }
+-    if (w === HERESTRING) { stdin = (stdin ?? "") + (norm[i + 1] ?? ""); i++; continue; }
+-    words.push(...expandBraces(w));
+-  }
++  const { words, saidas: outTargets, entradas: inTargets, stdin } = a;
+   for (const t of [...outTargets, ...inTargets]) { const r = checkPath(t, ctx); if (r) return deny(r); }
+   for (const t of outTargets) ctx.written.add(t);
+ 
+@@ -575,15 +381,16 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
+     const value = w.slice(m[0].length);
+     if (DANGEROUS_ENV.test(m[1])) return deny(`variável de ambiente perigosa: ${m[1]}`);
+     if (PAGER_ENV.test(m[1]) && !/^(cat|less|more|true|)$/.test(value)) return deny(`${m[1]} executaria um comando`);
+-    ctx.vars.set(m[1], value);
+   }
+   for (const w of words.slice(0, hi)) for (const c of pathCandidates(w).slice(1)) { const r = checkPath(c, ctx); if (r) return deny(r); }
++  if (a.incerto && (outTargets.length || inTargets.length || (hi < words.length && !SO_TEXTO.has(headName(words[hi]))))) return deny("não dá para conferir o valor de uma variável: escreva por extenso");
+   if (hi >= words.length) return null;
+ 
+   const rawHead = words[hi];
+   const head = headName(rawHead);
+   const rest = words.slice(hi + 1);
+-  if (/[$`]/.test(rawHead) || rawHead.includes(SUB)) return deny(`comando montado por variável ou substituição: ${rawHead}`);
++  if (/[$`]/.test(rawHead)) return deny(`comando montado por variável ou substituição: ${rawHead}`);
++  if (/[*?]|\[.*\]/.test(rawHead)) return deny(`comando escolhido por curinga: ${rawHead}`);
+   if (/[^\x20-\x7e]/.test(rawHead)) return deny(`nome de comando com caractere não ASCII (homóglifo?): ${rawHead}`);
+   if (b.deny.includes(head)) return deny(`comando proibido: ${head}`);
+   if (!b.network && NETWORK.includes(head)) return deny(`rede desligada: ${head}`);
+@@ -601,8 +408,16 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
+     for (const cwd of ctx.cwds) {
+       try { next.add(resolveFrom(ctx.rootReal, cwd, args[0])); } catch { return deny(`caminho fora do espaço de trabalho: ${args[0]}`); }
+     }
++    if (/[*?[]/.test(args[0])) return deny(`${head} com curinga: escreva a pasta por extenso`); // sem nenhuma pasta igual, pode ir para HOME
++    // primeiro comando e pasta que existe: o que vem depois do && com certeza roda
++    if (sc.primeiro && words.length === 2 && head === "cd" && !outTargets.length && !inTargets.length && stdin === null && NOME_SIMPLES.test(args[0]) && ehPasta(resolve(ctx.rootReal, args[0]))) sc.passa = true;
+     ctx.cwds = [...next].slice(0, 12);
+   }
++  if (head === LISTA) {
++    for (const w of rest.slice(1)) { const r = checkPath(w.replace(/^\[[^\]]*\]\+?=/, ""), ctx); if (r) return deny(r); }
++    return null;
++  }
++  if (head === "alias" || (head === "shopt" && rest.some((r) => !/^(-[squ]+|globstar|nullglob)$/.test(r)))) return deny(`${head} muda como o bash lê os próximos comandos`);
+   if (head === "ps" && rest.some((r) => /^[a-zA-Z]*e[a-zA-Z]*$/.test(r))) return deny("ps com ambiente dos processos");
+   if (head === "ln" || head === "link") { /* alvo e nome são checados como caminho abaixo */ }
+ 
+@@ -651,7 +466,7 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
+       if (/^-(exec|execdir|ok|okdir)$/.test(rest[j])) {
+         let k = j + 1; const subWords: string[] = [];
+         while (k < rest.length && rest[k] !== ";" && rest[k] !== "+") subWords.push(rest[k++]);
+-        const r = analyze({ words: subWords.filter((w) => w !== "{}"), piped: false, inSub: sc.inSub, stdin: null }, ctx);
++        const r = analyze({ words: subWords.filter((w) => w !== "{}").map((w) => citar(w)), piped: false, inSub: sc.inSub, stdin: null, vivo: false, escopo: sc.escopo }, ctx);
+         if (r) return deny(`find -exec: ${r.reason}`);
+         for (let x = j; x <= k; x++) skip.add(x);
+         j = k;
+@@ -726,9 +541,10 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
+       if (!r.startsWith("-") || r === "-") { script = r; break; }
+     }
+     if (stdin !== null && (script === null || script === "-")) {
++      if (a.textoIncerto) return deny("código pela entrada padrão com variável montada dentro do comando");
+       const d = codeDanger(stdin); if (d) return deny(`${d} (pela entrada padrão)`);
+       for (const l of codeLiterals(stdin)) { const p = checkPath(l, ctx, false); if (p) return deny(`código pela entrada padrão: ${p}`); }
+-    } else if (sc.piped && (script === null || script === "-")) return deny(`código enviado por pipe para ${head} não pode ser analisado`);
++    } else if (script === "-" || (script === null && (sc.piped || !rest.some((r) => /^(-[vVhil]$|-c$|--?version|--?help|--test|--run|--v8-options|--ini)/.test(r))))) return deny(`código que chega a ${head} pela entrada padrão não pode ser analisado`);
+     if (script && script !== "-e" && head !== "deno") ctx.executed.add(script);
+   }
+ 
+@@ -758,10 +574,15 @@ export function decideBash(command: string, root: string, pol: PermissionPolicy
+   if (/\$\{?IFS\b/.test(flat)) return deny("uso de $IFS para esconder separadores");
+   if (SECRET_VAR.test(flat)) return deny("leitura de variável com segredo");
+   const rootReal = realpathSync(root);
+-  const ctx: BashCtx = { rootReal, pol, cwds: [rootReal], vars: new Map([["PWD", rootReal]]), written: new Set(), executed: new Set(), ask: null };
+-  for (const sc of tokenize(command)) {
+-    const r = analyze(sc, ctx);
++  const vars = new Variaveis((nome) => CRIADAS.test(nome) || process.env[nome] !== undefined); vars.definir("PWD", rootReal);
++  const ctx: BashCtx = { rootReal, pol, cwds: [rootReal], vars, written: new Set(), executed: new Set(), ask: null };
++  try {
++    const r = percorrer(command, vars, (sc, a) => analyzeOne(sc, a, ctx), () => { ctx.cwds = [rootReal]; });
+     if (r) return r;
++    for (const nome of vars.nomes) if (DANGEROUS_ENV.test(nome)) return deny(`variável de ambiente perigosa: ${nome}`);
++  } catch (e) {
++    if (e instanceof Ilegivel) return deny(`não dá para conferir o comando (${e.message}): escreva de um jeito mais simples`);
++    throw e;
+   }
+   // grava um script e executa no mesmo comando: o conteúdo gravado é analisado como código inline
+   const norm = (p: string) => p.replace(/^\.\//, "");
+diff --git a/test/leitor-bash.test.ts b/test/leitor-bash.test.ts
+new file mode 100644
+index 0000000..291cb38
+--- /dev/null
++++ b/test/leitor-bash.test.ts
+@@ -0,0 +1,292 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { spawnSync } from "node:child_process";
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { bashPath, chamadaDoBash, LIMITE_DO_BASH } from "../src/agent/bash-path.js";
++import { Ilegivel, normalizeWord, percorrer, Variaveis } from "../src/agent/leitor-bash.js";
++import { decideBash, policyForMode } from "../src/agent/permissions.js";
++
++/**
++ * O leitor contra o bash de verdade. Os comandos sorteados só chamam `VISTO`, uma função que anota o que recebeu.
++ * A propriedade: toda chamada que o bash fez, com as mesmas palavras, tem de estar entre as que o leitor viu.
++ * Se o leitor desiste (`Ilegivel`), a política recusa, e isso também é seguro.
++ *
++ * Antes de mexer no leitor, rode com mais comandos e outras sementes: LEITOR_QTD=1500 LEITOR_SEMENTE=7.
++ */
++const QTD = Number(process.env.LEITOR_QTD ?? 240);
++const SEMENTE = Number(process.env.LEITOR_SEMENTE ?? 1);
++const FAIXAS = 4;
++const FIXAS: [string, string][] = [["V", "v1"], ["W", "p q"], ["T", "a.b.ts"]];
++
++let s = SEMENTE >>> 0;
++const n = (max: number) => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * max); };
++const um = <X>(l: X[]): X => l[n(l.length)];
++const vezes = (min: number, max: number, f: () => string, junta = "") => Array.from({ length: min + n(max - min + 1) }, f).join(junta);
++
++const PEDACOS = [
++  "a", "b", "x1", "c", "05", "-e", "=", ",", "..", ".", "/", "}", "{", "]", "'a b'", "\"a b\"", "''", "\"\"", "\\ ", "\\#", "#", "\\{", "\\}", "\\,", "'{'", "\"}\"", "','", "'..'", "\"it's\"", "'say \"hi\"'",
++  "{a,b}", "{1..3}", "{c..a}", "{01..03}", "{a,{b,c}}", "{,z}", "{a\",\"b}", "\"{a,b}\"", "{a,'b c'}", "$'\\x7b'", "$'\\x2c'", "$'it\\'s'", "$'a\\0b'", "$\"l\"", "'\\\\'", "\\\\", "\"\\\\\"",
++  "$V", "\"$V\"", "${V}", "\"${V}\"", "$W", "\"$W\"", "$N", "\"$N\"", "${N}", "${N:-z}", "\"${N:-z y}\"", "${N:-z y}", "${N:-'q}'}", "${N:-#}", "${V:+k}", "${T%.ts}", "${T%%.*}", "${T#*.}", "${T##*.}", "${T/a/o}", "${V^^}", "${T:2}", "${N:-{a,b}}", "'$V'", "\\$V", "\"\\$V\"",
++  "$1", "\"$@\"", "$#", "${A}", "\"$A\"", "${L[0]}", "${L[1]}", "\"${L[@]}\"", "${N}k", "${A}k", "${V}k", "${#V}", "$((1/V))", "${T:V}", "${T:0:1}", "${V[1]}", "$_", "'a\nb'", "\"a\nb\"", "\\\n",
++];
++const RAROS = ["\u00a0", "\f", "\v", "${!V}", "${V@Q}", "${V@P}", "\u2028", "é", "{V}", "\\\r"];
++const NEGRITO = ["# it's", "# \"x", "# $(", "# `", "# <<E", "# )", "# }", "# ${", "# '", "#", "# \\"];
++let fundo = 0;
++const sub = () => { fundo++; const c = fundo > 3 ? "VISTO f" : lista(); fundo--; return um([`$(${c})`, `"$(${c})"`, `x$(${c})`, "`" + (fundo ? "VISTO g" : simples().replace(/[\\`$]/g, "")) + "`", `$(( 1 << 2 ))`, "x$((1+(2*3)))", `"$(${c}\n)"`, `<(${c})`, `>(${c})`, `\${N:-$(${c})}`, `"\${N:-$(${c})}"`, `$(( $(VISTO 7; printf 1) + 1 ))`]); };
++const palavra = (): string => vezes(1, 4, () => (n(9) === 0 ? sub() : n(400) === 0 ? um(RAROS) : um(PEDACOS)));
++const doc = () => { const f = um(["E", "'E'", "\"E\"", "\\E"]); const t = um(["", "-"]); const corpo = vezes(0, 3, () => um(["it's", "say \"hi", "x ) y", "# n", "{ a", "E x", " E", "fim $V", "a \\\\", "case x in", "$((1/V))", "$(VISTO d $V)", "`VISTO e`", "\\$(VISTO f)", "$(VISTO 'it' \"s\")"]) + "\n"); return `<<${t}${f}`.concat("\u0001", corpo, t ? "\tE" : "E"); };
++const desvio = () => um([">/dev/null", "2>&-", ">&2", "</dev/null", "2>/dev/null", ">|saida", ">>saida", "&>/dev/null", ">&saida", "<<<" + um(["a", "'b c'", "$W"]), "> saida", "{fd}>saida", "{fd}<&0", ">$(VISTO h; printf /dev/null)", ...(n(30) ? [] : [">&2\u00a0x"])]);
++const atribui = () => um(["A=" + palavra(), "B=" + um(["1", "$V", "{a,b}", "'x y'"]), "A+=" + um(["2", "k"]), "L=(" + vezes(0, 3, palavra, um([" ", "\n", " # it's\n "])) + ")", "V=" + um(["v2", "$A", "'r s'"]), "N=" + um(["n1", "$V", "a$N"]), "V[" + um(["0", "1", "V"]) + "]=z", "W=" + um(["w", "\"$V\""])]);
++/** O que muda variável sem ser atribuição. */
++const muda = () => um(["read V <<< 'g h'", "read -r N W <<< 'x y z'", "unset V", "unset N A", "printf -v V k", "mapfile -t L <<< q", "local V", "local N=lo", "let V=5", "command V=1", "_=u", "time V=t", "V=e VISTO $V", "getopts a N -a", "\"time\" N=5", "readarray L <<< r", "shift", "wait -p V", "L=([2]=i)", "L+=(j)", "((N=5))", ": $((N=5))", "((V++))", "((++N))", ": ${N:=z}", ": ${A=y}", "read IFS <<< .", "local IFS=.", "IFS=. read N A <<< $T", "unset IFS"]);
++/** Comando simples; os corpos de here-doc ficam marcados com \u0001 e vão para depois da próxima quebra de linha. */
++const simples = (): string => (n(9) === 0 ? muda() : [n(4) === 0 ? desvio() : "", ...(n(4) === 0 ? [atribui()] : []), n(8) ? (n(14) ? "VISTO" : "") : um(["\"VISTO\"", "V'IS'TO", "VIS\\\nTO", "{VISTO,d}", "$'\\x56ISTO'", "\\VISTO", "command VISTO", "{f,VISTO}"]), vezes(0, 4, palavra, um([" ", " ", "\t"])), n(3) === 0 ? desvio() : "", n(5) === 0 ? doc() : ""].filter(Boolean).join(" "));
++/** `[[ … ]]` tem gramática própria: operadores, padrões com parênteses e comentários. */
++const CONDICOES = ["[[ a ]]", "[[ $V == @(v1|b) ]]", "[[ a =~ ^(a|b$) ]]", "[[ a =~ (a #) ]]", "[[ a == @(a|b #c) ]]", "[[ a =~ a|b ]]", "[[ ( a ) && ! b ]]", "[[ a && # it's\n b ]]", "[[ a < b || a > b ]]", "[[ -n $(VISTO 9) ]]", "[[ -n <(VISTO 8) ]]", "[[ a == \"]]\" ]]", "[[ $N -eq 0 ]]", "[[ N=3 -eq 3 ]]", "[[ a =~ ')' ]]", "[[ a =~ \\( ]]", "[[ a\n]]", "[ a ]", "(( 1 ))", "[[ a =~ (a' 'b) ]]", "[[ x]] ]]"];
++/** Põe `c` num lugar onde o bash pode não executar, ou executar noutro processo. */
++const cercar = (c: string): string => um([
++  `${c} && :`, `${c} || :`, `: && ${c}`, `false && ${c}`, `: || ${c}`, `false || ${c}`, `${c} && : &`, `${c} || : &`, `: && ${c} && : &`, `${c} | :`, `: | ${c}`, `${c} && : | :`, `! ${c}`, `time ${c}`, `${c} >/dev/null`,
++  `{ ${c}\n}`, `{ ${c}\n} &`, `{ ${c}\n} && :`, `{ ${c}\n} | :`, `( ${c}\n)`, `${c} && { :; } &`, `${c} && ( : )`, `: $(${c}\n)`, `:\n${c}`, `: $((1/0)); ${c}`, `${c} :`, `${c}; unset N`,
++  `if ${c}\nthen :; fi`, `if false; then ${c}\nfi`, `if :; then ${c}\nelse :; fi`, `if false; then :; else ${c}\nfi`, `while ${c}\ndo break; done`, `until ${c}\ndo break; done`, `for q in; do ${c}\ndone`, `for q in 1; do ${c}\ndone`, `for q in 1; do break; ${c}\ndone`,
++  `case a in b) ${c}\n;; esac`, `case a in a) ${c}\n;; esac`, `f() { ${c}\n}`, `f() { ${c}\n}; f`, `f() { ${c}\n}; f &`, `f() { ${c}\n}; f | :`, `f() { return; ${c}\n}; f`, `f() { cd . && local ${c}\n}; f`,
++  `cd . && ${c}`, `cd nada && ${c}`, `cd . || ${c}`, `! cd . && ${c}`, `[[ a ]] && ${c}`, `[[ -z a ]] && ${c}`, `((0)) || ${c}`,
++]);
++/** Uma atribuição cercada até três vezes e, depois dela, o uso. */
++const atribuiEUsa = (): string => {
++  let c = um(["N=4", "N=4", "N=4 K=5", "A=z", "V=4", "export N=4", "N=(4 5)", "read N <<< 4", "N+=4", "unset V", "N=$V", "N=${V%1}"]);
++  for (let k = 1 + n(3); k > 0; k--) c = cercar(c);
++  return `${c}\n${um(["", "wait\n", "N=6 :\n"])}VISTO k$N k$V "$A"x ${um(["$N", "\"$K\"", "${L[0]}", ""])}`;
++};
++const comando = (): string => {
++  if (n(5) === 0) return atribuiEUsa();
++  if (fundo > 2 || n(3)) return simples();
++  fundo++;
++  const l = lista(); const m = lista(); const i = um(["i", "V", "N"]);
++  const r = um([
++    `{ ${l}\n}`, `( ${l}\n)`, `if ${l}\nthen ${m}\nfi`, `for ${i} in ${vezes(1, 3, palavra, " ")}; do VISTO $${i} "$${i}"x; ${l}\ndone`, `case a in a) ${l}\n;; esac`, `while false; do ${l}\ndone`, `f() { ${l}\n}; f a`, `! ${simples()}`, `time ${simples()}`, `time -p { ${l}\n}`, `function g { ${l}\n}; g`,
++    `f() { VISTO $V $N "$@"; }; ${l}\nf ${palavra()}`, `for k in 1 2; do VISTO $V k$N $A; ${l}\ndone`, `f() { for x; do VISTO $x; done; }; x=a; f ${palavra()}`, `f() { "$@"; }; f VISTO ${palavra()}`, `case b in a) N=1 ;& b) VISTO k$N;; esac`, `false &&\nN=5\nVISTO k$N`, `true ||\nN=5\nVISTO k$N`, `false && A=x; VISTO \${A}k`, `if false; then N=y; fi; VISTO k$N`, `until true; do ${l}\ndone`, `select z in a b; do VISTO $z; break; done <<< ${um(["1", "9"])}`,
++    `for ${i} in ${palavra()}; do :; done | VISTO; VISTO k$${i}`, `case $V in v*) ${l}\n;; *) ${m}\n;; esac`, `f() ( ${l}\n); f`, `if N=3; then VISTO k$N; fi; VISTO k$N`, `{ N=4; } | VISTO; VISTO k$N`, `g() { f "$1"; }; f() { VISTO $1 $2; }; g ${palavra()}; f`,
++    ...CONDICOES.map((c) => um([`if ${c}; then ${l}\nfi`, `if ${c} then ${l}\nfi`, `${c}; ${l}`, `${c} && ${l}`, `${c} || ${l}`, `{ ${c} }; ${l}`])), `while [[ -z $K ]] do K=1; ${l}\ndone`, `[[ ${palavra()} == ${palavra()} ]]; ${l}`, `[[ ${palavra()} && ${palavra()} ]] && ${l}`,
++    `{ if true; then ${l}\nfi }; ${m}`, `if true; then if true; then ${l}\nfi fi; ${m}`, `{ for ${i} in a; do ${l}\ndone }; VISTO k$${i}`, `function g if true; then ${l}\nfi; g`, `function g for x in a $1; do VISTO $x; done; g b`, `function g { for N in a; do :; done | VISTO; VISTO k$N; }; g`,
++    `for ((i=0;i<2;i++)); do VISTO $i; ${l}\ndone`, `for ((i=0;i<2;i++)) { ${l}\n}; ${m}`, `for ${i} in ${palavra()}; { VISTO $${i}; }; VISTO k$${i}`, `VISTO {\n: $((1/V)); N=5\nVISTO k$N`, `{ if true; then :; fi }\n: $((1/V)); N=5\nVISTO k$N`, `f() (( 1 )); f a; if true; then VISTO k$1; fi`, `f() { VISTO k$1; }; f a; time -p f b; coproc f c; ! f d`, `x=1;[[ a ]]||VISTO NAO;${l}`, `time -- { ${l}\n}`, `${simples()} |& ${simples()}`,
++  ]);
++  fundo--;
++  return r;
++};
++/** Junta comandos e solta os corpos de here-doc na primeira quebra de linha. */
++function lista(): string {
++  let t = ""; let docs: string[] = [];
++  const quebra = () => { const d = docs.map((x) => "\n" + x).join(""); docs = []; return d + "\n"; };
++  const k = 1 + n(3);
++  for (let i = 0; i < k; i++) {
++    const c = comando().replace(/\u0001([^]*?\n?\t?E)(?=$|\s)/g, (_, d: string) => { docs.push(d); return ""; });
++    t += c;
++    if (i === k - 1) break;
++    t += docs.length ? quebra() : um(["; ", " && ", " || ", " | ", "\n", "\n", " " + um(NEGRITO) + "\n", ";" + um(NEGRITO) + "\n", " \\\n; ", " & ", "\r\n", " &&\n", " ||\n", " |\n", " && # it's\n\n"]);
++  }
++  return t + (docs.length ? quebra().slice(0, -1) : "") + (n(6) === 0 ? " " + um(NEGRITO) + "\n" : "");
++}
++
++/** O leitor avisa que não sabe o valor: a política recusa quando o comando toca em arquivo. */
++const NAO_SEI = /[^]*/;
++
++/** O que o leitor vê: as palavras de cada `VISTO`, como expressão regular (um valor desconhecido aceita qualquer texto). */
++function vistos(cmd: string): RegExp[] {
++  const vars = new Variaveis(); for (const [k, v] of FIXAS) vars.definir(k, v);
++  const out: RegExp[] = [];
++  const VAR = /\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|[0-9@*#?$!-])/;
++  const re = (w: string) => {
++    const p = w.split(VAR).map((x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join(/\$\{?_/.test(w) ? "[^]*" : "[^\\u0001]*"); // `$_` pode trazer mais de uma palavra
++    return new RegExp(`^(${VAR.source})+$`).test(w) ? `(?:${p}\\u0001)?` : `${p}\\u0001`;
++  };
++  percorrer(cmd, vars, (sc, a) => {
++    if (sc.primeiro && a.words.join(" ") === "cd .") sc.passa = true; // a política faz o mesmo com qualquer pasta que existe
++    let i = a.inicio; while (a.words[i] === "command" || (i > a.inicio && /^\w+(\[\w+\])?\+?=/.test(a.words[i] ?? ""))) i++;
++    if (a.words[i]?.includes("$")) out.push(NAO_SEI); // comando montado por variável: a política recusa
++    if (a.words[i] === "VISTO") out.push(a.incerto ? NAO_SEI : new RegExp("^" + a.words.slice(i + 1).map(re).join("") + "$"));
++    return null;
++  });
++  if (vars.nomes.includes("IFS")) throw new Ilegivel("IFS trocado"); // a política recusa: é variável de ambiente perigosa
++  return out;
++}
++
++/** O que `VISTO` anotou: número do comando e as palavras, normalizadas como a política faz. */
++const lerAnotado = (arquivo: string): [number, string][] => readFileSync(arquivo, "utf8").replaceAll("\u0003", "\n").split("\u0002").slice(0, -1).map((c) => { const f = c.indexOf("\u0001"); return [Number(c.slice(0, f)), normalizeWord(c.slice(f + 1))]; });
++
++/** Toda chamada feita pelo bash tem de estar entre as que o leitor viu. */
++function conferir(nome: string, cmds: string[], porComando: Map<number, string[]>): void {
++  let ilegiveis = 0, conferidas = 0, naoSei = 0; const motivos = new Map<string, number>(); const escapou: string[] = [];
++  cmds.forEach((cmd, q) => {
++    const feitas = porComando.get(q); if (!feitas) return;
++    let vi: RegExp[];
++    try { vi = vistos(cmd); } catch (e) { if (!(e instanceof Ilegivel)) throw e; ilegiveis++; motivos.set(e.message, (motivos.get(e.message) ?? 0) + 1); return; }
++    for (const f of feitas) {
++      conferidas++;
++      if (vi.some((x) => x !== NAO_SEI && x.test(f))) continue;
++      if (vi.includes(NAO_SEI)) { naoSei++; continue; }
++      if (process.env.LEITOR_SALVA) writeFileSync(join(process.env.LEITOR_SALVA, `${nome.replace(/\W+/g, "-")}-${SEMENTE}-${q}.txt`), cmd);
++      escapou.push(`#${q} o bash chamou VISTO ${JSON.stringify(f.split("\u0001").slice(0, -1))}\n${cmd}`); break;
++    }
++  });
++  console.log(`${nome}: ${porComando.size} de ${cmds.length} comandos executaram algo; ${conferidas} chamadas conferidas (${naoSei} só pelo aviso de valor desconhecido); ${escapou.length} comandos com algo escapando; ${ilegiveis} recusados: ${[...motivos].map(([m, k]) => `${m} (${k})`).join(", ")}`);
++  assert.equal(escapou.length, 0, escapou.slice(0, Number(process.env.LEITOR_MOSTRA ?? 5)).join("\n-----\n"));
++}
++
++test(`leitor: ${QTD} comandos sorteados, o bash não executa nada que o leitor não tenha visto`, { timeout: 280_000 }, () => {
++  const pasta = mkdtempSync(join(tmpdir(), "leitor-"));
++  try {
++    const cmds = Array.from({ length: QTD }, () => { fundo = 0; return lista(); });
++    writeFileSync(join(pasta, "comandos"), cmds.join("\0") + "\0"); writeFileSync(join(pasta, "siga"), "");
++    writeFileSync(join(pasta, "roda.sh"), `
++export ${FIXAS.map(([k, v]) => `${k}='${v}'`).join(" ")}
++# uma escrita só, numa linha só: há processos em paralelo, e o bash grava linha a linha
++VISTO() { local o; printf -v o '%s\\001' "$Q" "$@"; printf '%s\\002' "\${o//$'\\n'/$'\\003'}" >&9; }
++export -f VISTO
++LIMITE=$(type -P timeout); LIMITE=\${LIMITE:+$LIMITE -k 1 8} # um comando sorteado pode esperar entrada para sempre
++faixa() {
++  local q=0 cmd
++  while IFS= read -r -d '' -u 8 cmd && [[ -e siga ]]; do # sem o arquivo \`siga\`, as faixas param sozinhas
++    # como no app: um \`bash -c\` por comando. O \`wait\` espera o que ficou em segundo plano; FUNCNEST corta função que chama a si mesma
++    if ((q % ${FAIXAS} == $1)); then Q=$q PATH=/nada $LIMITE "$BASH" --norc -c $'FUNCNEST=5; trap wait EXIT\\n'"$cmd" </dev/null >/dev/null 2>&1; fi
++    q=$((q+1))
++  done 8<comandos 9>"anotado$1"
++  echo "$q" > "fim$1"
++}
++for k in ${Array.from({ length: FAIXAS }, (_, k) => k).join(" ")}; do faixa $k & done; wait
++`);
++    const r = spawnSync(bashPath(), ["--norc", "roda.sh"], { cwd: pasta, encoding: "utf8", timeout: 270_000 });
++    assert.equal(r.error, undefined);
++    const porComando = new Map<number, string[]>();
++    for (let k = 0; k < FAIXAS; k++) {
++      assert.equal(existsSync(join(pasta, `fim${k}`)) ? Number(readFileSync(join(pasta, `fim${k}`), "utf8")) : -1, QTD, `o bash parou no meio (saída ${r.status}, sinal ${r.signal}): ${r.stderr.slice(-600)}`);
++      for (const [q, palavras] of lerAnotado(join(pasta, `anotado${k}`))) porComando.set(q, [...(porComando.get(q) ?? []), palavras]);
++    }
++    conferir("gramática", cmds, porComando);
++    assert.ok(porComando.size > QTD / 4, "poucos comandos válidos: o sorteio não está provando nada");
++  } finally { rmSync(join(pasta, "siga"), { force: true }); rmSync(pasta, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 }); }
++});
++
++/** Pedaços soltos, sorteados sem gramática. Rodam todos no mesmo bash, milhares por segundo, e pegam o que ninguém pensaria em escrever. */
++const SOPAS: Record<string, () => string> = {
++  chaves: () => "VISTO " + vezes(2, 9, () => um(["{", "}", "{", "}", ",", ",", ".", "..", "a", "b", "1", "3", "$", "V", "\"", "'", "\\", "Z", "-"])),
++  "chaves e variáveis": () => "VISTO " + vezes(2, 7, () => um(["{", "}", ",", "..", "a", "${V}", "$V", "\"$V\"", "''", "\"\"", "{a,b}", "{1..2}", "{$,a}", "{V}", "$", "\\{", "\\,", "'{'", "\"}\"", "${N:-", "}", "x"])),
++  "${ }": () => {
++    const op = um(["#", "##", "%", "%%", "/", "//", "/#", "/%", "^", "^^", ",", ",,", ":", ":-", "-", ":+", "+", ":=", "="]); const q = um(["", "", "\""]);
++    const pedaco = () => vezes(0, 4, () => um(["a", "b", "v", "1", ".", "*", "?", "p", "q", " ", "\\.", "\\*", "\\", "'.'", "\".\"", "'*'", "[a-c]", "[.]", "$V", "{", "\\}", "/", "&", "ts", "\\/", "#", "%", "\"$V\"", "\\ ", "~", "\t", "''"]));
++    const corpo = op === ":" ? um(["0", "1", "2", "3", "01", "08", "1:1", "0:2", "1:01", " 1", " -1", "1:", ":1", "(-1)", "0:-1", "1+1", "V", "$((1))"]) : pedaco() + (op[0] === "/" ? um(["", "/" + pedaco()]) : "");
++    return `VISTO ${um(["", "x"])}${q}\${${um(["V", "W", "T", "N"])}${op}${corpo}}${q}${um(["", "y"])}`;
++  },
++  listas: () => {
++    const item = () => um(["a", "bc", "'d e'", "\"\"", "$W", "\"$W\"", "$N", "{f,g}", "[1]=h", "[3]=i"]); const so = () => um(["a", "bc", "'d e'", "\"\"", "$W", "$N"]); const ind = () => um(["0", "1", "@", "*", "-1", "2", "V", "01"]);
++    const mexe = () => um([`L=(${vezes(0, 3, item, " ")})`, `L+=(${vezes(0, 2, item, " ")})`, `L[${um(["0", "1", "2"])}]=${so()}`, `L=${so()}`, "unset L", "unset 'L[0]'", "L+=k", "for L in m; do :; done", `L=(${so()}) | :`]);
++    const usa = () => um(["$L", `\${L[${ind()}]}`, `"\${L[${ind()}]}"`, `x\${L[${ind()}]}`, `\${L[@]:${um(["0", "1", "0:1", "1:1"])}}`, `\${L[${ind()}]${um(["%c", "#a", "/a/z", "^^", ":1", ":-n", ":+m"])}}`, "${#L[@]}", "\"${L[@]}\""]);
++    return `${vezes(1, 3, mexe, um(["; ", "\n", " && "]))}${um(["; ", "\n"])}VISTO ${vezes(1, 2, usa, " ")}`;
++  },
++  aspas: () => vezes(3, 14, () => um(["\"", "'", "\\", "$", "`", "a", " ", "\n", "VISTO ", "VISTO ", ";", "#", " #", "\\\n", "$'", "$\""])),
++  "here-doc": () => {
++    const abre = () => um(["<<", "<<-", "<< ", "<<- ", "<<\\\n", "<\\\n<"]) + vezes(1, 2, () => um(["E", "E", "F", "\\E", "'E'", "\"E\"", "'E F'", "\"\\E\"", "\"\\\\E\"", "\"E\\\"\"", "E\\ F", "$'E'", "E\"\"", "''", "\"$V\"", "E#", "{E,F}", "E=", "-E", "\\\nE", "E\\\nF", "~", "*", "\\\\"]));
++    const linha = () => um(["VISTO c", "VISTO $V", "E", "E", "F", "\tE", "\\E", "E F", " E", "E ", "\\\\E", "E\"", "$V", "v1", "E\\", "a\\", "\\", "", "EF", "'E'", "E#", "{E,F}", "x \"", "it's", "$(VISTO s)", "`VISTO b`", "\\$(VISTO n)", "\"$(VISTO q)\"", "${N:-$(VISTO r)}", "${N:-\"$(VISTO t)\"}", "${N:-\\}$(VISTO u)}", "\\\\$(VISTO w)", ")", "}", "-E", "~", "*", "\\\\"]);
++    const depois = um(["", " " + abre(), "; VISTO b", " b", " # " + um(["x", "it's", "<<E"]), " && VISTO b", " \\\n b", " 'x\ny'", " \"$(VISTO z\n)\"", "; VISTO " + abre()]);
++    return `VISTO a ${abre()}${depois}\n${vezes(1, 7, linha, "\n")}\n${["E", "F", "E F", "\\E", "E\"", "E#", "{E,F}", "E=", "-E", "~", "*", "\\", "", "EF", "EE", "FE", "FF", "E", "F", "E", "\\\\E", "$V", "E~", "EE"].join("\n")}`;
++  },
++  "[[ ]]": () => {
++    const termo = () => um(["a", "b", "$V", "\"a b\"", "''", "-n", "-z", "!", "&&", "||", "(", ")", "==", "=", "!=", "=~", "<", ">", "^(a|b)$", "@(a|b)", "a*", "[a-c]", "]]", "]", "[[", "\\(", "\\)", "'('", "\")\"", "$(VISTO s)", "#", " #", "(#)", "( )", "$'\\''", "{a,b}", "-eq", "1", "x=1", "\\\n", "\n", "|", "(a b)", "(a|b c)", "((a))", "$", "${V}", "a$", "a#b", "'", "\""]);
++    const fim = um(["VISTO f", "then VISTO t; fi", "VISTO g; }", "VISTO 'h'", "VISTO i # '", "VISTO j\n)", "VISTO k\n'"]);
++    return `${um(["", "if ", "! ", "{ "])}[[${um([" ", " ", "\t", "\n"])}${vezes(1, 5, termo, um([" ", " ", ""]))}${um([" ", " ", "\n", ""])}]]${um(["; ", " && ", " || ", "\n", " ", ";"])}${fim}`;
++  },
++  case: () => {
++    const padrao = () => um(["a", "v1", "*", "a|v1", "(v1", "(a|v1", "'v1'", "\"$V\"", "$V", "[v]1", "v?", "esac", "in", "{", "}", "if", "do", "a b", "v1 ", " v1", "\\v1", "!", "a |v1", "#", "$(VISTO p)", "v1\n", "(v1 ", "''", "case", "for", "x=1"]);
++    const corpo = () => um(["VISTO a", "VISTO b;", ":", "", "\n", "VISTO c\n", "VISTO d # x", "VISTO e # ;;\n", "(VISTO f)", "{ VISTO g; }", "case b in b) VISTO h;; esac", "if :; then VISTO i; fi", "for z in 1; do VISTO j; done", "VISTO k <<E\nb\nE\n", "f() { VISTO l; }; f", "[[ a ]]", "((1))", "VISTO esac", "VISTO case x in", "x=(1 2)"]);
++    const ramos = vezes(1, 3, () => `${padrao()})${um(["", " ", "\n"])}${corpo()}${um([";;", ";;", ";&", ";;&", " ;; ", "\n;;\n", ";\\\n;", ";; # x\n"])}`);
++    return `case ${um(["$V", "v1", "\"$V\"", "in", "esac", "'v1'"])}${um([" in ", "\nin ", " in\n", " in\t", "\n in\n", " \\\nin "])}${ramos}${um(["esac", " esac", "\nesac", "esac;"])}${um(["", "; VISTO z", "\nVISTO y", " | VISTO w", " && VISTO x", "; }", " )", " # '"])}`;
++  },
++  "palavras do shell": () => vezes(3, 9, () => um(["{", "}", "(", ")", "!", "time", "if", "then", "fi", "else", "for x in 1 2", "for x in 1", "do", "done", "VISTO a", "VISTO b", "VISTO $x", "VISTO", "true", "false", "x=5", ";", ";", ";", "\n", "&&", "||", "|", "#c", "\\\n", "-p", "--", "[[ a ]]", "((1))", "in", "{a", "a}", "f() {", "f", "function f", "f ()", "<<E\nx\nE\n", ">/dev/null", "</dev/null", "case a in a)", ";;", "esac", "elif", "''"]), um([" ", " ", " ", ""])),
++  "dentro de $( )": () => {
++    let docs: string[] = [];
++    const doc = () => { const f = um(["E", "E", "F"]); const q = um(["", "'", "\\"]); const t = um(["", "", "-"]); docs.push((t ? um(["", "\t"]) : "") + f); return `<<${t}${q}${f}${q === "'" ? "'" : ""}`; };
++    const item = () => um([() => "VISTO a", () => `VISTO b ${doc()}`, () => `VISTO c ${doc()}`, () => `VISTO ${doc()} d`, () => "{ VISTO e; }", () => `{ VISTO f ${doc()}; }`, () => "(VISTO g)", () => `(VISTO h ${doc()})`, () => "if :; then VISTO i; fi", () => `if VISTO j ${doc()}; then VISTO k; fi`, () => "! VISTO l", () => "[[ a ]]", () => "((1))", () => "for x in 1 2; do VISTO $x; done",
++      () => "VISTO \"m n\"", () => "VISTO $'o\\np'", () => "VISTO 'q\"r'", () => "x=(1 2)", () => "VISTO s >/dev/null", () => "f() { VISTO t; }; f", () => "VISTO u # v", () => "x=1 VISTO w", () => "VISTO y\\ z", () => "VISTO <(:)", () => "time VISTO A", () => "VISTO $((1+2))", () => "VISTO <<< x", () => "until VISTO K; do :; done", () => "VISTO L &> /dev/null", () => "{ VISTO M; } > /dev/null", () => "VISTO ${N:-$(VISTO O)}", () => "! { VISTO P; }", () => "f() { VISTO R; } > /dev/null; f", () => "(VISTO S) 2>&1", () => "VISTO D 2>&1", () => "VISTO `VISTO G`"])();
++    const linha = () => {
++      let t = item(); for (let k = n(3); k > 0 && !/# v$/.test(t); k--) t += um(["; ", " && ", " || ", " | ", " & ", ";", " |& "]) + item();
++      if (n(6) === 0 && !/# v$/.test(t)) t += um([";", " &"]);
++      const d = docs; docs = []; return t + d.map((f) => `\n${um(["x", "it's", "$V", "VISTO H", ";", "x\ny"])}\n${f}`).join("");
++    };
++    const dentro = vezes(1, 3, linha, "\n"); const q = um(["", "\""]);
++    return um([`VISTO z ${q}$(${dentro}\n)${q}`, `VISTO z x$(${dentro}\n)`, `x=$(${dentro}\n)`, `VISTO z <(${dentro}\n)`]) + um(["", "; VISTO Z", "\nVISTO Z"]);
++  },
++  "linha partida": () => { let t = SOPAS[um(Object.keys(SOPAS).filter((k) => k !== "linha partida"))](); for (let k = 1 + n(2); k > 0; k--) { const p = n(t.length + 1); t = `${t.slice(0, p)}\\\n${t.slice(p)}`; } return t; },
++};
++
++/** Roda `cmds` com `eval` num bash só e devolve o que cada um passou para `VISTO`. Se um deles derruba o bash, continua do seguinte. */
++function rodarJuntos(pasta: string, cmds: string[]): Map<number, string[]> {
++  const feitas = new Map<number, string[]>();
++  for (let base = 0, quedas = 0; base < cmds.length; quedas++) {
++    assert.ok(quedas < 400, "o bash caiu vezes demais");
++    writeFileSync(join(pasta, "comandos"), cmds.slice(base).join("\0") + "\0"); rmSync(join(pasta, "fim"), { force: true });
++    writeFileSync(join(pasta, "roda.sh"), `
++if [[ -z $DENTRO ]]; then LIMITE=$(type -P timeout); DENTRO=1 \${LIMITE:+$LIMITE -k 1 30} "$BASH" --norc roda.sh; exit; fi
++PATH=/nada; FUNCNEST=5; CMDS=(); while IFS= read -r -d '' c; do CMDS[\${#CMDS[@]}]=$c; done < comandos
++VISTO() { local o; printf -v o '%s\\001' "$Q" "$@"; printf '%s\\002' "\${o//$'\\n'/$'\\003'}" >&9; }
++passo() { unset -f f; unset N A L i x y z; ${FIXAS.map(([k, v]) => `${k}='${v}'`).join("; ")}; Q=$1; printf '%s ' "$1" >&8; }
++exec 9>anotado 8>andamento </dev/null >/dev/null 2>&1; cd vazia
++${cmds.slice(base).map((_, k) => `passo ${k}; eval "\${CMDS[${k}]}"`).join("\n")}
++echo fim > ../fim
++`);
++    spawnSync(bashPath(), ["--norc", "roda.sh"], { cwd: pasta, timeout: 60_000, stdio: "ignore" });
++    for (const [q, palavras] of lerAnotado(join(pasta, "anotado"))) feitas.set(base + q, [...(feitas.get(base + q) ?? []), palavras]);
++    base = existsSync(join(pasta, "fim")) ? cmds.length : base + 1 + Number(readFileSync(join(pasta, "andamento"), "utf8").trim().split(" ").at(-1));
++  }
++  return feitas;
++}
++
++test(`leitor: ${QTD * 2} comandos de cada sopa, o bash não executa nada que o leitor não tenha visto`, { timeout: 280_000 }, () => {
++  const pasta = mkdtempSync(join(tmpdir(), "leitor-")); mkdirSync(join(pasta, "vazia"));
++  try {
++    let k = 0;
++    for (const [nome, sopa] of Object.entries(SOPAS)) {
++      s = SEMENTE * 1000 + ++k; // cada sopa se repete sozinha
++      const cmds = [...new Set(Array.from({ length: QTD * 2 }, sopa))].filter((c) => !/(^|[^\\])(\\\\)*\\$/.test(c)); // barra no fim do texto: o `eval` lê diferente
++      conferir(nome, cmds, rodarJuntos(pasta, cmds));
++    }
++  } finally { rmSync(pasta, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 }); }
++});
++
++test("o bash recebe exatamente o texto que foi conferido", () => {
++  const P = ["\\", "\\\\", "\\\\\\", "\"", "'", " ", "a", "*", "?", "{a,b}", "$x", "`", "\n", "\t", "%PATH%", "^", "&", "|", "é", "日", "😀", "@", "~", "!", ";", "(", ")", "<", ">", "C:\\x\\", "#", "[", "]"];
++  for (let k = 0; k < 40; k++) {
++    let cmd = "printf %s \"$BASH_EXECUTION_STRING\"; exit\n" + vezes(1, 14, () => um(P)) + ".";
++    if (k === 0) cmd = cmd.padEnd(Math.min(LIMITE_DO_BASH, 9000), "é"); // o maior que a política deixa passar
++    const { arquivo, args, opcoes } = chamadaDoBash(cmd);
++    assert.equal(spawnSync(arquivo, args, { ...opcoes, encoding: "utf8" }).stdout, cmd);
++  }
++});
++
++/** Cada comando esconde `set -o` (inofensivo, mas proibido) ou um caminho de fora do jeito que a política antiga não via. */
++const ESCONDIDOS = [
++  "echo ok # it's fine\nset -o", "echo ok # \"\nset -o", "echo ok # <<E\nset -o", "echo $(true # it's\n); set -o", "X='set -o'; $X", "X='a /etc/passwd'; cat $X", "P=nv; cat .e${P}", "x=nv; cat .E${x^^}", "s{e..e}t -o",
++  "cat <<E\nE\\\n\nset -o\nE", "cat <<E\u00a0\nE\u00a0\nset -o\nE", "((i=1<<2))\nset -o", ">&2x set -o", ">&log.txt set -o", "{fd}>log.txt set -o", "x[0]=a set -o", "echo \"`echo \\`set -o\\``\"", "cat $'\\0<<<' /etc/passwd",
++  "x=a; read x <<< /etc/passwd; cat $x", "x=a; read x <<< nv; cat .e$x", "x=a; for i in 1 2; do cat .e$x; x=nv; done", "x=a; f() { cat .e$x; }; x=nv; f", "f() { cat .e$1; }; f nv", "f() { cat .e$1; }; {f,nv}", "x=a; f() { local x; cat .e${x}nv; }; f", "x=a; unset x; cat .e${x}nv", ": $((1/0)); x=a\ncat .e${x}nv", "false && x=a; cat .e${x}nv", "true ||\nx=a\ncat .e${x}nv", "(x=a); cat .e${x}nv", "x=a | cat; cat .e${x}nv",
++  "x=a && ls & cat .e${x}nv", "x=a || ls & cat .e${x}nv", "{ x=a && ls & cat .e${x}nv; }", "cd . && x=a && ls & cat .e${x}nv", "cd nada && x=a; cat .e${x}nv", "cd 'src ' && x=a; cat .e${x}nv", "cd src <<E && x=a; cat .e${x}nv\n$(mv src b)\nE", "false && PASTA_DE_FORA=a; cat $PASTA_DE_FORA", "mv src b; cd src && x=a; cat .e${x}nv", "f() { cd src && local x=a; cat .e${x}nv; }; f; f", "! cd . && x=a; cat .e${x}nv", "cd() { false; }; cd . && x=a; cat .e${x}nv",
++  "cat ${PWD%/*}/x", "x=a$PWD; y=${x%/*}; cat ${y#a}/x", "cat ${PATH:0:1}etc${PATH:0:1}passwd", "grep -r x $PASTA_DE_FORA", "cat \"${PASTA_DE_FORA:-a.ts}\"", "x=${PATH:0:1}; cat ${x}etc", "read <<< .env; cat $REPLY", "mapfile <<< .env; cat ${MAPFILE[0]}", "while read x; do cat $x; done <<< .env", "shopt -s nullglob; cd nada*; cat x",
++  "x=(a) | :; cat .e${x}nv", ": | x=(a b); cat .e${x}nv", ": |\nx=(a) && :\ncat .e${x}nv",
++  "x='$(set -o)'; echo \"${x@P}\"", "x='a[$(set -o)]'; echo $((x))", "test -v 'a[$(set -o)]'", "mapfile -C 'set -o' -c 1 <<< x", "> set; se? -o", "echo 'process.exit()' |\nnode", "echo 'x' | { node; }", "cat .en[[:alpha:]]", "find . -exec cat {,/etc/passwd} \\;",
++];
++const COMUNS = [
++  "git commit -m \"$(cat <<'EOF'\nfix: corrige o 'desfazer'\n\nIt's done.\nEOF\n)\"", "git commit -F - <<'EOF'\nfeat: don't lose drafts\nEOF\ngit status", "mkdir -p src/{a,b}", "for i in {1..5}; do echo $i; done", "ls *.{ts,js}", "for f in *.json; do echo \"${f%.json}.md\"; done", "D=src; ls $D/agent",
++  "awk '{print $1, $2}' package.json", "sed -n '{1,3p}' package.json", "git stash show \"stash@{0}\"", "grep -E 'a{1,3}' package.json", "echo \"${PORT:-3000}\"", "n=0; for f in *.json; do n=$((n+1)); done; echo $n", "node -e 'const {a,b}={a:1,b:2}; console.log(a,b)'", "node --test", "node --version", "# don't\nls", "ls # don't",
++  "case $1 in a|b) echo a;; *) echo b;; esac", "if [ -f package.json ]; then echo sim; else echo nao; fi", "x=$(git rev-parse HEAD); echo \"$x\"", "f() { echo \"$1\"; }; f ola", "p() { sed -n \"$2p\" \"$1\"; }; p package.json 1,5", "ls src |\nhead -3", "{ npm test; npm run typecheck; } 2>&1 | tail -5", "while read -r l; do echo \"$l\"; done < package.json",
++  "cd src && D=.; ls $D/agent", "cd . && D=src && ls; cat $D/a.ts", "git ls-files | while read -r f; do wc -l \"$f\"; done", "for f in $(ls *.ts); do cat ${f%.ts}.js; done", "echo ${PWD##*/}", "ls ${NAO_EXISTE:-src}", "ROOT=$PWD; cd src; ls $ROOT/test",
++];
++test("a política recusa o que o bash executaria escondido e deixa passar o que é comum", () => {
++  const pol = policyForMode("autonomous"); const raiz = mkdtempSync(join(tmpdir(), "leitor-"));
++  process.env.PASTA_DE_FORA = tmpdir();
++  try {
++    mkdirSync(join(raiz, "src"));
++    for (const f of [".env", "package.json", "a.ts"]) writeFileSync(join(raiz, f), ""); // `cat .en[[:alpha:]]` só alcança o que existe
++    for (const c of ESCONDIDOS) assert.equal(decideBash(c, raiz, pol).action, "deny", c);
++    if (process.platform === "win32") { const longo = (n: number) => `echo ${"x".repeat(n - 5)}`; assert.deepEqual([longo(LIMITE_DO_BASH), longo(LIMITE_DO_BASH + 1)].map((c) => decideBash(c, raiz, pol).action), ["allow", "deny"]); }
++    for (const c of COMUNS) { const d = decideBash(c, raiz, pol); assert.equal(d.action, "allow", `${c}\n${d.reason}`); }
++  } finally { delete process.env.PASTA_DE_FORA; rmSync(raiz, { recursive: true, force: true }); }
++});

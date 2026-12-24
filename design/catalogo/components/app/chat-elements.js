@@ -42,10 +42,14 @@
     const who = o.who ? `<span class="ce-who">${esc(o.who)}</span> ` : "";
     const obj = o.code ? `<code class="ce-code">${esc(o.code)}</code>` : o.obj ? `<span class="ce-obj"${o.open ? ` data-open="${esc(o.open)}" role="link" tabindex="0"` : ""}>${esc(o.obj)}</span>` : "";
     const tail = o.tail ? ` <span class="ce-verb">${esc(o.tail)}</span>` : "";
+    const why = o.why ? ` <span class="ce-line__why">${esc(o.why)}</span>` : "";   // ação bloqueada: o motivo, em destaque discreto
     const out = o.out ? `<span class="ce-line__out">${esc(o.out)}</span>` : "";
     /* o ícone diz o tipo da ação; a cor dele é a do agente que fez (o mesmo azul, laranja, verde do blob) */
-    return `<li class="ce-line ce-k--${k}${o.mark ? " ce-line--mark" : ""}${k === "warn" ? " ce-line--warn" : ""}"${o.color ? ` style="--who-c:var(--agent-${o.color})"` : ""}><span class="ce-ic" aria-hidden="true">${ico(o.icon || KICO[k], 16)}</span><span class="ce-line__t">${who}<span class="ce-verb">${esc(o.verb || "")}</span> ${obj}${tail}${out}</span>${o.time ? `<span class="ce-time">${esc(o.time)}</span>` : ""}</li>`;
+    return `<li class="ce-line ce-k--${k}${o.mark ? " ce-line--mark" : ""}${k === "warn" ? " ce-line--warn" : ""}"${o.color ? ` style="--who-c:var(--agent-${o.color})"` : ""}><span class="ce-ic" aria-hidden="true">${ico(o.icon || KICO[k], 16)}</span><span class="ce-line__t">${who}<span class="ce-verb">${esc(o.verb || "")}</span> ${obj}${tail}${why}${out}</span>${o.time ? `<span class="ce-time">${esc(o.time)}</span>` : ""}</li>`;
   }
+
+  /* no resumo recolhido: quantas ações foram bloqueadas (pasta só leitura, permissão negada) */
+  const blockedHTML = (k) => (k ? `<span class="ce-trail__blk">${ico("lock", 12)}<b>${k}</b> ${k === 1 ? "bloqueada" : "bloqueadas"}</span>` : "");
 
   /* ── trilho: as linhas do turno; ao terminar, recolhe num resumo ("12 ações · 3 arquivos · 41 s") que abre de novo ── */
   function trail(el, o) {
@@ -54,18 +58,19 @@
     const box = node(`<section class="ce-trail" aria-label="Ações do turno"><button class="ce-trail__head" type="button" aria-expanded="true" aria-controls="${id}" hidden><span class="ce-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="ce-trail__sum" data-sum></span></button><ol class="ce-lines${o.live !== false ? " is-live" : ""}" id="${id}"></ol></section>`);
     el.appendChild(box);
     const list = box.querySelector("ol"), head = box.querySelector("button");
-    let n = 0, files = new Set(), t0 = Date.now();
+    let n = 0, files = new Set(), t0 = Date.now(), blk = 0;
     head.addEventListener("click", () => { const open = head.getAttribute("aria-expanded") !== "true"; head.setAttribute("aria-expanded", open); list.hidden = !open; });
     return {
       el: box,
-      add(l) { n++; if (l.k === "write" && l.obj) files.add(l.obj); const li = node(line(l)); list.appendChild(li); enter(li); return li; },
+      add(l) { n++; if (l.k === "denied") blk++; if (l.k === "write" && l.obj) files.add(l.obj); const li = node(line(l)); list.appendChild(li); enter(li); return li; },
       finish(o2) {
         o2 = o2 || {};
         if (o2.n != null) n = o2.n;   // o chat real pode desenhar só as últimas linhas: o total vem de fora
         if (o2.files != null) files = { size: o2.files };
+        if (o2.blocked != null) blk = o2.blocked;
         const s = Math.max(1, Math.round((o2.ms != null ? o2.ms : Date.now() - t0) / 1000));
         const dur = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
-        box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span>${files.size ? `<span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span>` : ""}<span>${dur}</span>`;
+        box.querySelector("[data-sum]").innerHTML = `<span><b>${n}</b> ${n === 1 ? "ação" : "ações"}</span>${blockedHTML(blk)}${files.size ? `<span><b>${files.size}</b> ${files.size === 1 ? "arquivo" : "arquivos"}</span>` : ""}<span>${dur}</span>`;
         list.classList.remove("is-live");
         if (o2.flat) return;   // uma ação só: fica a linha, sem o resumo por cima
         head.hidden = false;
@@ -208,7 +213,8 @@
   }
 
   /* ── reconhecedor: o que o modelo escreve em markdown ganha as entidades do projeto, sem outra chamada ao modelo ── */
-  const PAPEL = { implementador: "implementador", planejador: "planejador", verificador: "verificador", pesquisador: "pesquisador", revisor: "revisor" };
+  /* papéis das bancadas e o especialista do chat simples que não tem o nome do papel (Explorador lê e pesquisa: papel pesquisador) */
+  const PAPEL = { implementador: "implementador", planejador: "planejador", verificador: "verificador", pesquisador: "pesquisador", revisor: "revisor", explorador: "pesquisador" };
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function textNodes(root) {
     const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest("code,pre,a,button,.ce-ent,kbd") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
@@ -246,14 +252,16 @@
     if (bs.length) {
       const by = new Map(bs.map((b) => [b.name, b]));
       const re = new RegExp("(?<![\\p{L}\\p{N}])([Bb]ancada\\s+)?(" + bs.map((b) => reEsc(b.name)).join("|") + ")(?![\\p{L}\\p{N}])", "gu");
+      /* nome curto ("API") também vale dentro de uma lista logo depois de "bancadas": "bancadas Produto, Front-end e API" */
+      const emLista = (txt, i) => /[Bb]ancadas\s+[^.;:!?\n]*$/.test(txt.slice(Math.max(0, i - 160), i));
       swap(root, re, (m) => {
-        const b = by.get(m[2]); if (!b || (b.name.length < 4 && !m[1])) return null;
+        const b = by.get(m[2]); if (!b || (b.name.length < 4 && !m[1] && !emLista(m.input, m.index))) return null;
         return esc(m[1] || "") + ent({ t: b.name, icon: b.icon || "bench", open: "b:" + b.id }, { inline: true });
       });
     }
     /* 4. papel de agente vira o retrato dele */
     // o id inteiro do agente vira uma entidade só ("verificador-design", não "verificador" + "-design")
-    swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
+    swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor|explorador)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
     return root;
   }
 
@@ -338,19 +346,34 @@
   const roleOf = (a) => (a && ROLE[a.role] ? a.role : (a && COLOR_ROLE[a.color]) || "implementador");
   /* estado do agente da bancada (núcleo) → estado do blob */
   const AST = { working: "coding", waiting: "attention", done: "done", error: "error", idle: "idle" };
-  const TOOL = { read_file: ["read", "leu"], list_dir: ["read", "listou"], write_file: ["write", "escreveu"], edit_file: ["write", "editou"], bash: ["run", "rodou"] };
-  /* evento "tool" do núcleo ({ name, status, path, cmd, out, ms }) → linha de ação; who = { name, role } de quem fez */
-  function toolLine(e, who) {
-    const v = TOOL[e.name] || ["run", "usou " + e.name], role = who && who.role, c = role && ROLE[role] ? ROLE[role][1] : null;
+  const TOOL = { read_file: ["read", "leu"], list_dir: ["read", "listou"], write_file: ["write", "escreveu"], edit_file: ["write", "editou"], bash: ["run", "rodou"], rodar_comando: ["run", "rodou"],
+    /* ferramentas sem arquivo nem comando: a frase inteira, sem o nome interno */
+    tarefas: ["plan", "atualizou a lista de tarefas"], definir_tarefas: ["plan", "montou a lista de tarefas"], abrir_tarefa: ["plan", "abriu uma tarefa"], concluir_tarefa: ["done", "concluiu uma tarefa"],
+    delegar: ["plan", "passou parte do trabalho a um especialista"], acionar_bancada: ["plan", "acionou uma bancada"],
+    perguntar: ["ask", "fez uma pergunta"], perguntar_usuario: ["ask", "fez uma pergunta"], usar_skill: ["read", "leu uma skill"],
+    ver_imagem: ["read", "olhou uma imagem"], capturar_tela: ["read", "capturou a tela"], mapa: ["search", "consultou o mapa do projeto"], memoria: ["read", "consultou a memória do projeto"],
+    entregar: ["done", "entregou o trabalho"], concluir_fase: ["done", "concluiu a fase"], ler_entrega: ["read", "leu uma entrega"], apresentar_artefato: ["write", "apresentou um artefato"],
+    registrar_suposicao: ["plan", "anotou uma suposição"], relatar_parecer: ["done", "deu o parecer"], responder_parecer: ["done", "respondeu ao parecer"], listar_duvidas: ["read", "conferiu as dúvidas"],
+    definir_plataformas: ["plan", "definiu as plataformas"], definir_infraestrutura: ["plan", "definiu a infraestrutura"] };
+  /* a mesma ação no infinitivo, para a que foi bloqueada ("tentou escrever", nunca "escreveu … · negado") */
+  const TRY = { read_file: "ler", list_dir: "listar", write_file: "escrever", edit_file: "editar", bash: "rodar", rodar_comando: "rodar" };
+  /* evento "tool" do núcleo ({ name, status, path, cmd, out, ms }) → linha de ação; who = { name, role } de quem fez;
+     ctx.soLeitura: a pasta do projeto está em modo só leitura (o motivo provável de um bloqueio) */
+  function toolLine(e, who, ctx) {
+    const v = TOOL[e.name] || ["run", "usou a ferramenta " + String(e.name || "").replace(/_/g, " ")], role = who && who.role, c = role && ROLE[role] ? ROLE[role][1] : null;
     const o = { k: v[0], verb: v[1], who: who ? who.name : "", color: c && c !== "ink" ? c : null };
     if (e.name === "bash") o.code = e.cmd || "um comando";
-    else if (e.path) { o.obj = e.path; if (e.name !== "list_dir") o.open = "f:" + e.path; }
-    else if (e.name === "list_dir") o.obj = "a pasta do projeto";
+    else if (e.name === "list_dir" && /^\.?\/?$/.test(String(e.path || "").trim())) o.obj = "a pasta do projeto";   // "", "." e "./" são a raiz
+    else if (e.path) { o.obj = e.path; if (e.name !== "list_dir" && e.status !== "denied" && e.status !== "error") o.open = "f:" + e.path; }   // o que não foi gravado nem lido não vira link
     if (e.status === "error") { o.k = "error"; if (e.out) o.out = e.out; else o.tail = "· falhou"; }
-    else if (e.status === "denied") { o.k = "denied"; o.tail = "· negado"; }
+    else if (e.status === "denied") {
+      o.k = "denied"; o.color = null;
+      if (TRY[e.name]) o.verb = "tentou " + TRY[e.name];
+      o.why = ctx && ctx.soLeitura ? "(bloqueado: pasta só leitura)" : "(bloqueado)";
+    }
     if (e.ms >= 1000) o.time = Math.round(e.ms / 1000) + " s";
     return o;
   }
 
-  g.ChatEls = { entHTML: ent, line, trail, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
+  g.ChatEls = { entHTML: ent, line, trail, blockedHTML, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
 })(window);

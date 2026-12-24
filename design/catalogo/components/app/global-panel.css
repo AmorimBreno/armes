@@ -99,3 +99,19 @@
 .gp-pend__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-12); }
 .gp-pend__tag { padding: 1px 6px; border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink-2); font-size: 11px; font-weight: 500; }
 .gp-pend__tx { font-size: var(--fs-12); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* janela larga: o painel do Armes empurra a tela em vez de cobri-la (o botão Enviar do chat do projeto continua à vista).
+   O painel da direita do projeto segue a largura que sobra (chat-view.js mede a tela): fica ao lado do chat enquanto o chat
+   tem 420 px ou mais; sem esse espaço, fecha sozinho e reabre quando o espaço voltar (o chat do projeto nunca some). */
+.app { --gp-w: min(420px, calc(100vw - 2 * var(--s-4))); }
+.gp { width: var(--gp-w); }
+@media (min-width: 1100px) {
+  .app.gp-on .gp { top: var(--sb-gap, var(--s-4)); right: var(--sb-gap, var(--s-4)); bottom: var(--sb-gap, var(--s-4)); }
+  .has-wc .app.gp-on .gp { top: 68px; }
+  .app.gp-on:not(.has-sb) > .screen { right: calc(var(--gp-w) + 2 * var(--s-4)); }
+  .app.has-sb.gp-on > .screen { right: calc(var(--gp-w) + 2 * var(--sb-gap)); }
+  .app > .screen { transition: right var(--dur-3) var(--ease-out); }
+  body .app.has-sb > .screen { transition: left var(--dur-3) var(--ease-out), right var(--dur-3) var(--ease-out); }
+  .has-wc .app.gp-on .screen .top { right: var(--s-4); }
+}
+@media (prefers-reduced-motion: reduce) { body .app > .screen, body .app.has-sb > .screen { transition: none; } }

@@ -1,12 +1,15 @@
 /* Armes · board-stacks.js: pilhas/pastas que espiam, abrem em leque e (opcional) arrastam.
    API: window.WStacks
      stack({ titulo, subtitulo, codigo, contagem, capa, itens:[{titulo,tipo:'imagem'|'nota'|'doc',arte:0..5, src?, alt?, legenda?}],
-             arrastavel, canto, id, escala, area?:()=>({l,t,r,b}) }) → elemento DOM (.ws-stack) com .wsOpen(), .wsClose(), .wsData,
+             arrastavel, canto, id, escala, area?:()=>({l,t,r,b}), tirar?, acoes?:[{id,rotulo,icone}] | ()=>[...] }) → elemento DOM (.ws-stack) com .wsOpen(), .wsClose(), .wsData,
              .wsUpdate({itens,contagem,subtitulo}) (contagem sobe com pulso) e .wsDrop(on, n) (alvo de soltar: abre, realça, aviso)
      fan(itens, { dir:-1|1, raio, estatico }) → elemento .ws-fan (para compor em páginas de estudo)
      art(n) → elemento de arte gerada · closeAll()
    Eventos (bubbles, no elemento da pilha): 'ws-open' {id,titulo,itens,contagem,modo:'leque',el},
      'ws-close' {id,el}, 'ws-enter' (botão "Abrir como whiteboard"), 'ws-item' (clique num item do leque),
+     'ws-out' {item,el,x,y} (com tirar: o item foi arrastado do leque e solto em x,y da janela; sem x,y veio do botão "Tirar da pasta" do teclado),
+     'ws-out-move' {x,y} ou {} (arrastando um item para fora; vazio ao terminar), 'ws-act' {id,acao} (botão de acoes),
+     'ws-drag' (começou a arrastar),
      'ws-move' {id,x,y} (ao soltar após arrastar). Esc fecha. */
 (function (g) {
   'use strict';
@@ -29,15 +32,52 @@
   const plural = (n) => n + (n === 1 ? ' item' : ' itens');
 
   /* ── item do leque ── */
-  function itemEl(it, i) {
-    const tipo = it.tipo || 'imagem';
-    const b = h('button', 'ws-fanitem ws-fanitem--' + tipo); b.type = 'button';
-    b.setAttribute('aria-label', (it.titulo || 'Item ' + (i + 1)));
+  function itemEl(it, i, tirar) {
+    const tipo = it.tipo || 'imagem', nome = it.titulo || 'Item ' + (i + 1);
+    /* com "tirar", o cartão vira uma caixa com dois botões irmãos (abrir e tirar): botão dentro de botão não é válido */
+    const b = h(tirar ? 'div' : 'button', 'ws-fanitem ws-fanitem--' + tipo); if (!tirar) b.type = 'button';
+    if (!tirar) b.setAttribute('aria-label', nome);
     const a = h('div', 'ws-fanitem__art');
     if (tipo === 'imagem') a.appendChild(pic(it, it.arte != null ? it.arte : i));
     if (tipo === 'nota') { a.appendChild(h('span', 'ws-line')); a.appendChild(h('span', 'ws-line')); a.appendChild(h('span', 'ws-line')); }
     b.appendChild(a); b.appendChild(h('span', 'ws-fanitem__cap', it.legenda || it.titulo || ''));
-    b.addEventListener('click', (e) => { e.stopPropagation(); b.dispatchEvent(new CustomEvent('ws-item', { bubbles: true, detail: { item: it, index: i } })); });
+    const abrir = (e) => { e.stopPropagation(); b.dispatchEvent(new CustomEvent('ws-item', { bubbles: true, detail: { item: it, index: i } })); };
+    if (!tirar) { b.addEventListener('click', abrir); return b; }
+    const ab = h('button', 'ws-fanitem__open'); ab.type = 'button'; ab.setAttribute('aria-label', nome); ab.addEventListener('click', abrir); b.appendChild(ab);
+    const out = h('button', 'ws-fanitem__out'); out.type = 'button'; out.title = 'Tirar da pasta'; out.setAttribute('aria-label', 'Tirar da pasta: ' + nome); out.insertAdjacentHTML('beforeend', icon('arrow-up-right', 14));
+    out.addEventListener('click', (e) => { e.stopPropagation(); b.dispatchEvent(new CustomEvent('ws-out', { bubbles: true, detail: { item: it, el: b } })); });
+    b.appendChild(out);
+    /* arrastar para fora: uma cópia segue o cursor por cima de tudo; soltar em cima da própria pasta, ou sem sair do lugar, desiste */
+    let foi = false;
+    ab.addEventListener('click', (e) => { if (foi) { foi = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    ab.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      foi = false;
+      const lay = b.closest('.ws-layer'), sx = e.clientX, sy = e.clientY, r0 = b.getBoundingClientRect(); if (!lay) return;
+      /* captura já no início: num arrasto rápido o primeiro movimento cai fora do cartão */
+      try { ab.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ }
+      let voo = null;
+      const manda = (d) => b.dispatchEvent(new CustomEvent('ws-out-move', { bubbles: true, detail: d }));
+      const dentro = (r, m) => m.clientX >= r.left && m.clientX <= r.right && m.clientY >= r.top && m.clientY <= r.bottom;
+      const mv = (m) => {
+        if (!voo) {
+          if (Math.hypot(m.clientX - sx, m.clientY - sy) < 6) return;
+          voo = b.cloneNode(true); voo.className += ' ws-fanitem--voo'; voo.setAttribute('aria-hidden', 'true'); voo.style.width = b.offsetWidth + 'px'; voo.style.height = b.offsetHeight + 'px';
+          lay.appendChild(voo); b.classList.add('is-lifted'); lay.classList.add('is-taking'); foi = true;
+        }
+        voo.style.left = m.clientX + 'px'; voo.style.top = m.clientY + 'px';
+        manda({ x: m.clientX, y: m.clientY });
+      };
+      const fim = (m, larga) => {
+        ab.removeEventListener('pointermove', mv); ab.removeEventListener('pointerup', up); ab.removeEventListener('pointercancel', cancela); document.removeEventListener('keydown', esc, true);
+        if (!voo) return; voo.remove(); b.classList.remove('is-lifted'); lay.classList.remove('is-taking'); manda({});
+        const pasta = lay.querySelector('.ws-ghost');
+        if (larga && lay.isConnected && !dentro(r0, m) && !(pasta && dentro(pasta.getBoundingClientRect(), m))) b.dispatchEvent(new CustomEvent('ws-out', { bubbles: true, detail: { item: it, el: b, x: m.clientX, y: m.clientY } }));
+      };
+      const up = (m) => fim(m, true), cancela = (m) => fim(m, false);
+      const esc = (k) => { if (k.key === 'Escape' && voo) { k.preventDefault(); k.stopImmediatePropagation(); fim(null, false); } };
+      ab.addEventListener('pointermove', mv); ab.addEventListener('pointerup', up); ab.addEventListener('pointercancel', cancela); document.addEventListener('keydown', esc, true);
+    });
     return b;
   }
 
@@ -63,7 +103,7 @@
     const step = Math.min(40, 240 / Math.max(1, mid));   /* até ~13 itens: 40 ms entre um e outro; com mais, a onda toda cabe em ~240 ms */
     el.wsMaxD = Math.round(mid * step);
     itens.forEach((it, i) => {
-      const b = itemEl(it, i);
+      const b = itemEl(it, i, o.tirar);
       b.style.setProperty('--tx', pos[i].x.toFixed(1) + 'px'); b.style.setProperty('--ty', pos[i].y.toFixed(1) + 'px');
       b.style.setProperty('--rot', pos[i].r.toFixed(1) + 'deg'); b.style.setProperty('--d', Math.round(Math.abs(i - mid) * step) + 'ms'); b.style.setProperty('--dc', Math.round((mid - Math.abs(i - mid)) * step) + 'ms');   /* abrir: do centro para fora; fechar: o mesmo caminho de volta */
       el.appendChild(b);
@@ -125,7 +165,8 @@
     let itens = o.itens || [], n = o.contagem != null ? o.contagem : itens.length;
     const el = h('div', 'ws-stack' + (o.canto ? ' ws-stack--curl' : ''));
     el.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('aria-haspopup', 'dialog'); el.setAttribute('aria-expanded', 'false');
-    el.setAttribute('aria-label', o.titulo + ', ' + plural(n) + (o.arrastavel ? '. Setas movem.' : ''));
+    const rotulo = () => el.setAttribute('aria-label', o.titulo + ', ' + plural(n) + (o.arrastavel ? '. Setas movem.' : ''));
+    rotulo();
     if (o.arrastavel) el.dataset.drag = '1';
     el.dataset.id = o.id; el.wsData = { id: o.id, titulo: o.titulo, itens, contagem: n };
 
@@ -163,7 +204,7 @@
       if (u.titulo != null) { o.titulo = u.titulo; titleEl.textContent = u.titulo; el.wsData.titulo = u.titulo; }
       if (u.codigo != null) { o.codigo = u.codigo; codeEl.textContent = u.codigo; codeEl.hidden = !u.codigo; }
       if (u.subtitulo != null) { subEl.textContent = u.subtitulo; subEl.hidden = !u.subtitulo; }
-      el.setAttribute('aria-label', o.titulo + ', ' + plural(n) + (o.arrastavel ? '. Setas movem.' : ''));
+      rotulo();
       buildPeeks();
       if (!reduce() && u.bump !== false) { tab.classList.remove('is-bump'); void tab.offsetWidth; tab.classList.add('is-bump'); }
     };
@@ -183,12 +224,15 @@
 
     function open() {
       if (layer) return; if (current && current !== el) current.wsClose(true);
+
       const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const up = cy > innerHeight * 0.48, dir = up ? -1 : 1;
       layer = h('div', 'ws-layer'); layer.setAttribute('role', 'dialog'); layer.setAttribute('aria-modal', 'true'); layer.setAttribute('aria-label', o.titulo + ': ' + plural(n));
+      /* o segundo clique de um duplo clique na pasta cai no véu ou num cartão que ainda está saindo dela: não conta */
+      const t0 = Date.now(); layer.addEventListener('click', (e) => { const d = Date.now() - t0; if (e.detail > 0 && (d < 400 || (e.detail > 1 && d < 1000))) { e.stopPropagation(); e.preventDefault(); } }, true);
       const scrim = h('div', 'ws-scrim'); scrim.addEventListener('click', () => close()); layer.appendChild(scrim);
 
-      const f = fan(itens, { dir, raio: Math.max(150, Math.min(220, innerHeight * 0.26)) });
+      const f = fan(itens, { dir, raio: Math.max(150, Math.min(220, innerHeight * 0.26)), tirar: !!o.tirar });
       f.style.left = cx + 'px'; f.style.top = cy + 'px'; layer.appendChild(f);
       /* mantém os itens dentro da área livre (sem barra do topo, dock e chat aberto); muitos itens viram grade */
       const area = (typeof o.area === 'function' && o.area()) || { l: 16, t: 16, r: innerWidth - 16, b: innerHeight - 16 };
@@ -202,11 +246,21 @@
       layer.appendChild(ghost);
 
       const acts = h('div', 'ws-actions');
+      const extras = (typeof o.acoes === 'function' ? o.acoes() : o.acoes) || [];
       if (n === 0) acts.appendChild(h('span', 'ws-hint', 'Pasta vazia. Arraste itens para dentro dela.'));
-      else {
+      if (n > 0 || extras.length) {
         const btn = h('button', 'btn btn--primary'); btn.type = 'button'; btn.insertAdjacentHTML('beforeend', icon('expand', 18)); btn.appendChild(document.createTextNode('Abrir como whiteboard'));
         btn.addEventListener('click', () => { el.dispatchEvent(new CustomEvent('ws-enter', { bubbles: true, detail: detail({ modo: 'whiteboard' }) })); close(true); });
         acts.appendChild(btn);
+      }
+      if (extras.length) {
+        const grupo = h('div', 'ws-acts'); grupo.setAttribute('role', 'group'); grupo.setAttribute('aria-label', 'Ações da pasta');
+        extras.forEach((a) => {
+          const x = h('button', 'ws-act' + (a.perigo ? ' ws-act--danger' : '')); x.type = 'button'; x.title = a.rotulo; x.setAttribute('aria-label', a.rotulo); x.insertAdjacentHTML('beforeend', icon(a.icone, 18));
+          x.addEventListener('click', () => { close(true); el.dispatchEvent(new CustomEvent('ws-act', { bubbles: true, detail: { id: o.id, acao: a.id } })); });
+          grupo.appendChild(x);
+        });
+        acts.appendChild(grupo);
       }
       layer.appendChild(acts);
       document.body.appendChild(layer);
@@ -233,9 +287,10 @@
       el.dispatchEvent(new CustomEvent('ws-open', { bubbles: true, detail: detail({ modo: 'leque' }) }));
     }
     function trap(e) {
+      if (!layer) return;   /* já está fechando */
       const nav = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
       if (e.key !== 'Tab' && !(e.key in nav) && e.key !== 'Home' && e.key !== 'End') return;
-      const fs = Array.from(layer.querySelectorAll('button')); if (!fs.length) { e.preventDefault(); return; }
+      const fs = Array.from(layer.querySelectorAll(e.key === 'Tab' ? 'button' : 'button:not(.ws-fanitem__out)')); if (!fs.length) { e.preventDefault(); return; }
       const a = fs[0], z = fs[fs.length - 1];
       if (e.key === 'Tab') {
         if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
@@ -248,7 +303,7 @@
       const j = e.key === 'Home' ? 0 : e.key === 'End' ? fs.length - 1 : (i + nav[e.key] + fs.length) % fs.length;
       fs[j].focus({ preventScroll: true });
     }
-    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
+    function onKey(e) { if (e.key === 'Escape' && !(layer && layer.classList.contains('is-taking'))) { e.preventDefault(); e.stopPropagation(); close(); } }
     function close(quick) {
       if (!layer) return; const L = layer; layer = null; current = null;
       document.removeEventListener('keydown', onKey, true);
@@ -282,7 +337,7 @@
         const mv = (m) => {
           const dx = m.clientX - sx, dy = m.clientY - sy;
           if (!on && Math.hypot(dx, dy) < 4) return;
-          if (!on) { on = true; el.classList.add('is-drag'); try { el.setPointerCapture(e.pointerId); } catch (x) {} }
+          if (!on) { on = true; el.classList.add('is-drag'); el.dispatchEvent(new CustomEvent('ws-drag', { bubbles: true, detail: { id: o.id } })); try { el.setPointerCapture(e.pointerId); } catch (x) {} }
           const k = o.escala ? o.escala() : 1; setPos(bx + dx / k, by + dy / k);
         };
         const up = () => {

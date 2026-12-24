@@ -76,6 +76,8 @@ export interface CartaoProjeto {
   rodando: number;
   pendencias: number;
   custo: number;
+  /** projeto de chat simples (modo conversa): o estado é o do chat, não o das bancadas */
+  conversa?: { ocupada: boolean; tarefas: number; feitas: number; especialistas: number };
 }
 
 type GlobalEvent = Record<string, unknown> & { type: string; seq?: number };
@@ -97,6 +99,18 @@ const temPalavra = (texto: string, palavra: string) =>
   !!palavra && new RegExp(`(^|[^a-z0-9])${palavra.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texto);
 const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
+const pendTxt = (n: number) => (n ? `; ${n} ${n === 1 ? "pendência" : "pendências"}` : "");
+/** Estado de um projeto em uma linha: chat simples pelo chat (ocupado ou parado, tarefas); bancadas pelas bancadas. */
+function linhaDeEstado(x: CartaoProjeto): string {
+  const c = x.conversa;
+  if (c) {
+    const tarefas = c.tarefas ? `; ${c.feitas} de ${c.tarefas} ${c.tarefas === 1 ? "tarefa feita" : "tarefas feitas"}` : "";
+    const esp = c.especialistas ? `; ${c.especialistas} ${c.especialistas === 1 ? "especialista trabalhando" : "especialistas trabalhando"}` : "";
+    return `${c.ocupada ? "o chefe está trabalhando agora" : x.pendencias ? "aguardando você" : "parado, esperando um pedido"}${tarefas}${esp}${pendTxt(x.pendencias)}`;
+  }
+  const benches = x.bancadas ? `; ${x.bancadas} ${x.bancadas === 1 ? "bancada" : "bancadas"}${x.rodando ? `, ${x.rodando} rodando` : ""}` : "";
+  return `${STATUS_TXT[x.status] ?? x.status}${benches}${pendTxt(x.pendencias)}`;
+}
 
 export class GlobalChat {
   private listeners = new Set<(e: GlobalEvent) => void>();
@@ -263,12 +277,11 @@ export class GlobalChat {
     return list;
   }
 
-  private textoDaLista(): string {
+  /** `comId`: o modelo precisa do id para chamar as ferramentas; a resposta do modo demo vai direto para a pessoa. */
+  private textoDaLista(comId = true): string {
     const c = this.p.cartao().filter((x) => !x.arquivado);
     if (!c.length) return "Nenhum projeto ainda.";
-    return c
-      .map((x) => `- ${x.nome} (${x.id}): ${STATUS_TXT[x.status] ?? x.status}; ${x.bancadas} bancadas${x.rodando ? `, ${x.rodando} rodando` : ""}${x.pendencias ? `; ${x.pendencias} ${x.pendencias === 1 ? "pendência" : "pendências"}` : ""}; ${usd(x.custo)}. Chefe: ${x.chefe}.`)
-      .join("\n");
+    return c.map((x) => `- ${comId ? `${x.nome} (${x.id})` : x.nome}: ${linhaDeEstado(x)}; ${usd(x.custo)}.`).join("\n");
   }
 
   private textoDosCustos(): string {
@@ -338,7 +351,7 @@ export class GlobalChat {
   send(text: unknown) {
     if (typeof text !== "string" || !text.trim()) throw this.p.erro("informe o texto da mensagem (text)");
     if (text.length > MAX_TEXT) throw this.p.erro(`mensagem longa demais (máximo ${MAX_TEXT} caracteres)`, 413);
-    if (this.busy) throw this.p.erro("o chat global ainda está respondendo: espere ou pare (POST /api/global/stop)", 409);
+    if (this.busy) throw this.p.erro("O Armes ainda está respondendo. Espere ou clique em Parar.", 409);
     const t = text.trim();
     this.salvar({ id: randomUUID(), from: "me", t, ts: this.p.now() });
     this.setBusy(true);
@@ -437,7 +450,7 @@ export class GlobalChat {
     } else if (r) {
       out = await tools.get("consultar_chefe")!.run({ projeto: r.id, pergunta: text });
     } else {
-      const lista = await tools.get("listar_projetos")!.run({});
+      const lista = this.textoDaLista(false);
       out = `Sou o chat global: fico fora dos projetos e consulto os chefes de cada um. ${lista === "Nenhum projeto ainda." ? "Ainda não há projetos." : `Projetos agora:\n${lista}\n\nPergunte por um projeto pelo nome para eu consultar o chefe dele.`}`;
     }
     this.salvar({ id: randomUUID(), from: "ai", t: out, ts: this.p.now() });

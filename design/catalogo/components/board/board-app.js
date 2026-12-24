@@ -102,7 +102,7 @@
   }
 
   let MOUNTS = 0;
-  const BLOBS = new Map();   /* endereços blob: das imagens importadas (endereço -> projeto): revogados quando nenhuma peça os usa mais */
+  const BLOBS = new Map();   /* endereços blob: das imagens importadas (endereço -> arquivo; core-link.js lê o arquivo daqui para gravar a imagem na pasta do projeto): revogados quando nenhuma peça os usa mais */
   let CLIP = null;   /* área de transferência do quadro (Ctrl+C / Ctrl+X): vale entre quadros e projetos */
   function ensureSprite() {
     if (document.getElementById('ba-sprite')) return;
@@ -185,7 +185,7 @@
   /* foto com src: o leque e a face da pasta mostram a imagem de verdade (src, alt e legenda seguem junto); sem src, a arte gerada de sempre */
   const stackItem = (it) => {
     const photo = it.kind === 'photo', src = photo && typeof it.spec.src === 'string' ? it.spec.src : '';
-    return { titulo: it.title, tipo: photo ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: photo && it.spec.kind ? ARTE[it.spec.kind] : undefined, src: src || undefined, alt: src ? (it.spec.alt || '') : undefined, ratio: src && it.spec.ratio > 0 ? it.spec.ratio : undefined, legenda: src && !it.spec.title ? fileCaption(src) : undefined };
+    return { id: it.id, titulo: it.title, tipo: photo ? 'imagem' : it.kind === 'note' ? 'nota' : 'doc', arte: photo && it.spec.kind ? ARTE[it.spec.kind] : undefined, src: src || undefined, alt: src ? (it.spec.alt || '') : undefined, ratio: src && it.spec.ratio > 0 ? it.spec.ratio : undefined, legenda: src && !it.spec.title ? fileCaption(src) : undefined };
   };
   const hit = (ax, ay, aw, ah, bx, by, bw, bh, g) => ax < bx + bw + g && bx < ax + aw + g && ay < by + bh + g && by < ay + ah + g;
 
@@ -309,8 +309,8 @@
       return { x: s.pan.x + (m.l + SLOTS[k][0] * aw + (k % 3) * 18) / z, y: s.pan.y + (m.t + SLOTS[k][1] * ah + (k % 4) * 14) / z };
     };
     s.pack = () => {
-      const r = s.vpSize(), colW = Math.round(180 * winZoom()), cols = Math.max(1, Math.min(s.items.length, Math.floor((r.w - 40) / colW))), hs = new Array(cols).fill(32);
-      const x0 = Math.max(12, (r.w - cols * colW) / 2);
+      const L = inset() / s.z, r = { w: s.vpSize().w - L }, colW = Math.round(180 * winZoom()), cols = Math.max(1, Math.min(s.items.length, Math.floor((r.w - 40) / colW))), hs = new Array(cols).fill(32);
+      const x0 = L + Math.max(12, (r.w - cols * colW) / 2);   /* na área livre ao lado do chat aberto */
       s.items.forEach((it) => {
         const c = hs.indexOf(Math.min.apply(null, hs));
         it.x = x0 + c * colW + (colW - it.w) / 2; it.y = hs[c]; it.packed = true; hs[c] += it.h + 28;
@@ -414,14 +414,17 @@
     const b = (a, ic, l, x) => { x = x || {}; return '<button class="bf-sa__b' + (x.cls || '') + '" data-a="' + a + '" type="button" aria-label="' + (x.aria || l) + '"' + (x.title ? ' title="' + x.title + '"' : '') + (x.attrs || '') + '>' + ico(ic, 18) + '<span class="bf-sa__l">' + l + '</span></button>'; };
     let g1 = '', g2 = '', g3 = '';
     if (c.open) g1 += b('open', 'expand', 'Abrir', { title: 'Abrir (Enter)' });
+    if (c.link) g1 += b('link', 'link', 'Abrir link', { title: 'Abrir no navegador' });
     if (c.view) g1 += b('view', 'expand', 'Ver', { aria: 'Ver em tamanho grande', title: 'Ver em tamanho grande (Enter)' });
     if (c.page) g1 += b('edit', 'text', 'Editar', { aria: 'Editar anotação', title: 'Editar anotação (Enter)' });
     if (c.edit) g1 += b('edit', 'text', 'Editar texto', { title: 'Editar texto (F2)', attrs: ' aria-pressed="' + !!c.editing + '"' });
-    if (c.rename) g1 += b('rename', 'text', 'Renomear', { title: 'Renomear a pasta e o código (F2)' });
+    if (c.rename) g1 += b('rename', 'text', 'Renomear', { title: c.photo ? 'Mudar o nome da imagem (F2)' : 'Renomear a pasta (F2)' });
     if (c.editing && c.lines) g1 += b('addline', 'plus', 'Linha +', { aria: 'Adicionar linha' }) + b('rmline', 'minus', 'Linha −', { aria: 'Remover linha' });
     if (c.editing && c.edit) g1 += b('hl', 'brush', 'Destaque', { aria: 'Marca-texto na seleção', title: 'Marca-texto na seleção' });
-    if (c.cards) g2 += b('folder', 'folder', 'Pasta', { aria: 'Pasta: guardar a seleção numa pasta nova', title: 'Guardar a seleção numa pasta nova' }) +
-      '<span class="bf-sa__mw"><button class="bf-sa__b" data-a="move" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mover para pasta" title="Mover para uma pasta existente">' + ico('arrow-up-right', 18) + '<span class="bf-sa__l">Mover para pasta…</span></button><div class="bf-sa__menu" role="menu" aria-label="Pastas"></div></span>';
+    if (c.out) g2 += b('out', 'arrow-up-right', 'Tirar da pasta', { title: 'Levar de volta para o quadro' });
+    if (c.ungroup) g2 += b('ungroup', 'layout', 'Soltar itens', { title: 'Desfazer a pasta: os itens voltam para o quadro' });
+    if (c.cards) g2 += b('folder', 'folder', 'Pasta', { aria: 'Pasta: guardar a seleção numa pasta nova', title: 'Guardar a seleção numa pasta nova' });
+    if (c.move) g2 += '<span class="bf-sa__mw"><button class="bf-sa__b" data-a="move" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mover para pasta" title="Mover para uma pasta existente">' + ico(c.out ? 'folder' : 'arrow-up-right', 18) + '<span class="bf-sa__l">' + (c.out ? 'Outra pasta…' : 'Mover para pasta…') + '</span></button><div class="bf-sa__menu" role="menu" aria-label="Pastas"></div></span>';
     if (c.dup) g3 += b('dup', 'copy', 'Duplicar', { title: 'Duplicar (Ctrl+D)' });
     g3 += b('del', 'trash', 'Apagar', { cls: ' bf-sa__b--danger', title: 'Apagar (Delete)' });
     return '<span class="bf-sa__count">' + esc(c.label || '') + '</span>' + [g1, g2, g3].filter(Boolean).join('<i class="bf-sa__sep"></i>');
@@ -519,7 +522,7 @@
       '<div class="bf-map" data-id="map" hidden aria-hidden="true"></div>' +
       '<button class="bf-handle" data-id="handle" type="button" aria-label="Redimensionar o item: setas mudam a largura"></button>' +
       '<nav class="bf-crumbs" data-id="crumbs" aria-label="Caminho do quadro" hidden><button type="button" class="bf-back" aria-label="Voltar para o quadro" title="Voltar (Esc)">' + ico('chevron-left', 18) + 'Voltar</button>' +
-      '<button type="button" class="bf-crumb" data-id="cr-root">Início</button><span class="bf-sep" aria-hidden="true">' + ico('chevron-right', 16) + '</span><span class="bf-crumb is-cur" data-id="cr-cur" aria-current="page"></span></nav>' +
+      '<button type="button" class="bf-crumb" data-id="cr-root">Início</button><span class="bf-sep" aria-hidden="true">' + ico('chevron-right', 16) + '</span><button type="button" class="bf-crumb is-cur" data-id="cr-cur" aria-current="page" title="Renomear a pasta"></button></nav>' +
       '<div class="bf-sa" data-id="bar" role="toolbar" aria-label="Ações para os itens selecionados"></div>' +
       '<div class="bf-toast" data-id="toast" role="status"></div><p class="bf-sr" data-id="live" role="status" aria-live="polite"></p>';
 
@@ -559,21 +562,30 @@
     }
     function say(text, tag) { if (opts.onEvent) opts.onEvent(text, tag === 'prop' ? 'prop' : 'mock'); }
     let toastT = 0;
-    function flash(t) { toast.textContent = t; toast.classList.add('is-on'); unlater(toastT); toastT = later(() => toast.classList.remove('is-on'), 2600); $('[data-id="live"]').textContent = t; }
+    /* desfaz: o comando recém-feito; o aviso ganha o botão "Desfazer" e some se outra ação entrar no histórico */
+    let toastCmd = null;
+    function flash(t, desfaz) {
+      toast.textContent = t; toast.classList.add('is-on'); toastCmd = desfaz || null; toast.classList.toggle('has-act', !!desfaz);
+      if (desfaz) { const b = mk('button', 'bf-toast__b', 'Desfazer'); b.type = 'button'; b.addEventListener('click', () => { const ok = toastCmd && hist.u[hist.u.length - 1] === toastCmd; toastOff(); if (ok) undo(); }); toast.appendChild(b); }
+      unlater(toastT); toastT = later(toastOff, desfaz ? 7000 : 2600); $('[data-id="live"]').textContent = t; }
 
     /* ════════ Histórico (desfazer / refazer) ════════
        Uma pilha por cena: o quadro e cada visita a uma pasta têm a sua; ao voltar da pasta a pilha do quadro continua de onde parou. */
     const histRoot = { u: [], r: [] };
     let hist = histRoot;
     function histUI() { $('[data-z="undo"]', viewEl).disabled = !hist.u.length; $('[data-z="redo"]', viewEl).disabled = !hist.r.length; }
-    function pushCmd(c) { saveSoon(); hist.u.push(c); if (hist.u.length > 100) hist.u.shift(); hist.r.length = 0; histUI(); }
+    const toastOff = () => { toast.classList.remove('is-on'); toastCmd = null; };
+    /* c.raiz: feito de dentro de uma pasta mas muda também o quadro (tirar da pasta, mover para outra, renomear); fica nas duas pilhas, para ainda dar para desfazer depois de sair */
+    function raizTira(c) { if (c.raiz && hist !== histRoot) { const k = histRoot.u.lastIndexOf(c); if (k > -1) histRoot.u.splice(k, 1); } }
+    function raizPoe(c) { if (c.raiz && hist !== histRoot) { histRoot.u.push(c); if (histRoot.u.length > 100) histRoot.u.shift(); histRoot.r.length = 0; } }
+    function pushCmd(c) { saveSoon(); if (toastCmd) toastOff(); raizPoe(c); hist.u.push(c); if (hist.u.length > 100) hist.u.shift(); hist.r.length = 0; histUI(); }
     function histUse(h) { hist = h; histUI(); }
-    function undo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.u.pop(); if (!c) { flash('Nada para desfazer.'); return; } try { c.undo(); } catch (err) { console.error(err); } hist.r.push(c); histUI(); say('desfazer', 'prop'); afterHist(); }
-    function redo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.r.pop(); if (!c) { flash('Nada para refazer.'); return; } try { c.redo(); } catch (err) { console.error(err); } hist.u.push(c); histUI(); say('refazer', 'prop'); afterHist(); }
+    function undo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.u.pop(); if (!c) { flash('Nada para desfazer.'); return; } try { c.undo(); } catch (err) { console.error(err); } if (toastCmd) toastOff(); raizTira(c); hist.r.push(c); histUI(); say('desfazer', 'prop'); afterHist(); }
+    function redo() { if (pageEd || drag) return; if (fx) closeFx(true); if (editing) commitEdit(); if (fedit) commitFolderEdit(); flushMusts(); WStacks.closeAll(); fanOpen = false; const c = hist.r.pop(); if (!c) { flash('Nada para refazer.'); return; } try { c.redo(); } catch (err) { console.error(err); } raizPoe(c); hist.u.push(c); histUI(); say('refazer', 'prop'); afterHist(); }
     function afterHist() { changed(); sync(); schedMap(); }
 
     /* operações de cena usadas pelo histórico */
-    function addNow(sc, it) { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); sc.mount(it, { keep: true }); sc.touch(); }
+    function addNow(sc, it) { if (it.el) { killEl(it.el); it.el.remove(); } it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); sc.mount(it, { keep: true }); sc.touch(); }
     /* vários de uma vez (desfazer de apagar muitos): cria tudo e mede depois, uma leitura de layout só, em vez de uma por peça */
     function addMany(sc, list) { if (list.length < 2) { list.forEach((it) => addNow(sc, it)); return; } list.forEach((it) => { it.el = null; if (sc.items.indexOf(it) < 0) sc.items.push(it); }); sc.mountAll(list, {}); sc.touch(); }
     function dropNow(sc, list) { list.forEach((it) => { if (it.el) { killEl(it.el); it.el.remove(); } it.el = null; const k = sc.items.indexOf(it); if (k > -1) sc.items.splice(k, 1); }); sc.touch(); }
@@ -834,10 +846,15 @@
        A barra nunca cobre o chat aberto (à esquerda) nem passa por cima do painel de vista e do minimapa (à direita):
        1) sem espaço ao lado do painel de vista, ele fica compacto (sem a porcentagem);
        2) ainda sem espaço, painel e minimapa sobem para cima da barra e ela pode ir até a borda direita;
-       3) ainda sem espaço (janela muito estreita), os botões encolhem.
+       3) ainda sem espaço (janela muito estreita), os botões encolhem (40 px, depois 36 px);
+       4) ainda sem espaço (chat aberto num cartão estreito), a barra quebra em linhas iguais e cabe entre o chat e a borda direita;
+       5) se a faixa ao lado do chat fica estreita demais (menos de STACK_FREE: a barra viraria uma coluna e o painel de vista cairia sob o chat),
+          barra e painel de vista vão para a largura toda, embaixo, e o chat termina acima deles (--gc-bottom, variável do chat flutuante).
        Sem espaço para as propriedades à direita da barra, elas sobem para cima dela.
+       A dica de quadro vazio fica no meio da área livre ao lado do chat, não atrás dele.
        O chat é medido pelo DESTINO (offsetLeft + offsetWidth, que ignora o transform da animação): a barra sai da frente junto com a abertura do chat. */
     let dockL = 8, dockSeen = false;
+    const STACK_FREE = 260;
     const chatOpen = () => !!(chatEl && chatEl.isConnected && chatEl.classList.contains('is-open'));
     /* caixa do chat aberto em coordenadas do quadro, pelo DESTINO (offsets ignoram o transform da animação de entrada e saída) */
     function chatBox() {
@@ -863,31 +880,68 @@
     function layoutDock(instant) {
       if (dead || !win.clientWidth) return;
       const dock = $('[data-id="bt-dock"]'), W = win.clientWidth;
-      dock.classList.remove('is-tight');
+      dock.classList.remove('is-tight', 'is-tighter', 'is-wrap'); dock.style.width = ''; props.style.left = ''; props.style.maxWidth = ''; props.classList.remove('is-wrap');
       let cw = dock.offsetWidth;
       const btn = ($('.bt-btn', central) || {}).offsetWidth || 48, pad = parseFloat(getComputedStyle(props).paddingLeft) || 0;
       const propsW = 5 * (btn + 4) - 4 + 2 * pad;
-      let L = 16;
-      { const cb = chatBox(); if (cb) L = Math.max(16, cb.r + 16); }
+      let L = 16, stack = false;
+      const cbx = chatBox(); if (cbx) L = Math.max(16, cbx.r + 16);
+      { /* dica de quadro vazio: centro e largura da área livre (sem chat, volta ao CSS); estreita demais para o título, some */
+        const free = W - L - 16;
+        hint.style.left = cbx ? Math.round(L + free / 2) + 'px' : ''; hint.style.maxWidth = cbx ? Math.max(0, free) + 'px' : '';
+        hint.classList.toggle('is-narrow', !!cbx && free < 300);
+        hint.classList.toggle('is-tiny', !!cbx && free < 180);
+        if (cbx && free < STACK_FREE) { stack = true; L = 16; }   /* 5) a barra e o painel de vista ficam embaixo, na largura toda */
+      }
+      win.classList.toggle('is-stack', stack);
       const RF = W - 16, viewR = () => RF - Math.max(viewEl.offsetWidth, 168) - 16;
       dockL = L; viewEl.classList.remove('is-compact');
       let R = viewR(), raised = false;
       if (R - L < cw) { viewEl.classList.add('is-compact'); R = viewR(); }
-      if (R - L < cw) { viewEl.classList.remove('is-compact'); raised = true; R = RF; }
+      if (R - L < cw) { viewEl.classList.remove('is-compact'); raised = true; R = RF; if (RF - viewEl.offsetWidth < L) viewEl.classList.add('is-compact'); }
       if (R - L < cw) { dock.classList.add('is-tight'); cw = dock.offsetWidth; }
+      if (R - L < cw) { dock.classList.add('is-tighter'); cw = dock.offsetWidth; }
+      if (R - L < cw) {
+        /* quebra em linhas: o mínimo de linhas que cabe, com o mesmo número de botões em cada uma */
+        dock.classList.remove('is-tighter'); dock.classList.add('is-wrap');
+        const n = central.querySelectorAll('.bt-btn').length, b = ($('.bt-btn', central) || {}).offsetWidth || 40, cp = parseFloat(getComputedStyle(central).paddingLeft) || 0;
+        const step = b + 4, fit = Math.max(1, Math.floor((R - L - 2 * cp + 4) / step)), per = Math.ceil(n / Math.ceil(n / fit));
+        dock.style.width = Math.round(per * step - 4 + 2 * cp) + 'px'; cw = dock.offsetWidth;
+      }
       const need = cw + 14 + propsW, nat = (W - cw) / 2;
       let x0 = Math.max(nat, L), above = false;
       if (x0 + need > R) { if (R - L >= need) x0 = R - need; else { above = true; x0 = clamp(x0, L, Math.max(L, R - cw)); } }
       /* sobe o painel de vista e o minimapa até logo acima da barra */
       let lift = 0;
       if (raised) { const dcs = getComputedStyle(dock), vcs = getComputedStyle(viewEl); lift = Math.round(dock.offsetHeight + (parseFloat(dcs.bottom) || 0) - (parseFloat(vcs.bottom) || 0) + 12); }
+      props.classList.toggle('is-above', above);
+      /* propriedades em cima de uma barra estreita: não passam da borda direita nem entram sob o chat; sem largura, quebram em linhas.
+         Se elas ficam sob o painel de vista já erguido, ele (e o minimapa) sobe mais, só enquanto as propriedades aparecem (CSS :has). */
+      let liftP = 0;
+      if (above) {
+        const b2 = ($('.bt-btn', central) || {}).offsetWidth || btn; let pw = 5 * (b2 + 4) - 4 + 2 * pad, pl = x0, rows = 1;
+        if (x0 + pw > RF) {
+          pl = Math.max(L - 16, RF - pw); props.style.left = Math.round(pl - x0) + 'px';
+          if (RF - pl < pw) { props.classList.add('is-wrap'); props.style.maxWidth = Math.round(RF - pl) + 'px'; rows = Math.ceil(pw / (RF - pl)); pw = RF - pl; }
+        }
+        if (raised && pl + pw > RF - viewEl.offsetWidth) liftP = Math.round(rows * b2 + (rows - 1) * 4 + 2 * pad + 14);
+      }
       const dx = (x0 - nat).toFixed(1) + 'px';
       /* a 1ª medida (e o redimensionar da janela) aplica sem transição: a barra nasce no lugar, sem deslizar */
       const snap = instant === true || !dockSeen; dockSeen = true;
       if (snap) win.classList.add('is-snap');
-      dock.style.setProperty('--dx', dx); win.style.setProperty('--bf-lift', lift + 'px');
+      dock.style.setProperty('--dx', dx); win.style.setProperty('--bf-lift', lift + 'px'); win.style.setProperty('--bf-lift-p', liftP + 'px'); win.classList.toggle('is-raised', raised);
       if (snap) { void dock.offsetWidth; win.classList.remove('is-snap'); }
-      props.classList.toggle('is-above', above);
+      /* 5) chat empilhado: termina acima da barra, do painel de vista erguido e das propriedades (quando sobem) */
+      if (chatEl) {
+        if (stack) {
+          const db = parseFloat(getComputedStyle(dock).bottom) || 0; let used = db + dock.offsetHeight;
+          if (raised) used = Math.max(used, (parseFloat(getComputedStyle(viewEl).bottom) || 0) + lift + viewEl.offsetHeight);
+          if (above) used = Math.max(used, db + dock.offsetHeight + 14 + btn + 2 * pad);
+          const op = chatEl.offsetParent, ob = op ? op.getBoundingClientRect().bottom : win.getBoundingClientRect().bottom;
+          chatEl.style.setProperty('--gc-bottom', Math.round(used + 12 + ob - win.getBoundingClientRect().bottom) + 'px');
+        } else chatEl.style.removeProperty('--gc-bottom');
+      }
       if (openState) drawBlob();
     }
     /* o chat flutuante abre e fecha por classe: observa só ele (sem laço de tempo) e reacomoda a barra junto com a animação dele */
@@ -905,11 +959,11 @@
         later(() => { if (hostMo) { hostMo.disconnect(); hostMo = null; } }, 3000);
       };
       Promise.resolve().then(boot);
-      offs.push(() => { if (chatMo) chatMo.disconnect(); if (hostMo) hostMo.disconnect(); });
+      offs.push(() => { if (chatMo) chatMo.disconnect(); if (hostMo) hostMo.disconnect(); if (chatEl) chatEl.style.removeProperty('--gc-bottom'); });
     }
     const ro = new ResizeObserver(() => {
       if (openState && menuProp) { const c = cx(pbs[menuProp]); cb.jump(c); cm.jump(c); lastTarget = baseT = c; }
-      if (!dead) { layoutDock(true); drawBlob(); } bar.classList.toggle('is-compact', win.clientWidth < 980); schedBar(); schedMap();
+      if (!dead) { layoutDock(true); drawBlob(); } schedBar(); schedMap();
     }); ro.observe(stage); offs.push(() => ro.disconnect());
     if (window.WCal) offs.push(WCal.onChange(() => { if (!dead) refreshCals(); }));
 
@@ -1169,8 +1223,8 @@
       const key = (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); commitFolderEdit(); st.focus({ preventScroll: true }); } };
       const fout = () => later(() => { if (fedit && fedit.f === f && !st.contains(document.activeElement)) commitFolderEdit(); }, 0);
       const noOpen = (e) => { e.stopPropagation(); };
-      st.addEventListener('pointerdown', stop, true); st.addEventListener('keydown', key, true); st.addEventListener('click', noOpen, true); st.addEventListener('focusout', fout);
-      fedit = { f, nodes, before: { titulo: f.titulo, codigo: f.codigo }, off: () => { st.removeEventListener('pointerdown', stop, true); st.removeEventListener('keydown', key, true); st.removeEventListener('click', noOpen, true); st.removeEventListener('focusout', fout); } };
+      st.addEventListener('pointerdown', stop, true); st.addEventListener('keydown', key, true); st.addEventListener('click', noOpen, true); st.addEventListener('dblclick', noOpen, true); st.addEventListener('focusout', fout);
+      fedit = { f, nodes, before: { titulo: f.titulo, codigo: f.codigo }, off: () => { st.removeEventListener('pointerdown', stop, true); st.removeEventListener('keydown', key, true); st.removeEventListener('click', noOpen, true); st.removeEventListener('dblclick', noOpen, true); st.removeEventListener('focusout', fout); } };
       parts.title.focus(); const rg = document.createRange(); rg.selectNodeContents(parts.title); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg);
       barKey = ''; schedBar(); recompute('renomear');
     }
@@ -1178,10 +1232,32 @@
       if (!fedit) return; const { f, nodes, before, off } = fedit; fedit = null; off();
       const parts = f.el.wsParts; nodes.forEach((n) => { n.contentEditable = 'false'; n.removeAttribute('role'); n.removeAttribute('aria-label'); });
       const after = { titulo: parts.title.textContent.trim() || before.titulo, codigo: parts.code.textContent.trim() };
+      nameFolder(f, before, after);
+      barKey = ''; schedBar(); recompute('confirmar nome');
+    }
+    function nameFolder(f, before, after) {
       const set = (v) => { f.titulo = v.titulo; f.codigo = v.codigo; f.el.wsUpdate({ titulo: v.titulo, codigo: v.codigo, bump: false }); crumbsUpdate(); };
       set(after);
-      if (after.titulo !== before.titulo || after.codigo !== before.codigo) { pushCmd({ undo: () => set(before), redo: () => set(after) }); say('PUT /api/projects/:id/board · renomear ' + f.id, 'prop'); }
-      barKey = ''; schedBar(); recompute('confirmar nome');
+      if (after.titulo !== before.titulo || after.codigo !== before.codigo) { pushCmd({ raiz: true, undo: () => set(before), redo: () => set(after) }); say('PUT /api/projects/:id/board · renomear ' + f.id, 'prop'); }
+    }
+    /* campo de nome no lugar de um texto (o nome da pasta no caminho, o nome da foto na barra): Enter ou sair confirma, Esc desiste */
+    function nameField(host, valor, label, ok, fim) {
+      const i = mk('input', 'bf-name'); i.type = 'text'; i.value = valor; i.maxLength = 120; i.setAttribute('aria-label', label); let acabou = false;
+      const end = (salva) => { if (acabou) return; acabou = true; const v = i.value.trim(); i.remove(); if (salva && v && v !== valor) ok(v); fim(); };
+      i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end(e.key === 'Enter'); } });
+      i.addEventListener('blur', () => end(true));
+      host.appendChild(i); i.focus({ preventScroll: true }); i.select();
+    }
+    /* foto não tem texto no cartão: o nome (que aparece na pasta e no chat) muda por um campo na própria barra */
+    let ren = false;
+    function enterPhotoName(it) {
+      if (ren) return; if (editing) commitEdit(); if (fedit) commitFolderEdit(); closeMoveMenu();
+      ren = true; bar.classList.add('is-naming'); bar.textContent = '';
+      nameField(bar, it.title, 'Nome da imagem', (v) => {
+        const a = it.spec.title, set = (t) => { if (t == null) delete it.spec.title; else it.spec.title = t; it.title = titleOf(it); saveSoon(); emitSel(); };
+        set(v); pushCmd({ undo: () => set(a), redo: () => set(v) }); say('PUT /api/projects/:id/board · renomear ' + it.id, 'prop');
+      }, () => { ren = false; bar.classList.remove('is-naming'); barKey = ''; schedBar(); });
+      schedBar();
     }
     [R, S].forEach((c) => c.world.addEventListener('dblclick', (e) => {
       if (ST.tool !== 'select') return;
@@ -1530,7 +1606,8 @@
     }
     /* pastas */
     function stackFor(f) {
-      const st = WStacks.stack({ titulo: f.titulo, subtitulo: f.items.length ? plural(f.items.length, 'item', 'itens') : 'vazia', codigo: f.codigo, itens: f.items.map(stackItem), arrastavel: true, id: f.id, capa: f.capa, escala: () => R.z, area: fanArea });
+      const st = WStacks.stack({ titulo: f.titulo, subtitulo: subtitle(f), codigo: f.codigo, itens: f.items.map(stackItem), arrastavel: true, tirar: true,
+        acoes: () => [{ id: 'rename', rotulo: 'Renomear', icone: 'text' }].concat(f.items.length + (f.objs || []).length ? [{ id: 'ungroup', rotulo: 'Desfazer a pasta: os itens voltam para o quadro', icone: 'layout' }] : [], [{ id: 'dup', rotulo: 'Duplicar', icone: 'copy' }, { id: 'del', rotulo: 'Apagar a pasta', icone: 'trash', perigo: true }]), id: f.id, capa: f.capa, escala: () => R.z, area: fanArea });
       st.style.setProperty('--ws-w', f.sw + 'px'); st.style.left = f.bx + 'px'; st.style.top = f.by + 'px';
       if (f.tint) { st.dataset.tint = f.tint; st.style.setProperty('--ws-tint', cv(f.tint)); }
       return st;
@@ -1539,7 +1616,7 @@
       o = o || {};
       const n = ++folderN, sw = Math.round(176 * winZoom());
       const pos = o.at || R.spawnPos(sw, sw * 20 / 17);
-      const f = { id: 'pst-' + String(n).padStart(2, '0'), codigo: 'PST-' + String(n).padStart(2, '0'), titulo: o.titulo || 'Pasta ' + n, items: o.items || [], sw, bx: pos.x, by: pos.y, ox: 0, oy: 0, capa: n, el: null, tint: o.tint || null };
+      const f = { id: 'pst-' + String(n).padStart(2, '0'), codigo: 'PST-' + String(n).padStart(2, '0'), titulo: o.titulo || 'Pasta ' + n, items: o.items || [], objs: o.objs || [], sw, bx: pos.x, by: pos.y, ox: 0, oy: 0, capa: n, el: null, tint: o.tint || null };
       f.el = stackFor(f); f.el.classList.add('is-pop'); f.el.addEventListener('animationend', () => f.el.classList.remove('is-pop'), { once: true });
       world.appendChild(f.el); R.folders.push(f); R.touch();
       say('PUT /api/projects/:id/board · pasta ' + f.codigo, 'prop'); changed(); schedMap();
@@ -1549,10 +1626,17 @@
     function newFolderCmd() {
       const f = createFolder(); recompute('pasta');
       pushCmd({ undo: () => dropFolderNow(f), redo: () => addFolderNow(f) });
+      /* pasta nova já nasce com o nome em edição, como num gerenciador de arquivos */
+      R.clear(); f.el.classList.add('is-selected'); sync(); enterFolderEdit(f);
       return f;
     }
     const folderById = (id) => R.folders.find((f) => f.id === id);
-    const subtitle = (f) => (f.items.length ? plural(f.items.length, 'item', 'itens') : 'vazia');
+    function subtitle(f) { return f.items.length ? plural(f.items.length, 'item', 'itens') : (f.objs || []).length ? 'só desenhos' : 'vazia'; }
+    const refreshFolder = (f) => f.el.wsUpdate({ itens: f.items.map(stackItem), subtitulo: subtitle(f) });
+    /* desenhos (lápis e formas) como dados puros, e de volta para uma cena */
+    const serObj = (o) => ({ type: o.type, p: clone(o.p), g0: clone(o.g0), pts: o.pts ? clone(o.pts) : null, dx: o.dx, dy: o.dy });
+    function loadObj(c, so, off) { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(c, so.type, clone(so.p), g); o.dx = so.dx + (off ? off.x : 0); o.dy = so.dy + (off ? off.y : 0); renderObj(o); return o; }
+    const folderObjs = (f) => (scope === 'pasta' && curFolder === f ? S.objs.map(serObj) : f.objs || []);
 
     /* ════════ Baralho e voo para a pasta ════════ */
     function ensureLayer() { if (!layer) { layer = mk('div', 'bf-deck'); layer.setAttribute('aria-hidden', 'true'); win.appendChild(layer); } return layer; }
@@ -1615,6 +1699,8 @@
       let f = null;
       if (sc0 === R) R.folders.forEach((q) => { if (f || !q.el) return; const r = q.el.getBoundingClientRect(); if (e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12) f = q; });
       setTarget(f);
+      /* de dentro da pasta: soltar em cima do caminho (Voltar / Início) leva para o quadro */
+      if (sc0 === S) { const r = crumbs.getBoundingClientRect(), on = e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8; if (on !== !!drag.fora) { drag.fora = on; crumbs.classList.toggle('is-drop-target', on); if (on) $('[data-id="live"]').textContent = 'Soltar para tirar da pasta'; } }
     }
     function setTarget(f) {
       if (!drag || drag.target === f) return;
@@ -1629,6 +1715,11 @@
       if (d.target) d.target.el.wsDrop(false);
       if (d.deck) cancelAnimationFrame(d.deck.raf);
       vp.classList.remove('is-decking'); subvp.classList.remove('is-decking'); dgf.deck = 0; dgSync();
+      crumbs.classList.remove('is-drop-target');
+      if (d.fora && !cancelled) {
+        d.before.forEach(([q, x, y]) => { q.x = x; q.y = y; if (q.el) { q.el.style.left = x + 'px'; q.el.style.top = y + 'px'; q.el.classList.remove('is-deckout'); } });
+        dropLayer(); moveOut(curFolder, d.list, null); recompute('soltar'); return;
+      }
       if (d.target && !cancelled) intoFolder(sc0, d.target, d.list, d.deck ? d.deck.cards : null, d.deck && d.deck.badge, 'soltar');
       else if (d.deck) spread(d, cancelled ? 0 : e.clientX - d.sx, cancelled ? 0 : e.clientY - d.sy);
       else { moveCmd(d.list, d.before); say('PUT /api/projects/:id/board · mover ' + d.it.id, 'prop'); recompute('soltar'); schedBar(); schedMap(); }
@@ -1697,6 +1788,49 @@
       });
       recompute('voar');
     }
+    /* tira itens da pasta "de" e leva para outra pasta, ou para o quadro (para = null). Vale com a pasta aberta ou só pela prévia. */
+    function moveOut(de, its, para, ponto) {
+      its = its.filter((q) => de.items.indexOf(q) > -1); if (!its.length) return;
+      if (editing) commitEdit(); closeMoveMenu();
+      const aberta = () => scope === 'pasta' && curFolder === de;
+      const before = its.map((q) => [q, de.items.indexOf(q), q.x, q.y, !!q.packed]).sort((a, b) => a[1] - b[1]); let at = null;
+      const go = () => {
+        if (aberta()) dropNow(S, its); else its.forEach((q) => { q.el = null; const k = de.items.indexOf(q); if (k > -1) de.items.splice(k, 1); });
+        refreshFolder(de);
+        its.forEach((q) => { q.packed = false; });
+        if (para) { its.forEach((q) => { q.x = 0; q.y = 0; if (para.items.indexOf(q) < 0) para.items.push(q); }); refreshFolder(para); }
+        else if (at) { at.forEach(([q, x, y]) => { q.x = x; q.y = y; }); addMany(R, its); }
+        else { its.forEach((q) => { R.items.push(q); R.mount(q, { drop: true, at: ponto ? { x: ponto[0], y: ponto[1] } : null }); }); at = its.map((q) => [q, q.x, q.y]); }
+        R.touch(); changed(); sync(); schedMap();
+      };
+      const back = () => {
+        if (para) { its.forEach((q) => { const k = para.items.indexOf(q); if (k > -1) para.items.splice(k, 1); }); refreshFolder(para); } else dropNow(R, its);
+        before.forEach(([q, i, x, y, pk]) => { q.x = x; q.y = y; q.packed = pk; de.items.splice(Math.min(i, de.items.length), 0, q); if (aberta()) addNow(S, q); });
+        refreshFolder(de); changed(); sync(); schedMap();
+      };
+      go();
+      const cmd = { raiz: true, undo: back, redo: go }; pushCmd(cmd);
+      say('PUT /api/projects/:id/board · ' + plural(its.length, 'item', 'itens') + ' fora de ' + de.codigo, 'prop');
+      flash(plural(its.length, 'item', 'itens') + (para ? ' na pasta ' + para.titulo : ' de volta no quadro'), cmd);
+    }
+    /* desfaz a pasta: ela some e tudo o que tinha (itens e desenhos) volta para o quadro */
+    function ungroupFolder(f) {
+      if (!f || scope === 'pasta') return; if (fedit) commitFolderEdit();
+      const its = f.items.slice(), sos = (f.objs || []).slice(), before = its.map((q) => [q, q.x, q.y, !!q.packed]); let at = null, objs = null;
+      const go = () => {
+        dropFolderNow(f); f.items.length = 0; f.objs = []; its.forEach((q) => { q.packed = false; });
+        if (at) { at.forEach(([q, x, y]) => { q.x = x; q.y = y; }); addMany(R, its); }
+        else { its.forEach((q) => { q.el = null; R.items.push(q); R.mount(q, { drop: true }); }); at = its.map((q) => [q, q.x, q.y]); }
+        if (objs) objs.forEach((o) => addObjNow(R, o));
+        else { const bb = sos.length ? srcBox({ items: [], folders: [], objs: sos }) : null; objs = sos.map((so) => loadObj(R, so, { x: f.bx + f.ox - bb.l, y: f.by + f.oy - bb.t })); }
+        R.touch(); changed(); sync(); schedMap();
+      };
+      const back = () => { dropNow(R, its); objs.forEach((o) => dropObjNow(R, o)); before.forEach(([q, x, y, pk]) => { q.x = x; q.y = y; q.packed = pk; f.items.push(q); }); f.objs = sos.slice(); addFolderNow(f); refreshFolder(f); changed(); sync(); schedMap(); };
+      go(); its.forEach((q) => WCards.select(q.el, true)); sync();
+      const cmd = { undo: back, redo: go }; pushCmd(cmd);
+      flash('Pasta “' + f.titulo + '” desfeita: ' + (its.length ? plural(its.length, 'item', 'itens') : 'os desenhos') + ' no quadro', cmd);
+      say('PUT /api/projects/:id/board · desfazer ' + f.codigo, 'prop');
+    }
     function folderFromSelection(sel) {
       if (scope === 'pasta') return;
       sel = sel.filter((q) => q.el); if (!sel.length) return;
@@ -1707,7 +1841,7 @@
     }
 
     /* ════════ Barra de ações da seleção (padrão de selection-actions.html) ════════ */
-    let raf = 0, barKey = '';
+    let raf = 0, barKey = '', barFit = '';
     const mm = () => $('.bf-sa__menu', bar), mb = () => $('[data-a="move"]', bar);
     function selInfo() {
       const c = cur(), cards = c.selected().filter((q) => q.el), folders = c.selFolders(), obj = c.selObj;
@@ -1716,21 +1850,24 @@
     function barCfg(i) {
       const one = i.n === 1, kind = one ? (i.cards[0] ? i.cards[0].kind : i.folders[0] ? 'folder' : i.obj.type) : null;
       const label = one ? ({ folder: 'Pasta', pencil: 'Traço', shape: 'Forma' }[kind] || KIND[kind][0]) : i.n + ' selecionados';
-      return { label, open: one && (kind === 'diagram' || kind === 'cal'), edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page' && kind !== 'cal') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && !!i.folders[0], editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0 && scope === 'raiz', dup: true };
+      return { label, link: kind === 'copy' && !!linkOf(i.cards[0]), photo: kind === 'photo', out: scope === 'pasta' && i.cards.length > 0, move: i.cards.length > 0 && (scope === 'raiz' || R.folders.length > 1), ungroup: kind === 'folder' && i.folders[0].items.length + (i.folders[0].objs || []).length > 0, open: one && (kind === 'diagram' || kind === 'cal' || kind === 'folder'), edit: one && !!i.cards[0] && !!EDIT_SEL[kind], page: one && kind === 'page', view: (one && !!i.cards[0] && kind !== 'diagram' && kind !== 'page' && kind !== 'cal') || (i.n > 1 && !i.folders.length && !i.obj && isPhotos(i.cards)), rename: one && (kind === 'folder' || kind === 'photo'), editing: !!editing && one, lines: one && (kind === 'note' || kind === 'text'), cards: i.cards.length > 0 && scope === 'raiz', dup: true };
     }
     function placeBar() {
       raf = 0; if (dead) return; const i = selInfo();
       if (!i.n || drag || fanOpen || scopeSwitching || (fx && fx.kind === 'grid') || pageEd) { bar.classList.remove('is-on'); closeMoveMenu(); handle.classList.remove('is-on'); return; }
       const cfg = barCfg(i), key = JSON.stringify(cfg);
-      if (key !== barKey) { barKey = key; bar.innerHTML = barHTML(cfg); }
-      const wr = win.getBoundingClientRect(); let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+      const wr = win.getBoundingClientRect(), livre = Math.round(wr.width - leftInset() - 16);
+      if (key !== barKey && !ren) { barKey = key; bar.innerHTML = barHTML(cfg); barFit = ''; }
+      /* sem espaço ao lado do chat para os nomes, a barra fica só com os ícones (o nome continua na dica) */
+      if (barFit !== livre) { barFit = livre; bar.classList.remove('is-compact'); bar.classList.toggle('is-compact', wr.width < 980 || bar.offsetWidth > livre); }
+      let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
       const add = (k) => { l = Math.min(l, k.left); t = Math.min(t, k.top); r = Math.max(r, k.right); b = Math.max(b, k.bottom); };
       i.cards.forEach((q) => add(q.el.getBoundingClientRect())); i.folders.forEach((f) => add(f.el.getBoundingClientRect())); if (i.obj) add(i.obj.g.getBoundingClientRect());
       bar.classList.add('is-on'); const bw = bar.offsetWidth, bh = bar.offsetHeight;
       let x = (l + r) / 2 - wr.left - bw / 2, y = t - wr.top - bh - 16;
       const SAFE_TOP = 84; /* o topo do app (modo e custo) flutua sobre o quadro */
       if (y < SAFE_TOP) y = b - wr.top + 16;
-      x = clamp(x, 8, Math.max(8, wr.width - bw - 8)); y = clamp(y, 8, Math.max(8, wr.height - bh - 8));
+      x = Math.max(8, Math.min(Math.max(x, leftInset(), 8), wr.width - bw - 8));   /* nunca atrás do chat aberto */ y = clamp(y, 8, Math.max(8, wr.height - bh - 8));
       bar.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
       /* alça de tamanho: canto inferior direito do cartão único */
       if (i.n === 1 && i.cards[0] && !editing) { const k = i.cards[0].el.getBoundingClientRect(); handle.style.transform = 'translate(' + (k.right - wr.left).toFixed(1) + 'px,' + (k.bottom - wr.top).toFixed(1) + 'px)'; handle.classList.add('is-on'); }
@@ -1740,7 +1877,7 @@
     let scopeSwitching = false;
     function closeMoveMenu() { const m = mm(); if (!m || !m.classList.contains('is-on')) return; m.classList.remove('is-on'); mb().setAttribute('aria-expanded', 'false'); }
     function openMoveMenu() {
-      const m = mm(), fs = R.folders;
+      const m = mm(), fs = R.folders.filter((f) => f !== curFolder);
       m.innerHTML = fs.length ? '<div class="hd">Guardar em</div>' + fs.map((f) => '<button role="menuitem" type="button" data-f="' + f.id + '">' + esc(f.titulo) + '<small>' + plural(f.items.length, 'item', 'itens') + '</small></button>').join('')
         : '<div class="hd">Nenhuma pasta ainda. Use Pasta para criar uma.</div>';
       const bt = bar.getBoundingClientRect(), wr = win.getBoundingClientRect();
@@ -1753,7 +1890,8 @@
       if (mi) {
         const f = folderById(mi.dataset.f), c = cur(), sel = c.selected();
         closeMoveMenu(); const m = mb(); if (m) m.focus({ preventScroll: true });
-        if (f && sel.length) { say('barra da seleção: Mover para ' + f.codigo, 'mock'); intoFolder(c, f, sel, null, null, 'mover'); }
+        if (f && sel.length && scope === 'pasta') moveOut(curFolder, sel, f);
+        else if (f && sel.length) { say('barra da seleção: Mover para ' + f.codigo, 'mock'); intoFolder(c, f, sel, null, null, 'mover'); }
         return;
       }
       const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, i = selInfo();
@@ -1761,10 +1899,13 @@
       else if (a === 'move') { mm().classList.contains('is-on') ? closeMoveMenu() : openMoveMenu(); }
       else if (a === 'del') deleteSel();
       else if (a === 'dup') dupSel();
-      else if (a === 'open') { if (i.cards[0]) { if (i.cards[0].kind === 'cal') openCal(i.cards[0]); else openDiagram(i.cards[0]); } }
+      else if (a === 'out') moveOut(curFolder, i.cards, null);
+      else if (a === 'ungroup') ungroupFolder(i.folders[0]);
+      else if (a === 'link') openUrl(i.cards[0]);
+      else if (a === 'open') { if (i.folders[0]) i.folders[0].el.wsOpen(); else if (i.cards[0]) { if (i.cards[0].kind === 'cal') openCal(i.cards[0]); else openDiagram(i.cards[0]); } }
       else if (a === 'view') { if (i.cards.length > 1) openGrid(i.cards); else if (i.cards[0]) openFocus(i.cards[0]); }
       else if (a === 'edit') { if (i.cards[0] && i.cards[0].kind === 'page') openPage(i.cards[0]); else if (editing) commitEdit(); else if (i.cards[0]) enterEdit(i.cards[0]); }
-      else if (a === 'rename') { if (i.folders[0]) enterFolderEdit(i.folders[0]); }
+      else if (a === 'rename') { if (i.folders[0]) enterFolderEdit(i.folders[0]); else if (i.cards[0]) enterPhotoName(i.cards[0]); }
       else if (a === 'addline') lineOp(true);
       else if (a === 'rmline') lineOp(false);
       else if (a === 'hl') toggleHighlight();
@@ -1792,7 +1933,8 @@
       const add = () => { addMany(c, cards); fs.forEach(addFolderNow); if (ob) addObjNow(c, ob, obAt); dgs.forEach((id) => dismissed.delete(id)); changed(); sync(); schedMap(); };
       cards.forEach((it) => it.el.classList.add('is-leaving'));
       if (cards.length) wait(rm, 220); else rm();
-      pushCmd({ undo: add, redo: rm });
+      const cmd = { undo: add, redo: rm }; pushCmd(cmd);
+      if (fs.length) { const k = fs.reduce((a, f) => a + f.items.length, 0); flash((fs.length === 1 ? 'Pasta “' + fs[0].titulo + '” apagada' : fs.length + ' pastas apagadas') + (k ? ' com ' + plural(k, 'item', 'itens') : ''), cmd); }
       say('PUT /api/projects/:id/board · excluir ' + plural(i.n, 'item', 'itens'), 'prop'); recompute('apagar');
     }
     /* copiar, colar e duplicar: a seleção vira dados puros (CLIP) e cada colagem cria cópias novas, num só passo do histórico */
@@ -1800,7 +1942,7 @@
     function srcOf(i) {
       return {
         items: i.cards.map(serQ),
-        folders: i.folders.map((f) => ({ titulo: f.titulo, tint: f.tint, sw: f.sw, x: f.bx + f.ox, y: f.by + f.oy, items: f.items.map(serQ) })),
+        folders: i.folders.map((f) => ({ titulo: f.titulo, tint: f.tint, sw: f.sw, x: f.bx + f.ox, y: f.by + f.oy, items: f.items.map(serQ), objs: clone(f.objs || []) })),
         objs: i.obj ? [{ type: i.obj.type, p: clone(i.obj.p), g0: clone(i.obj.g0), pts: i.obj.pts ? clone(i.obj.pts) : null, dx: i.obj.dx, dy: i.obj.dy }] : [],
       };
     }
@@ -1822,7 +1964,7 @@
       src.items.forEach((q) => { if (q.kind !== 'cal') cards.push(mkCopy(q)); });
       cards.forEach((k) => { c.items.push(k); c.mount(k, { keep: true, drop: true }); WCards.select(k.el, true); });
       if (c === R) src.folders.forEach((sf) => {
-        const f = createFolder({ titulo: sf.titulo + ' (cópia)', tint: sf.tint, items: sf.items.filter((q) => q.kind !== 'cal').map((q) => { const k = mkCopy(q); k.x = 0; k.y = 0; k.packed = false; return k; }), at: { x: sf.x + off.x, y: sf.y + off.y } });
+        const f = createFolder({ titulo: sf.titulo + ' (cópia)', tint: sf.tint, objs: clone(sf.objs || []), items: sf.items.filter((q) => q.kind !== 'cal').map((q) => { const k = mkCopy(q); k.x = 0; k.y = 0; k.packed = false; return k; }), at: { x: sf.x + off.x, y: sf.y + off.y } });
         f.el.classList.add('is-selected'); folders.push(f);
       });
       src.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(c, so.type, clone(so.p), g); o.dx = so.dx + off.x; o.dy = so.dy + off.y; renderObj(o); objs.push(o); });
@@ -1871,7 +2013,7 @@
       pushCmd({ undo: () => { dropNow(c, its); changed(); sync(); }, redo: () => { addMany(c, its); changed(); sync(); } });
       say('PUT /api/projects/:id/board · +' + plural(its.length, 'item', 'itens'), 'prop'); changed(); schedMap();
     }
-    const blobUrl = (f) => { const u = URL.createObjectURL(f); BLOBS.set(u, projectId || ''); return u; };
+    const blobUrl = (f) => { const u = URL.createObjectURL(f); BLOBS.set(u, f); return u; };
     const MAX_FILES = 24;
     /* announce: diz quantos entraram (o aviso de limite sai sempre que sobrar arquivo) */
     /* Devolve uma promessa com quantos entraram: as dimensões das imagens são lidas ANTES de inserir, e o cartão já nasce com a proporção certa (sem salto de layout). */
@@ -2025,11 +2167,39 @@
       const f = folderById(e.detail.id); if (!f) return; const a = [f.bx + f.ox, f.by + f.oy]; f.ox = e.detail.x; f.oy = e.detail.y; const b = [f.bx + f.ox, f.by + f.oy]; say('ws-move · ' + e.detail.id);
       R.touch(); if (a[0] !== b[0] || a[1] !== b[1]) pushCmd({ undo: () => putFolder(f, a), redo: () => putFolder(f, b) }); schedBar(); schedMap();
     });
+    /* ações da pasta aberta: valem para ela, sem precisar selecionar antes */
+    world.addEventListener('ws-act', (e) => {
+      const f = folderById(e.detail.id), a = e.detail.acao; if (!f) return; if (editing) commitEdit(); fanOpen = false;
+      R.clear(); f.el.classList.add('is-selected'); sync();
+      if (a === 'rename') enterFolderEdit(f); else if (a === 'ungroup') ungroupFolder(f); else if (a === 'dup') dupSel(); else if (a === 'del') deleteSel();
+    });
+    world.addEventListener('ws-drag', () => bar.classList.remove('is-on'));
+    /* arrastar um arquivo da pasta aberta: solto no quadro, fica onde foi solto; solto em outra pasta, muda de pasta. A pasta continua aberta para tirar mais. */
+    const pastaEm = (x, y, menos) => R.folders.find((g) => { if (g === menos || !g.el) return false; const r = g.el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) || null;
+    let foraAlvo = null;
+    onDoc('ws-out-move', (e) => {
+      const d = e.detail, g = d.x == null ? null : pastaEm(d.x, d.y, folderById(curStackId() || '')); if (g === foraAlvo) return;
+      if (foraAlvo) foraAlvo.el.wsDrop(false); foraAlvo = g; if (g) g.el.wsDrop(true, 1);
+    });
+    onDoc('ws-out', (e) => {
+      const f = folderById(curStackId() || ''), q = f && f.items.find((x) => x.id === e.detail.item.id); if (!q) return;
+      const prox = e.detail.el.nextElementSibling || e.detail.el.previousElementSibling; e.detail.el.remove();
+      const x = e.detail.x, y = e.detail.y; const wr = win.getBoundingClientRect(), visto = x != null && x >= wr.left + leftInset() && x <= wr.right && y >= wr.top && y <= wr.bottom;   /* solto em cima do chat ou fora do quadro: vai para um lugar livre à vista */
+      moveOut(f, [q], x == null ? null : pastaEm(x, y, f), visto ? wpt({ clientX: x, clientY: y }, R) : null);
+      const b = prox && prox.querySelector('.ws-fanitem__open'); if (f.items.length && b) b.focus({ preventScroll: true }); else if (!f.items.length) WStacks.closeAll();
+    });
+    /* botão direito seleciona o item ou a pasta e mostra as ações */
+    [R, S].forEach((c) => c.world.addEventListener('contextmenu', (e) => {
+      if (ST.tool !== 'select' || e.target.closest('[contenteditable="true"]')) return;
+      const el = e.target.closest('.wc-card, .ws-stack'); if (!el) return; e.preventDefault();
+      if (el.classList.contains('is-selected')) return;
+      c.clear(); if (el.classList.contains('ws-stack')) el.classList.add('is-selected'); else WCards.select(el, true); sync();
+    }));
     world.addEventListener('ws-enter', (e) => { const f = folderById(e.detail.id); say('ws-enter · ' + e.detail.id); if (f) enterFolder(f); });
     onDoc('ws-item', (e) => {
       const f = folderById(curStackId() || '');
       say('ws-item · ' + (e.detail.item.titulo || ''));
-      if (f) { WStacks.closeAll(); enterFolder(f, e.detail.index); }
+      if (f) { const k = f.items.findIndex((q) => q.id === e.detail.item.id); WStacks.closeAll(); enterFolder(f, k > -1 ? k : null); }
     });
     const curStackId = () => { const s = $('.ws-stack.is-open', world); return s && s.dataset.id; };
 
@@ -2047,6 +2217,7 @@
       const fresh = S.items.every((i) => !i.packed);
       S.items.filter((i) => i.packed || fresh).forEach((it) => { it.el = null; S.mount(it, { keep: true }); });
       if (fresh) S.pack(); else S.items.filter((i) => !i.packed).forEach((it) => { it.el = null; S.mount(it, {}); it.packed = true; });
+      (f.objs || []).forEach((so) => loadObj(S, so));
       packAuto = fresh;   /* arranjo automático: se uma foto carregar e mudar de altura, o arranjo é refeito uma vez */
       requestAnimationFrame(() => { sub.classList.add('is-in'); vp.classList.add('is-behind'); });
       if (focusIdx != null && S.items[focusIdx]) WCards.select(S.items[focusIdx].el, true);
@@ -2059,7 +2230,7 @@
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       if (packT) { unlater(packT); packT = 0; if (packAuto) S.pack(); }   /* alturas que chegaram agora entram no arranjo antes de sair */
       packAuto = false;
-      const f = curFolder; scope = 'raiz'; curFolder = null; histUse(histRoot);
+      const f = curFolder; f.objs = S.objs.map(serObj); scope = 'raiz'; curFolder = null; histUse(histRoot);
       sub.classList.remove('is-in'); vp.classList.remove('is-behind');
       S.clear(); closeMoveMenu(); bar.classList.remove('is-on'); handle.classList.remove('is-on');
       const done = () => {
@@ -2073,6 +2244,10 @@
       vp.focus({ preventScroll: true });
     }
     crBack.addEventListener('click', () => leaveFolder());
+    $('[data-id="cr-cur"]').addEventListener('click', (e) => {
+      const f = curFolder, b = e.currentTarget; if (!f || b.hidden) return; b.hidden = true;
+      nameField(crumbs, f.titulo, 'Nome da pasta', (v) => nameFolder(f, { titulo: f.titulo, codigo: f.codigo }, { titulo: v, codigo: f.codigo }), () => { b.hidden = false; });
+    });
     $('[data-id="cr-root"]').addEventListener('click', () => { if (scope === 'pasta') leaveFolder(); });
     function crumbsUpdate() {
       const inF = scope === 'pasta'; crumbs.hidden = !inF;
@@ -2083,7 +2258,10 @@
 
     /* link (motor buraco negro) */
     const lfEl = $('[data-id="bt-lf"]'), linkBtn = $('[data-act="link"]', central);
-    const lf = ArmesBlackhole.linkField(lfEl, { onSubmit: (href, host) => { const it = newItem('copy', { label: host, sub: 'Link' }); createAt(cur(), it); closeLink(); } });
+    const lf = ArmesBlackhole.linkField(lfEl, { onSubmit: (href, host) => { const it = newItem('copy', { label: host, sub: 'Link', url: href }); createAt(cur(), it); closeLink(); } });
+    /* endereço de um link: o guardado ou, em links antigos (só tinham o nome do site), o próprio nome quando ele é um endereço */
+    function linkOf(it) { const s = (it && it.spec) || {}, u = ArmesBlackhole.parseLink(s.url || s.label); return u ? u.href : ''; }
+    function openUrl(it) { const u = linkOf(it); if (u) window.open(u, '_blank', 'noopener'); else flash('Este link não tem um endereço.'); }
     function openLink() {
       closeMenu();
       const sr = stage.getBoundingClientRect(), r = linkBtn.getBoundingClientRect(), cr = central.getBoundingClientRect(), w = 300;
@@ -2133,7 +2311,7 @@
       if (e.key === '-' || e.key === '_') { e.preventDefault(); cur().zoomAt(0.8, null, null, true); return; }
       if (e.key === '0') { e.preventDefault(); cur().zoomAt(1 / cur().z, null, null, true); return; }
       if (e.key === '1' || e.key === '!') { e.preventDefault(); cur().fit(); return; }
-      if (e.key === 'F2') { const i = selInfo(); if (i.n === 1) { e.preventDefault(); if (i.cards[0] && i.cards[0].kind === 'page') openPage(i.cards[0]); else if (i.cards[0]) enterEdit(i.cards[0]); else if (i.folders[0]) enterFolderEdit(i.folders[0]); } return; }
+      if (e.key === 'F2') { const i = selInfo(); if (i.n === 1) { e.preventDefault(); if (i.cards[0] && i.cards[0].kind === 'page') openPage(i.cards[0]); else if (i.cards[0] && i.cards[0].kind === 'photo') enterPhotoName(i.cards[0]); else if (i.cards[0]) enterEdit(i.cards[0]); else if (i.folders[0]) enterFolderEdit(i.folders[0]); } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selInfo().n && !e.target.closest('button, [role="menuitem"]')) { e.preventDefault(); deleteSel(); return; }
       if (e.key.toLowerCase() === 'a' && !e.shiftKey) { e.preventDefault(); createPage(); return; }
       const b = $$('.bt-btn[data-key]', central).find((x) => x.dataset.key === e.key.toLowerCase());
@@ -2236,7 +2414,7 @@
       const imgs = Array.from(cd.files || []).filter(isImgFile);
       if (imgs.length) { e.preventDefault(); importFiles(imgs, null); return; }
       const txt = (cd.getData('text/plain') || '').trim();
-      if (/^https?:\/\/[^\s]+$/i.test(txt)) { e.preventDefault(); let host = txt; try { host = new URL(txt).host; } catch (x) { /* mantém o texto */ } createAt(cur(), newItem('copy', { label: host, sub: 'Link' })); return; }
+      if (/^https?:\/\/[^\s]+$/i.test(txt)) { e.preventDefault(); let host = txt; try { host = new URL(txt).host; } catch (x) { /* mantém o texto */ } createAt(cur(), newItem('copy', { label: host, sub: 'Link', url: txt })); return; }
       if (CLIP) { e.preventDefault(); pasteClip(); }
     });
     [central, props, viewEl].forEach((b) => {
@@ -2331,8 +2509,8 @@
       return {
         v: 1, seeded: true, n: { idN, folderN, objN, cnt: Object.assign({}, cnt) }, pan: { x: R.pan.x, y: R.pan.y }, z: R.z, dismissedDiagrams: Array.from(dismissed),
         items: R.items.filter((q) => q.el).map(serItem),
-        folders: R.folders.map((f) => ({ id: f.id, codigo: f.codigo, titulo: f.titulo, sw: f.sw, bx: f.bx, by: f.by, ox: f.ox, oy: f.oy, capa: f.capa, tint: f.tint, items: f.items.map(serItem) })),
-        objs: R.objs.map((o) => ({ type: o.type, p: clone(o.p), g0: clone(o.g0), pts: o.pts ? clone(o.pts) : null, dx: o.dx, dy: o.dy })),
+        folders: R.folders.map((f) => ({ id: f.id, codigo: f.codigo, titulo: f.titulo, sw: f.sw, bx: f.bx, by: f.by, ox: f.ox, oy: f.oy, capa: f.capa, tint: f.tint, items: f.items.map(serItem), objs: folderObjs(f) })),
+        objs: R.objs.map(serObj),
       };
     }
     /* imagens importadas: ao sair do quadro, revoga os blob: que nenhum quadro salvo nem a área de transferência usa mais (peças apagadas; o histórico some junto com a montagem) */
@@ -2341,7 +2519,7 @@
       const keep = new Set(), add = (q) => { if (q && q.spec && typeof q.spec.src === 'string') keep.add(q.spec.src); };
       ((AD && AD.projects) || []).concat(AD && AD.draft ? [AD.draft] : []).forEach((p) => { const b = p && p.board; if (b) { (b.items || []).forEach(add); (b.folders || []).forEach((f) => (f.items || []).forEach(add)); } });
       if (CLIP) { CLIP.items.forEach(add); CLIP.folders.forEach((f) => f.items.forEach(add)); }
-      BLOBS.forEach((owner, u) => { if (!keep.has(u)) { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); } });
+      BLOBS.forEach((_f, u) => { if (!keep.has(u)) { try { URL.revokeObjectURL(u); } catch (err) { /* ignora */ } BLOBS.delete(u); } });
     }
     let saveT = 0;
     function save() {
@@ -2356,11 +2534,11 @@
       (b.dismissedDiagrams || []).forEach((id) => dismissed.add(id));
       const its = b.items.map(mkItem); its.forEach((it) => R.items.push(it)); R.mountAll(its);
       b.folders.forEach((sf) => {
-        const f = { id: sf.id, codigo: sf.codigo, titulo: sf.titulo, items: sf.items.map(mkItem), sw: sf.sw, bx: sf.bx + (sf.ox || 0), by: sf.by + (sf.oy || 0), ox: 0, oy: 0, capa: sf.capa, el: null, tint: sf.tint || null };
+        const f = { id: sf.id, codigo: sf.codigo, titulo: sf.titulo, items: sf.items.map(mkItem), objs: clone(sf.objs || []), sw: sf.sw, bx: sf.bx + (sf.ox || 0), by: sf.by + (sf.oy || 0), ox: 0, oy: 0, capa: sf.capa, el: null, tint: sf.tint || null };
         f.el = stackFor(f);
         world.appendChild(f.el); R.folders.push(f);
       });
-      b.objs.forEach((so) => { const g = clone(so.g0); if (so.pts) g.pts = clone(so.pts); const o = makeObj(R, so.type, clone(so.p), g); o.dx = so.dx; o.dy = so.dy; renderObj(o); });
+      b.objs.forEach((so) => loadObj(R, so));
       R.setView(b.pan.x, b.pan.y, b.z);
     }
     if (AD && projectId && !isDraft) {
@@ -2413,5 +2591,5 @@
     return api;
   }
 
-  window.BoardApp = { mount };
+  window.BoardApp = { mount, blobFile: (u) => BLOBS.get(u) || null };
 })();

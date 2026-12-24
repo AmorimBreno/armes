@@ -1,0 +1,136 @@
+{
+  "modo": "demo",
+  "quando": "2026-12-21T02:47:11.266Z",
+  "tarefas": [
+    {
+      "id": "soma",
+      "certa": false,
+      "motivo": "faltou src/soma.js",
+      "custoUsd": 0.0100741,
+      "porAgente": {
+        "principal": {
+          "custoUsd": 0.0100741,
+          "turnos": 4,
+          "vezes": 1
+        }
+      },
+      "interrupcoes": 0,
+      "contextoPrincipalChars": 3235,
+      "delegacoes": {
+        "total": 0,
+        "agentes": [],
+        "naoOk": 0
+      },
+      "ms": 2193
+    },
+    {
+      "id": "notas",
+      "certa": false,
+      "motivo": "faltou notas.md",
+      "custoUsd": 0.009842,
+      "porAgente": {
+        "principal": {
+          "custoUsd": 0.009842,
+          "turnos": 4,
+          "vezes": 1
+        }
+      },
+      "interrupcoes": 0,
+      "contextoPrincipalChars": 3080,
+      "delegacoes": {
+        "total": 0,
+        "agentes": [],
+        "naoOk": 0
+      },
+      "ms": 1963
+    },
+    {
+      "id": "onde-desconto",
+      "certa": false,
+      "motivo": "resposta sem “src/precos/desconto.js”",
+      "custoUsd": 0.0070025,
+      "porAgente": {
+        "principal": {
+          "custoUsd": 0.0070025,
+          "turnos": 1,
+          "vezes": 1
+        }
+      },
+      "interrupcoes": 0,
+      "contextoPrincipalChars": 659,
+      "delegacoes": {
+        "total": 0,
+        "agentes": [],
+        "naoOk": 0
+      },
+      "ms": 969
+    }
+  ],
+  "agentes": [
+    {
+      "id": "principal-faz-sozinho",
+      "agente": "principal",
+      "passou": true,
+      "falhas": [],
+      "custoUsd": 0.009827,
+      "turnos": 4,
+      "ms": 1961
+    },
+    {
+      "id": "principal-delega",
+      "agente": "principal",
+      "passou": true,
+      "falhas": [],
+      "custoUsd": 0.017104717499999998,
+      "turnos": 3,
+      "ms": 4358
+    },
+    {
+      "id": "explorador-acha",
+      "agente": "explorador",
+      "passou": false,
+      "falhas": [
+        "resumo sem “src/precos/desconto.js”"
+      ],
+      "custoUsd": 0.00007565749999999999,
+      "turnos": 2,
+      "ms": 480
+    },
+    {
+      "id": "implementador-fatorial",
+      "agente": "implementador",
+      "passou": false,
+      "falhas": [
+        "faltou src/fatorial.js"
+      ],
+      "custoUsd": 0.0070877,
+      "turnos": 3,
+      "ms": 1766
+    },
+    {
+      "id": "revisor-defeitos-plantados",
+      "agente": "revisor-codigo",
+      "passou": false,
+      "falhas": [
+        "achou 0 de 2 defeitos plantados"
+      ],
+      "custoUsd": 0.0053155,
+      "turnos": 2,
+      "defeitosAchados": 0,
+      "defeitosPlantados": 2,
+      "ms": 564
+    },
+    {
+      "id": "produto-descoberta",
+      "agente": "produto",
+      "passou": false,
+      "falhas": [
+        "plano sem “AC-”"
+      ],
+      "custoUsd": 0.0113131,
+      "turnos": 4,
+      "perguntas": 1,
+      "ms": 2604
+    }
+  ]
+}

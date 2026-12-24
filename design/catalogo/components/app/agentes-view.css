@@ -1,0 +1,39 @@
+/* Aba Agentes do chat simples (agentes-view.js) */
+.av-box { display: grid; gap: var(--s-3); align-content: start; }
+.av-total { font-size: var(--fs-12); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.av-msgs, .av-tree, .av-kids, .av-acts, .av-list ul { list-style: none; margin: 0; padding: 0; }
+.av-msgs { display: grid; gap: var(--s-2); }
+.av-msg { border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); }
+.av-msg__b { display: flex; align-items: center; gap: var(--s-2); width: 100%; padding: var(--s-3); border-radius: inherit; text-align: left; color: var(--ink); }
+.av-msg__b:hover { background: var(--surface-2); }
+.av-msg__t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.av-msg__q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-14); font-weight: 600; }
+.av-msg.is-open .av-msg__q { white-space: normal; overflow-wrap: anywhere; }
+.av-chev { flex: none; display: inline-flex; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+[aria-expanded="true"] > .av-chev { transform: rotate(90deg); }
+.av-meta { display: flex; flex-wrap: wrap; margin: 0; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.av-meta > span:not(:last-child)::after { content: "·"; margin: 0 6px; }
+.av-tree { padding: 0 var(--s-3) var(--s-3); }
+.av-no { display: grid; gap: var(--s-2); }
+.av-no__top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); font-size: var(--fs-14); }
+.av-face { flex: none; display: inline-flex; }
+.av-stop { margin-left: auto; }
+.av-kids { display: grid; gap: var(--s-4); margin-top: var(--s-2); padding-left: var(--s-4); border-left: 2px solid var(--line); }
+.av-tx { margin: 0; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.av-tx--main { font-size: var(--fs-14); color: var(--ink); }
+.av-list { display: grid; gap: 2px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
+.av-list b { font-weight: 600; color: var(--ink); }
+.av-list li { overflow-wrap: anywhere; }
+.av-list code, .av-acts code { font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); overflow-wrap: anywhere; }
+.av-file { font-family: var(--font-mono); font-size: 11px; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.av-fold__b { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 var(--s-2) 0 0; border-radius: var(--r-chip); font-size: var(--fs-12); font-weight: 600; color: var(--ink-2); text-align: left; }
+.av-fold__b:hover { color: var(--ink); }
+.av-fold.is-warn .av-fold__b { color: var(--st-run-fg); }
+.av-fold__c { display: grid; gap: 6px; padding: 2px 0 var(--s-1) 20px; }
+.av-fold__c[hidden] { display: none; }
+.av-acts { display: grid; gap: 4px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
+.av-acts li { overflow-wrap: anywhere; }
+.av-bad { margin-left: 6px; font-weight: 600; color: var(--st-error-fg); }
+.av-ms { margin-left: 6px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.av-more { justify-self: start; }
+@media (prefers-reduced-motion: reduce) { .av-chev { transition: none; } }

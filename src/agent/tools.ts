@@ -27,6 +27,20 @@ const bashTimeout = (asked: unknown, dflt: number) => (typeof asked === "number"
 
 const isAllow = (r: unknown) => r === "allow" || r === true;
 
+/**
+ * Argumento que falta ou vem no tipo errado. Sem esta recusa, `String(undefined)` vira um arquivo chamado
+ * "undefined", e um `new` ausente escreve "undefined" no meio do código.
+ */
+export function argumentosInvalidos(name: string, args: Record<string, unknown>): string | undefined {
+  const texto = (k: string) => typeof args[k] === "string";
+  const cheio = (k: string) => texto(k) && (args[k] as string).trim() !== "";
+  if ((name === "read_file" || name === "write_file" || name === "edit_file") && !cheio("path")) return `erro: ${name} precisa de path`;
+  if (name === "write_file" && !texto("content")) return "erro: write_file precisa de content (texto)";
+  if (name === "edit_file" && !(texto("old") && texto("new"))) return "erro: edit_file precisa de old e new (texto)";
+  if (name === "bash" && !cheio("command")) return "erro: bash precisa de command";
+  return undefined;
+}
+
 /** Ferramentas reais executadas dentro de um espaço de trabalho isolado. */
 export class Workspace {
   private policy: PermissionPolicy;
@@ -53,6 +67,8 @@ export class Workspace {
     const t0 = Date.now();
     const d = decideTool(name, args, this.root, this.policy);
     if (d.action === "deny") { this.record(name, args, d, t0); return `erro: bloqueado pela política (${d.reason})`; }
+    const ruim = argumentosInvalidos(name, args);
+    if (ruim) return ruim;
     if (d.action === "ask") {
       const req = this.request(name, args, d.reason);
       let by: DecidedBy = "human";
@@ -81,6 +97,9 @@ export class Workspace {
     const stop = opts.signal;
     if (stop?.aborted) return "erro: interrompido";
     const d = decideTool(name, args, this.root, this.policy);
+    // o que a política recusa continua recusado por ela; o resto não pede aprovação para uma chamada incompleta
+    const ruim = d.action === "deny" ? undefined : argumentosInvalidos(name, args);
+    if (ruim) return ruim;
     const a = await this.autorizar(name, args, d, stop);
     if (!a.ok) return a.erro!;
     return name === "bash" ? this.bashAsync(String(args.command), stop, bashTimeout(args.timeout_ms, this.policy.bash.timeoutMs)) : this.run(name, args);

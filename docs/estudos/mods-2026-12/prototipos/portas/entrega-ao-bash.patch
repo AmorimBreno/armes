@@ -1,0 +1,142 @@
+diff --git a/src/agent/bash-path.ts b/src/agent/bash-path.ts
+index 60bfb92..7e2809f 100644
+--- a/src/agent/bash-path.ts
++++ b/src/agent/bash-path.ts
+@@ -16,3 +16,17 @@ export function bashPath(): string {
+   }
+   return "bash";
+ }
++
++/** No Windows, o bash do Git corta o comando depois disto, sem erro: um arquivo gravado por ele sai pela metade, e `.env.example` pode virar `.env`. */
++export const LIMITE_DO_BASH = process.platform === "win32" ? 8186 : Infinity;
++
++/**
++ * Como rodar `comando` com spawn. No Windows, o bash do Git desfaz as aspas do jeito dele, não do jeito que o Node faz: `\\` chegava
++ * como `\`, e o texto executado deixava de ser o texto conferido pela política.
++ */
++export function chamadaDoBash(comando: string): { arquivo: string; args: string[]; opcoes: { windowsVerbatimArguments?: boolean; argv0?: string } } {
++  const arquivo = bashPath();
++  if (process.platform !== "win32") return { arquivo, args: ["-c", comando], opcoes: {} };
++  const cita = (t: string) => '"' + t.replace(/[\\"]/g, "\\$&") + '"';
++  return { arquivo, args: ["-c", cita(comando)], opcoes: { windowsVerbatimArguments: true, argv0: cita(arquivo) } };
++}
+diff --git a/src/agent/permissions.ts b/src/agent/permissions.ts
+index 76f4903..ba5e301 100644
+--- a/src/agent/permissions.ts
++++ b/src/agent/permissions.ts
+@@ -1,6 +1,7 @@
+ import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+ import { DatabaseSync } from "node:sqlite";
++import { LIMITE_DO_BASH } from "./bash-path.js";
+ 
+ /**
+  * Permissões das ferramentas do agente (T5/T15). IMPORTANTE: isto NÃO é um sandbox de sistema operacional.
+@@ -748,6 +749,7 @@ export function decideBash(command: string, root: string, pol: PermissionPolicy
+   const b = pol.bash;
+   if (pol.tools.bash === "deny") return deny("bash desativado pela política");
+   if (command.includes("\0")) return deny("byte nulo no comando");
++  if (command.length > LIMITE_DO_BASH) return deny("comando longo demais: o bash do Windows cortaria o fim. Grave o conteúdo com write_file e rode um comando curto");
+   if (/[\u202A-\u202E\u2066-\u2069]/.test(command)) return deny("caractere de controle bidirecional no comando");
+   const flat = normalizeWord(command);
+   if (/\/dev\/+(tcp|udp)\//.test(flat) && !b.network) return deny("acesso de rede via /dev/tcp");
+diff --git a/src/agent/tools.ts b/src/agent/tools.ts
+index 82ee367..7051988 100644
+--- a/src/agent/tools.ts
++++ b/src/agent/tools.ts
+@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
+ import { randomUUID } from "node:crypto";
+ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+ import { dirname, join } from "node:path";
+-import { bashPath } from "./bash-path.js";
++import { chamadaDoBash } from "./bash-path.js";
+ import { DEFAULT_ASK_TIMEOUT_MS, DEFAULT_POLICY, decideTool, resolveInside, type AskDecision, type AskHandler, type AskRequest, type AuditLog, type DecidedBy, type Decision, type PermissionPolicy } from "./permissions.js";
+ 
+ export type { AskDecision, AskHandler, AskRequest, DecidedBy } from "./permissions.js";
+@@ -132,7 +132,7 @@ export class Workspace {
+   private bashAsync(command: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
+     const b = this.policy.bash;
+     const env: Record<string, string | undefined> = { ...process.env };
+-    for (const k of b.scrubEnv) delete env[k];
++    for (const k of Object.keys(env)) if (b.scrubEnv.includes(k) || /^ARMES_/i.test(k)) delete env[k];
+     const win = process.platform === "win32";
+     return new Promise((done) => {
+       let stdout = "";
+@@ -143,7 +143,8 @@ export class Workspace {
+       let finished = false;
+       let child: ReturnType<typeof spawn>;
+       try {
+-        child = spawn(bashPath(), ["-c", command], { cwd: this.root, env, detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
++        const { arquivo, args, opcoes } = chamadaDoBash(command);
++        child = spawn(arquivo, args, { ...opcoes, cwd: this.root, env, detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+       } catch (e) {
+         return done(`erro: ${(e as Error).message}`);
+       }
+@@ -208,8 +209,9 @@ export class Workspace {
+         case "bash": {
+           const b = this.policy.bash;
+           const env: Record<string, string | undefined> = { ...process.env };
+-          for (const k of b.scrubEnv) delete env[k];
+-          const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: bashTimeout(args.timeout_ms, b.timeoutMs), killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
++          for (const k of Object.keys(env)) if (b.scrubEnv.includes(k) || /^ARMES_/i.test(k)) delete env[k];
++          const chamada = chamadaDoBash(String(args.command));
++          const r = spawnSync(chamada.arquivo, chamada.args, { ...chamada.opcoes, cwd: this.root, encoding: "utf8", timeout: bashTimeout(args.timeout_ms, b.timeoutMs), killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
+           const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
+           let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
+           if (out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
+diff --git a/test/entrega-bash.test.ts b/test/entrega-bash.test.ts
+new file mode 100644
+index 0000000..4919243
+--- /dev/null
++++ b/test/entrega-bash.test.ts
+@@ -0,0 +1,50 @@
++import assert from "node:assert/strict";
++import { spawnSync } from "node:child_process";
++import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { test } from "node:test";
++import { chamadaDoBash, LIMITE_DO_BASH } from "../src/agent/bash-path.js";
++import { decideBash, policyForMode } from "../src/agent/permissions.js";
++import { Workspace } from "../src/agent/tools.js";
++
++const TEXTOS = ["a\\\\b", "C:\\\\pasta\\x", "\"%PATH%\" \"", "'aspas' \\\" e \\\\\"", "fim com barra \\", "$x `y` $(z) !a", "linha 1\nlinha 2\n\n\ttab", "é ã 日 🙂", "{a,b} [c] * ? ~ # ; & | < >", "@x ^y %z"];
++
++function rodar(comando: string): string {
++  const { arquivo, args, opcoes } = chamadaDoBash(comando);
++  return spawnSync(arquivo, args, { ...opcoes, encoding: "utf8", timeout: 20_000 }).stdout;
++}
++
++test("o bash recebe exatamente o texto conferido", () => {
++  for (const texto of TEXTOS) assert.equal(rodar(`cat <<'FIM_DO_TEXTO'\n${texto}\nFIM_DO_TEXTO`), `${texto}\n`, JSON.stringify(texto));
++});
++
++test("comando no limite chega inteiro; acima dele é recusado, não cortado", { skip: LIMITE_DO_BASH === Infinity }, () => {
++  const raiz = mkdtempSync(join(tmpdir(), "entrega-"));
++  try {
++    const fim = "; echo FIM";
++    const comando = (letras: number) => `echo ${"x".repeat(letras - 5 - fim.length)}${fim}`;
++    assert.match(rodar(comando(LIMITE_DO_BASH)), /x\nFIM\n$/);
++    const pol = policyForMode("autonomous");
++    assert.equal(decideBash(comando(LIMITE_DO_BASH), raiz, pol).action, "allow");
++    assert.equal(decideBash(comando(LIMITE_DO_BASH + 1), raiz, pol).action, "deny");
++  } finally { rmSync(raiz, { recursive: true, force: true }); }
++});
++
++test("o terminal do agente não enxerga as variáveis ARMES_*, nos dois jeitos de rodar", async () => {
++  const raiz = mkdtempSync(join(tmpdir(), "entrega-"));
++  process.env.ARMES_TESTE_DE_ENTREGA = "valor-falso";
++  process.env.TESTE_DE_ENTREGA = "outro";
++  try {
++    const ws = new Workspace(raiz, { policy: policyForMode("autonomous") });
++    writeFileSync(join(raiz, "ver.mjs"), "console.log(process.env.ARMES_TESTE_DE_ENTREGA, process.env.TESTE_DE_ENTREGA);\n");
++    const comando = (arquivo: string) => `node ver.mjs > ${arquivo}`;
++    ws.exec("bash", { command: comando("a.txt") });
++    await ws.execAsync("bash", { command: comando("b.txt") });
++    for (const f of ["a.txt", "b.txt"]) assert.equal(readFileSync(join(raiz, f), "utf8"), "undefined outro\n", f);
++  } finally {
++    delete process.env.ARMES_TESTE_DE_ENTREGA;
++    delete process.env.TESTE_DE_ENTREGA;
++    rmSync(raiz, { recursive: true, force: true });
++  }
++});

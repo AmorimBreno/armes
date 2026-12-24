@@ -56,6 +56,8 @@ export interface ProjectRow {
   pastaConfiavel?: boolean;
   /** DESC-15: timestamp do último reconhecimento determinístico (F0) gravado */
   reconhecidoEm?: number;
+  /** como o chat do projeto funciona: `conversa` = agente principal com especialistas (docs/PLANO-VERSAO-SIMPLES.md); ausente = bancadas */
+  modo?: "bancadas" | "conversa";
   /** estado gravado: `draft` até a primeira atividade, depois `running` (o resto é derivado ao montar a visão) */
   status: ProjectStatus;
   summary: string;
@@ -71,7 +73,7 @@ export interface ProjectRow {
   filesChars: number;
   toolsChars: number;
   /** chefe do projeto: instruções do usuário somadas ao prompt padrão do chefe (src/projects/chefe.ts) */
-  chefe?: { instrucoes?: string };
+  chefe?: { instrucoes?: string; conselho?: boolean };
   /**
    * Técnicas e skills aprovadas com escopo `projeto` (propostas dos agentes): valem só para as bancadas DESTE projeto.
    * Ficam aqui, não na definição da bancada (que é compartilhada com outros projetos).
@@ -97,6 +99,8 @@ export interface Ask {
   relay?: { projeto: string; texto: string };
   /** question/phase (descoberta em fases, src/projects/fases.ts): aceita resposta livre (campo de texto) */
   livre?: boolean;
+  /** question do chat simples: nome do especialista que pergunta (conversa direta); ausente = o chefe */
+  quem?: string;
   /** question: o usuário pode escolher várias opções */
   multipla?: boolean;
   /** question: o usuário pode anexar imagens (vão para referencias/ na pasta do projeto) */
@@ -121,6 +125,8 @@ export interface Ask {
   arquivos?: string[];
   veredito?: "aprovado" | "corrigir" | "inconclusivo" | "fail";
   avisos?: string[];
+  /** notas informativas (não são alerta): o que o Armes fez, por exemplo, ao abrir uma pasta */
+  notas?: string[];
   /** DESC-03: campos novos do cartão de pergunta */
   muda?: string;
   porQueRecomendo?: string;
@@ -157,6 +163,8 @@ export interface ProjectMessage {
   ts: number;
   /** bancada que falou (mensagens da execução de uma bancada) */
   bench?: string;
+  /** chat simples: o especialista que fala (o front mostra o nome e o rosto do papel); ausente = o chefe */
+  quem?: { nome: string; papel: string };
   /** aviso do sistema (erro, modo de permissão), não uma resposta do modelo */
   system?: boolean;
   /** mensagem do usuário esperando na fila (o chat estava ocupado) / descartada pelo Parar */
@@ -311,6 +319,7 @@ export class ProjectStore {
       "pasta_externa",
       "pasta_confiavel",
       "reconhecido_em",
+      "modo",
     ]) {
       try {
         this.db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
@@ -379,8 +388,8 @@ export class ProjectStore {
   insertProject(p: ProjectRow) {
     this.db
       .prepare(
-        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars, plataformas, design_system_compartilhado, verificacao, comandos_aprovados_hash, ciclo, aviso_pre_produto, integracao_ok, revisao_final_ok, entregue_em, fila_perguntas, pasta_externa, pasta_confiavel, reconhecido_em)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars, plataformas, design_system_compartilhado, verificacao, comandos_aprovados_hash, ciclo, aviso_pre_produto, integracao_ok, revisao_final_ok, entregue_em, fila_perguntas, pasta_externa, pasta_confiavel, reconhecido_em, modo)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         p.id, p.slug, p.name, p.kind, p.status, p.summary, p.createdAt, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
@@ -398,13 +407,14 @@ export class ProjectStore {
         p.pastaExterna ?? null,
         p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
         p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
+        p.modo ?? null,
       );
   }
 
   updateProject(p: ProjectRow) {
     this.db
       .prepare(
-        `UPDATE projects SET name=?, kind=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=?, aprovacoes=?, plataformas=?, design_system_compartilhado=?, verificacao=?, comandos_aprovados_hash=?, ciclo=?, aviso_pre_produto=?, integracao_ok=?, revisao_final_ok=?, entregue_em=?, fila_perguntas=?, pasta_externa=?, pasta_confiavel=?, reconhecido_em=? WHERE id=?`,
+        `UPDATE projects SET name=?, kind=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=?, aprovacoes=?, plataformas=?, design_system_compartilhado=?, verificacao=?, comandos_aprovados_hash=?, ciclo=?, aviso_pre_produto=?, integracao_ok=?, revisao_final_ok=?, entregue_em=?, fila_perguntas=?, pasta_externa=?, pasta_confiavel=?, reconhecido_em=?, modo=? WHERE id=?`,
       )
       .run(
         p.name, p.kind, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
@@ -424,6 +434,7 @@ export class ProjectStore {
         p.pastaExterna ?? null,
         p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
         p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
+        p.modo ?? null,
         p.id,
       );
   }
@@ -472,6 +483,7 @@ export class ProjectStore {
       ...(r.pasta_externa ? { pastaExterna: String(r.pasta_externa) } : {}),
       ...(r.pasta_confiavel != null ? { pastaConfiavel: r.pasta_confiavel === "1" || r.pasta_confiavel === 1 } : {}),
       ...(r.reconhecido_em != null && r.reconhecido_em !== "" ? { reconhecidoEm: Number(r.reconhecido_em) } : {}),
+      ...(r.modo === "conversa" || r.modo === "bancadas" ? { modo: r.modo } : {}),
     };
   }
 

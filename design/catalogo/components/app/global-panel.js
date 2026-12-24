@@ -16,8 +16,20 @@
   /* o Armes é o blob preto (o orquestrador): decorativo, o nome vem do texto ao lado */
   const armesBlob = (size) => (g.Hz && g.Hz.blobHTML ? '<span class="gp-blob" aria-hidden="true">' + g.Hz.blobHTML("ink", { size, chief: true, label: "Armes" }) + "</span>" : ico("chat", 20));
   const usd = (n) => "US$ " + (+n || 0).toFixed(n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
+  /* selo do cartão. Bancadas: o status do projeto, como antes. Chat simples (o cartão traz "conversa"): o status fica "running"
+     mesmo com o chat parado, então o selo diz só "Trabalhando" ou "Parado", nunca "Em andamento". Trabalhando vem do "ocupado"
+     de GET /api/projects que a vigia do core-link guarda (o mesmo ponto da barra lateral, mais novo que o cartão); sem ele,
+     do próprio cartão (conversa.ocupada). */
   const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"], archived: ["skipped", "Arquivado"] };
-  const pill = (s) => { const x = STATUS[s] || STATUS.draft; return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
+  /* custo do projeto: o vivo (core-link atualiza a cada turno) quando a tela conhece o projeto; senão o do cartão */
+  function custoVivo(p) { const v = AD.get && AD.get(p.id); return v && v.cost && typeof v.cost.total === "number" ? Math.max(v.cost.total, +p.custo || 0) : p.custo; }
+  function estado(p) {
+    if (p.arquivado) return STATUS.archived;
+    if (!p.conversa) return STATUS[p.status] || STATUS.draft;
+    const vivo = AD.core && AD.core.busy && AD.get && AD.get(p.id);
+    return (vivo ? AD.core.busy(p.id) : p.conversa.ocupada) ? ["running", "Trabalhando"] : ["paused", "Parado"];
+  }
+  const pill = (p) => { const x = estado(p); return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
   const SUGG = ["Como estão os projetos?", "O que está esperando por mim?", "Quanto já gastei?"];
   const STICK = 48;
 
@@ -68,6 +80,10 @@
     root.addEventListener("click", onClick);
     AD.on("global", onGlobal);
     AD.on("conn", () => { if (st.open) paint(); });
+    AD.on("projects", () => { if (st.open) render(); });   // 1ª carga terminou: o cartão deixa de dizer "Carregando…"
+    /* um projeto começou ou parou de trabalhar: o selo do cartão acompanha (os mesmos avisos do ponto da barra lateral;
+       render() só troca o cartão se o HTML mudou) */
+    ["equipe", "messages", "bench", "usage"].forEach((k) => AD.on(k, () => { if (st.open) render(); }));
     g.addEventListener("hashchange", () => { if (st.open) where(); });
     return root;
   }
@@ -76,9 +92,14 @@
   function cardHTML() {
     const G = AD.global || {}, list = (G.projetos || []).filter((p) => !p.arquivado);
     const pends = Array.isArray(G.pendencias) ? G.pendencias : [];
+    /* antes da 1ª carga, lista vazia não quer dizer "nenhum projeto": diz que está carregando (ou que a conexão caiu) */
+    const down = !(AD.core && AD.core.global) || (AD.conn && AD.conn.state === "down");
+    const cedo = !list.length && (!AD.ready || !G.loaded);
     const rows = list.length
-      ? "<ul>" + list.map((p) => '<li><span class="gp-card__n" title="' + esc(p.nome) + '">' + esc(p.nome) + "</span>" + pill(p.status) +
-          '<span class="gp-card__m">' + (p.pendencias ? p.pendencias + (p.pendencias === 1 ? " pendência" : " pendências") + " · " : "") + '<span class="gp-num">' + usd(p.custo) + "</span></span></li>").join("") + "</ul>"
+      ? "<ul>" + list.map((p) => '<li><span class="gp-card__n" title="' + esc(p.nome) + '">' + esc(p.nome) + "</span>" + pill(p) +
+          '<span class="gp-card__m">' + (p.pendencias ? p.pendencias + (p.pendencias === 1 ? " pendência" : " pendências") + " · " : "") + '<span class="gp-num">' + usd(custoVivo(p)) + "</span></span></li>").join("") + "</ul>"
+      : cedo && down ? '<p class="gp-card__e">Os projetos aparecem aqui quando a conexão com o núcleo voltar.</p>'
+      : cedo ? '<p class="gp-card__e" aria-busy="true">Carregando os projetos…</p>'
       : '<p class="gp-card__e">Nenhum projeto ainda. Crie um em Novo projeto.</p>';
     const TIPO_P = { cartao: "Ação pendente", parada: "Execução parada", suposicao_alto_custo: "Suposição de alto custo", contrato: "Aguardando contrato" };
     const pendCard = pends.length
@@ -224,7 +245,7 @@
     if (st.open) { if (text) prefill(text); else input.focus({ preventScroll: true }); return; }
     st.open = true; st.opener = opener || (root.contains(document.activeElement) ? null : document.activeElement);
     clearTimeout(st.settle);
-    root.inert = false; root.classList.add("is-open");
+    root.inert = false; root.classList.add("is-open"); hostOn(true);
     where(); syncBtns(); paint();
     const core = AD.core && AD.core.global;
     if (core) core[st.loaded ? "refresh" : "open"]().then(() => { st.loaded = true; paint(); });
@@ -234,10 +255,13 @@
   function close(force) {
     if (!root || !st.open) return;
     const had = force === true || root.contains(document.activeElement) || document.activeElement === document.body;
-    st.open = false; root.classList.remove("is-open"); root.inert = true; syncBtns();
+    st.open = false; root.classList.remove("is-open"); root.inert = true; hostOn(false); syncBtns();
     const back = st.opener && st.opener.isConnected ? st.opener : document.querySelector("[data-global-btn]");
     if (had && back && back.focus) back.focus({ preventScroll: true });
   }
+  /* #app.gp-on: em janela larga a tela encolhe para o painel caber ao lado (global-panel.css) */
+  /* o aviso "armes" deixa o chat do projeto (chat-view.js) fechar o painel da direita quando não há espaço para os dois */
+  function hostOn(v) { const h = document.getElementById("app"); if (h) h.classList.toggle("gp-on", v); if (AD.emit) AD.emit("armes", { open: v }); }
   function toggle(opener) { st.open ? close() : open(opener); }
   function button() {
     return '<button class="gp-btn" type="button" data-global-btn aria-controls="gp" aria-expanded="' + st.open + '" aria-keyshortcuts="G" aria-label="' + (st.open ? "Fechar o Armes" : "Abrir o Armes (chat fora dos projetos)") + '" title="Armes: pergunte sobre todos os projetos (G)">' + armesBlob(32) + "<span>Armes</span></button>";
