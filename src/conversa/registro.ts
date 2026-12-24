@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
+import type { Esforco, Nivel } from "./tipos.js";
 
 /**
  * Registro ligado das delegações (docs/PLANO-VERSAO-SIMPLES.md, 3.10) e o histórico do agente principal.
@@ -29,8 +30,14 @@ export interface NoRegistro {
   estado: "rodando" | "ok" | "parcial" | "falhou" | "parado";
   modelo: string;
   reserva?: string;
+  /** nível do trabalho e esforço do modelo; ausentes nos nós de antes de o app gravar isso */
+  nivel?: Nivel;
+  esforco?: Esforco;
   input: number;
   output: number;
+  /** ausente = não foi registrado, que não é o mesmo que zero */
+  cacheRead?: number;
+  cacheWrite?: number;
   custoUsd: number;
   turnos: number;
   inicio: number;
@@ -70,6 +77,14 @@ export class RegistroConversa {
       CREATE INDEX IF NOT EXISTS conversa_nos_projeto ON conversa_nos (projeto, inicio);
       CREATE TABLE IF NOT EXISTS conversa_historico (projeto TEXT PRIMARY KEY, mensagens TEXT, atualizado INTEGER);
     `);
+    this.acrescentar("conversa_nos", [["nivel", "TEXT"], ["esforco", "TEXT"], ["cache_read", "INTEGER"], ["cache_write", "INTEGER"]]);
+    this.acrescentar("conversa_historico", [["prefixo", "TEXT"]]);
+  }
+
+  /** Banco de uma versão anterior não tem as colunas novas. */
+  private acrescentar(tabela: string, colunas: [nome: string, tipo: string][]) {
+    const tem = new Set((this.db.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name));
+    for (const [nome, tipo] of colunas) if (!tem.has(nome)) this.db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${nome} ${tipo}`);
   }
 
   close() {
@@ -79,10 +94,10 @@ export class RegistroConversa {
   abrir(n: Omit<NoRegistro, "ferramentas" | "disparos" | "input" | "output" | "custoUsd" | "turnos" | "estado"> & Partial<NoRegistro>) {
     this.db
       .prepare(
-        `INSERT INTO conversa_nos (id, projeto, mensagem, pai, agente, pedido, estado, modelo, inicio, ferramentas, disparos)
-         VALUES (?,?,?,?,?,?,?,?,?,'[]','[]')`,
+        `INSERT INTO conversa_nos (id, projeto, mensagem, pai, agente, pedido, estado, modelo, inicio, nivel, esforco, ferramentas, disparos)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,'[]','[]')`,
       )
-      .run(n.id, n.projeto, n.mensagem, n.pai, n.agente, n.pedido === undefined ? null : JSON.stringify(n.pedido), "rodando", n.modelo, n.inicio);
+      .run(n.id, n.projeto, n.mensagem, n.pai, n.agente, n.pedido === undefined ? null : JSON.stringify(n.pedido), "rodando", n.modelo, n.inicio, n.nivel ?? null, n.esforco ?? null);
   }
 
   private get(id: string): NoRegistro | undefined {
@@ -105,10 +120,10 @@ export class RegistroConversa {
   }
 
   /** Atualiza uso e modelo enquanto roda (a árvore mostra o custo ao vivo). */
-  uso(id: string, u: { input: number; output: number; custoUsd: number; turnos: number; modelo?: string; reserva?: string }) {
+  uso(id: string, u: { input: number; output: number; custoUsd: number; turnos: number; modelo?: string; reserva?: string; cacheRead?: number; cacheWrite?: number }) {
     this.db
-      .prepare("UPDATE conversa_nos SET input = ?, output = ?, custo = ?, turnos = ?, modelo = COALESCE(?, modelo), reserva = COALESCE(?, reserva) WHERE id = ?")
-      .run(u.input, u.output, u.custoUsd, u.turnos, u.modelo ?? null, u.reserva ?? null, id);
+      .prepare("UPDATE conversa_nos SET input = ?, output = ?, custo = ?, turnos = ?, modelo = COALESCE(?, modelo), reserva = COALESCE(?, reserva), cache_read = COALESCE(?, cache_read), cache_write = COALESCE(?, cache_write) WHERE id = ?")
+      .run(u.input, u.output, u.custoUsd, u.turnos, u.modelo ?? null, u.reserva ?? null, u.cacheRead ?? null, u.cacheWrite ?? null, id);
   }
 
   fechar(id: string, f: { estado: NoRegistro["estado"]; entrega?: unknown }) {
@@ -132,8 +147,12 @@ export class RegistroConversa {
       estado: String(r.estado) as NoRegistro["estado"],
       modelo: String(r.modelo ?? ""),
       ...(r.reserva ? { reserva: String(r.reserva) } : {}),
+      ...(r.nivel ? { nivel: String(r.nivel) as Nivel } : {}),
+      ...(r.esforco ? { esforco: String(r.esforco) as Esforco } : {}),
       input: Number(r.input ?? 0),
       output: Number(r.output ?? 0),
+      ...(r.cache_read != null ? { cacheRead: Number(r.cache_read) } : {}),
+      ...(r.cache_write != null ? { cacheWrite: Number(r.cache_write) } : {}),
       custoUsd: Number(r.custo ?? 0),
       turnos: Number(r.turnos ?? 0),
       inicio: Number(r.inicio ?? 0),
@@ -181,5 +200,21 @@ export class RegistroConversa {
          ON CONFLICT(projeto) DO UPDATE SET mensagens = excluded.mensagens, atualizado = excluded.atualizado`,
       )
       .run(projeto, JSON.stringify(mensagens), Date.now());
+  }
+
+  /** Começo do pedido do Chefe, igual em todas as mensagens para o cache valer; `undefined` = ainda não foi montado. */
+  prefixo(projeto: string): string | undefined {
+    const r = this.db.prepare("SELECT prefixo FROM conversa_historico WHERE projeto = ?").get(projeto) as { prefixo?: string | null } | undefined;
+    return r?.prefixo ?? undefined;
+  }
+
+  /** Não mexe no histórico: na primeira mensagem o prefixo é salvo antes de haver um. */
+  salvarPrefixo(projeto: string, prefixo: string) {
+    this.db
+      .prepare(
+        `INSERT INTO conversa_historico (projeto, prefixo, atualizado) VALUES (?,?,?)
+         ON CONFLICT(projeto) DO UPDATE SET prefixo = excluded.prefixo, atualizado = excluded.atualizado`,
+      )
+      .run(projeto, prefixo, Date.now());
   }
 }
