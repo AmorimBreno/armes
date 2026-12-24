@@ -57,7 +57,7 @@ test("plano: motivo que o Chefe não deu vem em destaque, não como escolha pens
 
 test("plano: a estimativa é escrita como estimativa e avisa quando passa do que resta no mês", () => {
   const t = (r?: number) => texto(PlanoCard.html(plano(), { restanteUsd: r }));
-  assert.match(t(30), /Custo estimado do que falta US\$ 2,00 a US\$ 5,00 Resta no mês US\$ 30,00 É uma estimativa/);
+  assert.match(t(30), /Custo estimado US\$ 2,00 a US\$ 5,00 Resta no mês US\$ 30,00 É uma estimativa/);
   assert.doesNotMatch(t(30), /parar no meio/);
   assert.doesNotMatch(t(5), /parar no meio/);
   assert.match(t(3), /pode parar no meio/);
