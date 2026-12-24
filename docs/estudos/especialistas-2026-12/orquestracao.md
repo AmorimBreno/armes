@@ -22,18 +22,19 @@ Números entre colchetes apontam para a seção 11.
 | Etapa | O que fazer | Por quê |
 |---|---|---|
 | 1. Decidir antes de pedir | O Chefe resolve ambiguidade, nomes, assinaturas e valores exatos, ou manda investigar primeiro | Quem recebe só vê o pedido. Num benchmark de 11 papéis, delegação e repasse de contexto estão entre as maiores dificuldades [1] |
-| 2. Escrever o pedido | Objetivo, contexto decidido, por onde começar, onde grava, o que fica fora, pronto quando | Um estudo com delegação estruturada (escopo, objetivo, critério, formato, limite de passos, tipo de tarefa) cortou o custo mediano em 13,0 a 13,6% na correção de defeitos e 44,8 a 82,6% na revisão, sem mudança significativa de acerto [2] [M]. Os ajudantes eram só de leitura, e o estudo não isola o efeito do formato |
+| 2. Escrever o pedido | Objetivo, contexto decidido, por onde começar, onde grava, o que fica fora, pronto quando | Um estudo com delegação estruturada (escopo, objetivo, critério, formato, limite de passos, tipo de tarefa) cortou, **em relação a não delegar**, o custo mediano em 13,0 a 13,6% na correção de defeitos e 44,8 a 82,6% na revisão, sem mudança significativa de acerto [2] [M]. Os ajudantes eram só de leitura e mais baratos, e o estudo não isola o efeito do formato |
 | 3. Executar e provar | O especialista roda a conferência **depois** da última gravação | Prova de antes da mudança não prova a mudança |
-| 4. Conferir a entrega | O app cruza evidência, arquivos mudados e área permitida, a partir da foto de antes | Esconder falha foi comum em 11 modelos, e pedir honestidade no prompt ajudou pouco nos 3 em que isso foi testado [3] [M] |
+| 4. Conferir a entrega | O app cruza evidência, arquivos mudados e área permitida, a partir da foto de antes | Esconder falha foi comum em 11 modelos. Proibir no prompt chutar ou simular, e exigir o relato da falha, baixou o engano em 33 a 48 pontos nos 3 modelos testados, mas deixou 25 a 50% [3] [M]. Vale escrever a instrução **e** conferir no app |
 | 5. Revisar do zero | O revisor recebe pedido, diff e resultado dos testes, sem a defesa do autor | Contexto limpo funcionou melhor na prática da Cognition [4] [R] |
 | 6. Dar destino e corrigir uma vez | Um só agente recebe a lista inteira; a releitura olha só a correção | Um corretor por achado refaz contexto e testes a cada um [5] [R] |
 
 **Vale por fabricante**
-- *Gemini 4 Carbon (Chefe)*: o Google recomenda alinhar meta e marcos antes de rodada longa e dar um sinal concreto de passa ou falha; indica o modelo para coordenar, definir interfaces e auditar [6] [R].
-- *Opus 5.5*: um turno só com texto é relato, não prova de fim. Continue no máximo 2 ou 3 vezes, citando o item aberto [7] [R].
+- *Gemini 4 Carbon (Chefe)*: o Google recomenda alinhar meta e marcos antes de rodada longa, pedir que ele levante dúvidas no começo e dar um sinal concreto de passa ou falha; indica o modelo para coordenar, definir interfaces e auditar [6] [R].
+- *Opus 5.5*: um turno só com texto é relato, não prova de fim. Continue no máximo 2 ou 3 vezes, citando o item aberto; no prompt, nomeie as paradas que não quer (como anunciar o próximo passo e não fazer) e as que quer (bloqueio que só o usuário resolve) [7] [R].
 - *Sonnet 5.5*: em esforço baixo às vezes diz "pronto" sem rodar nada. Diga que checagem só de sintaxe, ou comando que não iniciou, não conta. Tende a acrescentar testes e documentos não pedidos [8] [R].
 - *Opus 5*: obedece "só relate o grave" ao pé da letra e relata menos [9] [R]. Trate como provável no 5.5 [I].
 - *OpenAI (revisor)*: a rubrica pública do Codex só aceita defeito introduzido pela mudança, discreto, acionável e com o trecho afetado identificado [10]. Não a copie para os revisores Claude sem adaptar: ela filtra na origem.
+- *Cognition (chefe de agentes)*: chefe acostumado a tarefa pequena tende a mandar demais, o que sai pela culatra quando não conhece o código [4] [R]. Fixe resultado, decisões e interfaces; o caminho fica com o especialista, e o que o Chefe não abriu vai como suposição [I].
 
 ## 3. Régua
 
@@ -81,17 +82,20 @@ Padrão: **nenhuma dependência nova**. `lerPedido` e `lerEntrega` já validam �
 | Git | `git worktree`, `git merge-tree --write-tree`, `git apply --check` | cópia isolada; prever conflito sem tocar na pasta | pasta sem Git | GPL-2.0; instalado: 2.53.0 |
 | Zod | `zod` | validar formato se os contratos crescerem | para 2 ou 3 formatos | MIT, 4.6.7, 12/10/2026 |
 | write-file-atomic | `write-file-atomic` | diário em arquivo sem gravação pela metade | se o diário fica no SQLite, que o app já usa | ISC, 8.0.0, 08/05/2026 |
-| Semgrep | `semgrep` (PyPI) | procurar um padrão confirmado no resto do código | como juiz de lógica; o pacote `semgrep` do npm (0.0.1) não é a ferramenta | LGPL-2.1+, 1.190.0, 17/12/2026 |
+| Semgrep | `semgrep` (PyPI) | procurar um padrão confirmado no resto do código | como juiz de lógica; o pacote `semgrep` do npm (0.0.1) não é a ferramenta | LGPL-2.1+, 1.190.0, 17/12/2026 (há pacote para Windows) |
 | ast-grep | `@ast-grep/cli` | achar todos os usos de uma forma de código | busca de texto simples | MIT, 0.51.4, 12/12/2026 |
+
+As regras prontas do `semgrep/semgrep-rules` têm outra licença (Semgrep Rules License v1.0: só uso interno, sem distribuir nem oferecer como serviço). O Armes não deve embuti-las; escreva a regra do padrão achado.
 
 Temporal e DBOS são para servidor: copie a ideia (seção 10.2), não a infraestrutura. `proper-lockfile` não tem versão nova desde 25/01/2021. Formato de achado: use os campos deste relatório. SARIF 2.1.0 (OASIS) só vale para exportar a outra ferramenta.
 
 ## 5. MCPs e linhas de comando
 
-- **Nenhum MCP é necessário** para o contrato. Para revisar pull request, `github/github-mcp-server` (GitHub, MIT, v2.4.2 de 22/12/2026) ou `gh`.
+- **Nenhum MCP é necessário** para o contrato. Para revisar pull request, `github/github-mcp-server` (GitHub, MIT, v2.4.2 de 22/12/2026), ligado com `--read-only` para quem só revisa, ou `gh`.
 - `codex exec --output-schema esquema.json` (`@openai/codex`, OpenAI, Apache-2.0, 0.180.0): resposta final no formato pedido; roda só leitura por padrão [11].
 - `claude -p --output-format json --json-schema '...'` (Anthropic): equivalente [12].
 - DeepSeek: o modo `strict` de ferramentas é beta e pede o endereço `/beta` [13]. Não conte com ele pela OpenRouter sem testar.
+- OpenRouter: saída estruturada (`response_format` com `json_schema` e `strict`) depende de cada endpoint, e alguns tratam o esquema só como dica. Use `require_parameters: true` e valide no app mesmo assim [20].
 
 ## 6. Prompts públicos que valem estudo
 
@@ -120,7 +124,7 @@ Temporal e DBOS são para servidor: copie a ideia (seção 10.2), não a infraes
 | Vício | No lugar |
 |---|---|
 | "Todos os testes passam" sem saída | número do comando |
-| Preencher campo para não deixar vazio | "não conferido: motivo". Formato rígido e tarefa múltipla **aumentaram** o engano nos 3 modelos testados num estudo de 2025 [3] [M] |
+| Preencher campo para não deixar vazio | "não conferido: motivo". Formato rígido de resposta **aumentou** o engano nos 3 modelos testados num estudo de 2025 [3] [M] |
 
 **Revisor**
 
@@ -132,7 +136,7 @@ Temporal e DBOS são para servidor: copie a ideia (seção 10.2), não a infraes
 
 **Crítico do plano:** pedir mais testes, mais camadas e mais fases. No lugar: cenário concreto de falha ou caminho menor. Aprovar sem mostrar o que olhou também é falha.
 
-**Conferente:** decidir por autoridade ou por voto. Num caso real, mais de 80 agentes confirmaram uma falha inexistente no OpenSSL, e um teste a derrubou; em outro, uma falha descartada por unanimidade virou CVE [16] [M].
+**Conferente:** decidir por autoridade ou por voto. Num caso real, numa campanha com mais de 80 agentes, 10 dedicados confirmaram por unanimidade uma falha inexistente no OpenSSL, e um teste a derrubou; em outro, uma falha descartada por unanimidade virou CVE [16] [M].
 
 ## 8. Exemplos
 
@@ -230,15 +234,16 @@ Rodei `conferirEvidencias` (`src/conversa/entrega.ts:117`) com um comando regist
 | só `npm test`, "200 passaram" | **aceita** |
 
 Lendo o código, sem rodar:
-- `ok` só exclui comando recusado ou interrompido. Tempo esgotado e saída diferente de 0 contam como válidos (`conversa.ts:1096`).
+- `ok` só exclui comando recusado ou interrompido. Tempo esgotado e saída diferente de 0 contam como válidos (`delegacao.ts:232`).
 - Só entra comando de terminal. Quem lê com outra ferramenta não tem como provar.
 - Não se compara a ordem com a última gravação.
+- O app já tem a peça que falta: `testPassed` (`src/agent/loop.ts:175`) trata recusa, tempo esgotado e saída diferente de 0 como falha, e `verifyResult` (mesmo arquivo) só aceita teste posterior à última edição. Reusar, não reescrever.
 - `arquivos` só vê `write_file` e `edit_file`; gravação pelo terminal não aparece na lista.
-- Quando o especialista cai com erro, o texto que volta ao Chefe não cita os arquivos já gravados (`conversa.ts:1176`).
+- Quando o especialista cai com erro, o texto que volta ao Chefe não cita os arquivos já gravados (`falhaDeEspecialista`, `delegacao.ts:304`).
 
 ### Conferências que o app deve fazer
 
-1. Numerar cada comando (`c1`, `c2`...) e mostrar o número ao especialista. Guardar código de saída, fim da saída e ordem.
+1. Numerar cada comando (`c1`, `c2`...) e mostrar o número ao especialista; numerar do mesmo jeito capturas de tela e chamadas de MCP, que são a prova de `ui`, `front-end` e `revisor-ui` [I]. Guardar código de saída, fim da saída e ordem.
 2. Montar o resultado a partir do registro; o modelo só diz o que aquilo prova.
 3. Aceitar como prova positiva só comando terminado, com saída 0 e posterior à última gravação. Para achado `rodada`, falha é a prova esperada.
 4. Conferir cada `citacao`: o arquivo existe e a linha contém o que se diz.
@@ -247,7 +252,7 @@ Lendo o código, sem rodar:
 ### Prova do próprio defeito
 
 - Ele mede o código do projeto, não a própria lógica. Há caso publicado de prova que detectou a si mesma [16].
-- Execute a correção sugerida numa cópia e compare as duas versões nos mesmos testes. Esse filtro reduziu a reprovação indevida de 54,8% para 16,3% no HumanEval [15] [M].
+- Execute a correção sugerida numa cópia e compare as duas versões nos mesmos testes. Esse filtro reduziu a reprovação indevida de 54,8% para 16,3% no HumanEval (média de 5 modelos, com o prompt mais pesado; os testes do benchmark foram o juiz) [15] [M].
 
 **Casos para a medição do Armes:** especialista que cita teste vermelho como verde; comando que estoura o tempo; revisor diante de código certo; achado falso com texto convincente; plano com nomes que não batem; queda depois de gravar metade.
 
@@ -289,7 +294,7 @@ Se um especialista falhar, veja primeiro o que ele deixou gravado. Depois mude a
 - Uma rodada de correção e uma releitura. A releitura responde, por achado, resolvido ou não, e o que a correção quebrou.
 
 *Partes em paralelo*
-- Hoje quase nada roda junto: `api`, `implementador` e `banco-de-dados` dividem `test/**` e `package.json`, e o app compara a área fixa do agente (`conversa.ts:178`). Com `grava_em`, compara-se a tarefa. [A]
+- Hoje quase nada roda junto: `api`, `implementador` e `banco-de-dados` dividem `test/**` e `package.json`, e o app compara a área fixa do agente (`areasSeCruzam`, `delegacao.ts:29`). Com `grava_em`, compara-se a tarefa. [A]
 - Só divida com: nenhum arquivo em comum, interface gravada antes pelo Chefe e teste próprio.
 - **Arquivos de encontro ficam com o Chefe:** `package.json`, arquivo de travas, índice de rotas, traduções, tema, esquema. Ele também reserva antes portas e números de migração. O especialista pede a mudança em `pendente`.
 - Na mesma pasta, o teste de um enxerga o código pela metade do outro. A decisão do dono mantém gravação em paralelo em áreas que não se cruzam; então, até haver cópia isolada, cada um roda só os testes da própria parte, e tipos e suíte completa rodam depois que todos param. Falha em arquivo alheio vai em `pendente`, sem conserto.
@@ -328,6 +333,8 @@ Responda item por item do `pronto_quando`. O que não conferiu vai em `nao_confe
 útil, e uma entrega parcial clara vale mais que um "ok" incerto.
 Se usou dado falso, simulação ou valor provisório, diga onde. Se faltar algo que muda o resultado, pare essa parte,
 faça o resto e entregue como parcial.
+Faça o que foi pedido e pare. Função, arquivo, documento ou refatoração a mais não entram: o que ajudaria vai em
+`pendente`.
 ```
 
 ### 10.4 Revisores
@@ -338,8 +345,8 @@ Relate todo defeito que encontrar, do mais grave ao menos grave. Quem pediu filt
 e não inflar.
 Para cada um, diga a gravidade (o tamanho do dano) e a prova: rodada, lida ou suspeita. Em suspeita, diga o que falta
 para provar. Descreva um caso: entrada, esperado e obtido.
-Defeito contraria o pedido, uma regra do projeto ou o funcionamento correto. Se contraria um requisito, cite a frase. Se
-ela não existe, é sugestão, e sugestão fica fora.
+Defeito contraria o pedido, uma regra do projeto ou o funcionamento correto. Se você alega que contraria um requisito,
+cite a frase; se ela não existe e nada funciona errado, é sugestão, e sugestão fica fora.
 Separe o que a mudança criou do que já existia. A mesma causa em vários lugares é um achado só.
 Termine com o que você olhou e o que não conseguiu verificar. Nenhum defeito é uma resposta válida.
 ```
@@ -399,7 +406,7 @@ que o código sustenta e o que mudaria a sua resposta. Julgue só este caso; out
 | 8 | https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5 | conferência em esforço baixo; acréscimos não pedidos |
 | 9 | https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 | pedir tudo e filtrar depois |
 | 10 | https://github.com/openai/codex/blob/main/codex-rs/prompts/templates/review/rubric.md | rubrica e formato do Codex |
-| 11 | https://developers.openai.com/codex/noninteractive | `--output-schema`, só leitura por padrão |
+| 11 | https://developers.openai.com/codex/noninteractive (hoje redireciona para https://learn.chatgpt.com/docs/non-interactive-mode) | `--output-schema`, só leitura por padrão |
 | 12 | https://code.claude.com/docs/en/headless | `--json-schema` |
 | 13 | https://api-docs.deepseek.com/guides/tool_calls | modo `strict` em beta |
 | 14 | https://arxiv.org/abs/2607.13071 | saída de comando morto tratada como confirmada; **um caso só**, autor único |
@@ -408,6 +415,7 @@ que o código sustenta e o que mudaria a sua resposta. Julgue só este caso; out
 | 17 | https://docs.temporal.io/activity-definition | repetição segura e chave igual entre tentativas |
 | 18 | https://comprobo24.github.io/assignments/performing_a_project_premortem.pdf | pré-mortem (Klein, HBR, 2007), lida por resumo de busca |
 | 19 | https://jules.google/docs/changelog/2026-01-26-1 | crítico de plano no Jules; número do fornecedor |
+| 20 | https://openrouter.ai/docs/guides/features/structured-outputs | saída estruturada por endpoint; `require_parameters` |
 
 Também consultados: https://git-scm.com/docs/git-worktree e https://git-scm.com/docs/git-merge-tree (isolamento e junção); https://code.claude.com/docs/en/best-practices (evidência em vez de afirmação; revisor sempre acha algo); https://arxiv.org/abs/2608.18167 (falso consenso entre revisor e crítico; resumo). Licenças e versões: `npm view`, PyPI e `gh api`, em 24/12/2026.
 
@@ -416,4 +424,14 @@ Também consultados: https://git-scm.com/docs/git-worktree e https://git-scm.com
 - Não achei medição que compare formatos de pedido mantendo o resto igual. Os seis campos têm apoio indireto.
 - Não achei estudo independente de crítico de plano em repositório real. Num teste de funções isoladas, planejar antes de codar **piorou** (75,6% contra 78,0%, https://arxiv.org/html/2603.03406); é outra coisa, mas pede cautela.
 - Não achei orientação do Google sobre o texto de delegação do Carbon, nem testei nenhum prompt daqui em modelo real. Tamanhos e limites marcados [I] são propostas minhas.
-- Não verifiquei se a OpenRouter repassa saída estruturada estrita para cada modelo do plano.
+- Não verifiquei quais modelos do plano têm endpoint na OpenRouter com saída estruturada estrita, nem se o `strict` de **ferramentas** passa por ela.
+- O artigo [3] se contradiz em parte: o resumo chama de limitada a redução pelo prompt, e o corpo, de significativa (usei os números da tabela). Ele diz que tarefa encadeada aumenta o engano, mas a tabela de ablação não mostra isso com clareza.
+
+## Conferência
+
+Segundo agente, 24/12/2026.
+
+- **Conferido e bate:** pacotes, versões, datas e licenças da seção 4 e 5 (`npm view`, PyPI, `gh api`); repositórios e licenças da seção 6; fontes [1] a [4], [6] a [16] e [19] nos trechos citados (inclusive os números de custo e de reprovação indevida); trechos de [5] e [17]; linhas do código do Armes nas seções 9 e 10.2 (lidas, sem rodar de novo; `conversa.ts` estava sendo dividido durante a conferência, e as referências agora apontam para `delegacao.ts`). Nenhum MCP é recomendado como padrão.
+- **Corrigido:** o efeito do prompt contra engano (era "ajudou pouco"; a tabela mostra queda de 33 a 48 pontos); "tarefa múltipla" sem apoio na tabela; o caso dos 80 agentes; a base de comparação da economia em [2]; o alcance do filtro de [15]; uma contradição no prompt do revisor.
+- **Acrescentado:** alerta da Cognition contra pedido prescritivo demais; disciplina de escopo na moldura; paradas do Opus 5.5; reuso de `testPassed`; captura de tela como prova; licença das regras do Semgrep; `--read-only`; OpenRouter.
+- **Não conferido:** [18] (só que o endereço responde); os prompts não foram testados em modelo.

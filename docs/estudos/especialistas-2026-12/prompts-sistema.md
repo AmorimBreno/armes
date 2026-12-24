@@ -5,15 +5,15 @@ Pesquisa de 24/12/2026. Marcas: **[G]** vale para o Gemini (Chefe), **[C]** para
 ## 1. Resumo: o que muda nos prompts
 
 1. O prompt descreve resultado, limites, prova e parada. Método só onde a ordem importa. Sai "pense passo a passo".
-2. Entra uma regra de autoridade: ordem vem do app, do usuário e dos guias do app; o resto é dado. Hoje nenhum prompt em `src/conversa` ou `agentes/` diz isso.
+2. Entra uma regra de autoridade: ordem vem do app, do usuário e dos guias do app; o resto é dado. Hoje nenhum prompt em `src/conversa` ou `agentes/*.md` diz isso; só os avisos das skills externas, em `manifesto.json`.
 3. "Terminar" passa a ser checado pelo código: lista de tarefas com item aberto devolve o turno, no máximo 2 vezes.
 4. Verificar vira "qual comando prova isto". "Confira com cuidado" sai.
-5. Revisor relata tudo com gravidade e confiança; quem filtra é o Chefe. O "no máximo 8" de hoje pode esconder defeito.
+5. Revisor relata tudo com gravidade e confiança; quem filtra é o Chefe. O "no máximo 8" de hoje (`revisor-codigo` e `verificador-design`) pode esconder defeito.
 6. Exemplos: um par fraco/bom por especialista; 3 a 5 só onde o formato ou a nota precisam de calibragem.
 7. Negativa só para limite duro ou vício nomeado, sempre com a ação que entra no lugar.
 8. A lista de especialistas está hoje no prompt do Chefe **e** na descrição de `delegar`. Fica só na ferramenta.
-9. Não enviar temperatura nem top_p: quase todos os modelos do Armes ignoram ou não aceitam.
-10. Fora do prompt, mas decisivo: o teto padrão de resposta (`TETO_RESPOSTA`, 32.000) está abaixo do mínimo que o Google indica para o Carbon.
+9. Não enviar temperatura nem top_p: quase todos os modelos do Armes ignoram ou não aceitam. O código de hoje já não envia.
+10. Fora do prompt, mas decisivo: o teto padrão de resposta (`TETO_RESPOSTA`, 32.000) fica abaixo do padrão do Carbon (65.536) e do piso de 32.768 que o Google pede a quem já tem app.
 
 ## 2. Método
 
@@ -27,7 +27,7 @@ Pesquisa de 24/12/2026. Marcas: **[G]** vale para o Gemini (Chefe), **[C]** para
 
 ### Respostas diretas
 
-- **Exemplos.** A Anthropic sugere 3 a 5, relevantes e variados. O Google recomenda sempre ter alguns e avisa que o excesso faz copiar. No Armes: um par no prompt, o resto no guia. Escolher o erro mais comum, um caso de fronteira e um em que o certo é não agir.
+- **Exemplos.** A Anthropic sugere 3 a 5, relevantes e variados. O Google recomenda sempre ter alguns e avisa que o excesso faz copiar. No Armes: um par no prompt, o resto no guia; no Chefe [G], medir também com um ou dois pares, porque o bloco da seção 10 vai sem nenhum. Escolher o erro mais comum, um caso de fronteira e um em que o certo é não agir.
 - **Negativa.** Atrapalha quando nomeia algo que o modelo já tende a fazer e não diz o que entra no lugar. Num modelo aberto de 7B, a violação foi de 5% a 44% conforme essa tendência; o número não se transfere. Serve para limite duro e para padrões visuais nomeados [C].
 - **Incerteza.** Descobrir com ferramenta; ou assumir, seguir e declarar; ou perguntar, só quando leituras diferentes levam a trabalhos bem diferentes.
 - **Escalar.** Pedir ok antes do que é irreversível, visível para outros, gasta dinheiro ou sai do pedido, com tudo já preparado [O]. Não pedir de novo o que foi autorizado.
@@ -39,7 +39,7 @@ Pesquisa de 24/12/2026. Marcas: **[G]** vale para o Gemini (Chefe), **[C]** para
 
 | Técnica | Decisão | Onde e por quê |
 |---|---|---|
-| Zero-shot | **Sim, padrão** | Chefe e pedidos de `delegar`. Instrução clara basta na maior parte |
+| Zero-shot | **Sim, padrão** | Chefe e pedidos de `delegar`. Instrução clara basta na maior parte. O Google [G] recomenda sempre exemplos: medir no Chefe |
 | Few-shot | **Sim, pouco** | Um par por especialista; 3 a 5 nos revisores de UI/UX, para calibrar nota. Nunca exemplo com raciocínio escrito |
 | Delimitadores e esquemas | **Sim** | Markdown nas seções; etiqueta com id para texto colado; esquema em `delegar` e `entregar`. Um formato só por prompt [G] |
 | Cadeia de pensamento | **Não pedir** | Os modelos já raciocinam; o ganho é marginal e custa tokens. Em Opus e Sonnet 5.5, pedir o raciocínio na resposta pode causar recusa. Usar o esforço |
@@ -71,10 +71,10 @@ Os números sem fonte são proposta para o Armes, a calibrar.
 - [ ] Há uma saída honesta: `parcial`, "não sei", "nenhum defeito".
 - [ ] Pedido de `delegar` traz objetivo, decisões tomadas, arquivos, limites e prova.
 - [ ] Retorno do especialista entre 1.000 e 2.000 tokens (faixa que a Anthropic descreve).
-- [ ] Parte estável antes, parte que muda no fim: preserva o cache. No Carbon o cache é implícito, a partir de 4.096 tokens, com 95% de desconto.
+- [ ] Parte estável antes, parte que muda no fim: preserva o cache. No Carbon o cache é implícito, a partir de 4.096 tokens, com 95% de desconto (o preço de cache na OpenRouter confirma os 95%).
 - [ ] Mudança de prompt passa em todos os casos de regressão e melhora o caso que a motivou.
 
-Referência de densidade: num teste com 500 instruções simultâneas, os melhores modelos cumpriram 68%, com viés para as primeiras. O essencial vai no começo.
+Referência de densidade: num teste com 500 instruções simultâneas (todas do tipo "inclua esta palavra"), os melhores modelos cumpriram 68%, com viés para as primeiras. O essencial vai no começo.
 
 ## 4. Bibliotecas e ferramentas
 
@@ -82,11 +82,13 @@ Referência de densidade: num teste com 500 instruções simultâneas, os melhor
 
 | Nome | Pacote | Para que serve | Quando não usar | Licença | Última versão |
 |---|---|---|---|---|---|
-| promptfoo | npm `promptfoo` | Comparar prompts e modelos; ataque simulado | Medir o laço com arquivos e portões do Armes | MIT | 0.128.0, 13/12/2026 |
+| promptfoo (hoje da OpenAI) | npm `promptfoo` | Comparar prompts e modelos; ataque simulado | Medir o laço com arquivos e portões do Armes | MIT | 0.128.0, 13/12/2026 |
 | Inspect | PyPI `inspect-ai` | Avaliação de agente com ambiente isolado | Projeto sem Python | MIT | 0.3.298, 16/12/2026 |
 | DSPy | PyPI `dspy` | Otimizar prompt contra métrica | Sem métrica nem dezenas de casos | MIT | 3.5.1, 18/12/2026 |
 | GEPA | PyPI `gepa` | Evoluir prompt lendo falhas | Mesmo limite; gasta muitas chamadas | MIT | 0.1.4, 15/07/2026 |
-| Langfuse | npm `@langfuse/tracing` | Rastros e versões de prompt | App local sem servidor: manda dados para fora ou exige hospedar | SDK MIT; servidor com licença mista, conferir | 6.2.0, 02/12/2026 |
+| Langfuse | npm `@langfuse/tracing` | Rastros e versões de prompt | App local sem servidor: manda dados para fora ou exige hospedar | SDK MIT; servidor MIT, menos as pastas `ee/` | 6.2.0, 02/12/2026 |
+
+Antes de usar o promptfoo: a 0.128.0 pede Node `^22.22.2`, `^24.15.0` ou 26 em diante (a máquina de desenvolvimento tinha 24.14.1 nesta conferência, abaixo disso), e a telemetria vem ligada (`PROMPTFOO_DISABLE_TELEMETRY=1` desliga). O `inspect-ai` pede Python 3.11.
 
 Nada aqui pode rodar com modelo pago até o dono liberar verba.
 
@@ -94,8 +96,8 @@ Nada aqui pode rodar com modelo pago até o dono liberar verba.
 
 | Nome | Quem mantém | Uso |
 |---|---|---|
-| `npx promptfoo@latest eval` | promptfoo | Roda os casos de um arquivo de configuração |
-| `npx @modelcontextprotocol/inspector` | projeto MCP | Ver ferramentas e descrições de um servidor antes de pôr no catálogo (2.20.0, 18/12/2026) |
+| `npx promptfoo@0.128.0 eval` | promptfoo (OpenAI) | Roda os casos de um arquivo de configuração; versão fixada, nunca `@latest` |
+| `npx @modelcontextprotocol/inspector` | projeto MCP | Ver ferramentas e descrições de um servidor antes de pôr no catálogo (2.20.0, 18/12/2026; pede Node `^22.23.4`, `^24.22.1` ou `>=26.12.1`; licença em arquivo próprio) |
 | `https://gemini-api-docs-mcp.dev` | Google | Documentação atual do Gemini. Só para quem mantém o Armes; não entra no catálogo do usuário |
 
 Nenhum agente precisa de MCP de "prompt". Cada servidor a mais ocupa contexto e traz texto de terceiros.
@@ -107,13 +109,13 @@ Commits lidos em 24/12/2026.
 | Onde | O que aproveitar | O que não copiar |
 |---|---|---|
 | `openai/codex` @ `1c48bf80c5` (Apache-2.0), `codex-rs/models-manager/models.json` | Persistir, não repedir permissão já dada, defender a decisão quando há prova | 18 mil caracteres, ajustados ao GPT-6.3 |
-| idem, `ext/goal/templates/goals/continuation.md` | Auditoria por requisito: cada item com a prova que o sustenta | Bloqueio só após 3 turnos: caro para chat |
-| idem, `prompts/templates/guardian/policy_template.md` | Separar risco da ação e autorização do usuário; só usuário e regras confiáveis autorizam | Rodar um modelo a cada ação |
-| `anomalyco/opencode` @ `1df3dca34c` (MIT; antigo `sst/opencode`), `packages/core/src/session/runner/prompt/system.txt` e `plugin/goal/judge.txt` | Base curta; juiz que responde pronto, continuar ou travado e só aceita prova visível | Vetar subagentes, como no texto do GPT-6.3 |
+| idem, `codex-rs/ext/goal/templates/goals/continuation.md` | Auditoria por requisito: cada item com a prova que o sustenta | Bloqueio só após 3 turnos: caro para chat |
+| idem, `codex-rs/prompts/templates/guardian/policy_template.md` | Separar risco da ação e autorização do usuário; só usuário e regras confiáveis autorizam | Rodar um modelo a cada ação |
+| `anomalyco/opencode` @ `1df3dca34c` (MIT; antigo `sst/opencode`), `packages/core/src/session/runner/prompt/system.txt` e `plugin/goal/judge.txt` | Base curta; juiz que responde pronto, continuar ou travado e só aceita prova visível | Só delegar quando pedirem, como em `plugin/system-prompt/gpt-astra-6.3.txt` |
 | `google-gemini/gemini-cli` @ `65067659da` (Apache-2.0), `packages/core/src/prompts/snippets.ts` | Distinguir pergunta de ordem; marcar saída externa como dado; rever suposições após 3 falhas; não rodar em paralelo quem grava no mesmo lugar | Caixa alta e "teste sempre" |
 | `OpenHands/software-agent-sdk` @ `ed83bf889a` (MIT), `openhands-sdk/openhands/sdk/context/prompts/sections/static.py` | Seções com camada de cache declarada; lista do que pode com e sem ok | Assinatura automática em commits |
 | `cline/cline` @ `9989d14323` (Apache-2.0), `sdk/packages/shared/src/prompt/system/act.ts` | Agrupar leituras independentes | Plano obrigatório e longo em toda tarefa |
-| `anthropics/skills` @ `719bc4d770`, `skills/skill-creator` (Apache-2.0 no arquivo da skill) | Criar casos antes do texto e comparar com e sem a skill | |
+| `anthropics/skills` @ `719bc4d770`, `skills/skill-creator` (Apache-2.0 no arquivo da skill) | Rodar casos de teste com e sem a skill (ou contra a versão anterior). A skill rascunha o texto antes dos casos | |
 
 ## 7. Vícios de modelos e o que pedir
 
@@ -126,14 +128,15 @@ Commits lidos em 24/12/2026.
 | Repassar "feito" do especialista | Abrir o resultado e rodar a prova antes de afirmar |
 | Pedido de delegação vago | Os cinco campos da régua, com o que fica de fora |
 
-O Google recomenda `medium` como padrão e testar os três níveis; o dono fixou High. Fica registrado para a medição.
+No Google o padrão é `medium`; `high` é o indicado para depurar em vários arquivos, segurança e arquitetura. O dono fixou High. Medir os dois.
 
 **Quem constrói**
 
 | Vício | Pedir no lugar |
 |---|---|
 | Parar para confirmar no meio, em esforço baixo ou médio [C, Sonnet] | "Siga até concluir tudo; pare só quando não der para avançar sem o usuário, ou antes de algo arriscado" |
-| Somar testes, documentos e arquivos não pedidos [C, Sonnet] | "Concluído e conferido, entregue. Sugestão vai no fim, em uma linha" |
+| Somar testes, documentos e arquivos não pedidos, em qualquer esforço [C, Sonnet] | "Concluído e conferido, entregue. Sugestão vai no fim, em uma linha" |
+| Em `low`, dar por feito sem rodar o projeto, por exemplo com dependência faltando [C, Sonnet] | "Rode o teste, o build ou o comando mudado; instale as dependências declaradas com o gerenciador do projeto. Se nada roda, diga o que não rodou" (instalar passa pelo ok do app) |
 | Trocar o pedido por uma versão mais fácil | "Se reduzir o escopo, marque `parcial` e diga o que faltou" |
 
 **Quem revisa**
@@ -144,6 +147,15 @@ O Google recomenda `medium` como padrão e testar os três níveis; o dono fixou
 | Inventar achado para parecer útil | Exigir caso concreto que falha; aceitar "nenhum defeito" |
 | Ser gentil com trabalho de IA | Critérios com piso; abaixo do piso, reprova |
 | Aceitar a explicação do autor como prova | Entregar o pedido e a mudança, sem a defesa do autor |
+
+**Quem lê e quem planeja**
+
+| Vício | Pedir no lugar |
+|---|---|
+| Responder de memória o que pode ter mudado [C, Sonnet] | "Confira na busca o que pode ter mudado, como preço, versão e regra, mesmo se tiver certeza" |
+| Relatório ou plano longo e repetido [C, Opus 5] | Dar o tamanho e o formato do retorno |
+| Começar a construir quando pediram ideias ou plano [C, Sonnet] | "Entregue o plano e pare" |
+| Ler gráfico denso ou desenho técnico no olho [C] | Dar recorte e ampliação (ferramenta), além das medidas do app |
 
 ## 8. Exemplos
 
@@ -237,6 +249,26 @@ Preferência de estilo só entra se contrariar uma regra do projeto. Sem defeito
 conferiu.
 ```
 
+### Quem lê (`explorador`, `pesquisador`, `analista-visual`)
+
+Proposta por inferência, não testada.
+
+```text
+Responda à pergunta que veio no pedido e pare. Cada afirmação leva o lugar de onde saiu: arquivo e linha, endereço da
+página ou medida. O que pode ter mudado se confere na fonte, não na memória. Separe o que você viu do que deduziu e
+diga o que não achou. Devolva a conclusão, não a saída bruta das ferramentas.
+```
+
+### Quem planeja (`ux`, `designer`, `produto`)
+
+Proposta por inferência, não testada.
+
+```text
+Entregue um plano e pare: não construa. Leia antes o que o projeto já tem. Onde há mais de um caminho bom, mostre 2 ou
+3, diga o critério e qual você recomenda. Cada parte do plano diz como se confere que ficou pronta. Decisão que só o
+usuário toma vai em `perguntas`.
+```
+
 ### Guia sob demanda: `guia-escrever-prompts.md`
 
 Para quem mantém os agentes, não para o usuário final. Leva a régua da seção 3, a tabela de técnicas, os vícios, os pares da seção 8, o modelo de caso de medição e esta tabela por fabricante:
@@ -244,19 +276,20 @@ Para quem mantém os agentes, não para o usuário final. Leva a régua da seç�
 | Modelo | Ajuste |
 |---|---|
 | Gemini 4 Carbon | Contexto longo primeiro, pedido no fim; um só tipo de delimitador; definir termos ambíguos; pedir o tom se quiser conversa |
-| Opus 5.5 | Definir o esforço sempre (o padrão é `medium` na Anthropic e `high` no catálogo da OpenRouter); tirar "pense com cuidado"; em tela, nomear os padrões a evitar |
-| Sonnet 5.5 | `medium` para tarefa bem definida, `high` para difícil; parágrafos de persistência e de parada; o app deve tolerar nome de ferramenta com maiúscula trocada |
-| DeepSeek V4.1 Flash | Tarefa estreita e esquema rígido; esforços `low`, `high` e `max` (`medium` vira `high`); devolver `reasoning_content` nas chamadas com ferramentas |
+| Opus 5.5 | Definir o esforço sempre (o padrão é `medium` na Anthropic e `high` no catálogo da OpenRouter); tirar "pense com cuidado"; em tela, nomear os padrões a evitar ("evite cara de IA" só troca um padrão por outro). Exemplo da Anthropic: fundo creme, palavra em itálico no título, seções "01/02/03", rótulo monoespaçado, botão em pílula. Não mandar fazer etapa extra de verificação nem usar subagente para conferir (guia do Opus 5; aplicar ao 5.5 é inferência). O bloco "Prova" diz o que sustenta uma afirmação, não pede rodada a mais |
+| Sonnet 5.5 | Em código agêntico, `medium` para tarefa bem definida e `high` para difícil (o padrão da API é `high`); parágrafos de persistência e de parada; o app deve tolerar nome de ferramenta com maiúscula trocada; nunca pôr fala do usuário dentro de resultado de ferramenta |
+| DeepSeek V4.1 Flash | Tarefa estreita e esquema rígido; esforços `low`, `high` e `max` (`medium` e `xhigh` viram `high`); com ferramentas, devolver o `reasoning_content` em todas as requisições seguintes, senão a API dá erro 400 |
 | OpenAI (revisores) | Dizer que o pedido do usuário vence a skill; limitar testes repetidos; pedir prosa simples |
 
 ### Mudanças no app que o prompt não resolve
 
-1. **Teto de resposta por modelo.** O padrão é 32.000 (`src/providers/pi.ts`). O Google pede ao menos 32.768 no Carbon, e de 131.072 a 262.144 em raciocínio complexo com execução em segundo plano ou continuação. A Anthropic usou 128.000 em tarefas longas. O pensamento conta no teto. Há um motivo para o limite atual: a OpenRouter reserva crédito. Sugestão: 65.536 no Chefe e testar.
-2. **Tempo limite** de 15 a 20 minutos no Carbon.
+1. **Teto de resposta por modelo.** O padrão é 32.000 (`src/providers/pi.ts`; o perfil pode mudar em `maxTokens`). O Google manda, no Carbon, manter o padrão de 65.536; quem já tem app deve subir a pelo menos 32.768; para raciocínio e código complexos, 131.072 a 262.144, com execução em segundo plano (recomendada) ou continuação. A Anthropic usou 128.000 em tarefas longas. O pensamento conta no teto. Há um motivo para o limite atual: a OpenRouter reserva crédito. Sugestão: 65.536 no Chefe (o padrão do Google) e testar.
+2. **Tempo limite** de pelo menos 15 minutos no Carbon (o guia do desenvolvedor diz 15 a 20).
 3. **Devolver o turno** com itens abertos em `tarefas`, citando os itens, até 2 vezes.
 4. **Texto colado** entre etiquetas com id aleatório.
-5. **Mensagem do app** em bloco próprio, com marca fixa, nunca dentro do resultado de ferramenta nem junto da fala do usuário. Parte das cobranças em `src/agent/loop.ts` hoje entra como fala do usuário, sem marca.
+5. **Mensagem do app** em bloco próprio, com marca fixa, nunca dentro do resultado de ferramenta nem junto da fala do usuário. Parte das cobranças em `src/agent/loop.ts` hoje entra como fala do usuário, sem marca. A linha `[orçamento]`, a cada turno quando `showBudget` está ligado, é o tipo de contagem que a Anthropic aponta como causa de o Sonnet 5.5 tratar fala real como injeção: não ligar em conversa com o usuário.
 6. **`pesquisador`** sem bash, sem gravação e sem segredos.
+7. **`delegar`** não tem campo para o que fica de fora (tem `tarefa`, `contexto`, `arquivos`, `pronto_quando`). Pôr o campo ou pedir isso na descrição de `contexto`.
 
 ## 11. Fontes
 
@@ -273,7 +306,7 @@ Para quem mantém os agentes, não para o usuário final. Leva a régua da seç�
 **Google, OpenAI, DeepSeek, OpenRouter**
 - [Carbon](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon) e [guia do desenvolvedor](https://aistudio.google.com/learn/gemini-4-carbon-developer-guide): níveis, tetos, cache, tempo limite, sinal de verificação.
 - [Estratégias de prompt](https://ai.google.dev/gemini-api/docs/prompting-strategies): exemplos, delimitadores, ordem, parâmetros ignorados.
-- [GPT-6](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.1.md) e [GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model.md): iniciativa, aprovação sobre algo concreto, limpeza do prompt, parâmetros a remover.
+- [GPT-6 e 6.1](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.1.md) e [GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model.md): iniciativa, aprovação sobre algo concreto, limpeza do prompt, parâmetros a remover.
 - [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/): esforços, temperatura, top_p, `reasoning_content`.
 - [Catálogo da OpenRouter](https://openrouter.ai/api/v1/models): parâmetros e esforço padrão.
 
@@ -282,7 +315,7 @@ Para quem mantém os agentes, não para o usuário final. Leva a régua da seç�
 - [2506.07142](https://arxiv.org/abs/2506.07142): cadeia de pensamento. [2512.05858](https://arxiv.org/abs/2512.05858): persona de especialista não melhora precisão factual; o "quem é" deve falar de resultado, não de currículo.
 - [2310.01798](https://arxiv.org/abs/2310.01798): autocorreção sem sinal externo. [2510.09023](https://arxiv.org/abs/2510.09023): defesas contra injeção.
 - [2309.11495](https://arxiv.org/abs/2309.11495), [2305.10601](https://arxiv.org/abs/2305.10601), [2203.11171](https://arxiv.org/abs/2203.11171), [2303.11366](https://arxiv.org/abs/2303.11366), [2210.03629](https://arxiv.org/abs/2210.03629): cadeia de verificação, árvore, autoconsistência, reflexão, ReAct.
-- [Regra de Dois](https://ai.meta.com/blog/practical-ai-agent-security/): li por trechos de busca e resumo da [análise de Simon Willison](https://simonwillison.net/2025/Nov/2/new-prompt-injection-papers/). Ele aponta que ler conteúdo não confiável e mudar estado já basta para causar dano.
+- [Regra de Dois](https://ai.meta.com/blog/practical-ai-agent-security/) e a [análise de Simon Willison](https://simonwillison.net/2025/Nov/2/new-prompt-injection-papers/). Ele aponta que ler conteúdo não confiável e mudar estado já basta para causar dano.
 
 **Repositórios:** seção 6, lidos no GitHub. Versões por `npm view`, PyPI e `gh api`.
 
@@ -291,5 +324,18 @@ Para quem mantém os agentes, não para o usuário final. Leva a régua da seç�
 - Que o Gemini obedece demais a frases como "não infira": apareceu num resumo de busca; abri a página citada e não encontrei. Não usar como regra.
 - Se a OpenRouter descarta temperatura e top_p ao falar com o Carbon. O catálogo os lista como aceitos; a documentação do Google diz que são ignorados.
 - Os vícios do Chefe (seção 7) misturam o que o Google descreve e inferência a partir do prompt do Gemini CLI. Nenhum foi medido no Carbon dentro do Armes.
-- Guia de escrita de prompt para o DeepSeek V4.1 Flash: não achei. "Tarefa estreita" é inferência.
+- Guia de escrita de prompt para o DeepSeek V4.1 Flash: não achei guia oficial (há texto de terceiro, não usado). "Tarefa estreita" é inferência.
+- Que o Google peça para testar os três níveis de raciocínio: não apareceu nas páginas relidas; a frase saiu.
+- Efeito dos blocos "Quem lê" e "Quem planeja": são proposta, sem fonte própria.
 - Ganho de qualquer texto da seção 10: nada foi rodado com modelo real.
+
+## Conferência
+
+Segunda leitura, em 24/12/2026.
+
+- **Pacotes e MCPs:** `promptfoo`, `@langfuse/tracing` e o inspector por `npm view`; `inspect-ai`, `dspy` e `gepa` pelo PyPI. Versões, datas e licenças batem. `gemini-api-docs-mcp.dev` respondeu ao `initialize` e está na página do Carbon.
+- **Repositórios:** os seis commits, as licenças e os arquivos citados existem (`gh api`); `sst/opencode` redireciona para `anomalyco/opencode`.
+- **Fornecedores:** páginas do Opus 5.5, Sonnet 5.5, Opus 5, Carbon (três), DeepSeek, OpenAI (duas), injeção, invenção, skills, avaliação, contexto, multiagente e longa duração; catálogo da OpenRouter.
+- **Estudos:** resumos no arXiv de 2602.11988, 2507.11538, 2601.08070, 2506.07142, 2512.05858, 2310.01798 e 2510.09023 batem; dos outros cinco conferi só o título. Regra de Dois e Willison batem.
+- **Corrigido:** dois caminhos do `openai/codex`; o que o Google diz sobre teto, tempo limite e níveis; o veto a subagentes (está no prompt do OpenCode para o GPT-6.3); a ordem "casos antes do texto", que não é a da `skill-creator`; a ressalva sobre os prompts atuais; a licença do servidor do Langfuse.
+- **Acrescentado:** requisitos de Node, telemetria e dono do promptfoo; vícios e blocos de quem lê e planeja; verificação demais no Opus; contagem de orçamento e o campo que falta em `delegar`.

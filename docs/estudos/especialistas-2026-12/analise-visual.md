@@ -8,7 +8,7 @@ Pesquisa de 24/12/2026. Marcas: **[fonte]** está na seção 11; **[teste]** med
 2. **Toda afirmação leva etiqueta**: `medido`, `lido` (DOM), `visto` ou `inferido`. Fonte tirada de print é sempre `inferido`.
 3. **Coordenada muda por fabricante**: Claude em pixels absolutos; Gemini de 0 a 1000. Trocar os dois estraga a localização.
 4. **Página longa vai em fatias**, com recortes tirados do original. Nunca uma captura de 6.000 px numa imagem só.
-5. **Revisor visual inventa defeito.** No teste mais recente, o Claude Opus 5.5 marcou erro em 62% das telas reais limpas. O prompt precisa de tentativa de refutar, prova por achado e "nenhum defeito" como resposta válida.
+5. **Revisor visual inventa defeito.** No estudo mais recente que achei (ScreenProof, preprint, telas de celular), o Claude Opus 5.5 marcou erro em 62% das telas reais limpas. O prompt precisa de tentativa de refutar, prova por achado e "nenhum defeito" como resposta válida.
 6. **`revisor-ui` começa pela checagem mecânica** (corte, sobreposição, contraste, alvo) e só depois opina.
 7. **Porcentagem de pixels e SSIM não aprovam tela.** Servem para achar onde olhar.
 8. **Faltam duas capacidades no plano (T3.4)**: recorte ampliado por região e comparação de duas capturas.
@@ -23,7 +23,7 @@ Pesquisa de 24/12/2026. Marcas: **[fonte]** está na seção 11; **[teste]** med
 4. **Com endereço, ler o DOM.** A tela dá um exemplo; o estilo computado dá o valor. Percorra a página inteira primeiro, por causa do carregamento tardio, e repita em 1440, 768 e 390.
 5. **Separar por material**: DOM, imagem, canvas ou vídeo. O CSS não enxerga o que o canvas pinta [fonte: site-clone].
 6. **Ler do geral ao detalhe**: seções, grade, componentes, átomos. Depois recortar e ampliar texto miúdo, ícones, cantos e bordas.
-7. **Descobrir o que dispara cada mudança**, nesta ordem: rolar, clicar, passar o mouse, esperar. Errar isso obriga a reescrever a seção [fonte: site-clone].
+7. **Descobrir o que dispara cada mudança**, nesta ordem: rolar, clicar, passar o mouse, esperar. Um clique que imita um efeito de rolagem constrói outro produto [fonte: ai-website-cloner-template].
 8. **Escrever a regra, não o exemplo**: "3 colunas de 384 com vão 24, contêiner 1200", não 9 caixas soltas.
 9. **Teste da especificação**: quem constrói teria de inventar algum valor? Então falta medir ou falta dizer que não dá para saber.
 
@@ -42,8 +42,8 @@ Mesmas condições (largura, escala, tema, estado, fontes carregadas) → checag
 | Negrito e itálico | 28–34%, perto do acaso; tendem a responder "regular" | comparar com texto vizinho ampliado, ou ler o DOM |
 | Notar uma mudança de CSS entre duas telas | o melhor modelo achou 40,7%; mudança pequena, menos de 23% | não confiar em "comparei e está igual" |
 | Altura de linha, raio, degradê | mediana de 4% e 13%; máximo de 27% no degradê (DiffSpot) | itens obrigatórios de medida |
-| Alinhamento de linhas inteiras | até 87% (DiffSpot) | o olho do modelo serve |
-| Apontar o elemento certo | até 31% na métrica estrita; pior em contenção, alinhamento e proximidade (GUI-Primitives) | caixa do modelo é aproximada; usar a do DOM |
+| Notar mudança de justificação do texto | até 87%, no melhor modelo (DiffSpot) | o olho do modelo serve para notar |
+| Apontar o elemento certo por relação espacial | o melhor de 19 (Claude Opus 4.7) acerta 31–32% na métrica estrita; em contenção, oclusão, alinhamento e proximidade todos ficam abaixo de 50% (GUI-Primitives) | caixa do modelo é aproximada; usar a do DOM |
 
 O tamanho da mudança em pixels **não** explica o acerto (r = −0,08): o modelo falha por não perceber aquela propriedade. As versões testadas são anteriores às do Armes; trate os números como ordem de grandeza.
 
@@ -52,7 +52,7 @@ O tamanho da mudança em pixels **não** explica o acerto (r = −0,08): o model
 - **Recorte do original, ampliado até o limite do modelo.** No exemplo da Anthropic, a leitura de um cruzamento de linhas passou de 4 em 40 para 40 em 40; é um caso escolhido, num gráfico. O Google relata ganho de 5–10% ao deixar o modelo recortar por código. Mantenha contexto em volta e devolva as coordenadas somando a origem do recorte.
 - **Medidas junto da imagem.** Uma tabela curta de fatos [proposta, apoiada nas falhas acima].
 - **Grade.** Eixos a cada 100 px nos quatro lados, mais a grade, deram o melhor resultado entre os eixos testados. Grade 8×8 numerada seguida de recorte levou o Gemini 2.5 Flash de 5,7% a 72% de acerto de clique, mas **piorou** um modelo já treinado para localizar. Teste antes de adotar; mande a grade numa cópia, porque ela cobre detalhe.
-- **Lado a lado na mesma entrada**, com pergunta neutra ("pode haver mudança"). Afirmar que há diferença aumenta a invenção [fonte: DiffSpot].
+- **Lado a lado na mesma entrada**, com pergunta neutra ("pode haver mudança"). O DiffSpot usa essa redação por esperar que afirmar a diferença aumente a invenção; ele não mediu isso.
 
 ### Resolução e custo
 
@@ -65,12 +65,13 @@ O tamanho da mudança em pixels **não** explica o acerto (r = −0,08): o model
 
 - **Claude**: um token por bloco de 28×28 px; limites de 2.576 px no lado maior e 4.784 tokens. Peça `[x1, y1, x2, y2]` em pixels da imagem enviada. Imagem antes do texto. Com mais de 20 imagens no pedido, inclusive as antigas da conversa, nenhuma pode passar de 3.000 px.
 - **Gemini 4**: `low` 280, `medium` 560, `high` 1.120 (padrão), `ultra_high` 2.240 tokens. Caixas em `[ymin, xmin, ymax, xmax]`, de 0 a 1000. O teto é por imagem: **fatia de até 1440×900** e recorte rendem mais que imagem grande.
-- **Fatia padrão** [proposta]: 1440×900 para Gemini; até 1440×2576 para Claude, com 100 px de sobreposição. PNG sempre: borrão e JPEG derrubaram o Gemini 3 Flash em 17 e 10 pontos na leitura de fonte.
+- **GPT** (o `revisor-ui`): blocos de 32×32 px. Na família GPT-6 Astra e 5.6, `high` vai até 2.500 blocos e `original` mantém o tamanho (rejeita acima de 30.000); `auto`, o padrão, vale como `original`. O GPT-6.2 Sol não está na tabela da OpenAI. O pi-ai 1.7.0 envia `detail: "auto"` fixo, então o tamanho se controla redimensionando antes. Para coordenada, peça px da imagem enviada [proposta].
+- **Fatia padrão** [proposta]: 1440×900 para Gemini; até 1440×2000 para Claude e GPT (dentro do limite que o pi-ai declara; a API do Claude aceita até 2576), com 100 px de sobreposição. PNG sempre: borrão e JPEG derrubaram o Gemini 3 Flash em 17 e 10 pontos na leitura de fonte.
 - **DeepSeek**: só recorte pequeno (ver `prompts-claude-e-outros.md`).
 
 Dois fatos do código, conferidos hoje no pi-ai 1.7.0:
 - Ele **declara** limite de 2.000 px por imagem, mas não achei nada nele que reduza a imagem. O app precisa redimensionar por conta própria e registrar a escala usada.
-- O catálogo embutido traz o Gemini 4 Carbon a US$ 2 e US$ 10; Google e OpenRouter cobram US$ 4 e US$ 20. O app usa o custo informado pelo provedor quando ele vem; se cair no catálogo, conta metade.
+- O catálogo embutido traz o Gemini 4 Carbon a US$ 2 e US$ 10; Google e OpenRouter cobram US$ 4 e US$ 20. O app usa o custo informado pelo provedor (o pi-ai só o preenche na OpenRouter); sem ele, a tabela de preços do app; sem ela, o catálogo, que conta metade. Na API direta do Google, o Carbon precisa estar na tabela.
 
 ## 3. Régua
 
@@ -104,7 +105,7 @@ Datas são da publicação da última versão no npm.
 | `designlang` | extração, mais nota de fidelidade entre original e refeito | se só precisa dos tokens: gera mais de 17 arquivos | MIT | 13.4.1, 11/11/2026 |
 | `apca-w3` | contraste perceptual, segunda opinião | portão de aprovação | própria, restritiva | 0.1.9, 04/07/2022 |
 
-**Padrão:** `nativeImage` + CDP + código próprio para paleta, contraste e faixas; `pixelmatch` para comparar. Nada mais no primeiro momento. Alternativas, só se faltar: `sharp` 0.35.6 (Apache-2.0, 28/11/2026) para WebP e volume; `pngjs` 7.0.0 (MIT, 20/02/2023) em Node puro; `odiff-bin` 4.5.1 (MIT, 08/12/2026) para lote; `culori` 4.0.2 (MIT, 27/06/2025) para outros espaços de cor; `tesseract.js` 7.0.0 (Apache-2.0, 15/12/2025) quando o modelo não vê imagem.
+**Padrão:** `nativeImage` + CDP + código próprio para paleta, contraste e faixas; `pixelmatch` para comparar. Nada mais no primeiro momento. **Atenção:** o formato de `toBitmap()` depende da plataforma (documentação do Electron) e o `pixelmatch` lê RGBA. Antes de tirar hex, testar com um pixel vermelho e trocar os canais se preciso (no Windows, espera-se BGRA); senão toda cor sai trocada. Alternativas, só se faltar: `sharp` 0.35.6 (Apache-2.0, 28/11/2026) para WebP e volume; `pngjs` 7.0.0 (MIT, 20/02/2023) em Node puro; `odiff-bin` 4.5.1 (MIT, 08/12/2026) para lote; `culori` 4.0.2 (MIT, 27/06/2025) para outros espaços de cor; `tesseract.js` 7.0.0 (Apache-2.0, 15/12/2025) quando o modelo não vê imagem.
 
 **APCA fica fora do app por ora.** A licença se limita a conteúdo web, proíbe alterar constantes e exige acesso para auditoria em app comercial. O rascunho do WCAG 3 de 10/09/2026 ainda diz que o algoritmo está por definir. O critério é WCAG 2.2.
 
@@ -148,10 +149,10 @@ Captura: esperar fontes, rolar até o fim e voltar, congelar animação por CSS.
 
 | Pacote | Mantém | Uso | Atenção |
 |---|---|---|---|
-| `@playwright/cli` | Microsoft | `resize`, `screenshot --full-page --hires`, `eval`, `set-color-scheme` | padrão quando há terminal |
-| `@playwright/mcp` | Microsoft | o mesmo por MCP (`browser_take_screenshot`, `browser_evaluate`) | há `browser_run_code_unsafe`: não liberar |
-| `chrome-devtools-mcp` | Google, Chrome DevTools | `get_css_styles`, `emulate`, `take_screenshot`, `lighthouse_audit` | envia estatística por padrão: `--no-usage-statistics` |
-| `dembrandt mcp` | dembrandt | `get_design_tokens`, `get_typography`, `get_motion` | exige `dembrandt install-browser` antes |
+| `@playwright/cli` (comando `playwright-cli`, Apache-2.0, 0.1.27) | Microsoft | `resize`, `screenshot --full-page --hires`, `eval`, `set-color-scheme` | padrão quando há terminal |
+| `@playwright/mcp` (Apache-2.0, 0.0.88) | Microsoft | o mesmo por MCP (`browser_take_screenshot`, `browser_evaluate`) | há `browser_run_code_unsafe`: não liberar |
+| `chrome-devtools-mcp` (BSD-3-Clause no npm, 1.17.0) | Google, Chrome DevTools | `get_css_styles` (pede o `uid` de `take_snapshot`), `emulate`, `take_screenshot`, `lighthouse_audit` | envia estatística por padrão: `--no-usage-statistics` |
+| `dembrandt mcp` | dembrandt | `get_design_tokens`, `get_typography`, `get_motion` | MIT; Node 20+; exige `dembrandt install-browser` antes; não lê canvas |
 
 Com `analisar_site` no app, nenhum é obrigatório.
 
@@ -188,7 +189,7 @@ Com `analisar_site` no app, nenhum é obrigatório.
 | Repetir o mesmo erro em 9 cartões | um achado, "em 9 lugares" |
 | Propor redesenho | conserto mínimo dentro do sistema atual |
 
-Precisão importa: no ScreenProof, em telas de celular e sem referência, a precisão foi de 22% (Opus 5.5), 25% (GPT-6.1 Sol) e 35% (Gemini 4 Argon). Três em cada quatro achados podem ser falsos.
+Precisão importa: no ScreenProof, em telas de celular e sem referência, a precisão foi de 22% (Opus 5.5), 25% (GPT-6.1 Sol) e 35% (Gemini 4 Argon). Nessa medição, de 65% a 78% dos achados não batiam com o defeito plantado. E também se deixa passar muito: os modelos de ponta acharam 47–72% dos defeitos de diagramação de texto e só 5–19% dos ícones estranhos; ícones pedem passada própria.
 
 ## 8. Exemplos
 
@@ -211,7 +212,7 @@ Precisão importa: no ScreenProof, em telas de celular e sem referência, a prec
 - **Comparação:** (1) tabela `[seção, topo, altura]` dos dois lados; (2) `pixelmatch(a, b, diff, w, h, { threshold: 0.1, windowSize: 16 })` por fatia; (3) olhar cada mancha ampliada. O valor devolvido com `windowSize` é o pior quadrado, não o total. O `threshold` do `toHaveScreenshot` é outro: YIQ, padrão 0,2.
 - **Aprovação de fidelidade** [proposta]: todos os elementos e textos presentes; caixas com diferença de até 2 px; ΔE OKLab até 0,02; mesmas quebras de linha; nenhuma mancha sem explicação.
 - **Prova do analista:** montar a tela só com a especificação e comparar.
-- **Teste do revisor antes de liberar:** 20 telas limpas e 20 com um defeito plantado cada. Meta inicial: até 15% das limpas com achado (o corte usado no ScreenProof) e nenhum "botão sumiu" perdido.
+- **Teste do revisor antes de liberar:** 20 telas limpas e 20 com um defeito plantado cada. Meta inicial: até 15% das limpas com achado (o corte usado no ScreenProof; nenhum modelo de API testado passou, o melhor ficou em 18%) e nenhum "botão sumiu" perdido. A checagem mecânica e a refutação precisam fechar essa diferença.
 
 ## 10. Proposta
 
@@ -267,7 +268,7 @@ Tokens numa lista só; componentes apontam para eles. Para tela simples, omita o
 | `importante` | qualquer pessoa nota, ou quebra regra conferível, mas a tarefa sai | contraste 3,1 em texto normal; hierarquia trocada; fonte de reserva; cartão com raio diferente dos irmãos |
 | `menor` | só se nota comparando | desvio de 1 a 3 px; sombra um pouco forte |
 
-Na dúvida entre dois graus, use o menor e diga por quê. Frequência sobe um grau: `menor` em toda tela vira `importante`. Os três fatores (frequência, impacto, persistência) vêm da NN/g, que também avisa que nota de um só avaliador não é confiável; por isso `grave` recusado vai ao `conferente`.
+Na dúvida entre dois graus, use o menor e diga por quê. Frequência sobe um grau: `menor` em toda tela vira `importante` [proposta]. Os três fatores (frequência, impacto, persistência) vêm da NN/g, que também avisa que nota de um só avaliador não é confiável; por isso `grave` recusado vai ao `conferente`.
 
 Modelo: OpenAI, como já planejado (`prompts-claude-e-outros.md`). Não use o Opus 5.5 neste papel sem passar no teste da seção 9.
 
@@ -290,8 +291,9 @@ Modelo: OpenAI, como já planejado (`prompts-claude-e-outros.md`). Não use o Op
 **Fabricantes**
 - [Claude, visão](https://platform.claude.com/docs/en/build-with-claude/vision) e [coordenadas](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates): tokens, limites, pixels absolutos, recorte. [Preços](https://platform.claude.com/docs/en/about-claude/pricing).
 - [Claude, ferramenta de zoom](https://platform.claude.com/cookbook/multimodal-crop-tool): 4/40 contra 40/40.
+- [OpenAI, imagens](https://developers.openai.com/api/docs/guides/images-vision): blocos, `detail`, limites.
 - [Gemini, resolução](https://ai.google.dev/gemini-api/docs/media-resolution), [imagens](https://ai.google.dev/gemini-api/docs/image-understanding) e [preços](https://ai.google.dev/gemini-api/docs/pricing): tokens por nível, caixas 0–1000, custo.
-- [Google, visão agêntica](https://blog.google/innovation-and-ai/technology/developers-tools/agentic-vision-gemini-3-flash/): ganho de 5–10%, dado do fabricante, lido pela busca.
+- [Google, visão agêntica](https://blog.google/innovation-and-ai/technology/developers-tools/agentic-vision-gemini-3-flash/): ganho de 5–10%, dado do fabricante.
 
 **Estudos**
 - [ScreenProof](https://arxiv.org/abs/2611.10234) (11/2026): alarmes falsos e precisão por modelo.
@@ -316,4 +318,17 @@ Modelo: OpenAI, como já planejado (`prompts-claude-e-outros.md`). Não use o Op
 - Como a OpenRouter traduz resolução para o Gemini. O pi-ai não envia esse campo; suponho que valha o padrão.
 - Meus testes usaram uma página simples, em PNG, no Edge. Não testei JPEG, degradê, foto, tema escuro nem print real; em 125% só conferi a paleta.
 - Alinhamento, detecção de escala, tolerâncias, fatias e formato da especificação são propostas sem medição.
-- Se a OpenRouter informa o custo em toda resposta; se sim, o preço errado do catálogo não afeta o gasto registrado.
+- Se a OpenRouter manda o custo em toda resposta (o pi-ai usa quando vem completo).
+- Ordem dos canais de `toBitmap()` no Windows: o Electron só diz que depende da plataforma; não rodei (o binário não está instalado).
+- Limites de imagem e formato de coordenada do GPT-6.2 Sol.
+
+## Conferência
+
+24/12/2026, segundo agente.
+
+- **Pacotes e MCPs** (`npm view`, `gh api`, READMEs): versões, datas e licenças da seção 4 e os quatro MCPs conferem; repositórios da seção 6 existem, licenças conferem, `design-qa` é mesmo proprietária.
+- **Fabricantes:** tokens, limites e preços do Claude, níveis e caixas do Gemini, preço do Carbon (US$ 4 e 20; catálogo do pi-ai com 2 e 10) e zoom 4/40 contra 40/40 conferem.
+- **Estudos e normas:** ScreenProof (tabela 4), DiffSpot, FontBench, GUI-Primitives, grade e eixos, feedback em mockups, WCAG 3 e NN/g conferem, salvo o abaixo. Contrastes dos exemplos recalculados.
+- **Corrigido:** fonte do "o que dispara a mudança" (era de outro repositório); relações espaciais (faltava oclusão); "afirmar diferença aumenta invenção" não foi medido no DiffSpot; rótulo dos 87%; cadeia de custo do app.
+- **Acrescentado:** resolução do GPT, fatia dentro dos 2.000 px, canais do `toBitmap()`, erros por omissão do revisor, licenças dos MCPs.
+- **Não reconferido:** os testes marcados [teste] (algoritmos, tabela de pixels e SSIM).

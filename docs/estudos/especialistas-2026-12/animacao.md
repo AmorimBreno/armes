@@ -44,7 +44,7 @@ Data: 24/12/2026. Os números são decisões para o prompt e o guia; a origem de
 --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 ```
 
-- Teto de 300 ms, salvo gaveta (500) e toast (cerca de 400, `ease`). A NN/g diz que 500 ms já arrasta: a exceção só vale com curva que anda quase tudo no começo.
+- Teto de 300 ms, salvo gaveta (500) e toast (cerca de 400, `ease`). É mais rígido que a fonte: Kowalski aceita modal de 200 a 500 ms. A NN/g diz que 500 ms já arrasta: a exceção só vale com curva que anda quase tudo no começo.
 - Saída mais curta que a entrada. `ease-in` não entra em UI. A NN/g e o Material admitem acelerar na saída; só usar se o projeto já segue esse sistema.
 - `linear` só para tempo ou movimento constante (progresso, segurar para apagar, marquee).
 
@@ -56,12 +56,12 @@ Data: 24/12/2026. Os números são decisões para o prompt e o guia; a origem de
 
 **Forma e conjunto**
 
-- Nunca `scale(0)`: partir de 0,95 a 0,98 com opacidade 0.
+- Nunca `scale(0)`: partir de 0,95 a 0,98 com opacidade 0 (Kowalski aceita de 0,9 a 0,97).
 - `transform-origin` no gatilho (`var(--transform-origin)` no Base UI; `--radix-<componente>-content-transform-origin` no Radix). Modal fica no centro.
 - Escalonamento: 30 a 80 ms entre itens, grupo pronto em cerca de 300 ms, nunca em menu ou lista de uso frequente.
 - Nada espera animação para ficar clicável. O estado muda no clique, não no fim.
 - Item que sai libera o espaço na hora, e os vizinhos se movem junto.
-- Gesto de dispensar aceita distância (cerca de 40% do percurso) **ou** velocidade (Sonner: mais de 0,11 px/ms; na borda, resistência em vez de parada seca).
+- Gesto de dispensar aceita distância (40 a 50% do percurso, Kowalski) **ou** velocidade (Sonner: mais de 0,11 px/ms; na borda, resistência em vez de parada seca).
 - Alvo de toque de 44 px ou mais; hover com movimento dentro de `@media (hover: hover) and (pointer: fine)`.
 
 **Desempenho**
@@ -69,11 +69,12 @@ Data: 24/12/2026. Os números são decisões para o prompt e o guia; a origem de
 - Orçamento por quadro: 16,7 ms (60 Hz) e 8,3 ms (120 Hz). Projetar para o menor.
 - Camadas (Motion): melhor é `transform`, `opacity`, `filter`, `clip-path` por CSS ou WAAPI, que podem sair da thread principal (depende do navegador). Depois, as mesmas por `requestAnimationFrame` (GSAP, por exemplo). Cores e sombras repintam. `width`, `height`, `top`, `margin` refazem o layout. O pior é alternar leitura e escrita no DOM.
 - Sem `transition: all`. Sem `setState` por quadro. Sem mover filhos por variável CSS no pai (recalcula todos).
-- `will-change` só com problema observado. Blur animado até 10 px (a Motion alerta acima disso; Kowalski põe o limite em 20).
+- `will-change` só com problema observado. Blur animado até 10 px (a ferramenta Framer avisa acima disso, segundo a Motion; Kowalski põe o limite em 20).
 
 **Acessibilidade**
 
 - Com `prefers-reduced-motion`: tirar deslocamento, zoom, paralaxe e quique; manter esmaecimento e cor que ajudam a entender. Zerar tudo não é o padrão. Arrasto 1:1 continua.
+- Quase nada disso é automático. Motion: o padrão do `MotionConfig` é `reducedMotion="never"`; com `"user"`, desliga transform e layout e mantém opacidade e cor. GSAP: escrever o ramo reduzido em `gsap.matchMedia()`. View transitions, inclusive `<ViewTransition>` do React: regra própria em CSS. O Lenis respeita por padrão (`respectReducedMotion`).
 - Movimento automático com mais de 5 s ao lado de outro conteúdo precisa de pausa (WCAG 2.2.2). Desligar animação disparada por interação é a 2.3.3 (AAA).
 
 ## 4. Bibliotecas e ferramentas
@@ -100,12 +101,13 @@ Data: 24/12/2026. Os números são decisões para o prompt e o guia; a origem de
 |---|---|
 | Hover, pressão, alternância | CSS transition |
 | Entrada ao montar | `@starting-style` (Baseline desde 08/2024) |
-| Saída no React | Motion `AnimatePresence`, ou os atributos do primitivo |
-| Lista que reordena, indicador de aba, card que vira detalhe | Motion `layout`, `popLayout`, `layoutId` (único por instância) |
+| Saída no React | os atributos do primitivo (`data-ending-style`); senão, Motion `AnimatePresence` |
+| Motion dentro do Base UI | popup que sai do DOM: `open` controlado, `AnimatePresence` em volta, `keepMounted` no `Portal`, `render={<motion.div/>}` no `Popup`; animar `opacity` junto, porque é assim que o Base UI percebe o fim |
+| Lista que reordena, indicador de aba, card que vira detalhe | Motion `layout`, `popLayout`, `layoutId` (único por instância). `popLayout` pede pai com `position` diferente de `static` e, se o filho direto é componente próprio, `ref` repassado ao DOM |
 | Indicador que se move durante navegação pesada | CSS ou WAAPI (`layoutId` roda na thread principal) |
 | Troca de vista ou página | View Transitions; React 19.3 já exporta `<ViewTransition>` e `addTransitionType` |
 | Progresso de rolagem, revelar | `animation-timeline: view()` com `@supports`; ou `IntersectionObserver` |
-| Mola sem biblioteca | `linear()` gerado (`spring()` da Motion ou ferramenta `css-spring`) |
+| Mola sem biblioteca | `linear()` gerado (função `spring()` do pacote `motion`: `"transform " + spring(0.3, 0)` devolve duração e curva; a geração pelo MCP é paga; não instalar o `css-spring` do npm, que é outro projeto, parado em 2017). Não herda velocidade: se a pessoa interrompe, usar mola da Motion |
 | Altura até `auto` | accordion pequeno: Motion `height: "auto"`; só Chromium: `interpolate-size` |
 | Cena de vitrine com pin e scrub | GSAP ScrollTrigger com `useGSAP` |
 
@@ -117,16 +119,16 @@ Data: 24/12/2026. Os números são decisões para o prompt e o guia; a origem de
 - Sem `overlay`, a saída de `popover` e `dialog` pode ser cortada fora do Chromium.
 - Em app Electron o alvo é o Chromium embutido; conferir a versão antes de usar recurso só dele.
 
-**Armadilha conferida no Edge 159:** durante uma view transition a página não recebe clique. Para animar só um elemento e manter o resto vivo são necessárias as duas regras: `:root{view-transition-name:none}` e `::view-transition{pointer-events:none}`. Uma só não bastou. Além disso: uma transição nova faz a anterior pular para o fim; nome repetido na tela cancela a animação; a página congela durante o callback, então os dados vêm antes. Para algo que a pessoa interrompe, usar mola, não view transition.
+**Armadilha conferida no Edge 159, por dois testes separados:** durante uma view transition a página não recebe clique. Para animar só um elemento e manter o resto vivo são necessárias as duas regras: `:root{view-transition-name:none}` e `::view-transition{pointer-events:none}`. Uma só não bastou. Além disso: uma transição nova faz a anterior pular para o fim; nome repetido na tela cancela a transição; a página congela durante o callback, então os dados vêm antes. Para algo que a pessoa interrompe, usar mola, não view transition.
 
 ## 5. MCPs e linhas de comando
 
 | Ferramenta | Pacote ou endereço | Mantém | Serve para |
 |---|---|---|---|
-| Motion AI Kit | `npx motion-ai` (14.5.0, MIT); MCP em `https://mcp.motion.dev` | Motion (Matt Perry) | docs atuais, gerar mola `linear()`, ver curvas; auditoria MotionScore é paga (Motion+) |
-| Chrome DevTools MCP | `chrome-devtools-mcp` (1.17.0) | equipe do Chrome | `emulate` (movimento reduzido, CPU lenta), `performance_start_trace`, `screencast_start`, `evaluate_script` |
-| Playwright MCP | `@playwright/mcp` (0.0.88, Apache-2.0), `--caps=devtools` | Microsoft | `browser_start_video`, tracing, emulação de `reducedMotion` |
-| Playwright | `playwright` (1.66.1) | Microsoft | `page.screencast` com quadros, `recordVideo`, `emulateMedia`, `_electron` (experimental) |
+| Motion AI Kit | `npx motion-ai` (14.5.0, MIT); MCP em `https://mcp.motion.dev` | Motion (Matt Perry) | docs atuais (`search-motion-docs`) e skills. Pagos (Motion+): gerar mola CSS, editar curva, auditoria de desempenho (Performance Doctor). O instalador copia skills e grava a configuração de MCP do agente: no catálogo, usar só o endereço |
+| Chrome DevTools MCP | `chrome-devtools-mcp` (1.17.0, BSD-3-Clause) | equipe do Chrome | `emulate` (`prefersReducedMotion`, `cpuThrottlingRate`; cada chamada substitui as anteriores, então passar tudo junto), `performance_start_trace`, `screencast_start` (mp4, gravador do próprio Chrome, sem ffmpeg), `evaluate_script`. Envia estatística de uso ao Google por padrão: ligar com `--no-usage-statistics` |
+| Playwright MCP | `@playwright/mcp` (0.0.88, Apache-2.0) | Microsoft | `browser_emulate_media` com `reducedMotion` (sem opção extra); `browser_start_video` e tracing com `--caps=devtools` |
+| Playwright | `playwright` (1.66.1, Apache-2.0) | Microsoft | `page.screencast` (`onFrame` entrega JPEG com instante; desde 1.59), `recordVideo`, `emulateMedia`, `_electron` (experimental) |
 
 Indicar no catálogo o Motion (gratuito) e um dos dois navegadores. Nada liga sem o ok do usuário.
 
@@ -135,7 +137,7 @@ Indicar no catálogo o Motion (gratuito) e um dos dois navegadores. Nada liga se
 | Onde (github.com/) | Licença | O que aproveitar |
 |---|---|---|
 | `emilkowalski/skills` (`82d613b`) | MIT | a melhor fonte: `animate`, `review-animations`, `interrupt-ui`, `choreograph`, `gestures`, `animation-performance`, `apple-design` |
-| `motiondivision/ai-kit` (`293de53`) | não declarada | tabela CSS ou Motion, regras React; ler, não copiar |
+| `motiondivision/ai-kit` (`293de53`) | MIT, segundo o `package.json` do `motion-ai` e o próprio servidor; o repositório não tem arquivo de licença na raiz | tabela CSS ou Motion, regras React; ler, não copiar sem o arquivo |
 | `greensock/gsap-skills` (`aed9cfd`) | MIT | `gsap-react`, ScrollTrigger, `matchMedia()`; ignorar o "GSAP por padrão" (interesse do fornecedor) |
 | `jakubkrehel/make-interfaces-feel-better` | MIT | `animations.md`: três repetições, troca de ícone, foco em menu fechado |
 | `vercel-labs/web-interface-guidelines` | MIT | seção Animations |
@@ -153,7 +155,7 @@ Candidatas a skill externa, sem alteração: `animate`, `review-animations`, `in
 | `AnimatePresence mode="wait"` por reflexo | `popLayout`; `wait` só quando sobrepor ficaria quebrado |
 | `isAnimating` que ignora cliques | apagar a trava |
 | Importar `framer-motion` | `motion/react` |
-| `* { animation: none !important }`, ou nada | variante reduzida por componente; `MotionConfig reducedMotion="user"` na raiz |
+| `* { animation: none !important }`, ou nada | variante reduzida por componente; `MotionConfig reducedMotion="user"` na raiz (sem isso a Motion ignora o ajuste) |
 | Animar `height`, `top`, `width`; `will-change` em tudo | `transform`, FLIP (`layout`); `will-change` só com medida |
 | "GSAP SplitText é pago", "scroll-driven não funciona no Firefox" | conferir versão, licença e suporte antes de decidir |
 | "Roda a 60 fps" sem medir; "ficou fluido" | dizer o que foi medido, onde, e o que só o olho decide |
@@ -273,8 +275,28 @@ No teste, a transition leu 290 px antes e depois da inversão; o keyframe foi de
 **Não confirmado**
 
 - Comportamento em Safari e Firefox reais; o teste foi só em Chromium.
-- Se `screencast_start` do DevTools MCP exige ffmpeg; e um modelo não assiste vídeo, precisa de quadros.
+- `spring(0.3, 0)` em CSS vem da documentação da Motion, sem execução aqui.
+- `screencast_start` não foi executado: que dispensa ffmpeg vem do código da ferramenta. Em todo caso, o vídeo precisa virar quadros para o modelo.
 - Controles do GSAP e da Motion, e o `page.clock`, não foram executados aqui.
 - Orientação do Material 3 sobre quando usar cada token (só li os valores).
-- Os limiares de dispensa (0,11 px/ms, 40%) são prática de autor, sem estudo por trás. Vale o mesmo para os 30 a 80 ms de escalonamento.
+- Os limiares de dispensa (0,11 px/ms, 40 a 50%) são prática de autor, sem estudo por trás. Vale o mesmo para os 30 a 80 ms de escalonamento.
 - Taxa de quadros por navegador em tela de 120 Hz.
+- Ainda sem conferência independente: itens 1, 2, 4 e 5 da seção 9 (só o clique bloqueado foi refeito), o caminho do ajuste no Windows 11, o texto da WCAG e quais animações da Motion 15 aparecem em `getAnimations()` (a versão 15 escolhe sozinha entre WAAPI e `requestAnimationFrame`).
+
+## Conferência
+
+Feita em 24/12/2026 por um segundo agente: `npm view`, `gh api`, páginas oficiais, código-fonte e um teste.
+
+**Confirmado sem mudança**
+- Nome, versão, data e licença dos pacotes da seção 4; versões da seção 5; commits e licenças das skills de Kowalski e GSAP. `mcp.motion.dev` responde sem conta.
+- Datas e suporte da seção 4, no `web-features` 3.51.0. `<ViewTransition>` e `addTransitionType` são exportados pelo `react` 19.3.1 estável.
+- Vaul: README diz sem manutenção. AutoAnimate: entrada em 250 x 1,5 = 375 ms com `ease-in`. React Spring 11 em beta. Licença do GSAP: uso comercial livre; ferramenta visual que concorra com o Webflow, proibido.
+- Curvas, durações, 0,11 px/ms e escalonamento em Kowalski; NN/g; Apple 2018 (100% e 80%) e 2023 (quique 0, cautela acima de 0,4); tokens do Material; camadas de desempenho da Motion; Rauno; Motion 14.2 e 15.0; padrão do `toHaveScreenshot`.
+- Clique durante view transition, refeito no Edge 159: sem regra, ou com uma só, o clique se perde; com as duas, chega.
+
+**Corrigido ou acrescentado**
+- `css-spring` é skill da Motion, não o pacote do npm. A ferramenta por trás (`generate-css-easing`) é paga: o servidor gratuito recusou a chamada e a documentação confirma, embora o README a liste como gratuita. O padrão passou a ser `spring()` do pacote.
+- O aviso de blur acima de 10 px é da Framer, não da Motion.
+- Limiar de dispensa (40 a 50%), teto de modal e escala inicial: agora dizem onde a régua difere da fonte.
+- Licença do `ai-kit`; opções certas dos dois MCPs de navegador; estatística de uso do DevTools MCP; gravação sem ffmpeg.
+- Movimento reduzido não é automático (a Motion vem em `never`); receita de Motion com Base UI; exigências do `popLayout`.

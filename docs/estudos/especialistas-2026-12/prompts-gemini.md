@@ -11,7 +11,7 @@ Marcas: **[O]** oficial do Google ou da OpenRouter; **[C]** lido no código (Gem
 3. `temperature`, `top_p` e `top_k` são **ignorados sem aviso**. Tire da chamada. Os controles são o esforço e o prompt. [O]
 4. O raciocínio volta em `reasoning_details` **sem nenhuma alteração**. Perder a assinatura numa chamada de ferramenta do turno atual dá erro 400. [O]
 5. O cache é por prefixo, nesta ordem: esforço, ferramentas, sistema, histórico. Data, memória e lista de especialistas que muda ficam **fora do sistema**. [O]
-6. Teto de saída: sair de 32.000 para **65.536**. Hoje, um turno só de raciocínio que bate no teto é pago e descartado. [O/C]
+6. Teto de saída: sair de 32.000 para **65.536**, o máximo de uma chamada. Para código complexo o Google recomenda 131.072 ou 262.144, somados em várias chamadas; só subir depois de o app saber continuar. Hoje, um turno só de raciocínio que bate no teto é pago e descartado. [O/C]
 7. Edições grandes viram várias chamadas pequenas. [R]
 8. Em **12/01/2027** a escrita de cache passa a custar 1,25x. Quebrar o prefixo vai custar mais. [O]
 
@@ -20,11 +20,12 @@ Marcas: **[O]** oficial do Google ou da OpenRouter; **[C]** lido no código (Gem
 1. **Comece pelo contrato do trabalho.** Combine antes a meta mensurável, os casos de borda e o critério de pronto; depois deixe o modelo ir até o fim, com pausa só antes do irreversível. É o primeiro conselho do guia do Carbon, porque ele sustenta execuções longas, mas precisa do alvo certo. [O]
 2. **Dê um sinal de verificação.** Testes, log, captura de tela ou um script que registre a linha de base. Sem isso, "verificar" vira opinião. [O]
 3. **Escreva curto e direto, com um só formato de seção.** Tags XML ou títulos Markdown, sem misturar. Papel, restrições e formato ficam na instrução de sistema. [O, Gemini 3] Para o Chefe: tags nas seções, Markdown simples dentro.
-4. **Calibre as dimensões do agente em vez de colar o modelo pronto.** O Google lista: profundidade da investigação, adaptação, persistência, risco (ler ou gravar), ambiguidade, verbosidade e completude. [O] O modelo de instrução dele manda raciocinar em nove itens antes de cada ação; não traz número nem cita o Carbon, e contraria o conselho de não ditar o raciocínio. Use as dimensões e deixe o texto de fora. [I]
+4. **Calibre as dimensões do agente em vez de colar o modelo pronto.** O Google lista: profundidade da investigação, adaptação, persistência, risco (ler ou gravar), ambiguidade, verbosidade e completude. [O] O modelo de instrução dele manda raciocinar em nove itens antes de cada ação; não mostra medição nem cita o Carbon, e contraria o conselho de não ditar o raciocínio. Use as dimensões e deixe o texto de fora. [I]
 5. **Contexto primeiro, pedido por último.** Com muito material, documentos e código vêm antes, depois uma frase de ligação e o pedido. [O]
-6. **Exemplos para formato ou tom difícil.** Poucos, com a mesma estrutura e sem contradizer a regra; em excesso, o modelo se prende a eles. [O]
+6. **Ponha exemplos.** A página de estratégias recomenda incluí-los sempre: poucos, com a mesma estrutura e sem contradizer a regra; em excesso, o modelo se prende a eles. [O]
 7. **Audite antes de acrescentar.** Procure contradição, repetição, termo sem definição, pressão emocional e regra espalhada em vários lugares. O Google diz que pressão e bajulação não ajudam mais e muitas vezes pioram. [O]
-8. **Escolha o menor esforço que passa na prova.** O padrão do Carbon é `medium`; para orquestrador, o guia aceita `medium` ou `high`. [O] O dono fixou `high`: custa mais, mas mantém o cache, já que trocar o esforço o invalida por inteiro.
+8. **Escolha o menor esforço que passa na prova.** O padrão do Carbon é `medium`; para orquestrador, o guia aceita `medium` ou `high`. [O] O dono fixou `high`: custa mais. Fixo na conversa, preserva o cache, já que trocar o esforço o invalida por inteiro.
+9. **Descreva bem as ferramentas.** A descrição diz o que faz e quando usar; valor fixo vira `enum`; erro devolvido explica o que corrigir. É onde o modelo decide qual chamar. [O]
 
 ### O que o Gemini CLI ensina [C]
 
@@ -49,7 +50,7 @@ Não copie: a proibição de qualquer conversa e o limite de 3 linhas (são de t
 | Prefixo fixo | byte a byte igual entre turnos; sem data, id ou contagem | [O] |
 | Prefixo mínimo para cache | 4.096 tokens | [O] |
 | Cache num laço de ferramentas | tokens em cache ÷ tokens de entrada alto e estável; alvo inicial de 80% a partir do 3º turno | alvo meu [I] |
-| Teto de saída | 32.768 no mínimo; 65.536 para código | [O] |
+| Teto de saída | 32.768 no mínimo; 65.536 por chamada no Chefe (para código complexo o Google vai a 131.072 ou 262.144 no total, com continuação) | [O]; a escolha é minha [I] |
 | Tempo total por chamada | 15 a 20 minutos no mínimo | [O] |
 | Assinaturas | 100% devolvidas, na mesma ordem | [O] |
 | Regras | cada regra uma vez, num lugar só, sem contradição | [O] |
@@ -62,7 +63,7 @@ Não copie: a proibição de qualquer conversa e o limite de 3 linhas (são de t
 | Nome | Pacote | Para que serve | Quando não usar | Licença | Última versão |
 |---|---|---|---|---|---|
 | pi-ai | `@earendil-works/pi-ai` | já instalado (1.7.0); devolve `reasoning_details`, envia `x-session-id`, detecta parada vazia | citações da busca: não lê `annotations` | MIT | 1.11.0, 21/12/2026 |
-| SDK da OpenRouter | `@openrouter/sdk` | cliente gerado da API | só para trocar o pi-ai | Apache-2.0 | 1.5.286, 23/12/2026 |
+| SDK da OpenRouter | `@openrouter/sdk` | cliente gerado da API | só para trocar o pi-ai | Apache-2.0 | 1.5.288, 24/12/2026 |
 | SDK do Google | `@google/genai` | acesso direto, continuação automática | chamada pela OpenRouter | Apache-2.0 | 3.12.0, 18/12/2026 |
 
 **Padrão:** ficar no pi-ai com Chat Completions e corrigir os pontos abaixo.
@@ -73,16 +74,16 @@ Não copie: a proibição de qualquer conversa e o limite de 3 linhas (são de t
 |---|---|---|
 | `model` | `google/gemini-4-carbon` | o apelido `~google/gemini-carbon-latest` muda de modelo sozinho |
 | `reasoning.effort` | `high`, fixo na conversa | o Carbon aceita `low`, `medium` e `high`; não desliga; não tem `xhigh` [O] |
-| `reasoning.max_tokens` | não enviar | vira nível, sem controle exato [O, documentado para Gemini 3] |
+| `reasoning.max_tokens` | não enviar | não define orçamento de raciocínio no Gemini 4 [O] |
 | `temperature`, `top_p`, `top_k` | não enviar | ignorados; fora da faixa dão 400 no Google [O] |
-| `max_tokens` | 65.536 | soma raciocínio e resposta [O] |
+| `max_tokens` | 65.536 | soma raciocínio e resposta. É o total de todas as continuações: para continuar, suba acima do já gerado [O] |
 | `stream` | sempre | limite por chamada de 64K; sem streaming, 32K [O] |
 | `session_id` ou `x-session-id` | id da conversa | mantém o mesmo provedor desde a primeira chamada; expira com 60 min parado [O] |
 | `provider.order` | não enviar | desliga a afinidade automática [O] |
 | `cache_control` | não enviar para Gemini 4 | o Google não aceita cache explícito no Gemini 4 [O] |
 | `tools` | mesma lista e mesma ordem | mudar invalida sistema e histórico [O] |
 
-**Preço** por milhão de tokens: US$ 4 de entrada, US$ 20 de saída (raciocínio incluso), US$ 0,20 de leitura de cache. O pi-ai 1.7.0 traz o preço promocional antigo (2 e 10). O Armes usa o custo informado pela OpenRouter quando ele vem; sem ele, e sem preço próprio na tabela do app, a estimativa sai pela metade. **Corrigir antes do limite mensal.** [C]
+**Preço** por milhão de tokens: US$ 4 de entrada, US$ 20 de saída (raciocínio incluso), US$ 0,20 de leitura de cache. O pi-ai 1.7.0 traz o preço promocional (2 e 10), que acabou em 30/11/2026. A 1.11.0 já traz 4, 20 e 0,20, mas escrita de cache a 0, o que subestima o custo a partir de 12/01/2027. O Armes usa o custo informado pela OpenRouter quando ele vem; sem ele, e sem preço próprio na tabela do app, a estimativa sai pela metade. **Corrigir antes do limite mensal.** [C]
 
 ### Cache: o que invalida [O]
 
@@ -96,16 +97,16 @@ Não copie: a proibição de qualquer conversa e o limite de 3 linhas (são de t
 | raciocínio ou assinatura removidos | o histórico dali em diante |
 
 - Os últimos 2.050 tokens são sempre cobrados cheios. Se o turno acrescenta menos que isso, o Google reprocessa os últimos 2.050 do turno anterior.
-- Hoje não há garantia de acerto. A partir de 12/01/2027: 5 minutos no mínimo, leitura a 5% e escrita a 1,25x.
+- Hoje não há garantia de acerto. A partir de 12/01/2027: 5 minutos no mínimo, leitura a 5% e escrita a 1,25x. Dá para recusar a escrita por pedido com `cache_control: {"mode": "off"}` na API do Google, útil em chamada que não será continuada.
 - A página de cache da OpenRouter ainda descreve Gemini 2.5 (leitura a 25%). Para o Carbon, valem o preço do catálogo e a documentação do Google.
 
 ### Achados no código do Armes [C]
 
 1. `buildAmbienteBlock` põe a **data no sistema**, e a memória entra logo depois. Virar o dia ou gravar memória refaz todo o prefixo. Mova os dois para a mensagem do usuário.
 2. `TETO_RESPOSTA` é **32.000**, abaixo do mínimo recomendado de 32.768. Subir para 65.536 tem um preço: segundo o comentário no código, a OpenRouter reserva crédito pelo teto, aqui até US$ 1,31 por chamada. O limite mensal precisa contar com isso.
-3. Quando a resposta corta só com raciocínio, `src/agent/loop.ts` **remove o turno** e pede "continue". O Gemini 4 retoma por um item cifrado (`gemini-continuation`) no último turno do assistente, reenviado sem mensagem nova e com `max_tokens` maior que tudo o que já saiu. O pi-ai também pula mensagem sem texto e sem ferramenta. Resultado provável: paga-se o raciocínio e ele se perde.
+3. Quando a resposta corta só com raciocínio, `src/agent/loop.ts` **remove o turno** e pede "continue". O Gemini 4 retoma por um item cifrado (`gemini-continuation`) no último turno do assistente, reenviado sem mensagem nova e com `max_tokens` maior que tudo o que já saiu. O pi-ai também pula mensagem sem texto e sem ferramenta (igual na 1.11.0, que não trata a continuação). Resultado provável: paga-se o raciocínio e ele se perde.
 4. O laço aborta após **180 s sem atividade**. O Cursor relata silêncio de 3 minutos do Carbon. Para o Chefe, comece em 600 s e mostre "pensando" na tela. [R/I]
-5. `injectEstadoCacheControl` vale para todo modelo da OpenRouter. Exclua o Gemini 4.
+5. `injectEstadoCacheControl` roda para todo modelo da OpenRouter e marca `cache_control` nos blocos `<estado_projeto>`. Exclua o Gemini 4.
 6. Imagem vinda de ferramenta chega como **mensagem de usuário** ("Attached image(s) from tool result:"). O prompt precisa dizer que isso não é fala do usuário.
 7. Se o nível mudar a lista de especialistas dentro da ferramenta `delegar`, trocar de nível no meio da conversa derruba o cache. Mantenha a ferramenta fixa e informe os permitidos na mensagem.
 
@@ -135,10 +136,10 @@ Não copie: a proibição de qualquer conversa e o limite de 3 linhas (são de t
 - **Padrão:** `engine: "exa"`, `max_results: 5`, `max_uses: 4`, `max_total_results: 15`, `max_characters: 3000`. Os números são ponto de partida meu.
 - Em chave com limite de gasto, `native` cai para Exa, porque a OpenRouter não consegue limitar o Google. [O]
 - **Citações:** `message.annotations[]`, tipo `url_citation`, com `url`, `title`, `content`, `start_index` e `end_index`.
-- O pi-ai 1.7.0 só monta ferramentas `function` ou `custom` e não lê `annotations`. Faça a busca numa **chamada separada**, dentro de uma ferramenta própria (`buscar_web`) que devolve título, endereço e trecho. Isso também mantém a lista de ferramentas estável. [C/I]
+- O pi-ai 1.7.0 só monta ferramentas `function` ou `custom` e não lê `annotations` (a 1.11.0 também não lê no Chat Completions). Faça a busca numa **chamada separada**, dentro de uma ferramenta própria (`buscar_web`) que devolve título, endereço e trecho. Isso também mantém a lista de ferramentas estável. [C/I]
 - `openrouter:web_fetch` lê páginas: grátis com o motor da OpenRouter, US$ 1 por mil com Exa ou Parallel.
 
-**Outros, do Google:** o MCP `https://gemini-api-docs-mcp.dev` (documentação atual) e o `@google/gemini-cli`. Servem para desenvolver o Armes, não para o Chefe.
+**Outros, do Google:** o MCP `https://gemini-api-docs-mcp.dev` (documentação atual, HTTP, indicado na página [Coding agents](https://aistudio.google.com/docs/coding-agents)) e o `@google/gemini-cli` (Apache-2.0). Servem para desenvolver o Armes, não para o Chefe.
 
 ## 6. Skills e prompts públicos
 
@@ -221,6 +222,7 @@ lê, edita, roda comandos e confere. Chama especialistas quando outro olhar ou o
 - Antes de editar, saiba o que prova que ficou pronto: teste, comando ou tela.
 - Busque e leia em paralelo o que for independente. Leia o trecho antes de editá-lo.
 - Uma edição por arquivo por vez. Mudança grande vai em partes, por seção.
+- Pedido com três passos ou mais: mantenha a lista em `tarefas`. Carregue um guia com `usar_skill` quando ele servir ao passo.
 - Siga os padrões do projeto. Só use biblioteca que já está nele, ou diga por que precisa de outra.
 - Três correções sem resultado: pare, reveja as suposições e mude de abordagem.
 - Peça confirmação antes de apagar, publicar ou fazer algo que não se desfaz.
@@ -286,6 +288,7 @@ Guias que o Chefe pode carregar: `delegar-bem` (modelo de pedido e exemplos por 
 - [Resolução de mídia](https://aistudio.google.com/docs/media-resolution.md?generate-content=true), [imagens](https://aistudio.google.com/docs/image-understanding.md), [saída estruturada](https://aistudio.google.com/docs/structured-output.md), [problemas comuns](https://aistudio.google.com/docs/troubleshooting.md).
 - [Ficha do modelo](https://deepmind.google/models/model-cards/gemini-4-carbon/): conhecimento até março de 2026, lentidão e mais tokens em esforço alto.
 - [Prompt do Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/prompts/snippets.ts): seção 2.
+- [Histórico de versões](https://aistudio.google.com/docs/changelog): fim do preço promocional e datas de dezembro.
 
 **OpenRouter**
 - [Raciocínio](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens.md) e [por provedor](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens-providers.md): esforço vira `thinkingLevel`; devolução de `reasoning_details`.
@@ -306,7 +309,21 @@ Guias que o Chefe pode carregar: `delegar-bem` (modelo de pedido e exemplos por 
 - O que a OpenRouter faz com `cache_control` enviado ao Carbon, e como vai repassar a cobrança de escrita de janeiro.
 - A tabela de esforço da OpenRouter está escrita para Gemini 3. Para o Carbon, o catálogo confirma só os três níveis aceitos.
 - O descarte da continuação (achado 3) foi lido no código, não reproduzido.
-- Se uma versão mais nova do pi-ai corrige preço, continuação e citações.
+- Se atualizar o pi-ai para 1.11.0 quebra algo no Armes. Só li o código do pacote: preço corrigido, continuação e citações não.
+- Se a OpenRouter repassa `cache_control: {"mode": "off"}` ao Google.
+- Os detalhes do pi-ai 1.7.0 sobre `x-session-id`, mensagem pulada e parada vazia foram vistos no código, sem chamada.
 - Se instruções em português rendem igual às em inglês no Carbon. Não achei medição.
 - Não achei guia oficial de prompt só para Gemini 4: o mais próximo são as dicas do guia do Carbon.
 - A frequência atual das travas pela OpenRouter.
+
+## Conferência
+
+24/12/2026, por um segundo agente, sem chamada paga.
+
+- **Pacotes e MCP:** `npm view` (pi-ai, `@openrouter/sdk`, `@google/genai`, `@google/gemini-cli`), `gh api` (três repositórios do Google e suas skills, todos Apache-2.0) e `initialize` no MCP de documentação, que respondeu (`gemini-docs` 0.21.0). Todos existem.
+- **Google:** novidades e guia do Carbon, cache, assinaturas, chamada de função, problemas comuns, estratégias, lista de saúde, imagens, resolução, esquema JSON, ficha do modelo e histórico de versões (preço).
+- **OpenRouter:** catálogo de endpoints, migração para Gemini 4, raciocínio, cache, busca e leitura de páginas.
+- **Código:** data e memória no sistema, teto de 32.000, corte só com raciocínio, 180 s, `cache_control`, preço no pi-ai 1.7.0 e 1.11.0, trechos do Gemini CLI.
+- **Relatos:** Cursor, Every e os tópicos do fórum do Google sobre Antigravity.
+- **Mudou:** teto de saída (65.536 não é a recomendação do Google para código); exemplos (o Google manda incluir sempre); `reasoning.max_tokens` agora documentado para Gemini 4; versão do SDK; preço no pi-ai; recusa de escrita de cache; descrição de ferramentas; `tarefas` e `usar_skill` no rascunho do prompt.
+- **Não reconferido:** plugin de citações da OpenRouter, o tópico de chamada malformada do Gemini 3.1 Pro.

@@ -8,7 +8,7 @@ Pesquisa de 24/12/2026. Nenhum modelo pago foi chamado: o que é medição vem d
 2. **O Sonnet 5.5 dos especialistas roda hoje em `low`** (`armes.config.yaml`, nível `medium`). O guia avisa que nesse esforço ele pode dizer que terminou sem conferir de verdade. Passe a `medium` para tarefa bem definida e `high` para tarefa longa ou revisão.
 3. **No DeepSeek não existe `medium`:** vira `high`. Use só `low`, `high` ou `max`.
 4. O corpo do especialista pode ser um só. O que muda por fabricante cabe em 2 a 6 linhas no fim e em parâmetros do código.
-5. Tire dos prompts: caixa alta, "pense passo a passo", "confira duas vezes", "seja minucioso". Não peça o raciocínio escrito: no Claude isso pode virar recusa.
+5. Tire dos prompts: caixa alta, "pense passo a passo", "confira duas vezes", "seja minucioso". Não peça o raciocínio escrito: no Claude isso pode virar recusa. Exceção do guia Sonnet 5.5: resposta em JSON, sem ferramenta, com conta ou regra a aplicar, melhora com "Think the problem through before you answer" (pede pensar, não escrever o pensamento).
 6. Revisor não deve ter teto de achados nem "só o que for grave". Ele relata tudo com confiança e gravidade; o `conferente` filtra.
 7. Tela inteira não vai para o DeepSeek: ele reduz cada imagem a no máximo 1.024 tokens.
 
@@ -16,7 +16,7 @@ Pesquisa de 24/12/2026. Nenhum modelo pago foi chamado: o que é medição vem d
 
 1. **Escreva o resultado e o "pronto quando" antes do método.** Anthropic e OpenAI convergem: objetivo, limites e prova rendem mais que um roteiro. Numere passos só quando a ordem importa.
 2. **Dê o motivo de cada regra não óbvia.** O modelo generaliza a partir do motivo; sem ele, aplica a regra onde não cabe.
-3. **Ponha cada regra num lugar só.** Uso de uma ferramenta fica na descrição dela; relação entre ferramentas fica no prompt. É a regra P.1 do harness da própria DeepSeek. Contradição custa mais que falta de detalhe, sobretudo no GPT-6.
+3. **Ponha cada regra num lugar só.** Uso de uma ferramenta fica na descrição dela; relação entre ferramentas fica no prompt. É a regra P.1 do harness da própria DeepSeek. O guia do GPT-5.6 avisa que contradição costuma causar mais instabilidade que falta de detalhe.
 4. **Escolha o esforço antes de mexer no texto.** Pedir em prosa para pensar mais ou menos é pouco confiável; o esforço é o controle certo.
 5. **Acrescente o bloco do fabricante por último.** Ele corrige um desvio conhecido daquele modelo e sai quando o modelo mudar.
 6. **Meça, mude uma coisa e meça de novo.** Trocar modelo, esforço e texto juntos esconde a causa. Teste também remoções.
@@ -26,7 +26,7 @@ Pesquisa de 24/12/2026. Nenhum modelo pago foi chamado: o que é medição vem d
 
 | Item | Excelente | Base |
 |---|---|---|
-| Tamanho do corpo | 40 a 90 linhas; o resto em guia | decisão do plano; a OpenAI relata, em testes internos, +10 a 15% de nota com prompts enxutos |
+| Tamanho do corpo | 40 a 90 linhas; o resto em guia | decisão do plano; guia do GPT-5.6: em testes internos com agentes de código, prompts enxutos deram +10 a 15% de nota; a própria OpenAI chama de indicativo |
 | Palavras gritadas (`NUNCA`, `SEMPRE`, `CRÍTICO`) | 0; invariantes reais em tom normal, com motivo | guias Claude e GPT-5.6 |
 | Pedido de raciocínio em texto, tag ou campo JSON | 0 | categoria de recusa `reasoning_extraction` |
 | Verificação | nomeia o comando ou a observação | guia Sonnet 5.5 |
@@ -41,7 +41,7 @@ Pesquisa de 24/12/2026. Nenhum modelo pago foi chamado: o que é medição vem d
 
 | Nome | Pacote | Serve para | Não usar quando | Licença | Última versão |
 |---|---|---|---|---|---|
-| promptfoo | `promptfoo` 0.128.0 | comparar prompt × modelo com casos fixos | faltar verba: cada caso é chamada paga | MIT | 13/12/2026 |
+| promptfoo | `promptfoo` 0.128.0 | comparar prompt × modelo com casos fixos; a OpenAI anunciou a compra em 09/03/2026 | faltar verba: cada caso é chamada paga; exige Node `^22.22.2`, `^24.15.0` ou `>=26` (esta máquina tem 24.14.1, fora da faixa) | MIT | 13/12/2026 |
 | SDK da Anthropic | `@anthropic-ai/sdk` 1.25.0 | contar tokens do Claude (`messages.countTokens`) | a chamada já passa pelo pi-ai | Apache-2.0 | 22/12/2026 |
 | gpt-tokenizer | `gpt-tokenizer` 4.1.2 | contar tokens da OpenAI sem rede | o modelo for Claude ou DeepSeek | MIT | 10/11/2026 |
 | pi-ai | `@earendil-works/pi-ai` 1.11.0 (projeto: 1.7.0) | camada de provedores já usada | | MIT | 21/12/2026 |
@@ -50,9 +50,10 @@ Pesquisa de 24/12/2026. Nenhum modelo pago foi chamado: o que é medição vem d
 
 **O que o pi-ai 1.7.0 instalado faz (li o código e rodei a função de ajuste):**
 - `minimal` vira `low` em Claude, DeepSeek e GPT-6.2 Sol.
-- No DeepSeek, `medium` vira `high` e `xhigh` vira `max`.
+- No DeepSeek, `medium` vira `high` e `xhigh` vira `max` (na API direta da DeepSeek, `xhigh` vira `high`).
 - O catálogo ainda lista `openai/o3`, então a checagem por catálogo não acusa o desligamento.
 - O catálogo tem `deepseek-v4.1-flash` e `-1017`, mas não `-1214`.
+- Declara `inputLimits` de 2000×2000 px por imagem, mas é só metadado: o código do pi-ai não redimensiona, e o `src/` do Armes também não.
 - Ele já trata a devolução do raciocínio exigida pelo DeepSeek e aceita preferência de provedor (`openRouterRouting`).
 
 ## 5. MCPs e linhas de comando
@@ -71,13 +72,13 @@ Nenhum MCP é necessário para escrever prompts. Não pesquisei MCPs desta área
 | `anthropics/claude-plugins-official`, `plugins/code-review` | Apache-2.0 | revisores em paralelo, validador por achado, lista de falsos positivos |
 | `anthropics/claude-code-security-review` | MIT | base para `seguranca` |
 | `deepseek-ai/deepseek-harness`, `docs/core-guidelines/prompt.md` e `.agents/skills/dsh-code-review` | MIT | regra de onde mora cada instrução; ler os requisitos antes do diff; um bloqueio provado vale mais que uma lista de miudezas |
-| `anthropics/skills`, `skills/skill-creator` | ver `LICENSE.txt` da pasta | ciclo de avaliar, comparar e melhorar uma skill |
+| `anthropics/skills`, `skills/skill-creator` | Apache-2.0 | ciclo de avaliar, comparar e melhorar uma skill |
 
 ## 7. Vícios por modelo e o que pedir no lugar
 
 **Opus 5.5** (`critico-plano`, `designer`, `seguranca`)
 - Em tarefa longa, encerra com um relatório antes de acabar. Peça: diga quais paradas são aceitas (bloqueio real, passo arriscado) e quais não são.
-- Confere o próprio trabalho sem pedido; "confira de novo" só soma custo. Peça a prova que você quer ver.
+- Confere o próprio trabalho sem pedido; "confira de novo" só soma custo (guia do Opus 5, que o do 5.5 manda usar como base). Peça a prova que você quer ver.
 - Em interface sem direção, repete padrões: fundo creme, palavra em itálico no título, rótulos "01/02/03", letra monoespaçada em rótulos, botões em pílula. "Evite cara de IA" só troca um padrão por outro. Nomeie os padrões, veja o primeiro resultado e aumente a lista.
 - Pode recusar exploração de falhas. `seguranca` deve pedir localização, condição e correção, nunca um ataque pronto.
 
@@ -96,14 +97,14 @@ Nenhum MCP é necessário para escrever prompts. Não pesquisei MCPs desta área
 - É fraco em fatos de memória (42,3 no SimpleQA-Verified, modelo base). Exija `arquivo:linha` ou endereço em cada fato; sem fonte, "não encontrei".
 - O modo JSON pode voltar vazio. Prefira a ferramenta `entregar` e trate vazio como nova tentativa.
 
-**GPT-6.2 Sol** (revisor de outro fabricante)
+**GPT-6.2 Sol** (revisor de outro fabricante). Não há guia só dele: o que segue vem dos guias do GPT-5.6, 6 Astra e 6.2 Astra **(inferência para o Sol)**
 - Pode propor o próximo passo e esperar. Diga qual resultado fecha a tarefa.
 - Já é conciso. Tire "seja breve" e use o parâmetro `verbosity`.
-- A família GPT-6 segue instruções com rigor e trava em conflito. Diga qual regra vence.
+- Instruções em conflito desestabilizam (guia do GPT-5.6). Diga qual regra vence.
 - Se o pedido não disser que é só revisão, pode querer corrigir. Escreva "relate, não altere".
 
 **Todos os revisores**
-- Com "só o grave" ou "não implique", os Claude recentes investigam igual e calam achados (guias do Opus 4.8 e do Sonnet 5). Os tetos de 8 em `revisor-codigo` e `verificador-design` têm o mesmo risco **(inferência)**.
+- Com "só o grave" ou "não implique", os Claude recentes investigam igual e calam achados (guias do Opus 5 e do Sonnet 5). Os tetos de 8 em `revisor-codigo` e `verificador-design` têm o mesmo risco **(inferência)**.
 
 ## 8. Exemplos
 
@@ -173,10 +174,12 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 | Mudança | Onde |
 |---|---|
 | Enviar `esforco` do especialista (hoje só o chefe envia) | `src/conversa/projeto.ts:82` |
-| Aceitar `xhigh` e `max`; aposentar `minimal` | `ESFORCOS` em `src/conversa/conversa.ts` e tipos em `src/core/` |
+| Aceitar `xhigh` e `max`; aposentar `minimal` | `ESFORCOS` em `src/conversa/tipos.ts` e tipos em `src/core/` |
+| Turno que termina sem `entregar`: cobrar antes de marcar `falhou` (no máximo 2 ou 3 vezes; o guia do Opus 5.5 recomenda) | laço do especialista em `src/conversa/delegacao.ts` |
+| Dar recorte/zoom de imagem a quem lê tela (os guias Opus 5.5 e Sonnet 5.5 dizem que melhora a leitura de imagem densa) | ferramenta nova do especialista |
 | Trocar `openai/o3` | `agentes/verificador-design.md` ou o novo `revisor-ui` |
 | Fixar versão, provedor e quantização do DeepSeek | id com data e `openRouterRouting` |
-| Testar sem a frase "antes de cada grupo de ferramentas, escreva uma frase curta" | `systemEspecialista`; é coreografia que os guias novos mandam reavaliar, mas pode servir à interface |
+| Testar sem a frase "antes de cada grupo de ferramentas, escreva uma frase curta" | `systemEspecialista` em `src/conversa/prompt.ts`; é coreografia que os guias novos mandam reavaliar, mas pode servir à interface |
 
 **Versão do DeepSeek:** `deepseek-v4.1-flash` no OpenRouter é a foto de 10/09. A de 14/12 (`-1214`) traz chamadas de ferramenta em paralelo, mas exige atualizar o pi-ai ou registrar o modelo à mão. Os provedores variam em quantização e saída máxima; sem filtro, o mesmo prompt pode cair em versões diferentes.
 
@@ -194,13 +197,18 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 | GPT-6.2 Sol | `detail: high` vai até 2.500 blocos de 32 px | segunda opinião; peça `high` |
 | DeepSeek V4.1 Flash | cerca de 1300×1300 px no total, 1.024 tokens | só recortes pequenos |
 
+Com mais de 20 imagens no mesmo pedido (contam as do histórico), a API da Anthropic aplica limite por imagem mais apertado e recusa as que passam; mantenha até 20 ou reduza.
+
+Quem lê interface deve receber a captura inteira para a estrutura e recortes para o detalhe. A medida exata vem do computador (seção 5 do plano), não do olho do modelo.
+
 ## 11. Fontes
 
 **Anthropic** (`platform.claude.com/docs/en/build-with-claude/`)
 - `prompt-engineering/claude-prompting-best-practices`: clareza, motivo, exemplos, etiquetas, tom.
 - `prompt-engineering/prompting-claude-opus-5-5`, `-sonnet-5-5` e `-haiku-5-5`: vícios, paradas, esforço.
 - `prompt-engineering/prompting-claude-opus-5`: autoconferência e tamanho da resposta.
-- `prompt-engineering/prompting-claude-opus-4-8` e `-sonnet-5`: filtro no pedido reduz achados relatados.
+- `prompt-engineering/prompting-claude-opus-5` e `-sonnet-5`: filtro no pedido reduz achados relatados (o do Sonnet 5 traz o texto pronto para pedir cobertura).
+- `multilingual-support`, `agents-and-tools/tool-use/define-tools`: português; `tool_choice` forçado dá 400 no Opus e Sonnet 5.5.
 - `effort`, `prompt-caching`, `vision`, `refusals-and-fallback`: parâmetros, mínimos, limites de imagem, recusa por raciocínio.
 - Skill oficial `claude-api`, `shared/prompt-audit.md`: padrões de prompt envelhecidos, `tool_choice`, temperatura.
 
@@ -211,7 +219,7 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 
 **OpenAI** (`developers.openai.com/api/docs`)
 - `deprecations` e página do o3: desligamento e substituto.
-- Guias do GPT-5.6, 6, 6.2 e 6.3: enxugar, conflito, parada, concisão.
+- Guias do GPT-5.6 (`prompt-guidance-gpt-5p6`: enxugar, contradição, revisar sem alterar, `text.verbosity`), 6 Astra e 6.2 Astra (parada em plano, concisão).
 - Guias de raciocínio, cache, imagens e revisão de código: esforço, mínimos, `detail`, segunda sessão.
 - Rubrica do Codex: critério de achado.
 
@@ -224,8 +232,11 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 - Os esforços sugeridos e os blocos por fabricante não foram medidos.
 - Não achei guia oficial de prompt da DeepSeek nem estudo independente sobre o que a afeta.
 - Efeito de prompts em português: a Anthropic publica 98,1% do desempenho do inglês para o Haiku 5.5; não achei número para Opus 5.5 e Sonnet 5.5, nem para DeepSeek e OpenAI. O teste é de perguntas, não de trabalho com ferramentas.
-- A tabela de imagem da OpenAI que li não cita o GPT-6.2 Sol pelo nome; o limite de `high` é o geral.
-- O catálogo do pi-ai declara limite de 2.000 px por imagem. Não verifiquei se ele reduz a captura antes do envio; se reduzir, os 2.576 px do Claude não são alcançados.
+- A tabela de imagem da OpenAI não cita o GPT-6.2 Sol, e a página do modelo não dá limites. Os 2.500 blocos de `high` são os do 6 Astra e do 5.6; o lado máximo varia entre eles (65.535 px e 2.048 px).
+- Não conferi se o OpenRouter reduz imagem no caminho, nem se o pi-ai 1.11.0 já traz o `-1214`.
+- Os vícios atribuídos ao GPT-6.2 Sol vêm de guias de outros modelos da família.
+- A compra da promptfoo foi anunciada; não confirmei a conclusão.
+- O SimpleQA-Verified de 42,3 é do modelo base V4.1 Flash, não da versão `-1214`.
 - Não testei o GPT-6.2 Sol com ferramentas pelo OpenRouter, nem a falha real do `verificador-design`. O desligamento do o3 está confirmado na OpenAI e pela ausência no catálogo do OpenRouter.
 - Os números de ganho são testes dos próprios fabricantes.
 
@@ -239,7 +250,7 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 | **Iniciativa** | nomeie as paradas indevidas | "até o fim" e "não acrescente" | "até o fim" | peça `entregar` | nomeie o resultado que encerra |
 | **Conferência** | peça só a prova | diga o que conta como prova | diga o que conta como prova | exija fonte por fato | liste as checagens |
 | **Tamanho da resposta** | descreva o leitor; esforço não encurta | idem | idem | descreva o formato | parâmetro `verbosity` |
-| **Ferramentas** | `auto`; forçar dá erro 400 | igual; aceite nome com caixa trocada ou devolva o nome certo | `auto` | paralelas na `-1214`; devolva o raciocínio anterior, senão 400 | direto na OpenAI, use a Responses API |
+| **Ferramentas** | `auto`; forçar dá erro 400 | igual; aceite nome com caixa trocada ou devolva o nome certo | `auto` | paralelas na `-1214`; devolva o raciocínio anterior, senão 400 | direto na OpenAI, prefira a Responses API |
 | **Cache** | marcas no código; trocar o esforço geral invalida as mensagens | igual | igual | automático, por prefixo | automático; texto estável em mensagem `developer` no início |
 | **Temperatura** | não envie | não envie | não envie | ignorada ao pensar | não envie |
 
@@ -254,3 +265,12 @@ O bloco precisa seguir o modelo efetivo, porque a reserva pode ser de outro fabr
 - Texto fixo no começo; pedido, data e memória no fim.
 
 Variam só esforço, parada, conferência, verbosidade, visão e parâmetros. **Não mantenha um arquivo por fabricante:** as cópias divergem e ninguém sabe qual foi medida.
+
+## Conferência
+
+Segundo agente, 24/12/2026. Nenhum modelo pago foi chamado.
+
+- **Confirmado:** versões e licenças dos quatro pacotes (`npm view`); o3 desligado em 11/12 com `gpt-6.2-sol` como substituto; ids e esforços no OpenRouter; ajuste de esforço do pi-ai 1.7.0 (função rodada); guias Sonnet, Opus e Haiku 5.5, Opus 5 e Sonnet 5; cache de 512 e 1.024 tokens; imagem Claude e DeepSeek; esforços, temperatura, devolução do raciocínio e JSON vazio na DeepSeek; repositórios e licenças da seção 6; 98,1% em português; linhas do código citadas e tetos de 8. `src/conversa/` estava sendo dividido durante a conferência: os caminhos são os do fim dela.
+- **Corrigido:** conflito e revisão no GPT vinham atribuídos à família GPT-6 (são do GPT-5.6); fonte do filtro de achados (Opus 5, não 4.8); limite de imagem da OpenAI; a dúvida sobre o redimensionamento do pi-ai (não redimensiona).
+- **Acrescentado:** requisito de Node e venda da promptfoo, exceção do JSON no Sonnet 5.5, cobrança de `entregar`, recorte de imagem e limite acima de 20 imagens.
+- O relatório não recomenda MCP, então não houve MCP a conferir.
