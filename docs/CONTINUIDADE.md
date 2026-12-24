@@ -51,7 +51,7 @@ Regras que valem para quem retomar:
 
 ## Em andamento agora
 
-Atualizado em 24/12/2026, às 19h55, já na segunda conta.
+Atualizado em 24/12/2026, às 19h30, já na segunda conta.
 
 **Próximo passo:** `git status` e `git log`. O que estiver sem commit é das tarefas marcadas como "rodando" abaixo: conferir cada uma
 com o teste dela (`test/<nome>.test.ts`, citado no plano), completar o que faltar e fazer commit da onda.
@@ -150,5 +150,5 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
 - **24/12/2026, terceiro marco (18h17)** Pausa pelo limite de 5 horas, das 14h26 às 18h10. Pesquisa: 16 de 22
   (último commit: `a43741b`). Plano de implementação em primeira versão. Começaram a onda 0 e a escrita dos prompts.
   Falta: terminar e testar a onda 0, fechar a pesquisa e a conferência, versão final do plano.
-- **24/12/2026, quarto marco (19h55, segunda conta)** Onda 0 fechada e em commit, com os contratos completos. Pesquisa: 22 de 22 relatórios;
+- **24/12/2026, quarto marco (19h30, segunda conta)** Onda 0 fechada e em commit, com os contratos completos. Pesquisa: 22 de 22 relatórios;
   a conferência que faltava em oito está com os redatores. Vinte e cinco agentes na onda 1, nas peças adiantadas e nos textos.
