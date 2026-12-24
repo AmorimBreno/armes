@@ -361,6 +361,9 @@ gasto?** Ganhar só do nível de baixo não basta.
 
 ## 12. Decisões suas
 
+> **Respondidas em 24/12/2026.** As respostas e o que elas mudam neste plano estão em [CONTINUIDADE.md](CONTINUIDADE.md).
+> Onde este plano divergir delas, valem as respostas.
+
 | # | Pergunta | Recomendo |
 |---|---|---|
 | 1 | Chefe em Opus 5.6 em todos os níveis? (o plano de ambiente previa Sonnet) | Sim; se a medição mostrar Sonnet 5.6 alto empatando por menos, trocar |

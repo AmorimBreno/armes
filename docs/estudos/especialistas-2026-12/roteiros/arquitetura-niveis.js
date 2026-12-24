@@ -1,0 +1,47 @@
+export const meta = {
+  name: 'arquitetura-niveis',
+  description: 'Escreve a especificação de implementação das etapas A a G adaptada às decisões do dono, com dois críticos e revisão',
+  phases: [{ title: 'Desenho' }, { title: 'Crítica' }, { title: 'Versão final' }],
+}
+const RAIZ = 'C:/Users/breno/Projects/armes'
+const ARQ = RAIZ + '/docs/PLANO-IMPLEMENTACAO-NIVEIS.md'
+const CTX = `Projeto: ${RAIZ}, o Armes (TypeScript, Node, Electron). Leia nesta ordem: docs/CONTINUIDADE.md (decisões do dono, que vencem os planos), docs/PLANO-NIVEIS.md, docs/PLANO-AMBIENTE-AGENTICO.md e o anexo -PROMPTS.md, docs/PLANO-ESPECIALISTAS.md. Depois o código: src/conversa/ inteiro, src/agent/ (loop, tools, permissions, profile), src/providers/pi.ts, src/core/llm.ts, src/tecnicas/mcp.ts e custos.ts, src/ajustes/, src/workbench/loader.ts e git-snapshot.ts, as partes de src/projects/manager.ts que ligam a conversa (procure hostDoProjeto, limiteUsd, tetoAtingido, escolhaDoChat, ferramentasDaConversa, agentesDirs), src/projects/imagens.ts e auditoria-tela.ts, src/server/server.ts (rotas de projeto), e a tela em design/catalogo/components/app (chat-view.js, model-menu.js, agentes-view.js, settings-view.js). Testes de referência: test/conversa.test.ts e test/conversa-falhas.test.ts.
+
+Escolhas já feitas, para a especificação partir delas:
+- Chefe: google/gemini-4-carbon em esforço high nos cinco níveis. O que diferencia os níveis é quem pode ser chamado, o que é conferido, turnos, tempo e simultâneos. Partida: delegações 0/2/5/10/24; ao mesmo tempo 1/2/3/4/5; turnos do Chefe 30/60/60/80/120; tempo ativo 10/20/40/60/120 minutos; correções automáticas 1/2/2/2/2. Ao bater num limite, o app confere o que há e oferece continuar, entregar como está ou parar.
+- Grupos por nível: Baixo, ninguém (só quem o usuário chamar com @); Médio, quem só lê; Alto, também quem constrói e quem revisa; Extra, também quem planeja, mais contrato e uso real; Máximo, todos, com cartão de plano, crítico, dois revisores de fabricantes diferentes (ligado) e conferente. Escrita em paralelo continua permitida em áreas que não se cruzam.
+- Sem teto em dólar por tarefa, por mensagem ou por especialista. Existe um limite mensal em dólar (padrão US$ 30, ajustável), somando tudo o que o app gasta no mês do calendário local, em todos os projetos e nos dois fluxos. Avisa uma vez em 80%. Antes de cada agente começar reserva uma estimativa, para o paralelo não furar o limite. Ao chegar no limite: não abre trabalho nem delegação nova, roda as conferências que não usam modelo e diz o que ficou. O teto por projeto que já existe continua, só para quem o definiu.
+- Especialistas: pesado = Opus 5.5, médio = Sonnet 5.5, leve = DeepSeek V4.1 Flash, como na configuração atual; esforço por especialista no arquivo dele. Nada de Claude 5.6 e nada de atualizar o pi-ai (1.7.0 já conhece o Gemini 4 Carbon).
+- As descrições de ferramentas do chat ficam em arquivo próprio da conversa. O perfil v17 em src/agent/profile.ts é usado por medições antigas e pelas bancadas: não muda.
+- Ferramentas novas do chat: read_file com offset, limit e imagem; grep; glob; bash com segundo plano; processo; capturar_tela; analisar_imagem (medidas sem modelo: dimensões, paleta com proporção, contraste, faixas de espaço); analisar_site (captura em três tamanhos mais fontes, escala, cores, espaços, raios, sombras, variáveis, animações e bibliotecas, lidos do navegador); web_buscar (OpenRouter) e web_ler. Rede e instalação passam de negar para perguntar.
+- Skills de terceiros entram sem alteração, com pasta própria e arquivos de apoio; usar_skill precisa abrir também os arquivos de apoio, e a skill chega ao agente com um aviso curto que traduz os nomes de ferramenta do Claude Code para os do Armes.
+- MCP: catálogo em arquivo, nada liga sem aprovação do usuário por servidor, mostrando as ferramentas; cada ferramenta aprovada vira uma ferramenta de verdade com o esquema dela; servidor ligado durante a conversa; resultado pode trazer imagem.
+- O fluxo antigo (bancadas) continua funcionando e os testes dele continuam passando. Não apagar src/projects.
+- Nenhuma chamada paga: tudo precisa ser testável no modo demo. O que só se confere com modelo real fica listado como não verificado.
+- O código segue o estilo do projeto: TypeScript estrito, nomes em português, sem dependência nova salvo necessidade clara e justificada, comentários curtos com o porquê.`
+
+phase('Desenho')
+await agent(`${CTX}
+
+Você é o arquiteto. Escreva ${ARQ}: a especificação que vários programadores vão seguir, alguns ao mesmo tempo, sem falar entre si. Ela precisa ter:
+1. O mapa de módulos de src/conversa/ depois da mudança. conversa.ts tem quase 1.300 linhas e concentra tudo: divida em módulos com dono claro (por exemplo níveis, modelos, prompt, ferramentas, conferência, delegação, trabalho salvo, limite mensal, condutor do Máximo), dizendo o que sai de onde. A divisão é o primeiro passo e não muda comportamento.
+2. As interfaces TypeScript que atravessam módulos, escritas por inteiro: a tabela de níveis, o cabeçalho novo do especialista, o trabalho salvo em disco, a reserva do limite mensal, o resultado estruturado da revisão, o contrato, o plano do Máximo com seu cartão, as capacidades que só existem no desktop (captura e leitura de imagem) entregues por injeção.
+3. O que é salvo, onde, e como projetos antigos continuam abrindo.
+4. As rotas HTTP e os eventos novos para a tela, e o que muda na tela (seletor de nível no lugar do menu de modelo, "só nesta mensagem", recibo, botões, uso do mês, cartão do plano, aprovação de MCP).
+5. As tarefas, em ondas. Tarefas da mesma onda não tocam os mesmos arquivos. Cada tarefa diz: objetivo, arquivos que pode mudar, o que entrega, testes que precisa escrever (com os casos de falha) e do que depende. Cubra as etapas A a G, os especialistas e guias, skills externas, MCP, web e análise de imagem. A etapa H fica fora.
+6. O que muda no modo demo para exercitar cada nível sem modelo.
+7. Riscos conhecidos no código, com arquivo e nome da função, e o que não dá para conferir sem modelo real.
+Use nomes de função e de arquivo que existem de fato: confira antes de citar. Prefira a solução mais simples que cumpre a decisão. Frases diretas, em português. Só altere esse arquivo.`, { label: 'arquiteto', phase: 'Desenho', model: 'opus', effort: 'xhigh' })
+
+phase('Crítica')
+const CR = { type: 'object', properties: { problemas: { type: 'array', items: { type: 'object', properties: { gravidade: { type: 'string', enum: ['alta', 'media', 'baixa'] }, onde: { type: 'string' }, problema: { type: 'string' }, prova: { type: 'string', description: 'arquivo e função do código, ou trecho do plano ou da decisão' }, correcao: { type: 'string' } }, required: ['gravidade', 'onde', 'problema', 'prova', 'correcao'] } } }, required: ['problemas'] }
+const crit = (await parallel([
+  () => agent(`${CTX}\n\nUm arquiteto escreveu ${ARQ}. Você é o crítico do código: procure onde a especificação não encaixa no que existe. Abra os arquivos citados e confira: assinaturas, quem mais chama cada função, testes que quebrariam, estados que se perdem ao fechar o app, corrida entre especialistas em paralelo, histórico e raciocínio do modelo entre turnos, tarefas da mesma onda que tocam o mesmo arquivo, comportamento no Windows. Só relate o que você confirmou no código. Não altere nada.`, { label: 'critico:codigo', phase: 'Crítica', model: 'opus', effort: 'high', schema: CR }),
+  () => agent(`${CTX}\n\nUm arquiteto escreveu ${ARQ}. Você é o crítico do pedido: compare com as decisões do dono e com os planos. Procure decisão descumprida, item dos planos esquecido (percorra as etapas A a G, as regras da seção 6 do PLANO-NIVEIS e as etapas F0 a F5), peça complicada demais para o que resolve, tarefa grande demais para um programador, teste que não prova o que diz, e ponto em que o usuário ficaria sem saber o que aconteceu. Não altere nada.`, { label: 'critico:pedido', phase: 'Crítica', model: 'sonnet', effort: 'high', schema: CR }),
+])).filter(Boolean).flatMap((c) => c.problemas)
+log(`${crit.length} problemas apontados, ${crit.filter((p) => p.gravidade === 'alta').length} graves`)
+
+phase('Versão final')
+const FIM = { type: 'object', properties: { ondas: { type: 'array', items: { type: 'object', properties: { onda: { type: 'string' }, tarefas: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, titulo: { type: 'string' }, arquivos: { type: 'array', items: { type: 'string' } }, tamanho: { type: 'string', enum: ['P', 'M', 'G'] } }, required: ['id', 'titulo', 'arquivos', 'tamanho'] } } }, required: ['onda', 'tarefas'] } }, recusados: { type: 'array', items: { type: 'string' } }, duvidas_para_o_dono: { type: 'array', items: { type: 'string' } } }, required: ['ondas', 'recusados', 'duvidas_para_o_dono'] }
+const fim = await agent(`${CTX}\n\nA especificação está em ${ARQ}. Dois críticos apontaram os problemas abaixo. Confira cada um no código ou no plano, corrija a especificação no próprio arquivo e recuse, com motivo, o que não proceder. Deixe o documento coerente do começo ao fim: quem lê não deve ver remendo nem referência à crítica. Depois releia inteiro como se você fosse programar a primeira tarefa sem poder perguntar nada, e complete o que faltar. Só altere esse arquivo.\n\n${JSON.stringify(crit, null, 1)}`, { label: 'arquiteto:final', phase: 'Versão final', model: 'opus', effort: 'xhigh', schema: FIM })
+return { criticas: crit.length, fim }

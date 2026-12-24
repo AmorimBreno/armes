@@ -2,6 +2,7 @@
 
 | Arquivo | Para quê |
 |---|---|
+| `CONTINUIDADE.md` | **comece por aqui para retomar**: decisões do Breno de 24/12/2026, estado das etapas dos níveis e dos especialistas, e a lista de todos os relatórios |
 | `../HANDOFF.md` | plano completo (T7 em diante), regras, decisões pendentes do Breno |
 | `../DIVISAO-CONTAS.md` | divisão base × front entre as duas contas, contrato da UI com o núcleo, sincronização |
 | `../HANDOFF-PROGRESSO.md` | estado de cada tarefa e registros por conta |

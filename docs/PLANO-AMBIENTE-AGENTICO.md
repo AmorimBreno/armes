@@ -260,6 +260,9 @@ Números por caso: passou ou não, custo, turnos, delegações, quanto veio do c
 
 ## 11. Decisões suas
 
+> **Respondidas em 24/12/2026.** As respostas e o que elas mudam neste plano estão em [CONTINUIDADE.md](CONTINUIDADE.md).
+> Onde este plano divergir delas, valem as respostas.
+
 | # | Pergunta | Recomendo |
 |---|---|---|
 | 1 | API e Banco de dados viram skills do Implementador? | Sim: têm as mesmas ferramentas e o mesmo modelo; o que difere é conhecimento |
