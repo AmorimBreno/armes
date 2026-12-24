@@ -11,3 +11,5 @@
 # arquivos de bench com saída gravada: sem conversão
 bench/**/data/** -text
 bench/runs/** -text
+# skills de terceiros: bytes como vieram (o hash depende disso)
+agentes/skills-externas/** -text
