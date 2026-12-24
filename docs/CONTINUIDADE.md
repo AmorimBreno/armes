@@ -51,30 +51,32 @@ Regras que valem para quem retomar:
 
 ## Em andamento agora
 
-Conferido em 24/12/2026, às 14h15. Três rodadas de agentes, na conversa de origem:
+Atualizado em 24/12/2026, às 14h30. Duas rodadas de agentes na conversa de origem; a dos repositórios terminou.
 
-| Rodada | Grava em | O que já existe | Como retomar se parar |
-|---|---|---|---|
-| 1. Pesquisa de 21 áreas e de prompts, cada relatório conferido por um segundo agente | `docs/estudos/especialistas-2026-12/` | `prompts-gemini.md` e `prompts-claude-e-outros.md` (se já passaram pela conferência: não verificado). Nenhum relatório de área | refazer o que não tiver arquivo; conferir o que não tiver marca de conferência |
-| 2. Dissecação de 13 repositórios de skills | `docs/estudos/especialistas-2026-12/repos/` | os 13 relatórios. O conteúdo não foi conferido pelo cronista | para copiar as skills é preciso baixar de novo, no commit citado em cada relatório |
-| 3. Especificação das etapas A a G, com dois críticos | `docs/PLANO-IMPLEMENTACAO-NIVEIS.md` | **o arquivo ainda não existe** | rodar de novo a partir de PLANO-NIVEIS e das decisões acima |
+| Rodada | Grava em | Como retomar se parar |
+|---|---|---|
+| 1. Pesquisa: **22 relatórios** (4 sobre prompts e orquestração, 18 de área), cada um conferido na fonte por um segundo agente | `docs/estudos/especialistas-2026-12/<id>.md` | o roteiro completo, com o pedido de cada relatório, está em `docs/estudos/especialistas-2026-12/roteiros/pesquisa-especialistas.js`. Refazer só os ids sem arquivo; conferir os que não passaram pelo segundo agente |
+| 2. Especificação das etapas A a G, com dois críticos | `docs/PLANO-IMPLEMENTACAO-NIVEIS.md` | roteiro em `docs/estudos/especialistas-2026-12/roteiros/arquitetura-niveis.js`; se o arquivo não existir, rodar de novo |
 
-- **A pasta temporária não chega à outra conta.** As cópias dos repositórios baixados ficam numa pasta temporária da
-  conversa de origem. Os caminhos `AppData\Local\Temp` citados nos relatórios deixam de valer.
-- **Nada disto está em commit.** Este documento, o PLANO-ESPECIALISTAS, os relatórios, as anotações nos planos e a
-  pasta `handoff-2026-12-24/` só existem na pasta deste computador. A `main` local está 4 commits à frente de
-  `origin/main`.
+- Os roteiros são scripts da ferramenta Workflow do Claude Code: dá para passar o arquivo em `scriptPath`, tirando da
+  lista o que já está pronto.
+- **O limite de uso de 5 horas da conta estava em 83% às 14h25** (renova às 18h10). Se os agentes pararam no meio, foi
+  por isso: retomar pelos arquivos que faltam.
+- **Em commit na `main` local, sem push:** `3536cda` (skills de terceiros) e `01f438c` (documentos, estudos e handoff).
 
 ## Estado do código
 
 Conferido em 24/12/2026. Nenhum código mudou depois de `d9c2c39`; só documentos.
 
 - `test/conversa-falhas.test.ts`, sozinho: 24 passam, 0 falham.
-- `npm test` completo **não passou limpo**: falha `HTTP: restaurar snapshot pela rota` em
+- `npm test` completo **não passou limpo** (936 testes, 25 falhas, com cerca de 20 agentes rodando na máquina; o
+  handoff registra 935 de 936 com a máquina livre): falha `HTTP: restaurar snapshot pela rota` em
   `test/projetos-recursos.test.ts` (esperava 200, veio 409). Falhou de novo rodando só esse arquivo (11 passam,
   1 falha). Causa não investigada. O teste demorou 24 s, com agentes rodando na máquina: pode ser lentidão, mas isso
   não foi verificado. Repetir com a máquina livre antes de começar a etapa A.
-- `npm run typecheck`: resultado não conferido nesta rodada.
+- `npm run typecheck`: passa (24/12/2026, 13h58).
+- Das outras falhas, quase todas são de tempo esgotado perto de 30 s. Rodando de novo os arquivos um a um, só falhou
+  até aqui `overhead da decisão por chamada é pequeno` (`test/permissions.test.ts`), que mede tempo.
 
 Pendências que sobraram das correções (vêm do handoff, não conferidas no código):
 
@@ -88,7 +90,8 @@ Pendências que sobraram das correções (vêm do handoff, não conferidas no c�
 | Etapa | Estado | Onde |
 |---|---|---|
 | Pesquisa por área e de prompts | em andamento | `docs/estudos/especialistas-2026-12/` |
-| Skills externas e catálogo de MCPs | em andamento: 13 repositórios estudados; nenhuma skill copiada; catálogo não existe | `docs/estudos/especialistas-2026-12/repos/` |
+| Skills externas | **trazidas**: 12 repositórios, 40 entradas, sem alteração, com licença, commit, hash e aviso. Falta o app saber abri-las (`usar_skill`) | `agentes/skills-externas/manifesto.json`; `node scripts/skills-externas.mjs conferir`; vereditos em `docs/estudos/especialistas-2026-12/repos/vereditos.json` |
+| Catálogo de MCPs | a fazer, a partir de `mcps.md` | `agentes/mcp/catalogo.yaml` |
 | Prompts do Chefe e dos especialistas | a fazer (o desenho está no PLANO-ESPECIALISTAS; `agentes/` segue como antes) | `agentes/` |
 | A. Base | a fazer. As **nove** falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas em `d9c2c39` (adiantam partes de A, C, D, E e F): não refazer, olhar o código antes | `test/conversa-falhas.test.ts` |
 | B. Registro | a fazer | |
@@ -140,3 +143,7 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   anotadas nos dois planos. Sem commit (último: `d9c2c39`). Rodando: pesquisa de áreas, estudo dos 13 repositórios
   (relatórios já gravados) e especificação das etapas A a G (arquivo ainda não existe). Falta: fechar as três rodadas,
   investigar o teste que falhou e começar a etapa A.
+- **24/12/2026, segundo marco (14h30)** Skills de terceiros no repositório e em commit. Ficaram de fora: `shader-extract`
+  e o `web-shader-extractor` (mandam extrair chave de API de site de terceiro), os 50 DESIGN.md Pro e os componentes do
+  React Bits (a licença proíbe redistribuir) e o AnyMachine (não tem skill). Do taste-skill vieram texto e código; as
+  imagens, os vídeos e as fontes (87 MB) não.
