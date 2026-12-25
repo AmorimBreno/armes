@@ -4,8 +4,8 @@ description: Receitas de data e fuso, dinheiro, CSV e planilha, arquivo, chamada
 ---
 # Código sem dono de área
 
-Cobre o que erra com frequência em regra, importação, script e integração simples. Não cobre rota nem webhook, que são do
-`guia-api-integracao`; consulta e migração, do `guia-banco`; teste e refatoração, do `guia-testes-refatoracao`.
+Cobre o que erra com frequência em regra, importação, script e integração simples. Não cobre rota, do `guia-api`; webhook
+e fila, do `guia-api-integracao`; consulta e migração, do `guia-banco`; teste e refatoração, do `guia-testes-refatoracao`.
 
 As receitas são de TypeScript em Node. Em outra linguagem, vale a decisão, com o que ela oferece.
 
@@ -83,16 +83,16 @@ export async function lerTexto(caminho: string): Promise<string> {
   catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 ```
-2. Separe com `csv-parse`: `columns: true`, `delimiter` descoberto pela primeira linha, `skip_empty_lines: true`. Confira os nomes das
-   colunas antes de qualquer linha, e diga quais faltam.
-3. Confira todas as linhas antes de gravar a primeira. O resultado é um plano: criar, mudar, igual, recusar (com o número da linha do
-   arquivo e o motivo). A pessoa conserta tudo de uma vez, não um erro por tentativa.
+2. Separe com `csv-parse`: `columns: true`, `delimiter` descoberto pela primeira linha, `skip_empty_lines: true`. Confira os nomes
+   das colunas antes de qualquer linha, e diga quais faltam.
+3. Confira todas as linhas antes de gravar a primeira. O resultado é um plano: criar, mudar, igual, recusar (com o número da linha
+   do arquivo e o motivo). A pessoa conserta tudo de uma vez, não um erro por tentativa.
 4. Decida a chave que diz "é o mesmo" (código, CPF, e-mail normalizado). Sem chave, importar de novo duplica: pergunte qual é.
 5. Grave numa transação, ou em blocos que dá para repetir. Na segunda vez, o plano mostra zero a criar.
 
 ### Exportar
-CSV que o Excel brasileiro abre certo: `\uFEFF` no começo, `;` entre colunas, vírgula decimal. Célula de texto de gente que começa com
-`=`, `+`, `-` ou `@` roda como fórmula em quem abre: ponha `'` na frente. Teste abrindo de volta com a sua própria importação.
+CSV que o Excel brasileiro abre certo: `\uFEFF` no começo, `;` entre colunas, vírgula decimal. Célula de texto de gente que começa
+com `=`, `+`, `-` ou `@` roda como fórmula em quem abre: ponha `'` na frente. Teste abrindo de volta com a sua própria importação.
 
 ### Gravar arquivo sem deixar metade
 ```ts
@@ -107,13 +107,16 @@ export async function gravarInteiro(caminho: string, conteudo: string): Promise<
   }
 }
 ```
-No Windows, `rename` falha com `EPERM` se outro programa está com o arquivo aberto. Diga isso na mensagem, com o nome dele. Dois processos
-que leem, mudam e gravam o mesmo arquivo perdem mudança mesmo assim: aí o lugar do dado é um banco, como o SQLite.
+No Windows, `rename` falha com `EPERM` se outro programa está com o arquivo aberto. Diga isso na mensagem, com o nome dele. Dois
+processos que leem, mudam e gravam o mesmo arquivo perdem mudança mesmo assim: aí o lugar do dado é um banco, como o SQLite.
 
 ### Chamar algo de fora
-Repita só leitura, ou gravação que leva chave de idempotência. Repita só o que pode melhorar: rede, 429 e 5xx. Um 400 vai dar 400 de novo.
+Repita só leitura, ou gravação que leva chave de idempotência. Repita só o que pode melhorar: rede, 429 e 5xx. Um 400 vai dar 400
+de novo.
 ```ts
 export async function buscar(url: string, init: RequestInit = {}, tentativas = 3): Promise<Response> {
+  const leitura = (init.method ?? "GET") === "GET" || new Headers(init.headers).has("idempotency-key");
+  if (!leitura) tentativas = 1;   // gravação sem chave não se repete
   for (let n = 1; ; n++) {
     let espera = 300 * 2 ** n * (0.5 + Math.random() / 2);
     try {
@@ -134,9 +137,10 @@ export async function buscar(url: string, init: RequestInit = {}, tentativas = 3
 O corpo que volta passa por um esquema antes de virar dado seu: a API de fora muda sem avisar.
 
 ### Muitos de uma vez
-`Promise.all` sobre a lista inteira dispara tudo junto e desiste no primeiro erro, com os outros ainda rodando. Use `p-limit` com 5 a 10 e
-`Promise.allSettled`, e devolva a lista do que falhou com o motivo. Arquivo de centenas de megabytes se lê em fluxo (`for await` sobre o
-leitor), não com `readFile`. Se o trabalho não pode se perder quando o programa cai, ele precisa de fila: é do `guia-api-integracao`.
+`Promise.all` sobre a lista inteira dispara tudo junto e desiste no primeiro erro, com os outros ainda rodando. Use `p-limit` com
+5 a 10 e `Promise.allSettled`, e devolva a lista do que falhou com o motivo. Arquivo de centenas de megabytes se lê em fluxo (
+`for await` sobre o leitor), não com `readFile`. Se o trabalho não pode se perder quando o programa cai, ele precisa de fila: é do
+`guia-api-integracao`.
 
 ### Script e linha de comando
 Mostrar é o padrão, gravar é opção. Código de saída: 0 fez tudo, 1 algo falhou, 2 foi chamado errado.
@@ -159,9 +163,9 @@ process.exitCode = plano.recusar.length ? 1 : 0;
 Resultado em `stdout`, aviso e andamento em `stderr`. Não espere resposta no terminal: quem automatiza fica preso.
 
 ### Rodar outro programa
-`execFile("git", ["log", "--", nome])`, com lista de argumentos. Nunca `exec` com texto montado: aspas e `;` no nome do arquivo viram
-comando. Ponha `--` antes do que veio de fora, `timeout`, e leia o código de saída. No Windows, `npm` e outros `.cmd` não abrem com
-`execFile`: chame o arquivo `.js` deles com `process.execPath`.
+`execFile("git", ["log", "--", nome])`, com lista de argumentos. Nunca `exec` com texto montado: aspas e `;` no nome do arquivo
+viram comando. Ponha `--` antes do que veio de fora, `timeout`, e leia o código de saída. No Windows, `npm` e outros `.cmd` não
+abrem com `execFile`: chame o arquivo `.js` deles com `process.execPath`.
 
 ## Bibliotecas
 
@@ -170,8 +174,8 @@ comando. Ponha `--` antes do que veio de fora, `timeout`, e leia o código de sa
 | conferir a forma de dado de fora | `zod` | é valor entre funções do projeto | MIT |
 | contas de data com fuso | `date-fns` e `@date-fns/tz` | é só mostrar: `Intl` basta | MIT |
 | ler e escrever CSV | `csv-parse`, `csv-stringify` | o CSV é lido no navegador: `papaparse` | MIT |
-| ler planilha `.xlsx` | `read-excel-file` | precisa manter fórmula e estilo | MIT |
-| criar `.xlsx` com largura, cor e formato | `write-excel-file` | precisa mudar um arquivo pronto e manter o resto: `exceljs`, sem versão estável desde 2023 | MIT |
+| ler planilha `.xlsx` | `read-excel-file`, importado de `read-excel-file/node` | precisa manter fórmula e estilo | MIT |
+| criar `.xlsx` com largura, cor e formato | `write-excel-file`, de `write-excel-file/node` | precisa mudar um arquivo pronto e manter o resto: `exceljs`, sem versão estável desde 2023 | MIT |
 | teto de chamadas ao mesmo tempo | `p-limit` | o trabalho precisa sobreviver a queda | MIT |
 | ler HTML de uma página | `cheerio` | a página só existe depois de rodar script | MIT |
 | subcomandos e ajuda no terminal | `commander` | são duas ou três opções: `parseArgs` | MIT |
@@ -199,10 +203,12 @@ O `xlsx` do npm parou na 0.18.5, com falhas conhecidas; as versões novas saem s
 | guardar tudo em memória até o fim | gravar por blocos, com onde parou | matar o processo no meio e repetir |
 
 ## Como conferir
-- **Fuso:** o teste troca `process.env.TZ` dentro do código, antes da primeira data. No Git Bash do Windows, `TZ=... node` não chega ao Node.
-- **Importação:** um arquivo com acento em windows-1252, uma linha vazia, uma ruim e uma repetida. Rode duas vezes: a segunda não cria nada.
-- **Chamada para fora:** um servidor de `node:http` no teste que responde 503 duas vezes e depois 200, um que responde 404 e um que nunca
-  responde. Conte as chamadas: 3, 1 e o prazo cumprido.
+- **Fuso:** o teste troca `process.env.TZ` dentro do código, antes da primeira data. No Git Bash do Windows, `TZ=... node` não
+  chega ao Node.
+- **Importação:** um arquivo com acento em windows-1252, uma linha vazia, uma ruim e uma repetida. Rode duas vezes: a segunda não
+  cria nada.
+- **Chamada para fora:** um servidor de `node:http` no teste que responde 503 duas vezes e depois 200, um que responde 404 e um
+  que nunca responde. Conte as chamadas: 3, 1 e o prazo cumprido.
 - **Script:** sem opção, nada muda no disco (`git status --short`); com argumento errado, sai com 2 (`echo $?`).
 - **Volume:** gere um arquivo com dez vezes o tamanho real, meça o tempo e a memória (`process.memoryUsage().rss`).
 

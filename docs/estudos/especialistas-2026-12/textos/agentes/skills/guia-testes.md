@@ -4,8 +4,8 @@ description: Que nível de teste usar, o que simular e como, banco de teste, rel
 ---
 # Escrever testes que pegam defeito
 
-Cobre a escolha do nível e as receitas. Não cobre medir a força da suíte nem teste que falha às vezes, que são do `guia-testes-prova`; nem o
-teste da refatoração, do `guia-testes-refatoracao`.
+Cobre a escolha do nível e as receitas. Não cobre medir a força da suíte nem teste que falha às vezes, que são do
+`guia-testes-prova`; nem o teste da refatoração, do `guia-testes-refatoracao`.
 
 ## Que nível
 
@@ -18,8 +18,8 @@ teste da refatoração, do `guia-testes-refatoracao`.
 | entrar, pagar, salvar, publicar | caminho inteiro no navegador | tudo, menos serviço pago | segundos; de 3 a 10 no projeto todo |
 | dois sistemas publicados em separado | contrato entre eles | cada lado no seu repositório | |
 
-O defeito aparece em dois níveis? Fique no mais barato. Um caminho no navegador confere que as peças estão ligadas; os casos da regra ficam na
-função.
+O defeito aparece em dois níveis? Fique no mais barato. Um caminho no navegador confere que as peças estão ligadas; os casos da
+regra ficam na função.
 
 ## Escolher os casos
 
@@ -33,7 +33,8 @@ Para cada regra, percorra esta lista e pare no que não existe no domínio:
 - **Tempo:** virada de dia e de mês no fuso do negócio, 29/02, horário vencendo no segundo exato.
 - **Gente:** acento, emoji, nome de 60 letras, "1.234,56".
 
-Com várias condições juntas, faça a tabela verdade das que mudam o resultado e teste cada linha uma vez, com `test.each` ou um laço.
+Com várias condições juntas, faça a tabela verdade das que mudam o resultado e teste cada linha uma vez, com `test.each` ou um
+laço.
 
 ## O que simular
 
@@ -46,8 +47,9 @@ Com várias condições juntas, faça a tabela verdade das que mudam o resultado
 | e-mail, mensagem, cobrança | um dublê que guarda o que recebeu | conferir o que sairia, sem mandar |
 | arquivo | pasta temporária de verdade | permissão e nome são do sistema |
 
-Dublê tem a forma completa do real, copiada de uma resposta de verdade ou do tipo da biblioteca, e também sabe falhar: 500, demora, corpo
-torto. Se o contrato do outro lado mudar, o dublê continua passando: diga em `nao_conferido` que a integração real não foi exercitada.
+Dublê tem a forma completa do real, copiada de uma resposta de verdade ou do tipo da biblioteca, e também sabe falhar: 500,
+demora, corpo torto. Se o contrato do outro lado mudar, o dublê continua passando: diga em `nao_conferido` que a integração real
+não foi exercitada.
 
 ## Receitas
 
@@ -64,7 +66,7 @@ Em `node:test`: `await assert.rejects(() => transferir(a, b, 500), { code: "SALD
 ### Dados que mostram o que importa
 ```ts
 const pedido = (muda: Partial<Pedido> = {}): Pedido => ({
-  id: crypto.randomUUID(), cliente: "Ana", itens: [{ preco: 5000, qtd: 1 }], cupom: null, ...muda,
+  id: crypto.randomUUID(), cliente: "Ana", itens: [{ preco: 5000, qtd: 1 }], cupom: null, frete: 0, ...muda,
 });
 test("cupom de 10% desconta dos itens, e não do frete", () => {
   // 2 x 50,00 = 100,00; menos 10% = 90,00; mais 15,00 de frete = 105,00
@@ -75,9 +77,11 @@ test("cupom de 10% desconta dos itens, e não do frete", () => {
 Cada teste cria o que usa. Uma massa única para todos vira um teste que quebra quando outro muda.
 
 ### Banco de teste
-- Endereço passado no comando (`DATABASE_URL=... npm test`) e conferido: o preparo da suíte para se o nome do banco não termina em `_teste`.
+- Endereço passado no comando (`DATABASE_URL=... npm test`) e conferido: o preparo da suíte para se o nome do banco não termina em
+  `_teste`.
 - Crie o esquema pelas migrações do projeto, não por um arquivo à parte: assim a migração também é testada.
-- Isole com transação desfeita no fim de cada teste. Se o código abre as próprias transações, use um esquema ou banco por processo de teste.
+- Isole com transação desfeita no fim de cada teste. Se o código abre as próprias transações, use um esquema ou banco por processo
+  de teste.
 - `@electric-sql/pglite` roda Postgres dentro do Node, sem Docker. Tem uma conexão só: não prova corrida.
 - Trava, isolamento e duas conexões: Postgres de verdade, com `@testcontainers/postgresql` se há Docker.
 - SQLite: um arquivo em pasta temporária por processo; `:memory:` se o código usa uma conexão.
@@ -93,13 +97,16 @@ test("dois cliques marcam um horário só", async () => {
   }
 });
 ```
-Precisa de duas conexões reais. Passar vinte vezes não prova que há trava: ache a restrição única ou a trava no código e cite a linha.
+Precisa de duas conexões reais. Passar vinte vezes não prova que há trava: ache a restrição única ou a trava no código e cite a
+linha.
 
 ### Relógio
 - Melhor: a função recebe `agora` com valor padrão. O teste passa a data e não simula nada.
-- Vitest: `vi.useFakeTimers({ now: new Date("2026-03-31T23:59:59-03:00") })`, `await vi.advanceTimersByTimeAsync(2000)` e `vi.useRealTimers()` no
-  `afterEach`. Simule só o que precisa (`toFake: ["Date"]`): relógio parado prende banco, rede e `user-event`.
-- `node:test`: `t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: ... })` e `t.mock.timers.tick(2000)`. Volta sozinho no fim do teste.
+- Vitest: `vi.useFakeTimers({ now: new Date("2026-03-31T23:59:59-03:00") })`, `await vi.advanceTimersByTimeAsync(2000)` e
+  `vi.useRealTimers()` no `afterEach`. Simule só o que precisa (`toFake: ["Date"]`): relógio parado prende banco, rede e
+  `user-event`.
+- `node:test`: `t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: ... })` e `t.mock.timers.tick(2000)`. Volta sozinho no
+  fim do teste.
 - Playwright: `await page.clock.install({ time })` antes do `goto`; depois `page.clock.fastForward("30:00")`.
 - `user-event` com relógio falso trava: crie com `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`.
 
@@ -117,15 +124,15 @@ test("correio fora do ar mostra o frete combinado, sem inventar preço", async (
   expect(await cotar({ peso: 2 })).toEqual({ situacao: "a combinar" });
 });
 ```
-Sem `msw` no projeto, um servidor de `node:http` na porta 0 faz o mesmo sem instalar nada, se o endereço da API vem de variável. Ele também
-simula demora e conexão cortada.
+Sem `msw` no projeto, um servidor de `node:http` na porta 0 faz o mesmo sem instalar nada, se o endereço da API vem de variável.
+Ele também simula demora e conexão cortada.
 
 ### Tela
-- Ache pelo que a pessoa percebe: papel e nome, rótulo, texto. `data-testid` só quando nada disso existe. Papel que não acha o botão costuma
-  ser defeito de acessibilidade, não do teste.
+- Ache pelo que a pessoa percebe: papel e nome, rótulo, texto. `data-testid` só quando nada disso existe. Papel que não acha o
+  botão costuma ser defeito de acessibilidade, não do teste.
 - `userEvent`, não `fireEvent`: ele digita letra a letra e respeita botão desabilitado.
-- No Playwright, a conferência espera sozinha: `await expect(page.getByRole("status")).toHaveText("Salvo")`. Sem `await`, não confere nada.
-  `expect(await botao.isVisible()).toBe(true)` olha uma vez só, e falha às vezes.
+- No Playwright, a conferência espera sozinha: `await expect(page.getByRole("status")).toHaveText("Salvo")`. Sem `await`, não
+  confere nada. `expect(await botao.isVisible()).toBe(true)` olha uma vez só, e falha às vezes.
 - Entre uma vez e guarde a sessão com `storageState`. Entrar pela tela em todo teste triplica o tempo.
 - Crie os dados pela API ou pelo banco; use a tela só para o que está em teste.
 - Ache o elemento certo com `npx playwright cli`, que já vem no pacote desde a 1.62, ou com a captura.
@@ -152,8 +159,8 @@ test("as parcelas somam o total", async () => {
   }));
 });
 ```
-O `await` é obrigatório a partir da 5: sem ele o teste passa sem verificar nada. Gere a entrada já válida; `fc.pre` que descarta quase tudo testa
-quase nada. A falha traz `seed` e o menor caso: transforme esse caso num teste comum, com valor escrito.
+O `await` é obrigatório a partir da 5: sem ele o teste passa sem verificar nada. Gere a entrada já válida; `fc.pre` que descarta
+quase tudo testa quase nada. A falha traz `seed` e o menor caso: transforme esse caso num teste comum, com valor escrito.
 
 ### Defeito do produto que ainda não foi consertado
 O teste guarda o valor certo e fica marcado. No dia do conserto, a marca falha e manda tirá-la.
@@ -178,7 +185,8 @@ Leia a versão no `package.json` antes de escrever. Se for a antiga, vale a form
 | Playwright | 1.62 | componente isolado usa histórias; `@playwright/experimental-ct-*` parou |
 | `node:test` | varia | simular módulo e medir cobertura ainda pedem opção `--experimental-...` |
 
-Rode `vitest run`: `vitest` sozinho pode ficar observando e não terminar. No script `test` que só diz `vitest`, use `npm test -- --run`.
+Rode `vitest run`: `vitest` sozinho pode ficar observando e não terminar. No script `test` que só diz `vitest`, use
+`npm test -- --run`.
 
 ## Bibliotecas
 

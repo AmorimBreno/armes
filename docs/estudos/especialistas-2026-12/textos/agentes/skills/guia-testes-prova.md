@@ -4,8 +4,8 @@ description: Saber se o teste percebe o erro, achar a causa de teste que falha �
 ---
 # Provar que os testes protegem
 
-Cobre a força do teste, o teste que falha às vezes, a suíte lenta e a avaliação de uma suíte que já existe. Não cobre como escrever cada tipo de
-teste, que é do `guia-testes`.
+Cobre a força do teste, o teste que falha às vezes, a suíte lenta e a avaliação de uma suíte que já existe. Não cobre como
+escrever cada tipo de teste, que é do `guia-testes`.
 
 ## Que prova para que afirmação
 
@@ -26,8 +26,8 @@ Copie o projeto como está, com arquivos novos, e estrague só a cópia. A pasta
 ```bash
 mkdir -p .scratch/copia && git ls-files -coz --exclude-standard | tar --null -cf - -T - | tar -xf - -C .scratch/copia
 ```
-Uma linha só: `cd .scratch/copia && sed -i '18s/<=/</' src/frete.ts && npm test -- frete`. Várias linhas: grave pelo `bash` este arquivo em
-`.scratch/estraga.mjs`. Ele troca uma coisa por vez, roda os testes e diz quais trocas passaram sem ninguém ver.
+Uma linha só: `cd .scratch/copia && sed -i '18s/<=/</' src/frete.ts && npm test -- frete`. Várias linhas: grave pelo `bash` este
+arquivo em `.scratch/estraga.mjs`. Ele troca uma coisa por vez, roda os testes e diz quais trocas passaram sem ninguém ver.
 ```js
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -63,8 +63,8 @@ Leia cada `PASSOU`:
 | Vitest | `@stryker-mutator/core`, `@stryker-mutator/vitest-runner` | com o Vitest 5, runner 10.1.0 ou mais novo; não cobre o modo navegador |
 | `node:test` | `@stryker-mutator/core`, `@stryker-mutator/tap-runner` | `"nodeArgs": ["--import", "tsx"]` para TypeScript; cada arquivo conta como um teste; troca em valor lido na carga do módulo passa sem ser vista |
 
-Nunca `--inPlace`: ele mexe nos arquivos de verdade. Só nas linhas em risco: o projeto inteiro leva horas. Nota não é meta: o que vale é cada troca
-que passou ter teste ou explicação.
+Não use `--inPlace`: ele mexe nos arquivos de verdade. Só nas linhas em risco: o projeto inteiro leva horas. Nota não é meta: o
+que vale é cada troca que passou ter teste ou explicação.
 
 ## Teste que falha às vezes
 
@@ -92,42 +92,49 @@ A falha às vezes é do produto, e quem usa também a vê. Por isso repetir até
 | repetir | `npx vitest run <arquivo> --repeats=10` | laço no bash, abaixo | `npx playwright test <arquivo> --repeat-each=10` |
 | fora de ordem | `npx vitest run --sequence.shuffle.files --sequence.shuffle.tests` | `node --test --test-randomize`, do Node 24.16 ou 26.1 em diante | `--shuffle`, da 1.64 em diante |
 | mesma ordem de novo | `--sequence.seed <número da saída>` | a semente que ele imprime | `--shuffle <semente>` |
-| não aceitar sorte | `--retry=0` | já é assim | `--retries=0`, ou `--fail-on-flaky-tests` |
+| não aceitar sorte | `retry: 0` na configuração | já é assim | `--retries=0`, ou `--fail-on-flaky-tests` |
 | ver o que houve | `--reporter=verbose` | `--test-reporter=spec` | `--trace on`, depois `npx playwright show-trace` |
 
 ```bash
 for i in $(seq 20); do node --import tsx --test test/fila.test.ts > .scratch/r$i.txt 2>&1 || echo "falhou na $i"; done
 ```
-O número de repetições sai da frequência: se falhava uma em cada dez, vinte passagens seguidas ainda acontecem por sorte em 12% das vezes; use
-cinquenta. Diga na entrega quantas rodou antes e depois.
+O número de repetições sai da frequência: se falhava uma em cada dez, vinte passagens seguidas ainda acontecem por sorte em 12%
+das vezes; use cinquenta. Diga na entrega quantas rodou antes e depois.
 
-O conserto automático do Playwright (`healer`) pode marcar o teste como pulado quando acha que o produto quebrou. Antes de aceitar, decida de
-quem é o defeito.
+O conserto automático do Playwright (`healer`) pode marcar o teste como pulado quando acha que o produto quebrou. Antes de
+aceitar, decida de quem é o defeito.
 
 ## Avaliar uma suíte que já existe
 
 Rode, anote o total e o tempo, e procure:
 
-| Sinal | Como achar | O que significa |
-|---|---|---|
-| teste desligado | `grep` por `\.(skip\|only\|todo\|fixme\|fails)\(` | risco que alguém deixou para depois; leia a data no `git log` |
-| confere só presença | `toBeDefined\|toBeTruthy\|not\.toThrow` | passa com quase qualquer erro |
-| simula o próprio projeto | `(vi\|jest)\.mock\(["'][.@]` | o teste conhece o código por dentro e não vê a integração |
-| foto que ninguém lê | arquivos `.snap` grandes | todo mundo regrava |
-| espera fixa | `waitForTimeout\|setTimeout\|sleep` em teste | lento e instável |
-| teste sem conferência | corpo sem `expect` nem `assert` | só prova que não caiu |
-| repetição automática | `retries`, `retry` na configuração | instabilidade escondida |
+Padrões para a ferramenta `grep`, cada um como está escrito:
+```text
+teste desligado            \.(skip|only|todo|fixme|fails)\(
+confere só presença        toBeDefined|toBeTruthy|not\.toThrow
+simula o próprio projeto   (vi|jest)\.mock\(["'](\.|@/)
+espera fixa                waitForTimeout|setTimeout|sleep
+repetição automática       retries|retry:
+```
 
-Sinal é por onde olhar, não veredito. Escolha as três regras de maior dano, estrague uma linha de cada e diga quantas a suíte pegou: esse número
-explica mais que a cobertura.
+| Sinal | O que significa |
+|---|---|
+| teste desligado | risco que alguém deixou para depois; leia a data no `git log` |
+| confere só presença, ou corpo sem `expect` nem `assert` | passa com quase qualquer erro |
+| simula o próprio projeto | o teste conhece o código por dentro e não vê a integração |
+| espera fixa ou repetição automática | instabilidade escondida |
+| arquivos `.snap` grandes | todo mundo regrava sem ler |
+
+Sinal é por onde olhar, não veredito. Escolha as três regras de maior dano, estrague uma linha de cada e diga quantas a suíte
+pegou: esse número explica mais que a cobertura.
 
 Relatório que serve: risco, o que protege hoje, o que passou sem ser visto, o teste que falta. Do maior dano para o menor.
 
 ## Suíte lenta
 
 1. Meça: `npx vitest run --reporter=verbose` mostra o tempo de cada um; no Playwright, a lista dos lentos sai no fim.
-2. Ordem do ganho: tirar espera fixa; entrar uma vez só; descer do navegador para a função o que é regra; não recriar o banco a cada teste;
-   rodar arquivos em paralelo com dado separado.
+2. Ordem do ganho: tirar espera fixa; entrar uma vez só; descer do navegador para a função o que é regra; não recriar o banco a
+   cada teste; rodar arquivos em paralelo com dado separado.
 3. Durante o trabalho, só o afetado: `npx vitest run --changed`, `npx playwright test --only-changed`. No fim, tudo.
 4. Teste repetido em dois níveis: apague o mais caro, depois de provar que o barato pega o mesmo erro. Diga na entrega qual saiu.
 

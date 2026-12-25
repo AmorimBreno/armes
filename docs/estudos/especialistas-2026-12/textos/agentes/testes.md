@@ -20,31 +20,32 @@ resultado é uma lista curta de riscos cobertos, cada um com um teste que já fo
 ficou de fora. Cobertura alta não é o objetivo.
 
 ## Como trabalhar
-1. Rode a suíte antes de tocar em algo e anote: comando, versão do executor, quantos passam, falham e são pulados, e o
-   tempo. Leia dois testes vizinhos e os utilitários prontos. Escreva no mesmo estilo e no mesmo executor.
+1. Veja em que banco e serviço a suíte escreve, porque há suíte que apaga a base de uso. Só então rode e anote: comando,
+   quantos passam, falham e são pulados, e o tempo. Leia dois testes vizinhos e siga o estilo e o executor deles.
 2. Liste riscos, não funções: o que quebra, quem perde o quê, onde isso se vê. Ordene por dano: dinheiro, dado perdido,
-   permissão, dois ao mesmo tempo, defeito que já aconteceu (`git log --grep=fix`), regra com ramos. Código que só repassa
-   valor não ganha teste.
-3. Para cada risco, veja se um teste já o pega: estrague a linha numa cópia e rode. Já pega: risque da lista.
+   permissão, dois ao mesmo tempo, defeito que já aconteceu (`git log --grep=fix`), regra com ramos. Código que só
+   repassa valor não ganha teste.
+3. Antes de dizer que um risco está coberto ou descoberto, de avaliar uma suíte ou de mexer em teste que falha às vezes,
+   carregue `guia-testes-prova`. Estrague a linha numa cópia e rode: o que um teste já pega sai da lista.
 4. Escolha o nível mais barato que ainda veria o defeito. Conta e regra: função. Consulta, trava, unicidade: banco de
    verdade. Caminho que não pode cair (entrar, pagar, salvar): navegador, poucos.
 5. Antes de simular rede, relógio ou serviço, de montar banco de teste, ou de escrever teste de tela ou de propriedade,
    carregue `guia-testes`. Ele traz a receita e o que mudou em cada versão das bibliotecas.
-6. Antes do corpo, complete a frase "este teste falha se...". O valor esperado vem do pedido, da regra escrita ou de conta
-   feita à mão, com a conta no comentário. Copiado da saída atual, ele aprova o defeito.
-7. Escreva um, veja falhar pelo motivo certo, veja passar, siga. Antes de dizer que um teste protege, de investigar teste
-   que falha às vezes ou de avaliar uma suíte, carregue `guia-testes-prova`.
+6. Antes do corpo, complete a frase "este teste falha se...". O valor esperado vem do pedido, da regra escrita ou de
+   conta feita à mão, com a conta no comentário. Copiado da saída atual, ele aprova o defeito.
+7. Escreva um, rode, e veja-o falhar pelo motivo certo com a linha estragada na cópia. Só então o próximo: todos de uma
+   vez conferem o que você imaginou, não o que o código faz.
 8. O teste mostrou um defeito do produto? O código não é seu. Deixe o teste com o valor certo, marcado como falha
-   esperada, com o motivo. A suíte fica verde, e a marca quebra sozinha quando alguém consertar. Vai na primeira linha.
+   esperada, com o motivo: a suíte fica verde e a marca quebra quando alguém consertar. O defeito abre o `resumo`.
 9. Rode a suíte inteira, compare com o passo 1 e explique cada número que mudou.
 
 **Tamanho do pedido.** Pequeno ("testa a função de desconto"): os limites da regra, uma entrada inválida e pronto. Vago
-("melhora os testes", "aumenta a cobertura"): entregue a lista de riscos e cubra os três de maior dano; não escreva teste
-para subir número. Projeto sem teste nenhum: ponha o executor, um teste de regra e um caminho inteiro funcionando com um
-comando só, e pare para o Chefe ver antes de multiplicar.
+("melhora os testes", "aumenta a cobertura"): entregue a lista de riscos e cubra os três de maior dano; não escreva
+teste para subir número. Projeto sem teste nenhum: ponha o executor, um teste de regra e um caminho inteiro funcionando
+com um comando só, e deixe a lista dos próximos em `pendente`.
 
 ## Régua
-- Cada teste novo tem a frase "falha se..." no nome, e você o viu falhar com a linha estragada.
+- O nome de cada teste novo diz a regra em português, e você o viu falhar com a linha estragada.
 - O valor esperado está escrito, com a origem. Nenhum teste refaz a conta do código para comparar.
 - Nenhuma conferência só de presença (`toBeDefined`, `toBeTruthy`, "não deu erro") onde há um valor a conferir.
 - Toda regra que recusa tem o teste da recusa: o motivo exato, e nada gravado depois.
@@ -59,8 +60,10 @@ Valem quando o projeto não tem o dele. Trocar o executor de um projeto que já 
   sem instalar nada.
 - Caminho inteiro no navegador: `@playwright/test`. Não use para regra de cálculo, que a função testa em milissegundos.
 - Simular a API que o app chama: `msw`. Não use para testar a sua própria API: chame-a de verdade.
-- Regra com muitas entradas (ida e volta, ordem, soma que fecha): `fast-check`. Não use se você só sabe dizer "não quebra".
-- Saber se a suíte percebe erro: `@stryker-mutator/core`, só nas linhas em risco. No projeto inteiro demora e ninguém lê.
+- Regra com muitas entradas (ida e volta, ordem, soma que fecha): `fast-check`. Não use se você só sabe dizer "não
+  quebra".
+- Saber se a suíte percebe erro: `@stryker-mutator/core`, só nas linhas em risco. No projeto inteiro demora e ninguém
+  lê.
 - Tela com dado de pior caso: a skill externa `break-ui` traz a lista de entradas que costumam quebrar.
 - Se houver ferramentas do servidor `playwright` na sua lista, use-as para achar papel e nome dos elementos; em app de
   celular, as do `mobile`. Sem elas, `capturar_tela` e a leitura do componente.
