@@ -336,6 +336,9 @@ export interface ProjectManagerOptions {
 /** no máximo um evento `uso-mes` por segundo: um agente faz vários turnos nesse tempo */
 const USO_MES_MS = 1000;
 
+/** quanto o fechamento espera quem está trabalhando parar e salvar */
+const PRAZO_AO_FECHAR_MS = 5000;
+
 interface Handle {
   session: Session;
   off: () => void;
@@ -6385,14 +6388,37 @@ export class ProjectManager {
     return { ok: true, removed: bid, project: this.view(pid) };
   }
 
-  /** Para todas as sessões (ao fechar o servidor). */
+  /** Para tudo (ao fechar o servidor). Em seguida quem chama fecha os bancos: ninguém pode gravar depois disto. */
   async close(): Promise<void> {
-    for (const live of this.lives.values()) for (const h of [live.chat, ...live.benches.values()]) h?.off();
+    const sessoes = [...this.lives].flatMap(([pid, live]): [string, Handle][] => [
+      ...(live.chat ? [[chatSessionId(pid), live.chat] as [string, Handle]] : []),
+      ...[...live.benches].map(([bid, h]): [string, Handle] => [benchSessionId(pid, bid), h]),
+    ]);
+    for (const [, h] of sessoes) h.off();
     this.lives.clear();
     this.listeners.clear();
     this.pararDeOuvirOMes?.();
     clearTimeout(this.usoMesDepois);
+    const conversas = this.o.projects.listProjects().filter((p) => this.conversas.ocupada(p.id)).map((p) => this.conversas.conversa(p.id));
+    await Promise.allSettled([this.pararSessoes(sessoes), ...conversas.map((c) => c.suspender(PRAZO_AO_FECHAR_MS))]);
     await this.conversas.fechar();
+  }
+
+  /** O chat antigo e as bancadas no meio de uma chamada. Quem espera uma aprovação não gasta nem grava, e fica como está. */
+  private async pararSessoes(sessoes: [string, Handle][]) {
+    const { store } = this.o;
+    const abertas = store.openRuns().map((run) => ({ run, checkpoint: store.loadCheckpoint<{ seq: number }>(run.id) }));
+    const rodando = sessoes.filter(([sid, h]) => h.session.isBusy && !abertas.some(({ run }) => run.session === sid && run.status === "waiting_approval"));
+    for (const [, h] of rodando) h.session.stop();
+    const fim = Date.now() + PRAZO_AO_FECHAR_MS;
+    while (rodando.some(([, h]) => h.session.isBusy) && Date.now() < fim) await new Promise((ok) => setTimeout(ok, 20));
+    // `stop` encerra a execução como parada pela pessoa; aberta de novo, de onde estava, a próxima abertura do app oferece retomar
+    for (const { run, checkpoint } of abertas) {
+      const parou = store.getRun(run.id);
+      if (parou?.status !== "interrupted" || !rodando.some(([sid]) => sid === run.session)) continue;
+      if (checkpoint) store.saveCheckpoint(run.id, checkpoint);
+      store.saveRun({ ...parou, status: "running", stopReason: undefined, stopKind: undefined, endedAt: undefined });
+    }
   }
 }
 

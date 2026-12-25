@@ -25,7 +25,7 @@ import { driverComReserva } from "./modelos.js";
 import { podeChamar, TETOS } from "./niveis.js";
 import { systemEspecialista } from "./prompt.js";
 import { PAROU_MES, PAROU_TEMPO } from "./trabalho.js";
-import { clip, type AgenteAtivo, type FerramentaDaConversa, type HostConversa, type MsgCtx, type OpcoesDelegacao, type ResultadoDelegacao, type SpecDriver } from "./tipos.js";
+import { clip, type AgenteAtivo, type FeitoPeloAgente, type FerramentaDaConversa, type HostConversa, type MsgCtx, type OpcoesDelegacao, type ResultadoDelegacao, type SpecDriver } from "./tipos.js";
 
 // ---------------------------------------------------------------- áreas de gravação
 
@@ -53,6 +53,9 @@ export function areasDoPedido(escrita: readonly string[], gravaEm?: readonly str
     return area.includes("*") || !dentroDasAreas(`${area}/**`, escrita) ? [area] : [area, `${area}/**`];
   });
 }
+
+/** Endereço servido nesta máquina: só ele mostra o que mudou na pasta. */
+export const ehLocal = (url: string) => URL.canParse(url) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
 
 const arquivosDoDiff = (patch: string) => [...new Set([...patch.matchAll(/^diff --git a\/.+? b\/(.+)$/gm)].map((m) => m[1]))];
 
@@ -119,6 +122,12 @@ interface Vigia { foto?: string; sozinho: boolean }
 
 const CHEFE = "chefe";
 
+/** O que a revisão precisa saber além do contrato de `ResultadoDelegacao`. */
+export interface Delegado extends ResultadoDelegacao {
+  /** ele só lê e mudou a pasta. Com `encerrarCom` o Chefe não vê `texto`: quem chamou é que passa este aviso adiante */
+  mexeu?: string;
+}
+
 // ---------------------------------------------------------------- delegação
 
 /** Delegação: confere quem pode ser chamado e as cotas do nível, espera a vez, reserva o dinheiro e roda o especialista. */
@@ -134,6 +143,10 @@ export class Delegacao {
   /** cada um entra com o limite de simultâneos do nível do trabalho dele */
   private vagas = new Fila<number>((limite, antes) => !antes.length && this.rodando < limite, () => void this.rodando++);
   private vigias = new Set<Vigia>();
+  /** Capturas do projeto rodando feitas depois da última gravação, pelo Chefe ou por quem ele chamou. A conversa zera a cada execução. */
+  telas: FeitoPeloAgente["capturas"] = [];
+  /** quantas vezes o comando de quem só lê mudou a pasta: o que mudou assim ninguém revisou */
+  mudancasDeLeitor = 0;
 
   constructor(private n: Nucleo) {
     this.h = n.h;
@@ -143,7 +156,7 @@ export class Delegacao {
    * A chamada `delegar` do Chefe, ou uma automática do app (`automatico`: fora das cotas do nível). Confere o pedido, roda o
    * especialista e devolve a entrega; `texto` é o que volta ao Chefe. Uma recusa volta com `id` vazio.
    */
-  async executar(args: Record<string, unknown>, ctx: MsgCtx, sig?: AbortSignal, o: OpcoesDelegacao = {}): Promise<ResultadoDelegacao> {
+  async executar(args: Record<string, unknown>, ctx: MsgCtx, sig?: AbortSignal, o: OpcoesDelegacao = {}): Promise<Delegado> {
     const recusa = (texto: string, disparo?: string): ResultadoDelegacao => {
       if (disparo) this.h.registro.disparo(ctx.raiz, disparo);
       return { id: "", agente: typeof args.agente === "string" ? args.agente : "", texto: `erro: ${texto}`, estado: "falhou", modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito() };
@@ -194,6 +207,7 @@ export class Delegacao {
         if (sig?.aborted) return parado();
         const agora = impedido();
         if (agora) return agora;
+        const mudancas = this.mudancasDeLeitor;
         const r = await this.rodarEspecialista(id, esp, pedido, areas, ctx, sig, o);
         if (!r.id) desfazer();
         ctx.custoEspecialistas += r.custoUsd;
@@ -203,7 +217,8 @@ export class Delegacao {
         }
         // parado antes do primeiro turno, ele não olhou nada
         if (esp.id === "revisor-codigo" && r.estado !== "falhou" && r.turnos > 0) {
-          ctx.revisado = true;
+          // o que um comando dele mudou na pasta ele não revisou
+          ctx.revisado = this.mudancasDeLeitor === mudancas;
           ctx.houveRevisao = true;
           ctx.semRevisao = undefined;
           ctx.revisaoParcial = r.estado === "parcial";
@@ -220,7 +235,7 @@ export class Delegacao {
 
   /**
    * Quem o Chefe pode chamar, e quantas vezes (seções 5.2 e 5.3 do plano). Conta a chamada; `desfazer` devolve a conta quando
-   * ela não chega a começar. Sem `ctx.regras`, valem os tetos de antes dos níveis.
+   * ela não chega a começar.
    */
   private contar(esp: Especialista, pedido: PedidoDelegacao, ctx: MsgCtx): { desfazer: () => void } | { recusa: string; disparo: string } {
     const { regras } = ctx;
@@ -239,14 +254,12 @@ export class Delegacao {
     if (vezes >= TETOS.mesmaTarefaMesmoEspecialista)
       return { recusa: `esta tarefa já foi a ${esp.id} ${TETOS.mesmaTarefaMesmoEspecialista} vezes neste trabalho. Mude o pedido, faça você mesmo ou responda ao usuário com o que travou.`, disparo: `teto: mesma tarefa para ${esp.id}` };
     if (!comArroba) {
-      const cota = regras ? regras.delegacoes * (ctx.trabalho?.contadores.cotas ?? 1) : TETOS.delegacoesPorMensagem;
+      const cota = regras ? regras.delegacoes * (ctx.trabalho?.contadores.cotas ?? 1) : Infinity;
       if (ctx.delegacoes >= cota) {
         ctx.faltouDelegacao = true;
         return { recusa: `as ${cota} delegações deste trabalho acabaram. Siga você mesmo com o que falta, ou responda ao usuário com o que você tem.`, disparo: "teto: delegações por mensagem" };
       }
     }
-    if (!regras && ctx.custoEspecialistas >= TETOS.custoEspecialistasUsd)
-      return { recusa: `os especialistas já gastaram US$ ${ctx.custoEspecialistas.toFixed(2)} nesta mensagem (teto US$ ${TETOS.custoEspecialistasUsd}). Responda ao usuário com o que você tem.`, disparo: "teto: custo dos especialistas" };
 
     const somar = (d: 1 | -1) => {
       ctx.porTarefa.set(chave, (ctx.porTarefa.get(chave) ?? 0) + d);
@@ -304,7 +317,7 @@ export class Delegacao {
     ctx: MsgCtx,
     sigPai: AbortSignal | undefined,
     o: OpcoesDelegacao,
-  ): Promise<ResultadoDelegacao> {
+  ): Promise<Delegado> {
     const { mes } = this.h;
     const ctrl = new AbortController();
     const onPai = () => ctrl.abort();
@@ -392,6 +405,7 @@ export class Delegacao {
       let cacheRead = 0;
       let cacheWrite = 0;
       let ultimoTurno = 0;
+      const anotarUso = () => this.h.registro.uso(id, { input, output, cacheRead, cacheWrite, custoUsd: custo, turnos, modelo: driver.model, ...(trocouPara ? { reserva: trocouPara } : {}) });
       const prompt = [
         `Pedido do agente principal:\n${pedido.tarefa}`,
         pedido.contexto ? `Contexto:\n${pedido.contexto}` : "",
@@ -434,7 +448,10 @@ export class Delegacao {
         const dele = diffNasAreas(patch ?? "", areas);
         return dele.trim() ? portoesDoDiff(dele) : null;
       };
-      const conjunto = await this.n.caixa.montar({ quem: esp.nome, esp, ctx, ws, signal, modelo: () => driver.model, proprias: [entregar, ...(direta ? [perguntar] : [])] });
+      const conjunto = await this.n.caixa.montar({ quem: esp.nome, esp, ctx, ws, signal, modelo: () => driver.model, proprias: [entregar, ...(direta ? [perguntar] : [])], aoGastar: (usd) => {
+        eu.custoUsd = custo += usd;
+        anotarUso();
+      } });
       feito = conjunto.feito;
       ferramentas.push(...conjunto.tools.map((t) => t.name));
       const r = await runAgentLoop(
@@ -469,7 +486,10 @@ export class Delegacao {
               if (grava) podeTerGravado = true;
               else vigia ??= await this.vigiar(esp);
             }
+            const vistas = feito.capturas.length;
             const out = await conjunto.exec(c, sig);
+            if (c.name === "write_file" || c.name === "edit_file" || c.name.startsWith("mcp__") || (grava && c.name === "bash" && !bashSoLe(String(a.command ?? "")))) this.telas = [];
+            else if (c.name === "capturar_tela" && (this.h.veImagem?.(driver.model) ?? true)) this.telas.push(...feito.capturas.slice(vistas).filter((t) => ehLocal(t.url)));
             if (out === undefined) return `erro: ferramenta ${c.name} não está disponível para ${esp.nome}`;
             if (c.name === "write_file" || c.name === "edit_file") {
               const caminho = String(a.path ?? "");
@@ -496,7 +516,7 @@ export class Delegacao {
             turnos++;
             eu.custoUsd = custo;
             this.h.custo({ agente: esp.id, papel: esp.papel, modelo: driver.model, input: usage.input, output: usage.output, custoUsd: usage.costUsd, turnos: 1, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, ...(usage.costSource ? { fonte: usage.costSource } : {}) });
-            this.h.registro.uso(id, { input, output, cacheRead, cacheWrite, custoUsd: custo, turnos, modelo: driver.model, ...(trocouPara ? { reserva: trocouPara } : {}) });
+            anotarUso();
             const txt = message.content.map((p) => (p.type === "text" ? p.text : "")).join("").replace(/\s+/g, " ").trim();
             if (message.content.some((p) => p.type === "toolCall") && txt) this.h.evento({ type: "narration", bench: "conversa", agent: id, text: clip(txt, 400) });
           },
@@ -546,6 +566,7 @@ export class Delegacao {
         estado: final.estado,
         ...(relato ? { relato } : {}),
         ...(parou ? { parou } : {}),
+        ...(mexeu ? { mexeu } : {}),
       };
     } catch (e) {
       if (ativo) ativo.estado = "error";
@@ -590,6 +611,8 @@ export class Delegacao {
     // sem a foto não dá para saber: conta como mudança, e as conferências do trabalho rodam
     ctx.escreveu = true;
     ctx.revisado = false;
+    this.mudancasDeLeitor++;
+    this.telas = [];
     if (!patch || !v.sozinho) return undefined;
     const mudados = arquivosDoDiff(patch);
     return `${esp.nome} só lê, mas um comando dele mudou a pasta: ${mudados.slice(0, 10).join(", ")}${mudados.length > 10 ? ` e mais ${mudados.length - 10}` : ""}. Confira se isso devia ficar.`;

@@ -369,15 +369,23 @@ test("mesma falha duas vezes encerra antes da cota, com o cartão; Continuar dá
   assert.equal(c.t().contadores.correcoes, 2, "a contagem da mesma falha recomeçou");
 });
 
-test("falha sem resultado de antes volta ao Chefe com o aviso, e o recibo diz que não sabe", async () => {
-  // o package.json nasce no trabalho: antes dele não havia o que rodar
-  let testes: string[] = [];
-  const c = chat({ falhas: ["quem sabe"], testes: [], roteiro: (_a, _x, n) => turno(n === 1 ? [grava("src/a.mjs", "1;\n")] : ((testes = ["node teste.mjs"]), "Feito.")) });
-  (c.conv as unknown as { h: HostConversa }).h.comandosDeTeste = () => testes;
-  await c.falar("faça o x");
-  assert.deepEqual(c.t().ctx.testesDeAntes, []);
+test("falha sem resultado de antes volta ao Chefe com o aviso, e o recibo diz que não sabe; sem teste nenhum antes, ela é nova", async () => {
+  const rodar = async (antes: string[]) => {
+    let testes = antes;
+    const c = chat({ falhas: ["quem sabe"], roteiro: (_a, _x, n) => turno(n === 1 ? [grava("src/a.mjs", "1;\n")] : ((testes = ["node teste.mjs"]), "Feito.")) });
+    (c.conv as unknown as { h: HostConversa }).h.comandosDeTeste = () => testes;
+    await c.falar("faça o x");
+    return c;
+  };
+  const c = await rodar([`node -e ""`]);
   assert.match(c.chegou(2), /Não sei se isto já falhava antes/);
   assert.match(item(c, "não concluído")[0].detalhe!, /Não sei se já falhava antes/);
+  // o package.json nasce no trabalho: antes dele não havia o que rodar, e a falha só pode ser daqui
+  const d = await rodar([]);
+  assert.deepEqual(d.t().ctx.testesDeAntes, []);
+  assert.match(d.chegou(2), /quem sabe/);
+  assert.doesNotMatch(d.chegou(2) + JSON.stringify(d.t().recibo), /Não sei se/);
+  assert.equal(d.t().recibo!.estado, "nao_concluido");
 });
 
 test("segredo que continua dá exatamente três disparos de portão, em qualquer nível, sem gastar correção, e nunca sai concluído", async () => {
@@ -488,7 +496,7 @@ test("teste que a pessoa quebrou enquanto a pergunta esperava não é cobrado do
 
 test("bashSoLe: comando de leitura que grava por uma opção ou por dentro de outro não passa por leitura", () => {
   for (const c of ["ls -la | sort", "cat a 2>/dev/null | uniq -c", "git log --oneline -5 && git diff", "grep -o x a", "sort -k2 -t: a", "uniq a", "tree -L 2", "grep -o sort a b", "cat notas-ok.md", "ls | sort\nuniq a\nls b"]) assert.equal(bashSoLe(c), true, c);
-  for (const c of ["cat <(touch a)", "ls | sort -o a", "sort -o a b", "sort -uo a b", "sort --output=a b", "uniq a b", "tree -o a", "git diff --output=a", "git log -p --output a", "find . -fls a", "find . -ok rm {} ;", "rg --pre ./x.sh a", "sort --compress-program=./x.sh a"]) assert.equal(bashSoLe(c), false, c);
+  for (const c of ["cat <(touch a)", "ls | sort -o a", "sort -o a b", "sort -uo a b", "sort --output=a b", "uniq a b", "tree -o a", "git diff --output=a", "git log -p --output a", "find . -fls a", "find . -ok rm {} ;", "rg --pre ./x.sh a", "rg --hostname-bin ./x.sh a", "sort --compress-program=./x.sh a"]) assert.equal(bashSoLe(c), false, c);
 });
 
 test("teste que grava na pasta não faz a conferência do fim rodar duas vezes", async () => {

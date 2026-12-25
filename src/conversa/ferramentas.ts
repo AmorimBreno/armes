@@ -118,14 +118,14 @@ export class CaixaDeFerramentas {
   /**
    * `proprias`: as que quem chama executa (perguntar, tarefas, delegar, entregar…); a caixa acrescenta as demais. A ordem
    * faz parte do começo do pedido (cache): pasta, tela e web, próprias, MCP; `usar_skill` vem logo antes de `delegar`.
-   * `modelo` como função acompanha a troca para o modelo de reserva, que pode não ver imagem.
+   * `modelo` como função acompanha a troca para o modelo de reserva, que pode não ver imagem. `aoGastar`: ferramenta paga.
    */
-  async montar(o: { quem: string; esp?: Especialista; ctx: MsgCtx; ws: Workspace; signal: AbortSignal; modelo: string | (() => string); proprias: FerramentaDaConversa[] }): Promise<ConjuntoDeFerramentas> {
+  async montar(o: { quem: string; esp?: Especialista; ctx: MsgCtx; ws: Workspace; signal: AbortSignal; modelo: string | (() => string); proprias: FerramentaDaConversa[]; aoGastar?: (usd: number) => void }): Promise<ConjuntoDeFerramentas> {
     const feito = nadaFeito();
     const quemPede = o.esp?.id ?? "chefe";
     // o Chefe usa a pasta inteira e tudo o que a instalação tem; as de um especialista vêm do arquivo dele
     const nomes: readonly string[] = o.esp?.ferramentas ?? FERRAMENTAS_ESPECIALISTA;
-    const existentes = new Map(this.daInstalacao(feito).map((f) => [f.tool.name, f]));
+    const existentes = new Map(this.daInstalacao(feito, o.aoGastar).map((f) => [f.tool.name, f]));
     const locais = FERRAMENTAS_ESPECIALISTA.flatMap((n) => (nomes.includes(n) ? (existentes.get(n) ?? []) : []));
     const proprias = [...o.proprias];
     const guias = this.ferramentaDeGuias(quemPede);
@@ -156,8 +156,8 @@ export class CaixaDeFerramentas {
       else if (c.name === "grep" && args.modo === "linhas" && !/^(erro:|nada encontrado)/.test(texto)) feito.lidos.push(...linhasDoGrep(texto));
       if (gravou) feito.rodadosAntesDaUltimaGravacao = feito.rodados.length;
       // o que o especialista gravou, quem anota no trabalho é a delegação, quando ele entrega
-      if (!o.esp && (gravou || (c.name === "bash" && !/^erro/.test(texto)))) {
-        if (gravou || !bashSoLe(comando)) o.ctx.escreveu = true;
+      if (!o.esp && (gravou || (c.name === "bash" && !/^erro/.test(texto) && !bashSoLe(comando)))) {
+        o.ctx.escreveu = true;
         o.ctx.revisado = false;
       }
       return out;
@@ -180,7 +180,7 @@ export class CaixaDeFerramentas {
     await Promise.allSettled([this.abertos?.pararTodos(), this.h.mcpChat?.fechar()]);
   }
 
-  private daInstalacao(feito: FeitoPeloAgente): FerramentaDaConversa[] {
+  private daInstalacao(feito: FeitoPeloAgente, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {
     const processos = (this.abertos ??= new Processos({ projeto: this.h.projeto, ...(this.h.bancoDeProcessos ? { db: this.h.bancoDeProcessos } : {}) }));
     const bash = doWorkspace(TOOL_BASH);
     return [
@@ -191,7 +191,7 @@ export class CaixaDeFerramentas {
       { tool: TOOL_BASH, run: (a, x) => (a.segundo_plano === true ? rodarEmSegundoPlano(processos, a, x) : bash.run(a, x)) },
       ferramentaProcesso(processos),
       ...(this.h.desktop ? ferramentasDaTela(this.h.desktop, { aoCapturar: (c) => feito.capturas.push(c) }) : []),
-      ...(this.h.web ? ferramentasDaWeb(this.h.web) : []),
+      ...(this.h.web ? ferramentasDaWeb(this.h.web, aoGastar) : []),
     ];
   }
 

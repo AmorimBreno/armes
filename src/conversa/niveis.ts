@@ -1,10 +1,8 @@
 import { NIVEIS, type GrupoEspecialista, type Nivel, type NivelNaTela, type RegrasDoNivel } from "./tipos.js";
 
-/** O que não depende do nível, mais os tetos de antes deles, que o laço ainda usa. */
+/** O que não depende do nível. */
 export const TETOS = {
-  delegacoesPorMensagem: 8,
   mesmaTarefaMesmoEspecialista: 2,
-  custoEspecialistasUsd: 3,
   falhasParaDesligar: 2,
   /** portão do diff (segredo, integridade dos testes): devoluções próprias, fora de `correcoes` */
   devolucoesDePortao: 2,
@@ -112,11 +110,10 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
 };
 
 /** Só estes podem ser escolhidos. Cada onda acrescenta os que ficaram de pé. */
-export const NIVEIS_PRONTOS: readonly Nivel[] = ["baixo", "medio"];
+export const NIVEIS_PRONTOS: readonly Nivel[] = ["baixo", "medio", "alto"];
 
 /** por que um nível ainda não pode ser escolhido (vai para a tela) */
 export const FALTA_NO_NIVEL: Partial<Record<Nivel, string>> = {
-  alto: "Ainda não está pronto nesta versão: falta a revisão automática.",
   extra: "Ainda não está pronto nesta versão: falta o contrato com o que será conferido.",
   maximo: "Ainda não está pronto nesta versão: falta o plano aprovado antes de começar.",
 };

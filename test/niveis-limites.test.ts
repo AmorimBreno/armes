@@ -246,10 +246,10 @@ test("correções: no Baixo a falha volta uma vez; depois o cartão oferece o M�
   assert.match(chegou, /para o nível Médio/);
   assert.match(chegou, /Ficou sem resolver/);
   assert.match(chegou, /export const x = 1/);
-  // no Médio, com o Alto ainda bloqueado, não há para onde subir
+
   const ultimo = c.cartoes("limite").at(-1)!.ask!;
-  assert.deepEqual(ultimo.opts, ["Continuar", "Entregar como está", "Parar"]);
-  assert.equal(ultimo.limite!.subirPara, undefined);
+  assert.deepEqual(ultimo.opts, ["Continuar", "Continuar no Alto", "Entregar como está", "Parar"]);
+  assert.equal(ultimo.limite!.subirPara, "alto");
   assert.equal(c.host.nivel(), "baixo", "o projeto não muda de nível");
 });
 
@@ -301,8 +301,7 @@ test("entregar e parar não chamam modelo; ação que não cabe diz por quê", a
   assert.equal(c.t().estado, "nao_concluido", "ficou teste falhando");
   assert.equal(c.mensagens.at(-1)!.recibo!.estado, "nao_concluido");
   assert.equal(c.t().cartao, undefined);
-  for (const a of ["continuar", "entregar", "parar"] as const) assert.match((c.conv.agir(c.t().id, a) as { motivo: string }).motivo, /já terminou/);
-  for (const a of ["revisar-diff", "mudar-contrato"] as const) assert.match((c.conv.agir(c.t().id, a) as { motivo: string }).motivo, /ainda não existe/);
+  for (const a of ["continuar", "entregar", "parar", "revisar-diff", "mudar-contrato"] as const) assert.match((c.conv.agir(c.t().id, a) as { motivo: string }).motivo, /já terminou/);
   assert.match((c.conv.agir("t-nada", "continuar") as { motivo: string }).motivo, /não existe/);
 
   await c.falar("de novo");

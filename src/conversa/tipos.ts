@@ -226,6 +226,8 @@ export interface TrabalhoSalvo {
   diffHash?: string;
   /** o app fechou com ele rodando: posto por `recuperar`, tirado ao continuar */
   interrompido?: boolean;
+  /** retomado depois de o app fechar no meio, com a pasta diferente da última vez que ele olhou: o recibo avisa */
+  pastaIncerta?: boolean;
   contadores: ContadoresDoTrabalho;
   ctx: ContextoSalvo;
   simplificar?: boolean;

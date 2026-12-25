@@ -245,9 +245,9 @@ test("6: na Forte, revisão que falhou não conta como feita, e o Revisor deslig
     nivel: "forte",
     especialistas: [revisor()],
   });
-  for (const n of [1, 2]) assert.match(await c.falar(`mudança ${n}`), /Não revisado: o Revisor não conseguiu terminar/);
-  assert.match(await c.falar("mudança 3"), /Não revisado: o Revisor está desligado/);
-  assert.match(await c.falar("mudança 4"), /Não revisado: o Revisor está desligado/);
+  for (const n of [1, 2]) assert.match(await c.falar(`mudança ${n}`), /Não revisado: o Revisor de código não conseguiu terminar/);
+  assert.match(await c.falar("mudança 3"), /Não revisado: o Revisor de código está desligado/);
+  assert.match(await c.falar("mudança 4"), /Não revisado: o Revisor de código está desligado/);
 });
 
 test("6: na Forte, parar antes da revisão também é dito", async () => {
@@ -389,7 +389,7 @@ test("revisão: na Forte, um Revisor chamado antes não esconde que a mudança f
     nivel: "forte",
     especialistas: [revisor()],
   });
-  assert.match(await c.falar("mude o x"), /Não revisado: o Revisor não conseguiu terminar/);
+  assert.match(await c.falar("mude o x"), /Não revisado: o Revisor de código não conseguiu terminar/);
   assert.match(JSON.stringify(c.registro.historico("p")), /Entrega de [^:]*: ok/, "a primeira revisão, a pedida pelo chefe, tinha dado certo");
 });
 

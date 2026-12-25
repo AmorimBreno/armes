@@ -254,7 +254,7 @@ export function acoesPossiveis(t: TrabalhoSalvo, o: { nivelAcima?: Nivel; areaSe
   const parar: BotaoTrabalho = { acao: "parar", rotulo: "Parar" };
   const temContrato = !!t.contrato && (t.nivel === "extra" || t.nivel === "maximo");
   // rodando, o pedido entra no próximo turno; terminado, abre um trabalho de correção, que é gasto novo
-  const mudar = (precisaDeSaldo: boolean): BotaoTrabalho[] => (temContrato ? [{ acao: "mudar-contrato", rotulo: "Mudar", ...(precisaDeSaldo ? { precisaDeSaldo } : {}) }] : []);
+  const mudar = (precisaDeSaldo: boolean): BotaoTrabalho[] => (temContrato ? [{ acao: "mudar-contrato", rotulo: "Mudar o contrato", ...(precisaDeSaldo ? { precisaDeSaldo } : {}) }] : []);
 
   switch (t.estado) {
     case "rodando":

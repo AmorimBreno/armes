@@ -87,7 +87,7 @@ function setup(opts: { chefe?: (texto: string) => string; cobrado?: boolean } = 
   const bench = (pid: string, bid: string) => projects.benches(pid).find((b) => b.id === bid)!;
   const salva = (pid: string, b: BenchRow) => projects.saveBench(pid, projects.benches(pid).findIndex((x) => x.id === b.id), b);
   return {
-    m, mk, projects, pedidos, chat, bench, salva, ajustes,
+    m, mk, projects, store, pedidos, chat, bench, salva, ajustes,
     dir: (pid: string) => m.dirOf(projects.getProject(pid)!),
     agente: (...passos: Passo[]) => void fila.push(passos),
     fala: (pid: string, re: RegExp) => ate(() => projects.messages(pid).find((x) => re.test(x.t)), `mensagem ${re}`),
@@ -411,7 +411,37 @@ test("ajuste direto: o cartão abre depois de o ajuste rodar, as fases ficam com
   rmSync(join(t.dir(pid), "outro.txt"));
   t.mk(); // o cartão guarda o que precisa: vale também depois de reabrir o app
   t.m.decide(pid, { messageId: c.id, answer: "Desfazer" });
-  await ate(() => readFileSync(join(t.dir(pid), "src", "titulo.ts"), "utf8") === "export const t = 1;\n", "a pasta volta");
+  // enquanto a pasta é restaurada, o arquivo some por um instante
+  await ate(() => {
+    try {
+      return readFileSync(join(t.dir(pid), "src", "titulo.ts"), "utf8") === "export const t = 1;\n";
+    } catch {
+      return false;
+    }
+  }, "a pasta volta");
+});
+
+test("fechar o app com uma bancada trabalhando: ela para antes de o banco fechar, e a próxima abertura oferece retomar", async () => {
+  const t = setup();
+  const pid = novo(t, "api");
+  t.naFase(pid, "api", implementando(tarefa("t1")));
+  let solta!: () => void;
+  t.agente(async () => (await new Promise<void>((ok) => (solta = ok)), fauxToolCall("list_dir", { path: "." })), conclui);
+  await t.m.startBench(pid, "api");
+  await ate(() => solta, "a bancada no meio do turno");
+  const [run] = t.store.openRuns();
+  const fechou = t.m.close();
+  solta();
+  await fechou;
+  assert.deepEqual(t.store.openRuns().map((r) => [r.id, r.status, r.stopReason]), [[run.id, "running", undefined]], "parada pelo app, e não pela pessoa");
+  const eventos = t.store.eventsOf(run.id).length;
+  await new Promise((ok) => setTimeout(ok, 100));
+  assert.equal(t.store.eventsOf(run.id).length, eventos, "ninguém grava depois de fechar");
+  const m2 = t.mk();
+  const c = await t.cartao(pid, "approval", "api");
+  assert.match(c.ask!.q, /Retomar a execução interrompida/);
+  m2.decide(pid, { messageId: c.id, answer: "Encerrar" });
+  await ate(() => !t.store.openRuns().length, "encerrada");
 });
 
 // ---------------------------------------------------------------- medição

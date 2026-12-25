@@ -38,11 +38,12 @@ test("tabela: os limites são os da seção 0.1 e só sobem de um nível para o 
   }
 });
 
-test("só Baixo e Médio podem ser escolhidos; os outros dizem o que falta, e o nível acima só vale se estiver pronto", () => {
-  assert.deepEqual(NIVEIS_PRONTOS, ["baixo", "medio"]);
-  assert.deepEqual(niveisParaTela().map((n) => [n.id, n.disponivel, !!n.motivo]), [["baixo", true, false], ["medio", true, false], ["alto", false, true], ["extra", false, true], ["maximo", false, true]]);
+test("Baixo, Médio e Alto podem ser escolhidos; os outros dizem o que falta, e o nível acima só vale se estiver pronto", () => {
+  assert.deepEqual(NIVEIS_PRONTOS, ["baixo", "medio", "alto"]);
+  assert.deepEqual(niveisParaTela().map((n) => [n.id, n.disponivel, !!n.motivo]), [["baixo", true, false], ["medio", true, false], ["alto", true, false], ["extra", false, true], ["maximo", false, true]]);
   assert.equal(nivelAcima("baixo"), "medio");
-  assert.equal(nivelAcima("medio"), undefined);
+  assert.equal(nivelAcima("medio"), "alto");
+  assert.equal(nivelAcima("alto"), undefined);
 });
 
 test("podeChamar: os quatro grupos nos cinco níveis", () => {

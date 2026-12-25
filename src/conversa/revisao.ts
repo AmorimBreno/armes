@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, posix, relative } from "node:path";
 import { resolveInside } from "../agent/permissions.js";
+import { estimarAgente } from "../core/conta-mes.js";
 import type { Nucleo } from "./cartoes.js";
-import { pedeRevisao } from "./conferencia.js";
-import type { Delegacao } from "./delegacao.js";
+import type { Delegacao, Delegado } from "./delegacao.js";
+import { modeloExplicito } from "./especialistas.js";
 import { especialistaIndisponivel } from "./ferramentas.js";
 import { TOOL_RELATAR_REVISAO, TOOL_RESPONDER_REVISAO } from "./ferramentas/descricoes.js";
-import { arquivosDoDiff } from "./sinais.js";
+import { arquivosDoDiff, SEM_TESTES } from "./sinais.js";
 import {
   clip,
   type AchadoRevisao,
@@ -20,8 +21,8 @@ import {
   type ModeloEEsforco,
   type MsgCtx,
   type ProvaContrato,
+  type RegrasDoNivel,
   type RespostaAoAchado,
-  type ResultadoDelegacao,
   type ResultadoDeTeste,
   type ResultadoRevisao,
 } from "./tipos.js";
@@ -76,7 +77,7 @@ function testesEmTexto(testes: readonly ResultadoDeTeste[] | undefined): string 
   if (!testes) return "Testes do projeto: não chegaram a rodar.";
   if (!testes.length) return "Testes do projeto: não há comando de teste.";
   const situacao = { passou: "passou", falhou: "falhou", "nao-rodou": "não rodou" } as const;
-  return ["Testes do projeto, rodados pelo Armes depois da mudança:", ...testes.map((t) => `- \`${clip(t.comando, 200)}\`: ${situacao[t.situacao]}${t.situacao === "falhou" && t.assinatura.length ? ` (${clip(t.assinatura.slice(0, 5).join("; "), 600)})` : ""}`)].join("\n");
+  return ["Testes do projeto, rodados pelo Armes depois da mudança:", ...testes.map((t) => `- \`${clip(t.comando, 200)}\`: ${t.assinatura.includes(SEM_TESTES) ? "terminou sem mostrar nenhum teste" : situacao[t.situacao]}${t.situacao === "falhou" && t.assinatura.length ? ` (${clip(t.assinatura.slice(0, 5).join("; "), 600)})` : ""}`)].join("\n");
 }
 
 /** Cerca maior que qualquer sequência de crases do texto: o que está no diff não consegue fechá-la. */
@@ -294,6 +295,9 @@ const relidaDepois = (revisoes: readonly ResultadoRevisao[], i: number) => revis
 /** Só um grave que vale paga uma releitura, e a releitura não puxa outra. Quem chama vê antes se já houve uma. */
 export const precisaSegundaPassada = (r: ResultadoRevisao): boolean => r.passada === 1 && r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id));
 
+/** Há grave que vale e que nenhuma releitura terminada viu. */
+export const faltaReler = (revisoes: readonly ResultadoRevisao[]): boolean => revisoes.some((r, i) => precisaSegundaPassada(r) && !relidaDepois(revisoes, i));
+
 /** Achados graves que ninguém resolveu, com o porquê, na frase do recibo. Aceito só fecha quando a releitura do conserto terminou. */
 export function gravesAbertos(revisoes: readonly ResultadoRevisao[]): { achado: AchadoRevisao; porque: string }[] {
   return revisoes.flatMap((r, i) =>
@@ -372,6 +376,12 @@ function achadoEmTexto(a: AchadoRevisao, max = Infinity): string {
     .join("\n");
 }
 
+/** Lembrete de quem encerrou sem responder; `null` quando não falta nada. */
+export function cobrancaDeResposta(revisoes: readonly ResultadoRevisao[]): string | null {
+  const faltam = revisoes.flatMap(faltaResponder);
+  return faltam.length ? `[Armes, revisão] Ainda sem a sua resposta:\n\n${faltam.map((a) => achadoEmTexto(a, 250)).join("\n\n")}\n\nResponda cada um com \`responder_revisao\` e corrija os que aceitar. O que ficar sem resposta sai no recibo como não resolvido.` : null;
+}
+
 /** O que volta ao Chefe, ou `null` quando ninguém achou nada. */
 export function textoDaRevisao(revisoes: readonly ResultadoRevisao[]): string | null {
   const achados = revisoes.flatMap((r) => r.achados).sort((a, b) => PESO[a.gravidade] - PESO[b.gravidade]);
@@ -396,9 +406,17 @@ export interface OpcoesDaRevisao {
   agente?: string;
   /** troca o modelo do arquivo do revisor (segundo revisor) */
   modelo?: ModeloEEsforco;
+  /** começa no modelo de reserva dele (conselho) */
+  reserva?: boolean;
 }
 
-const REVISOR = "revisor-codigo";
+/** a marca do estado da revisão antes de rodar, para saber o que ela mudou */
+interface Antes { revisado: boolean; houve: boolean; parcial?: boolean; mudancas: number }
+
+/** começo do aviso que vai em `ctx.avisos` quando quem revisa mudou a pasta */
+export const AVISO_DA_REVISAO = "[Armes, revisão]";
+
+export const REVISOR = "revisor-codigo";
 const REVISOR_DE_TELA = "revisor-ui";
 
 /** Revisão por modelo: o revisor que o app chama sozinho no fim, nos níveis que têm revisão. Não gasta delegação do Chefe. */
@@ -412,11 +430,32 @@ export class Revisao {
     this.h = n.h;
   }
 
+  /** Quanto guardar no mês para a revisão deste nível; ausente = não há quem revise. */
+  estimativa(regras: RegrasDoNivel): number | undefined {
+    const esp = this.h.especialistas().find((e) => e.id === REVISOR);
+    if (!esp || this.n.equipe.desligados.has(REVISOR) || especialistaIndisponivel(this.h, esp)) return undefined;
+    const de = (modelo: string | undefined) => estimarAgente(modelo ? this.h.preco?.(modelo) : undefined, esp.maxTurnos);
+    const dele = de(modeloExplicito(esp.modelo));
+    if (regras.revisao !== "dois-revisores") return this.h.conselho() ? dele + de(modeloExplicito(esp.modeloReserva ?? "")) : dele;
+    const segundo = this.h.segundoRevisor?.();
+    return segundo?.ligado && segundo.modelo ? dele + de(segundo.modelo.modelo) : dele;
+  }
+
   /** Uma revisão. O resultado entra em `trabalho.revisoes`; quem chama salva o trabalho e manda `textoDaRevisao` ao Chefe. */
   async rodar(foco: FocoRevisao, ctx: MsgCtx, o: OpcoesDaRevisao): Promise<ResultadoRevisao> {
-    const antes = { revisado: ctx.revisado, houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
+    const antes = this.antes(ctx);
     const r = await this.chamar(foco, ctx, o);
     return this.guardar([r], ctx, antes)[0];
+  }
+
+  /** O conselho das Configurações: a mesma revisão inteira por dois modelos, o do revisor e o de reserva dele, sem ver um ao outro. */
+  async rodarConselho(ctx: MsgCtx, o: Omit<OpcoesDaRevisao, "agente" | "modelo" | "reserva">): Promise<ResultadoRevisao[]> {
+    const antes = this.antes(ctx);
+    return this.guardar(await Promise.all([this.chamar("tudo", ctx, o), this.chamar("tudo", ctx, { ...o, reserva: true })]), ctx, antes);
+  }
+
+  private antes(ctx: MsgCtx): Antes {
+    return { revisado: ctx.revisado, houve: ctx.houveRevisao, mudancas: this.delegacao.mudancasDeLeitor, ...(ctx.revisaoParcial ? { parcial: true } : {}) };
   }
 
   /**
@@ -424,7 +463,7 @@ export class Revisao {
    * modelo. Sem segundo modelo, um só olha tudo, e o outro resultado diz por que faltou.
    */
   async rodarDupla(ctx: MsgCtx, o: Omit<OpcoesDaRevisao, "agente" | "modelo">): Promise<[ResultadoRevisao, ResultadoRevisao]> {
-    const antes = { revisado: ctx.revisado, houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
+    const antes = this.antes(ctx);
     const segundo = this.h.segundoRevisor?.();
     if (!segundo?.ligado || !segundo.modelo) {
       const motivo = !segundo?.ligado ? "o segundo revisor está desligado" : (segundo.falta?.motivo ?? "o segundo revisor não tem modelo escolhido");
@@ -437,7 +476,7 @@ export class Revisao {
   }
 
   /** Dá os ids, junta os repetidos, guarda no trabalho e diz no contexto se houve revisão. */
-  private guardar(rs: ResultadoRevisao[], ctx: MsgCtx, antes: { revisado: boolean; houve: boolean; parcial?: boolean }): ResultadoRevisao[] {
+  private guardar(rs: ResultadoRevisao[], ctx: MsgCtx, antes: Antes): ResultadoRevisao[] {
     const guardadas = ctx.trabalho?.revisoes ?? [];
     // sem `await` até o fim: duas revisões que terminam juntas não pegam a mesma letra
     const comId: ResultadoRevisao[] = [];
@@ -452,10 +491,11 @@ export class Revisao {
     // quem olhou tudo não deixou parte sem ler, mesmo que o segundo não exista
     const inteira = doCodigo.every((r) => r.estado === "ok") || leram.some((r) => r.foco === "tudo" && r.estado === "ok");
     if (leram.length) {
-      Object.assign(ctx, { revisado: true, houveRevisao: true, semRevisao: undefined, revisaoParcial: !inteira });
+      // o que um comando de quem revisa mudou na pasta ninguém revisou
+      Object.assign(ctx, { revisado: this.delegacao.mudancasDeLeitor === antes.mudancas, houveRevisao: true, semRevisao: undefined, revisaoParcial: !inteira });
     } else {
       // como antes de chamar: a delegação marca quem parou sem relatar, e o que já estava revisado continua
-      Object.assign(ctx, { revisado: antes.revisado, houveRevisao: antes.houve, revisaoParcial: antes.parcial });
+      Object.assign(ctx, { revisado: antes.revisado && this.delegacao.mudancasDeLeitor === antes.mudancas, houveRevisao: antes.houve, revisaoParcial: antes.parcial });
       // releitura que não aconteceu não apaga a primeira revisão: o recibo diz que o conserto não foi relido
       if (doCodigo[0].passada === 1) ctx.semRevisao = doCodigo[0].motivo;
     }
@@ -492,12 +532,13 @@ export class Revisao {
     });
     // só o revisor de código usa o dinheiro guardado antes da primeira gravação; quem entra a mais abre a reserva dele
     const reservaMes = agente === REVISOR ? ctx.reservaRevisao : undefined;
-    const r = await this.delegacao.executar({ agente, ...pedido }, ctx, o.signal, { automatico: true, encerrarCom: TOOL_RELATAR_REVISAO, ...(o.modelo ? { modelo: o.modelo } : {}), ...(reservaMes ? { reservaMes } : {}) });
+    const r = await this.delegacao.executar({ agente, ...pedido }, ctx, o.signal, { automatico: true, encerrarCom: TOOL_RELATAR_REVISAO, ...(o.modelo ? { modelo: o.modelo } : {}), ...(o.reserva ? { reserva: true } : {}), ...(reservaMes ? { reservaMes } : {}) });
+    if (r.mexeu) (ctx.avisos ??= []).push(`${AVISO_DA_REVISAO} ${r.mexeu}`);
     return this.lerRelato(r, foco, agente, nome, o.patch, ctx);
   }
 
   /** O que a entrega vale. Sem `relatar_revisao` não houve revisão, mesmo que ele tenha escrito que está tudo certo. */
-  private lerRelato(r: ResultadoDelegacao, foco: FocoRevisao, agente: string, nome: string, patch: string | undefined, ctx: MsgCtx): ResultadoRevisao {
+  private lerRelato(r: Delegado, foco: FocoRevisao, agente: string, nome: string, patch: string | undefined, ctx: MsgCtx): ResultadoRevisao {
     const { motivo: _, ...vazio } = semRevisao(foco, agente, "");
     const base = { ...vazio, modelo: r.modelo };
     if (!r.relato) {
@@ -534,33 +575,6 @@ export class Revisao {
     }
   }
 
-  /**
-   * A revisão de antes dos níveis, em texto livre: devolve o que volta ao principal, ou null quando não há o que revisar ou a
-   * revisão não aconteceu (`ctx.semRevisao` diz por quê). Sai quando a T4.1 ligar `rodar`.
-   */
-  async revisarMudanca(patch: string | undefined, ctx: MsgCtx, signal: AbortSignal): Promise<string | null> {
-    // sem a foto não há diff para listar os arquivos, mas a revisão obrigatória continua valendo se algo foi gravado
-    const mudou = patch === undefined ? ctx.escreveu : !!patch.trim();
-    if (!pedeRevisao(ctx) || !mudou || ctx.revisado || ctx.devolucoes.get("revisor")) return null;
-    const revisores = this.h.especialistas().filter((e) => e.id === REVISOR && !this.n.equipe.desligados.has(e.id));
-    if (!revisores.length) {
-      ctx.semRevisao = this.n.equipe.desligados.has(REVISOR) ? "o Revisor está desligado nesta conversa porque falhou" : "não há Revisor instalado";
-      return null;
-    }
-    ctx.devolucoes.set("revisor", 1);
-    const arquivos = [...new Set([...(patch ?? "").matchAll(/^diff --git a\/.+? b\/(.+)$/gm)].map((x) => x[1]))].slice(0, 30);
-    const pedido = { agente: REVISOR, tarefa: "Revise as mudanças feitas para este pedido do usuário e aponte só defeitos reais.", contexto: `Pedido do usuário: ${clip(ctx.pedido, 1500)}`, arquivos, pronto_quando: "lista de defeitos com arquivo e linha, ou 'nenhum defeito'" };
-    const r1 = this.delegacao.executar(pedido, ctx, signal, { automatico: true });
-    const r2 = this.h.conselho() ? this.delegacao.executar(pedido, ctx, signal, { automatico: true, reserva: true }) : undefined;
-    const [a, b] = await Promise.all([r1, r2]);
-    if (signal.aborted) return null;
-    if (![a, b].some((x) => x && x.estado !== "falhou")) {
-      ctx.semRevisao = "o Revisor não conseguiu terminar";
-      return null;
-    }
-    const lido = b ? `Revisão em conselho: dois revisores de modelos diferentes olharam a mesma mudança, sem ver um ao outro.\n\nRevisor 1:\n${a.texto}\n\nRevisor 2:\n${b.texto}\n\nJunte o que os dois acharam e marque o que só um viu.` : `Revisão da mudança:\n${a.texto}`;
-    return `[Armes] ${lido}\n\nCorrija o que for defeito real, ou explique ao usuário por que não é. Depois responda ao usuário.`;
-  }
 }
 
 /** Resultado de uma revisão que não aconteceu. */

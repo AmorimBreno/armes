@@ -207,7 +207,7 @@ export function textoDaEntrega(o: {
     itens("Pendente", e.pendente),
     itens("Perguntas para o usuário", e.perguntas),
     o.arquivos.length ? `Arquivos mudados: ${o.arquivos.join(", ")}.` : "Arquivos mudados: nenhum.",
-    `Custo: US$ ${o.custoUsd.toFixed(4)} em ${o.turnos} turno(s)${o.reserva ? `; usou o modelo de reserva ${o.reserva}` : ""}.`,
+    `Custo: US$ ${o.custoUsd.toFixed(4).replace(".", ",")} em ${o.turnos} turno(s)${o.reserva ? `; usou o modelo de reserva ${o.reserva}` : ""}.`,
     "Confira o resultado antes de dizer ao usuário que terminou.",
   ];
   return linhas.filter(Boolean).join("\n");

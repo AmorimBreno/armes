@@ -293,7 +293,7 @@ test("delegação: sem teto em dólar, fora_do_escopo chega ao especialista, e o
   assert.match(saida, /- `echo real` mostrou:\n  \| real\n/);
   assert.doesNotMatch(saida, /inventado|parou no teto/);
   assert.match(saida, /Não conferido:\n- a tela/);
-  assert.match(saida, /Custo: US\$ 300\.0000 em 5 turno/);
+  assert.match(saida, /Custo: US\$ 300,0000 em 5 turno/);
   assert.ok(no.disparos.some((d) => /entrega recusada: .*1 de antes da última gravação/.test(d)), JSON.stringify(no.disparos));
 });
 

@@ -37,8 +37,33 @@ export function podarHistorico(msgs: Message[], maxChars = 240_000): Message[] {
     corte = fim;
     if (tamDesde(corte) <= maxChars * 0.8) break;
   }
-  if (!corte) return out;
-  return [...historicoDoResumo("das mensagens anteriores, feito pelo Armes", resumo.join("\n")), ...out.slice(corte)];
+  const resto = corte ? [...historicoDoResumo("das mensagens anteriores, feito pelo Armes", resumo.join("\n")), ...out.slice(corte)] : out;
+  return JSON.stringify(resto).length > maxChars ? apararUltimaFala(resto, maxChars) : resto;
+}
+
+/**
+ * A última fala, com o trabalho que ela puxou, sozinha já passa do limite: fica o começo e o fim dela e só o trabalho mais
+ * recente. O corte cai sempre antes de uma resposta do assistente, para nenhum resultado ficar sem a chamada dele.
+ */
+function apararUltimaFala(msgs: Message[], maxChars: number): Message[] {
+  const curta = (m: Message, n: number): Message => {
+    if (m.role === "assistant") return m;
+    if (typeof m.content === "string") return { ...m, content: pontas(m.content, n) } as Message;
+    return { ...m, content: (m.content as (TextContent | ImageContent)[]).map((c) => (c.type === "text" ? { ...c, text: pontas(c.text, n) } : c)) } as Message;
+  };
+  const fala = msgs.findLastIndex((m) => m.role === "user" && !ehLembrete(textOfMsg(m)) && !textOfMsg(m).startsWith("[Resumo"));
+  if (fala < 0) return msgs;
+  // o resumo do que já saiu é curto e é tudo o que resta: não encolhe mais
+  const antes = msgs.slice(0, fala).map((m) => curta(m, Math.max(maxChars * 0.1, 4000)));
+  const pedido = curta(msgs[fala], maxChars * 0.3);
+  const depois = msgs.slice(fala + 1).map((m) => curta(m, 3000));
+  const tam = (l: Message[]) => JSON.stringify(l).length;
+  const cabe = maxChars * 0.8 - tam([...antes, pedido]);
+  const inicios = depois.flatMap((m, i) => (m.role === "assistant" ? [i] : []));
+  const de = inicios.find((i) => tam(depois.slice(i)) <= cabe) ?? inicios.at(-1) ?? 0;
+  if (de <= 0) return [...antes, pedido, ...depois];
+  const nota: Message = { role: "user", content: "[Resumo do que foi cortado, feito pelo Armes]\nA conversa passou do limite: o começo do trabalho neste pedido saiu daqui. Confira na pasta o que já foi feito.", timestamp: Date.now() };
+  return [...antes, pedido, nota, ...depois.slice(de)];
 }
 
 // ---------------------------------------------------------------- conversa longa

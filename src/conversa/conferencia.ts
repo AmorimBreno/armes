@@ -7,7 +7,7 @@ import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import type { Nucleo } from "./cartoes.js";
-import { assinaturaDaFalha, compararTestes, nomesDosTestes, type FalhaDeTeste } from "./sinais.js";
+import { assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, type FalhaDeTeste } from "./sinais.js";
 import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste } from "./tipos.js";
 
 /** marca de "conferido sem foto" em MsgCtx.conferido */
@@ -31,7 +31,7 @@ export function diffNasAreas(patch: string, areas: readonly string[]): string {
  */
 export function bashSoLe(comando: string): boolean {
   const c = comando.replace(/\d?>\s*&\d|\d?>\s*\/dev\/null/g, "");
-  if (/[>`]|[$<]\(|-delete\b|-exec|\s-ok(?:dir)?\b|-fprint|-fls\b|--output|--pre\b|--compress-prog/.test(c)) return false;
+  if (/[>`]|[$<]\(|-delete\b|-exec|\s-ok(?:dir)?\b|-fprint|-fls\b|--output|--pre\b|--hostname-bin|--compress-prog/.test(c)) return false;
   // leitura que grava no arquivo dado: `sort -o a`, `tree -o a` e o segundo nome de `uniq a b`
   if (/(?:^|[;|&\n])\s*(?:(?:sort|tree)\s[^;|&\n]*?(?<=\s)-[a-zA-Z]*o|uniq\s+(?:-\S+\s+)*[^\s;|&-][^\s;|&]*[ \t]+[^\s;|&])/.test(c)) return false;
   return c.split(/&&|\|\||[;|&\n]/).every((p) => !p.trim() || /^\s*(ls|dir|cat|head|tail|grep|rg|find|pwd|cd|wc|which|type|stat|file|du|tree|echo|sort|uniq|cut|true|git\s+(status|log|diff|show|ls-files|rev-parse|blame))(\s|$)/.test(p));
@@ -153,7 +153,7 @@ export class Conferencia {
    * aberto fica em `ctx.pendencias`, para o usuário saber mesmo quando nada volta ao agente. `falha` é só a que apareceu neste
    * trabalho, ou a que não dá para saber: a que já existia vai para o recibo.
    */
-  async conferir(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { semComandos?: boolean } = {}): Promise<{ patch?: string; portao?: string; falha?: { texto: string; assinatura: string } }> {
+  async conferir(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { semComandos?: boolean } = {}): Promise<{ patch?: string; portao?: string; testes?: ResultadoDeTeste[]; falha?: { texto: string; assinatura: string } }> {
     ctx.pendencias = [];
     ctx.conferido = undefined;
     this.ultima = {};
@@ -182,7 +182,7 @@ export class Conferencia {
     if (temTestes && (o.semComandos || signal.aborted)) ctx.pendencias.push("Testes não conferidos: você parou antes de terminarem.");
     // os testes podem gravar arquivos: o que vale como conferido é o estado depois deles
     if (!o.semComandos && !signal.aborted) ctx.conferido = (snapshot ? await this.h.diff(snapshot) : undefined) ?? patch ?? SEM_FOTO;
-    return { patch, ...(portao ? { portao } : {}), ...(falha ? { falha } : {}) };
+    return { patch, ...(portao ? { portao } : {}), ...(this.ultima.testes ? { testes: this.ultima.testes } : {}), ...(falha ? { falha } : {}) };
   }
 
   /**
@@ -248,6 +248,7 @@ export class Conferencia {
         else if (resultado === "recusado") ctx.recusados.add(comando);
         else if (resultado === "passou") x = { ...x, situacao: "passou", saida };
         else if (resultado === "falhou") x = { ...x, situacao: "falhou", assinatura: assinaturaDaFalha(comando, saida), saida };
+        else if (resultado === "incerto") x = { ...x, assinatura: [SEM_TESTES], saida };
         // a saída cortada muda a cada vez: a assinatura é o próprio estouro
         else if (resultado === "tempo" && !o.antes) x = { ...x, situacao: "falhou", assinatura: [`erro: ${clip(comando, 200)} não terminou a tempo`], saida };
         if (!o.antes && x.situacao === "falhou") {

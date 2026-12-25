@@ -78,7 +78,7 @@ export class RegistroConversa {
       CREATE TABLE IF NOT EXISTS conversa_historico (projeto TEXT PRIMARY KEY, mensagens TEXT, atualizado INTEGER);
     `);
     this.acrescentar("conversa_nos", [["nivel", "TEXT"], ["esforco", "TEXT"], ["cache_read", "INTEGER"], ["cache_write", "INTEGER"]]);
-    this.acrescentar("conversa_historico", [["prefixo", "TEXT"]]);
+    this.acrescentar("conversa_historico", [["prefixo", "TEXT"], ["fila", "TEXT"]]);
   }
 
   /** Banco de uma versão anterior não tem as colunas novas. */
@@ -210,11 +210,26 @@ export class RegistroConversa {
 
   /** Não mexe no histórico: na primeira mensagem o prefixo é salvo antes de haver um. */
   salvarPrefixo(projeto: string, prefixo: string) {
+    this.gravar("prefixo", projeto, prefixo);
+  }
+
+  /** Mensagens que esperavam a vez, como quem chama as guardou: se o app fechar, a pessoa fica sabendo que não rodaram. */
+  fila<T>(projeto: string): T[] {
+    const r = this.db.prepare("SELECT fila FROM conversa_historico WHERE projeto = ?").get(projeto) as { fila?: string | null } | undefined;
+    const l = J<unknown>(r?.fila, []);
+    return Array.isArray(l) ? (l as T[]) : [];
+  }
+
+  salvarFila(projeto: string, fila: readonly unknown[]) {
+    this.gravar("fila", projeto, fila.length ? JSON.stringify(fila) : null);
+  }
+
+  private gravar(coluna: "prefixo" | "fila", projeto: string, valor: string | null) {
     this.db
       .prepare(
-        `INSERT INTO conversa_historico (projeto, prefixo, atualizado) VALUES (?,?,?)
-         ON CONFLICT(projeto) DO UPDATE SET prefixo = excluded.prefixo, atualizado = excluded.atualizado`,
+        `INSERT INTO conversa_historico (projeto, ${coluna}, atualizado) VALUES (?,?,?)
+         ON CONFLICT(projeto) DO UPDATE SET ${coluna} = excluded.${coluna}, atualizado = excluded.atualizado`,
       )
-      .run(projeto, prefixo, Date.now());
+      .run(projeto, valor, Date.now());
   }
 }

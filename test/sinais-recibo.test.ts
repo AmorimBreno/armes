@@ -167,9 +167,9 @@ test("compararTestes: teste antigo com outra mensagem continua antigo; erro repe
   assert.deepEqual(compararTestes([falhou("t", "erro: x")], [falhou("t", "erro: x", "erro: x")]).novas, [{ comando: "t", linhas: ["erro: x"] }]);
 });
 
-test("compararTestes: passava antes é novo; sem resultado de antes não se sabe; cada comando com o seu", () => {
-  assert.equal(compararTestes([outra("t", "passou")], [falhou("t", "teste: a")]).novas.length, 1);
-  for (const antes of [undefined, [], [outra("t", "nao-rodou")], [falhou("outro", "teste: a")]]) {
+test("compararTestes: passava antes, ou não havia teste antes, é novo; sem resultado de antes não se sabe; cada comando com o seu", () => {
+  for (const antes of [[], [outra("t", "passou")]]) assert.equal(compararTestes(antes, [falhou("t", "teste: a")]).novas.length, 1);
+  for (const antes of [undefined, [outra("t", "nao-rodou")], [falhou("outro", "teste: a")]]) {
     const r = compararTestes(antes, [falhou("t", "teste: a")]);
     assert.deepEqual([r.novas.length, r.antigas.length, r.semSaber.length], [0, 0, 1]);
   }
@@ -280,7 +280,7 @@ test("recibo: achado grave sem resposta, recusado sem desempate ou aceito sem re
   const releitura = revisao({ passada: 2, foco: "correcao" });
   for (const [r, porque] of [
     [com({}), /sem resposta/],
-    [com({ respostas: [...recusado] }), /ninguém desempatou.*É assim mesmo/],
+    [com({ respostas: [...recusado] }), /ninguém desempatou.*é assim mesmo/],
     [com({ respostas: [...aceito] }), /ninguém releu/],
     [com({ respostas: [...aceito] }, { ...releitura, estado: "falhou" }), /ninguém releu/],
     [com({ respostas: [...recusado], conferente: [{ id: "A1", vale: true, motivo: "existe" }] }), /confirmou o defeito/],

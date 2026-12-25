@@ -18,7 +18,11 @@ import { semEstado } from "./prompt.js";
  * - `[demo:grava-bash]` grava por `bash`, e não por `write_file`;
  * - `[demo:segundo-plano]` sobe um processo com `segundo_plano`;
  * - `[demo:rede]` pede para rodar `npm install` (só até o cartão de permissão);
- * - `[demo:junto]` delega ao Implementador e grava na área dele no mesmo turno (a gravação é recusada).
+ * - `[demo:junto]` delega ao Implementador e grava na área dele no mesmo turno (a gravação é recusada);
+ * - `[demo:achado:grave]`, `[demo:achado:importante]`, `[demo:achado:menor]` fazem o revisor relatar um defeito no primeiro
+ *   arquivo do diff; o Chefe aceita e conserta, e a releitura não acha mais nada;
+ * - `[demo:recusa]` faz o Chefe recusar, com motivo, o que o revisor apontou;
+ * - `[demo:revisor-mudo]` faz o revisor encerrar sem relatar.
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -129,6 +133,36 @@ function resumoDoDemo(pedido: string): string | undefined {
   return `Resumo do modo demo. O que o usuário pediu:\n${pedidos.map((t) => `- ${t.slice(0, 200)}`).join("\n") || "- nada ainda"}`;
 }
 
+/** O nível em que o Chefe está, pelo último estado que o app disse a ele. Do Alto para cima a mudança do demo é código, senão ninguém revisaria. */
+const comRevisor = (ctx: Context) => {
+  for (let i = ctx.messages.length - 1; i >= 0; i--) {
+    const m = ctx.messages[i];
+    const nivel = m.role === "user" ? /<estado_do_armes>[\s\S]*?^Nível (\S+?):/m.exec(textOf(m))?.[1] : undefined;
+    if (nivel) return /^(Alto|Extra|Máximo)$/.test(nivel);
+  }
+  return false;
+};
+
+/** O que o Chefe do demo faz com os achados da revisão: aceita e conserta, ou recusa com motivo. */
+function responderRevisao({ pedido, chamadas, ultimoLembrete }: Passado): Reply | undefined {
+  if (!/^\[Armes, revisão\]/.test(ultimoLembrete ?? "")) return undefined;
+  const achados = [...ultimoLembrete!.matchAll(/^([A-Z]+\d+) · (?:grave|importante|menor) · [^·]+ · ([^\s:]+)/gm)];
+  const respondidos = new Set(chamadas.filter((c) => c.name === "responder_revisao").flatMap((c) => ((c.args.respostas ?? []) as { id: string }[]).map((r) => r.id)));
+  const faltam = achados.filter((a) => !respondidos.has(a[1]));
+  const recusa = /\[demo:recusa\]/.test(pedido);
+  if (faltam.length) {
+    const respostas = faltam.map((a) => ({ id: a[1], decisao: recusa ? "recusado" : "aceito", motivo: recusa ? "O pedido não fala deste caso." : "O defeito existe." }));
+    return [fauxText("Respondo o que o revisor apontou."), fauxToolCall("responder_revisao", { respostas })];
+  }
+  const arquivo = achados[0]?.[2];
+  if (recusa || !arquivo) return undefined;
+  const conserto = "// conserto do modo demo\n";
+  const feito = chamadas.some((c) => c.name === "write_file" && c.args.path === arquivo && String(c.args.content).includes(conserto));
+  if (feito) return `Feito: corrigi \`${arquivo}\` como o revisor apontou.`;
+  const antes = chamadas.findLast((c) => c.name === "write_file" && c.args.path === arquivo)?.args.content;
+  return [fauxText("Conserto o que o revisor apontou."), fauxToolCall("write_file", { path: arquivo, content: `${antes ?? ""}${conserto}` })];
+}
+
 /** Roteiro do agente principal. */
 export function roteiroPrincipal(ctx: Context): Reply {
   const p = passado(ctx);
@@ -138,6 +172,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
 
   const resumida = resumoDoDemo(pedido);
   if (resumida) return resumida;
+
+  const revisao = responderRevisao(p);
+  if (revisao) return revisao;
 
   const marcado = roteiroDasMarcas(ctx, p);
   if (marcado) return marcado;
@@ -179,14 +216,16 @@ export function roteiroPrincipal(ctx: Context): Reply {
 
   if (ACAO.test(pedido) && ferramentas.has("write_file")) {
     const comOnly = /\[demo:only\]/.test(pedido);
-    const arq = comOnly ? `test/${slug(pedido)}.test.ts` : `demo/${slug(pedido)}.md`;
+    const codigo = comRevisor(ctx);
+    const arq = comOnly ? `test/${slug(pedido)}.test.ts` : `demo/${slug(pedido)}.${codigo ? "mjs" : "md"}`;
     const gravou = feitas("write_file").length + feitas("edit_file").length;
     if (ultimoLembrete && /^\[Armes\][^\n]*(integridade|\.only)/i.test(ultimoLembrete) && comOnly && feitas("edit_file").length === 0) {
       return [fauxText("Tiro o `.only` que barrava o resto dos testes."), fauxToolCall("edit_file", { path: arq, old: "it.only(", new: "it(" })];
     }
     if (!feitas("list_dir").length) return [fauxText("Vejo o que já existe na pasta."), fauxToolCall("list_dir", { path: "." })];
     if (!gravou) {
-      const conteudo = comOnly ? `import { it } from "node:test";\nit.only("pedido", () => {});\n` : `# ${pedido.replace(/\[[^\]]*\]/g, "").trim()}\n\nFeito no modo demo.\n`;
+      const titulo = pedido.replace(/\[[^\]]*\]/g, "").trim();
+      const conteudo = comOnly ? `import { it } from "node:test";\nit.only("pedido", () => {});\n` : codigo ? `// ${titulo.replace(/\s+/g, " ")}\nexport const feito = true;\n` : `# ${titulo}\n\nFeito no modo demo.\n`;
       return [fauxText(`Gravo \`${arq}\`.`), fauxToolCall("write_file", { path: arq, content: conteudo })];
     }
     // gravação negada: diz que não gravou em vez de dar como feito (sem crase: o arquivo não existe para virar link)
@@ -217,6 +256,18 @@ const pastaDe = (padrao: string) => padrao.replace(/\*\*?.*$/, "").replace(/\/+$
 /** Primeiro arquivo de texto na raiz, na saída de `list_dir`. */
 const arquivoNaRaiz = (listagem: string) => /^(\S.*\.(?:md|txt|json|[cm]?[jt]sx?|html|css|ya?ml)) \(\d+b\)$/m.exec(listagem)?.[1];
 
+/** Quem revisa a pedido do app: lê a pasta e encerra com `relatar_revisao`. */
+function roteiroDoRevisor(agente: string, pedido: string, p: Passado, ferramentas: ReadonlySet<string>): Reply {
+  if (!p.chamadas.length && ferramentas.has("list_dir")) return [fauxText("Leio a mudança."), fauxToolCall("list_dir", { path: "." })];
+  if (/\[demo:revisor-mudo\]/.test(pedido)) return "Li tudo e parei por aqui.";
+  const gravidade = /\[demo:achado:(grave|importante|menor)\]/.exec(pedido)?.[1];
+  const arquivo = /^Arquivos relevantes: ([^,\n]+)/m.exec(pedido)?.[1];
+  // o conserto resolve, e o revisor da tela não repete o defeito do código
+  const acha = gravidade && arquivo && agente === "revisor-codigo" && !/Releia só o conserto/.test(pedido);
+  const achados = acha ? [{ gravidade, confianca: "alta", arquivo, linha: 1, problema: "A função devolve sempre o mesmo valor (defeito do modo demo).", como_reproduzir: "Chame com duas entradas diferentes: o esperado são dois resultados, e saem iguais." }] : [];
+  return [fauxText(achados.length ? "Relato o defeito que achei." : "Não achei defeito."), fauxToolCall("relatar_revisao", { estado: "ok", achados, nao_conferido: [] })];
+}
+
 /** Roteiro de um especialista. Sem `bash`, ele lê com `read_file` e a evidência é o trecho lido. */
 export function roteiroEspecialista(agente: string, ctx: Context): Reply {
   const i0 = ctx.messages.findIndex((m) => m.role === "user");
@@ -227,6 +278,8 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
   const ultimo = p.ultimoLembrete ?? "";
 
   if (/\[demo:lento\]/.test(pedido) && !p.chamadas.length) return [fauxText(`Leio tudo com calma. ${"Ainda lendo. ".repeat(250)}`), fauxToolCall("list_dir", { path: "." })];
+
+  if (ferramentas.has("relatar_revisao")) return roteiroDoRevisor(agente, pedido, p, ferramentas);
 
   // conversa direta: pergunta primeiro
   if (ferramentas.has("perguntar")) {

@@ -367,7 +367,8 @@ export async function liberarDominio(ferramenta: string, url: string, ctx: CtxFe
   return r.ok ? undefined : (r.erro ?? "erro: endereço não liberado");
 }
 
-export function ferramentasDaWeb(web: CapacidadesWeb): FerramentaDaConversa[] {
+/** `aoGastar`: a busca é paga; o mês já a conta, e quem chama soma no custo do agente que buscou. */
+export function ferramentasDaWeb(web: CapacidadesWeb, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {
   const ler: FerramentaDaConversa = {
     tool: TOOL_WEB_LER,
     run: async (a, ctx) => {
@@ -396,7 +397,8 @@ export function ferramentasDaWeb(web: CapacidadesWeb): FerramentaDaConversa[] {
         // não pergunta, mas o que saiu para fora fica na auditoria
         await ctx.ws.autorizar("web_buscar", { consulta }, { action: "allow", reason: "ok" }, ctx.signal);
         try {
-          const { resultados } = await buscar(consulta, { maximo: Math.min(Math.max(1, Math.trunc(Number(a.maximo ?? 5)) || 5), 10), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+          const { resultados, custoUsd } = await buscar(consulta, { maximo: Math.min(Math.max(1, Math.trunc(Number(a.maximo ?? 5)) || 5), 10), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+          if (custoUsd > 0) aoGastar?.(custoUsd);
           if (!resultados.length) return `nenhum resultado para “${consulta}”; tente outras palavras`;
           for (const r of resultados) ctx.dominios.add(dominioDe(r.url));
           return deFora("busca na web", resultados.map((r, i) => `${i + 1}. ${r.titulo}\n${r.url}${r.trecho ? `\n${r.trecho}` : ""}`).join("\n\n"));

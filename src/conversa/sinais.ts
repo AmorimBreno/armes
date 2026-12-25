@@ -157,6 +157,9 @@ const TESTE = "teste: ";
 const ERRO = "erro: ";
 const MAX_LINHAS = 300;
 
+/** Vai na assinatura do comando que terminou sem erro e sem mostrar um teste rodando: não passou, e também não parou no meio. */
+export const SEM_TESTES = "aviso: nenhum teste rodou";
+
 /** Tira o que muda de uma execução para outra sem a falha mudar. */
 function semVariacao(l: string): string {
   return (
@@ -253,7 +256,10 @@ function menos(a: readonly string[], b: readonly string[]): string[] {
   });
 }
 
-/** Separa o que falha agora entre novo, antigo e desconhecido, comando por comando. */
+/**
+ * Separa o que falha agora entre novo, antigo e desconhecido, comando por comando. `antes` vazio não é "não sei": o projeto não
+ * tinha o que rodar, então a falha nasceu neste trabalho.
+ */
 export function compararTestes(antes: readonly ResultadoDeTeste[] | undefined, depois: readonly ResultadoDeTeste[]): ComparacaoDeTestes {
   const r: ComparacaoDeTestes = { novas: [], antigas: [], semSaber: [] };
   for (const d of depois) {
@@ -262,6 +268,10 @@ export function compararTestes(antes: readonly ResultadoDeTeste[] | undefined, d
     // havendo nome de teste, a mensagem não conta: teste antigo que falha com outro texto continua antigo
     const nomesDeTeste = d.assinatura.filter((l) => l.startsWith(TESTE));
     const linhas = nomesDeTeste.length ? nomesDeTeste : d.assinatura;
+    if (antes && !antes.length) {
+      r.novas.push({ comando: d.comando, linhas });
+      continue;
+    }
     if (!a || a.situacao === "nao-rodou" || (a.situacao === "falhou" && !linhas.length)) {
       r.semSaber.push({ comando: d.comando, linhas });
       continue;
