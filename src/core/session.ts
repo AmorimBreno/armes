@@ -8,7 +8,7 @@ import { runAgentLoop, type ToolOutput, type TurnDriver, type TurnUsage } from "
 import { AUTONOMOUS_POLICY, AuditLog, policyForMode, type AskDecision, type AskRequest } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { runCascade } from "../commander/cascade.js";
-import { classificarComando } from "./loop/comando.js";
+import { classificarComando, type ResultadoComando } from "./loop/comando.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
 import { runVerifiers, type Verifier } from "./loop/verifier.js";
 import { StopGuard, type StopHit } from "./guard.js";
@@ -29,6 +29,7 @@ import {
 } from "./graph/index.js";
 import { LlmAbortError, type AgentDriverSpec, type Llm, type LlmCall, type LlmResult } from "./llm.js";
 import { ROOT } from "./config.js";
+import { LimiteMensalError } from "./conta-mes.js";
 import { PROJECT_SESSION_PREFIX, type SessionRow, type Store } from "./store.js";
 import { clipOutput, rememberKey, summarizeArgs, toolLine, toolOutcome, toolPath, toolSchemas, toolsOf } from "./tool-events.js";
 import {
@@ -176,6 +177,23 @@ const origemDoCusto = (a: Usage, u: { costUsd: number; costSource?: Usage["costS
 };
 
 export const RESUME_STEP = "$retomar";
+
+/** O limite do mês dentro de um erro: o laço embrulha o que o motorista lança (`AgentLoopError.cause`). */
+function limiteDoMes(err: unknown): LimiteMensalError | undefined {
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof LimiteMensalError) return e;
+  return undefined;
+}
+
+/** Como o cartão conta o resultado de cada comando da conferência feita depois da parada. */
+const RESULTADO_TXT: Record<ResultadoComando, string> = {
+  passou: "passou",
+  falhou: "falhou",
+  tempo: "não terminou no tempo",
+  recusado: "não teve permissão para rodar",
+  interrompido: "foi interrompido",
+  cortado: "não deu para conferir",
+  incerto: "não deu para conferir",
+};
 
 const usd = (n: number, est = false) => `${est ? "~" : ""}US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.01 ? 4 : 3)}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n[…cortado]" : s);
@@ -850,6 +868,12 @@ export class Session {
         if (mode !== "task") this.emit({ type: "message", id, role: "commander", text: `${partial}${partial ? " " : ""}_(interrompido)_` });
         return;
       }
+      const limite = limiteDoMes(err);
+      if (limite) {
+        const falha = explicarFalha(limite.message);
+        this.say("system", textoDaFalha(falha), falha);
+        return;
+      }
       this.say("system", `Não consegui falar com o modelo: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -980,11 +1004,20 @@ export class Session {
         this.say("commander", `Execução encerrada: ${textoDaFalha(falha)}`, falha);
       }
     } catch (err) {
-      finalStatus = "error";
-      stopReason = err instanceof Error ? err.message : String(err);
-      this.lastStopKind ??= /429|5\d\d|timeout|rate|network|connect|provedor/i.test(stopReason) ? "provider" : "error";
-      const falha = explicarFalha(stopReason);
-      this.say("system", `Erro no Commander: ${textoDaFalha(falha)}`, falha);
+      const limite = limiteDoMes(err);
+      if (limite) {
+        // só o resumo chega aqui: os nós já terminaram e os portões deles já rodaram
+        finalStatus = "stopped";
+        stopReason = this.motivoDoMes(limite);
+        const falha = explicarFalha(stopReason);
+        this.say("commander", `Execução encerrada: ${textoDaFalha(falha)}`, falha);
+      } else {
+        finalStatus = "error";
+        stopReason = err instanceof Error ? err.message : String(err);
+        this.lastStopKind ??= /429|5\d\d|timeout|rate|network|connect|provedor/i.test(stopReason) ? "provider" : "error";
+        const falha = explicarFalha(stopReason);
+        this.say("system", `Erro no Commander: ${textoDaFalha(falha)}`, falha);
+      }
     }
 
     const verificacao = this.lastCheckVerdict as VerificacaoResultado | undefined;
@@ -1107,6 +1140,62 @@ export class Session {
     return { agent, n };
   }
 
+  /** Anota que a execução parou no limite do mês e devolve o motivo que o usuário lê. */
+  private motivoDoMes(limite: LimiteMensalError, conferencia = ""): string {
+    this.lastStopKind = "mes";
+    return this.runWrites > 0 ? `${limite.message} O que foi gravado continua na pasta${conferencia ? `; ${conferencia}` : ""}.` : limite.message;
+  }
+
+  /** Fim de um nó que bateu no limite do mês: a execução para, sem virar erro. */
+  private pararPeloMes(a: AgentInfo, limite: LimiteMensalError, conferencia?: string): TaskResult {
+    const reason = this.motivoDoMes(limite, conferencia);
+    this.setAgent(a, { status: "stopped", error: reason, endedAt: this.now() });
+    return { kind: "stopped", reason };
+  }
+
+  /** Fim de um nó cuja chamada ao modelo não deu certo (o Parar com resposta parcial é tratado por quem chamou). */
+  private chamadaFalhou(a: AgentInfo, nome: string, err: unknown, signal: AbortSignal): TaskResult {
+    const limite = limiteDoMes(err);
+    if (limite && !signal.aborted) return this.pararPeloMes(a, limite);
+    const msg = err instanceof Error ? err.message : String(err);
+    this.setAgent(a, { status: "error", error: msg, endedAt: this.now() });
+    return signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${nome} falhou: ${msg}` };
+  }
+
+  /**
+   * Portões depois da parada no limite do mês: rodam uma vez, sem devolver nada ao agente, para o cartão dizer em que
+   * estado ficou o que foi gravado.
+   */
+  private async conferirGravado(gates: NonNullable<SessionOptions["gates"]>, req: TaskRequest, ws: Workspace): Promise<string> {
+    const partes: string[] = [];
+    let comandoReprovou = false;
+    const exec = async (command: string) => {
+      const saida = await ws.execAsync("bash", { command, timeout_ms: TEMPO_CONFERENCIA_MS }, { signal: req.signal });
+      const { resultado } = classificarComando("bash", { command }, saida, { forcarVerificacao: true });
+      partes.push(`\`${command}\` ${RESULTADO_TXT[resultado]}`);
+      if (resultado === "falhou" || resultado === "tempo") comandoReprovou = true;
+      return saida;
+    };
+    try {
+      // "expensive" é o verificador que chama modelo: sem saldo, ele fica de fora
+      const fr = await runVerifiers(gates({ nodeId: req.node.id, agent: req.agent, exec }), "medium");
+      if (!fr.ran.length) return "";
+      this.lastCheckVerdict = {
+        veredito: !fr.passed ? "fail" : fr.veredito === "inconclusive" ? "inconclusive" : "pass",
+        comando: fr.failedAt ?? fr.ran.join(", "),
+        tentativas: 1,
+        ...(fr.passed ? {} : { saida: fr.feedback.slice(0, 1000) }),
+      };
+      if (!fr.passed && !comandoReprovou) {
+        const [primeira] = (fr.outcomes.at(-1)?.feedback ?? "").trim().split("\n");
+        partes.push(`a conferência reprovou: ${primeira.slice(0, 240).replace(/\.$/, "")}`);
+      }
+      return partes.join(", ") || "nenhum teste rodou";
+    } catch {
+      return "a conferência não rodou";
+    }
+  }
+
   /** Nó task (ou agente de junção) com uma chamada ao modelo. */
   private async agentTask(req: TaskRequest, runId: string, task: string): Promise<TaskResult> {
     const why = this.guardCheck();
@@ -1135,9 +1224,7 @@ export class Session {
         this.paid(agent, err.partial, req, "stopped");
         return { kind: "aborted" };
       }
-      const msg = err instanceof Error ? err.message : String(err);
-      this.setAgent(agent, { status: "error", error: msg, endedAt: this.now() });
-      return req.signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${req.agent} falhou: ${msg}` };
+      return this.chamadaFalhou(agent, req.agent, err, req.signal);
     } finally {
       this.inflight--;
     }
@@ -1173,9 +1260,7 @@ export class Session {
       driver = this.toolDriver ? this.toolDriver(spec) : this.llm.agentDriver(spec);
       mkdirSync(this.project, { recursive: true });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.setAgent(agent, { status: "error", error: msg, endedAt: this.now() });
-      return { kind: "failed", reason: `${req.agent} falhou: ${msg}` };
+      return this.chamadaFalhou(agent, req.agent, err, req.signal);
     }
     this.setAgent(agent, { tools: names, turns: 0, model: driver.model, usage: { input: 0, output: 0, costUsd: 0, cacheRead: 0, cacheWrite: 0 } });
 
@@ -1417,6 +1502,16 @@ export class Session {
       this.setAgent(agent, { status: "done", endedAt: this.now() });
       return { kind: "ok", text: r.text };
     } catch (err) {
+      const limite = limiteDoMes(err);
+      if (limite && !req.signal.aborted) {
+        let conferencia = "";
+        if (this.gates && this.runWrites > 0) {
+          write("\n[limite do mês: conferindo o que foi gravado]\n");
+          conferencia = await this.conferirGravado(this.gates, req, ws);
+        }
+        // Parar durante a conferência vale como Parar
+        if (!req.signal.aborted) return this.pararPeloMes(agent, limite, conferencia);
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (!req.signal.aborted) {
         this.lastStopKind = /429|5\d\d|timeout|rate|network|connect|provedor/i.test(msg) ? "provider" : "error";
@@ -1576,11 +1671,7 @@ export class Session {
       if (err instanceof LlmAbortError) {
         this.paid(a, err.partial, req, "stopped");
         halt = { kind: "aborted" };
-      } else {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.setAgent(a, { status: "error", error: msg, endedAt: this.now() });
-        halt = signal.aborted ? { kind: "aborted" } : { kind: "failed", reason: `${a.name} falhou: ${msg}` };
-      }
+      } else halt = this.chamadaFalhou(a, a.name, err, signal);
     };
     const blocked = () => {
       const why = this.guardCheck();
@@ -1723,6 +1814,8 @@ export class Session {
       this.remember("commander", res.text);
       this.commanderPaid(res.usage, res.text);
     } catch (err) {
+      // fecha o balão que o resumo abriu; quem encerra a execução diz o resto
+      if (limiteDoMes(err)) this.emit({ type: "message", id, role: "commander", text: "O trabalho terminou, mas o resumo ficou por escrever." });
       if (!(err instanceof LlmAbortError)) throw err;
       const t = err.partial.text.trim();
       this.emit({ type: "message", id, role: "commander", text: `${t}${t ? " " : ""}_(resumo interrompido)_` });

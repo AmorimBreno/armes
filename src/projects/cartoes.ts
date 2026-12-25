@@ -48,7 +48,7 @@ export function validarCartao(ask: Ask): string | null {
   return null;
 }
 
-/** Retomada automática (1×): só para maxTurns, time e erro transitório do provedor; NUNCA para usd nem repeat (INC-21). */
+/** Retomada automática (1×): só para maxTurns, time e erro transitório do provedor; NUNCA para usd, repeat nem mes (INC-21). */
 export function podeRetomarAutomaticamente(stopKind: StopKind | undefined, retomadas = 0, maxRetomadas = 1): boolean {
   if (retomadas >= maxRetomadas) return false;
   return stopKind === "maxTurns" || stopKind === "time" || stopKind === "provider";
@@ -59,6 +59,9 @@ export function motivoParadaLegivel(stopKind: StopKind | undefined, stopReason?:
   switch (stopKind) {
     case "usd":
       return "A execução atingiu a trava de segurança de gasto desta etapa.";
+    case "mes":
+      // o motivo já vem pronto da sessão, com o valor do limite e o resultado da conferência
+      return stopReason ?? "O limite do mês acabou. O que foi gravado continua na pasta.";
     case "repeat":
       return "O agente repetiu a mesma falha sem avançar.";
     case "maxTurns":
