@@ -529,7 +529,13 @@ export function ferramentaPedirMcp(mcp: McpDoChat, o: OpcoesPedirMcp): Ferrament
       const id = texto(args.servidor);
       const motivo = texto(args.motivo);
       if (!motivo) return "erro: diga o motivo, que o usuário lê no cartão";
-      if (mcp.listar().find((s) => s.servidor.id === id)?.estado === "ligado") return "ok: este servidor já está ligado.";
+      const estado = mcp.listar().find((s) => s.servidor.id === id)?.estado;
+      if (estado === "ligado") {
+        // o usuário pode ter ligado pela lista, com o trabalho andando
+        await o.ligou?.(id);
+        return "ok: este servidor já está ligado.";
+      }
+      if (estado === "ligando") return "erro: este servidor já está ligando, a pedido do usuário. Siga com outra parte; se ainda precisar dele, peça de novo daqui a pouco.";
       // o segundo cartão é para quando a lista real não é a que ele viu; se mudar de novo, desiste
       for (let i = 0; i < 2; i++) {
         const c = mcp.cartao(id, motivo);

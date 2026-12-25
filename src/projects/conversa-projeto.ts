@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
+import { OPCOES_MCP } from "../conversa/cartoes.js";
 import { Conversa, ESFORCOS, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
 import { carregarEspecialistas, grupoPadrao } from "../conversa/especialistas.js";
 import { lerPagina } from "../conversa/ferramentas/web.js";
@@ -100,8 +101,6 @@ export const ACOES_SEM_MODELO: readonly AcaoTrabalho[] = ["entregar", "parar", "
 const MAX_TEXTO_DA_ACAO = 20_000;
 /** começo do `ask.ref` do cartão aberto pela lista de servidores: quem o responde é o gerente, não a conversa */
 const PEDIDO_MCP = "mcp-rota-";
-/** a primeira é a que liga (McpView.ACOES na tela) */
-const OPCOES_MCP = ["Ligar", "Não ligar"];
 /** o que o usuário leu no cartão e precisa continuar igual na hora do ok; o motivo e a marca de "nova" são só texto */
 const oQueRoda = (c: CartaoMcp) => JSON.stringify([c.comando, c.origem, c.ferramentas.map((f) => [f.nome, f.descricao, f.soLeitura])]);
 
@@ -262,6 +261,8 @@ export class ConversasDoProjeto {
         ...(this.p.audit ? { audit: this.p.audit } : {}),
         ...(this.p.askTimeoutMs !== undefined ? { askTimeoutMs: this.p.askTimeoutMs } : {}),
         mensagem: (m) => {
+          // o cartão do Chefe toma o lugar do que a lista abriu para o mesmo servidor
+          if (m.ask?.mcp) this.fecharPedidos(pid, m.ask.mcp.servidor);
           const antes = this.p.projects.getMessage(pid, m.id);
           const { limite, plano, mcp, ultracode } = m.ask ?? {};
           const ask: Ask | undefined = m.ask
@@ -382,7 +383,10 @@ export class ConversasDoProjeto {
     const mcp = this.mcp(pid);
     const s = mcp.listar().find((x) => x.servidor.id === servidor);
     if (!s) throw this.p.erro("servidor MCP desconhecido", 404);
+    const doChefe = this.pedidosAbertos(pid, servidor).find((m) => !m.ask!.ref!.startsWith(PEDIDO_MCP));
     if (acao === "desligar") {
+      // o pedido do Chefe é respondido, e não só fechado: ele está esperando
+      if (doChefe) this.conversas.get(pid)?.responder(doChefe.id, [OPCOES_MCP[1]], "");
       this.fecharPedidos(pid, servidor);
       mcp.desligar(servidor);
       this.p.atualizar(pid);
@@ -390,6 +394,8 @@ export class ConversasDoProjeto {
     }
     if (this.modoDe(row) === "plan") throw this.p.erro("no modo planejar nenhum servidor MCP roda", 409);
     if (s.estado === "ligado" || s.estado === "ligando") throw this.p.erro(s.estado === "ligado" ? "este servidor já está ligado" : "este servidor já está ligando", 409);
+    // um cartão por servidor: o do Chefe já pergunta o mesmo, e outro tiraria a validade dele
+    if (doChefe) return { ok: true, messageId: doChefe.id };
     return { ok: true, messageId: this.abrirPedido(pid, mcp, servidor, "Você pediu na lista de servidores.") };
   }
 
@@ -404,10 +410,14 @@ export class ConversasDoProjeto {
     return id;
   }
 
+  /** Cartões deste servidor à espera de resposta: o da lista e, se o Chefe estiver esperando agora, o dele. */
+  private pedidosAbertos(pid: string, servidor: string): ProjectMessage[] {
+    const conv = this.conversas.get(pid);
+    return this.p.projects.messages(pid, 300).filter((m) => m.ask && !m.ask.picked && m.ask.mcp?.servidor === servidor && (m.ask.ref?.startsWith(PEDIDO_MCP) || (m.ask.ref && conv?.esperaCartao(m.ask.ref))));
+  }
+
   private fecharPedidos(pid: string, servidor: string) {
-    for (const m of this.p.projects.messages(pid, 300)) {
-      if (m.ask && !m.ask.picked && m.ask.ref?.startsWith(PEDIDO_MCP) && m.ask.mcp?.servidor === servidor) this.p.fecharPergunta(pid, m.id, "—");
-    }
+    for (const m of this.pedidosAbertos(pid, servidor)) if (m.ask!.ref!.startsWith(PEDIDO_MCP)) this.p.fecharPergunta(pid, m.id, "—");
   }
 
   private responderPedido(pid: string, m: ProjectMessage, cartao: CartaoMcp, escolha: string, marcados: string[]) {

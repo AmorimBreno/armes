@@ -4,7 +4,7 @@ import { isAbsolute, join, posix, relative } from "node:path";
 import { resolveInside } from "../agent/permissions.js";
 import { estimarAgente } from "../core/conta-mes.js";
 import type { Nucleo } from "./cartoes.js";
-import type { Delegacao, Delegado } from "./delegacao.js";
+import { ehLocal, type Delegacao, type Delegado } from "./delegacao.js";
 import { modeloExplicito } from "./especialistas.js";
 import { especialistaIndisponivel } from "./ferramentas.js";
 import { TOOL_RELATAR_REVISAO, TOOL_RESPONDER_REVISAO } from "./ferramentas/descricoes.js";
@@ -54,6 +54,8 @@ export interface DadosDaRevisao {
   foco: FocoRevisao;
   /** em `correcao`: os achados que o conserto diz resolver */
   corrigidos?: readonly AchadoRevisao[];
+  /** quem recebe vai usar o app, e não ler a mudança: o que importa são os itens de tela do contrato */
+  usoReal?: boolean;
   /** telas já abertas neste trabalho: dizem em que endereço o app responde */
   capturas?: FeitoPeloAgente["capturas"];
   /** guarda o diff que não cabe no pedido e devolve o caminho; ausente ou sem resposta = o pedido leva só o começo */
@@ -70,6 +72,9 @@ const FOCO: Record<FocoRevisao, string> = {
   correcao: "Releia só o conserto dos achados abaixo. O caso de cada um ainda acontece? O conserto quebrou um vizinho? Não revise o resto de novo.",
 };
 const DOIS_FOCOS = "Revise esta mudança com dois focos e cumpra os dois. Contrato e lógica: ela faz o que foi combinado, item por item, também nos casos de borda? Segurança e dados: quem pode ler e gravar cada coisa, o que se perde se algo falha no meio e o que acontece com o dado que já existe.";
+
+const USO_REAL = "Use o app como a pessoa vai usar. Percorra cada item de tela do contrato, com ao menos uma captura de cada um, e aponte só o que não faz o combinado, trava a pessoa ou perde o que ela fez.";
+const COMO_LIGAR_AO_ITEM = "Defeito num item do contrato: comece `problema` pelo id dele, como em \"C2: a lista abre vazia\". Item que não deu para ver: cite o id em `nao_conferido`, com o motivo. O app só aceita um item como visto com uma captura da página dele.";
 
 const provaEmTexto = (p: ProvaContrato) => (p.tipo === "comando" ? `comando \`${p.comando}\`` : p.tipo === "tela" ? `na tela${p.url ? ` ${p.url}` : ""}: ${p.passos}` : `uma pessoa confere: ${p.como}`);
 
@@ -123,14 +128,15 @@ export function pedidoDeRevisao(d: DadosDaRevisao): PedidoDeRevisao {
       : "",
     testesEmTexto(d.testes),
     d.foco === "correcao" && d.corrigidos?.length ? `Achados que o conserto diz resolver:\n${d.corrigidos.map((a) => achadoEmTexto(a)).join("\n\n")}` : "",
+    d.usoReal ? COMO_LIGAR_AO_ITEM : "",
     d.capturas?.length ? `Telas já abertas neste trabalho: ${[...new Set(d.capturas.map((c) => c.url))].slice(0, 10).join(", ")}` : "",
-    diffEmTexto(d),
+    d.usoReal ? "" : diffEmTexto(d),
   ];
   return {
-    tarefa: d.foco === "tudo" && contrato ? DOIS_FOCOS : FOCO[d.foco],
+    tarefa: d.usoReal ? USO_REAL : d.foco === "tudo" && contrato ? DOIS_FOCOS : FOCO[d.foco],
     contexto: partes.filter(Boolean).join("\n\n"),
     arquivos: arquivosDoDiff(d.diff ?? "").slice(0, 30),
-    pronto_quando: d.foco === "correcao" ? "cada achado acima foi conferido no código novo, e o que ainda acontece, ou o que o conserto quebrou, está relatado" : "a mudança inteira foi lida, e cada defeito traz arquivo, linha e como reproduzir; nenhum defeito também é resposta",
+    pronto_quando: d.usoReal ? "cada item de tela do contrato foi usado e tem uma captura, ou está em `nao_conferido` com o motivo" : d.foco === "correcao" ? "cada achado acima foi conferido no código novo, e o que ainda acontece, ou o que o conserto quebrou, está relatado" : "a mudança inteira foi lida, e cada defeito traz arquivo, linha e como reproduzir; nenhum defeito também é resposta",
   };
 }
 
@@ -233,7 +239,8 @@ export function validarAchados(brutos: unknown, patch: string | undefined, dir: 
 const letra = (n: number): string => (n < 26 ? String.fromCharCode(65 + n) : `${letra(Math.floor(n / 26) - 1)}${letra(n % 26)}`);
 /** Os ids da próxima revisão do trabalho começam pela letra seguinte: "A1" nunca quer dizer duas coisas. */
 function numerar(achados: readonly AchadoLido[], revisor: string, anteriores: readonly ResultadoRevisao[]): AchadoRevisao[] {
-  const usadas = new Set(anteriores.flatMap((r) => r.achados.map((a) => a.id.replace(/\d+$/, ""))));
+  // C1, C2… são os itens do contrato
+  const usadas = new Set(["C", ...anteriores.flatMap((r) => r.achados.map((a) => a.id.replace(/\d+$/, "")))]);
   let n = 0;
   while (usadas.has(letra(n))) n++;
   return achados.map((a, i) => ({ ...a, id: `${letra(n)}${i + 1}`, revisor }));
@@ -289,8 +296,11 @@ export const faltaResponder = (r: ResultadoRevisao): AchadoRevisao[] => r.achado
 /** O defeito vale: o Chefe aceitou, ou recusou e o conferente disse que existe. */
 const vale = (r: ResultadoRevisao, id: string) => respostaDe(r, id)?.decisao === "aceito" || (respostaDe(r, id)?.decisao === "recusado" && !!conferenteDe(r, id)?.vale);
 
-/** A releitura só fecha o que veio antes dela: o mesmo trabalho tem uma revisão por marco e por correção. */
-const relidaDepois = (revisoes: readonly ResultadoRevisao[], i: number) => revisoes.slice(i + 1).some((r) => r.passada === 2 && r.estado === "ok");
+/**
+ * A releitura só fecha o que veio antes dela: o mesmo trabalho tem uma revisão por marco e por correção. O defeito de quem usou o app
+ * também fecha quando ele usa de novo; ler o código não é o que ele faz, então ele não fecha o defeito dos outros.
+ */
+const relidaDepois = (revisoes: readonly ResultadoRevisao[], i: number) => revisoes.slice(i + 1).some((r) => r.estado === "ok" && (r.passada === 2 || (r.revisor === REVISOR_DE_FLUXO && revisoes[i].revisor === REVISOR_DE_FLUXO)));
 
 /** Só um grave que vale paga uma releitura, e a releitura não puxa outra. Quem chama vê antes se já houve uma. */
 export const precisaSegundaPassada = (r: ResultadoRevisao): boolean => r.passada === 1 && r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id));
@@ -408,6 +418,8 @@ export interface OpcoesDaRevisao {
   modelo?: ModeloEEsforco;
   /** começa no modelo de reserva dele (conselho) */
   reserva?: boolean;
+  /** as capturas que quem revisou fez, pelo registro, e não pela palavra dele */
+  aoCapturar?(c: FeitoPeloAgente["capturas"]): void;
 }
 
 /** a marca do estado da revisão antes de rodar, para saber o que ela mudou */
@@ -418,6 +430,10 @@ export const AVISO_DA_REVISAO = "[Armes, revisão]";
 
 export const REVISOR = "revisor-codigo";
 const REVISOR_DE_TELA = "revisor-ui";
+/** quem usa o app para conferir os itens de tela do contrato */
+export const REVISOR_DE_FLUXO = "revisor-fluxo";
+/** entra a mais em área sensível: o que ele leu não vale como a leitura inteira da mudança */
+export const REVISOR_DE_SEGURANCA = "seguranca";
 
 /** Revisão por modelo: o revisor que o app chama sozinho no fim, nos níveis que têm revisão. Não gasta delegação do Chefe. */
 export class Revisao {
@@ -452,6 +468,19 @@ export class Revisao {
   async rodarConselho(ctx: MsgCtx, o: Omit<OpcoesDaRevisao, "agente" | "modelo" | "reserva">): Promise<ResultadoRevisao[]> {
     const antes = this.antes(ctx);
     return this.guardar(await Promise.all([this.chamar("tudo", ctx, o), this.chamar("tudo", ctx, { ...o, reserva: true })]), ctx, antes);
+  }
+
+  /** Área sensível com um revisor só: quem é de segurança olha junto, só segurança e dados. O defeito que os dois acharem sai uma vez. */
+  async rodarComSeguranca(ctx: MsgCtx, o: Omit<OpcoesDaRevisao, "agente" | "modelo" | "reserva">): Promise<ResultadoRevisao[]> {
+    const antes = this.antes(ctx);
+    return this.guardar(await Promise.all([this.chamar("tudo", ctx, o), this.chamar("seguranca-e-dados", ctx, { ...o, agente: REVISOR_DE_SEGURANCA })]), ctx, antes);
+  }
+
+  /** Os itens de tela do contrato, usados de verdade. `capturas`: as que ele fez do projeto rodando, e que o modelo dele conseguiu ver. */
+  async usarDeVerdade(ctx: MsgCtx, o: Pick<OpcoesDaRevisao, "patch" | "testes" | "capturas" | "signal">): Promise<{ relato: ResultadoRevisao; capturas: FeitoPeloAgente["capturas"] }> {
+    let vistas: FeitoPeloAgente["capturas"] = [];
+    const relato = await this.rodar("tela", ctx, { ...o, agente: REVISOR_DE_FLUXO, aoCapturar: (c) => (vistas = c) });
+    return { relato, capturas: (this.h.veImagem?.(relato.modelo) ?? true) ? vistas.filter((c) => ehLocal(c.url)) : [] };
   }
 
   private antes(ctx: MsgCtx): Antes {
@@ -508,7 +537,7 @@ export class Revisao {
     if (o.signal.aborted) return nao("você parou antes da revisão");
     if (foco === "correcao" && o.patch !== undefined && !o.patch.trim()) return nao("nada mudou depois da revisão");
     const esp = this.h.especialistas().find((e) => e.id === agente);
-    const nome = esp?.nome ?? (agente === REVISOR_DE_TELA ? "Revisor de tela" : "Revisor");
+    const nome = esp?.nome ?? ({ [REVISOR_DE_TELA]: "Revisor de tela", [REVISOR_DE_FLUXO]: "Revisor de fluxo", [REVISOR_DE_SEGURANCA]: "especialista de segurança" }[agente] ?? "Revisor");
     if (!esp) return nao(`não há ${nome} instalado`);
     if (this.n.equipe.desligados.has(agente)) return nao(`o ${nome} está desligado nesta conversa porque falhou`);
     const falta = especialistaIndisponivel(this.h, esp);
@@ -526,6 +555,7 @@ export class Revisao {
       ...(o.testes ? { testes: o.testes } : {}),
       ...(ctx.trabalho?.contrato ? { contrato: ctx.trabalho.contrato } : {}),
       foco,
+      usoReal: agente === REVISOR_DE_FLUXO,
       corrigidos,
       ...(o.capturas ? { capturas: o.capturas } : {}),
       guardar: (diff) => this.guardarDiff(diff),
@@ -533,6 +563,7 @@ export class Revisao {
     // só o revisor de código usa o dinheiro guardado antes da primeira gravação; quem entra a mais abre a reserva dele
     const reservaMes = agente === REVISOR ? ctx.reservaRevisao : undefined;
     const r = await this.delegacao.executar({ agente, ...pedido }, ctx, o.signal, { automatico: true, encerrarCom: TOOL_RELATAR_REVISAO, ...(o.modelo ? { modelo: o.modelo } : {}), ...(o.reserva ? { reserva: true } : {}), ...(reservaMes ? { reservaMes } : {}) });
+    o.aoCapturar?.(r.feito.capturas);
     if (r.mexeu) (ctx.avisos ??= []).push(`${AVISO_DA_REVISAO} ${r.mexeu}`);
     return this.lerRelato(r, foco, agente, nome, o.patch, ctx);
   }

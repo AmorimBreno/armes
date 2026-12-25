@@ -9,7 +9,7 @@ import type { Tool } from "@earendil-works/pi-ai";
 import type { ToolOutput } from "../src/agent/loop.js";
 import { AuditLog } from "../src/agent/permissions.js";
 import { Workspace } from "../src/agent/tools.js";
-import { ferramentasDeArquivo } from "../src/conversa/ferramentas/arquivos.js";
+import { comQuebraDoArquivo, ferramentasDeArquivo } from "../src/conversa/ferramentas/arquivos.js";
 import * as descricoes from "../src/conversa/ferramentas/descricoes.js";
 import type { CtxFerramenta } from "../src/conversa/tipos.js";
 
@@ -194,6 +194,23 @@ test("glob: no máximo 200, com o total; padrão feito para travar não trava", 
   const t0 = Date.now();
   assert.match(await p.usar("glob", { pattern: `${"*a".repeat(40)}b` }), /^nenhum arquivo/);
   assert.ok(Date.now() - t0 < 5_000);
+});
+
+test("comQuebraDoArquivo: o trecho de mais de uma linha ganha a quebra do arquivo, e só quando precisa", (t) => {
+  const p = projeto(t, { "crlf.txt": "um\r\ndois\r\ntrês\r\n", "lf.txt": "um\ndois\n", "misto.txt": "um\ndois\r\ntrês\r\n" });
+  const acerta = (path: string, old: string, novo: string) => {
+    const r = comQuebraDoArquivo(p.dir, { path, old, new: novo, replace_all: true });
+    assert.deepEqual([r.path, r.replace_all], [path, true]);
+    return [r.old, r.new];
+  };
+  assert.deepEqual(acerta("crlf.txt", "um\ndois", "um\r\n1\ndois"), ["um\r\ndois", "um\r\n1\r\ndois"], "nem o que já veio certo dobra");
+  assert.deepEqual(acerta("crlf.txt", "dois", "2\n2"), ["dois", "2\r\n2"], "só o que entra tem mais de uma linha");
+  assert.deepEqual(acerta("lf.txt", "um\ndois", "a\nb"), ["um\ndois", "a\nb"]);
+  assert.deepEqual(acerta("misto.txt", "um\ndois", "a\nb"), ["um\ndois", "a\nb"], "existe como veio");
+  assert.deepEqual(acerta("misto.txt", "dois\ntrês", "a\nb"), ["dois\r\ntrês", "a\r\nb"]);
+  assert.deepEqual(acerta("misto.txt", "nada\naqui", "a\nb"), ["nada\naqui", "a\nb"]);
+  assert.deepEqual(acerta("nao-existe.txt", "a\nb", "c"), ["a\nb", "c"]);
+  assert.deepEqual(acerta("../fora.txt", "a\nb", "c"), ["a\nb", "c"]);
 });
 
 // ---------------------------------------------------------------- grep

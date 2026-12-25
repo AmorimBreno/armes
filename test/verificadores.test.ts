@@ -15,7 +15,8 @@ import { taskLabel } from "../src/core/session.js";
 import { Store } from "../src/core/store.js";
 import { CONFIRMAR_MCP } from "../src/projects/bancada-config.js";
 import { ProjectFileError, safeResolve } from "../src/projects/files.js";
-import { fmtUsd, ProjectManager } from "../src/projects/manager.js";
+import { emDolares } from "../src/core/dinheiro.js";
+import { ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
 import { abrirOuRecuperarBanco, isJsonType, providerEnv, startServer } from "../src/server/server.js";
 import { validarCampos } from "../src/tecnicas/registry.js";
@@ -165,9 +166,11 @@ test("M2: Testar respeita o teto de gasto e o valor aparece com a precisão cert
   aj.setModelos({ limites: { projetoUsd: 0.0001 } });
   const e = await errOf(() => m.config.testar(p.id, "api", "de novo"));
   assert.equal(e.status, 409);
-  assert.match(e.message, /US\$ 0\.0001/);
-  assert.equal(fmtUsd(0.001), "US$ 0.001");
-  assert.equal(fmtUsd(2), "US$ 2.00");
+  assert.match(e.message, /US\$ 0,0001/);
+  assert.equal(emDolares(0.001), "US$ 0,0010");
+  assert.equal(emDolares(0.000012), "US$ 0,000012");
+  assert.equal(emDolares(0), "US$ 0,00");
+  assert.equal(emDolares(2), "US$ 2,00");
 });
 
 // ---------------------------------------------------------------- M7 e (l): cartões de proposta

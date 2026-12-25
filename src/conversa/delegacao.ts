@@ -21,6 +21,7 @@ import {
 import { aPartirDePadrao, dentroDasAreas, grupoPadrao, modeloExplicito, nivelDoModelo, type Especialista } from "./especialistas.js";
 import { eventoFerramenta, resumoFerramenta, traduzirParada } from "./eventos.js";
 import { especialistaIndisponivel, nadaFeito, TOOL_PERGUNTAR } from "./ferramentas.js";
+import { gastoDaBusca } from "./ferramentas/web.js";
 import { driverComReserva } from "./modelos.js";
 import { podeChamar, TETOS } from "./niveis.js";
 import { systemEspecialista } from "./prompt.js";
@@ -450,6 +451,7 @@ export class Delegacao {
       };
       const conjunto = await this.n.caixa.montar({ quem: esp.nome, esp, ctx, ws, signal, modelo: () => driver.model, proprias: [entregar, ...(direta ? [perguntar] : [])], aoGastar: (usd) => {
         eu.custoUsd = custo += usd;
+        this.h.custo(gastoDaBusca(esp.id, esp.papel, usd));
         anotarUso();
       } });
       feito = conjunto.feito;

@@ -5,6 +5,8 @@
  * sem chave. O HTML usa as bibliotecas embutidas (armes:lib/estilo.css e armes:lib/graficos.js).
  */
 
+import { emDolares } from "../core/dinheiro.js";
+
 /** Pedido de artefato no modo demo (e não um pedido de construir código ou mexer no banco). */
 export const PEDIDO_ARTEFATO = /\b(dashboard|painel|tabela|gr[aá]fico|artefato)\b/i;
 const NAO_E_ARTEFATO = /\b(implement\w*|corrij\w*|corrig\w*|programe|codifi\w*|migra\w*|sql|schema|banco de dados)\b/i;
@@ -12,7 +14,6 @@ const NAO_E_ARTEFATO = /\b(implement\w*|corrij\w*|corrig\w*|programe|codifi\w*|m
 export const pedeArtefato = (msg: string) => PEDIDO_ARTEFATO.test(msg) && !NAO_E_ARTEFATO.test(msg);
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 const ESTADO: Record<string, [string, string]> = {
   idle: ["parada", ""],
   parada: ["parada", ""],
@@ -57,6 +58,8 @@ export interface DadosProjetoDemo {
   custo: { total: number; parts: [string, number][] };
 }
 
+const valor = (s = "0") => Number(s.replace(",", "."));
+
 /** Lê nome, bancadas e custo do contexto que o gerente de projetos monta para o chefe (src/projects/manager.ts). */
 export function dadosDoContexto(context: string): DadosProjetoDemo {
   const nome = context.match(/^Projeto: (.+?) \(/m)?.[1] ?? "o projeto";
@@ -66,13 +69,14 @@ export function dadosDoContexto(context: string): DadosProjetoDemo {
     .map((x) => x.match(/^(.+?) \((\w+)\)$/))
     .filter((x): x is RegExpMatchArray => !!x)
     .map((x) => ({ nome: x[1], estado: x[2] }));
-  const cl = context.match(/^Custo real até agora: US\$ ([\d.]+)(?: \((.*)\))?\.?$/m);
+  const cl = context.match(/^Custo real até agora: US\$ (\d+(?:[.,]\d+)?)(?: \((.*)\))?\.?$/m);
   const parts: [string, number][] = (cl?.[2] ?? "")
-    .split(/,\s*/)
-    .map((p) => p.match(/^(.+?) US\$ ([\d.]+)$/))
+    // com espaço: a vírgula sem ele é a dos centavos
+    .split(/,\s+/)
+    .map((p) => p.match(/^(.+?) US\$ (\d+(?:[.,]\d+)?)$/))
     .filter((x): x is RegExpMatchArray => !!x)
-    .map((x) => [x[1], Number(x[2])]);
-  return { nome, bancadas, custo: { total: Number(cl?.[1] ?? 0), parts } };
+    .map((x) => [x[1], valor(x[2])]);
+  return { nome, bancadas, custo: { total: valor(cl?.[1]), parts } };
 }
 
 /** Painel de um projeto: estado das bancadas (tabela) e custo por parte (gráfico). */
@@ -83,7 +87,7 @@ export function htmlDemoProjeto(d: DadosProjetoDemo): string {
   const corpo = `<div class="cartoes">
 <div class="cartao"><small>Bancadas</small><strong>${d.bancadas.length}</strong></div>
 <div class="cartao"><small>Concluídas</small><strong>${feitas}</strong></div>
-<div class="cartao"><small>Custo real</small><strong>${esc(usd(d.custo.total))}</strong></div>
+<div class="cartao"><small>Custo real</small><strong>${esc(emDolares(d.custo.total))}</strong></div>
 </div>
 <table><thead><tr><th>Bancada</th><th>Estado</th></tr></thead><tbody>${linhas || '<tr><td colspan="2">Nenhuma bancada.</td></tr>'}</tbody></table>`;
   return pagina(`Painel de ${d.nome}`, corpo, { titulo: "Custo por parte", rotulos: parts.map((p) => p[0]), valores: parts.map((p) => p[1]) });
@@ -104,12 +108,12 @@ export function htmlDemoGlobal(projetos: { nome: string; status: string; bancada
   const ativos = projetos.filter((p) => !p.arquivado);
   const total = ativos.reduce((s, p) => s + p.custo, 0);
   const linhas = ativos
-    .map((p) => `<tr><td>${esc(p.nome)}</td><td>${etq(p.status)}</td><td class="num">${p.bancadas}</td><td class="num">${p.pendencias}</td><td class="num">${esc(usd(p.custo))}</td></tr>`)
+    .map((p) => `<tr><td>${esc(p.nome)}</td><td>${etq(p.status)}</td><td class="num">${p.bancadas}</td><td class="num">${p.pendencias}</td><td class="num">${esc(emDolares(p.custo))}</td></tr>`)
     .join("");
   const corpo = `<div class="cartoes">
 <div class="cartao"><small>Projetos</small><strong>${ativos.length}</strong></div>
 <div class="cartao"><small>Rodando agora</small><strong>${ativos.reduce((s, p) => s + p.rodando, 0)}</strong></div>
-<div class="cartao"><small>Custo real</small><strong>${esc(usd(total))}</strong></div>
+<div class="cartao"><small>Custo real</small><strong>${esc(emDolares(total))}</strong></div>
 </div>
 <table><thead><tr><th>Projeto</th><th>Estado</th><th class="num">Bancadas</th><th class="num">Pendências</th><th class="num">Custo</th></tr></thead><tbody>${linhas || '<tr><td colspan="5">Nenhum projeto ainda.</td></tr>'}</tbody></table>`;
   return pagina("Painel dos projetos", corpo, { titulo: "Custo por projeto", rotulos: ativos.map((p) => p.nome), valores: ativos.map((p) => p.custo) });

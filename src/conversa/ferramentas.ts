@@ -10,7 +10,7 @@ import type { PapelBancada } from "../workbench/bancada.js";
 import type { Cartoes, OpcoesWorkspace } from "./cartoes.js";
 import { bashSoLe } from "./conferencia.js";
 import { FERRAMENTAS_ESPECIALISTA, type Especialista, type FerramentaEspecialista } from "./especialistas.js";
-import { ferramentasDeArquivo } from "./ferramentas/arquivos.js";
+import { comQuebraDoArquivo, ferramentasDeArquivo } from "./ferramentas/arquivos.js";
 import { TOOL_BASH, TOOL_EDIT_FILE, TOOL_LIST_DIR, TOOL_USAR_SKILL, TOOL_WRITE_FILE } from "./ferramentas/descricoes.js";
 import { ferramentaProcesso, Processos, rodarEmSegundoPlano } from "./ferramentas/processos.js";
 import { ferramentasDaTela } from "./ferramentas/tela.js";
@@ -143,7 +143,7 @@ export class CaixaDeFerramentas {
       const args = (c.arguments ?? {}) as Record<string, unknown>;
       const f = porNome.get(c.name);
       if (!f) {
-        const x = mcp.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, quemPede));
+        const x = mcp.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, o.esp));
         return x ? this.rodarExtra(x, c, o.ws, o.quem, sig) : undefined;
       }
       const modelo = typeof o.modelo === "function" ? o.modelo() : o.modelo;
@@ -183,10 +183,11 @@ export class CaixaDeFerramentas {
   private daInstalacao(feito: FeitoPeloAgente, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {
     const processos = (this.abertos ??= new Processos({ projeto: this.h.projeto, ...(this.h.bancoDeProcessos ? { db: this.h.bancoDeProcessos } : {}) }));
     const bash = doWorkspace(TOOL_BASH);
+    const editar = doWorkspace(TOOL_EDIT_FILE);
     return [
       ...ferramentasDeArquivo((l) => feito.lidos.push(l)),
       doWorkspace(TOOL_WRITE_FILE),
-      doWorkspace(TOOL_EDIT_FILE),
+      { tool: TOOL_EDIT_FILE, run: (a, x) => editar.run(comQuebraDoArquivo(x.dir, a), x) },
       doWorkspace(TOOL_LIST_DIR),
       { tool: TOOL_BASH, run: (a, x) => (a.segundo_plano === true ? rodarEmSegundoPlano(processos, a, x) : bash.run(a, x)) },
       ferramentaProcesso(processos),
@@ -214,12 +215,11 @@ export class CaixaDeFerramentas {
 
   /** Servidores do catálogo e técnicas MCP de Configurações. Id nos dois lugares: vale o do catálogo. */
   private async deMcp(esp: Especialista | undefined, ctx: MsgCtx): Promise<ExtraTool[]> {
-    const chat = this.h.mcpChat;
-    const doCatalogo = new Set(chat?.listar().map((s) => s.servidor.id));
+    const doCatalogo = new Set(this.h.mcpChat?.listar().map((s) => s.servidor.id));
     const ids = esp?.mcp.filter((id) => !doCatalogo.has(id));
     let ligadas: ExtraTool[] = [];
     try {
-      ligadas = (await chat?.ferramentas(esp?.id ?? "chefe")) ?? [];
+      ligadas = await this.doCatalogo(esp);
     } catch (e) {
       this.h.registro.disparo(ctx.raiz, `MCP: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -229,9 +229,15 @@ export class CaixaDeFerramentas {
   }
 
   /** O usuário ligou um servidor com o agente trabalhando: a ferramenta entrou na lista do laço depois da montagem. */
-  private async mcpLigadoNoMeio(nome: string, quem: string): Promise<ExtraTool | undefined> {
+  private async mcpLigadoNoMeio(nome: string, esp: Especialista | undefined): Promise<ExtraTool | undefined> {
     if (!nome.startsWith("mcp__")) return undefined;
-    return (await this.h.mcpChat?.ferramentas(quem).catch(() => []))?.find((x) => x.tool.name === nome);
+    return (await this.doCatalogo(esp).catch(() => [])).find((x) => x.tool.name === nome);
+  }
+
+  /** Dos servidores ligados, os que este agente pode usar: o catálogo diz para quem é (`para`), e o cabeçalho do especialista, o que ele usa. */
+  private async doCatalogo(esp: Especialista | undefined): Promise<ExtraTool[]> {
+    const todas = (await this.h.mcpChat?.ferramentas(esp?.id ?? "chefe")) ?? [];
+    return esp ? todas.filter((x) => esp.mcp.some((id) => x.tool.name === `mcp__${id}` || x.tool.name.startsWith(`mcp__${id}__`))) : todas;
   }
 
   private async rodarExtra(x: ExtraTool, c: ToolCall, ws: Workspace, quem: string, sig?: AbortSignal): Promise<string | ToolOutput> {

@@ -1,3 +1,4 @@
+import { emDolares } from "../core/dinheiro.js";
 import type { ProjectRow } from "./store.js";
 
 /**
@@ -77,7 +78,6 @@ export const ESTADO_BANCADA_TXT: Record<string, string> = {
 };
 const ESTADO_TXT = ESTADO_BANCADA_TXT;
 const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
-const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 
 /** Rótulo unificado da bancada usado pelo painel, pelo contexto do chefe e pelo chat global (CHEF-16a). */
 export function rotuloEstadoBancada(b: { state: string; lastRun?: { status?: string; reason?: string; stopKind?: string }; motivoNaoSeAplica?: string }): string {
@@ -102,7 +102,7 @@ export function textoDoResumo(r: Omit<ResumoEstado, "texto">): string {
     r.pendencias.length ? fim(`Pendências (esperando o usuário): ${r.pendencias.map((p) => `${p.bancada ? `[${nome(p.bancada)}] ` : ""}${p.q}`).join("; ")}`) : "Pendências: nenhuma.",
     r.decisoes.length ? fim(`Decisões recentes: ${r.decisoes.map((d) => `${d.q} → ${d.a}`).join("; ")}`) : "",
     r.ultimasExecucoes.length ? `Últimas execuções: ${r.ultimasExecucoes.map((x) => `${x.bancada} ${x.status}${x.motivo ? ` (${x.motivo})` : ""}`).join("; ")}.` : "",
-    `Custo real até agora: ${usd(r.custo.total)}${r.custo.parts.filter((p) => p[1] > 0).length ? ` (${r.custo.parts.filter((p) => p[1] > 0).map((p) => `${p[0]} ${usd(p[1])}`).join(", ")})` : ""}.`,
+    `Custo real até agora: ${emDolares(r.custo.total)}${r.custo.parts.filter((p) => p[1] > 0).length ? ` (${r.custo.parts.filter((p) => p[1] > 0).map((p) => `${p[0]} ${emDolares(p[1])}`).join(", ")})` : ""}.`,
   ];
   return linhas.filter(Boolean).join("\n");
 }

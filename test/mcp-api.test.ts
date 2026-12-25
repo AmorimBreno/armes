@@ -137,6 +137,46 @@ test("pedir abre o cartão e não executa nada; sem ferramenta marcada ou com \"
   assert.equal(s.linhas(p.id), 0);
 });
 
+test("um cartão por servidor: o do Chefe fecha o da lista, pedir de novo devolve o dele, e desligar responde por ele", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar({ nivel: "baixo" });
+  const abertos = async () => (await s.cartoes(p.id)).filter((m: any) => !m.ask.picked);
+  const daLista = (await s.pedir(p.id)).body.messageId;
+  assert.equal((await s.call("POST", `/api/projects/${p.id}/messages`, { text: "[demo:mcp:falso] veja" })).status < 300, true);
+  const doChefe = await ate(async () => (await abertos()).find((m: any) => m.id !== daLista), "o cartão do Chefe");
+  assert.deepEqual((await abertos()).map((m: any) => m.id), [doChefe.id]);
+  assert.equal((await s.pedir(p.id)).body.messageId, doChefe.id);
+  assert.equal((await s.responder(p.id, doChefe.id, "Ligar")).status, 400, "sem ferramenta marcada");
+  assert.equal((await s.call("POST", `/api/projects/${p.id}/mcp/falso`, { acao: "desligar" })).status, 200);
+  await s.disse(p.id, "não quis ligar");
+  assert.deepEqual(await abertos(), []);
+  assert.deepEqual(c.pids(), []);
+
+  // com o ok, a ferramenta chega ao Chefe sem outra mensagem
+  await ate(async () => !(await s.ver(p.id)).conversa.ocupada, "o fim do trabalho");
+  await s.call("POST", `/api/projects/${p.id}/messages`, { text: "[demo:mcp:falso] veja de novo" });
+  const outro = await ate(async () => (await abertos())[0], "o cartão novo");
+  assert.equal((await s.responder(p.id, outro.id, "Ligar", ["eco"])).status, 200);
+  await s.disse(p.id, "Ferramentas dele na minha lista: 1.");
+});
+
+test("passar o projeto para bancadas encerra o servidor que o chat simples tinha ligado", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  await s.responder(p.id, (await s.pedir(p.id)).body.messageId, "Ligar", ["eco"]);
+  await ate(async () => (await s.falso(p.id)).estado === "ligado", "ligar");
+  const [pid] = c.pids();
+  assert.ok(vivo(pid));
+  assert.equal((await s.call("PATCH", `/api/projects/${p.id}`, { modo: "bancadas" })).status, 200);
+  await ate(() => !vivo(pid), "o processo encerrar");
+  // de volta, o chat funciona e o que já tinha ok liga de novo
+  assert.equal((await s.call("PATCH", `/api/projects/${p.id}`, { modo: "conversa" })).status, 200);
+  await s.call("POST", `/api/projects/${p.id}/messages`, { text: "oi" });
+  await ate(async () => !(await s.ver(p.id)).conversa.ocupada, "responder");
+});
+
 test("modo planejar recusa o pedido", async (t) => {
   const s = await servidor(t);
   catalogo(s.raiz);

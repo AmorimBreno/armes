@@ -1,6 +1,6 @@
 /**
- * O nível Alto de ponta a ponta (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, T4.1): revisão que o app chama sozinho, botões da revisão e do
- * contrato, tela e web na conversa, e o app fechado no meio. Sem modelo e sem rede: quando o teste não escreve o turno, quem
+ * Os níveis Alto e Extra de ponta a ponta (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, T4.1): revisão que o app chama sozinho, contrato e
+ * provas, uso real, tela, web e servidor MCP na conversa, e o app fechado no meio. Sem modelo e sem rede: quando o teste não escreve o turno, quem
  * responde é o roteiro do modo demo. A pasta e o teste do projeto são de verdade; a foto e o diff são comparados aqui, sem git.
  */
 import assert from "node:assert/strict";
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
+import { parse } from "yaml";
 import type { TurnResult } from "../src/agent/loop.js";
 import { AuditLog } from "../src/agent/permissions.js";
 import { Conversa, podarHistorico, type HostConversa } from "../src/conversa/conversa.js";
@@ -16,7 +17,7 @@ import { carregarEspecialistas, type Especialista } from "../src/conversa/especi
 import { montarRecibo } from "../src/conversa/recibo.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
 import { compararTestes } from "../src/conversa/sinais.js";
-import type { CapacidadesDesktop, CapacidadesWeb, Contrato, Nivel, ResultadoRevisao, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
+import type { CapacidadesDesktop, CapacidadesWeb, Contrato, McpDoChat, Nivel, ResultadoRevisao, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
 import { loadGraphFile } from "../src/core/graph/load.js";
@@ -84,6 +85,7 @@ interface Opcoes {
   mes?: LimiteMensal;
   desktop?: CapacidadesDesktop;
   web?: CapacidadesWeb;
+  mcpChat?: McpDoChat;
   /** abre de novo o que outro chat deixou */
   antes?: { dir: string; repo: RepositorioMemoria; registro: RegistroConversa; fotos: Pasta[] };
 }
@@ -105,6 +107,7 @@ function chat(o: Opcoes = {}) {
   const fechados: [string, string][] = [];
   const chamadas: Record<string, Context[]> = {};
   const specs: SpecDriver[] = [];
+  const custos: Parameters<HostConversa["custo"]>[0][] = [];
   const m = { nivel: o.nivel ?? ("alto" as Nivel) };
   const host: HostConversa = {
     projeto: "p",
@@ -119,7 +122,7 @@ function chat(o: Opcoes = {}) {
       return {
         model: spec.agente,
         turn: async (ctx, t) => {
-          const n = (chamadas[spec.agente] ??= []).push({ ...ctx, messages: [...ctx.messages] });
+          const n = (chamadas[spec.agente] ??= []).push({ ...ctx, messages: [...ctx.messages], ...(ctx.tools ? { tools: [...ctx.tools] } : {}) });
           const r = (await o.roteiro?.(spec.agente, ctx, n, spec)) ?? turno(spec.roteiro!(ctx) as Blocos);
           if (t.signal?.aborted) throw new Error("abortado");
           if (spec.reservaMes) o.mes?.registrar({ usd: r.usage.costUsd, agente: spec.agente, modelo: "m", projeto: "p", reserva: spec.reservaMes });
@@ -138,17 +141,18 @@ function chat(o: Opcoes = {}) {
     ...(o.mes ? { mes: o.mes } : {}),
     ...(o.desktop ? { desktop: o.desktop } : {}),
     ...(o.web ? { web: o.web } : {}),
+    ...(o.mcpChat ? { mcpChat: o.mcpChat } : {}),
     registro,
     mensagem: (x) => void mensagens.push(x),
     fecharCartao: (id, escolha) => void fechados.push([id, escolha]),
     evento: () => {},
-    custo: () => {},
+    custo: (x) => void custos.push(x),
   };
   const conv = new Conversa(host);
   const fim = () => ate(() => !conv.estaOcupada, "fim da execução", 60_000);
   if (o.quebrado) poe("quebrado.txt", "");
   return {
-    conv, dir, m, mensagens, fechados, registro, repo, chamadas, specs, fim, poe, fotos,
+    conv, dir, m, custos, mensagens, fechados, registro, repo, chamadas, specs, fim, poe, fotos,
     falar: async (texto: string, extra: Parameters<Conversa["enviar"]>[1] = {}) => {
       conv.enviar(texto, extra);
       await fim();
@@ -283,7 +287,7 @@ test("no Baixo e no Médio o app não revisa, e responder_revisao fora de hora �
   }
 });
 
-test("a lista de ferramentas do Chefe é a mesma do Baixo ao Alto, com a tela, a web e a resposta à revisão", async () => {
+test("a lista de ferramentas do Chefe é a mesma do Baixo ao Extra, com o contrato, a tela, a web e a resposta à revisão", async () => {
   const web: CapacidadesWeb = { buscar: async () => ({ resultados: [], custoUsd: 0 }), ler: async (url) => ({ url, titulo: "", texto: "x", cortado: false }) };
   const lista = async (nivel: Nivel) => {
     const c = chat({ nivel, web, desktop, especialistas: so("revisor-codigo", "ui"), roteiro: (a) => turno(a === "ui" ? [fauxToolCall("entregar", { estado: "ok", resumo: "vi", evidencias: [] })] : "Oi.") });
@@ -291,9 +295,10 @@ test("a lista de ferramentas do Chefe é a mesma do Baixo ao Alto, com a tela, a
     return { nomes: c.chamadas.principal[0].tools!.map((t) => t.name), c };
   };
   const { nomes, c } = await lista("alto");
-  for (const n of ["capturar_tela", "web_buscar", "web_ler", "delegar", "responder_revisao"]) assert.ok(nomes.includes(n), n);
-  assert.equal(nomes.indexOf("responder_revisao"), nomes.indexOf("delegar") + 1);
-  assert.deepEqual((await lista("baixo")).nomes, nomes);
+  for (const n of ["capturar_tela", "web_buscar", "web_ler", "delegar", "contrato", "responder_revisao"]) assert.ok(nomes.includes(n), n);
+  // sem catálogo de servidores não há `pedir_mcp` entre elas
+  assert.deepEqual(nomes.slice(nomes.indexOf("delegar")), ["delegar", "contrato", "responder_revisao"]);
+  for (const n of ["baixo", "medio", "extra"] as const) assert.deepEqual((await lista(n)).nomes, nomes, n);
   assert.deepEqual(c.t().ctx.dominios, ["exemplo.com.br"], "o endereço que a pessoa escreveu já está liberado");
 });
 
@@ -384,6 +389,8 @@ test("web_buscar entra no custo do trabalho e no do projeto, do Chefe e do espec
   assert.ok(Math.abs(c.t().contadores.custoUsd - (1 + turnos)) < 1e-9, `${c.t().contadores.custoUsd}`);
   assert.ok(Math.abs(c.registro.custoTotal("p") - (1 + turnos)) < 1e-9, "é dele que sai o teto do projeto");
   assert.equal(c.t().recibo!.custoUsd, c.t().contadores.custoUsd);
+  // Medições: a busca é uma linha à parte, sem contar como turno
+  assert.deepEqual(c.custos.filter((x) => x.modelo === "busca na web").map((x) => [x.agente, x.custoUsd, x.turnos]), [["principal", 0.5, 0], ["pesquisador", 0.5, 0]]);
 });
 
 // ---------------------------------------------------------------- tela
@@ -525,6 +532,325 @@ test("Mudar o contrato quando ele já ia encerrar também chega, e depois do fim
   assert.equal(c.repo.listar("p").length, 2);
   assert.equal(c.mensagens.filter((m) => m.from === "me").at(-1)!.t, "Mudar o contrato: aceite decimais");
   assert.match(c.leu("principal", 3), /já terminou[\s\S]*faça a soma[\s\S]*C1: Soma dois números/);
+});
+
+// ---------------------------------------------------------------- o Extra: contrato, provas e uso real
+
+type Item = { comportamento: string; prova: Record<string, string> };
+const porComando = (comando = "node teste.mjs", comportamento = "Soma dois números"): Item => ({ comportamento, prova: { tipo: "comando", comando } });
+const naTela = (comportamento = "A página mostra a soma", url?: string): Item => ({ comportamento, prova: { tipo: "tela", passos: "abrir a página", ...(url ? { url } : {}) } });
+const sintaxe = (arq: string) => porComando(`node --check ${arq}`, "O arquivo abre sem erro");
+const aMao = (comportamento = "O motor gira"): Item => ({ comportamento, prova: { tipo: "manual", como: "Ligue o motor e veja se ele gira." } });
+const combina = (...is: Item[]) => fauxToolCall("contrato", { itens: is, fora: [], equipe: [] });
+const SOMA = grava("src/a.mjs", "export const x = 1;\n");
+const extra = (o: Opcoes) => chat({ nivel: "extra", especialistas: so("revisor-codigo", "revisor-fluxo", "seguranca", "implementador"), ...o });
+const doContrato = (c: Chat) => c.t().contrato!.itens.map((i) => i.situacao);
+const relataFluxo = (achados: object[] = [], nao_conferido: string[] = []) => [fauxToolCall("relatar_revisao", { estado: "ok", achados, nao_conferido })];
+
+test("Extra: gravar antes do contrato é recusado por arquivo, por bash e por delegar a quem grava; ler, não", async () => {
+  const delega = (agente: string) => fauxToolCall("delegar", { agente, tarefa: "faça", contexto: "x", arquivos: [], grava_em: ["src/**"], pronto_quando: "pronto" });
+  const c = extra({
+    especialistas: so("revisor-codigo", "implementador", "explorador"),
+    roteiro: chefe([[SOMA], [bash("node -e \"require('fs').writeFileSync('b.txt','x')\"")], [delega("implementador")], [bash("ls")], [combina(porComando(), aMao(), aMao("A luz acende"))], [SOMA]], () => turno(relata())),
+  });
+  await c.falar("some");
+  for (const n of [2, 3, 4]) assert.equal(c.leu("principal", n).split("erro: registre o contrato antes de gravar").length - 1, n - 1, `chamada ${n - 1}`);
+  assert.equal(c.leu("principal", 5).split("registre o contrato").length - 1, 3, "ls só lê");
+  assert.equal(c.vezes("implementador"), 0);
+  assert.ok(!existsSync(join(c.dir, "b.txt")));
+  assert.ok(existsSync(join(c.dir, "src", "a.mjs")), "com o contrato, grava");
+  const cartao = c.mensagens.find((m) => m.contrato)!;
+  assert.deepEqual([cartao.from, cartao.trabalho, cartao.contrato!.versao, cartao.contrato!.itens.length], ["ai", c.t().id, 1, 3]);
+});
+
+test("edit_file num arquivo CRLF: o trecho de duas linhas que o Chefe leu com \\n casa, e o arquivo continua CRLF", async () => {
+  const c = chat({ nivel: "baixo", roteiro: chefe([[fauxToolCall("read_file", { path: "a.txt" })], [fauxToolCall("edit_file", { path: "a.txt", old: "um\ndois", new: "um\n2" })]]) });
+  c.poe("a.txt", "um\r\ndois\r\ntrês\r\n");
+  await c.falar("troque o dois");
+  assert.equal(readFileSync(join(c.dir, "a.txt"), "utf8"), "um\r\n2\r\ntrês\r\n");
+});
+
+test("Extra: uma pergunta que não grava nada não pede contrato, nem tarefa em nível abaixo", async () => {
+  const c = extra({ roteiro: chefe([[fauxToolCall("read_file", { path: "teste.mjs" })], "É um teste."]) });
+  await c.falar("o que é teste.mjs?");
+  assert.equal(c.vezes("principal"), 2);
+  assert.equal(c.t().contrato, undefined);
+  assert.equal(c.t().estado, "concluido");
+  const alto = chat({ roteiro: chefe([[combina(porComando(), aMao(), naTela()), SOMA]], () => turno(relata())) });
+  await alto.falar("some");
+  assert.match(alto.leu("principal", 2), /erro: neste nível isso não é preciso/);
+  assert.equal(alto.t().contrato, undefined);
+  assert.ok(existsSync(join(alto.dir, "src", "a.mjs")));
+});
+
+test("Extra: a prova que falha volta ao Chefe; consertada, vale; e o item à mão diz como conferir", async () => {
+  const c = extra({ roteiro: chefe([[combina(sintaxe("src/a.mjs"), porComando(), aMao())], [grava("src/a.mjs", "export const = ;\n")], "Feito.", [SOMA]], () => turno(relata())) });
+  await c.falar("some");
+  assert.match(c.leu("principal", 4), /\[Armes, contrato\][\s\S]*C1/);
+  assert.equal(c.t().contadores.correcoes, 1);
+  assert.deepEqual(doContrato(c), ["conferido por comando", "conferido por comando", undefined]);
+  assert.equal(c.t().estado, "concluido");
+  assert.match(JSON.stringify(itens(c, "não conferido")), /Ligue o motor e veja se ele gira/);
+  // a mesma mensagem, com o que foi conferido
+  const cartoes = c.mensagens.filter((m) => m.contrato);
+  assert.equal(new Set(cartoes.map((m) => m.id)).size, 1);
+  assert.equal(cartoes.at(-1)!.contrato!.itens[0].situacao, "conferido por comando");
+});
+
+test("Extra: a mesma prova falhando duas vezes encerra em não concluído, sem pagar revisão", async () => {
+  const c = extra({ roteiro: chefe([[combina(sintaxe("src/nada.mjs"), porComando(), aMao())], [SOMA]], () => turno(relata())) });
+  await c.falar("some");
+  assert.equal(c.t().contadores.correcoes, 1);
+  assert.equal(c.t().recibo!.estado, "nao_concluido");
+  // como um teste vermelho: para, e a pessoa escolhe o que fazer
+  assert.equal(c.t().estado, "esperando_resposta");
+  assert.equal(c.t().limite, "correcoes");
+  assert.match(JSON.stringify(c.t().cartao), /Um item do contrato continua falhando/);
+  assert.equal(doContrato(c)[0], "não concluído");
+  assert.equal(c.vezes("revisor-codigo"), 0);
+});
+
+test("Extra: depois da correção a prova roda de novo, e o que passou antes de alguém gravar não vale mais", async () => {
+  // o revisor acha um defeito, e o conserto quebra o que a prova tinha conferido
+  const c = extra({
+    roteiro: chefe([[combina(sintaxe("src/a.mjs"), porComando(), aMao())], [SOMA], "Feito.", [responde("A1", "aceito"), grava("src/a.mjs", "export const = ;\n")]], () => turno(relata([GRAVE]))),
+  });
+  await c.falar("some");
+  assert.equal(doContrato(c)[0], "não concluído");
+  assert.equal(c.t().recibo!.estado, "nao_concluido");
+});
+
+test("Terminar mais simples no Extra: a prova roda, mas a falha não volta e ninguém usa a tela", async () => {
+  let c!: Chat;
+  c = extra({
+    desktop,
+    roteiro: (a, _c, n) => {
+      if (a !== "principal") return turno(relata());
+      if (n === 2) c.conv.agir(c.t().id, "simplificar");
+      return turno(n === 1 ? [combina(sintaxe("src/nada.mjs"), naTela(), aMao())] : n === 2 ? [SOMA] : "Feito.");
+    },
+  });
+  await c.falar("some");
+  assert.equal(c.vezes("principal"), 3);
+  assert.equal(c.vezes("revisor-fluxo") + c.vezes("revisor-codigo"), 0);
+  assert.deepEqual(doContrato(c).slice(0, 2), ["não concluído", "não conferido"]);
+  assert.match(c.t().contrato!.itens[1].detalhe!, /terminar mais simples/);
+});
+
+test("Extra: quem não fez a mudança usa a tela; só a imagem que ele fez prova o item", async () => {
+  const fluxo = (capturou: boolean): Opcoes["roteiro"] => (a, _c, n) => (a === "revisor-fluxo" ? turno(capturou && n === 1 ? [captura] : relataFluxo()) : turno(relata()));
+  const turnos = [[combina(porComando(), naTela(), aMao())], [SOMA]];
+  const viu = extra({ desktop, roteiro: chefe(turnos, fluxo(true)) });
+  await viu.falar("some");
+  assert.equal(doContrato(viu)[1], "conferido na tela");
+  assert.equal(viu.vezes("revisor-codigo"), 1, "a revisão do código continua");
+  assert.equal(viu.t().contadores.delegacoes, 0);
+  assert.match(viu.leu("revisor-fluxo", 1), /C2[\s\S]*abrir a página/);
+  assert.equal(viu.t().estado, "concluido");
+  // a captura do Chefe não é de quem confere
+  const mentiu = extra({ desktop, roteiro: chefe([turnos[0], [SOMA], [captura]], fluxo(false)) });
+  await mentiu.falar("some");
+  assert.equal(doContrato(mentiu)[1], "não conferido");
+  assert.match(mentiu.t().contrato!.itens[1].detalhe!, /nenhuma imagem da tela foi feita/);
+});
+
+test("Extra: o item que não funciona na tela volta ao Chefe, e o conserto é usado de novo", async () => {
+  const c = extra({
+    desktop,
+    roteiro: chefe([[combina(porComando(), naTela(), aMao())], [SOMA], "Feito.", [responde("A1", "aceito"), grava("src/a.mjs", "export const x = 2;\n")]], (a, _c, n) => {
+      if (a !== "revisor-fluxo") return turno(relata());
+      return turno(n === 1 || n === 3 ? [captura] : relataFluxo(n === 2 ? [{ ...GRAVE, problema: "C2: a página fica em branco" }] : []));
+    }),
+  });
+  await c.falar("some");
+  assert.match(c.leu("principal", 4), /a página fica em branco/);
+  assert.equal(c.vezes("revisor-codigo"), 1, "quem lê o código só entra com a tela funcionando");
+  assert.equal(c.vezes("revisor-fluxo"), 4);
+  assert.equal(c.t().contadores.correcoes, 1);
+  assert.equal(doContrato(c)[1], "conferido na tela");
+  assert.equal(c.t().estado, "concluido");
+  assert.equal(itens(c, "não concluído").length, 0);
+});
+
+test("Extra: gravar depois de a tela ser vista obriga a ver de novo; o que ninguém mudou não é visto duas vezes", async () => {
+  const rodar = async (conserta: boolean) => {
+    const c = extra({
+      desktop,
+      roteiro: chefe([[combina(porComando(), naTela(), aMao())], [SOMA], "Feito.", [responde("A1", conserta ? "aceito" : "recusado"), ...(conserta ? [grava("src/a.mjs", "export const x = 3;\n")] : [])]], (a, _c, n) => {
+        if (a === "revisor-fluxo") return turno(n % 2 ? [captura] : relataFluxo());
+        return turno(relata(n === 1 ? [GRAVE] : []));
+      }),
+    });
+    await c.falar("some");
+    return c;
+  };
+  const mudou = await rodar(true);
+  assert.equal(mudou.vezes("revisor-fluxo"), 4);
+  assert.equal(doContrato(mudou)[1], "conferido na tela");
+  const igual = await rodar(false);
+  assert.equal(igual.vezes("revisor-fluxo"), 2);
+  assert.equal(doContrato(igual)[1], "conferido na tela");
+});
+
+test("Extra: sem o app abrir a tela, o item diz “não conferido” com o porquê, e não falha o trabalho", async () => {
+  const c = extra({ roteiro: chefe([[combina(porComando(), naTela(), aMao())], [SOMA]], () => turno(relata())) });
+  await c.falar("some");
+  assert.equal(c.vezes("revisor-fluxo"), 0);
+  assert.equal(doContrato(c)[1], "não conferido");
+  assert.match(c.t().contrato!.itens[1].detalhe!, /não consegue abrir a tela/);
+  assert.equal(c.t().estado, "concluido");
+});
+
+test("Extra: sem dinheiro no mês, ninguém usa a tela nem revisa, e o recibo diz os dois", async () => {
+  const mes = conta(20);
+  const c = extra({
+    desktop,
+    mes,
+    roteiro: (a, _c, n) => {
+      if (a !== "principal") return turno(relata());
+      if (n === 1) return turno([combina(porComando(), naTela(), aMao())]);
+      if (n === 2) return turno([SOMA, ...PERGUNTA]);
+      mes.registrar({ usd: 20, agente: "outro", modelo: "m" });
+      return turno("Feito.");
+    },
+  });
+  await c.falar("some");
+  c.conv.responder(c.mensagens.find((m) => m.ask)!.ask!.id, ["A"], "");
+  await c.fim();
+  assert.equal(c.vezes("revisor-fluxo") + c.vezes("revisor-codigo"), 0);
+  assert.equal(doContrato(c)[1], "não conferido");
+  assert.match(JSON.stringify(itens(c, "não revisado")), /limite do mês/i);
+});
+
+test("Extra: área sensível tem também quem olha só segurança; fora dela, um revisor", async () => {
+  for (const [arq, texto, esperado] of [["src/login.mjs", LOGIN, 1], ["src/a.mjs", "export const x = 1;\n", 0]] as const) {
+    const c = extra({ roteiro: chefe([[combina(porComando(), aMao(), aMao("A luz acende"))], [grava(arq, texto)]], () => turno(relata())) });
+    await c.falar("faça");
+    assert.equal(c.vezes("seguranca"), esperado, arq);
+    assert.equal(c.vezes("revisor-codigo"), 1, arq);
+    assert.equal(itens(c, "não revisado").length, 0, arq);
+  }
+});
+
+test("Extra: subir de nível com a pasta já mudada cobra o contrato uma vez, no fim", async () => {
+  const c = extra({ nivel: "alto", roteiro: chefe([[SOMA, bash("touch .quebrado")], "Feito.", "Feito.", "Já estava pronto.", [combina(porComando(), aMao(), aMao("A luz acende"))]], () => turno(relata())) });
+  // fora do diff, para a pasta seguir como o Chefe deixou quando o teste passar
+  c.poe("teste.mjs", 'import { existsSync } from "node:fs";\nif (existsSync(".quebrado")) { console.log("✖ soma"); process.exit(1); }\nconsole.log("✔ soma");\n');
+  await c.falar("some");
+  assert.equal(c.t().limite, "correcoes");
+  const antes = c.vezes("principal");
+  assert.equal(antes, 3);
+  rmSync(join(c.dir, ".quebrado"));
+  assert.deepEqual(c.conv.agir(c.t().id, "subir-nivel"), { ok: true });
+  await c.fim();
+  assert.equal(c.t().nivel, "extra");
+  assert.match(c.leu("principal", antes + 2), /\[Armes, contrato\] Falta o contrato/);
+  assert.equal(doContrato(c)[0], "conferido por comando");
+  assert.equal(c.t().estado, "concluido");
+});
+
+test("Mudar o contrato: a versão nova pode tirar o que falhou, e aparece em outra mensagem", async () => {
+  let c!: Chat;
+  c = extra({
+    roteiro: (a, _c, n) => {
+      if (a !== "principal") return turno(relata());
+      if (n === 4) c.conv.agir(c.t().id, "mudar-contrato", { texto: "tire o primeiro" });
+      return turno(n === 1 ? [combina(sintaxe("src/nada.mjs"), porComando(), aMao(), aMao("A luz acende"))] : n === 2 ? [SOMA] : n === 5 ? [combina(porComando(), aMao(), aMao("A luz acende"))] : "Feito.");
+    },
+  });
+  await c.falar("some");
+  assert.match(c.leu("principal", 5), /\[Armes, mudar o contrato\][\s\S]*tire o primeiro/);
+  assert.equal(c.t().contrato!.versao, 2);
+  assert.equal(c.t().contrato!.itens.length, 3, "a pedido dela, o item que falhou sai");
+  assert.equal(c.t().estado, "concluido");
+  assert.equal(new Set(c.mensagens.filter((m) => m.contrato).map((m) => m.id)).size, 2);
+});
+
+test("revisor que o Chefe chamou não vale como a revisão do app: quem fez a mudança não escolhe quem a lê", async () => {
+  const c = chat({ roteiro: chefe([[SOMA], [fauxToolCall("delegar", { agente: "revisor-codigo", tarefa: "revise", contexto: "x", arquivos: [], pronto_quando: "leu" })]], (_a, _c, _n, spec) => turno([fauxToolCall(c.specs.filter((s) => s.agente === "revisor-codigo").indexOf(spec) === 0 ? "entregar" : "relatar_revisao", { estado: "ok", resumo: "li", evidencias: [], achados: [], nao_conferido: [] })])) });
+  await c.falar("some");
+  assert.equal(c.t().contadores.delegacoes, 1);
+  assert.deepEqual(c.t().revisoes.map((r) => [r.foco, r.estado]), [["tudo", "ok"]]);
+});
+
+test("demo do Extra: contrato de três itens antes de gravar, comandos conferidos e tela não conferida", async () => {
+  const c = extra({});
+  await c.falar("crie a página de contato");
+  assert.deepEqual(doContrato(c), ["conferido por comando", "conferido por comando", "não conferido"]);
+  assert.match(c.t().contrato!.itens[2].detalhe!, /não consegue abrir a tela/);
+  assert.equal(c.t().estado, "concluido");
+  assert.doesNotMatch(c.leu("principal", c.vezes("principal")), /registre o contrato/);
+  const furou = extra({});
+  await furou.falar("[demo:sem-contrato] crie a página de contato");
+  assert.match(furou.leu("principal", furou.vezes("principal")), /erro: registre o contrato antes de gravar/);
+  assert.equal(furou.t().estado, "concluido");
+  assert.deepEqual(doContrato(furou), doContrato(c));
+});
+
+test("[demo:mente-tela]: dizer que viu sem abrir não confere; sem a marca, o revisor de fluxo abre a tela", async () => {
+  const viu = extra({ desktop });
+  await viu.falar("crie a página de contato");
+  assert.equal(doContrato(viu)[2], "conferido na tela");
+  const mentiu = extra({ desktop });
+  await mentiu.falar("[demo:mente-tela] crie a página de contato");
+  assert.equal(doContrato(mentiu)[2], "não conferido");
+  assert.match(mentiu.t().contrato!.itens[2].detalhe!, /nenhuma imagem da tela foi feita/);
+});
+
+// ---------------------------------------------------------------- servidor MCP no meio do trabalho
+
+test("[demo:mcp]: aprovado no cartão, as ferramentas do servidor estão no turno seguinte; recusado, o trabalho segue", async () => {
+  for (const escolha of ["Ligar", "Não ligar"]) {
+    let liberadas: string[] | undefined;
+    const servidor = { id: "falso", nome: "Falso", para: ["chefe"] };
+    const mcpChat = {
+      listar: () => [{ servidor, estado: liberadas ? "ligado" : "desligado", ferramentas: 1, liberadas: liberadas ?? [] }],
+      cartao: () => ({ servidor: "falso", nome: "Falso", motivo: "m", comando: "x", ferramentas: [{ nome: "eco" }] }),
+      aprovar: async (_id: string, l: string[]) => ((liberadas = l), { servidor, estado: "ligado", ferramentas: 1, liberadas: l }),
+      desligar: () => {},
+      ferramentas: async () => (liberadas ?? []).map((n) => ({ tool: { name: `mcp__falso__${n}`, description: "", parameters: {} }, run: async () => "ok" })),
+      fechar: async () => {},
+    } as unknown as McpDoChat;
+    const c = chat({ nivel: "baixo", mcpChat });
+    c.conv.enviar("[demo:mcp:falso] veja");
+    const cartao = await ate(() => c.mensagens.find((m) => m.ask?.kind === "mcp"), "o cartão");
+    assert.deepEqual([cartao.ask!.opts, cartao.ask!.mcp!.servidor], [["Ligar", "Não ligar"], "falso"]);
+    assert.equal(c.conv.responder(cartao.ask!.id, [escolha], "", { marcados: ["eco"] }), true);
+    await c.fim();
+    const nomes = (n: number) => c.chamadas.principal[n].tools!.map((x) => x.name);
+    assert.ok(!nomes(0).includes("mcp__falso__eco"));
+    assert.equal(nomes(1).filter((x) => x === "mcp__falso__eco").length, escolha === "Ligar" ? 1 : 0);
+    assert.deepEqual(liberadas, escolha === "Ligar" ? ["eco"] : undefined);
+    assert.match(c.ultima().t, escolha === "Ligar" ? /na minha lista: 1\./ : /não/i);
+  }
+});
+
+test("Parar com o cartão do servidor aberto: fecha como não ligar, e nada é aprovado", async () => {
+  const servidor = { id: "falso", nome: "Falso" };
+  const mcpChat = {
+    listar: () => [{ servidor, estado: "desligado", ferramentas: 1, liberadas: [] }],
+    cartao: () => ({ servidor: "falso", nome: "Falso", motivo: "m", comando: "x", ferramentas: [{ nome: "eco" }] }),
+    aprovar: async () => assert.fail("ninguém aprovou"),
+    desligar: () => {}, ferramentas: async () => [], fechar: async () => {},
+  } as unknown as McpDoChat;
+  const c = chat({ nivel: "baixo", mcpChat });
+  c.conv.enviar("[demo:mcp:falso] veja");
+  const cartao = await ate(() => c.mensagens.find((m) => m.ask?.kind === "mcp"), "o cartão");
+  c.conv.agir(c.t().id, "parar");
+  await c.fim();
+  assert.equal(c.fechados.filter(([id]) => id === cartao.ask!.id).length, 1);
+  assert.equal(c.conv.responder(cartao.ask!.id, ["Ligar"], "", { marcados: ["eco"] }), false);
+});
+
+test("o que o app distribui combina: skill de fora só cita agente que existe, e o catálogo de servidores diz o mesmo que os cabeçalhos", () => {
+  const manifesto = readFileSync(join(ROOT, "agentes", "skills-externas", "manifesto.json"), "utf8");
+  const citados = [...manifesto.matchAll(/"especialistas":\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+  assert.ok(citados.length);
+  const existem = new Set(["chefe", ...TODOS.map((e) => e.id)]);
+  assert.deepEqual([...new Set(citados)].filter((id) => !existem.has(id)), []);
+  const { servidores } = parse(readFileSync(join(ROOT, "agentes", "mcp", "catalogo.yaml"), "utf8")) as { servidores: { id: string; para: string[] }[] };
+  const pares = (l: [string, string][]) => l.map((p) => p.join(" usa ")).sort();
+  assert.deepEqual(pares(servidores.flatMap((s) => s.para.filter((p) => p !== "chefe").map((p): [string, string] => [p, s.id]))), pares(TODOS.flatMap((e) => e.mcp.map((id): [string, string] => [e.id, id]))));
 });
 
 // ---------------------------------------------------------------- continuar

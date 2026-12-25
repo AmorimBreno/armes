@@ -11,6 +11,7 @@ import { runCascade } from "../commander/cascade.js";
 import { classificarComando, type ResultadoComando } from "./loop/comando.js";
 import { JUDGE_SYSTEM_V2, judgePrompt, parseJudge } from "./loop/judge.js";
 import { runVerifiers, type Verifier } from "./loop/verifier.js";
+import { emDolares } from "./dinheiro.js";
 import { StopGuard, type StopHit } from "./guard.js";
 import { explicarFalha, textoDaFalha, type Falha } from "./falhas.js";
 import {
@@ -195,7 +196,7 @@ const RESULTADO_TXT: Record<ResultadoComando, string> = {
   incerto: "não deu para conferir",
 };
 
-const usd = (n: number, est = false) => `${est ? "~" : ""}US$ ${n.toFixed(n < 0.001 ? 5 : n < 0.01 ? 4 : 3)}`;
+const usd = (n: number, est = false) => `${est ? "~" : ""}${emDolares(n)}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n[…cortado]" : s);
 
 /**

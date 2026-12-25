@@ -564,18 +564,19 @@ test("lista do Chefe: na ordem do plano, sem o que a instalação não tem; o es
       web: { ler: async () => ({ url: "", titulo: "", texto: "", cortado: false }) },
       skills: (para) => ({ indice: () => (para === "chefe" ? [{ name: "g", description: "" }] : []), carregar: (n, arq) => `${n}:${arq}` }),
       mcp: (ids) => (pedidos.push(ids), [extra("mcp__a__x"), extra("mcp__velho__y")]),
-      mcpChat: { listar: () => [{ servidor: { id: "a" } }], ferramentas: async (quem: string) => [extra("mcp__a__x"), ...(quem === "ui" ? [extra("mcp__ui__z")] : [])], fechar: async () => {} } as never,
+      mcpChat: { listar: () => [{ servidor: { id: "a" } }, { servidor: { id: "ui" } }], ferramentas: async (quem: string) => [extra("mcp__a__x"), ...(quem === "ui" ? [extra("mcp__ui__z"), extra("mcp__a-mais__w")] : [])], fechar: async () => {} } as never,
     },
   });
   const chefe = await com.conjunto(undefined);
   assert.deepEqual(chefe.nomes, [...pasta, ...NOVAS.filter((n) => n !== "web_buscar"), "usar_skill", "mcp__a__x", "mcp__velho__y"]);
   assert.equal((await chefe.usar("usar_skill", { nome: "g", arquivo: "ref/a.md#2" }))!.text, "g:ref/a.md#2");
-  const ui = await com.conjunto(esp("ui", { ferramentas: ["read_file", "capturar_tela", "web_buscar"], mcp: ["a", "velho"] }));
+  const ui = await com.conjunto(esp("ui", { ferramentas: ["read_file", "capturar_tela", "web_buscar"], mcp: ["a", "ui", "velho"] }));
   assert.deepEqual(ui.nomes, ["read_file", "capturar_tela", "mcp__a__x", "mcp__ui__z", "mcp__velho__y"]);
   assert.deepEqual(pedidos.at(-1), ["velho"], "id nos dois lugares: vale o do catálogo");
   assert.equal(await ui.usar("write_file", { path: "x", content: "" }), undefined);
   // servidor ligado com o agente já trabalhando
-  assert.equal((await (await com.conjunto(esp("leitor"))).usar("mcp__a__x", {}))!.text, "mcp__a__x");
+  assert.equal((await (await com.conjunto(esp("leitor", { mcp: ["a"] }))).usar("mcp__a__x", {}))!.text, "mcp__a__x");
+  assert.equal(await (await com.conjunto(esp("leitor"))).usar("mcp__a__x", {}), undefined, "o cabeçalho dele não pede este servidor");
 });
 
 test("ferramenta nova não passa pela política das cinco antigas, mas faz a própria conferência", async (t) => {

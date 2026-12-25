@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { emDolares } from "../core/dinheiro.js";
 import { DEVOLVER } from "./conversa.js";
 import type { NoRegistro } from "./registro.js";
 
@@ -281,21 +282,19 @@ export async function medirAgentes(alvo: AlvoMedicao, casos: CasoAgente[]): Prom
   return out;
 }
 
-const usd = (n: number) => `US$ ${n.toFixed(4)}`;
-
 /** Relatório em markdown (o mesmo formato para demo e modelo real). */
 export function relatorioMarkdown(r: Relatorio): string {
   const certas = r.tarefas.filter((t) => t.certa).length;
   const custo = r.tarefas.reduce((s, t) => s + t.custoUsd, 0);
   const linhasT = r.tarefas.map(
     (t) =>
-      `| ${t.id} | ${t.certa ? "sim" : `não (${t.motivo})`} | ${usd(t.custoUsd)} | ${Object.entries(t.porAgente)
-        .map(([a, c]) => `${a} ${usd(c.custoUsd)}`)
+      `| ${t.id} | ${t.certa ? "sim" : `não (${t.motivo})`} | ${emDolares(t.custoUsd)} | ${Object.entries(t.porAgente)
+        .map(([a, c]) => `${a} ${emDolares(c.custoUsd)}`)
         .join(", ")} | ${t.interrupcoes} | ${t.contextoPrincipalChars} | ${t.delegacoes.total}${t.delegacoes.total ? ` (${t.delegacoes.agentes.join(", ")}; ${t.delegacoes.naoOk} sem ok)` : ""} |`,
   );
   const porAgente = new Map<string, ResultadoAgente[]>();
   for (const a of r.agentes) porAgente.set(a.agente, [...(porAgente.get(a.agente) ?? []), a]);
-  const linhasA = r.agentes.map((a) => `| ${a.agente} | ${a.id} | ${a.passou ? "passou" : "não"} | ${a.falhas.join("; ") || "—"} | ${usd(a.custoUsd)} | ${a.turnos}${a.perguntas !== undefined ? ` | ${a.perguntas}` : " | —"} |`);
+  const linhasA = r.agentes.map((a) => `| ${a.agente} | ${a.id} | ${a.passou ? "passou" : "não"} | ${a.falhas.join("; ") || "—"} | ${emDolares(a.custoUsd)} | ${a.turnos}${a.perguntas !== undefined ? ` | ${a.perguntas}` : " | —"} |`);
   return [
     `# Medição do chat simples (${r.modo})`,
     "",
@@ -303,7 +302,7 @@ export function relatorioMarkdown(r: Relatorio): string {
     "",
     "## Nível 1: resultado final",
     "",
-    `Tarefas certas: **${certas} de ${r.tarefas.length}**. Custo total: **${usd(custo)}**.`,
+    `Tarefas certas: **${certas} de ${r.tarefas.length}**. Custo total: **${emDolares(custo)}**.`,
     "",
     "| Tarefa | Certa | Custo | Por agente | Interrupções | Contexto do principal (caracteres) | Delegações |",
     "|---|---|---|---|---|---|---|",

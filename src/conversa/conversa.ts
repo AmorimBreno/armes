@@ -4,22 +4,24 @@ import { runAgentLoop, type ToolOutput, type TurnUsage } from "../agent/loop.js"
 import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../core/conta-mes.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { toolOutcome } from "../core/tool-events.js";
-import { Cartoes, type Nucleo } from "./cartoes.js";
+import { Cartoes, OPCOES_MCP, type Nucleo } from "./cartoes.js";
 import { bashSoLe, Conferencia, emAberto, pedeRevisao, type Conferido } from "./conferencia.js";
+import { aplicarUsoReal, ferramentaContrato, semConferir } from "./contrato.js";
 import { Delegacao, ehLocal } from "./delegacao.js";
 import { roteiroPrincipal } from "./demo.js";
 import { TOOL_DELEGAR } from "./entrega.js";
 import { citadosComArroba, Equipe } from "./equipe.js";
 import { aPartirDePadrao, grupoPadrao, type Especialista } from "./especialistas.js";
 import { eventoFerramenta, fraseDeAndamento, resumoDoTrabalho, resumoFerramenta, textoAoVivo, traduzirParada } from "./eventos.js";
-import { dominioDe } from "./ferramentas/web.js";
+import { dominioDe, gastoDaBusca } from "./ferramentas/web.js";
 import { CaixaDeFerramentas, especialistaIndisponivel, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
 import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocarImagensAntigas } from "./historico.js";
+import { ferramentaPedirMcp } from "./mcp.js";
 import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { comRevisao, montarRecibo, textoDoRecibo } from "./recibo.js";
-import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, Revisao, REVISOR, textoDaRevisao } from "./revisao.js";
-import { arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
+import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, Revisao, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, textoDaRevisao } from "./revisao.js";
+import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
 import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type BotaoTrabalho, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FerramentaDaConversa, type FocoRevisao, type HostConversa, type LimiteBatido, type Mensagem, type MensagemConversa, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type ResultadoRevisao, type TrabalhoSalvo } from "./tipos.js";
 
@@ -84,6 +86,12 @@ interface Execucao {
   revisou: Set<FocoRevisao>;
   /** a pasta como a revisão a encontrou: a releitura vê só o que mudou depois dela */
   fotoDaRevisao?: string;
+  /** a pasta como estava quando alguém usou as telas do contrato; mudou depois, a conferência não vale mais */
+  telaEm?: string;
+  /** o contrato como está no chat: só vai de novo quando muda */
+  contratoVisto: string | undefined;
+  /** quantas vezes o app mandou usar as telas nesta execução */
+  usos: number;
   /** já tentou guardar no mês o dinheiro da revisão */
   guardouRevisao?: boolean;
   /** o Chefe já recebeu o estado desta execução, com o que mudou na pasta por fora */
@@ -103,6 +111,8 @@ interface NaoComeca { motivo: string; mes?: boolean }
 
 const hashDoDiff = (patch: string | undefined) => (patch === undefined ? undefined : createHash("sha256").update(patch.trim()).digest("hex"));
 const SEM_MUDANCA = hashDoDiff("");
+/** `telaEm` de uma pasta sem foto: vale até a próxima gravação */
+const SEM_FOTO = "sem foto";
 
 /** acima disto não vale guardar: a lista não caberia no aviso, e ela é regravada a cada execução */
 const MAX_ARQUIVOS_DA_PASTA = 500;
@@ -128,6 +138,9 @@ const LIMITES_DO_CARTAO: readonly LimiteBatido[] = ["tempo", "turnos", "correcoe
 
 /** Pedido de mudança no contrato, no meio do trabalho ou depois dele. */
 const MUDAR_CONTRATO = "[Armes, mudar o contrato]";
+/** em `ctx.devolucoes`: o Chefe recebeu o pedido do usuário e ainda não mandou a versão nova */
+const CONTRATO_A_PEDIDO = "contrato a pedido";
+const NAO_PRECISA = "erro: neste nível isso não é preciso";
 
 const SEM_VERBA_PARA_REVISAR = "o limite do mês não cobre a revisão";
 const FECHOU_NO_MEIO = "o app fechou no meio";
@@ -166,10 +179,10 @@ function revisaoParaPessoa(r: ResultadoRevisao, pedido: string): string {
 }
 
 /** O que acabou, em frase para quem não programa. `r`: as regras do nível já com as cotas; `correcoes` são as que ele chegou a fazer. */
-const LIMITE_EM_FRASE: Record<LimiteBatido, (r: { turnos: number; minutos: number; correcoes: number; delegacoes: number }) => string> = {
+const LIMITE_EM_FRASE: Record<LimiteBatido, (r: { turnos: number; minutos: number; correcoes: number; delegacoes: number; contrato: boolean }) => string> = {
   tempo: (r) => `o tempo deste nível acabou (${r.minutos} min)`,
   turnos: (r) => `os ${r.turnos} passos deste nível acabaram`,
-  correcoes: (r) => `os testes continuam falhando depois de ${plural(r.correcoes, "tentativa de conserto", "tentativas de conserto")}`,
+  correcoes: (r) => `${r.contrato ? "um item do contrato continua" : "os testes continuam"} falhando depois de ${plural(r.correcoes, "tentativa de conserto", "tentativas de conserto")}`,
   delegacoes: (r) => `${plural(r.delegacoes, "pedido de ajuda deste nível acabou", "pedidos de ajuda deste nível acabaram")}, e o Chefe seguiu sozinho`,
   mes: () => "o limite de gasto do mês foi atingido",
 };
@@ -308,9 +321,14 @@ export class Conversa {
   }
 
   /** Resposta a um cartão aberto pela conversa. Devolve false se o cartão não é desta conversa. */
-  responder(id: string, escolhas: string[], texto: string, _dados?: { marcados?: string[] }): boolean {
+  responder(id: string, escolhas: string[], texto: string, dados?: { marcados?: string[] }): boolean {
     if (this.cartoes.abertos.get(id)?.tipo === "especialista") this.liberarDominios(texto);
-    return this.cartoes.responder(id, escolhas, texto);
+    return this.cartoes.responder(id, escolhas, texto, dados?.marcados);
+  }
+
+  /** Alguém espera a resposta deste cartão agora? */
+  esperaCartao(id: string): boolean {
+    return this.cartoes.abertos.has(id);
   }
 
   /** O que a pessoa digita para um especialista no meio do trabalho também é dela. */
@@ -801,7 +819,7 @@ export class Conversa {
 
   private execucao(t: TrabalhoSalvo, ctx: MsgCtx, signal: AbortSignal): Execucao {
     this.delegacao.telas = [];
-    return { t, ctx, signal, custoAntes: t.contadores.custoUsd, custo: 0, gravou: false, hash: Promise.resolve(), revisou: new Set() };
+    return { t, ctx, signal, custoAntes: t.contadores.custoUsd, custo: 0, gravou: false, hash: Promise.resolve(), revisou: new Set(), usos: 0, contratoVisto: JSON.stringify(t.contrato) };
   }
 
   /** Cria o trabalho, ou traz de volta o que esperava, com o contexto desta execução. */
@@ -842,6 +860,8 @@ export class Conversa {
       const igual = agora !== undefined && agora === t.diffHash;
       if (igual || interrompido) {
         if (!igual) t.pastaIncerta = true;
+        // só `encerrar` confere se o que foi visto na tela ainda vale: interrompido, não se sabe
+        else if (!interrompido && t.contrato?.itens.some((i) => i.prova.tipo === "tela" && i.situacao === "conferido na tela")) x.telaEm = agora;
         return;
       }
     }
@@ -932,7 +952,7 @@ export class Conversa {
     const { t, ctx } = x;
     delete this.cartoes.espera;
     for (const id of [ctx.reservaMes, ctx.reservaRevisao]) if (id) this.h.mes?.soltar(id);
-    for (const [id, c] of this.cartoes.abertos) if (c.tipo === "permissao") { this.cartoes.abertos.delete(id); this.h.fecharCartao(id, "Negar", "a execução terminou"); }
+    for (const [id, c] of this.cartoes.abertos) if (c.tipo === "permissao" || c.tipo === "mcp") { this.cartoes.abertos.delete(id); this.h.fecharCartao(id, c.tipo === "mcp" ? OPCOES_MCP[1] : "Negar", "a execução terminou"); }
     this.ocupado = false;
     this.ctrl = undefined;
     this.atual = undefined;
@@ -969,10 +989,24 @@ export class Conversa {
     const diff = m.comDiff && t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     const texto = diff?.trim() ? `${m.texto}\n\nO que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : m.texto;
     const ws = workspace(this.h, this.cartoes, signal, { nome: "Chefe" }, { rede: "perguntar" });
+    const { mcpChat } = this.h;
+    const pedirMcp = mcpChat && ferramentaPedirMcp(mcpChat, {
+      decidir: (c, s) => this.cartoes.pedirMcp(c, s),
+      // o laço lê a lista a cada turno: o que entra aqui já aparece no próximo
+      ligou: async () => {
+        for (const { tool } of await mcpChat.ferramentas("chefe")) {
+          if (ferramentas.includes(tool.name)) continue;
+          conjunto.tools.push(tool);
+          ferramentas.push(tool.name);
+        }
+      },
+    });
     const proprias: FerramentaDaConversa[] = [
       { tool: TOOL_PERGUNTAR, run: async (a) => this.perguntar(x, a) },
       { tool: TOOL_TAREFAS, run: async (a) => this.equipe.atualizarTarefas(a) },
       ...(especialistas.length ? [{ tool: TOOL_DELEGAR(especialistas), run: async (a, c) => (await this.delegacao.executar(a, ctx, c.signal)).texto } satisfies FerramentaDaConversa] : []),
+      ...(pedirMcp ? [pedirMcp] : []),
+      this.contrato(x),
       this.responderRevisao(x),
     ];
     const uso = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turnos: 0 };
@@ -982,6 +1016,7 @@ export class Conversa {
       // a busca paga não passa pelo turno do modelo, e é gasto deste trabalho
       aoGastar: (usd) => {
         x.custo += usd;
+        this.h.custo(gastoDaBusca("principal", "chefe", usd));
         anotarUso();
       },
     });
@@ -1043,7 +1078,11 @@ export class Conversa {
           stablePrefix: true,
           parallelTools: ["delegar"],
           // avisos do app: entram uma vez só, todos juntos, e ficam no histórico
-          dynamic: () => ctx.avisos?.splice(0).join("\n\n") || undefined,
+          dynamic: () => {
+            const avisos = ctx.avisos?.splice(0) ?? [];
+            if (avisos.some((a) => a.startsWith(MUDAR_CONTRATO))) ctx.devolucoes.set(CONTRATO_A_PEDIDO, 1);
+            return avisos.join("\n\n") || undefined;
+          },
           signal,
         },
         {
@@ -1053,6 +1092,7 @@ export class Conversa {
             const grava = c.name === "write_file" || c.name === "edit_file" || (bash && !bashSoLe(String(a.command ?? "")));
             const passaAQuemGrava = c.name === "delegar" && especialistas.some((e) => e.id === a.agente && e.escrita.length > 0);
             if (grava || passaAQuemGrava) {
+              if (ctx.regras?.contrato && !t.contrato) return "erro: registre o contrato antes de gravar";
               this.guardarRevisao(x);
               await this.testarAntes(x);
               if (signal.aborted) return "erro: interrompido";
@@ -1066,7 +1106,7 @@ export class Conversa {
             } finally {
               if (vez?.ok) vez.soltar();
               // sem a foto não há diff que diga que a pasta mudou: o que foi conferido antes desta gravação não vale mais
-              if (!t.foto && x.gravou) ctx.conferido = undefined;
+              if (!t.foto && x.gravou) ctx.conferido = x.telaEm = undefined;
               // o que um especialista gravou ou capturou, a delegação já anotou
               if (grava || c.name.startsWith("mcp__")) this.delegacao.telas = [];
               else if (c.name === "capturar_tela" && (this.h.veImagem?.(driver.model) ?? true)) this.delegacao.telas.push(...conjunto.feito.capturas.slice(capturas).filter((t) => ehLocal(t.url)));
@@ -1234,6 +1274,71 @@ export class Conversa {
     return { text: "ok: pergunta enviada. Encerre agora; a resposta chega como a próxima mensagem do usuário.", encerrar: true };
   }
 
+  // ---------------------------------------------------------------- contrato
+
+  /** A ferramenta `contrato`: a mesma em todos os níveis, como `responder_revisao`. */
+  private contrato(x: Execucao): FerramentaDaConversa {
+    const { t, ctx } = x;
+    const f = ferramentaContrato({
+      atual: () => t.contrato,
+      registrar: (c) => {
+        t.contrato = c;
+        ctx.devolucoes.delete(CONTRATO_A_PEDIDO);
+        this.anotar(x);
+        this.mostrarContrato(x);
+      },
+      aPedido: () => ctx.devolucoes.has(CONTRATO_A_PEDIDO),
+    });
+    return { ...f, run: async (a, c) => (ctx.regras?.contrato ? f.run(a, c) : NAO_PRECISA) };
+  }
+
+  /** Uma mensagem por versão: quando a situação dos itens muda, é a mesma que se atualiza. */
+  private mostrarContrato(x: Execucao) {
+    const { t } = x;
+    const c = t.contrato;
+    const agora = JSON.stringify(c);
+    if (!c || agora === x.contratoVisto) return;
+    x.contratoVisto = agora;
+    const texto = c.versao > 1 ? "Mudei o combinado. Vale esta versão:" : "Isto é o que vou entregar, e como cada item vai ser conferido. Já comecei: se algo não for o que você quer, use Mudar.";
+    this.h.mensagem({ id: `contrato-${t.id}-${c.versao}`, from: "ai", t: texto, trabalho: t.id, contrato: c });
+  }
+
+  /**
+   * Os itens de tela do contrato, usados por quem não fez a mudança. Vai de novo quando alguém grava depois, porque a imagem de antes
+   * não prova o que está na pasta agora. `feito`: não há o que devolver; `falta`: um item não funciona, e o Chefe tem de corrigir.
+   */
+  private async usarDeVerdade(x: Execucao, patch: string | undefined, testes: ResultadoDeTeste[] | undefined): Promise<{ texto?: string; volta?: boolean; falhou?: boolean }> {
+    const { t, ctx, signal } = x;
+    const agora = (patch === undefined ? undefined : hashDoDiff(ctx.conferido)) ?? SEM_FOTO;
+    if (!ctx.regras?.usoReal || !this.h.desktop || !t.contrato?.itens.some((i) => i.prova.tipo === "tela") || x.telaEm === agora) return {};
+    // cada volta é paga: uma por correção que o nível permite, e a primeira
+    if (x.usos > ctx.regras.correcoes || this.h.mes?.motivoParaNaoComecar()) return {};
+    x.usos++;
+    this.h.evento({ type: "narration", text: "Alguém que não fez a mudança usa as telas que foram combinadas." });
+    const { relato, capturas } = await this.revisao.usarDeVerdade(ctx, { ...(patch !== undefined ? { patch } : {}), ...(testes ? { testes } : {}), capturas: [...this.delegacao.telas], signal });
+    this.h.registro.disparo(ctx.raiz, `uso real (${relato.revisor}): ${relato.motivo ?? plural(relato.achados.length, "achado", "achados")}`);
+    if (signal.aborted) return {};
+    t.contrato = aplicarUsoReal(t.contrato, relato, { capturas });
+    // o comando dele pode ter mudado a pasta: vale como ela ficou
+    x.telaEm = (t.foto ? hashDoDiff(await this.h.diff(t.foto).catch(() => undefined)) : undefined) ?? SEM_FOTO;
+    this.anotar(x);
+    this.mostrarContrato(x);
+    const texto = [textoDaRevisao([relato]), ...tirarAvisos(ctx, AVISO_DA_REVISAO)].filter(Boolean).join("\n\n");
+    return {
+      ...(texto ? { texto } : {}),
+      volta: relato.achados.some((a) => a.gravidade !== "menor"),
+      falhou: t.contrato.itens.some((i) => i.prova.tipo === "tela" && i.situacao === "não concluído"),
+    };
+  }
+
+  /** Item de tela que mudou depois de visto não vale mais; e, com o trabalho no fim, o que ninguém viu diz por quê. */
+  private fecharItensDeTela(x: Execucao, patch: string | undefined) {
+    const { t } = x;
+    if (!t.contrato || x.telaEm === (hashDoDiff(patch) ?? SEM_FOTO)) return;
+    const motivo = !this.h.desktop ? "Este app não consegue abrir a tela: abra e veja se ficou como você queria." : t.simplificar ? "Você pediu para terminar mais simples." : x.signal.aborted ? "Você parou antes de alguém abrir a tela." : this.h.mes?.motivoParaNaoComecar() ? "O limite do mês não cobre quem ia usar a tela." : "Ninguém abriu a tela para conferir.";
+    t.contrato = semConferir(t.contrato, "tela", (i) => (i.situacao ? "Algo mudou depois que a tela foi vista, e ninguém olhou de novo." : x.pergunta ? undefined : motivo));
+  }
+
   // ---------------------------------------------------------------- revisão
 
   /** Do Alto para cima, separa o dinheiro da revisão antes da primeira gravação: se não couber, a pessoa sabe antes de gastar. */
@@ -1254,7 +1359,7 @@ export class Conversa {
 
   /** Alguém já leu a mudança inteira neste trabalho? Depois disso, só o conserto de um defeito grave paga outra leitura. */
   private jaLida(t: TrabalhoSalvo): boolean {
-    return t.revisoes.some((r) => r.passada === 1 && r.foco !== "tela" && r.estado !== "falhou");
+    return t.revisoes.some((r) => r.passada === 1 && r.foco !== "tela" && r.revisor !== REVISOR_DE_SEGURANCA && r.estado !== "falhou");
   }
 
   /** A mesma ferramenta em todos os níveis, para o começo do pedido (e o cache) não mudar; fora de hora, ela diz que não cabe. */
@@ -1266,7 +1371,7 @@ export class Conversa {
         if (this.atual?.t === t) this.anotar(this.atual);
       },
     });
-    return { ...f, run: async (a, c) => (pedeRevisao(ctx) || t.revisoes.length ? f.run(a, c) : "erro: neste nível isso não é preciso") };
+    return { ...f, run: async (a, c) => (pedeRevisao(ctx) || t.revisoes.length ? f.run(a, c) : NAO_PRECISA) };
   }
 
   /** O Chefe encerrou sem responder um achado grave ou importante: cada um volta uma vez. */
@@ -1287,7 +1392,7 @@ export class Conversa {
     const lida = this.jaLida(t);
     const focos: FocoRevisao[] = [];
     if (lida ? faltaReler(t.revisoes) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
-    if (tocaTela(patch ?? "") && this.delegacao.telas.length && !t.revisoes.some((r) => r.foco === "tela" && r.estado !== "falhou")) focos.push("tela");
+    if (tocaTela(patch ?? "") && this.delegacao.telas.length && !t.revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
     const agora = focos.filter((f) => !x.revisou.has(f));
     if (!agora.length) return null;
     if (mes && !ctx.reservaRevisao && (ctx.semRevisao === SEM_VERBA_PARA_REVISAR || mes.motivoParaNaoComecar())) {
@@ -1306,7 +1411,9 @@ export class Conversa {
       const o = { ...(p !== undefined ? { patch: p } : {}), ...(testes ? { testes } : {}), capturas: [...this.delegacao.telas], signal };
       if (foco !== "tudo") return [await this.revisao.rodar(foco, ctx, o)];
       if (ctx.regras!.revisao === "dois-revisores") return this.revisao.rodarDupla(ctx, o);
-      return this.h.conselho() ? this.revisao.rodarConselho(ctx, o) : [await this.revisao.rodar("tudo", ctx, o)];
+      const sensivel = ctx.regras!.revisao === "dois-focos" && areaSensivel(patch ?? "").length > 0;
+      if (this.h.conselho()) return (await Promise.all([this.revisao.rodarConselho(ctx, o), ...(sensivel ? [this.revisao.rodar("seguranca-e-dados", ctx, { ...o, agente: REVISOR_DE_SEGURANCA }).then((r) => [r])] : [])])).flat();
+      return sensivel ? this.revisao.rodarComSeguranca(ctx, o) : [await this.revisao.rodar("tudo", ctx, o)];
     };
     const rs = (await Promise.all(agora.map(rodar))).flat();
     this.anotar(x);
@@ -1316,12 +1423,14 @@ export class Conversa {
     return [textoDaRevisao(rs), ...tirarAvisos(ctx, AVISO_DA_REVISAO)].filter(Boolean).join("\n\n") || null;
   }
 
-  /** Quando o Chefe tenta encerrar: portões do diff, testes e revisão. Um texto devolve o trabalho a ele. */
+  /** Quando o Chefe tenta encerrar: portões do diff, testes, provas do contrato, uso real e revisão. Um texto devolve o trabalho a ele. */
   private async revisarFim(x: Execucao): Promise<string | null> {
     const { t, ctx, signal } = x;
     if (signal.aborted) return null;
     // antes dos testes: ele vai mexer de novo, e rodá-los agora seria à toa
-    const antes = [...tirarAvisos(ctx, MUDAR_CONTRATO), ...(t.simplificar ? [] : [this.cobrarRespostas(x)])].filter(Boolean).join("\n\n");
+    const mudar = tirarAvisos(ctx, MUDAR_CONTRATO);
+    if (mudar.length) ctx.devolucoes.set(CONTRATO_A_PEDIDO, 1);
+    const antes = [...mudar, ...(t.simplificar ? [] : [this.cobrarRespostas(x)])].filter(Boolean).join("\n\n");
     if (antes) return antes;
     this.etapa(x, "conferir");
     const c = await this.conferencia.conferir(t.foto, ctx, signal);
@@ -1335,23 +1444,41 @@ export class Conversa {
       anotar("portão", c.portao);
       if (n <= TETOS.devolucoesDePortao) return `[Armes] ${c.portao}`;
     }
-    if (c.falha) {
-      anotar("testes", c.falha.texto);
-      if (t.simplificar) return null;
-      x.mesmaFalha = x.ultimaFalha === c.falha.assinatura;
-      x.ultimaFalha = c.falha.assinatura;
-      const regras = comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas);
-      if (x.mesmaFalha || t.contadores.correcoes >= regras.correcoes) return null;
+    // subiu para o Extra no meio, com a pasta já mudada: a porta da gravação não chegou a pedir
+    if (ctx.regras?.contrato && !t.contrato && !t.simplificar && (c.patch === undefined ? ctx.escreveu : c.patch.trim()) && !ctx.devolucoes.has("sem contrato")) {
+      ctx.devolucoes.set("sem contrato", 1);
+      return "[Armes, contrato] Falta o contrato do que você já fez: registre o que ficou pronto e como cada item é provado. O app confere em seguida.";
+    }
+    const cabeCorrecao = () => {
+      if (t.contadores.correcoes >= comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas).correcoes) return false;
       t.contadores.correcoes++;
       this.anotar(x);
-      return `[Armes, testes] ${c.falha.texto}`;
+      return true;
+    };
+    // a prova só roda com os testes passando: o Chefe vai mexer de novo
+    const prova = c.falha ? undefined : await this.conferencia.provas(t.foto, ctx, signal);
+    if (signal.aborted) return null;
+    this.mostrarContrato(x);
+    const falha = c.falha ?? prova;
+    if (falha) {
+      const qual = c.falha ? "testes" : "contrato";
+      anotar(qual, falha.texto);
+      if (t.simplificar) return null;
+      x.mesmaFalha = x.ultimaFalha === falha.assinatura;
+      x.ultimaFalha = falha.assinatura;
+      return !x.mesmaFalha && cabeCorrecao() ? `[Armes, ${qual}] ${falha.texto}` : null;
     }
     if (t.simplificar) {
       if (!ctx.houveRevisao) ctx.semRevisao = "você pediu para terminar mais simples";
       return null;
     }
     // com o portão aberto o trabalho não conclui, e o diff pode levar um segredo para outro modelo
-    return c.portao ? null : this.revisar(x, c.patch, c.testes);
+    if (c.portao) return null;
+    const uso = await this.usarDeVerdade(x, c.patch, c.testes);
+    if (signal.aborted) return null;
+    if (uso.falhou && !cabeCorrecao()) return null;
+    if (uso.volta) return uso.texto!;
+    return [uso.texto, await this.revisar(x, c.patch, c.testes)].filter(Boolean).join("\n\n") || null;
   }
 
   // ---------------------------------------------------------------- fim de uma execução
@@ -1389,6 +1516,7 @@ export class Conversa {
     t.diffHash = hashDoDiff(patch);
     if (x.avisado && t.foto && patch !== undefined) this.guardarPasta(t.foto, patch);
     if (this.suspensa && signal.aborted) return this.interromper(x, vivo);
+    this.fecharItensDeTela(x, patch);
     // Parar pode cair com o laço já terminado, no meio da conferência
     const parou = signal.aborted ? "usuario" : fim.parou;
     if (parou === "outro") t.motivo = fim.erro ? `não consegui terminar: ${clip(fim.erro, 300)}` : traduzirParada(fim.motivo);
@@ -1413,6 +1541,7 @@ export class Conversa {
     const acoes = t.estado === "esperando_resposta" ? [] : this.acoes(t);
     if (texto || t.recibo)
       this.h.mensagem({ id: (semResposta ? undefined : vivo.fechar()) ?? randomUUID(), from: "ai", ...(system ? { system: true } : {}), t: texto, trabalho: t.id, ...(t.recibo ? { recibo: t.recibo } : {}), ...(acoes.length ? { acoes } : {}) });
+    this.mostrarContrato(x);
     if (cartao) this.cartoes.abrirDoTrabalho(cartao, t.id);
   }
 
@@ -1433,7 +1562,8 @@ export class Conversa {
     if (t.simplificar || (t.estado !== "concluido" && t.estado !== "nao_concluido")) return undefined;
     const base = TABELA_NIVEIS[t.nivel];
     const { novas, semSaber } = compararTestes(t.ctx.testesDeAntes, conferido.testes ?? []);
-    const falhando = novas.length + semSaber.length > 0;
+    const semProva = !!t.contrato?.itens.some((i) => i.situacao === "não concluído");
+    const falhando = novas.length + semSaber.length > 0 || semProva;
     const daConta = limitesBatidos(t, base);
     // a mesma falha repetida encerra as correções antes de a cota acabar
     const batidos = LIMITES_DO_CARTAO.filter((l) => (l === "correcoes" ? falhando && (x.mesmaFalha || daConta.includes(l)) : daConta.includes(l)));
@@ -1442,16 +1572,16 @@ export class Conversa {
     // de novo, agora que se sabe o limite: é ele o motivo que o recibo dá
     t.recibo = this.recibo(x, patch, conferido);
     t.estado = "esperando_resposta";
-    return (t.cartao = this.cartaoDoLimite(t, batidos));
+    return (t.cartao = this.cartaoDoLimite(t, batidos, semProva && !novas.length && !semSaber.length));
   }
 
-  private cartaoDoLimite(t: TrabalhoSalvo, batidos: LimiteBatido[]): CartaoConversa {
+  private cartaoDoLimite(t: TrabalhoSalvo, batidos: LimiteBatido[], semProva: boolean): CartaoConversa {
     const r = comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas);
     const c = t.contadores;
     const acoes = this.acoes(t);
     const subir = acoes.find((a) => a.acao === "subir-nivel");
     const pronto = t.recibo?.estado === "concluido";
-    const frases = batidos.map((l) => LIMITE_EM_FRASE[l]({ ...r, correcoes: c.correcoes })).join("; ");
+    const frases = batidos.map((l) => LIMITE_EM_FRASE[l]({ ...r, correcoes: c.correcoes, contrato: semProva })).join("; ");
     const uso: Record<LimiteBatido, string> = {
       tempo: `${Math.round(c.tempoAtivoMs / 60_000)} de ${r.minutos} min`,
       turnos: `${c.turnos} de ${r.turnos}`,

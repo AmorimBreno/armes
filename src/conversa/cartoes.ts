@@ -5,7 +5,7 @@ import type { PapelBancada } from "../workbench/bancada.js";
 import type { Equipe } from "./equipe.js";
 import type { Especialista } from "./especialistas.js";
 import type { CaixaDeFerramentas } from "./ferramentas.js";
-import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type HostConversa } from "./tipos.js";
+import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type CartaoMcp, type HostConversa } from "./tipos.js";
 
 /** O que as classes da conversa recebem para falar umas com as outras. Fica aqui, e não em `tipos.ts`, para ele não importar classes. */
 export interface Nucleo {
@@ -30,11 +30,15 @@ export interface OpcoesWorkspace {
 /** Opções do cartão que libera os comandos da conferência, na ordem em que aparecem. */
 const CONFERENCIA = { sempre: "Sempre neste projeto", vez: "Só desta vez", nao: "Não" } as const;
 
+/** Opções do cartão que liga um servidor MCP: a primeira é a que liga, e a tela conta com isso. */
+export const OPCOES_MCP = ["Ligar", "Não ligar"] as const;
+
 interface CartaoAberto {
   /** `limite`: o cartão de um trabalho que parou num limite; a escolha é uma das ações dele */
-  tipo: "permissao" | "especialista" | "principal" | "limite";
+  tipo: "permissao" | "especialista" | "principal" | "limite" | "mcp";
   q: string;
-  resolver(r: { escolha: string; texto: string }): void;
+  /** `marcados`: as linhas que a pessoa deixou ligadas no cartão, quando ele tem uma lista */
+  resolver(r: { escolha: string; texto: string; marcados?: string[] }): void;
   /** trabalho que espera por este cartão com a execução já encerrada */
   trabalho?: string;
 }
@@ -79,7 +83,7 @@ export class Cartoes {
   }
 
   /** Resposta a um cartão aberto pela conversa. Devolve false se o cartão não é desta conversa. */
-  responder(id: string, escolhas: string[], texto: string): boolean {
+  responder(id: string, escolhas: string[], texto: string, marcados?: string[]): boolean {
     const c = this.abertos.get(id);
     if (!c) return false;
     if (c.tipo === "limite") {
@@ -92,7 +96,7 @@ export class Cartoes {
     const escolha = escolhas[0] ?? "";
     // só texto escrito: fecha como "Outra resposta" e guarda o que a pessoa escreveu (a tela mostra entre aspas)
     this.h.fecharCartao(id, escolha || (texto ? "Outra resposta" : "—"), undefined, texto || undefined);
-    c.resolver({ escolha, texto });
+    c.resolver({ escolha, texto, ...(marcados ? { marcados } : {}) });
     return true;
   }
 
@@ -147,14 +151,14 @@ export class Cartoes {
 
   /**
    * Um cartão só para todos os comandos que conferem o trabalho. `scripts`: o que cada um roda no package.json. `mudou`: o usuário já
-   * tinha liberado neste trabalho, e o que eles fazem não é mais o mesmo. Sem resposta a tempo é "não"; `parado` não é resposta.
+   * tinha liberado neste trabalho, e o que eles fazem não é mais o mesmo. `provas`: são os do contrato, e não os do projeto. Sem resposta a tempo é "não"; `parado` não é resposta.
    */
-  pedirConferencia(comandos: readonly string[], scripts: readonly [string, string][], o: { mudou: boolean; sempre: boolean }, signal: AbortSignal): Promise<keyof typeof CONFERENCIA | "parado"> {
+  pedirConferencia(comandos: readonly string[], scripts: readonly [string, string][], o: { mudou: boolean; sempre: boolean; provas?: boolean }, signal: AbortSignal): Promise<keyof typeof CONFERENCIA | "parado"> {
     const id = `conf-${randomUUID()}`;
-    const pergunta = "Para conferir o trabalho, posso rodar estes comandos do projeto?";
+    const pergunta = o.provas ? "Para conferir o que foi combinado, posso rodar os comandos do contrato?" : "Para conferir o trabalho, posso rodar estes comandos do projeto?";
     // os comandos vão também em `q`, porque a tela mostra só ela enquanto o cartão está aberto
     const q = `${pergunta} ${comandos.join(" · ")}`;
-    const porque = o.mudou ? "o que estes comandos fazem mudou durante o trabalho, por isso pergunto de novo" : "rodo antes e depois da mudança, para saber o que já falhava";
+    const porque = o.mudou ? "o que estes comandos fazem mudou durante o trabalho, por isso pergunto de novo" : o.provas ? "são as provas que o Chefe escreveu para cada item" : "rodo antes e depois da mudança, para saber o que já falhava";
     const texto = [q, comandos.map((c) => `- \`${c}\``).join("\n"), scripts.length ? `No package.json:\n${scripts.map(([nome, faz]) => `- ${nome}: \`${clip(faz, 200)}\``).join("\n")}` : "", `(${porque})`].filter(Boolean).join("\n\n");
     const acabou = this.esperar();
     return new Promise((resolver) => {
@@ -176,6 +180,34 @@ export class Cartoes {
       signal.addEventListener("abort", parou, { once: true });
       // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
       if (signal.aborted) parou();
+    });
+  }
+
+  /** O Chefe pediu um servidor MCP: as ferramentas que a pessoa deixou marcadas, ou `undefined` quando ela não quis, parou ou não respondeu. */
+  pedirMcp(c: CartaoMcp, signal?: AbortSignal): Promise<string[] | undefined> {
+    const id = `mcp-${randomUUID()}`;
+    const q = `Ligar o servidor ${c.nome}?`;
+    const acabou = this.esperar();
+    return new Promise((resolver) => {
+      const ok = (r: string[] | undefined) => {
+        clearTimeout(prazo);
+        signal?.removeEventListener("abort", parou);
+        acabou();
+        resolver(r);
+      };
+      const fim = (escolha: string, nota?: string) => {
+        if (!this.abertos.delete(id)) return;
+        this.h.fecharCartao(id, escolha, nota);
+        ok(undefined);
+      };
+      const parou = () => fim("parado");
+      const prazo = setTimeout(() => fim(OPCOES_MCP[1], "sem resposta a tempo: não liguei"), this.h.askTimeoutMs ?? DEFAULT_ASK_TIMEOUT_MS);
+      this.abertos.set(id, { tipo: "mcp", q, resolver: ({ escolha, marcados }) => ok(escolha === OPCOES_MCP[0] && marcados?.length ? marcados : undefined) });
+      const texto = `Preciso do servidor ${c.nome} para continuar. Nada roda antes do seu ok.`;
+      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...OPCOES_MCP], kind: "mcp", texto, mcp: c } });
+      signal?.addEventListener("abort", parou, { once: true });
+      // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
+      if (signal?.aborted) parou();
     });
   }
 

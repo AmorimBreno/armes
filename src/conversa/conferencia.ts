@@ -7,8 +7,9 @@ import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import type { Nucleo } from "./cartoes.js";
+import { rodarProvas, semConferir } from "./contrato.js";
 import { assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, type FalhaDeTeste } from "./sinais.js";
-import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste } from "./tipos.js";
+import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste, type TrabalhoSalvo } from "./tipos.js";
 
 /** marca de "conferido sem foto" em MsgCtx.conferido */
 const SEM_FOTO = "sem foto";
@@ -117,6 +118,8 @@ interface Rodado extends ResultadoDeTeste {
   saida: string;
 }
 
+const chaveDoContrato = (t: TrabalhoSalvo) => `${t.id} v${t.contrato?.versao}`;
+
 const citar = (f: FalhaDeTeste) => {
   const n = nomesDosTestes(f);
   return n.length ? n.slice(0, 10).map((x) => `“${clip(x, 120)}”`).join(", ") : `\`${f.comando}\``;
@@ -131,6 +134,8 @@ export class Conferencia {
    * novo. Impressão diferente da guardada = um comando mudou no meio do trabalho.
    */
   private liberadosNo = new Map<string, string>();
+  /** o contrato cujas provas rodaram depois da última conferência; ausente = a pasta mudou, ou elas ainda não rodaram */
+  private provado?: string;
 
   constructor(private n: Nucleo) {
     this.h = n.h;
@@ -157,6 +162,7 @@ export class Conferencia {
     ctx.pendencias = [];
     ctx.conferido = undefined;
     this.ultima = {};
+    this.provado = undefined;
     const patch = snapshot ? await this.h.diff(snapshot) : undefined;
     if (patch === undefined ? !ctx.escreveu : !patch.trim()) {
       ctx.conferido = patch ?? SEM_FOTO;
@@ -186,12 +192,49 @@ export class Conferencia {
   }
 
   /**
+   * As provas por comando do contrato, sempre depois de `conferir`: o teste que acabou de rodar não roda de novo. A situação de cada
+   * item fica no contrato; volta só o que falhou neste trabalho.
+   */
+  async provas(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal): Promise<{ texto: string; assinatura: string } | undefined> {
+    const t = ctx.trabalho;
+    if (!t?.contrato || signal.aborted) return undefined;
+    const { contrato } = t;
+    const jaRodados = this.ultima.testes ?? [];
+    const comandos = [...new Set(contrato.itens.flatMap((i) => (i.prova.tipo === "comando" ? [i.prova.comando] : [])))].filter((c) => !jaRodados.some((r) => r.comando === c && r.situacao !== "nao-rodou"));
+    if (comandos.some((c) => !ctx.recusados.has(c))) this.h.evento({ type: "narration", text: "Rodo os comandos que provam o que foi combinado." });
+    const liberados = await this.liberar(comandos, ctx, signal, { provas: true });
+    const ws = this.n.workspace(signal, { nome: "Armes (conferência)" }, { liberados });
+    const r = await rodarProvas(contrato, ws, signal, { recusados: ctx.recusados, jaRodados, limiteMs: PRAZO_MS, ...(t.ctx.testesDeAntes ? { antes: t.ctx.testesDeAntes } : {}) });
+    // parado no meio: o que já estava conferido fica por conta de `fecharConferencias`
+    if (signal.aborted) return undefined;
+    t.contrato = r.contrato;
+    this.provado = chaveDoContrato(t);
+    // uma prova pode gravar arquivo, como um teste
+    if (comandos.length && ctx.conferido !== undefined) ctx.conferido = (snapshot ? await this.h.diff(snapshot) : undefined) ?? ctx.conferido;
+    if (!r.falhas.length) return undefined;
+    const porComando = [...new Map(r.falhas.map((f) => [f.comando, f])).values()];
+    for (const f of porComando) ctx.pendencias.push(`Prova do contrato falhando: \`${f.comando}\`.`);
+    const itens = r.falhas.map((f) => `- ${f.id}: ${contrato.itens.find((i) => i.id === f.id)!.comportamento}`);
+    const saidas = porComando.slice(0, 3).map((f) => `\`${f.comando}\`:\n${f.saida.slice(-1500)}`);
+    return {
+      texto: [`O que foi combinado ainda não funciona. Itens do contrato que falharam:\n${itens.join("\n")}`, ...saidas, "Corrija a causa. Trocar a prova por outra mais fraca não resolve: o recibo diz ao usuário que ela mudou."].join("\n\n"),
+      assinatura: JSON.stringify(porComando.map((f) => [f.comando, f.assinatura])),
+    };
+  }
+
+  /**
    * O laço pode sair sem passar pelas conferências (teto, pergunta, erro, Parar): confere o que faltou e devolve o que
    * ficou em aberto. Parado pelo usuário, não roda comandos nem chama modelo.
    */
   async fecharConferencias(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { parado?: boolean; perguntou?: boolean; antesDoFim?: boolean }): Promise<Conferido & { notas: string[] }> {
     const atual = snapshot ? await this.h.diff(snapshot) : undefined;
     if (ctx.conferido !== (atual ?? SEM_FOTO)) await this.conferir(snapshot, ctx, signal, { semComandos: !!o.parado });
+    const t = ctx.trabalho;
+    // com uma pergunta aberta o trabalho ainda vai mudar: as provas ficam para o fim dele
+    if (t?.contrato && !o.perguntou && this.provado !== chaveDoContrato(t)) {
+      if (!o.parado) await this.provas(snapshot, ctx, signal);
+      if (this.provado !== chaveDoContrato(t)) t.contrato = semConferir(t.contrato, "comando", (i) => (i.situacao ? "Algo mudou depois da conferência, e o comando não rodou de novo." : "Você parou antes de o comando rodar."));
+    }
     const mudou = atual === undefined ? ctx.escreveu : !!atual.trim();
     return { ...this.ultima, notas: [...ctx.pendencias, ...(pedeRevisao(ctx) ? this.notasDaRevisao(ctx, signal, mudou, o) : [])] };
   }
@@ -269,17 +312,18 @@ export class Conferencia {
   /**
    * Os comandos que a política manda perguntar e o usuário liberou, com um cartão só para todos. Os que ele não quis entram em
    * `ctx.recusados`: neste trabalho não se pergunta de novo. Sem `compararTestes`, cada comando pede a permissão dele ao rodar.
+   * As provas do contrato (`provas`) têm o ok delas, que só vale neste trabalho: o "sempre" é dos comandos do projeto.
    */
-  private async liberar(comandos: readonly string[], ctx: MsgCtx, signal: AbortSignal): Promise<string[]> {
+  private async liberar(comandos: readonly string[], ctx: MsgCtx, signal: AbortSignal, o: { provas?: boolean } = {}): Promise<string[]> {
     if (!this.h.compararTestes) return [];
     const dir = this.h.dir();
     const pedem = comandos.filter((c) => !ctx.recusados.has(c) && this.decisao(c) === "ask");
     if (!pedem.length) return [];
     const impressao = impressaoDosComandos(dir, pedem);
-    const trabalho = ctx.trabalho?.id ?? ctx.id;
+    const trabalho = `${ctx.trabalho?.id ?? ctx.id}${o.provas ? " provas" : ""}`;
     const antes = this.liberadosNo.get(trabalho);
     if (antes !== impressao && !this.h.conferenciaLiberada?.(impressao)) {
-      const r = await this.n.cartoes.pedirConferencia(pedem, scriptsDosComandos(dir, pedem), { mudou: antes !== undefined, sempre: !!this.h.liberarConferencia }, signal);
+      const r = await this.n.cartoes.pedirConferencia(pedem, scriptsDosComandos(dir, pedem), { mudou: antes !== undefined, sempre: !o.provas && !!this.h.liberarConferencia, ...(o.provas ? { provas: true } : {}) }, signal);
       if (r === "nao") for (const c of pedem) ctx.recusados.add(c);
       if (r === "nao" || r === "parado") return [];
       if (r === "sempre") this.h.liberarConferencia?.(impressao);

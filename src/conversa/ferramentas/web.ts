@@ -4,7 +4,7 @@ import { request as pedirHttps } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import type { CapacidadesWeb, CtxFerramenta, FerramentaDaConversa } from "../tipos.js";
+import type { CapacidadesWeb, CtxFerramenta, FerramentaDaConversa, HostConversa } from "../tipos.js";
 import { TOOL_WEB_BUSCAR, TOOL_WEB_LER } from "./descricoes.js";
 
 /**
@@ -366,6 +366,9 @@ export async function liberarDominio(ferramenta: string, url: string, ctx: CtxFe
   else if (r.by === "human") recusados.set(ctx.dominios, negados.add(dominio));
   return r.ok ? undefined : (r.erro ?? "erro: endereço não liberado");
 }
+
+/** O gasto de uma busca, para a tela de Medições: ela não é turno do modelo do agente, e o provedor informa o custo. */
+export const gastoDaBusca = (agente: string, papel: string, custoUsd: number): Parameters<HostConversa["custo"]>[0] => ({ agente, papel, modelo: "busca na web", input: 0, output: 0, custoUsd, turnos: 0, fonte: "provider" });
 
 /** `aoGastar`: a busca é paga; o mês já a conta, e quem chama soma no custo do agente que buscou. */
 export function ferramentasDaWeb(web: CapacidadesWeb, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {

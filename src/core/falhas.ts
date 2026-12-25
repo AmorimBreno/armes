@@ -106,7 +106,7 @@ export function explicarFalha(motivo: string): Falha {
   let m = /^limite de (\d+) iterações$/.exec(resto);
   if (m) return { ...base, tipo: "limite-chamadas", titulo: "Chegou ao limite de chamadas ao modelo", causa: `Esta execução já usou as ${m[1]} chamadas ao modelo permitidas e parou para não gastar além do combinado.`, acao: "Peça de novo para continuar de onde parou. O limite fica no bloco stop do armes.config.yaml." };
   m = /^orçamento de US\$ ([\d.,]+) esgotado$/.exec(resto);
-  if (m) return { ...base, tipo: "orcamento", titulo: "Chegou ao teto de gasto da execução", causa: `Esta execução já gastou os US$ ${m[1]} permitidos.`, acao: "Peça de novo para continuar, ou suba o teto por execução em Configurações." };
+  if (m) return { ...base, tipo: "orcamento", titulo: "Chegou ao teto de gasto da execução", causa: `Esta execução já gastou os US$ ${m[1].replace(".", ",")} permitidos.`, acao: "Peça de novo para continuar, ou suba o teto por execução em Configurações." };
   m = /^limite de (\d+)s de tempo ativo$/.exec(resto);
   if (m) {
     const s = Number(m[1]);

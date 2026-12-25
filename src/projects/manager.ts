@@ -5,6 +5,7 @@ import { AUTONOMOUS_POLICY, type AuditLog } from "../agent/permissions.js";
 import { MAX_BASH_TIMEOUT_MS, Workspace } from "../agent/tools.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { limitesDaBancada, limitesDoChat } from "../core/config.js";
+import { emDolares } from "../core/dinheiro.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
 import type { ContaDoMes, UsoDoMes } from "../core/conta-mes.js";
 import type { Llm } from "../core/llm.js";
@@ -221,8 +222,6 @@ export const slugify = (t: string) =>
     .replace(/^-+|-+$/g, "");
 
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
-/** Dólares com a precisão que o valor pede (teto de 0.001 não vira "US$ 0.00"). */
-export const fmtUsd = (n: number) => `US$ ${n >= 0.01 || n === 0 ? n.toFixed(2) : String(Number(n.toFixed(6)))}`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 /** " Li o seu resumo: “…”." sem ponto dobrado quando o resumo já termina em pontuação. */
 const citaResumo = (summary: string) => {
@@ -1371,12 +1370,14 @@ export class ProjectManager {
       if (patch.summary.length > MAX_SUMMARY) throw new ProjectError(`resumo longo demais (máximo ${MAX_SUMMARY} caracteres)`);
       r.summary = patch.summary.trim();
     }
+    let saiuDaConversa = false;
     if (patch.modo !== undefined) {
       if (patch.modo !== "bancadas" && patch.modo !== "conversa") throw new ProjectError("modo inválido: use conversa ou bancadas");
       if (patch.modo !== (r.modo ?? "bancadas")) {
         const live = this.lives.get(id);
         const ocupado = this.conversas.ocupada(id) || [live?.chat, ...(live ? live.benches.values() : [])].some((h) => h?.session.isBusy);
         if (ocupado) throw new ProjectError("o projeto está trabalhando: pare antes de trocar o modo do chat", 409);
+        saiuDaConversa = r.modo === "conversa";
         r.modo = patch.modo;
       }
     }
@@ -1388,6 +1389,8 @@ export class ProjectManager {
     }
     r.updatedAt = this.now();
     this.o.projects.updateProject(r);
+    // processos e servidores MCP do chat simples ficariam abertos sem ninguém para usá-los; sem esperar, como ao arquivar
+    if (saiuDaConversa) void this.conversas.fechar(id);
     this.touch(id, true);
     return this.view(id);
   }
@@ -2882,7 +2885,7 @@ export class ProjectManager {
 
   private avisar80(u: UsoDoMes, projeto?: string): boolean {
     const simulado = u.simulado ? " (gasto simulado do modo demonstração)" : "";
-    const valores = `${fmtUsd(u.gastoUsd)} de ${fmtUsd(u.limiteUsd)}${simulado}`;
+    const valores = `${emDolares(u.gastoUsd)} de ${emDolares(u.limiteUsd)}${simulado}`;
     const t = u.atingido
       ? `O limite do mês acabou: ${valores}. Nada novo começa até o mês virar ou você aumentar o limite em Configurações > Modelos.`
       : `Você já usou ${Math.floor((u.gastoUsd / u.limiteUsd) * 100 + 1e-6)}% do limite do mês: ${valores}. Quando ele acabar, nada novo começa até o mês virar ou você aumentar o limite em Configurações > Modelos.`;
@@ -2899,7 +2902,7 @@ export class ProjectManager {
   private checarTetoDoProjeto(r: ProjectRow) {
     const cap = this.o.ajustes?.limites().projetoUsd;
     if (cap !== undefined && this.cost(r).total >= cap)
-      throw new ProjectError(`o projeto chegou ao teto de gasto (${fmtUsd(cap)}): aumente ou tire o teto em Configurações > Modelos`, 409);
+      throw new ProjectError(`o projeto chegou ao teto de gasto (${emDolares(cap)}): aumente ou tire o teto em Configurações > Modelos`, 409);
   }
 
   /** O menu inicial ("Por onde você quer começar?") fecha no primeiro uso do chat ou quando o projeto avança. */
@@ -4367,7 +4370,7 @@ export class ProjectManager {
         stopKind: kind,
         stopReason: run.stopReason,
         ...(motivo ? { motivo } : {}),
-        custo: fmtUsd(run.totalUsd),
+        custo: emDolares(run.totalUsd),
         arquivos: b.files,
       });
       const errCard = validarCartao(c.ask);

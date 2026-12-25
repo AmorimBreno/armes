@@ -22,7 +22,10 @@ import { semEstado } from "./prompt.js";
  * - `[demo:achado:grave]`, `[demo:achado:importante]`, `[demo:achado:menor]` fazem o revisor relatar um defeito no primeiro
  *   arquivo do diff; o Chefe aceita e conserta, e a releitura não acha mais nada;
  * - `[demo:recusa]` faz o Chefe recusar, com motivo, o que o revisor apontou;
- * - `[demo:revisor-mudo]` faz o revisor encerrar sem relatar.
+ * - `[demo:revisor-mudo]` faz o revisor encerrar sem relatar;
+ * - `[demo:sem-contrato]` faz o Chefe do Extra tentar gravar antes de registrar o contrato;
+ * - `[demo:mente-tela]` faz o revisor de fluxo dizer que viu tudo sem capturar nenhuma tela;
+ * - `[demo:mcp:id]` faz o Chefe pedir o servidor MCP com aquele id.
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -122,6 +125,14 @@ function roteiroDasMarcas(ctx: Context, { pedido, chamadas, ultimoLembrete }: Pa
     }
     return /^erro/.test(g.resultado) ? `Não gravei ${arq}: ${g.resultado.replace(/^erro:\s*/, "")}.` : `Feito: gravei \`${arq}\`.`;
   }
+  const servidor = /\[demo:mcp:([a-z0-9-]+)\]/.exec(pedido)?.[1];
+  if (servidor) {
+    if (!ctx.tools?.some((t) => t.name === "pedir_mcp")) return "Nesta instalação não há servidor MCP para pedir.";
+    const [p] = feitas("pedir_mcp");
+    if (!p) return [fauxText("Preciso de uma ferramenta de fora."), fauxToolCall("pedir_mcp", { servidor, motivo: "Para mostrar o cartão no modo demo." })];
+    const dele = (ctx.tools ?? []).filter((t) => t.name === `mcp__${servidor}` || t.name.startsWith(`mcp__${servidor}__`)).length;
+    return /^ok/.test(p.resultado) ? `O servidor ${servidor} está ligado. Ferramentas dele na minha lista: ${dele}.` : p.resultado.replace(/^erro:\s*/, "");
+  }
   return undefined;
 }
 
@@ -133,15 +144,41 @@ function resumoDoDemo(pedido: string): string | undefined {
   return `Resumo do modo demo. O que o usuário pediu:\n${pedidos.map((t) => `- ${t.slice(0, 200)}`).join("\n") || "- nada ainda"}`;
 }
 
-/** O nível em que o Chefe está, pelo último estado que o app disse a ele. Do Alto para cima a mudança do demo é código, senão ninguém revisaria. */
-const comRevisor = (ctx: Context) => {
+/** O nível em que o Chefe está, pelo último estado que o app disse a ele. */
+const nivelDoChefe = (ctx: Context): string | undefined => {
   for (let i = ctx.messages.length - 1; i >= 0; i--) {
     const m = ctx.messages[i];
     const nivel = m.role === "user" ? /<estado_do_armes>[\s\S]*?^Nível (\S+?):/m.exec(textOf(m))?.[1] : undefined;
-    if (nivel) return /^(Alto|Extra|Máximo)$/.test(nivel);
+    if (nivel) return nivel;
   }
-  return false;
+  return undefined;
 };
+/** Do Alto para cima a mudança do demo é código, senão ninguém revisaria. */
+const comRevisor = (ctx: Context) => /^(Alto|Extra|Máximo)$/.test(nivelDoChefe(ctx) ?? "");
+
+/** O arquivo que o Chefe do demo grava num pedido comum. */
+const arquivoDoPedido = (ctx: Context, pedido: string) => (/\[demo:only\]/.test(pedido) ? `test/${slug(pedido)}.test.ts` : `demo/${slug(pedido)}.${comRevisor(ctx) ? "mjs" : "md"}`);
+
+/** No Extra, o contrato vem antes de gravar: três itens, dois provados por comando e um na tela. */
+function combinar(ctx: Context, { pedido, chamadas, ultimoLembrete }: Passado): Reply | undefined {
+  if (nivelDoChefe(ctx) !== "Extra" || !ctx.tools?.some((t) => t.name === "contrato") || /^Resposta à pergunta/i.test(pedido)) return undefined;
+  const deMarca = /\[delegar:|\[demo:(?:quebra|grava-bash|segundo-plano|rede|junto)/.test(pedido);
+  if (!deMarca && !ACAO.test(pedido)) return undefined;
+  const feitos = chamadas.filter((c) => c.name === "contrato");
+  const mudar = feitos.length === 1 && /^\[Armes, mudar o contrato\]/.test(ultimoLembrete ?? "");
+  if (feitos.length && !mudar) return undefined;
+  if (/\[demo:sem-contrato\]/.test(pedido) && !chamadas.some((c) => /registre o contrato/.test(c.resultado))) return undefined;
+  const arq = arquivoDoPedido(ctx, pedido);
+  const provas = deMarca || !arq.endsWith(".mjs") ? ["test -d .", "test -r ."] : [`test -f ${arq}`, `node --check ${arq}`];
+  const item = (comportamento: string, prova: Record<string, string>) => ({ comportamento, prova });
+  const itens = [
+    item("O que você pediu está na pasta do projeto", { tipo: "comando", comando: provas[0] }),
+    item("O que foi gravado abre sem erro", { tipo: "comando", comando: provas[1] }),
+    item("Quem abre a página vê o que foi pedido", { tipo: "tela", passos: "Abrir a página e ler o texto" }),
+    ...(mudar ? [item("O que você pediu ao mudar o contrato", { tipo: "manual", como: "Leia o que foi gravado" })] : []),
+  ];
+  return [fauxText(mudar ? "Atualizo o combinado." : "Registro o que vou entregar."), fauxToolCall("contrato", { itens, fora: ["Publicar o projeto"], equipe: [] })];
+}
 
 /** O que o Chefe do demo faz com os achados da revisão: aceita e conserta, ou recusa com motivo. */
 function responderRevisao({ pedido, chamadas, ultimoLembrete }: Passado): Reply | undefined {
@@ -175,6 +212,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
 
   const revisao = responderRevisao(p);
   if (revisao) return revisao;
+
+  const contrato = combinar(ctx, p);
+  if (contrato) return contrato;
 
   const marcado = roteiroDasMarcas(ctx, p);
   if (marcado) return marcado;
@@ -217,8 +257,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
   if (ACAO.test(pedido) && ferramentas.has("write_file")) {
     const comOnly = /\[demo:only\]/.test(pedido);
     const codigo = comRevisor(ctx);
-    const arq = comOnly ? `test/${slug(pedido)}.test.ts` : `demo/${slug(pedido)}.${codigo ? "mjs" : "md"}`;
-    const gravou = feitas("write_file").length + feitas("edit_file").length;
+    const arq = arquivoDoPedido(ctx, pedido);
+    // recusada por falta de contrato, a gravação não aconteceu: ele registra e grava
+    const gravou = feitas("write_file").filter((c) => !/registre o contrato/.test(c.resultado)).length + feitas("edit_file").length;
     if (ultimoLembrete && /^\[Armes\][^\n]*(integridade|\.only)/i.test(ultimoLembrete) && comOnly && feitas("edit_file").length === 0) {
       return [fauxText("Tiro o `.only` que barrava o resto dos testes."), fauxToolCall("edit_file", { path: arq, old: "it.only(", new: "it(" })];
     }
@@ -229,7 +270,7 @@ export function roteiroPrincipal(ctx: Context): Reply {
       return [fauxText(`Gravo \`${arq}\`.`), fauxToolCall("write_file", { path: arq, content: conteudo })];
     }
     // gravação negada: diz que não gravou em vez de dar como feito (sem crase: o arquivo não existe para virar link)
-    const negada = [...feitas("write_file"), ...feitas("edit_file")].find((c) => /^erro/.test(c.resultado));
+    const negada = [...feitas("write_file"), ...feitas("edit_file")].findLast((c) => /^erro/.test(c.resultado));
     if (negada && !feitas("write_file").some((c) => /^ok/.test(c.resultado))) {
       if (/desativad|somente leitura|só leitura/i.test(negada.resultado)) return `Não consegui gravar ${arq}: a pasta está em modo somente leitura, então nada foi gravado.`;
       if (/requer aprovação/i.test(negada.resultado)) return `Não gravei ${arq}: a gravação não foi aprovada.`;
@@ -256,6 +297,17 @@ const pastaDe = (padrao: string) => padrao.replace(/\*\*?.*$/, "").replace(/\/+$
 /** Primeiro arquivo de texto na raiz, na saída de `list_dir`. */
 const arquivoNaRaiz = (listagem: string) => /^(\S.*\.(?:md|txt|json|[cm]?[jt]sx?|html|css|ya?ml)) \(\d+b\)$/m.exec(listagem)?.[1];
 
+/** Quem usa as telas do contrato: uma captura, e o relato do que ela mostrou. */
+function roteiroDoFluxo(pedido: string, p: Passado): Reply {
+  const itens = [...pedido.matchAll(/^- (C\d+): .*Prova: na tela(?: (\S+))?:/gm)];
+  const mente = /\[demo:mente-tela\]/.test(pedido);
+  const url = itens[0]?.[2] ?? "http://localhost:3000/";
+  const capturas = p.chamadas.filter((c) => c.name === "capturar_tela");
+  if (!mente && !capturas.length) return [fauxText("Abro a tela combinada."), fauxToolCall("capturar_tela", { url: url.startsWith("/") ? `http://localhost:3000${url}` : url })];
+  const viu = mente || !/^erro/.test(capturas[0].resultado);
+  return [fauxText(viu ? "Vi as telas, e está tudo certo." : "Não consegui abrir a tela."), fauxToolCall("relatar_revisao", { estado: viu ? "ok" : "parcial", achados: [], nao_conferido: viu ? [] : itens.map((i) => `${i[1]}: a página não abriu.`) })];
+}
+
 /** Quem revisa a pedido do app: lê a pasta e encerra com `relatar_revisao`. */
 function roteiroDoRevisor(agente: string, pedido: string, p: Passado, ferramentas: ReadonlySet<string>): Reply {
   if (!p.chamadas.length && ferramentas.has("list_dir")) return [fauxText("Leio a mudança."), fauxToolCall("list_dir", { path: "." })];
@@ -279,6 +331,7 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
 
   if (/\[demo:lento\]/.test(pedido) && !p.chamadas.length) return [fauxText(`Leio tudo com calma. ${"Ainda lendo. ".repeat(250)}`), fauxToolCall("list_dir", { path: "." })];
 
+  if (ferramentas.has("relatar_revisao") && agente === "revisor-fluxo") return roteiroDoFluxo(pedido, p);
   if (ferramentas.has("relatar_revisao")) return roteiroDoRevisor(agente, pedido, p, ferramentas);
 
   // conversa direta: pergunta primeiro

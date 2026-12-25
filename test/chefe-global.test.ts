@@ -127,7 +127,7 @@ test("chat global em demo: lista os projetos, consulta o chefe pelo resumo e res
 
   m.global.send("Quanto já gastei?");
   await idle(m);
-  assert.match(m.global.messages().at(-1)!.t, /Custo real total: US\$ 0\.00/);
+  assert.match(m.global.messages().at(-1)!.t, /Custo real total: US\$ 0,00/);
 
   // ferramenta direta: consultar_chefe de projeto inexistente
   const tools = new Map(m.global.ferramentas().map((f) => [f.nome, f]));

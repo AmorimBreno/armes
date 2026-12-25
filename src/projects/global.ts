@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { emDolares } from "../core/dinheiro.js";
 import type { Llm } from "../core/llm.js";
 import { LlmAbortError } from "../core/llm.js";
 import { PROJECT_SESSION_PREFIX, type Store } from "../core/store.js";
@@ -99,7 +100,6 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd
 /** `texto` contém `palavra` inteira (sem letra ou número colado antes ou depois), já normalizados. */
 const temPalavra = (texto: string, palavra: string) =>
   !!palavra && new RegExp(`(^|[^a-z0-9])${palavra.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texto);
-const usd = (n: number) => `US$ ${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
 const pendTxt = (n: number) => (n ? `; ${n} ${n === 1 ? "pendência" : "pendências"}` : "");
 /** Estado de um projeto em uma linha: chat simples pelo chat (ocupado ou parado, tarefas); bancadas pelas bancadas. */
@@ -283,13 +283,13 @@ export class GlobalChat {
   private textoDaLista(comId = true): string {
     const c = this.p.cartao().filter((x) => !x.arquivado);
     if (!c.length) return "Nenhum projeto ainda.";
-    return c.map((x) => `- ${comId ? `${x.nome} (${x.id})` : x.nome}: ${linhaDeEstado(x)}; ${usd(x.custo)}.`).join("\n");
+    return c.map((x) => `- ${comId ? `${x.nome} (${x.id})` : x.nome}: ${linhaDeEstado(x)}; ${emDolares(x.custo)}.`).join("\n");
   }
 
   private textoDosCustos(): string {
     const u = this.p.usage();
-    const linhas = u.projects.filter((x) => !x.archived || x.total > 0).map((x) => `- ${x.name}: ${usd(x.total)}`);
-    return [`Custo real total: ${usd(u.total)}.`, ...linhas, `- Chat global: ${usd(u.global)}`, ...(u.nucleo ? [`- Sessão principal (fora dos projetos): ${usd(u.nucleo)}`] : [])].join("\n");
+    const linhas = u.projects.filter((x) => !x.archived || x.total > 0).map((x) => `- ${x.name}: ${emDolares(x.total)}`);
+    return [`Custo real total: ${emDolares(u.total)}.`, ...linhas, `- Chat global: ${emDolares(u.global)}`, ...(u.nucleo ? [`- Sessão principal (fora dos projetos): ${emDolares(u.nucleo)}`] : [])].join("\n");
   }
 
   private async consultarChefe(ref: unknown, pergunta: string): Promise<string> {

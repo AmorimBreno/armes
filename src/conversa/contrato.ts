@@ -268,6 +268,15 @@ export function aplicarUsoReal(contrato: Contrato, relato: Pick<ResultadoRevisao
   return { ...contrato, itens: itens.map(({ detalhe, ...i }) => (detalhe ? { ...i, detalhe } : i)) };
 }
 
+/** Itens deste tipo que ninguém conferiu, ou que alguém mexeu depois de conferir: `porque` devolve o motivo, e sem ele o item fica como está. */
+export function semConferir(contrato: Contrato, tipo: ProvaContrato["tipo"], porque: (i: ItemContrato) => string | undefined): Contrato {
+  const itens = contrato.itens.map((i) => {
+    const motivo = i.prova.tipo === tipo && (!i.situacao || i.situacao.startsWith("conferido")) ? porque(i) : undefined;
+    return motivo ? marcar(i, "não conferido", motivo) : i;
+  });
+  return { ...contrato, itens };
+}
+
 // ---------------------------------------------------------------- recibo
 
 /** Um item de recibo por item do contrato. Sem situação, ninguém conferiu, e o detalhe diz por quê. */

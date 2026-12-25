@@ -110,11 +110,10 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
 };
 
 /** Só estes podem ser escolhidos. Cada onda acrescenta os que ficaram de pé. */
-export const NIVEIS_PRONTOS: readonly Nivel[] = ["baixo", "medio", "alto"];
+export const NIVEIS_PRONTOS: readonly Nivel[] = ["baixo", "medio", "alto", "extra"];
 
 /** por que um nível ainda não pode ser escolhido (vai para a tela) */
 export const FALTA_NO_NIVEL: Partial<Record<Nivel, string>> = {
-  extra: "Ainda não está pronto nesta versão: falta o contrato com o que será conferido.",
   maximo: "Ainda não está pronto nesta versão: falta o plano aprovado antes de começar.",
 };
 

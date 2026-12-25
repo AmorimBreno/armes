@@ -357,7 +357,7 @@ test("80% pelo chat global: uma mensagem nele e uma em cada projeto aberto, uma 
   mes.registrar({ usd: 0.2, agente: "Chat global", modelo: "x" });
   mes.registrar({ usd: 0.2, agente: "Chat global", modelo: "x" });
   assert.deepEqual([avisos("$global").length, avisos(aberto).length, avisos(fechado).length], [1, 1, 0]);
-  assert.match(avisos(aberto)[0].t, /81% do limite do mês: US\$ 8\.10 de US\$ 10\.00 \(gasto simulado/);
+  assert.match(avisos(aberto)[0].t, /81% do limite do mês: US\$ 8,10 de US\$ 10,00 \(gasto simulado/);
   assert.equal(avisos(aberto)[0].system, true);
   await m.close();
 });

@@ -1,9 +1,10 @@
+import { emDolares } from "../core/dinheiro.js";
 import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import { itensDoRecibo } from "./contrato.js";
 import { TABELA_NIVEIS } from "./niveis.js";
-import { faltaResponder, gravesAbertos } from "./revisao.js";
+import { faltaResponder, gravesAbertos, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, nomesDosTestes, SEM_TESTES, soTextoEstiloDocs, tocaTela, type AreaSensivel, type FalhaDeTeste } from "./sinais.js";
 import { clip, type ItemRecibo, type LimiteBatido, type Recibo, type ResultadoDeTeste, type ResultadoRevisao, type SituacaoItem, type TrabalhoSalvo } from "./tipos.js";
 
@@ -43,7 +44,6 @@ const frase = (s: string, n = 300) => {
 };
 const lista = (xs: readonly string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}` : (xs[0] ?? ""));
 const algunsDe = (xs: readonly string[], n: number) => (xs.length > n ? `${xs.slice(0, n).join(", ")} e mais ${xs.length - n}` : lista(xs));
-const usd = (v: number) => `US$ ${(v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2)).replace(".", ",")}`;
 
 const LIMITE: Record<LimiteBatido, string> = {
   tempo: "Acabou o tempo de trabalho deste nível.",
@@ -140,7 +140,9 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   const regras = TABELA_NIVEIS[t.nivel];
   const areas = areaSensivel(e.patch ?? "").map((a) => AREA[a]);
   const mexe = areas.length ? `a mudança mexe em ${lista(areas)}` : "";
-  const leu = t.revisoes.filter((r) => r.estado !== "falhou" && r.foco !== "tela" && r.passada === 1);
+  const leram = t.revisoes.filter((r) => r.estado !== "falhou" && r.foco !== "tela" && r.passada === 1);
+  // só segurança não é a leitura inteira
+  const leu = leram.some((r) => r.revisor !== REVISOR_DE_SEGURANCA) ? leram : [];
   const itens: ItemRecibo[] = gravesAbertos(t.revisoes).map(({ achado, porque }) => ({
     texto: `Defeito grave em aberto: ${umaLinha(achado.problema, 240)}`,
     situacao: "não concluído",
@@ -170,7 +172,8 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   if (incompleta) itens.push({ texto: "A revisão parou antes do fim", situacao: "não revisado", detalhe: [mexe && `${frase(mexe)}`, conta].filter(Boolean).join(" ") || "Só parte da mudança foi lida." });
   else itens.push({ texto: quantos > 1 ? `${quantos === 2 ? "Dois" : quantos} revisores leram a mudança` : "Um revisor leu a mudança", situacao: "revisado", ...(conta ? { detalhe: conta } : {}) });
 
-  const faltaram = t.revisoes.filter((r) => r.foco !== "correcao" && (r.estado === "falhou" || (r.estado === "parcial" && !incompleta)) && !t.revisoes.some((o) => o !== r && o.estado === "ok" && o.foco === r.foco));
+  // de quem usou a tela, cada item do contrato já diz o que faltou
+  const faltaram = t.revisoes.filter((r) => r.foco !== "correcao" && r.revisor !== REVISOR_DE_FLUXO && (r.estado === "falhou" || (r.estado === "parcial" && !incompleta)) && !t.revisoes.some((o) => o !== r && o.estado === "ok" && o.foco === r.foco && o.revisor === r.revisor));
   if (regras.revisao === "dois-revisores" && !incompleta && quantos < 2) itens.push({ texto: "Só um revisor leu a mudança", situacao: "não revisado", detalhe: `O nível ${regras.nome} pede dois. ${faltaram[0]?.motivo ? frase(faltaram[0].motivo) : ""}`.trim() });
   else for (const r of faltaram) itens.push({ texto: `Uma parte da revisão não terminou${FOCO[r.foco] ? `: ${FOCO[r.foco]}` : ""}`, situacao: "não revisado", ...(r.motivo ? { detalhe: frase(r.motivo) } : {}) });
 
@@ -178,7 +181,8 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   const semResposta = t.revisoes.flatMap((r) => (r.estado === "falhou" ? [] : faltaResponder(r))).filter((a) => a.gravidade === "importante");
   if (semResposta.length) itens.push({ texto: `${semResposta.length === 1 ? "Um problema apontado na revisão ficou" : `${semResposta.length} problemas apontados na revisão ficaram`} sem resposta`, situacao: "não concluído", detalhe: frase(semResposta[0].problema, 240) });
   if (!t.ctx.revisado && !incompleta) itens.push({ texto: "O que mudou depois da revisão não foi relido", situacao: "não revisado" });
-  const olhar = [...new Set(t.revisoes.flatMap((r) => (r.estado === "falhou" ? [] : r.naoConferido)).map((s) => umaLinha(s, 240)).filter(Boolean))];
+  const doContrato = (r: ResultadoRevisao, s: string) => r.revisor === REVISOR_DE_FLUXO && !!t.contrato?.itens.some((i) => new RegExp(`\\b${i.id}\\b`, "i").test(s));
+  const olhar = [...new Set(t.revisoes.flatMap((r) => (r.estado === "falhou" ? [] : r.naoConferido.filter((s) => !doContrato(r, s)))).map((s) => umaLinha(s, 240)).filter(Boolean))];
   for (const texto of olhar.slice(0, 5)) itens.push({ texto, situacao: "não conferido", detalhe: "Quem revisou avisou que não olhou." });
   if (olhar.length > 5) itens.push({ texto: `Mais ${olhar.length - 5} pontos que a revisão não olhou`, situacao: "não conferido" });
   return itens;
@@ -286,7 +290,7 @@ export function textoDoRecibo(r: Recibo): string {
     ...(r.agentes.length ? [lista([...new Set(r.agentes.map((a) => a.nome))])] : []),
     ...(r.arquivos ? [r.arquivos === 1 ? "1 arquivo mudado" : `${r.arquivos} arquivos mudados`] : []),
     min ? `${min} min` : "menos de 1 min",
-    `${usd(r.custoUsd)}${r.simulado ? " (simulado)" : ""}`,
+    `${emDolares(r.custoUsd)}${r.simulado ? " (simulado)" : ""}`,
   ];
   return [
     `**${titulo}**${r.motivo && !repetido ? ` ${r.motivo}` : ""}`,

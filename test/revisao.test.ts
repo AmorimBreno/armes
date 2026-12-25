@@ -315,7 +315,7 @@ test("os ids não se repetem no trabalho, também com duas revisões ao mesmo te
   await Promise.all([a.revisor.rodar("tudo", a.ctx, a.op()), a.revisor.rodar("tela", a.ctx, a.op())]);
   await a.revisor.rodar("seguranca-e-dados", a.ctx, a.op({ agente: "seguranca" }));
   const ids = a.ctx.trabalho!.revisoes.map((r) => r.achados.map((x) => x.id));
-  assert.deepEqual(ids, [["A1", "A2"], ["B1", "B2"], ["C1", "C2"]]);
+  assert.deepEqual(ids, [["A1", "A2"], ["B1", "B2"], ["D1", "D2"]], "C1 é item do contrato");
   assert.deepEqual(a.chamadas.map((c) => c.spec.agente).sort(), ["revisor-codigo", "revisor-ui", "seguranca"]);
   assert.ok(a.ctx.trabalho!.revisoes.every((r) => r.achados.every((x) => x.revisor === r.revisor)));
   assert.match(JSON.stringify(a.registro.arvore("p")), /achados descartados: 1 em arquivo que não mudou nem existe/);

@@ -126,10 +126,32 @@ async function ler(c: CaminhoLiberado, args: Record<string, unknown>, ctx: CtxFe
   const ate = de + saida.length - 1;
   if (ate < total) avisos.push(`linhas ${nf(de)} a ${nf(ate)} de ${nf(total)}; para continuar, offset: ${ate + 1}`);
   else if (de > 1) avisos.push(`fim do arquivo, ${nf(total)} linhas`);
-  // a numeração esconde o \r, e edit_file compara o texto exato
-  if (/\r\n/.test(inteiro)) avisos.push("o arquivo usa CRLF: em edit_file, um trecho de mais de uma linha precisa de \\r\\n");
+  // a numeração esconde o \r; em edit_file quem acerta é o app (`comQuebraDoArquivo`), mas um script pelo bash precisa saber
+  if (/\r\n/.test(inteiro)) avisos.push("o arquivo usa CRLF, e edit_file já acerta a quebra de linha");
   aoLer?.({ path: c.rel, de, ate });
   return saida.join("\n") + avisos.map((a) => `\n[${a}]`).join("");
+}
+
+/**
+ * `edit_file` compara o texto exato, e o modelo escreve `\n` porque não vê o `\r`. Num arquivo CRLF, o trecho e o que entra no lugar
+ * passam a ter a quebra dele. Arquivo que mistura as duas só muda se o trecho, como veio, não existe.
+ */
+export function comQuebraDoArquivo(dir: string, args: Record<string, unknown>): Record<string, unknown> {
+  const { path, old, new: novo } = args;
+  if (typeof path !== "string" || typeof old !== "string" || typeof novo !== "string" || !/(?<!\r)\n/.test(old + novo)) return args;
+  const c = resolverLeitura(dir, path);
+  let texto: string;
+  try {
+    // o que não abre aqui quem recusa, com o motivo, é edit_file
+    if ("motivo" in c || statSync(c.abs).size > MAX_LEITURA) return args;
+    texto = readFileSync(c.abs, "utf8");
+  } catch {
+    return args;
+  }
+  const misturado = /(?<!\r)\n/.test(texto);
+  if (!texto.includes("\r\n") || (misturado && texto.includes(old))) return args;
+  const crlf = (s: string) => s.replace(/\r?\n/g, "\r\n");
+  return misturado && !texto.includes(crlf(old)) ? args : { ...args, old: crlf(old), new: crlf(novo) };
 }
 
 // ---------------------------------------------------------------- padrões de nome
