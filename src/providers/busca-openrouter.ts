@@ -4,6 +4,9 @@
  * É uma chamada de conversa comum com o plugin `web`: o que interessa são as citações (`message.annotations`), que trazem
  * título, endereço e trecho; o texto do modelo é jogado fora, por isso o modelo é o leve e a resposta é curta. O sufixo
  * `:online` não serve: pela documentação ele troca o modelo pelo roteador automático.
+ *
+ * Em 25/12/2026 a documentação dá o plugin como obsoleto, sem data para sair, e recomenda a ferramenta
+ * `openrouter:web_search`. Ele fica porque busca sempre uma vez por pedido; na ferramenta, o modelo decide se busca.
  */
 import { LimiteMensalError, PRECO_PADRAO, type ContaDoMes, type PrecoPorMilhao } from "../core/conta-mes.js";
 
@@ -11,9 +14,8 @@ const URL_CONVERSA = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_TOKENS = 16;
 const PRAZO_MS = 30_000;
 const MAX_TRECHO = 1_500;
-/** preço do Exa pelo plugin: por resultado, com um mínimo por busca. Só para a reserva e para quando o custo real não vem */
-const USD_POR_RESULTADO = 0.004;
-const USD_MINIMO = 0.007;
+/** preço do Exa por busca, com até 10 resultados (documentação de 25/12/2026). Só para a reserva e para quando o custo real não vem */
+const USD_POR_BUSCA = 0.007;
 /** cada resultado entra no pedido do modelo como texto */
 const TOKENS_POR_RESULTADO = 1_000;
 
@@ -45,7 +47,7 @@ const numero = (v: unknown): number | undefined => (typeof v === "number" && Num
 function estimar(maximo: number, preco: PrecoPorMilhao, uso: Record<string, unknown> = {}): number {
   const entrada = numero(uso.prompt_tokens) ?? 500 + maximo * TOKENS_POR_RESULTADO;
   const saida = numero(uso.completion_tokens) ?? MAX_TOKENS;
-  return Math.max(USD_MINIMO, maximo * USD_POR_RESULTADO) + (entrada * preco.input + saida * preco.output) / 1e6;
+  return USD_POR_BUSCA + (entrada * preco.input + saida * preco.output) / 1e6;
 }
 
 /** O motivo em português. Nada do que veio do servidor nem do erro original entra: a mensagem pode repetir a chave. */
