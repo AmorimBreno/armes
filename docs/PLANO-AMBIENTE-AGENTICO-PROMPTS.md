@@ -307,7 +307,7 @@ Antes de entregar, capture as suas telas, olhe e corrija o que estiver genérico
 Estilo, referências e quanto de animação são escolhas do usuário: ponha em `perguntas`, com a sua recomendação.
 ```
 
-### verificador-design
+### verificador-design (substituído por `agentes/revisor-ui.md`)
 `modelo: openai/o3` · `ferramentas: [read_file, list_dir, grep, glob, capturar_tela]` · `escrita: []` · guia:
 `guia-design-verificacao`
 
