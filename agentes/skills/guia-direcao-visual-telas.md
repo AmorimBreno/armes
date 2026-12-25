@@ -40,9 +40,10 @@ if (q.has("longe")) raiz.style.filter = "blur(6px)";
 if (q.get("estado") === "vazio") window.conteudo.itens = [];
 ```
 
-- Frases, nomes e estados vêm de `plano/ux.md`. O que falta, escreva você, e ponha em `pendente`.
-- Dado com cara de verdade e desigual: um nome curto e um de 60 letras, um valor de 7 dígitos, um item atrasado, um sem
-  foto. Três itens perfeitos escondem o problema.
+- Frases, nomes e estados vêm de `plano/ux.md`. O que falta, escreva você, e ponha em `pendente`. Se o pedido deixa
+  textos de fora, não escreva: diga em `pendente` que frase falta e que estado ficou sem desenho.
+- Dado com cara de verdade e desigual: um nome curto e um de 60 letras, o maior número que o produto tem, um item
+  atrasado, um sem foto. Três itens perfeitos escondem o problema.
 - Nada de número de venda, depoimento ou cliente inventado. Dado de exemplo leva a palavra "exemplo" na página.
 
 ## Página para comparar
@@ -61,7 +62,7 @@ if (q.get("estado") === "vazio") window.conteudo.itens = [];
 </style>
 <h1>Qual destas parece o seu produto?</h1>
 <main>
-  <section><h2>A. Tampa de caixa</h2><p>Número enorme, como o pintado na madeira. Para achar a caixa de longe.</p>
+  <section><h2>A. (nome tirado do assunto)</h2><p>(o que se vê e para que serve melhor, sem termo de design)</p>
     <div class="janela"><iframe src="a.html" title="Direção A"></iframe></div>
     <p><a href="a.html">Abrir em tamanho real</a></p></section>
   <!-- B e C iguais, com o nome e a frase de cada uma -->
@@ -103,7 +104,8 @@ Os nomes são os mesmos do `lucide-react`. Escreva o nome do ícone num `data-ic
 
 ## Servir e capturar
 
-`capturar_tela` só abre endereço. Grave pelo `bash` em `.scratch/servir.mjs`:
+`capturar_tela` só abre endereço. O projeto já serve `artefatos/`? Use o comando dele, e faça a página que ele abre na raiz
+levar a `direcoes/index.html`. Se não serve, grave pelo `bash` em `.scratch/servir.mjs`:
 
 ```js
 import { createServer } from "node:http";

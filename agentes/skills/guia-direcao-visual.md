@@ -107,7 +107,8 @@ Divergem em três destes eixos ou mais. A cor sozinha não conta como direção.
 | densidade | 8 linhas por tela | 25 linhas por tela |
 | forma | canto reto, filete | cheio, arredondado, sem linha |
 
-Para o mesmo apiário:
+Para o mesmo apiário. É a resposta daquela cena, não um molde: se as suas três também saíram um item enorme, um texto corrido
+e uma lista, volte à pergunta que a sua cena faz. Os nomes também saem do seu assunto.
 
 | | A. Tampa de caixa | B. Caderno de campo | C. Lista conhecida |
 |---|---|---|---|
