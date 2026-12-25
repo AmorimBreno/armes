@@ -9,16 +9,54 @@ o git antes de escrever aqui.
 Cole numa conversa nova do Claude Code, aberta em `C:\Users\breno\Projects\armes`:
 
 ```text
-Continue o trabalho descrito em docs/CONTINUIDADE.md. Leia esse arquivo primeiro, confira o estado com git log e
-npm test, e siga da primeira onda que não estiver pronta (veja também git status). As decisões já estão tomadas: não pergunte de novo.
+Continue o trabalho descrito em docs/CONTINUIDADE.md. Leia esse arquivo, rode git log e git status, veja quais tarefas
+da lista já têm commit e continue da primeira que falta. As decisões já estão tomadas: não pergunte de novo.
 ```
 
-Regras que valem para quem retomar:
+1. `git log --oneline 0df161a..HEAD`: cada tarefa tem commit próprio, com o número no título (ex.: `(T2.1a)`).
+2. `git status`: o que está sem commit é de tarefa em andamento. Ler antes de continuar ou descartar.
+3. Ler o arquivo da tarefa em [estudos/especialistas-2026-12/roteiros/segunda-conta/](estudos/especialistas-2026-12/roteiros/segunda-conta/) (pedido, mensagens e entrega) e, se houver, a nota em `notas/`.
+
+Regras:
 
 - Commits na `main` local. **Push só com ok do dono.**
 - **Nenhuma chamada paga à API** (modelo real, medição) até o dono liberar uma verba.
 - Nunca gravar chaves ou segredos. A E7 (apagar o fluxo antigo) só com ok dele.
-- Conferir com `npm run typecheck` e `npm test`. Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
+- Conferir com `npm run typecheck` e `node scripts/suite-paralela.mjs` (suíte inteira em cerca de 4 minutos; aceita nomes de
+  arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
+- Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
+
+## Onde parou (25/12/2026, 02h11, último commit `a5eebae`)
+
+**Em commit:** onda 0; onda 1 inteira (T1.1 a T1.14); T2.4, T2.5, T2.6; T3.2, T3.3, T3.4, T3.6; T5.1, T5.2, T5.4.
+**"Em commit" não quer dizer "ligado ao chat":** boa parte são peças que a conversa ainda não usa.
+
+**Rodando** (roteiros em `docs/estudos/especialistas-2026-12/roteiros/`):
+
+| Roteiro | O que faz |
+|---|---|
+| `nucleo-ondas-2-e-3.js` | T2.1a → T2.1b → T2.1c em fila; T2.2, T2.3 e T3.5 ao lado; depois T3.1 e T4.2. Outro agente confere e há um commit por tarefa |
+| `textos-dos-especialistas.js` | os textos que faltam, em `estudos/especialistas-2026-12/textos/`, com leitor de prova e commit por área. Há 10 agentes e 12 guias ou modelos gravados lá (`f15c9ec`, parcial) |
+
+Sem commit agora: `src/projects/conversa-projeto.ts`, `src/projects/manager.ts`, `src/projects/store.ts`, `agentes/mcp/catalogo.yaml`, `src/conversa/mcp.ts`.
+
+**Falta depois disso, nesta ordem de dependência:**
+
+1. T3.7 e T3.8: levar os textos para `agentes/`, com os testes.
+2. T4.1 e T4.3 (Alto e Extra ligados).
+3. T5.3 (textos do Máximo).
+4. T6.1 a T6.3 (Máximo e ultracode).
+5. T7.1 a T7.3 (cenários, documentação, instalador).
+6. Prova prática dos prompts com agentes da sessão.
+
+H (paralelo com cópia isolada) fica fora: só se a medição mandar.
+
+**Pesquisa:** os 22 relatórios existem. Sem a seção "Conferência" (segunda leitura): `3d`, `api-e-banco`, `front-end`,
+`infra-e-desempenho`, `mobile`, `produto-e-plano`, `testes-e-revisao` (o roteiro dos textos confere antes de escrever) e
+`mcps` (conferido junto com o catálogo na T3.5).
+
+**Limite de uso:** quando a janela de 5 horas acaba, os agentes esperam e continuam sozinhos se o app ficar aberto. Trocar
+de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo.
 
 ## Decisões do dono (24/12/2026)
 
@@ -49,63 +87,22 @@ Regras que valem para quem retomar:
   saída e US$ 0,20 de leitura de cache por milhão de tokens; contexto de 1.048.576; lê imagem; aceita esforço e
   ferramentas. A biblioteca instalada (pi-ai 1.7.0) já o conhece, então não precisa ser atualizada.
 
-## Em andamento agora
-
-Atualizado em 24/12/2026, às 20h35, já na segunda conta. O limite de 5 horas parou os 25 agentes no meio; os 17 de código foram
-retomados às 20h30 com o que já tinham gravado, e os 8 de texto entram conforme aqueles terminam.
-
-**Próximo passo:** `git status` e `git log`. O que estiver sem commit é das tarefas marcadas como "rodando" abaixo: conferir cada uma
-com o teste dela (`test/<nome>.test.ts`, citado no plano), completar o que faltar e fazer commit da onda.
-
-| Frente | Situação | Como retomar |
-|---|---|---|
-| Onda 0 | **pronta** (`0df161a`): módulos divididos e todos os contratos da seção 2 escritos em `tipos.ts` e `conta-mes.ts` | |
-| Onda 1 (T1.1 a T1.14) | rodando, um agente por tarefa ou par de tarefas | tarefa sem arquivo ou com teste vermelho: refazer pelo plano |
-| Adiantadas, por não dependerem da conversa: T2.4 e T2.6; T3.2 a T3.6; T5.1, T5.2 e T5.4 | rodando | igual |
-| Textos (T2.5, T3.7, T3.8, T5.3) | **parada antes de escrever**: nenhum texto novo gravado. Oito redatores por área gravam em `docs/estudos/especialistas-2026-12/textos/` e conferem a pesquisa que ainda não tinha segunda leitura | mover para `agentes/` quando a T1.6 estiver pronta |
-| Depois | T2.1a → T2.1b → T2.1c em fila, com T2.2 e T2.3 ao lado; T3.1; T4.1 a T4.3; T6.1 a T6.3; T7.1 a T7.3 | |
-
-- Regras que todo agente recebe: `docs/estudos/especialistas-2026-12/roteiros/regras-codigo.md` e `regras-texto.md` (os roteiros .js da
-  primeira conta ficaram só como registro).
-- Suíte inteira em cerca de 4 minutos: `node scripts/suite-paralela.mjs`. Aceita nomes de arquivo para rodar só alguns.
-- `main` local à frente de `origin/main`, sem push.
-
 ## Estado do código
 
-- Depois da onda 0: `npm run typecheck` passa; 951 testes, 950 passam. A que falha mede tempo (`test/permissions.test.ts`,
-  `overhead da decisão por chamada é pequeno`) e só falha com a máquina cheia.
-- As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`, `test/conversa-falhas.test.ts`): não refazer.
-- Pendências das correções (vêm do handoff): fechar o app com pergunta aberta perde o trabalho em espera (T2.1a resolve); testes não são
-  comparados com o estado de antes (T2.1b resolve); o ajuste no parecer das bancadas (`src/core/session.ts`) não tem teste.
-
-## Estado das etapas
-
-As ondas e tarefas estão no [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md), seção 6 (primeira versão:
-a numeração pode mudar na versão final). As listas de arquivos das tarefas de uma onda não se cruzam.
-
-| Onda | O que entrega | Etapas | Prompts nesta onda | Estado |
-|---|---|---|---|---|
-| 0 (T0.1, T0.2) | código dividido, nada muda na tela | A | | **pronta** |
-| 1 (T1.1 a T1.14) | peças soltas: limite mensal, registro, cabeçalho novo, skills, MCP, imagem | A, B, C | | **em andamento** |
-| 2 (T2.1 a T2.5) | **Baixo e Médio** | D | T2.5: Chefe e quem só lê | a fazer |
-| 3 (T3.1 a T3.8) | peças de revisão, contrato, web, tela e MCP | E, F | T3.7 e T3.8: quem revisa, constrói e planeja | a fazer |
-| 4 (T4.1 a T4.3) | **Alto e Extra** | E, F | | a fazer |
-| 5 (T5.1 a T5.4) | peças do Máximo e do ultracode | G | T5.3: textos do Máximo | a fazer |
-| 6 (T6.1 a T6.3) | **Máximo** e ultracode de leitura | G | | a fazer |
-| 7 (T7.1 a T7.3) | cenários de ponta a ponta, documentação, instalador | | | a fazer |
-| fora das ondas | H: paralelo com cópia isolada | H | | só se a medição mandar |
-
-Skills de terceiros: **trazidas** (`3536cda`), 12 repositórios, 40 entradas, em `agentes/skills-externas/`;
-`node scripts/skills-externas.mjs conferir` passou. Falta o app saber abri-las. Ficaram de fora: `shader-extract` e
-`web-shader-extractor` (mandam extrair chave de API de site alheio), os 50 DESIGN.md Pro e os componentes do React Bits
-(a licença proíbe redistribuir) e o AnyMachine (sem skill). Do taste-skill, imagens, vídeos e fontes não vieram.
+- Última suíte conferida, depois da onda 0: typecheck passa; 950 de 951. A que falha mede tempo (`test/permissions.test.ts`) e
+  só falha com a máquina cheia. **A suíte não foi rodada pelo cronista depois das ondas seguintes.**
+- As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
+- O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
+- Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
+  segurança ou licença: `shader-extract`, `web-shader-extractor`, os 50 DESIGN.md Pro, os componentes do React Bits e o
+  AnyMachine (sem skill).
 
 ## Relatórios e documentos
 
 | Documento | Para quê |
 |---|---|
 | [PLANO-NIVEIS.md](PLANO-NIVEIS.md) | cinco níveis; manda na ordem A a H |
-| [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md) | o que programar: ondas 0 a 7 e tarefas. É o guia do código |
+| [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md) | o que programar: ondas 0 a 7 e tarefas (seção 6). É o guia do código |
 | [PLANO-ESPECIALISTAS.md](PLANO-ESPECIALISTAS.md) | quem são os especialistas, formato dos prompts, guias, MCPs e análise de imagem |
 | [PLANO-AMBIENTE-AGENTICO.md](PLANO-AMBIENTE-AGENTICO.md) | ambiente e ferramentas (etapas F0 a F5) |
 | [PLANO-AMBIENTE-AGENTICO-PROMPTS.md](PLANO-AMBIENTE-AGENTICO-PROMPTS.md) | textos de partida dos prompts |
@@ -153,3 +150,6 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   Falta: terminar e testar a onda 0, fechar a pesquisa e a conferência, versão final do plano.
 - **24/12/2026, quarto marco (19h30, segunda conta)** Onda 0 fechada e em commit, com os contratos completos. Pesquisa: 22 de 22 relatórios;
   a conferência que faltava em oito está com os redatores. Vinte e cinco agentes na onda 1, nas peças adiantadas e nos textos.
+- **25/12/2026, quinto marco (02h11)** Onda 1 inteira e dez tarefas das ondas 2, 3 e 5 em commit (até `a5eebae`). Rodando: o
+  restante das ondas 2 a 4 no núcleo e os textos dos especialistas. Falta: T3.7, T3.8, T4.1, T4.3, T5.3, ondas 6 e 7 e a
+  prova dos prompts.
