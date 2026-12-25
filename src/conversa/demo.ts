@@ -10,7 +10,13 @@ import { fauxText, fauxToolCall, type Context, type FauxContentBlock, type Messa
  * - `[demo:fora]` faz o especialista tentar gravar fora da área dele;
  * - `[demo:falha]` derruba o modelo principal do especialista (entra o de reserva);
  * - `[demo:falha-tudo]` derruba também o de reserva;
- * - `[demo:lento]` faz o especialista demorar uns segundos no primeiro turno (testes de parar um agente).
+ * - `[demo:lento]` faz o especialista demorar uns segundos no primeiro turno (testes de parar um agente);
+ * - `[demo:quebra]` grava uma conta errada e um teste de `node --test` que falha, e nunca conserta;
+ * - `[demo:quebra-uma]` faz o mesmo e conserta na primeira devolução;
+ * - `[demo:sem-fim]` lê sem parar, com um argumento diferente por turno, até o limite do nível;
+ * - `[demo:grava-bash]` grava por `bash`, e não por `write_file`;
+ * - `[demo:segundo-plano]` sobe um processo com `segundo_plano`;
+ * - `[demo:rede]` pede para rodar `npm install` (só até o cartão de permissão).
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -66,11 +72,52 @@ const slug = (s: string) =>
 
 const ACAO = /\b(adicion|cri[ae]|troqu|mud[ae]|corrij|implement|grav[ae]|escrev|faça|faca|ajust)/i;
 
+/** a ferramenta desta instalação aceita este argumento? */
+const aceita = (ctx: Context, nome: string, argumento: string) => argumento in ((ctx.tools?.find((t) => t.name === nome)?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties ?? {});
+
+const SOMA = (sinal: string) => `export const soma = (a, b) => a ${sinal} b;\n`;
+
+/** Marcas em que o Chefe do demo sai do caminho normal para exercitar um limite ou uma permissão. */
+function roteiroDasMarcas(ctx: Context, { pedido, chamadas, ultimoLembrete }: Passado): Reply | undefined {
+  const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+  if (/\[demo:sem-fim\]/.test(pedido)) return [fauxText("Continuo lendo."), fauxToolCall("list_dir", { path: `.${"/.".repeat(chamadas.length)}` })];
+  if (/\[demo:quebra(-uma)?\]/.test(pedido)) {
+    if (!feitas("write_file").length)
+      return [
+        fauxText("Gravo a soma e o teste dela."),
+        fauxToolCall("write_file", { path: "demo/soma.mjs", content: SOMA("-") }),
+        fauxToolCall("write_file", { path: "test/demo-soma.test.mjs", content: 'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { soma } from "../demo/soma.mjs";\n\ntest("soma dois números", () => assert.equal(soma(2, 3), 5));\n' }),
+      ];
+    if (/\[demo:quebra-uma\]/.test(pedido) && /^\[Armes, testes\]/.test(ultimoLembrete ?? "") && !feitas("edit_file").length) return [fauxText("A conta estava trocada."), fauxToolCall("edit_file", { path: "demo/soma.mjs", old: "a - b", new: "a + b" })];
+    return feitas("edit_file").length ? "Feito: a soma está certa e o teste passa." : ultimoLembrete ? "Olhei de novo e ainda não achei a causa." : "Feito: gravei a soma e o teste.";
+  }
+  if (/\[demo:grava-bash\]/.test(pedido)) {
+    const arq = `demo/${slug(pedido)}.md`;
+    return feitas("bash").length ? `Feito: gravei \`${arq}\` pelo terminal.` : [fauxText(`Gravo \`${arq}\` pelo terminal.`), fauxToolCall("bash", { command: `mkdir -p demo && echo "Feito no modo demo." > ${arq}` })];
+  }
+  if (/\[demo:segundo-plano\]/.test(pedido)) {
+    if (!aceita(ctx, "bash", "segundo_plano")) return "Nesta instalação não dá para deixar um processo rodando.";
+    const [b] = feitas("bash");
+    if (!b) return [fauxText("Deixo um processo rodando."), fauxToolCall("bash", { command: 'node -e "setInterval(() => {}, 1000)"', segundo_plano: true })];
+    return /^erro/.test(b.resultado) ? `Não consegui deixar o processo rodando: ${b.resultado.replace(/^erro:\s*/, "").split("\n")[0]}` : "Pronto: o processo ficou rodando.";
+  }
+  if (/\[demo:rede\]/.test(pedido)) {
+    const [b] = feitas("bash");
+    if (!b) return [fauxText("Preciso instalar as dependências."), fauxToolCall("bash", { command: "npm install" })];
+    return /^erro/.test(b.resultado) ? "Não instalei as dependências: o comando não foi liberado." : "Instalei as dependências.";
+  }
+  return undefined;
+}
+
 /** Roteiro do agente principal. */
 export function roteiroPrincipal(ctx: Context): Reply {
-  const { pedido, chamadas, ultimoLembrete } = passado(ctx);
+  const p = passado(ctx);
+  const { pedido, chamadas, ultimoLembrete } = p;
   const ferramentas = new Set((ctx.tools ?? []).map((t) => t.name));
   const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+
+  const marcado = roteiroDasMarcas(ctx, p);
+  if (marcado) return marcado;
 
   if (/^Resposta à pergunta/i.test(pedido)) return `Anotado. ${pedido.replace(/^Resposta à pergunta[^:]*:\s*/i, "Você escolheu: ")}`;
 

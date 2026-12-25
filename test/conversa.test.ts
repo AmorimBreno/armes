@@ -90,7 +90,7 @@ test("projeto em modo conversa: sem bancadas, o principal grava e confere sozinh
 test("delegar em paralelo: dois especialistas que só leem entregam, a entrega conferida volta ao principal", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id } = await novo();
-    const { novas, view } = await falar(call, id, "[delegar:explorador,revisor-codigo] veja como está o projeto");
+    const { novas, view } = await falar(call, id, "@revisor-codigo [delegar:explorador,revisor-codigo] veja como está o projeto");
     assert.match(novas.filter((m) => m.from === "ai").pop().t, /^Pronto\. Entrega de Explorador: ok/);
     const [raiz] = await arvore(call, id);
     assert.equal(raiz.filhos.length, 2);
@@ -110,7 +110,7 @@ test("delegar em paralelo: dois especialistas que só leem entregam, a entrega c
 test("entrega 'ok' sem evidência volta uma vez; gravação fora da área é recusada e fica no registro", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id, dir } = await novo();
-    await falar(call, id, "[delegar:implementador] [demo:sem-evidencia] [demo:fora] adicione a tela de login");
+    await falar(call, id, "@implementador [delegar:implementador] [demo:sem-evidencia] [demo:fora] adicione a tela de login");
     const [raiz] = await arvore(call, id);
     const imp = raiz.filhos[0];
     assert.equal(imp.agente, "implementador");
@@ -127,19 +127,19 @@ test("entrega 'ok' sem evidência volta uma vez; gravação fora da área é rec
 test("modelo de reserva: o principal do especialista falha, a reserva termina; os dois falhando duas vezes desligam o especialista", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id } = await novo();
-    await falar(call, id, "[delegar:implementador] [demo:falha] adicione o rodapé");
+    await falar(call, id, "@implementador [delegar:implementador] [demo:falha] adicione o rodapé");
     let [raiz] = await arvore(call, id);
     const imp = raiz.filhos[0];
     assert.equal(imp.estado, "ok");
     assert.ok(imp.reserva, "registro diz que a reserva entrou");
     assert.ok(imp.disparos.some((d: string) => /modelo de reserva/.test(d)));
     // reserva também falha: falhou; na segunda, o disjuntor desliga
-    await falar(call, id, "[delegar:implementador] [demo:falha-tudo] adicione o cabeçalho");
+    await falar(call, id, "@implementador [delegar:implementador] [demo:falha-tudo] adicione o cabeçalho");
     [raiz] = (await arvore(call, id)).slice(-1);
     assert.equal(raiz.filhos[0].estado, "falhou");
-    const { novas } = await falar(call, id, "[delegar:implementador] [demo:falha-tudo] adicione o menu");
+    const { novas } = await falar(call, id, "@implementador [delegar:implementador] [demo:falha-tudo] adicione o menu");
     assert.ok(novas.some((m: any) => m.system && /Implementador falhou 2 vezes/.test(m.t)), novas.map((m: any) => m.t).join("\n"));
-    const { novas: n4 } = await falar(call, id, "[delegar:implementador] adicione a busca");
+    const { novas: n4 } = await falar(call, id, "@implementador [delegar:implementador] adicione a busca");
     // desligado: o principal nem recebe o implementador na lista; o pedido de delegar volta erro
     assert.match(n4.filter((m: any) => m.from === "ai").pop().t, /desligado|não/i);
     const ult = (await arvore(call, id)).slice(-1)[0];
@@ -160,7 +160,7 @@ test("tetos por mensagem: a mesma tarefa ao mesmo especialista vai no máximo du
 test("dois especialistas que gravam na mesma área não rodam ao mesmo tempo", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id } = await novo();
-    await falar(call, id, "[delegar:implementador,implementador] adicione as duas telas");
+    await falar(call, id, "@implementador [delegar:implementador,implementador] adicione as duas telas");
     const [raiz] = await arvore(call, id);
     assert.equal(raiz.filhos.length, 2);
     const [a, b] = [...raiz.filhos].sort((x: any, y: any) => x.inicio - y.inicio);
@@ -274,7 +274,7 @@ test("abrir pasta: nasce no chat simples, com um aviso só do que foi gravado, e
 test("conversa direta: o Produto pergunta ao usuário pelo chat, grava o plano e entrega ao principal; 'Devolver ao chefe' encerra parcial", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id, dir } = await novo();
-    await call("POST", `/api/projects/${id}/messages`, { text: "vamos fazer a descoberta do produto" });
+    await call("POST", `/api/projects/${id}/messages`, { text: "@produto vamos fazer a descoberta do produto" });
     const cartao = await ate(async () => (await call("GET", `/api/projects/${id}`)).body.messages.find((m: any) => m.ask && !m.ask.picked), "pergunta do Produto");
     assert.match(cartao.t, /\*\*Produto\*\* está conversando com você/);
     assert.ok(cartao.ask.opts.includes("Devolver ao chefe"));
@@ -294,7 +294,7 @@ test("conversa direta: o Produto pergunta ao usuário pelo chat, grava o plano e
     assert.equal(raiz.filhos[0].estado, "ok");
 
     // segunda vez: devolve ao chefe pelo botão
-    await call("POST", `/api/projects/${id}/messages`, { text: "refaça a descoberta" });
+    await call("POST", `/api/projects/${id}/messages`, { text: "@produto refaça a descoberta" });
     const c2 = await ate(async () => (await call("GET", `/api/projects/${id}`)).body.messages.find((m: any) => m.ask && !m.ask.picked && m.id !== cartao.id), "nova pergunta");
     await call("POST", `/api/projects/${id}/decision`, { messageId: c2.id, answer: "Devolver ao chefe" });
     await ate(async () => !(await call("GET", `/api/projects/${id}`)).body.conversa.ocupada, "fim");
@@ -547,16 +547,16 @@ test("texto ao vivo: resposta recusada por um portão sai da tela; parar no meio
 test("especialistas por tipo de projeto: os de hardware só entram em projeto de hardware; a árvore traz o nome de cada um", async () => {
   await comServidor(async ({ call, novo }) => {
     const web = await novo("Loja");
-    await falar(call, web.id, "[delegar:firmware] escreva o código do sensor");
+    await falar(call, web.id, "@firmware [delegar:firmware] escreva o código do sensor");
     assert.equal((await arvore(call, web.id))[0].filhos.length, 0, "não existe em projeto web");
     const hw = await novo("Estufa", "hardware");
-    await falar(call, hw.id, "[delegar:hardware,firmware] monte o leitor de temperatura");
+    await falar(call, hw.id, "@hardware @firmware [delegar:hardware,firmware] monte o leitor de temperatura");
     const r = (await call("GET", `/api/projects/${hw.id}/delegacoes`)).body;
     assert.deepEqual(r.arvore[0].filhos.map((f: any) => [f.agente, f.estado]).sort(), [["firmware", "ok"], ["hardware", "ok"]]);
     assert.deepEqual(r.agentes.hardware, { nome: "Hardware", papel: "planejador" });
     assert.ok(existsSync(join(hw.dir, "hw", "demo-hardware.md")) && existsSync(join(hw.dir, "fw", "demo-firmware.md")));
     // áreas do banco e da API não se cruzam com as do hardware; as da API e do banco têm testes em comum e vão em fila
-    await falar(call, web.id, "[delegar:api,banco-de-dados] prepare os pedidos da loja");
+    await falar(call, web.id, "@api @banco-de-dados [delegar:api,banco-de-dados] prepare os pedidos da loja");
     const filhos = (await arvore(call, web.id))[1].filhos;
     assert.deepEqual(filhos.map((f: any) => f.estado), ["ok", "ok"]);
   });

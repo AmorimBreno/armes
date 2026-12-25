@@ -5,7 +5,7 @@ import type { PapelBancada } from "../workbench/bancada.js";
 import type { Equipe } from "./equipe.js";
 import type { Especialista } from "./especialistas.js";
 import type { CaixaDeFerramentas } from "./ferramentas.js";
-import { clip, DEVOLVER, type AgenteAtivo, type HostConversa } from "./tipos.js";
+import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type HostConversa } from "./tipos.js";
 
 /** O que as classes da conversa recebem para falar umas com as outras. Fica aqui, e não em `tipos.ts`, para ele não importar classes. */
 export interface Nucleo {
@@ -27,21 +27,64 @@ export interface OpcoesWorkspace {
   liberados?: readonly string[];
 }
 
-/** Cartões abertos no chat (pergunta ou permissão) e quem espera pela resposta deles. */
+interface CartaoAberto {
+  /** `limite`: o cartão de um trabalho que parou num limite; a escolha é uma das ações dele */
+  tipo: "permissao" | "especialista" | "principal" | "limite";
+  q: string;
+  resolver(r: { escolha: string; texto: string }): void;
+  /** trabalho que espera por este cartão com a execução já encerrada */
+  trabalho?: string;
+}
+
+/** Cartões abertos no chat (pergunta, permissão ou limite) e quem espera pela resposta deles. */
 export class Cartoes {
-  readonly abertos = new Map<string, { resolver: (r: { escolha: string; texto: string }) => void; tipo: "permissao" | "especialista" | "principal"; q: string }>();
+  readonly abertos = new Map<string, CartaoAberto>();
+  /**
+   * Avisado enquanto um cartão segura a execução (permissão, conversa direta): o relógio do trabalho para, e o que ele fez é
+   * salvo antes da espera. Posto por quem roda o trabalho.
+   */
+  espera?: { comecou(): void; acabou(): void };
 
   constructor(
     private h: HostConversa,
     private equipe: Equipe,
-    /** a resposta à pergunta do principal vira a próxima mensagem, que continua o trabalho do cartão */
-    private enviar: (texto: string, extra: { continua: string }) => void,
+    /**
+     * A resposta à pergunta do principal vira a próxima mensagem, que continua o trabalho do cartão. `escrito`: só o que a pessoa
+     * digitou; a pergunta e as opções são do modelo e não valem como palavra dela.
+     */
+    private enviar: (texto: string, extra: { continua: string; trabalho: string; escrito: string }) => void,
+    /** a escolha num cartão de limite; devolve o motivo quando não dá para fazer agora, e o cartão continua aberto */
+    private noLimite: (trabalho: string, escolha: string) => string | undefined = () => "esta conversa não tem trabalho para continuar",
   ) {}
+
+  /** Marca o começo de uma espera e devolve o fim dela, que vale uma vez só (também depois de a execução ter mudado). */
+  private esperar(): () => void {
+    const e = this.espera;
+    if (!e) return () => {};
+    e.comecou();
+    let acabou = false;
+    return () => {
+      if (acabou) return;
+      acabou = true;
+      e.acabou();
+    };
+  }
+
+  /** Fecha sem responder: a ação veio de outro lugar (botão da mensagem, Parar). */
+  fechar(id: string, escolha: string) {
+    if (this.abertos.delete(id)) this.h.fecharCartao(id, escolha);
+  }
 
   /** Resposta a um cartão aberto pela conversa. Devolve false se o cartão não é desta conversa. */
   responder(id: string, escolhas: string[], texto: string): boolean {
     const c = this.abertos.get(id);
     if (!c) return false;
+    if (c.tipo === "limite") {
+      // quem fecha é a ação, se couber: sem saldo, por exemplo, o cartão continua aberto para depois
+      const motivo = this.noLimite(c.trabalho ?? "", escolhas[0] ?? "");
+      if (motivo) this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Não deu para fazer isso agora: ${motivo.replace(/\.$/, "")}.` });
+      return true;
+    }
     this.abertos.delete(id);
     const escolha = escolhas[0] ?? "";
     // só texto escrito: fecha como "Outra resposta" e guarda o que a pessoa escreveu (a tela mostra entre aspas)
@@ -50,32 +93,41 @@ export class Cartoes {
     return true;
   }
 
-  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, ou cartão de uma execução que já acabou) */
+  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, limite, ou cartão de uma execução que já acabou) */
   abreExecucao(id: string, tipo: string | undefined): boolean {
     const c = this.abertos.get(id);
-    return c ? c.tipo === "principal" : tipo === "question";
+    return c ? c.tipo === "principal" || c.tipo === "limite" : tipo === "question";
   }
 
-  /** Cartão de pergunta do principal: a resposta vira a próxima mensagem. */
-  abrirPerguntaDoPrincipal(q: string, opts: string[], recomendada: string, porque: string): string {
-    const id = `cq-${randomUUID()}`;
-    this.abertos.set(id, {
-      tipo: "principal",
-      q,
+  /** Pergunta do principal, ainda fechada. `texto` é a mensagem inteira do cartão, para ela voltar igual depois de reabrir o app. */
+  perguntaDoPrincipal(q: string, opts: string[], recomendada: string, porque: string): CartaoConversa {
+    return { id: `cq-${randomUUID()}`, q, opts, recomendada, kind: "question", livre: true, texto: porque ? `${q}\n\n_Recomendo “${recomendada}”: ${porque}_` : q };
+  }
+
+  /** Abre, ou reabre com o mesmo id, um cartão que espera com a execução já encerrada: pergunta do principal ou limite. */
+  abrirDoTrabalho(c: CartaoConversa, trabalho: string) {
+    this.abertos.set(c.id, {
+      tipo: c.kind === "limite" ? "limite" : "principal",
+      q: c.q,
+      trabalho,
       resolver: ({ escolha, texto }) => {
         const resp = [escolha, texto].filter(Boolean).join(". ");
-        this.enviar(`Resposta à pergunta “${q}”: ${resp || "(sem resposta)"}`, { continua: id });
+        this.enviar(`Resposta à pergunta “${c.q}”: ${resp || "(sem resposta)"}`, { continua: c.id, trabalho, escrito: texto });
       },
     });
-    this.h.mensagem({ id, from: "ai", t: porque ? `${q}\n\n_Recomendo “${recomendada}”: ${porque}_` : q, ask: { id, q, opts, recomendada, kind: "question", livre: true, texto: q } });
-    return id;
+    this.h.mensagem({ id: c.id, from: "ai", t: c.texto, trabalho, ask: c });
   }
 
   pedirPermissao(r: AskRequest, sig: AbortSignal, quem: { nome: string; papel?: PapelBancada }, execSignal: AbortSignal): Promise<"allow" | "deny"> {
     const id = `perm-${r.id}`;
     const a = r.args as { path?: unknown; command?: unknown };
     const what = a.path ? `${r.tool} em ${String(a.path)}` : a.command ? `${r.tool}: ${clip(String(a.command), 120)}` : r.tool;
-    return new Promise((ok) => {
+    const acabou = this.esperar();
+    return new Promise((resolver) => {
+      const ok = (v: "allow" | "deny") => {
+        acabou();
+        resolver(v);
+      };
       const fim = (v: "allow" | "deny", nota?: string) => {
         if (!this.abertos.delete(id)) return;
         this.h.fecharCartao(id, v === "allow" ? "Permitir" : "Negar", nota);
@@ -85,6 +137,8 @@ export class Cartoes {
       this.h.mensagem({ id, from: "ai", t: `${quem.nome} pede permissão (${r.reason}).`, ...(quem.papel ? { quem: { nome: quem.nome, papel: quem.papel } } : {}), ask: { id, q: `Permitir ${what}?`, opts: ["Permitir", "Negar"], kind: "permission", texto: what } });
       sig.addEventListener("abort", () => fim("deny", "sem resposta a tempo: negado"), { once: true });
       execSignal.addEventListener("abort", () => fim("deny", "parado"), { once: true });
+      // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
+      if (sig.aborted || execSignal.aborted) fim("deny", "parado");
     });
   }
 
@@ -98,7 +152,12 @@ export class Cartoes {
     ativo.estado = "waiting";
     this.equipe.emitirEquipe();
     const porque = typeof a.porque === "string" && a.porque.trim() ? `\n\n_Recomendo “${rec}”: ${a.porque.trim()}_` : "";
-    return new Promise<string>((ok) => {
+    const acabou = this.esperar();
+    return new Promise<string>((resolver) => {
+      const ok = (t: string) => {
+        acabou();
+        resolver(t);
+      };
       const fim = (r: { escolha: string; texto: string }) => {
         ativo.estado = "working";
         this.equipe.emitirEquipe();
@@ -107,15 +166,13 @@ export class Cartoes {
       };
       this.abertos.set(id, { tipo: "especialista", q, resolver: fim });
       this.h.mensagem({ id, from: "ai", t: `**${esp.nome}** está conversando com você.\n\n${q}${porque}`, quem: { nome: esp.nome, papel: esp.papel }, ask: { id, q, opts: [...opts, DEVOLVER], recomendada: rec, kind: "question", livre: true, texto: q } });
-      sig?.addEventListener(
-        "abort",
-        () => {
-          if (!this.abertos.delete(id)) return;
-          this.h.fecharCartao(id, "parado");
-          ok("Parado pelo usuário.");
-        },
-        { once: true },
-      );
+      const parou = () => {
+        if (!this.abertos.delete(id)) return;
+        this.h.fecharCartao(id, "parado");
+        ok("Parado pelo usuário.");
+      };
+      sig?.addEventListener("abort", parou, { once: true });
+      if (sig?.aborted) parou();
     });
   }
 }

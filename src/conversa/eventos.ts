@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { summarizeArgs, toolOutcome, toolPath } from "../core/tool-events.js";
-import { clip, type AgenteAtivo, type HostConversa } from "./tipos.js";
+import { clip, type AgenteAtivo, type HostConversa, type TrabalhoSalvo } from "./tipos.js";
 
 /**
  * Texto do principal enquanto o modelo escreve: uma bolha na tela (`delta` com `target: "message"`). Só no fim do turno
@@ -67,6 +67,40 @@ export function resumoFerramenta(c: ToolCall): string {
   if (typeof a.path === "string") return a.path;
   if (c.name === "delegar") return `${String(a.agente ?? "")}: ${clip(String(a.tarefa ?? ""), 200)}`;
   return clip(JSON.stringify(args), 200);
+}
+
+/** O trabalho como a tela o vê: em `estado()`, no evento `trabalho` e no evento `equipe`. */
+export const resumoDoTrabalho = (t: TrabalhoSalvo) => ({
+  id: t.id,
+  nivel: t.nivel,
+  etapa: t.etapa,
+  estado: t.estado,
+  custoUsd: t.contadores.custoUsd,
+  turnos: t.contadores.turnos,
+  tempoAtivoMs: t.contadores.tempoAtivoMs,
+  ...(t.contrato ? { contrato: t.contrato } : {}),
+  // sem isto o botão "Terminar mais simples" reaparece ao recarregar a tela
+  ...(t.simplificar ? { simplificar: true } : {}),
+});
+export type ResumoDoTrabalho = ReturnType<typeof resumoDoTrabalho>;
+
+/**
+ * O que mostrar enquanto um turno chama ferramentas: a frase que o modelo escreveu ou, se ele só pensou, a primeira frase do
+ * raciocínio (quando o provedor o devolve em texto). Vai só para a tela, nunca para o histórico.
+ */
+export function fraseDeAndamento(m: AssistantMessage): string {
+  const umaLinha = (s: string) => s.replace(/\s+/g, " ").trim();
+  const dito = umaLinha(m.content.map((p) => (p.type === "text" ? p.text : "")).join(""));
+  if (dito) return clip(dito, 400);
+  for (const p of m.content) {
+    if (p.type !== "thinking" || p.redacted) continue;
+    // resumo de raciocínio costuma abrir com um título em negrito, numa linha só dele
+    const linhas = p.thinking.split(/\r?\n/).map((l) => l.trim());
+    const l = linhas.find((x) => x && !/^(?:#.*|\*\*[^*]+\*\*:?)$/.test(x)) ?? linhas.find(Boolean);
+    const frase = umaLinha((l ?? "").replace(/^[#>*\-\s]+|\*\*|`/g, ""));
+    if (frase) return clip(/^.*?[.!?…](?=\s|$)/.exec(frase)?.[0] ?? frase, 200);
+  }
+  return "";
 }
 
 export function traduzirParada(motivo: string): string {

@@ -16,7 +16,7 @@ export const TETOS = {
 
 /**
  * Os cinco níveis (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, seção 0.1). São valores de partida: ficam só aqui, para trocar
- * depois de medir. O laço ainda não lê esta tabela.
+ * depois de medir. O laço lê as do nível fixado no começo do trabalho (`MsgCtx.regras`).
  */
 export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
   baixo: {
@@ -113,12 +113,10 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
 };
 
 /** Só estes podem ser escolhidos. Cada onda acrescenta os que ficaram de pé. */
-export const NIVEIS_PRONTOS: readonly Nivel[] = [];
+export const NIVEIS_PRONTOS: readonly Nivel[] = ["baixo", "medio"];
 
 /** por que um nível ainda não pode ser escolhido (vai para a tela) */
 export const FALTA_NO_NIVEL: Partial<Record<Nivel, string>> = {
-  baixo: "Ainda não está pronto nesta versão.",
-  medio: "Ainda não está pronto nesta versão.",
   alto: "Ainda não está pronto nesta versão: falta a revisão automática.",
   extra: "Ainda não está pronto nesta versão: falta o contrato com o que será conferido.",
   maximo: "Ainda não está pronto nesta versão: falta o plano aprovado antes de começar.",

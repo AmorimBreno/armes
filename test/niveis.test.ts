@@ -1,7 +1,7 @@
 /** Tabela dos cinco níveis e as estimativas do limite mensal (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, T0.1). Sem modelo. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lerNivel, NIVEIS_PRONTOS, ordemDoNivel, podeChamar, TABELA_NIVEIS } from "../src/conversa/niveis.js";
+import { lerNivel, nivelAcima, NIVEIS_PRONTOS, niveisParaTela, ordemDoNivel, podeChamar, TABELA_NIVEIS } from "../src/conversa/niveis.js";
 import { GRUPOS, NIVEIS } from "../src/conversa/tipos.js";
 import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../src/core/conta-mes.js";
 
@@ -38,8 +38,11 @@ test("tabela: os limites são os da seção 0.1 e só sobem de um nível para o 
   }
 });
 
-test("nenhum nível pode ser escolhido ainda", () => {
-  assert.deepEqual(NIVEIS_PRONTOS, []);
+test("só Baixo e Médio podem ser escolhidos; os outros dizem o que falta, e o nível acima só vale se estiver pronto", () => {
+  assert.deepEqual(NIVEIS_PRONTOS, ["baixo", "medio"]);
+  assert.deepEqual(niveisParaTela().map((n) => [n.id, n.disponivel, !!n.motivo]), [["baixo", true, false], ["medio", true, false], ["alto", false, true], ["extra", false, true], ["maximo", false, true]]);
+  assert.equal(nivelAcima("baixo"), "medio");
+  assert.equal(nivelAcima("medio"), undefined);
 });
 
 test("podeChamar: os quatro grupos nos cinco níveis", () => {
