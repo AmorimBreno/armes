@@ -26,20 +26,20 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 13h45, commit `9c646e2`)
+## Onde parou (25/12/2026, 13h55, commit `fba6289`)
 
 **Funciona no app, em modo demo:** Baixo e Médio (trabalho salvo, limites, testes de antes e depois, recibo, prompt novo do Chefe, resumo
 de conversa longa), limite do mês, catálogo de MCP, busca na web e a tela dos níveis.
 **Pronto e testado, mas ainda não ligado ao chat:** revisão, contrato, plano, condutor do Máximo e ultracode. Isso é das ondas 4 a 6.
 
-**Em commit:** ondas 0, 1, 2 e 3 inteiras; T4.2, T4.3; T5.1, T5.2, T5.4; T7.3; os textos dos 28 especialistas, com os guias.
+**Em commit:** ondas 0, 1, 2 e 3 inteiras, com os textos dos 27 especialistas e os 51 guias já em `agentes/`; T4.2, T4.3; a onda 5 inteira; T7.3.
 
 **Rodando** (roteiros em `docs/estudos/especialistas-2026-12/roteiros/`):
 
 | Roteiro | O que faz | Notas que os agentes leem |
 |---|---|---|
 | `ondas-4-a-7.js` | T4.1a → T4.1b → conferência → T6.1a → T6.1b → conferência → T7.1, em fila; conferência da T4.2, T6.2 e T6.3 ao lado | `notas-ondas-4-a-7.md` |
-| `textos-fechar.js` | editor lê os 28 textos como um conjunto; T3.7, T3.8 e T5.3 põem os textos em `agentes/`; prova prática em `bench/prompts/` | `textos-fechar.args.json` (o que cada área deixou aberto) |
+| `textos-fechar.js` | já feito: leitura do conjunto e textos em `agentes/`. Rodando: prova prática em `bench/prompts/`, com projetos pequenos de defeito plantado e conserto do texto | `textos-fechar.args.json` (o que cada área deixou aberto) |
 
 Cada tarefa tem commit próprio, com o número no título. Para retomar noutra conta: veja no `git log` qual é a última tarefa da fila em
 commit, leia o que está sem commit (`git status`), tire do roteiro as tarefas já feitas e lance o que sobra.
@@ -82,8 +82,9 @@ mesmo tempo, uma janela dura uns 45 minutos e gasta cerca de 16% da semana.
 
 ## Estado do código
 
-- Última suíte conferida, depois da onda 0: typecheck passa; 950 de 951. A que falha mede tempo (`test/permissions.test.ts`) e
-  só falha com a máquina cheia. **A suíte não foi rodada pelo cronista depois das ondas seguintes.**
+- Suíte conferida em 25/12, 13h50, numa cópia separada do commit `fba6289`: typecheck passa e os 116 arquivos de teste passam (uns 1.690
+  testes). Como rodar sem atrapalhar os agentes: `git clone` da pasta para fora dela, junção de `node_modules` e
+  `node scripts/suite-paralela.mjs`.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
 - O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
 - Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
@@ -149,3 +150,4 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
 - **25/12/2026, sexto marco (13h45, de volta à primeira conta)** Ondas 2 e 3 fechadas, cada tarefa conferida por outro agente; T4.2, T4.3 e T7.3
   em commit; os 28 textos escritos e lidos por um segundo agente. Pausa pelo limite de uso das 3h12 às 12h43. Rodando: ondas 4 a 7 e o
   fecho dos textos com a prova prática.
+- **25/12/2026, sétimo marco (13h55)** Textos no app (T3.7, T3.8, T5.3) e suíte inteira passando depois das ondas 2 e 3.
