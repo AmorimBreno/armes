@@ -20,6 +20,11 @@ export interface PermissionPolicy {
     deny: string[];
     /** rede desligada por padrão: bloqueia os comandos de rede acima e /dev/tcp */
     network: boolean;
+    /**
+     * O que fazer, com `network: false`, com comando de rede ou de instalação. Ausente ou "negar": recusa (bancadas).
+     * "perguntar" (agentes do chat): pede aprovação em qualquer modo, e o resto do comando continua sendo analisado.
+     */
+    rede?: "negar" | "perguntar";
     timeoutMs: number;
     maxOutputBytes: number;
     /** variáveis de ambiente removidas do processo */
@@ -144,6 +149,8 @@ interface SimpleCmd {
   inSub: boolean;
   /** corpo de here-doc (`<<EOF`) ou here-string (`<<<`) que vai para a entrada padrão */
   stdin: string | null;
+  /** comando que outro executa (`find -exec`, `npx`): a rede dele é sempre negada, mesmo com `rede: "perguntar"` */
+  semRede?: boolean;
 }
 
 /** Marcadores internos que nunca aparecem em comandos reais (o comando com \0 é barrado antes). */
@@ -201,8 +208,9 @@ function substitutionsIn(text: string): string[] {
  * Divide o comando em comandos simples por ; & | && || quebra de linha, grupos e subshells.
  * Respeita aspas simples, duplas e ANSI-C (`$'\x2f'` é decodificado), barra invertida, here-doc e here-string.
  * O conteúdo de `$(...)`, crase e `<(...)` vira comando próprio (marcado `inSub`) e o lugar dele vira `$__SUB__`.
+ * `comentarios`: pula `# ...` até o fim da linha. Só com `rede: "perguntar"`: sem isso, uma aspa no comentário esconde as linhas seguintes.
  */
-function tokenize(cmd: string, inSub = false, depth = 0): SimpleCmd[] {
+function tokenize(cmd: string, inSub = false, depth = 0, comentarios = false): SimpleCmd[] {
   const out: SimpleCmd[] = [];
   let cur: SimpleCmd = { words: [], piped: false, inSub, stdin: null };
   let tok = "";
@@ -210,11 +218,12 @@ function tokenize(cmd: string, inSub = false, depth = 0): SimpleCmd[] {
   const heredocs: { delim: string; strip: boolean; quoted: boolean; target: SimpleCmd }[] = [];
   const pushTok = () => { if (has) cur.words.push(tok); tok = ""; has = false; };
   const pushCmd = (piped = false) => { pushTok(); if (cur.words.length || cur.stdin !== null) out.push(cur); cur = { words: [], piped, inSub, stdin: null }; };
-  const sub = (inner: string) => { if (depth < 8) out.push(...tokenize(inner, true, depth + 1)); tok += SUB; has = true; };
+  const sub = (inner: string) => { if (depth < 8) out.push(...tokenize(inner, true, depth + 1, comentarios)); tok += SUB; has = true; };
   const isWs = (c: string | undefined) => c === undefined || c === " " || c === "\t" || c === "\n";
   let i = 0;
   while (i < cmd.length) {
     const c = cmd[i];
+    if (comentarios && c === "#" && !has && (i === 0 || " \t\n;|&(".includes(cmd[i - 1]))) { const e = cmd.indexOf("\n", i); i = e < 0 ? cmd.length : e; continue; }
     if (c === "'") { const j = cmd.indexOf("'", i + 1); const end = j < 0 ? cmd.length : j; tok += cmd.slice(i + 1, end); has = true; i = end + 1; continue; }
     if (c === "$" && cmd[i + 1] === "'") {
       let j = i + 2; let raw = "";
@@ -251,7 +260,7 @@ function tokenize(cmd: string, inSub = false, depth = 0): SimpleCmd[] {
         }
         const body = lines.join("\n");
         h.target.stdin = (h.target.stdin ?? "") + body;
-        if (!h.quoted) for (const s of substitutionsIn(body)) if (depth < 8) out.push(...tokenize(s, true, depth + 1));
+        if (!h.quoted) for (const s of substitutionsIn(body)) if (depth < 8) out.push(...tokenize(s, true, depth + 1, comentarios));
       }
       continue;
     }
@@ -486,6 +495,28 @@ interface BashCtx {
   written: Set<string>;
   executed: Set<string>;
   ask: string | null;
+  /** só com `rede: "perguntar"`; null = rede negada (ou liberada por `network`), como sempre foi */
+  rede: PedidoDeRede | null;
+}
+
+/** O que a análise junta enquanto o comando só tem rede que pergunta; `recusaNoFim` cruza tudo depois do último comando. */
+interface PedidoDeRede {
+  /** motivos do pedido, na ordem em que apareceram */
+  motivos: Set<string>;
+  /** algum programa que fala direto com a rede (curl, ssh...) aparece no comando */
+  baixou: boolean;
+  /** arquivos que curl, wget e parecidos leem para enviar */
+  enviados: Set<string>;
+  /** arquivos que podem ter vindo da rede neste comando */
+  baixados: Set<string>;
+  /** arquivos citados por comandos que criam ou copiam (tar, cp...): o conteúdo deles não dá para conferir ainda */
+  criados: Set<string>;
+  /** arquivos entregues a quem executa código, além dos de `executed` */
+  executados: Set<string>;
+  /** um interpretador lê o código da entrada padrão */
+  leEntrada: boolean;
+  /** `shopt` muda como o shell expande nomes (dotglob, extglob), e a análise supõe o padrão */
+  shopt: boolean;
 }
 
 function expandVars(w: string, vars: Map<string, string>): string {
@@ -557,6 +588,131 @@ function headName(raw: string): string {
 
 const deny = (reason: string): Decision => ({ action: "deny", reason });
 
+// ---------- rede com `rede: "perguntar"` ----------
+
+/** Continuam negados: abrem conexão crua, enviam pasta inteira ou rodam programa local por opção ou roteiro que a análise não vê. */
+const REDE_FECHADA = new Set(["nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "tftp", "rsync", "smbclient", "nmap", "aria2c", "lynx", "w3m", "links", "sendmail", "mail", "mutt", "certutil", "bitsadmin"]);
+const HTTP = new Set(["curl", "wget", "http", "https", "xh", "httpie", "invoke-webrequest", "iwr", "irm", "invoke-restmethod"]);
+/** Opções curtas que levam valor: num grupo como `-sST.env`, o resto da palavra é o valor da primeira delas. */
+const CURTAS_COM_VALOR: Record<string, string> = { curl: "AbcCdDeEFhHKmoPQrtTuUwxXyYz", wget: "aABDeiIloOPQRtTUwX" };
+/** Opções cujo valor é um arquivo lido para enviar (as formas com `@` ficam em `arquivosEnviados`). Prefixo basta: os dois aceitam nome abreviado. */
+const OPCAO_ENVIA: Record<string, RegExp> = { curl: /^(-T|-b|-E|--up|--cookie$|--etag-c)/, wget: /^(-i|--post-f|--body-f|--inp)/ };
+const OPCAO_GRAVA: Record<string, RegExp> = { curl: /^(-[cDo]$|--outp)/, wget: /^(-[aoOP]$|--output-)/ };
+/** Leem opções, senha ou variável de ambiente de um lugar que a análise não vê, ou carregam código. */
+const OPCAO_FECHADA: Record<string, RegExp> = { curl: /^(-K|-n|--conf|--netr|--var|--expand|--eng)/, wget: /^(--conf|--use-a)/ };
+/** Comandos que não criam arquivo: citar neles o arquivo enviado não muda o que é enviado. */
+const NAO_CRIA = new Set(["cat", "ls", "head", "tail", "wc", "jq", "grep", "egrep", "fgrep", "rg", "ag", "ack", "test", "[", "[[", "echo", "printf", "file", "stat", "du", "which", "type", "where", "whereis", "man", "command", "hash", "for", "diff", "cmp", "sha256sum", "shasum", "md5sum", "less", "more", "true", "read", "cd", "pushd", "mkdir", "sleep", "rm"]);
+/** Quem pode receber por pipe o que veio da rede sem executar (interpretador com script próprio também pode). */
+const FILTROS = new Set([...NAO_CRIA, "sed", "awk", "gawk", "mawk", "nawk", "sort", "uniq", "cut", "tr", "tee", "tar", "gzip", "gunzip", "zcat", "bzip2", "xz", "unzip", "column", "fold", "nl", "rev", "base64", "hexdump", "xxd", "od", "strings", "iconv", "xmllint", "yq"]);
+/** Em qualquer posição depois de `npx` e parecidos: as opções deles com valor escondem onde o comando começa. */
+const SHELL_DIRETO = /^((ba|z|da|k|c|tc|fi)?sh|pwsh|powershell|cmd|busybox|wsl|xargs|curl|wget)(\.exe)?$/i;
+
+/** Opções do curl e do wget, com os grupos de curtas abertos. Valor de opção longa sem `=` é a palavra seguinte, mesmo que ela não leve valor. */
+function opcoesDe(head: string, rest: string[]): { nome: string; valor: string }[] {
+  const comValor = CURTAS_COM_VALOR[head] ?? "";
+  const out: { nome: string; valor: string }[] = [];
+  rest.forEach((w, j) => {
+    const seguinte = rest[j + 1] ?? "";
+    if (w.startsWith("--")) { const i = w.indexOf("="); out.push(i < 0 ? { nome: w, valor: seguinte } : { nome: w.slice(0, i), valor: w.slice(i + 1) }); return; }
+    if (!w.startsWith("-")) return;
+    for (let i = 1; i < w.length; i++) {
+      const leva = comValor.includes(w[i]);
+      out.push({ nome: `-${w[i]}`, valor: leva ? w.slice(i + 1) || seguinte : "" });
+      if (leva) return;
+    }
+  });
+  return out;
+}
+
+/** Arquivos que curl, wget e httpie leriam para enviar: `@arq`, `campo=@arq`, `campo=<arq`, `f=@a,b;type=x`, `-T arq`, `--post-file arq`. */
+function arquivosEnviados(head: string, rest: string[]): string[] {
+  const out = new Set<string>();
+  const junta = (p: string) => { const t = p.trim().replace(/^["']+/, ""); out.add(t); out.add(t.replace(/["'].*$/s, "")); };
+  // `"@` no meio de um JSON é texto; no curl, o `@` que lê arquivo nunca vem depois de aspas
+  for (const w of rest) for (const m of w.matchAll(/(?<!["'])@|=\s*</g)) { const p = w.slice(m.index + m[0].length); junta(p); p.split(/[;,]/).forEach(junta); }
+  for (const o of opcoesDe(head, rest)) if (OPCAO_ENVIA[head]?.test(o.nome)) junta(o.nome === "-T" && o.valor === "." ? "-" : o.valor);
+  out.delete("");
+  return [...out];
+}
+
+/** Motivo da recusa se `p` não pode sair pela rede: fora do projeto, segredo pelo nome (`prod.env` conta) ou pelo arquivo a que ele leva (link, nome curto 8.3). */
+function recusaDeEnvio(p: string, ctx: BashCtx): string | null {
+  for (const c of pathCandidates(p)) { const r = checkPath(c, ctx); if (r) return r; }
+  const segredo = (x: string) => SECRET_FILE.test(x) || /\.env(\.|$)/i.test(x);
+  if (segredo(p) || segredo(normProtected(p))) return `acesso a arquivo de segredo: ${p}`;
+  for (const cwd of ctx.cwds) {
+    try { if (segredo(relative(ctx.rootReal, realpathSync.native(resolve(cwd, p))))) return `acesso a arquivo de segredo: ${p}`; } catch { /* não existe ainda */ }
+  }
+  return null;
+}
+
+/** Comando que `npx`, `pnpm exec`, `uv run`... executam: passa pelas mesmas regras; texto para shell não tem como ser analisado. */
+function recusaDeExecutor(resto: string[], sc: SimpleCmd, stdin: string | null, ctx: BashCtx): Decision | null {
+  if (resto.some((w) => /^(-c|--cal|--shell-mode)/.test(w) || SHELL_DIRETO.test(w))) return deny("o pacote executaria um comando de shell que não pode ser analisado");
+  const k = resto.findIndex((w) => !w.startsWith("-") && w !== "run" && w !== "tool");
+  if (k < 0) return null;
+  // `tsx@4` roda como `tsx`
+  return analyze({ words: [resto[k].replace(/(.)@[^/]*$/, "$1"), ...resto.slice(k + 1)], piped: sc.piped, inSub: sc.inSub, stdin, semRede: true }, ctx);
+}
+
+/** Programa de rede que vai perguntar: o que ele envia precisa estar escrito no comando ou num arquivo que dá para conferir. */
+function recusaDeRede(head: string, sc: SimpleCmd, rest: string[], entradas: string[], saidas: string[], stdin: string | null, ctx: BashCtx, rede: PedidoDeRede): Decision | null {
+  if (REDE_FECHADA.has(head)) return deny(`${head} não é permitido: a análise não vê o que ele envia ou executa`);
+  if (head === "bunx" || head === "uvx" || head === "pipx") return recusaDeExecutor(rest, sc, stdin, ctx);
+  rede.baixou = true;
+  if (sc.words.some((w) => !w.startsWith("\0") && /\$[\w{@*#!?(]/.test(w))) return deny(`${head} com variável ou substituição, que pode levar um segredo: escreva o valor por extenso`);
+  // `expandBraces` para em 64 palavras: o que passasse disso ficaria sem conferir
+  if (rest.length >= 64) return deny(`${head} com palavras demais para conferir: ponha os dados num arquivo`);
+  const opcoes = opcoesDe(head, rest);
+  if (head === "ssh" && rest.some((w) => /(proxy|local|knownhosts)command|provider|include/i.test(w) || /^-[46AaCfGgKkMNnqsTtVvXxYy]*[FI]/.test(w))) return deny("ssh com opção que executa programa local");
+  if (HTTP.has(head)) {
+    const config = [...ctx.vars.keys()].find((v) => /^(CURL_|HTTPIE_|XH_|NETRC$)|WGETRC$/.test(v));
+    if (config) return deny(`variável que aponta a configuração do ${head}: ${config}`);
+    // o curl também expande `{a,b}` e `[a-z]` por conta própria, até no esquema do endereço e no nome do arquivo enviado
+    const local = rest.find((w) => /^["'\s]*(--?[\w-]+=)?["'\s]*file:/i.test(w) || /^[\w[\]{},-]*[[{][\w[\]{},-]*:\//.test(w));
+    if (local) return deny(`${head} lendo arquivo da máquina: ${local}`);
+    if (rest.some((w) => /%output\{/i.test(w))) return deny(`${head} gravaria arquivo pelo formato de saída`);
+    for (const o of opcoes) {
+      if (OPCAO_FECHADA[head]?.test(o.nome) || (head === "wget" && /^(-e|--exe)/.test(o.nome) && !/^\s*robots\s*=/i.test(o.valor))) return deny(`${head} ${o.nome} usa configuração, senha ou programa que a análise não vê`);
+      if (head === "curl" && /^--proto/.test(o.nome) && /file|all/i.test(o.valor)) return deny("curl lendo arquivo da máquina");
+      if (head === "curl" && /^(-T|--up)/.test(o.nome) && /[*?[\]{}]/.test(o.valor)) return deny(`curl enviando arquivo por padrão: ${o.valor}`);
+      if (OPCAO_GRAVA[head]?.test(o.nome)) { const r = checkPath(o.valor, ctx); if (r) return deny(r); rede.baixados.add(o.valor); }
+    }
+  }
+  const enviados = [...entradas, ...arquivosEnviados(head, rest)];
+  // httpie e ssh mandam a entrada padrão sem precisar de opção
+  const mandaEntrada = enviados.some((p) => p === "-" || p === "/dev/stdin") || (sc.piped && head !== "curl" && head !== "wget" && (HTTP.has(head) || head === "ssh"));
+  const semOrigem = stdin === null ? !entradas.some((p) => p !== "/dev/stdin") : /\$[\w{@*(]|`/.test(stdin);
+  if (mandaEntrada && semOrigem) return deny(`${head} enviaria dados que vêm de outro comando e não dá para conferir: escreva os dados no comando ou use um arquivo`);
+  for (const p of enviados) { const r = recusaDeEnvio(p, ctx); if (r) return deny(r); rede.enviados.add(p); }
+  for (const w of [...rest, ...saidas]) rede.baixados.add(w.replace(/[?#].*$/, ""));
+  return null;
+}
+
+/** Git com rede que vai perguntar: opções dos subcomandos que executariam programa local (as globais já foram conferidas). */
+function recusaDeGitComRede(sub: string, args: string[]): Decision | null {
+  if (sub === "send-email" || (sub === "submodule" && args.includes("foreach"))) return deny(`git ${sub} executaria um comando arbitrário`);
+  if (args.some((a) => /^--(upl|rece|exe|tem)/.test(a)) || ((sub === "clone" || sub === "ls-remote") && args.some((a) => /^-[a-zA-Z]*u/.test(a)))) return deny(`git ${sub} com opção que executa programa ou instala hooks`);
+  for (const a of args) {
+    const chave = /^(?:-[a-zA-Z]*c|--conf[a-z]*=)?([A-Za-z][\w-]*\.[^=]*)=/.exec(a)?.[1];
+    if (sub === "clone" && chave && !GIT_SAFE_KEYS.test(chave)) return deny(`git clone com chave que pode executar comandos: ${chave}`);
+  }
+  return null;
+}
+
+/** Cruza o comando inteiro: baixar e executar, ou montar e enviar, de uma vez só não dá à pessoa o que conferir. */
+function recusaNoFim(ctx: BashCtx, rede: PedidoDeRede): string | null {
+  if (!rede.baixou) return null;
+  if (rede.shopt) return "shopt muda como o shell expande nomes de arquivo; rode sem ele num comando com rede";
+  const nomes = (l: Iterable<string>) => new Set([...l].map((p) => basename(p.replace(/\\/g, "/")).toLowerCase()).filter(Boolean));
+  const cruza = (a: Iterable<string>, b: Iterable<string>) => { const y = nomes(b); return [...nomes(a)].some((x) => y.has(x)); };
+  // `zip -r x .` cria x.zip: o nome sem as extensões também conta
+  const semExtensao = [...rede.enviados].flatMap((p) => { const partes = basename(p.replace(/\\/g, "/")).split("."); return partes.map((_, i) => partes.slice(0, i + 1).join(".")); });
+  if (cruza(semExtensao, [...ctx.written, ...rede.criados])) return "o arquivo enviado é criado no mesmo comando e não dá para conferir: crie num comando e envie em outro";
+  if (rede.leEntrada || cruza(rede.baixados, [...ctx.executed, ...rede.executados])) return "código baixado e executado no mesmo comando: baixe, leia e só então execute, em outro comando";
+  return null;
+}
+
 /** Analisa um comando simples; devolve a recusa ou null (e pode marcar ctx.ask). */
 function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
   const b = ctx.pol.bash;
@@ -574,6 +730,14 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
   }
   for (const t of [...outTargets, ...inTargets]) { const r = checkPath(t, ctx); if (r) return deny(r); }
   for (const t of outTargets) ctx.written.add(t);
+  // rede que pergunta; dentro de `$(...)` a resposta viraria texto de outro comando, e ali continua negada
+  const rede = sc.inSub || sc.semRede ? null : ctx.rede;
+  let perguntou = false;
+  const usaRede = (negado: string, motivo: string): Decision | null => {
+    if (!rede) return deny(ctx.rede ? `${negado}: dentro de $(...) ou chamada por outro programa, a rede é sempre negada` : negado);
+    rede.motivos.add(motivo); perguntou = true;
+    return null;
+  };
 
   // atribuições (prefixo ou instrução sozinha)
   const hi = headIndex(words);
@@ -586,15 +750,35 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
     ctx.vars.set(m[1], value);
   }
   for (const w of words.slice(0, hi)) for (const c of pathCandidates(w).slice(1)) { const r = checkPath(c, ctx); if (r) return deny(r); }
+  // `(curl x) > a.js` chega aqui como um redirecionamento sem comando
+  if (rede?.baixou && (sc.piped || hi >= words.length)) for (const t of outTargets) rede.baixados.add(t);
   if (hi >= words.length) return null;
 
   const rawHead = words[hi];
-  const head = headName(rawHead);
+  // `py` é o lançador do Python no Windows
+  const head = ctx.rede && headName(rawHead) === "py" ? "python" : headName(rawHead);
   const rest = words.slice(hi + 1);
   if (/[$`]/.test(rawHead) || rawHead.includes(SUB)) return deny(`comando montado por variável ou substituição: ${rawHead}`);
   if (/[^\x20-\x7e]/.test(rawHead)) return deny(`nome de comando com caractere não ASCII (homóglifo?): ${rawHead}`);
   if (b.deny.includes(head)) return deny(`comando proibido: ${head}`);
-  if (!b.network && NETWORK.includes(head)) return deny(`rede desligada: ${head}`);
+  if (!b.network && NETWORK.includes(head)) {
+    const r = usaRede(`rede desligada: ${head}`, `acessa a rede: ${head}`) ?? (rede && recusaDeRede(head, sc, rest, inTargets, outTargets, stdin, ctx, rede));
+    if (r) return r;
+  } else if (ctx.rede) {
+    // `winpty curl ...`: quem roda outro programa não esconde o envio
+    const k = rest.findIndex((w) => /^(curl|wget)(\.exe)?$/i.test(w));
+    if (k >= 0 && !NAO_CRIA.has(head) && head !== "git" && head !== "npx" && !(head in PKG_NETWORK)) {
+      // as palavras originais, se der: a regra das variáveis precisa vê-las antes da troca
+      const bruta = sc.words.findIndex((w) => /^(curl|wget)(\.exe)?$/i.test(w));
+      const r = analyze(bruta >= 0 ? { ...sc, words: sc.words.slice(bruta) } : { ...sc, words: rest.slice(k), stdin }, ctx); if (r) return r;
+    } else if (!NAO_CRIA.has(head)) for (const w of rest) ctx.rede.criados.add(w.replace(/^--?[\w-]+=/, ""));
+    if (head === "shopt") ctx.rede.shopt = true;
+    if (/^(awk|gawk|mawk|nawk|sed|g?make)$/.test(head)) {
+      const f = /(?:^| )(?:-[a-zA-Z]*f|--(?:file|makefile)=?) ?(\S+)/.exec(rest.join(" "))?.[1];
+      if (f === "-" || f === "/dev/stdin") ctx.rede.leEntrada = true; else if (f) ctx.rede.executados.add(f);
+    }
+    if (ctx.rede.baixou && sc.piped && !FILTROS.has(head) && !INTERPRETERS[head]) return deny(`dados da rede enviados por pipe para ${head} não podem ser analisados`);
+  }
   if (sc.inSub && TRANSFORMERS.has(head)) return deny(`substituição de comando que transforma texto (ofuscação): ${head}`);
   if (/[\\/]/.test(rawHead)) { const r = checkPath(rawHead, ctx); if (r) return deny(r); ctx.executed.add(rawHead); }
 
@@ -628,7 +812,10 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
       i++;
     }
     const args = rest.slice(i + 1);
-    if (!b.network && GIT_NETWORK.has(sub)) return deny(`git ${sub} com rede desligada`);
+    if (!b.network && GIT_NETWORK.has(sub)) {
+      const r = usaRede(`git ${sub} com rede desligada`, `acessa a rede: git ${sub}`) ?? recusaDeGitComRede(sub, args);
+      if (r) return r;
+    }
     if (GIT_DANGEROUS.has(sub)) return deny(`git ${sub} executa programas externos ou lê credenciais`);
     if ((sub === "rebase" && args.some((a) => /^(-x|--exec)/.test(a))) || (sub === "bisect" && args[0] === "run") || (sub === "grep" && args.some((a) => /^(-O|--open-files-in-pager)/.test(a))))
       return deny(`git ${sub} executaria um comando arbitrário`);
@@ -647,9 +834,24 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
   }
 
   if (head in PKG_NETWORK || head === "npx") {
-    const sub = rest.find((r) => !r.startsWith("-")) ?? "";
-    if (!b.network && head !== "npx" && (PKG_NETWORK[head].includes(sub) || (sub === "" && head === "yarn"))) return deny(`${head} ${sub || "(instalar)"} instala/baixa pacotes ou mexe na configuração (rede desligada)`);
-    if (head === "npx" && rest.some((r) => /^(-y|--yes|-p|--package|-c|--call)(=|$)/.test(r) || /^@?[\w.-]+(\/[\w.-]+)?@/.test(r))) return deny("npx baixaria ou executaria pacote/comando externo");
+    const primeiro = rest.find((r) => !r.startsWith("-")) ?? "";
+    // `npm --prefix app install`: a primeira palavra solta é o valor da opção
+    const sub = (rede && rest[0]?.startsWith("-") && rest.find((r) => PKG_NETWORK[head]?.includes(r))) || primeiro;
+    if (!b.network && head !== "npx" && (PKG_NETWORK[head].includes(sub) || (sub === "" && head === "yarn"))) {
+      const r = usaRede(`${head} ${sub || "(instalar)"} instala/baixa pacotes ou mexe na configuração (rede desligada)`, `instala ou baixa pacotes: ${head} ${sub}`.trim())
+        ?? (/^(exec|x|dlx|run|tool)$/.test(sub) ? recusaDeExecutor(rest.slice(rest.indexOf(sub) + 1), sc, stdin, ctx) : null);
+      if (r) return r;
+      // mesmo efeito das opções recusadas logo abaixo
+      if (sub === "global" || sub === "set" || (sub === "config" && rest.some((r) => /^(set|edit|delete)$/.test(r)) && !head.startsWith("pip"))) return deny(`${head} ${sub} muda a configuração ou grava fora`);
+    }
+    if (head === "npx" && rest.some((r) => /^(-y|--yes|-p|--package|-c|--call)(=|$)/.test(r) || /^@?[\w.-]+(\/[\w.-]+)?@/.test(r))) {
+      const r = usaRede("npx baixaria ou executaria pacote/comando externo", "baixa e executa pacote: npx") ?? recusaDeExecutor(rest, sc, stdin, ctx);
+      if (r) return r;
+    }
+    if (ctx.rede) {
+      for (const w of nonOpt.slice(0, 3)) if (/\.\w+$/.test(w[0])) ctx.rede.executados.add(w[0]);
+      if ((nonOpt.length === 1 && INTERPRETERS[nonOpt[0][0]]) || rest.some((r) => r === "-" || r === "/dev/stdin")) ctx.rede.leEntrada = stdin === null || ctx.rede.leEntrada;
+    }
     if (rest.some((r) => /^--(script-shell|node-options|userconfig|globalconfig|global|registry)(=|$)|^-g$/.test(r))) return deny(`${head} com opção que muda o shell, a configuração ou grava fora`);
     if (head === "deno" && rest.some((r) => /^-A$|^--allow-(all|net|run|env|ffi|sys)|^--allow-(read|write)$/.test(r))) return deny("deno com permissão ampla");
   }
@@ -659,7 +861,7 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
       if (/^-(exec|execdir|ok|okdir)$/.test(rest[j])) {
         let k = j + 1; const subWords: string[] = [];
         while (k < rest.length && rest[k] !== ";" && rest[k] !== "+") subWords.push(rest[k++]);
-        const r = analyze({ words: subWords.filter((w) => w !== "{}"), piped: false, inSub: sc.inSub, stdin: null }, ctx);
+        const r = analyze({ words: subWords.filter((w) => w !== "{}"), piped: false, inSub: sc.inSub, stdin: null, semRede: true }, ctx);
         if (r) return deny(`find -exec: ${r.reason}`);
         for (let x = j; x <= k; x++) skip.add(x);
         j = k;
@@ -716,15 +918,21 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
     for (let j = 0; j < rest.length; j++) {
       const r = rest[j];
       let code: string | null = null;
+      // `-mpip` e `-Im pip` são o mesmo que `-m pip`; a análise antiga não os vê
+      const modulo = r === "-m" ? "" : ctx.rede ? /^-[bBdEhiIOPqsSuvVx]*m(.*)$/.exec(r)?.[1] : undefined;
+      if (modulo !== undefined && (head === "python" || head === "pypy")) {
+        const mod = modulo || (rest[j + 1] ?? "");
+        if (/^(pip|pip3|ensurepip|http\.server|http|smtpd|aiosmtpd|ftplib|telnetlib|webbrowser|urllib|socketserver|xmlrpc\.server|venv|pydoc|code|pdb)$/.test(mod)) {
+          if (!/^(pip3?|ensurepip|venv)$/.test(mod)) return deny(`python -m ${mod}`);
+          const d = usaRede(`python -m ${mod}`, `instala ou baixa pacotes: python -m ${mod}`); if (d) return d;
+        }
+        script = mod; break;
+      }
       if (interp.includes(r)) { code = rest[j + 1] ?? ""; skip.add(j + 1); }
       else if (/^--(eval|print)=/.test(r)) code = r.slice(r.indexOf("=") + 1);
       else if (/^-[A-Za-z]{2,}$/.test(r) && interp.includes("-" + r[r.length - 1])) { code = rest[j + 1] ?? ""; skip.add(j + 1); }
       else if (head === "deno" && r === "eval") { code = rest.slice(j + 1).join(" "); for (let x = j + 1; x < rest.length; x++) skip.add(x); }
-      else if (r === "-m" && (head === "python" || head === "pypy")) {
-        const mod = rest[j + 1] ?? "";
-        if (/^(pip|pip3|ensurepip|http\.server|http|smtpd|aiosmtpd|ftplib|telnetlib|webbrowser|urllib|socketserver|xmlrpc\.server|venv|pydoc|code|pdb)$/.test(mod)) return deny(`python -m ${mod}`);
-        script = mod; break;
-      } else if (INTERP_VALUE_OPTS.has(r)) { j++; continue; }
+      else if (INTERP_VALUE_OPTS.has(r)) { ctx.rede?.executados.add(rest[j + 1] ?? ""); j++; continue; }
       if (code !== null) {
         skip.add(j);
         const d = codeDanger(code) ?? (["perl", "ruby", "php"].includes(head) && CODE_DANGER_SHELLISH.test(code) ? "código inline que executa comando" : null); if (d) return deny(d);
@@ -738,6 +946,8 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
       for (const l of codeLiterals(stdin)) { const p = checkPath(l, ctx, false); if (p) return deny(`código pela entrada padrão: ${p}`); }
     } else if (sc.piped && (script === null || script === "-")) return deny(`código enviado por pipe para ${head} não pode ser analisado`);
     if (script && script !== "-e" && head !== "deno") ctx.executed.add(script);
+    // `curl x | (node)`: o grupo esconde o pipe, então vale qualquer interpretador que leia código da entrada
+    if (ctx.rede && stdin === null && (script === "-" || script === "/dev/stdin" || (script === null && !rest.some((r) => /^(--test|--version|--help|-V|-h)$/.test(r) || (r === "-v" && !head.startsWith("py")))))) ctx.rede.leEntrada = true;
   }
 
   // caminhos: toda palavra (e o valor de --opcao=) precisa cair dentro do espaço de trabalho
@@ -745,11 +955,11 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
     if (skip.has(j)) continue;
     for (const c of pathCandidates(w)) { const r = checkPath(c, ctx); if (r) return deny(r); }
   }
-  if (head === "tee") for (const w of rest) if (!w.startsWith("-")) ctx.written.add(w);
+  if (head === "tee") for (const w of rest) if (!w.startsWith("-")) { ctx.written.add(w); if (sc.piped && rede?.baixou) rede.baixados.add(w); }
 
   // remoção recursiva fora do padrão seguro
   if (head === "rm" && rest.some((r) => /^-[a-zA-Z]*[rRf]/.test(r)) && rest.some((r) => r === "*" || r === "." || r === "./" || r === "/" || r === ".." || /^\.\/?\*$/.test(r))) return deny("remoção recursiva ampla");
-  if (b.ask.includes(head) && !ctx.ask) ctx.ask = `comando exige aprovação: ${head}`;
+  if (b.ask.includes(head) && !ctx.ask && !perguntou) ctx.ask = `comando exige aprovação: ${head}`;
   return null;
 }
 
@@ -765,8 +975,9 @@ export function decideBash(command: string, root: string, pol: PermissionPolicy 
   if (/\$\{?IFS\b/.test(flat)) return deny("uso de $IFS para esconder separadores");
   if (SECRET_VAR.test(flat)) return deny("leitura de variável com segredo");
   const rootReal = realpathSync(root);
-  const ctx: BashCtx = { rootReal, pol, cwds: [rootReal], vars: new Map([["PWD", rootReal]]), written: new Set(), executed: new Set(), ask: null };
-  for (const sc of tokenize(command)) {
+  const ctx: BashCtx = { rootReal, pol, cwds: [rootReal], vars: new Map([["PWD", rootReal]]), written: new Set(), executed: new Set(), ask: null,
+    rede: !b.network && b.rede === "perguntar" ? { motivos: new Set(), baixou: false, enviados: new Set(), baixados: new Set(), criados: new Set(), executados: new Set(), leEntrada: false, shopt: false } : null };
+  for (const sc of tokenize(command, false, 0, ctx.rede !== null)) {
     const r = analyze(sc, ctx);
     if (r) return r;
   }
@@ -774,6 +985,13 @@ export function decideBash(command: string, root: string, pol: PermissionPolicy 
   const norm = (p: string) => p.replace(/^\.\//, "");
   if ([...ctx.executed].some((e) => [...ctx.written].some((w) => norm(w) === norm(e)))) {
     const d = codeDanger(flat); if (d) return deny(`${d} (script gravado e executado no mesmo comando)`);
+  }
+  if (ctx.rede) {
+    // rede de segurança para o que a análise acima não enxergar (texto montado, programa que chama o curl); "...-Credentials" solto é nome de cabeçalho
+    if (/\b(curl|wget)\b/i.test(flat) && flat.split(/[\s'"`@=<>,;|&(){}]+/).some((w) => arquivoDeSegredo(w) && !/^[\w-]*credentials:?$/i.test(w))) return deny("curl ou wget no mesmo comando que um arquivo de segredo");
+    const r = recusaNoFim(ctx, ctx.rede); if (r) return deny(r);
+    // rede e instalação perguntam em todos os modos, inclusive com `ask` vazio (autonomous)
+    if (ctx.rede.motivos.size) return { action: "ask", reason: [...ctx.rede.motivos, ...(ctx.ask ? [ctx.ask] : [])].join("; ") };
   }
   if (ctx.ask || pol.tools.bash === "ask") return { action: "ask", reason: ctx.ask ?? "bash exige aprovação" };
   return { action: "allow", reason: "ok" };
