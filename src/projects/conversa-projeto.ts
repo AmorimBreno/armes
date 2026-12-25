@@ -3,13 +3,18 @@ import { join } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { Conversa, ESFORCOS, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
+import { carregarEspecialistas, grupoPadrao } from "../conversa/especialistas.js";
+import { lerNivel, NIVEIS_PRONTOS, FALTA_NO_NIVEL, nivelAcima, niveisParaTela, TABELA_NIVEIS } from "../conversa/niveis.js";
 import { hostDoProjeto } from "../conversa/projeto.js";
 import type { RegistroConversa } from "../conversa/registro.js";
+import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
+import { acoesPossiveis } from "../conversa/trabalho.js";
 import { limitesDoChat } from "../core/config.js";
+import type { ContaDoMes } from "../core/conta-mes.js";
 import type { Llm } from "../core/llm.js";
 import type { ExtraTool } from "../core/session.js";
 import type { ArmesConfig } from "../core/types.js";
-import { STATUS_CONVERSA } from "../tecnicas/metricas.js";
+import { STATUS_CONVERSA, type Medicao } from "../tecnicas/metricas.js";
 import { diffSnapshot } from "../workbench/git-snapshot.js";
 import { loadProjectContext } from "../workbench/project-context.js";
 import { nomeDoChefe } from "./chefe.js";
@@ -27,6 +32,12 @@ export interface PortasConversa {
   projects: ProjectStore;
   /** registro das delegações e histórico do agente principal */
   registro: RegistroConversa;
+  /** trabalhos salvos: sobrevivem ao fechamento do app */
+  trabalhos: RepositorioTrabalhos;
+  /** a conta do mês, uma só no app inteiro */
+  mes?: ContaDoMes;
+  /** captura e leitura de páginas; ausente fora do app de desktop */
+  desktop?: CapacidadesDesktop;
   snapshot: SnapshotOps;
   bancadasDir: string;
   ajustes?: Ajustes;
@@ -37,7 +48,7 @@ export interface PortasConversa {
   /** a fábrica muda quando a chave muda: sempre pela porta, nunca guardada */
   makeLlm(cfg?: ArmesConfig): Llm;
   now(): number;
-  erro(msg: string, status?: number): Error;
+  erro(msg: string, status?: number, codigo?: string): Error;
   /** o projeto, ou erro 404 */
   projeto(pid: string): ProjectRow;
   pasta(r: ProjectRow): string;
@@ -52,14 +63,35 @@ export interface PortasConversa {
   atualizar(pid: string, forcar?: boolean): void;
   /** primeira atividade: o projeto sai do rascunho */
   ativar(r: ProjectRow): void;
-  /** recusa (409) se o projeto chegou ao teto de gasto */
+  /** recusa (409) se o projeto chegou ao teto dele. Só ele: a conta do mês a conversa confere sozinha, para guardar o trabalho */
   checarTeto(r: ProjectRow): void;
+  /** recusa (409) o que começa um gasto novo: o teto do projeto e o limite do mês */
+  checarGasto(r: ProjectRow): void;
+  /** de onde saiu o custo de um turno, no formato das medições */
+  origemDoCusto(total: number, provedor: number, fonte?: string): Partial<Pick<Medicao, "custoProvedor" | "custoTabela" | "fonteCusto">>;
   /** resposta ao cartão de confiança da pasta aberta */
   responderConfianca(pid: string, resposta: string): void;
 }
 
+/** Nível e modelo escolhidos para uma mensagem (corpo de POST /messages). */
+export interface EscolhasDaMensagem {
+  modelo?: unknown;
+  esforco?: unknown;
+  nivel?: unknown;
+  soNesta?: unknown;
+  ultracode?: unknown;
+}
+
+/** respostas de cartão que só encerram: valem mesmo sem saldo (a pergunta do chefe pode ter opções com estes nomes) */
+const NAO_GASTAM = new Set(["Parar", "Entregar como está"]);
+/** botões que não chamam modelo */
+export const ACOES_SEM_MODELO: readonly AcaoTrabalho[] = ["entregar", "parar", "simplificar"];
+const MAX_TEXTO_DA_ACAO = 20_000;
+
 export class ConversasDoProjeto {
   private conversas = new Map<string, Conversa>();
+  /** projetos já recuperados nesta abertura do app, e se algum trabalho deles esperava algo */
+  private esperavam = new Map<string, boolean>();
 
   constructor(private p: PortasConversa) {}
 
@@ -78,20 +110,42 @@ export class ConversasDoProjeto {
     return this.conversas.get(pid)?.parar().discarded ?? 0;
   }
 
-  /** Fecha o que as conversas abertas deixaram rodando (processos, servidores MCP) e espera. */
-  async fechar(): Promise<void> {
-    await Promise.allSettled([...this.conversas.values()].map((c) => c.fechar()));
+  /** Fecha o que as conversas abertas deixaram rodando (processos, servidores MCP) e espera. Com `pid`, só a dele. */
+  async fechar(pid?: string): Promise<void> {
+    const quais = pid === undefined ? [...this.conversas.values()] : [this.conversas.get(pid)].filter((c) => c !== undefined);
+    await Promise.allSettled(quais.map((c) => c.fechar()));
   }
 
   /** O projeto foi excluído. */
   esquecer(pid: string) {
     this.conversas.delete(pid);
+    this.esperavam.delete(pid);
+  }
+
+  /**
+   * Uma vez por abertura do app, e antes de qualquer trabalho rodar aqui: depois disso, um trabalho vivo passaria por
+   * interrompido. Diz se algum espera resposta ou um clique.
+   */
+  private esperaAlgo(pid: string): boolean {
+    let espera = this.esperavam.get(pid);
+    if (espera === undefined) {
+      espera = this.p.trabalhos.recuperar(pid).length > 0;
+      this.esperavam.set(pid, espera);
+    }
+    return espera;
+  }
+
+  /** O projeto apareceu na tela: os cartões dos trabalhos que esperam voltam. Sem nada esperando, não cria a conversa. */
+  abrir(pid: string) {
+    if (this.esperaAlgo(pid)) this.conversa(pid);
   }
 
   /** Chat simples do projeto (modo `conversa`, src/conversa): uma instância por projeto, criada no primeiro uso. */
   conversa(pid: string): Conversa {
     const pronta = this.conversas.get(pid);
     if (pronta) return pronta;
+    const espera = this.esperaAlgo(pid);
+    const aj = this.p.ajustes;
     const row = () => this.p.projects.getProject(pid) ?? this.p.projeto(pid);
     const dir = () => this.p.pasta(row());
     const conv = new Conversa(
@@ -101,7 +155,11 @@ export class ConversasDoProjeto {
         tipo: () => row().kind,
         nomeChefe: () => nomeDoChefe(row().name),
         modoPermissao: () => (row().pastaConfiavel === false ? "plan" : row().permissionMode),
-        nivel: () => row().verificacao ?? "equilibrada",
+        nivel: () => {
+          const { nivel, verificacao } = row();
+          // os dois dizem o mesmo (rota antiga grava os dois): vai o nome antigo, que é o que as conferências de hoje comparam
+          return nivel && nivel !== lerNivel(verificacao) ? nivel : (verificacao ?? nivel ?? "medio");
+        },
         conselho: () => row().chefe?.conselho === true,
         memoria: () => {
           const r = row();
@@ -114,10 +172,7 @@ export class ConversasDoProjeto {
           return { ...base, stop: limitesDoChat(base.stop, this.p.ajustes?.limites().execucaoUsd) };
         },
         makeLlm: (cfg) => this.p.makeLlm(cfg),
-        agentesDirs: [
-          ...(this.p.agentesDir ? [{ dir: this.p.agentesDir, origem: "armes" as const }] : []),
-          ...(this.p.userAgentesDir ? [{ dir: this.p.userAgentesDir, origem: "usuario" as const }] : []),
-        ],
+        agentesDirs: this.pastasDosAgentes(),
         skillsDirs: [...(this.p.agentesDir ? [join(this.p.agentesDir, "skills")] : []), join(this.p.bancadasDir, "ecc", "skills"), ...(this.p.userAgentesDir ? [join(this.p.userAgentesDir, "skills")] : [])],
         mcp: (ids) => this.p.ferramentasMcp(pid, dir(), ids),
         snapshot: async (label) => {
@@ -137,10 +192,6 @@ export class ConversasDoProjeto {
           const { tipos, testes } = detectarComandos(dir()).comandos;
           return [tipos, testes].map((c) => c?.trim()).filter((c): c is string => !!c);
         },
-        limiteUsd: () => {
-          const c = this.p.ajustes?.cfgPara(this.p.cfg) ?? this.p.cfg;
-          return limitesDoChat(c.stop, this.p.ajustes?.limites().execucaoUsd).maxUsd ?? 2;
-        },
         tetoAtingido: () => {
           try {
             this.p.checarTeto(row());
@@ -150,12 +201,28 @@ export class ConversasDoProjeto {
           }
         },
         registro: this.p.registro,
+        trabalhos: this.p.trabalhos,
+        // o mesmo banco dos trabalhos: a próxima abertura do app acha aqui os processos que sobraram de uma queda
+        bancoDeProcessos: this.p.projects.conexao,
+        compararTestes: true,
+        conferenciaLiberada: (impressao) => row().comandosAprovadosHash === impressao,
+        liberarConferencia: (impressao) => {
+          const r = row();
+          r.comandosAprovadosHash = impressao;
+          this.p.projects.updateProject(r);
+        },
+        agora: () => this.p.now(),
+        ...(this.p.mes ? { mes: this.p.mes } : {}),
+        ...(this.p.desktop ? { desktop: this.p.desktop } : {}),
+        ...(this.p.agentesDir ? { textosDoChefe: join(this.p.agentesDir, "_chefe") } : {}),
+        ...(aj ? { modeloDoChefe: () => aj.modeloDoChefe(), preco: (id: string) => aj.precoDe(id), veImagem: (id: string) => aj.veImagem(id) } : {}),
         ...(this.p.audit ? { audit: this.p.audit } : {}),
         ...(this.p.askTimeoutMs !== undefined ? { askTimeoutMs: this.p.askTimeoutMs } : {}),
         mensagem: (m) => {
           const antes = this.p.projects.getMessage(pid, m.id);
+          const { limite, plano, mcp, ultracode } = m.ask ?? {};
           const ask: Ask | undefined = m.ask
-            ? { q: m.ask.q, opts: m.ask.opts, picked: null, kind: m.ask.kind, ref: m.ask.id, pending: true, ...(m.ask.livre ? { livre: true } : {}), ...(m.ask.recomendada ? { recomendada: m.ask.recomendada } : {}), ...(m.quem ? { quem: m.quem.nome } : {}) }
+            ? { q: m.ask.q, opts: m.ask.opts, picked: null, kind: m.ask.kind, ref: m.ask.id, pending: true, ...(m.ask.livre ? { livre: true } : {}), ...(m.ask.recomendada ? { recomendada: m.ask.recomendada } : {}), ...(m.quem ? { quem: m.quem.nome } : {}), ...(limite ? { limite } : {}), ...(plano ? { plano } : {}), ...(mcp ? { mcp } : {}), ...(ultracode ? { ultracode } : {}) }
             : antes?.ask;
           this.p.salvarMensagem(pid, {
             id: m.id,
@@ -167,6 +234,12 @@ export class ConversasDoProjeto {
             ...(m.queued ? { queued: true } : {}),
             ...(m.discarded ? { discarded: true } : {}),
             ...(m.anexos?.length ? { anexos: m.anexos } : {}),
+            ...(m.nivel ? { nivel: m.nivel } : {}),
+            ...(m.soNesta ? { soNesta: true } : {}),
+            ...(m.trabalho ? { trabalho: m.trabalho } : {}),
+            ...(m.recibo ? { recibo: m.recibo } : {}),
+            ...(m.contrato ? { contrato: m.contrato } : {}),
+            ...(m.acoes?.length ? { acoes: m.acoes } : {}),
             ...(ask ? { ask } : {}),
           });
           if (m.from === "ai") this.p.atualizar(pid);
@@ -179,11 +252,86 @@ export class ConversasDoProjeto {
       }),
     );
     this.conversas.set(pid, conv);
+    if (espera) conv.retomar();
     return conv;
   }
 
+  private pastasDosAgentes() {
+    return [
+      ...(this.p.agentesDir ? [{ dir: this.p.agentesDir, origem: "armes" as const }] : []),
+      ...(this.p.userAgentesDir ? [{ dir: this.p.userAgentesDir, origem: "usuario" as const }] : []),
+    ];
+  }
+
+  // ---------------------------------------------------------------- nível
+
+  /** Nível pedido pela tela, só com o nome novo. `atual`: o do projeto, que continua valendo mesmo ainda bloqueado no seletor. */
+  nivelPedido(v: unknown, atual?: Nivel): Nivel {
+    const n = NIVEIS.find((x) => x === v);
+    if (!n) throw this.p.erro(`nível desconhecido: use ${NIVEIS.join(", ")}`);
+    if (n !== atual && !NIVEIS_PRONTOS.includes(n)) throw this.p.erro(`O nível ${TABELA_NIVEIS[n].nome} não pode ser escolhido. ${FALTA_NO_NIVEL[n] ?? "Ainda não está pronto nesta versão."}`, 409, "nivel-bloqueado");
+    return n;
+  }
+
+  /** O que a tela precisa para o seletor de nível, os botões e o @especialista (GET /api/projects/:id). */
+  paraTela(r: ProjectRow) {
+    const { lista } = carregarEspecialistas(this.pastasDosAgentes());
+    const desligados = new Set(this.estado(r.id)?.desligados ?? []);
+    const motivo = (e: (typeof lista)[number]) =>
+      desligados.has(e.id) ? "Falhou nesta conversa e foi desligado." : e.exige.includes("capturar_tela") && !this.p.desktop ? "Precisa do aplicativo de desktop para ver a tela." : undefined;
+    return {
+      nivel: lerNivel(r.nivel ?? r.verificacao),
+      niveis: niveisParaTela(),
+      especialistas: lista
+        .filter((e) => !e.tipos || e.tipos.includes(r.kind))
+        .map((e) => {
+          const m = motivo(e);
+          return { id: e.id, nome: e.nome, papel: e.papel, grupo: grupoPadrao(e), aPartirDe: e.aPartirDe, quandoUsar: e.quandoUsar, disponivel: !m, ...(m ? { motivo: m } : {}) };
+        }),
+      podeCapturar: !!this.p.desktop,
+    };
+  }
+
+  // ---------------------------------------------------------------- trabalhos
+
+  private trabalhoSalvo(pid: string, tid: string): TrabalhoSalvo {
+    if (this.p.projeto(pid).modo === "conversa") this.esperaAlgo(pid);
+    const t = this.p.trabalhos.ler(pid, tid);
+    if (!t) throw this.p.erro("trabalho não encontrado", 404);
+    return t;
+  }
+
+  /** Um trabalho, sem o contexto do laço (interno, e pode ser grande). */
+  trabalho(pid: string, tid: string): Omit<TrabalhoSalvo, "ctx"> {
+    const { ctx: _, ...resto } = this.trabalhoSalvo(pid, tid);
+    return resto;
+  }
+
+  /** Botão de um trabalho. O saldo é conferido no clique: a tela pode estar velha. */
+  acaoTrabalho(pid: string, tid: string, body: { acao?: unknown; texto?: unknown }) {
+    const acao = ACOES_TRABALHO.find((a) => a === body.acao);
+    if (!acao) throw this.p.erro(`ação desconhecida: use ${ACOES_TRABALHO.join(", ")}`);
+    if (body.texto !== undefined && typeof body.texto !== "string") throw this.p.erro("texto precisa ser texto");
+    const texto = body.texto?.trim();
+    if (texto && texto.length > MAX_TEXTO_DA_ACAO) throw this.p.erro(`texto longo demais (máximo ${MAX_TEXTO_DA_ACAO} caracteres)`, 413);
+    const t = this.trabalhoSalvo(pid, tid);
+    if (!ACOES_SEM_MODELO.includes(acao) && this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    if (acoesPossiveis(t, { nivelAcima: nivelAcima(t.nivel), areaSensivel: true }).some((b) => b.acao === acao && b.precisaDeSaldo)) this.p.checarGasto(this.p.projeto(pid));
+    const comBotoes = this.p.projects.messages(pid).filter((m) => m.trabalho === tid && m.acoes?.length);
+    const r = this.conversa(pid).agir(tid, acao, texto ? { texto } : {});
+    if (!r.ok) throw this.p.erro(r.motivo, 409);
+    // aceita: os botões de antes saem, senão a tela os religa. Os que a própria ação trocou ficam
+    for (const m of comBotoes) {
+      const { acoes, ...semBotoes } = this.p.projects.getMessage(pid, m.id) ?? m;
+      if (JSON.stringify(acoes) === JSON.stringify(m.acoes)) this.p.salvarMensagem(pid, semBotoes);
+    }
+    this.p.atualizar(pid);
+    return { ok: true };
+  }
+
   /** Resposta a um cartão do chat simples (pergunta do principal, de um especialista em conversa direta, ou permissão). */
-  decidirConversa(pid: string, messageId: unknown, escolhas: string[], texto: string) {
+  decidirConversa(pid: string, messageId: unknown, escolhas: string[], texto: string, marcados?: unknown, exigeModelo?: () => void) {
+    if (marcados !== undefined && (!Array.isArray(marcados) || marcados.some((x) => typeof x !== "string"))) throw this.p.erro("marcados precisa ser uma lista de ids");
     const conv = this.conversa(pid);
     const abertas = this.p.projects.messages(pid, 300).filter((m) => m.ask && !m.ask.picked);
     const m = typeof messageId === "string" ? this.p.projects.getMessage(pid, messageId) : abertas[abertas.length - 1];
@@ -200,11 +348,12 @@ export class ConversasDoProjeto {
       return { ok: true };
     }
     // a resposta começa uma execução nova: as mesmas travas de uma mensagem digitada, com o cartão ainda aberto
-    if (conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind)) {
+    if (conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind) && (m.ask.kind === "question" || !NAO_GASTAM.has(escolhas[0]))) {
+      exigeModelo?.();
       if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
-      this.p.checarTeto(this.p.projeto(pid));
+      this.p.checarGasto(this.p.projeto(pid));
     }
-    if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto)) {
+    if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto, marcados ? { marcados: marcados as string[] } : undefined)) {
       // cartão de uma execução que já acabou (app reaberto): fecha e, se for pergunta, manda a resposta como mensagem
       this.p.fecharPergunta(pid, m.id, escolhas[0] ?? "Outra resposta", undefined, texto || undefined);
       if (m.ask.kind === "question") conv.enviar(`Resposta à pergunta “${m.ask.q}”: ${[escolhas[0], texto].filter(Boolean).join(". ")}`);
@@ -245,23 +394,37 @@ export class ConversasDoProjeto {
   }
 
   /** Medição de um turno de um agente do chat simples (tela de Medições e custo do projeto). */
-  private medirAgenteConversa(pid: string, c: { agente: string; papel: string; modelo: string; input: number; output: number; custoUsd: number; turnos: number }) {
+  private medirAgenteConversa(pid: string, c: Parameters<HostConversa["custo"]>[0]) {
     const aj = this.p.ajustes;
     if (c.custoUsd > 0 || c.input + c.output > 0) this.p.atualizar(pid);
     if (!aj || !(c.custoUsd > 0 || c.input + c.output > 0)) return;
     const run = `conversa-${randomUUID()}`;
     const ts = this.p.now();
-    const tokens = { tokensInput: c.input, tokensOutput: c.output, cacheRead: 0, cacheWrite: 0 };
-    aj.registrar({ run, origem: "chat", projeto: pid, modelo: c.modelo, custo: c.custoUsd, custoTabela: c.custoUsd, sucesso: true, turnos: c.turnos, status: STATUS_CONVERSA, gatilho: "chefe", tecnicas: [], ts, ...tokens });
-    aj.metricas.registrarAgente({ runId: run, projeto: pid, agente: c.agente, papel: c.papel, modelo: c.modelo, gatilho: "chefe", custo: c.custoUsd, custoTabela: c.custoUsd, turnos: c.turnos, ts, ...tokens });
+    const cacheRead = c.cacheRead ?? 0;
+    const cacheWrite = c.cacheWrite ?? 0;
+    // o turno conta o cache à parte; nas medições a entrada inclui o que veio dele
+    const tokens = { tokensInput: c.input + cacheRead + cacheWrite, tokensOutput: c.output, cacheRead, cacheWrite };
+    const origem = this.p.origemDoCusto(c.custoUsd, c.fonte === "provider" ? c.custoUsd : 0, c.fonte);
+    aj.registrar({ run, origem: "chat", projeto: pid, modelo: c.modelo, custo: c.custoUsd, ...origem, sucesso: true, turnos: c.turnos, status: STATUS_CONVERSA, gatilho: "chefe", tecnicas: [], ts, ...tokens });
+    aj.metricas.registrarAgente({ runId: run, projeto: pid, agente: c.agente, papel: c.papel, modelo: c.modelo, gatilho: "chefe", custo: c.custoUsd, custoTabela: origem.custoTabela ?? 0, turnos: c.turnos, ts, ...tokens });
   }
 
   /** Mensagem do usuário num projeto em modo `conversa`. Quem chama (ProjectManager.send) já conferiu texto, teto e restauração. */
-  enviar(pid: string, text: string, modelo: unknown, esforco: unknown, ax?: { caminhos: string[]; images: { data: string; mimeType: string }[] }) {
-    const escolha = this.escolhaDoChat(modelo, esforco);
-    this.p.ativar(this.p.projeto(pid));
+  enviar(pid: string, text: string, e: EscolhasDaMensagem, ax?: { caminhos: string[]; images: { data: string; mimeType: string }[] }) {
+    // tudo conferido antes de gravar o nível: recusada, a mensagem não deixa rastro
+    const row = this.p.projeto(pid);
+    const escolha = this.escolhaDoChat(e.modelo, e.esforco);
+    for (const k of ["soNesta", "ultracode"] as const) if (e[k] !== undefined && typeof e[k] !== "boolean") throw this.p.erro(`${k} precisa ser true ou false`);
+    const nivel = e.nivel === undefined || e.nivel === null ? undefined : this.nivelPedido(e.nivel, lerNivel(row.nivel ?? row.verificacao));
+    const chefe = escolha?.modelo ? undefined : this.p.ajustes?.modeloDoChefe();
+    if (chefe && "motivo" in chefe) throw this.p.erro(chefe.motivo, 409, "sem-modelo");
+    if (nivel && !e.soNesta) {
+      row.nivel = nivel;
+      this.p.projects.updateProject(row);
+    }
+    this.p.ativar(row);
     const r = this.conversa(pid).enviar(text, {
-      ...(escolha ? { escolha } : {}), ...(ax?.images.length ? { imagens: ax.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) } : {}), ...(ax?.caminhos.length ? { anexos: ax.caminhos } : {}) });
+      ...(escolha ? { escolha } : {}), ...(nivel ? { nivel } : {}), ...(nivel && e.soNesta ? { soNesta: true } : {}), ...(e.ultracode ? { ultracode: true } : {}), ...(ax?.images.length ? { imagens: ax.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) } : {}), ...(ax?.caminhos.length ? { anexos: ax.caminhos } : {}) });
     this.p.atualizar(pid);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}), ...(r.resposta ? { resposta: true } : {}) };
   }

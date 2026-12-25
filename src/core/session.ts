@@ -274,6 +274,8 @@ export class Session {
   private memoriaProjeto?: string;
   private estadoProjeto?: SessionOptions["estadoProjeto"];
   private afinidade?: string;
+  /** projeto a que o gasto pertence na conta do mês; a sessão principal não tem */
+  private projetoId?: string;
   private resumoModo: "template" | "llm" = "llm";
   private excludePaths?: SessionOptions["excludePaths"];
   /** último motivo estruturado de parada da execução atual (INC-21) */
@@ -318,6 +320,7 @@ export class Session {
     }
     if (opts.sessionId) {
       this.pinned = opts.sessionId;
+      if (opts.sessionId.startsWith(PROJECT_SESSION_PREFIX)) this.projetoId = opts.sessionId.slice(PROJECT_SESSION_PREFIX.length).split(":")[0];
       this.sid = opts.sessionId;
       if (!store.getSession(this.sid)) store.createSession(this.sid, this.now(), this.project);
       return;
@@ -492,7 +495,8 @@ export class Session {
    * chamadas simultâneas (ramos paralelos) trocariam as respostas: cada chamada só começa depois que a
    * anterior começou a responder (primeiro trecho, fim ou erro). Com modelos reais não há fila.
    */
-  private call(c: LlmCall): Promise<LlmResult> {
+  private call(pedido: LlmCall): Promise<LlmResult> {
+    const c: LlmCall = this.projetoId ? { ...pedido, projeto: this.projetoId } : pedido;
     const req = this.afinidade && !c.afinidade ? { ...c, afinidade: this.afinidade } : c;
     if (this.llm.mode !== "demo") return this.llm.run(req);
     const prev = this.demoGate;
@@ -1256,6 +1260,7 @@ export class Session {
         demoTask: task,
         demoFacts: { feedback: req.feedback || undefined, attempt: n },
         ...(this.afinidade ? { afinidade: `${this.afinidade}:${req.node.id}` } : {}),
+        ...(this.projetoId ? { projeto: this.projetoId } : {}),
       };
       driver = this.toolDriver ? this.toolDriver(spec) : this.llm.agentDriver(spec);
       mkdirSync(this.project, { recursive: true });

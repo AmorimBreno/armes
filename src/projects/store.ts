@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { BotaoTrabalho, CartaoConversa, Contrato, Nivel, Recibo } from "../conversa/tipos.js";
+import { NIVEIS, type BotaoTrabalho, type CartaoConversa, type Contrato, type Nivel, type Recibo } from "../conversa/tipos.js";
 import type { PermissionMode, StopKind, VerificacaoResultado } from "../core/types.js";
 import type { Falha } from "../core/falhas.js";
 import type { TipoProjeto } from "../workbench/bancada.js";
@@ -39,6 +39,8 @@ export interface ProjectRow {
   designSystemCompartilhado?: boolean;
   /** nível de verificação escolhido pelo usuário (VERI-07a) */
   verificacao?: NivelVerificacao;
+  /** nível do chat simples escolhido pelo usuário; ausente = vale o que `verificacao` diz (lerNivel) */
+  nivel?: Nivel;
   /** hash dos scripts/comandos aprovados uma única vez junto do plano (EXEC-03) */
   comandosAprovadosHash?: string;
   /** etapa atual do ciclo de vida do projeto (CHEF-04 / CHEF-16a) */
@@ -333,6 +335,7 @@ export class ProjectStore {
       "pasta_confiavel",
       "reconhecido_em",
       "modo",
+      "nivel",
     ]) {
       try {
         this.db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
@@ -384,6 +387,11 @@ export class ProjectStore {
         }
       }
       try {
+        this.db.prepare("DELETE FROM conversa_processos WHERE projeto = ?").run(id);
+      } catch {
+        /* só existe depois da primeira subida do servidor */
+      }
+      try {
         this.db.prepare("DELETE FROM project_memoria_fts WHERE project_id = ?").run(id);
       } catch {
         /* FTS5 opcional */
@@ -401,8 +409,8 @@ export class ProjectStore {
   insertProject(p: ProjectRow) {
     this.db
       .prepare(
-        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars, plataformas, design_system_compartilhado, verificacao, comandos_aprovados_hash, ciclo, aviso_pre_produto, integracao_ok, revisao_final_ok, entregue_em, fila_perguntas, pasta_externa, pasta_confiavel, reconhecido_em, modo)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO projects (id, slug, name, kind, status, summary, created_at, updated_at, archived, permission_mode, decisions, files_chars, tools_chars, plataformas, design_system_compartilhado, verificacao, comandos_aprovados_hash, ciclo, aviso_pre_produto, integracao_ok, revisao_final_ok, entregue_em, fila_perguntas, pasta_externa, pasta_confiavel, reconhecido_em, modo, nivel)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         p.id, p.slug, p.name, p.kind, p.status, p.summary, p.createdAt, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
@@ -421,13 +429,14 @@ export class ProjectStore {
         p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
         p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
         p.modo ?? null,
+        p.nivel ?? null,
       );
   }
 
   updateProject(p: ProjectRow) {
     this.db
       .prepare(
-        `UPDATE projects SET name=?, kind=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=?, aprovacoes=?, plataformas=?, design_system_compartilhado=?, verificacao=?, comandos_aprovados_hash=?, ciclo=?, aviso_pre_produto=?, integracao_ok=?, revisao_final_ok=?, entregue_em=?, fila_perguntas=?, pasta_externa=?, pasta_confiavel=?, reconhecido_em=?, modo=? WHERE id=?`,
+        `UPDATE projects SET name=?, kind=?, status=?, summary=?, updated_at=?, archived=?, permission_mode=?, decisions=?, files_chars=?, tools_chars=?, chefe=?, extras=?, aprovacoes=?, plataformas=?, design_system_compartilhado=?, verificacao=?, comandos_aprovados_hash=?, ciclo=?, aviso_pre_produto=?, integracao_ok=?, revisao_final_ok=?, entregue_em=?, fila_perguntas=?, pasta_externa=?, pasta_confiavel=?, reconhecido_em=?, modo=?, nivel=? WHERE id=?`,
       )
       .run(
         p.name, p.kind, p.status, p.summary, p.updatedAt, p.archived ? 1 : 0, p.permissionMode,
@@ -448,6 +457,7 @@ export class ProjectStore {
         p.pastaConfiavel !== undefined ? (p.pastaConfiavel ? "1" : "0") : null,
         p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
         p.modo ?? null,
+        p.nivel ?? null,
         p.id,
       );
   }
@@ -497,6 +507,7 @@ export class ProjectStore {
       ...(r.pasta_confiavel != null ? { pastaConfiavel: r.pasta_confiavel === "1" || r.pasta_confiavel === 1 } : {}),
       ...(r.reconhecido_em != null && r.reconhecido_em !== "" ? { reconhecidoEm: Number(r.reconhecido_em) } : {}),
       ...(r.modo === "conversa" || r.modo === "bancadas" ? { modo: r.modo } : {}),
+      ...((NIVEIS as readonly unknown[]).includes(r.nivel) ? { nivel: r.nivel as Nivel } : {}),
     };
   }
 

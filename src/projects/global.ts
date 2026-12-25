@@ -55,6 +55,8 @@ export interface GlobalPorts {
   usage: () => { total: number; nucleo: number; global: number; projects: { id: string; name: string; archived: boolean; total: number; parts: [string, number][] }[] };
   /** entrega o texto ao chefe do projeto (mensagem no chat dele); só chamado depois da confirmação */
   repassar: (pid: string, texto: string) => unknown;
+  /** recusa (409) quando o limite do mês não deixa começar nada novo */
+  checarMes?: () => void;
   /** ferramentas `propor_*` de escopo global (ausente = núcleo sem propostas) */
   propostas?: () => ExtraTool[];
   decidirProposta?: (prid: string, answer: string, explicita: boolean) => unknown;
@@ -180,9 +182,9 @@ export class GlobalChat {
     return this.p.projects.events(GLOBAL_ID, after) as GlobalEvent[];
   }
 
-  /** Evento gravado no SSE do chat global (ex.: `artefato`, vindo de src/projects/artefatos.ts). */
-  avisar(payload: Record<string, unknown> & { type: string }) {
-    this.emit(payload);
+  /** Evento no SSE do chat global (ex.: `artefato`, vindo de src/projects/artefatos.ts). `persistir: false` = só para quem ouve agora. */
+  avisar(payload: Record<string, unknown> & { type: string }, persistir = true) {
+    this.emit(payload, persistir);
   }
 
   private emit(payload: Record<string, unknown> & { type: string }, persist = true) {
@@ -352,6 +354,7 @@ export class GlobalChat {
     if (typeof text !== "string" || !text.trim()) throw this.p.erro("informe o texto da mensagem (text)");
     if (text.length > MAX_TEXT) throw this.p.erro(`mensagem longa demais (máximo ${MAX_TEXT} caracteres)`, 413);
     if (this.busy) throw this.p.erro("O Armes ainda está respondendo. Espere ou clique em Parar.", 409);
+    this.p.checarMes?.();
     const t = text.trim();
     this.salvar({ id: randomUUID(), from: "me", t, ts: this.p.now() });
     this.setBusy(true);

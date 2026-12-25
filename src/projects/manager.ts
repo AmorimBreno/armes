@@ -6,6 +6,7 @@ import { MAX_BASH_TIMEOUT_MS, Workspace } from "../agent/tools.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { limitesDaBancada, limitesDoChat } from "../core/config.js";
 import { normalizeGraph } from "../core/graph/normalize.js";
+import type { ContaDoMes, UsoDoMes } from "../core/conta-mes.js";
 import type { Llm } from "../core/llm.js";
 import { RESUME_STEP, Session, type SessionOptions } from "../core/session.js";
 import { toolsOf } from "../core/tool-events.js";
@@ -116,6 +117,8 @@ import {
   limparBases,
   OPC_AJUSTE,
   OPC_APROVAR,
+  OPC_PULAR,
+  proximaFase,
   opcoesDoCartao,
   passoInicial,
   passosDaBancada,
@@ -150,8 +153,11 @@ import { MAX_INSTRUCOES, nomeDoChefe, rotuloEstadoBancada, systemDoChefe, textoD
 import { GLOBAL_ID, GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
 import { ProjectStore, type Ask, type BenchAgent, type BenchRow, type DiagramRef, type FilaPerguntaItem, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
 import { detectarComandos } from "./verificacao-projeto.js";
+import { lerNivel } from "../conversa/niveis.js";
 import { RegistroConversa } from "../conversa/registro.js";
-import { ConversasDoProjeto } from "./conversa-projeto.js";
+import type { CapacidadesDesktop, Nivel, RepositorioTrabalhos } from "../conversa/tipos.js";
+import { RepositorioSqlite } from "../conversa/trabalho.js";
+import { ConversasDoProjeto, type EscolhasDaMensagem } from "./conversa-projeto.js";
 import { contarPassadasPagas, escolherModeloVerificador, montarCartaoNivel, NIVEIS_VERIFICACAO, politicaDe, recomendarNivel, type NivelVerificacao } from "./verificacao.js";
 
 /**
@@ -168,6 +174,8 @@ export class ProjectError extends Error {
   constructor(
     message: string,
     readonly status: number = 400,
+    /** motivo que a tela trata de forma própria: `limite-mensal`, `sem-modelo`, `nivel-bloqueado` */
+    readonly codigo?: string,
   ) {
     super(message);
     this.name = "ProjectError";
@@ -317,7 +325,14 @@ export interface ProjectManagerOptions {
   userAgentesDir?: string;
   /** como nascem os projetos novos: `conversa` (chat simples com especialistas) ou `bancadas` (fluxo antigo). Padrão: bancadas */
   modoPadrao?: "bancadas" | "conversa";
+  /** a conta do mês (a mesma que os `Llm` recebem); ausente = sem limite */
+  mes?: ContaDoMes;
+  /** captura e leitura de páginas pelo app de desktop; ausente = os agentes não têm tela */
+  desktop?: CapacidadesDesktop;
 }
+
+/** no máximo um evento `uso-mes` por segundo: um agente faz vários turnos nesse tempo */
+const USO_MES_MS = 1000;
 
 interface Handle {
   session: Session;
@@ -414,16 +429,25 @@ export class ProjectManager {
   private readonly conversas: ConversasDoProjeto;
   /** registro das delegações (árvore por mensagem) e histórico do agente principal */
   readonly registroConversa: RegistroConversa;
+  /** trabalhos do chat simples, que sobrevivem ao fechamento do app */
+  private readonly trabalhos: RepositorioTrabalhos;
+  private pararDeOuvirOMes?: () => void;
+  private usoMesEm = 0;
+  private usoMesDepois?: NodeJS.Timeout;
 
   constructor(private o: ProjectManagerOptions) {
     this.now = o.now ?? Date.now;
     this.registroConversa = new RegistroConversa(o.projects.conexao);
+    this.trabalhos = new RepositorioSqlite(o.projects.conexao, () => this.now());
     this.makeLlm = o.makeLlm;
     this.snap = o.snapshot ?? { create: createSnapshot, restore: restoreSnapshot, sameTree };
     this.conversas = new ConversasDoProjeto({
       cfg: o.cfg,
       projects: o.projects,
       registro: this.registroConversa,
+      trabalhos: this.trabalhos,
+      ...(o.mes ? { mes: o.mes } : {}),
+      ...(o.desktop ? { desktop: o.desktop } : {}),
       snapshot: this.snap,
       bancadasDir: o.bancadasDir,
       ...(o.ajustes ? { ajustes: o.ajustes } : {}),
@@ -433,7 +457,7 @@ export class ProjectManager {
       ...(o.userAgentesDir ? { userAgentesDir: o.userAgentesDir } : {}),
       makeLlm: (c) => this.makeLlm(c),
       now: () => this.now(),
-      erro: (m, st) => new ProjectError(m, st),
+      erro: (m, st, codigo) => new ProjectError(m, st, codigo),
       projeto: (pid) => this.row(pid),
       pasta: (r) => this.dirOf(r),
       garantirGitignore: (dir) => ensureGitignore(dir),
@@ -444,7 +468,9 @@ export class ProjectManager {
       emitir: (pid, payload, persistir) => this.emit(pid, payload, persistir),
       atualizar: (pid, forcar) => this.touch(pid, forcar),
       ativar: (r) => this.activate(r),
-      checarTeto: (r) => this.checkCap(r),
+      checarTeto: (r) => this.checarTetoDoProjeto(r),
+      checarGasto: (r) => this.checkCap(r),
+      origemDoCusto: (total, provedor, fonte) => this.origemDoCusto(total, provedor, fonte),
       responderConfianca: (pid, resposta) => this.responderConfiancaPasta(pid, resposta),
     });
     mkdirSync(o.projectsDir, { recursive: true });
@@ -507,6 +533,7 @@ export class ProjectManager {
       },
       usage: () => this.usage(),
       repassar: (pid, texto) => this.send(pid, texto),
+      checarMes: () => this.checarMes(),
       ...(this.config.propostas
         ? { propostas: () => this.config.toolsProposta(GLOBAL_ID, undefined, { global: true }), decidirProposta: (prid: string, answer: string, explicita: boolean) => this.config.decidirCartao(GLOBAL_ID, prid, answer, { explicita }) }
         : {}),
@@ -525,6 +552,7 @@ export class ProjectManager {
     });
     o.ajustes?.usarBiblioteca(() => this.lib.bancadas);
     o.ajustes?.onChange(() => this.refreshSessions());
+    this.pararDeOuvirOMes = o.mes?.onMudanca((u, m) => this.mudouOMes(u, m));
     this.syncDefinitions();
     this.reconcile();
     this.limparExcluidos();
@@ -727,12 +755,15 @@ export class ProjectManager {
     permissionMode?: unknown;
     benches?: unknown;
     modo?: unknown;
+    nivel?: unknown;
   }) {
     if (input.modo !== undefined && input.modo !== "bancadas" && input.modo !== "conversa") throw new ProjectError("modo inválido: use conversa ou bancadas");
     const modo = (input.modo as "bancadas" | "conversa" | undefined) ?? this.o.modoPadrao ?? "bancadas";
     const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
     if (!name) throw new ProjectError("informe o nome do projeto (name)");
     if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
+    // o Médio é o que valeria sem o campo: pedi-lo por extenso nunca é recusado
+    const nivel: Nivel | undefined = input.nivel === undefined || input.nivel === null ? undefined : this.conversas.nivelPedido(input.nivel, "medio");
     const temPlataformas = input.plataformas !== undefined;
     let kind: TipoProjeto;
     let plataformas: PlataformaProjeto[];
@@ -804,6 +835,7 @@ export class ProjectManager {
       filesChars: 0,
       toolsChars: 0,
       ...(modo === "conversa" ? { modo } : {}),
+      ...(nivel ? { nivel } : {}),
     };
     const dir = this.dirOf(row);
     mkdirSync(dir, { recursive: true });
@@ -971,6 +1003,8 @@ export class ProjectManager {
       this.saveBench(pid, b);
     } else {
       r.verificacao = nv;
+      // no chat simples quem manda é `nivel`: sem isto a rota antiga ficaria sem efeito
+      if (r.modo === "conversa") r.nivel = lerNivel(nv);
       r.updatedAt = this.now();
       this.o.projects.updateProject(r);
     }
@@ -985,6 +1019,27 @@ export class ProjectManager {
     });
     this.touch(pid, true);
     return { ok: true, nivel: nv, politica: politicaDe(nv) };
+  }
+
+  /** Nível do chat simples; vale da próxima mensagem. */
+  setNivel(pid: string, nivel: unknown) {
+    const r = this.active(pid);
+    r.nivel = this.conversas.nivelPedido(nivel, lerNivel(r.nivel ?? r.verificacao));
+    r.updatedAt = this.now();
+    this.o.projects.updateProject(r);
+    this.touch(pid, true);
+    return this.view(pid);
+  }
+
+  /** Um trabalho do chat simples, como ficou salvo. */
+  trabalho(pid: string, tid: string) {
+    return this.conversas.trabalho(pid, tid);
+  }
+
+  /** Botão de um trabalho do chat simples (recibo, cartão de limite, trabalho parado). */
+  acaoTrabalho(pid: string, tid: string, body: { acao?: unknown; texto?: unknown }) {
+    if (this.active(pid).modo !== "conversa") throw new ProjectError("este projeto não está no chat simples", 409);
+    return this.conversas.acaoTrabalho(pid, tid, body);
   }
 
   /** Reativa uma bancada marcada como `nao_se_aplica` (DESC-16a). */
@@ -1196,6 +1251,8 @@ export class ProjectManager {
   /** Projeto inteiro no formato do front (CONTRATO.md / app-data.js), com a árvore da pasta. */
   view(id: string) {
     const r = this.row(id);
+    // antes de ler as mensagens: os cartões dos trabalhos que esperam resposta voltam aqui
+    if (r.modo === "conversa" && !r.archived) this.conversas.abrir(r.id);
     const benches = this.o.projects.benches(r.id);
     const status = this.status(r, benches);
     const { tree, truncated } = listTree(this.dirOf(r));
@@ -1243,6 +1300,8 @@ export class ProjectManager {
       permissionMode: r.permissionMode,
       modo: r.modo ?? "bancadas",
       ...(r.modo === "conversa" ? { conversa: this.conversas.estado(r.id) ?? { ocupada: false, tarefas: [], agentes: [], desligados: [], processos: [] } } : {}),
+      ...this.conversas.paraTela(r),
+      ...(this.o.mes ? { usoMes: this.o.mes.uso() } : {}),
       chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
@@ -1320,6 +1379,8 @@ export class ProjectManager {
   archive(id: string) {
     const r = this.row(id);
     this.stop(id);
+    // sem esperar: a pasta não muda de lugar
+    void this.conversas.fechar(id);
     r.archived = true;
     r.updatedAt = this.now();
     this.o.projects.updateProject(r);
@@ -1353,6 +1414,8 @@ export class ProjectManager {
     for (const h of handles()) h.off();
     this.lives.delete(id);
     for (let i = 0; i < 100 && this.conversas.ocupada(id); i++) await new Promise((ok) => setTimeout(ok, 50));
+    // no Windows, processo com a pasta aberta impede a troca de nome
+    await this.conversas.fechar(id);
     this.conversas.esquecer(id);
     // CHEF-22: pasta externa aberta pelo usuário NUNCA é renomeada nem apagada ao excluir o projeto do Armes
     let lixo: string | undefined;
@@ -1369,6 +1432,7 @@ export class ProjectManager {
       this.artefatos.removerProjeto(id);
       this.observacoes.removerProjeto(id);
       this.registroConversa.removerProjeto(id);
+      this.trabalhos.removerProjeto(id);
       this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
       this.o.projects.deleteProject(id);
     } catch (e) {
@@ -2754,6 +2818,68 @@ export class ProjectManager {
 
   /** Teto de gasto do projeto (Configurações): nada novo começa depois de atingido. */
   private checkCap(r: ProjectRow) {
+    this.checarTetoDoProjeto(r);
+    this.checarMes();
+  }
+
+  /** Limite do mês (Configurações): vale para tudo que chama um modelo, dentro e fora dos projetos. */
+  private checarMes() {
+    const motivo = this.o.mes?.motivoParaNaoComecar();
+    if (motivo) throw new ProjectError(motivo, 409, "limite-mensal");
+  }
+
+  /** Gasto, limite e o que resta do mês (GET /api/usage/mes). */
+  usoDoMes(): UsoDoMes {
+    if (!this.o.mes) throw new ProjectError("este núcleo não tem limite mensal", 404);
+    return this.o.mes.uso();
+  }
+
+  /** Alguém gastou ou o limite mudou. Devolve `true` se o aviso de 80% ficou escrito em algum chat. */
+  private mudouOMes(u: UsoDoMes, o: { cruzou80: boolean; projeto?: string }): boolean {
+    this.emitirUsoDoMes();
+    return o.cruzou80 && this.avisar80(u, o.projeto);
+  }
+
+  /** Para quem está com o app aberto. O último valor sempre chega: o que passa do ritmo sai no fim do segundo. */
+  private emitirUsoDoMes() {
+    if (this.usoMesDepois) return;
+    const falta = this.usoMesEm + USO_MES_MS - Date.now();
+    if (falta > 0) {
+      this.usoMesDepois = setTimeout(() => {
+        this.usoMesDepois = undefined;
+        this.emitirUsoDoMes();
+      }, falta);
+      this.usoMesDepois.unref();
+      return;
+    }
+    this.usoMesEm = Date.now();
+    const e = { type: "uso-mes", ts: this.usoMesEm, ...this.usoDoMes() };
+    for (const pid of this.ouvidos()) this.emit(pid, e, false);
+    this.global.avisar(e, false);
+  }
+
+  /** projetos com alguém ouvindo agora */
+  private ouvidos(): string[] {
+    return [...this.listeners].filter(([, s]) => s.size > 0).map(([pid]) => pid);
+  }
+
+  private avisar80(u: UsoDoMes, projeto?: string): boolean {
+    const simulado = u.simulado ? " (gasto simulado do modo demonstração)" : "";
+    const valores = `${fmtUsd(u.gastoUsd)} de ${fmtUsd(u.limiteUsd)}${simulado}`;
+    const t = u.atingido
+      ? `O limite do mês acabou: ${valores}. Nada novo começa até o mês virar ou você aumentar o limite em Configurações > Modelos.`
+      : `Você já usou ${Math.floor((u.gastoUsd / u.limiteUsd) * 100 + 1e-6)}% do limite do mês: ${valores}. Quando ele acabar, nada novo começa até o mês virar ou você aumentar o limite em Configurações > Modelos.`;
+    const aviso = (): ProjectMessage => ({ id: randomUUID(), from: "ai", system: true, t, ts: this.now() });
+    if (projeto && this.o.projects.getProject(projeto)) {
+      this.saveMessage(projeto, aviso());
+      return true;
+    }
+    for (const pid of this.ouvidos()) if (this.o.projects.getProject(pid)) this.saveMessage(pid, aviso());
+    this.global.salvar(aviso());
+    return true;
+  }
+
+  private checarTetoDoProjeto(r: ProjectRow) {
     const cap = this.o.ajustes?.limites().projetoUsd;
     if (cap !== undefined && this.cost(r).total >= cap)
       throw new ProjectError(`o projeto chegou ao teto de gasto (${fmtUsd(cap)}): aumente ou tire o teto em Configurações > Modelos`, 409);
@@ -3810,6 +3936,10 @@ export class ProjectManager {
     const b = this.bench(pid, bid);
     const def = this.defOf(b);
     if (!def || !temFases(def) || !b.fase) throw new ProjectError("essa bancada não tem descoberta em fases", 409);
+    // aprovar a última fase não começa nada pago; o resto começa, e sem saldo o cartão continua aberto
+    const opcaoDaFase = escolhas[0] ?? OPC_AJUSTE;
+    const ultima = ask.kind === "phase" && !ask.modeloPara && opcaoDaFase !== OPC_AJUSTE && opcaoDaFase !== OPC_PULAR && !proximaFase(def, { ...b.fase, aprovadas: [...b.fase.aprovadas, ask.fase ?? ""] });
+    if (!ultima) this.checkCap(this.row(pid));
     const answer = escolhas.join("; ");
     const cur = this.o.projects.getMessage(pid, m.id) ?? m;
     cur.ask = { ...cur.ask!, picked: answer || (texto ? "Outra resposta" : "Imagens anexadas"), pending: false, ...(texto ? { texto } : {}), ...(anexos.length ? { anexados: anexos } : {}) };
@@ -4392,7 +4522,7 @@ export class ProjectManager {
   // ---------------------------------------------------------------- ações
 
   /** Mensagem no chat do projeto: o chefe do projeto responde ou abre o workflow na pasta do projeto. */
-  send(pid: string, text: unknown, bench?: unknown, tier?: unknown, anexos?: unknown, modelo?: unknown, esforco?: unknown) {
+  send(pid: string, text: unknown, bench?: unknown, tier?: unknown, anexos?: unknown, modelo?: unknown, esforco?: unknown, nivel: Pick<EscolhasDaMensagem, "nivel" | "soNesta" | "ultracode"> = {}) {
     this.checkCap(this.active(pid));
     const ax = this.anexosDaMensagem(pid, anexos);
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
@@ -4401,7 +4531,7 @@ export class ProjectManager {
     // restauração em andamento reescreve a pasta inteira: o chat (que pode gravar) espera
     if (this.lives.get(pid)?.restoring) throw new ProjectError("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     this.closeMenus(pid);
-    if (this.row(pid).modo === "conversa") return this.conversas.enviar(pid, text, modelo, esforco, ax);
+    if (this.row(pid).modo === "conversa") return this.conversas.enviar(pid, text, { modelo, esforco, ...nivel }, ax);
     if (bench !== undefined && bench !== null) {
       // bancada aberta na tela (getContext().benchId do chat do projeto): vai no contexto do chefe e recebe os diagramas do chat
       if (typeof bench !== "string") throw new ProjectError("bench precisa ser o id da bancada");
@@ -4440,7 +4570,7 @@ export class ProjectManager {
    * aprovação do plano → Aprovar/Rejeitar no núcleo; permissão → Permitir/Negar; menu → envia o pedido escolhido.
    * Sem pergunta aberta, `bench` + `q` + `answer` só registra a decisão na bancada.
    */
-  decide(pid: string, body: { messageId?: unknown; bench?: unknown; answer?: unknown; q?: unknown; texto?: unknown; anexos?: unknown }) {
+  decide(pid: string, body: { messageId?: unknown; bench?: unknown; answer?: unknown; q?: unknown; texto?: unknown; anexos?: unknown; marcados?: unknown }, exigeModelo?: () => void) {
     const r = this.active(pid);
     // descoberta em fases: várias opções (lista), resposta livre (texto) e imagens anexadas (caminhos em referencias/)
     const escolhas = (Array.isArray(body.answer) ? body.answer : [body.answer]).filter((x) => typeof x === "string" && x.trim()).map((x) => (x as string).trim());
@@ -4450,7 +4580,7 @@ export class ProjectManager {
     if (body.anexos !== undefined && (!Array.isArray(body.anexos) || body.anexos.some((x) => typeof x !== "string"))) throw new ProjectError("anexos precisa ser uma lista de caminhos");
     const anexos = ((body.anexos as string[] | undefined) ?? []).map((x) => x.replace(/\\/g, "/").trim()).filter(Boolean);
     if (anexos.some((x) => !/^referencias\/[^/]+$/.test(x) || x.includes(".."))) throw new ProjectError("anexos precisam estar em referencias/ (envie as imagens antes)");
-    if (r.modo === "conversa") return this.conversas.decidirConversa(pid, body.messageId, escolhas, texto);
+    if (r.modo === "conversa") return this.conversas.decidirConversa(pid, body.messageId, escolhas, texto, body.marcados, exigeModelo);
     if (body.messageId !== undefined && typeof body.messageId === "string") {
       const q = this.o.projects.getMessage(pid, body.messageId);
       if (q?.ask && !q.ask.picked && (q.ask.kind === "question" || q.ask.kind === "phase") && q.ask.bench && this.defOf(this.bench(pid, q.ask.bench))?.fases?.length) {
@@ -4506,6 +4636,10 @@ export class ProjectManager {
     if (ask.kind === "parada" || ask.kind === "conferencia" || ask.kind === "portao" || ask.kind === "verificacao") {
       return this.decidirCartaoPosExecucao(pid, m, answer, texto);
     }
+    // o que a resposta faz começar é pago: sem saldo, o cartão continua aberto
+    if (ask.kind === "menu") this.checkCap(r);
+    // aprovar, retomar ou refazer o plano chama modelo; rejeitar e só avisar que vai escrever o ajuste, não
+    if (ask.kind === "approval" && (answer === OPC_APROVAR_PLANO || answer === OPC_RETOMAR || (answer === OPC_PEDIR_AJUSTE_PLANO && texto))) this.checarMes();
     if (ask.kind === "approval") {
       const s = ask.bench ? live.benches.get(ask.bench)?.session : live.chat?.session;
       if (answer === OPC_PEDIR_AJUSTE_PLANO) {
@@ -4581,6 +4715,7 @@ export class ProjectManager {
   private decidirCartaoPosExecucao(pid: string, m: ProjectMessage, answer: string, texto: string) {
     const ask = m.ask!;
     const bid = ask.bench;
+    if ([OPC_CONTINUAR, OPC_PEDIR_CORRECAO, OPC_RESOLVER_BANCADA].includes(answer) || (ask.caminho === "contrato" && answer === ask.recomendada)) this.checkCap(this.row(pid));
     const cur = this.o.projects.getMessage(pid, m.id) ?? m;
     cur.ask = { ...cur.ask!, picked: answer, pending: false, ...(texto ? { texto } : {}) };
     this.saveMessage(pid, cur);
@@ -4958,6 +5093,8 @@ export class ProjectManager {
     l.restoring = true;
     try {
       const dir = this.dirOf(r);
+      // servidor do projeto ainda de pé seguraria arquivos que a restauração reescreve
+      await this.conversas.fechar(pid);
       const backup = await this.snap.create(dir, `antes de restaurar: ${snap.label}`);
       const res = await this.snap.restore(dir, snap.id);
       if (!res.ok) throw new ProjectError("não consegui restaurar o snapshot", 500);
@@ -6239,6 +6376,8 @@ export class ProjectManager {
     for (const live of this.lives.values()) for (const h of [live.chat, ...live.benches.values()]) h?.off();
     this.lives.clear();
     this.listeners.clear();
+    this.pararDeOuvirOMes?.();
+    clearTimeout(this.usoMesDepois);
     await this.conversas.fechar();
   }
 }

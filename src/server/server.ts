@@ -3,10 +3,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, normalize, resolve } from "node:path";
 import { AuditLog } from "../agent/permissions.js";
+import { desktopDoAmbiente } from "../conversa/ferramentas/desktop.js";
+import { encerrarOrfaos } from "../conversa/ferramentas/processos.js";
 import { Ajustes, AjustesError } from "../ajustes/index.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
 import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
+import type { ArmesConfig } from "../core/types.js";
+import { LimiteMensal } from "../tecnicas/limite-mensal.js";
+import type { MetricStore } from "../tecnicas/metricas.js";
 import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
 import { abrirOuRecuperarBanco } from "../core/banco.js";
@@ -124,6 +129,24 @@ export const isJsonType = (ct: unknown) => String(ct ?? "").split(";")[0].trim()
 /** Conferência/recuperação do banco na subida e recusa da visão virtualizada do %APPDATA%: src/core/banco.ts. */
 export { abrirOuRecuperarBanco } from "../core/banco.js";
 
+/**
+ * Gasto real do mês em que o limite estreia: o que as medições têm desde o dia 1, sem o modo demo. O que não diz de onde veio o
+ * preço conta como dinheiro, em linha separada: errar para mais protege o bolso.
+ */
+export function gastoAnterior(metricas: MetricStore, desde: number): { usd: number; agente: string }[] {
+  let comOrigem = 0;
+  let semOrigem = 0;
+  for (const m of metricas.listarExecucoes({ desde })) {
+    if (m.fonteCusto === "demo") continue;
+    if (m.fonteCusto) comOrigem += m.custo;
+    else semOrigem += m.custo;
+  }
+  return [
+    ...(comOrigem > 0 ? [{ usd: comOrigem, agente: "antes do limite mensal" }] : []),
+    ...(semOrigem > 0 ? [{ usd: semOrigem, agente: "antes do limite mensal, origem não registrada" }] : []),
+  ];
+}
+
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
   if (opts.workflow) cfg.workflow = opts.workflow;
@@ -138,8 +161,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const envWithKey = (k: string | undefined) => (k ? { ...baseEnv, OPENROUTER_API_KEY: k } : baseEnv);
   // hasKey = há uma chave que o modelo de fato usa: a do app (POST) ou, sem token e fora do demo, a do ambiente
   const hasKey = () => !!apiKey || (llmMode !== "demo" && !!baseEnv.OPENROUTER_API_KEY);
-  const llm = new Llm(cfg, mode, { env: envWithKey(apiKey) });
-  let llmMode = llm.mode;
   let saldoCache: { chave: string; em: number; saldo: SaldoOpenRouter } | undefined;
   // Sem chave e sem pedir o demo de propósito (ARMES_MODE=demo), o núcleo NÃO simula respostas: o que precisa de modelo recusa com 409.
   // O demo explícito segue valendo para testes e demonstrações.
@@ -152,12 +173,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const avisos: string[] = [];
   const aviso = abrirOuRecuperarBanco(dbPath);
   if (aviso) avisos.push(aviso);
-  const store = new Store(dbPath);
-  // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
-  const audit = new AuditLog(dbPath);
-  const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
-  session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
-  const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
 
   // configurações do usuário (modelos, ferramentas, skills, técnicas) e medições das execuções
   const dataDir = resolve(opts.dataDir ?? process.env.ARMES_DATA_DIR ?? (dbPath === ":memory:" ? resolve(ROOT, ".armes") : dirname(dbPath)));
@@ -165,12 +180,41 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   // projetos: tabelas próprias no mesmo arquivo SQLite; uma Session do núcleo por projeto e por bancada
   const projectStore = new ProjectStore(dbPath);
+  // servidores e comandos que a última abertura deixou vivos porque caiu
+  await encerrarOrfaos(projectStore.conexao);
+  // a conta do mês é uma só, e todo `Llm` deste arquivo a recebe: nenhuma chamada paga fica de fora
+  const mes = new LimiteMensal(projectStore.conexao, {
+    limite: () => ajustes.limites().mensalUsd,
+    simulado: () => llmMode === "demo",
+    semente: (desde) => gastoAnterior(ajustes.metricas, desde),
+  });
+  const novoLlm = (c: ArmesConfig = cfg, chave = apiKey) => new Llm(c, mode, { env: envWithKey(chave), mes });
+  let llm: Llm;
+  try {
+    llm = novoLlm();
+  } catch (e) {
+    // sem chave no modo real: solta o banco antes de desistir, senão o arquivo fica preso no Windows
+    projectStore.close();
+    ajustes.close();
+    throw e;
+  }
+  let llmMode = llm.mode;
+  const store = new Store(dbPath);
+  // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
+  const audit = new AuditLog(dbPath);
+  const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
+  session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
+  const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
+
+  const desktop = desktopDoAmbiente(process.env);
   const projects = new ProjectManager({
     cfg,
     store,
     projects: projectStore,
-    makeLlm: (c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }),
+    makeLlm: (c) => novoLlm(c),
     ajustes,
+    mes,
+    ...(desktop ? { desktop } : {}),
     projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
     bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
@@ -214,6 +258,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   /** SSE: histórico depois de `after`/Last-Event-ID e depois os eventos ao vivo; `id:` = seq. */
   const sse = (req: IncomingMessage, res: ServerResponse, history: (after: number) => any[], subscribe: (fn: (e: any) => void) => () => void) => {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+    res.flushHeaders(); // sem histórico, a página só saberia que está ligada no primeiro ping, 15 s depois
     const write = (e: any) => res.write(`${e.seq ? `id: ${e.seq}\n` : ""}data: ${JSON.stringify(e)}\n\n`);
     const url = new URL(req.url ?? "/", "http://localhost");
     const after = Number(url.searchParams.get("after") ?? req.headers["last-event-id"] ?? 0) || 0;
@@ -270,6 +315,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           "mapa",
           "licoes",
           "stocktake",
+          "niveis",
         ],
       });
       return true;
@@ -280,11 +326,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       if (!isLoopback(req.socket.remoteAddress) || req.headers.origin) throw new HttpError(403, "a chave só pode ser enviada pelo processo local do app");
       if (method === "DELETE") {
         apiKey = undefined;
-        projects.setLlmFactory((c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }));
+        projects.setLlmFactory((c) => novoLlm(c));
         try {
-          const plain = new Llm(cfg, mode, { env: envWithKey(undefined) });
+          const plain = novoLlm();
           llmMode = plain.mode;
           session.setLlm(plain);
+          mes.limiteMudou(); // a tela passa da conta real para a simulada, ou de volta, sem esperar o próximo gasto
           json(res, 200, { ok: true, mode: llmMode, hasKey: hasKey() });
         } catch (e) {
           // ARMES_MODE=live sem chave: o núcleo fica sem modelo até a chave voltar
@@ -297,7 +344,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       const key = b.key.trim();
       let next: Llm;
       try {
-        next = new Llm(cfg, mode, { env: envWithKey(key) });
+        next = novoLlm(cfg, key);
       } catch (e) {
         throw new HttpError(400, `não consegui usar a chave: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -305,7 +352,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       llmMode = next.mode;
       // a sessão principal (UI antiga) também passa a usar a chave: já, se livre; senão quando o trabalho atual terminar
       session.setLlm(next);
-      projects.setLlmFactory((c = cfg) => new Llm(c, mode, { env: envWithKey(apiKey) }));
+      projects.setLlmFactory((c) => novoLlm(c));
+      mes.limiteMudou();
       json(res, 200, { ok: true, mode: llmMode, hasKey: true });
       return true;
     }
@@ -317,7 +365,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (await gitApi({ method, p, url, res, projects, body, json })) return true;
-    if (await conversaApi({ method, p, url, res, projects, json })) return true;
+    if (await conversaApi({ method, p, url, res, projects, body, exigeModelo, json })) return true;
     if (p === "/api/bancadas") {
       only("GET");
       json(res, 200, projects.library());
@@ -452,12 +500,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         {
           exigeModelo();
           const b = await body();
-          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos, b.modelo, b.esforco));
+          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos, b.modelo, b.esforco, { nivel: b.nivel, soNesta: b.soNesta, ultracode: b.ultracode }));
         }
         return true;
       case "decision":
         only("POST");
-        json(res, 200, projects.decide(id, await body()));
+        json(res, 200, projects.decide(id, await body(), exigeModelo));
         return true;
       case "stop":
         only("POST");
@@ -642,7 +690,9 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     }
     if (p === "/api/settings/models") {
       only("PUT");
-      return json(res, 200, ajustes.setModelos(await body()));
+      const v = ajustes.setModelos(await body());
+      mes.limiteMudou(); // religa na tela os botões que esperavam saldo
+      return json(res, 200, v);
     }
     if ((m = p.match(/^\/api\/settings\/tools\/([^/]+)$/))) {
       only("PATCH");
@@ -756,7 +806,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     try {
       if (await projectApi(req, res, url)) return;
     } catch (e) {
-      if (e instanceof HttpError || e instanceof ProjectError || e instanceof ProjectFileError || e instanceof AjustesError) return json(res, e.status, { error: e.message });
+      if (e instanceof HttpError || e instanceof ProjectError || e instanceof ProjectFileError || e instanceof AjustesError) return json(res, e.status, { error: e.message, ...(e instanceof ProjectError && e.codigo ? { codigo: e.codigo } : {}) });
       console.error("[armes] erro na rota", url.pathname, e instanceof Error ? e.message : e);
       return json(res, 500, { error: "erro interno" });
     }

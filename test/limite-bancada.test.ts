@@ -20,7 +20,7 @@ import type { Verifier } from "../src/core/loop/verifier.js";
 import { Session, type SessionOptions } from "../src/core/session.js";
 import { Store } from "../src/core/store.js";
 import type { CoreEvent, RunInfo, StopRules } from "../src/core/types.js";
-import { motivoParadaLegivel, OPC_CONTINUAR, podeRetomarAutomaticamente } from "../src/projects/cartoes.js";
+import { motivoParadaLegivel, OPC_CONTINUAR, OPC_PARAR_AQUI, OPC_PEDIR_CORRECAO, podeRetomarAutomaticamente } from "../src/projects/cartoes.js";
 import { ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
 import { LimiteMensal } from "../src/tecnicas/limite-mensal.js";
@@ -66,7 +66,7 @@ function motorista(passos: ScriptReply[], turnos: number) {
 // ---------------------------------------------------------------- pela porta do app: bancada, cartão e chat
 
 /** Com `comTeste`, o `npm test` do projeto deixa uma marca na pasta: é assim que se sabe quantas vezes ele rodou. */
-function projeto(o: { comTeste?: boolean; motoristas?: TurnDriver[]; chat?: () => Promise<never> } = {}) {
+function projeto(o: { comTeste?: boolean; motoristas?: TurnDriver[]; chat?: () => Promise<never>; mes?: ContaDoMes } = {}) {
   const dataDir = pasta();
   const cfg = loadConfig();
   cfg.stop = { ...cfg.stop, maxIterations: 200, maxSeconds: 900 };
@@ -89,6 +89,7 @@ function projeto(o: { comTeste?: boolean; motoristas?: TurnDriver[]; chat?: () =
     audit: new AuditLog(),
     defaultPermissionMode: "autonomous",
     toolDriver: () => fila.shift() ?? scriptDriver(["nada a fazer"]),
+    ...(o.mes ? { mes: o.mes } : {}),
   });
   const p = m.create({ name: "Loja", kind: "web", summary: "Loja", benches: ["api"] });
   const dir = m.dirOf(projects.getProject(p.id)!);
@@ -102,6 +103,7 @@ function projeto(o: { comTeste?: boolean; motoristas?: TurnDriver[]; chat?: () =
   projects.saveBench(p.id, 0, b);
   return {
     m,
+    projects,
     pid: p.id,
     bench,
     mensagens: () => projects.messages(p.id),
@@ -147,6 +149,37 @@ test("bancada: com saldo de novo, Continuar segue o mesmo passo", async () => {
   t.m.decide(t.pid, { messageId: primeira.id, answer: OPC_CONTINUAR });
   await ate(() => t.bench().lastRun!.id !== antes && t.bench().lastRun!.status === "done", "a continuação termina");
   assert.ok(t.bench().files.includes("src/b.ts"));
+});
+
+test("bancada: sem saldo, Continuar e Pedir correção dão 409 e o cartão continua aberto; Parar aqui e o saldo de volta funcionam", async () => {
+  let limite = 10;
+  const mes = new LimiteMensal(":memory:", { limite: () => limite, simulado: () => true });
+  const t = projeto({ motoristas: [motorista([grava()], 1), scriptDriver([grava("src/b.ts"), fauxToolCall("concluir_tarefa", { resumo: "Tarefa entregue" })])], mes });
+  await t.m.startBench(t.pid, "api");
+  const parada = await t.parada();
+  mes.registrar({ usd: 10, agente: "teste", modelo: "x" });
+  const recusa = { status: 409, codigo: "limite-mensal" };
+  assert.throws(() => t.m.decide(t.pid, { messageId: parada.id, answer: OPC_CONTINUAR }), recusa);
+  const aberta = t.mensagens().find((x) => x.id === parada.id)!;
+  assert.equal(aberta.ask!.picked, null);
+  assert.equal(t.bench().state, "waiting");
+  assert.ok(!t.bench().aprovacoes?.some((a) => a.a === OPC_CONTINUAR), "a resposta recusada não fica registrada");
+  await assert.rejects(t.m.startBench(t.pid, "api"), { status: 409 });
+
+  const antes = t.bench().lastRun!.id;
+  limite = 100;
+  t.m.decide(t.pid, { messageId: parada.id, answer: OPC_CONTINUAR });
+  await ate(() => t.bench().lastRun!.id !== antes && t.bench().lastRun!.status === "done", "a continuação termina");
+
+  // o cartão de conferência, do mesmo jeito; o que não gasta passa mesmo sem saldo
+  limite = 1;
+  const conferencia = { ...parada, id: "conf", ask: { ...parada.ask!, kind: "conferencia" as const, opts: [OPC_PEDIR_CORRECAO, "Aceitar assim"], ref: "conf", picked: null } };
+  t.projects.saveMessage(t.pid, conferencia);
+  assert.throws(() => t.m.decide(t.pid, { messageId: "conf", answer: OPC_PEDIR_CORRECAO }), recusa);
+  assert.equal(t.mensagens().find((x) => x.id === "conf")!.ask!.picked, null);
+  t.projects.saveMessage(t.pid, { ...parada, id: "outra", ask: { ...parada.ask!, ref: "outra", picked: null } });
+  t.m.decide(t.pid, { messageId: "outra", answer: OPC_PARAR_AQUI });
+  assert.equal(t.mensagens().find((x) => x.id === "outra")!.ask!.picked, OPC_PARAR_AQUI);
 });
 
 test("chat do projeto: limite na chamada do chefe das bancadas vira mensagem legível", async () => {
