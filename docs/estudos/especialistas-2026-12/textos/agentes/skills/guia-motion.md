@@ -74,8 +74,8 @@ CONFERIR   q 0 miniatura; q 62 a 70 corte; q 200 texto a 360 px
 
 ## Quadro
 - **16:9:** texto e gráfico a 5% ou mais de cada borda; ação a 3,5%.
-- **9:16 (1080 × 1920):** texto e produto entre 288 e 1248 na vertical e entre 120 e 888 na horizontal; abaixo de 840, só até
-  780. Fora disso, os botões da rede cobrem.
+- **9:16 (1080 × 1920):** texto e produto entre y 288 e 1248 e entre x 120 e 888; de y 840 para baixo, só até x 780. Fora
+  disso, os botões da rede cobrem.
 - Um filme em dois formatos são duas composições. Cortar o 16:9 para 9:16 perde o texto e o foco.
 - O principal ocupa 40% ou mais. Objeto pequeno no meio de um quadro vazio não é plano: aproxime, corte ou dê um lugar a ele.
 - Tela de produto: mostre só o pedaço em uso, grande, e o cursor. A tela inteira reduzida ninguém lê.
@@ -120,7 +120,7 @@ Dissolver uma tela na outra mistura dois textos ilegíveis: use só entre imagen
 - Volume integrado de −16 a −14 LUFS para site e rede; pico real até −1 dBTP. Televisão europeia: −23 LUFS.
 - Voz local em português: `kokoro-onnx` (Python, licença do modelo Apache-2.0), vozes `pf_dora`, `pm_alex` e `pm_santa`. O
   `kokoro-js` só expõe vozes em inglês. A qualidade em português é limitada: marque como provisória.
-- `CREDITS.md`: arquivo, origem, autor, licença, endereço. Sem isso, o arquivo não entra.
+- `video/<peça>/CREDITS.md`: arquivo, origem, autor, licença, endereço. Sem isso, o arquivo não entra.
 
 ## Na página
 - Vídeo que toca sozinho: `muted`, `playsinline`, `loop`, `poster` com o melhor quadro, e botão de pausa se passa de 5 s.

@@ -36,7 +36,7 @@ inteira. Memória de vídeo é outra conta: uma textura de 2048 × 2048 ocupa un
 | `outputEncoding`, `sRGBEncoding` | `outputColorSpace`, `texture.colorSpace` | r152 |
 | `examples/js`, `three/examples/jsm` | `three/addons/`; o primeiro sumiu do pacote | r148 |
 | `PCFSoftShadowMap` | `PCFShadowMap`; no Fiber 9, `shadows="percentage"` | r182 |
-| `renderAsync()` | `await renderer.init()` uma vez, depois `render()` | r182 |
+| `renderAsync()` | `await renderer.init()` uma vez, depois `render()` | r181 |
 | `Clock` | `Timer` | r183 |
 | `PostProcessing` (WebGPU) | `RenderPipeline` | r183 |
 | `GTAOPass`, `SSAOPass`, `SAOPass`, `SSRPass` | removidos; em WebGL, `n8ao` | r188 |
@@ -71,11 +71,14 @@ inteira. Memória de vídeo é outra conta: uma textura de 2048 × 2048 ocupa un
 - `ErroNo3D` é um limite de erro comum do React. O `fallback` do próprio `Canvas` não basta: quando a placa recusa, o erro
   sobe.
 - Enquanto carrega, mostre a mesma `<Foto />` por cima do canvas e troque quando ficar pronto: sem giratório, sem salto.
+  A foto sai de uma captura da própria cena: copie de `.scratch/capturas/` para a pasta pública.
+- Página do app fora das suas áreas: monte o palco em `src/estados/palco.html` e `palco.tsx` (Vite), com a cena e a foto.
 - O palco tem altura por CSS. `Canvas` dentro de caixa sem altura não aparece.
 - Os painéis são o estúdio: nenhum arquivo de ambiente para baixar. Sem React, monte os mesmos planos com `MeshBasicMaterial`
   numa cena à parte e use `new PMREMGenerator(gl).fromScene(estudio, 0.04).texture` como `scene.environment`.
 
-`Pronto` liga a cena à página de vistas, e só existe em desenvolvimento:
+`Pronto` liga a cena à página de vistas, e só existe em desenvolvimento. Sem React, atribua o mesmo objeto depois do
+primeiro quadro, com `parar: () => renderer.setAnimationLoop(null)`.
 ```tsx
 function Pronto() {
   const { gl, scene, camera, setFrameloop } = useThree();
@@ -122,6 +125,8 @@ useFrame((_, dt) => {
 - Arraste e clique se confundem: só conta clique se o ponteiro andou menos de 5 px.
 - A página ainda precisa rolar no celular: `touch-action: pan-y` no canvas, e nada de zoom pela roda sem a pessoa pedir.
 - Cada ação da cena tem um `<button>` em HTML fora do canvas, com foco visível, e o resultado escrito numa região `aria-live`.
+- Prova de vazamento: em desenvolvimento, escreva `JSON.stringify(gl.info.memory)` em `document.title` a cada segundo. A
+  resposta de `capturar_tela` traz o título. Compare antes e depois de trocar de opção e voltar, com `passos`.
 
 ## Está lento: ache qual
 
@@ -137,7 +142,7 @@ useFrame((_, dt) => {
 Aparelho variado: `<PerformanceMonitor onDecline={() => setDpr(1)}>`. Diga no contrato o que se perde.
 
 ## Plano B, forçado
-Em desenvolvimento, antes de tudo, no arquivo de entrada:
+Em desenvolvimento, antes de tudo, no arquivo de entrada do app ou do palco:
 ```ts
 if (import.meta.env.DEV && new URLSearchParams(location.search).has("sem3d")) HTMLCanvasElement.prototype.getContext = () => null;
 ```
@@ -149,7 +154,7 @@ do servidor `chrome-devtools`, ou um parâmetro de desenvolvimento como o `sem3d
 
 ## Página de vistas
 Seis câmeras numa captura, com contagem e placa de vídeo. Vite: `src/estados/vistas.html`. Next: `public/vistas.html`, apagada
-no fim. Ajuste `pagina`, `alvo` (o centro do objeto) e as posições. Abra com `capturar_tela` e `esperar` de 8.000 ms.
+no fim. Ajuste `pagina` (a do app, ou `/src/estados/palco.html`), `alvo` (o centro do objeto) e as posições. Abra com `capturar_tela` e `esperar` de 8.000 ms.
 ```html
 <!doctype html><meta charset="utf-8"><title>vistas</title>
 <style>body{margin:8px;font:12px monospace;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}iframe{width:100%;height:380px;border:0;display:block}</style>

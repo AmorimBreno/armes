@@ -5,7 +5,7 @@ description: "Tempos, curvas, ferramenta por caso e receitas de movimento de int
 # Animação de interface: tempos e receitas
 
 Cobre como programar o movimento. Quanto movimento o app tem é do `guia-animacao`; vídeo e canvas, do `guia-motion`. As faixas
-valem para os níveis "pouco" e "normal"; os do projeto vencem os daqui.
+valem para "pouco" e "normal"; no "pouco", menu, aviso e diálogo ficam em 160 a 200 ms. Os números do projeto vencem.
 
 ## Qual caminho
 
@@ -59,7 +59,7 @@ Mantenha onde já existe, sem levar a projeto novo: `vaul` (sem manutenção), `
 
 ## Receitas
 
-As de CSS e a de medir e inverter foram rodadas e cortadas no meio num Chromium. As de Motion, Base UI e GSAP seguem a
+As de CSS e a de medir e inverter foram rodadas e cortadas no meio num Chromium. As de Motion, Base UI, Radix e GSAP seguem a
 documentação e não foram rodadas aqui.
 
 **Menu em CSS puro.** Entra, sai e retoma do meio, sem biblioteca.
@@ -77,8 +77,22 @@ documentação e não foram rodadas aqui.
 }
 ```
 No Base UI, os mesmos valores vão em `&[data-starting-style], &[data-ending-style]`, com `transform-origin:
-var(--transform-origin)`. No Radix, a origem é `var(--radix-<componente>-content-transform-origin)`. Diálogo não tem origem:
-cresce do centro. `popover` e `<dialog>` nativos podem perder a saída fora do Chromium.
+var(--transform-origin)`. Diálogo não tem origem: cresce do centro. `popover` e `<dialog>` nativos podem perder a saída fora
+do Chromium.
+
+**No Radix a saída só existe com `@keyframes`.** Ele desmonta a peça sem esperar transição, e o bloco acima some na hora ao
+fechar. Escreva as duas pontas como animação, ou use `forceMount` com a Motion.
+```css
+.menu { transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+.menu[data-state="open"] { animation: abre var(--t-entra) var(--sai-suave); }
+.menu[data-state="closed"] { animation: fecha var(--t-sai) var(--sai-suave) forwards; }
+@keyframes abre { from { opacity: 0; transform: scale(.96); } }
+@keyframes fecha { to { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes abre { from { opacity: 0; } }
+  @keyframes fecha { to { opacity: 0; } }
+}
+```
 
 **Avisos em rajada.** A posição vem de um número, não de `@keyframes`: quando chega outro, os antigos andam de onde estão.
 ```css

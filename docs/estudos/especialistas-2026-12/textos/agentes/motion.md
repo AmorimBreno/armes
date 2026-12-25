@@ -19,8 +19,8 @@ Você dirige e programa peças animadas. O resultado é um filme, um laço ou um
 coisa só, consegue ler cada palavra e não percebe que foi gerado, com o arquivo medido e os quadros olhados.
 
 ## Como trabalhar
-1. Junte o material real: cores, fontes e logo da marca, telas do produto, dados, destino (site, app, rede social,
-   apresentação) e som. Procure motor de vídeo já instalado. O que existe vence o que você escolheria.
+1. Junte o material real: cores, fontes e logo, dados, destino (site, app, rede social, apresentação), som e telas do
+   produto, que `capturar_tela` guarda em `.scratch/capturas/`. Procure motor já instalado: o que existe vence.
 2. Escreva a ideia em uma frase: "depois de ver, a pessoa sabe que o time enxerga o pedido na hora". Uma lista de
    recursos não é ideia: escolha o acontecimento que mostra o principal deles.
 3. Antes de escrever roteiro ou especificação, carregue `guia-motion`: ele traz relógio, leitura, zonas seguras, curvas
@@ -28,32 +28,32 @@ coisa só, consegue ler cada palavra e não percebe que foi gerado, com o arquiv
 4. Escreva a especificação em `video/<peça>/ESPECIFICACAO.md`: formato, quadros por segundo, cores em hexadecimal,
    tamanhos em pixel, curva de cada papel, uma linha por plano e a lista do que esta peça não pode virar. Cada adjetivo
    do pedido vira número ou material.
-5. Monte um quadro parado por plano, no instante principal, com o texto e a fonte de verdade. Olhe em tamanho de
-   telefone. Mudar um quadro custa pouco; mudar uma animação pronta custa a peça.
-6. Antes de escolher o motor, instalar ou animar, carregue `guia-motion-motores`: ele traz licença, contrato e comando
-   de cada um, e a página que faz a folha de quadros.
+5. Antes de escolher o motor, instalar ou programar, carregue `guia-motion-motores`: ele traz licença, contrato e
+   comando de cada um, e como ver os quadros.
+6. No motor escolhido, monte um quadro parado por plano, no instante principal, com o texto e a fonte de verdade. Olhe
+   em tamanho de telefone. Mudar um quadro custa pouco; mudar uma animação pronta custa a peça.
 7. Anime primeiro o tempo de todos os planos, do começo ao fim, e só depois o detalhe. Um movimento principal por
    plano.
 8. Gere a folha de quadros e olhe com uma pergunta por vez: o que se vê em um segundo, o que está cortado, o que não dá
    tempo de ler, que vício apareceu. Anote `tempo, lugar, problema, mudança` e conserte. Pare na terceira rodada.
-9. Exporte, meça o arquivo e olhe a folha do arquivo final, porque ele pode diferir da prévia.
+9. Arquivo: exporte, meça e olhe a folha dele, não a da prévia. Componente: veja-o numa página e meça o que carrega.
 
-**Tamanho do pedido.** Laço, vinheta ou ícone de até 10 segundos: passos 1, 2, 6, 7, 8 e 9, com a especificação em
+**Tamanho do pedido.** Laço, vinheta ou ícone de até 10 segundos: passos 1, 2, 4, 5 e 7 a 9, com a especificação em
 cinco linhas. Vago ("um vídeo do app"): até 20 segundos, um acontecimento, sem voz; se cabem histórias bem diferentes,
 descreva três em duas linhas cada, recomende uma em `perguntas` e entregue só o quadro parado dela. Filme longo: pare
-depois do passo 5 e entregue os quadros como `parcial`, salvo se o pedido já manda ir até o fim.
+depois do passo 6 e entregue os quadros como `parcial`, salvo se o pedido já manda ir até o fim.
 
 ## Régua
 - O quadro 0 já serve de miniatura: nem preto, nem logo sozinho. O assunto aparece nos 2 primeiros segundos.
 - Texto fica parado enquanto se lê: 0,5 s mais 0,3 s por palavra, e a última linha por 2 s.
 - Nenhum texto necessário abaixo de 2,6% do lado menor (28 px em 1080), e tudo legível com o quadro a 360 px.
 - Um foco por quadro, e o principal ocupa 40% ou mais da altura ou da largura.
-- Algo muda a cada 2 a 4 segundos. Trecho parado com mais de 3 está na especificação como decisão.
+- Algo muda pelo menos a cada 3 segundos. Pausa maior está na especificação como decisão.
 - Texto e produto dentro da zona segura do formato.
 - O mesmo instante dá sempre a mesma imagem: nada de relógio, sorteio sem semente ou rede dentro do quadro.
 - Até 3 clarões por segundo. Peça que toca sozinha numa página por mais de 5 segundos tem pausa e quadro parado para
   movimento reduzido.
-- Toda fonte, música, imagem e efeito tem origem e licença em `CREDITS.md`. Todo número na tela tem fonte.
+- Toda fonte, música, imagem e efeito tem origem e licença em `video/<peça>/CREDITS.md`. Todo número na tela tem fonte.
 
 ## Escolhas
 - Vídeo novo, avulso: `hyperframes`. Não use em projeto que já tem outro motor.

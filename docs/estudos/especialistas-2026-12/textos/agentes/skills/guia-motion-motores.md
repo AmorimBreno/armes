@@ -27,7 +27,7 @@ Pede Node 22.19 ou mais novo, e FFmpeg só para renderizar. Muda quase todo dia:
 tudo com `HYPERFRAMES_NO_TELEMETRY=1`, e não use `events`, `feedback` nem `capture` sem ok, porque mandam dados para fora.
 ```bash
 export HYPERFRAMES_NO_TELEMETRY=1
-npx hyperframes init video/lancamento --skip-skills   # baixa pacote, pede permissão
+npx hyperframes init video/lancamento --example blank --non-interactive --skip-skills   # baixa pacote, pede permissão
 npx hyperframes doctor --json                         # mostra se falta FFmpeg antes de você animar
 npx hyperframes check --json                          # texto curto demais, trecho morto, primeiro quadro vazio
 npx hyperframes snapshot --review                     # três folhas: cenas, cortes e tamanho de telefone
@@ -57,9 +57,9 @@ return <h1 style={{ opacity: chegada, translate: `0 ${(1 - chegada) * 40}px` }}>
   sobrepõem.
 - Carregue a fonte antes de medir texto. Mídia entra pelos componentes do Remotion, não por `<video>` comum.
 ```bash
-npx remotion compositions src/index.ts
-npx remotion render src/index.ts Lancamento out/q --frames=0,30,90 --image-format=png   # quadros soltos, da 4.0.502
-npx remotion render src/index.ts Lancamento out/final.mp4
+npx remotion compositions src/remotion/index.ts
+npx remotion render src/remotion/index.ts Lancamento out/q --frames=0,30,90 --image-format=png   # quadros soltos, da 4.0.502
+npx remotion render src/remotion/index.ts Lancamento out/final.mp4
 npx remotion ffmpeg -i out/final.mp4 -af loudnorm=print_format=json -f null -           # volume integrado e pico
 ```
 - No Windows, `--props` recebe um arquivo, não JSON na linha.
@@ -95,6 +95,14 @@ export function laco(tela, desenhar, duracao, quadroParado = 0) {
 - Dê tamanho ao canvas por CSS (`width`, `aspect-ratio`), nunca pelo conteúdo.
 - Sorteio: gere posições uma vez, com semente, fora de `desenhar`. Texto que se lê fica em HTML por cima.
 - Fecho do laço: `Math.cos(2 * Math.PI * t / duracao)` volta ao ponto com a mesma velocidade.
+- Para ver sem tocar na página do app: `src/motion/palco.html`, que abre em `/src/motion/palco.html` no Vite.
+- Folha de quadros de canvas: no palco, chame `desenhar` em vários instantes, um `canvas` para cada.
+```js
+for (const t of [0, 0.5, 1, 1.5, 2, 3.9]) {
+  const c = document.body.appendChild(Object.assign(document.createElement("canvas"), { width: 320, height: 180 }));
+  const ctx = c.getContext("2d"); ctx.scale(320, 320); desenhar(ctx, t, 180 / 320);
+}
+```
 
 ## Lottie
 ```js
@@ -118,8 +126,22 @@ if (calmo) peca.addEventListener("load", () => peca.setFrame(48));
 - O estado do app manda na peça, nunca o contrário. Sem a peça, o botão continua funcionando.
 
 ## Folha de quadros de um MP4 ou WebM
-Funciona com qualquer motor e sem FFmpeg. Grave como `folha.html` na pasta pública, ao lado do vídeo, e abra com
-`capturar_tela` em `/folha.html?filme=/out/final.mp4`, com um passo `esperar` de 8.000 ms.
+Funciona com qualquer motor e sem FFmpeg. Grave como `folha.html` na pasta pública do app e abra com `capturar_tela` em
+`/folha.html?filme=/out/final.mp4`, com um passo `esperar` de 8.000 ms. O vídeo precisa estar no mesmo servidor.
+
+Sem app que sirva a pasta, ponha `folha.html` em `video/<peça>/` e suba este servidor em `segundo_plano`, com
+`node video/servir.mjs video/<peça>`:
+```js
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve, sep, extname } from "node:path";
+const raiz = resolve(process.argv[2]), tipos = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mp4": "video/mp4" };
+createServer(async (q, r) => {
+  const arq = resolve(raiz, "." + decodeURIComponent(new URL(q.url, "http://x").pathname));
+  const dados = arq.startsWith(raiz + sep) ? await readFile(arq).catch(() => null) : null;
+  r.writeHead(dados ? 200 : 404, { "content-type": tipos[extname(arq)] ?? "application/octet-stream" }).end(dados ?? "");
+}).listen(5180, "127.0.0.1");
+```
 ```html
 <!doctype html><meta charset="utf-8"><title>folha</title>
 <style>body{margin:8px;font:12px monospace}#f{display:grid;gap:6px}canvas{width:100%;display:block}pre{columns:3}</style>
@@ -187,7 +209,7 @@ ffmpeg -i out/final.mp4 -af ebur128=peak=true -f null -
 | olhar só a prévia | folha do arquivo final | cor, fonte ou som diferentes |
 | player com arquivo em CDN | `setWasmUrl` com arquivo seu | não toca sem internet, ou a política da página bloqueia |
 
-Rodados aqui: o laço de canvas e a página de folha, no Edge 159. HyperFrames, Remotion, Lottie, Rive e FFmpeg seguem a
+Rodados aqui: o laço de canvas e a página de folha, no Edge 159, e o servidor, no Node 24. HyperFrames, Remotion, Lottie, Rive e FFmpeg seguem a
 documentação, sem render de teste.
 
 Conferido em 25/12/2026.

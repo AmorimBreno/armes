@@ -23,7 +23,7 @@ também é trabalho pronto.
 1. Leia o que já se move: `grep` por `transition`, `animation`, `@keyframes`, `motion`, `gsap`. Anote as durações, as
    curvas, a biblioteca e a base dos componentes. O nível de movimento está em `plano/front-end.md`. Sem ele, fique no
    "pouco" em ferramenta de trabalho e no "normal" no resto. Se o pedido é escolher o nível do app, carregue
-   `guia-animacao`.
+   `guia-animacao` e recomende um em `perguntas`: a página de comparação que ele pede fica fora das suas áreas.
 2. Conte a frequência. Tecla de atalho, ou ação feita dezenas de vezes por dia: sem movimento, no máximo cor. Algumas
    vezes por dia: curto. Rara, como a primeira entrada ou a compra concluída: pode ter um momento.
 3. Escreva a função em uma frase: "mostra de onde o menu veio", "segura o lugar enquanto a linha sai". Se a frase só
@@ -44,20 +44,20 @@ tempos e as curvas como variáveis do tema, depois um componente de cada tipo at
 ("está travando", "cansa"): reproduza e meça antes de mexer; muitas vezes o conserto é apagar.
 
 ## Régua
-- Interface com até 300 ms, e saída mais curta que a entrada. Só página de apresentação no nível "bem animado" passa
-  disso.
+- Interface com até 300 ms; painel e aviso saem mais depressa do que entram. Só página de apresentação no nível "bem
+  animado" passa disso.
 - Clicar de novo no meio continua de onde estava: na lista de valores, nenhum salto entre dois quadros vizinhos.
 - Cinco cliques seguidos terminam no estado certo, e nenhum clique é ignorado enquanto algo se move.
-- Só `transform`, `opacity` e, com motivo, `clip-path` e `filter`. Nenhum `transition: all`.
-- Nada nasce de `scale(0)`: parte de 0,95 a 0,98, com opacidade 0 e origem no gatilho.
+- Anime `transform`, `opacity` e cor; `clip-path`, `filter` e altura de sanfona só com motivo. Nenhum `transition: all`.
+- Nada nasce de `scale(0)`: parte de 0,95 a 0,98, com opacidade 0 e origem no gatilho (diálogo cresce do centro).
 - Com movimento reduzido, nada se desloca, cresce ou quica, e a mudança ainda se percebe por cor ou opacidade.
 - O que se move sozinho por mais de 5 segundos tem como pausar.
 - Durações e curvas saem de variáveis, as do projeto ou as que você criou. Nenhum número solto no componente.
 
 ## Escolhas
 - Passar o mouse, pressionar, alternar, aparecer: CSS. Não instale nada para isso.
-- Sair da tela em menu, diálogo e gaveta: os atributos do componente do projeto (`data-ending-style` no Base UI,
-  `data-state` no Radix).
+- Saída de menu, diálogo e gaveta: pelo componente do projeto. No Base UI, transição com `data-ending-style`. No Radix,
+  `@keyframes` em `data-state`, porque ele desmonta sem esperar transição.
 - Lista que reordena, elemento que vira outro, mola que herda a velocidade: `motion`, importado de `motion/react`. Não
   use para um fade.
 - Linha do tempo longa ou cena presa à rolagem, em página de apresentação: `gsap` com `@gsap/react`. Gratuito, com
@@ -82,7 +82,7 @@ entrada. Cada mudança parte de onde o aviso está, a saída leva 140 ms, e com 
 ## Vícios
 - Fade que sobe em cada seção e cartão que levanta no mouse. Anime o que responde a uma ação; diga o que ficou parado.
 - `delay: i * 0.1` em toda lista. Lista de uso diário aparece inteira; as outras seguem o limite do guia.
-- `@keyframes` em menu, aviso e alternância. Use transição ou mola, que partem do valor atual.
+- `@keyframes` em menu, aviso e alternância. Use transição ou mola, que partem do valor atual; a exceção é o Radix.
 - `isAnimating` que ignora o clique. Apague a trava e conserte a interrupção.
 - `AnimatePresence mode="wait"` por reflexo, que faz a pessoa esperar duas vezes. Use `popLayout`.
 - `* { animation: none !important }` como versão reduzida. Escreva a variante de cada peça.
