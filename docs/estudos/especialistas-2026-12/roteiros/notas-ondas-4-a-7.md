@@ -88,6 +88,11 @@ Seção 5.8, etapas `entender` a `construir`, com marcos. Entrega do condutor: `
 5. `critico-plano` e `conferente` não entram na lista que exige motivo: quem os chama é o app, não o Chefe.
 6. `ask.plano` precisa da `aprovacao` depois do ok, para o cartão mostrar "Entrou" e "Não entrou".
 
+7. `validarAchados` descarta achado cujo `arquivo` não existe. Em projeto vazio, sem arquivo em `plano/`, a crítica do plano some inteira:
+   grave o plano num arquivo antes de chamar o crítico, ou aceite o plano como lugar.
+8. O `critico-plano` com lista vazia escreve em `nao_conferido` uma linha do que conferiu. O `conferente` devolve `vale: true` para defeito
+   real que já existia, com motivo que começa por "Já existia:", e para dúvida, com "Não deu para decidir:". O recibo mostra o motivo.
+
 ## T6.1b: Máximo de conferir a entregar, e ultracode
 
 Etapas `conferir`, `corrigir` e `entregar`; dois revisores de fabricantes diferentes; conferente; ultracode de leitura (5.9), do Alto para
@@ -101,6 +106,9 @@ fabricante sem aviso: a reserva dele precisa ser de outro fabricante também, ou
 - Defeitos que já existiam e agora entram: em 380 px, `.gm-act` e `.ce-files` passam da largura do chat quando o nome do arquivo é
   comprido; em settings-view.js, a função `act` descarta sem aviso a mudança feita enquanto a anterior ainda salva; com o painel lateral
   aberto em 1280 px, "simulado" sai cortado no rodapé.
+
+- O `designer` grava as direções visuais em HTML, em `artefatos/`, e diz o caminho na entrega. A pessoa precisa abrir isso pelo chat: veja
+  se o cartão de arquivo já abre HTML de `artefatos/` (docs/ARTEFATOS.md) e, se não abre, ligue o que já existe.
 
 ## T7.1: cenários
 
