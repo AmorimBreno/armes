@@ -26,20 +26,25 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 13h55, commit `fba6289`)
+## Onde parou (25/12/2026, 17h50, commit `94817fe`)
 
-**Funciona no app, em modo demo:** Baixo e Médio (trabalho salvo, limites, testes de antes e depois, recibo, prompt novo do Chefe, resumo
-de conversa longa), limite do mês, catálogo de MCP, busca na web e a tela dos níveis.
-**Pronto e testado, mas ainda não ligado ao chat:** revisão, contrato, plano, condutor do Máximo e ultracode. Isso é das ondas 4 a 6.
+**Funciona no app, em modo demo:** Baixo, Médio e Alto (revisão automática, resposta do Chefe a cada achado, segunda leitura dos consertos
+graves); trabalho salvo, limites e recibo; fechar o app sem perder o trabalho; limite do mês, catálogo de MCP, busca na web.
+**Tela pronta, à espera do núcleo:** contrato do Extra, plano e marcos do Máximo, ultracode.
 
-**Em commit:** ondas 0, 1, 2 e 3 inteiras, com os textos dos 27 especialistas e os 51 guias já em `agentes/`; T4.2, T4.3; a onda 5 inteira; T7.3.
+**Em commit:** ondas 0 a 3 e 5 inteiras, com os textos dos 27 especialistas e os 51 guias em `agentes/`; T4.1a, T4.2, T4.3; T6.2, T6.3; T7.3; a
+prova prática dos prompts em `bench/prompts/` (14 casos com defeito plantado).
 
-**Rodando** (roteiros em `docs/estudos/especialistas-2026-12/roteiros/`):
+**Rodando:** `docs/estudos/especialistas-2026-12/roteiros/retomada-4b-a-7.js` (execução `wf_10d4f5d8-81e`, sessão da primeira conta):
 
-| Roteiro | O que faz | Notas que os agentes leem |
-|---|---|---|
-| `ondas-4-a-7.js` | T4.1a → T4.1b → conferência → T6.1a → T6.1b → conferência → T7.1, em fila; conferência da T4.2, T6.2 e T6.3 ao lado | `notas-ondas-4-a-7.md` |
-| `textos-fechar.js` | já feito: leitura do conjunto e textos em `agentes/`. Rodando: prova prática em `bench/prompts/`, com projetos pequenos de defeito plantado e conserto do texto | `textos-fechar.args.json` (o que cada área deixou aberto) |
+| Fila | O que faz |
+|---|---|
+| Conversa, um por vez | T4.1b (Extra) → conferência → T6.1a (Máximo até construir) → T6.1b (conferir, entregar e ultracode) → conferência → T7.1 (cenários) |
+| Ao lado | páginas HTML do `designer` abertas pelo chat; tela conferida com o Alto e o Extra de verdade (T6.3b) |
+| Prova dos prompts | dois juízes dão nota e consertam os textos; até cinco casos fracos se repetem |
+
+O que cada agente lê está em `roteiros/segunda-conta/rodada-2/notas/` (um arquivo por tarefa) e em `roteiros/notas-ondas-4-a-7.md`. Os pedidos e as
+entregas da rodada na outra conta estão em `roteiros/segunda-conta/rodada-2/`.
 
 Cada tarefa tem commit próprio, com o número no título. Para retomar noutra conta: veja no `git log` qual é a última tarefa da fila em
 commit, leia o que está sem commit (`git status`), tire do roteiro as tarefas já feitas e lance o que sobra.
@@ -47,9 +52,8 @@ commit, leia o que está sem commit (`git status`), tire do roteiro as tarefas j
 **Falta depois disso:** T7.2 (documentação), suíte inteira, revisão final das mudanças e uma conferência da tela nos cinco níveis.
 H (paralelo com cópia isolada) fica fora: só se a medição mandar.
 
-**Limite de uso:** quando a janela de 5 horas acaba, os agentes esperam e continuam sozinhos se o app ficar aberto. Trocar
-de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo. Medido em 25/12: com sete agentes ao
-mesmo tempo, uma janela dura uns 45 minutos e gasta cerca de 16% da semana.
+**Limite de uso:** quando a janela de 5 horas acaba, os agentes de um roteiro esperam e continuam sozinhos se o app ficar aberto; os
+abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo.
 
 ## Decisões do dono (24/12/2026)
 
@@ -151,3 +155,6 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   em commit; os 28 textos escritos e lidos por um segundo agente. Pausa pelo limite de uso das 3h12 às 12h43. Rodando: ondas 4 a 7 e o
   fecho dos textos com a prova prática.
 - **25/12/2026, sétimo marco (13h55)** Textos no app (T3.7, T3.8, T5.3) e suíte inteira passando depois das ondas 2 e 3.
+- **25/12/2026, oitavo marco (17h50, de volta à primeira conta)** Na outra conta, até 15h42: nível Alto de pé (T4.1a), rotas e tela do Máximo
+  (T6.2, T6.3) e a prova prática montada, com os 14 candidatos entregues. Ficaram no meio, e foram retomados: as notas dos juízes, as
+  páginas do designer e o Extra.
