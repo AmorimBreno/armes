@@ -158,6 +158,11 @@ test("a captura de tela e o resto de desktop/src vão no app", () => {
   }
 });
 
+test("um .env esquecido em desktop/ fica fora do app", () => {
+  for (const f of ["/.env", "/.env.local"]) assert.ok(ignorados().some((x) => x.test(f)), f);
+  assert.ok(!ignorados().some((x) => x.test("/src/main.cjs")));
+});
+
 test("nada de teste, relatório, chave, .env ou dado do usuário no pacote", () => {
   const pacote = [
     ...arquivos(nucleo).filter((f) => !f.startsWith("node_modules/")).map((f) => ({ nome: `core/${f}`, caminho: join(nucleo, f) })),

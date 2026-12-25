@@ -42,7 +42,7 @@ const paths = await packager({
   win32metadata: { CompanyName: "Armes", FileDescription: "Armes", ProductName: "Armes", InternalName: "Armes", OriginalFilename: "Armes.exe" },
   // A casca não tem dependências em tempo de execução: só entram src, fonts, renderer, build e package.json.
   // O núcleo e as dependências dele são copiados depois, para resources/core (stage-core.mjs).
-  ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist[^/]*(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/, /^\/README\.md$/, /^\/DISTRIBUICAO\.md$/],
+  ignore: [/^\/node_modules(\/|$)/, /^\/tools(\/|$)/, /^\/scripts(\/|$)/, /^\/dist[^/]*(\/|$)/, /^\/\.scratch(\/|$)/, /^\/package-lock\.json$/, /^\/\.gitignore$/, /^\/\.env[^/]*$/, /^\/README\.md$/, /^\/DISTRIBUICAO\.md$/],
   quiet: true,
 });
 

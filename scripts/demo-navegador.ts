@@ -7,14 +7,33 @@
  * repassando /api e /events ao núcleo. A página recebe `window.armesDesktop.core` = esta mesma origem.
  */
 import http from "node:http";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { ROOT } from "../src/core/config.js";
 import { startServer } from "../src/server/server.js";
 
 const porta = Number(process.argv[2]) || 5190;
-const dados = mkdtempSync(join(tmpdir(), "armes-demo-navegador-"));
+const vivo = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+const apagar = (dir: string) => {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    // arquivo ainda preso: a próxima execução apaga
+  }
+};
+// no Windows, processo encerrado à força não roda nada ao sair: a pasta leva o pid, e a próxima execução apaga as de quem já morreu
+for (const nome of readdirSync(tmpdir())) {
+  const pid = /^armes-demo-navegador-(\d+)-/.exec(nome)?.[1];
+  if (pid && !vivo(Number(pid))) apagar(join(tmpdir(), nome));
+}
+const dados = mkdtempSync(join(tmpdir(), `armes-demo-navegador-${process.pid}-`));
 const core = await startServer({ port: 0, dbPath: join(dados, "armes.db"), mode: "demo", projectsDir: join(dados, "projetos"), dataDir: dados, modoPadrao: "conversa" });
 const raiz = resolve(ROOT, "design/catalogo");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".ico": "image/x-icon" };
@@ -40,3 +59,14 @@ http
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(buf);
   })
   .listen(porta, "127.0.0.1", () => console.log(`interface em http://127.0.0.1:${porta}/ (núcleo demo na porta ${core.port}, dados em ${dados})`));
+
+let saindo = false;
+for (const sinal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const)
+  process.on(sinal, () => {
+    if (saindo) return;
+    saindo = true;
+    void Promise.race([core.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]).then(() => {
+      apagar(dados);
+      process.exit(0);
+    });
+  });
