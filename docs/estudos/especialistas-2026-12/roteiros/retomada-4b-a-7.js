@@ -60,22 +60,30 @@ const paginas = (async () => {
 })()
 
 // ---- fila da conversa
+// Sem a peça de baixo não se empilha a de cima: espera o que roda ao lado e devolve onde parou.
+const ramos = [prova, paginas]
+const parou = async (id) => { await Promise.allSettled(ramos); return { parou_em: id, motivo: 'o agente não terminou; veja git status antes de relançar' } }
 const a2 = await faz('T4.1b', `A sua tarefa é ${N}/T4.1b.md. O pedido completo, com o que a T4.1a deixou, está em ${R2}/t4-1b-nivel-extra-de-pe.md. O agente anterior só leu, não gravou nada: comece do HEAD.`)
 await grava('T4.1b', 'feat(chat): nível Extra com contrato, provas, uso real e MCP no meio do trabalho (T4.1b)', a2)
+if (!a2) return parou('T4.1b')
 const tela = (async () => {
   const f = await faz('T6.3b', `A sua tarefa é ${N}/T6.3b.md. O que o núcleo deixou para a tela: ${deixou(a2)}. E de antes: design/catalogo/components/app/global-chat.js, por volta da linha 648, diz "Descartada ao parar" também quando foi o app que fechou.`, { phase: 'Lado a lado', model: 'sonnet' })
   await grava('T6.3b', 'fix(tela): Alto e Extra conferidos com o núcleo de verdade (T6.3b)', f)
   return f
 })()
+ramos.push(tela)
 const r4 = await faz('T4.1c', `A sua tarefa é ${N}/T4.1c.md. Relatório de quem fez a T4.1b (pode estar errado): ${JSON.stringify(a2)}`, { verbo: 'confere', phase: 'Conferência', schema: CONF })
 await grava('T4.1c', 'fix(chat): correções da conferência do Alto e do Extra', r4)
+if (!r4) log('A conferência do Alto e do Extra não terminou')
 const juizos = await prova
 const geral = [juizos?.a, juizos?.b, juizos?.c].filter(Boolean).flatMap((j) => j.geral)
 const b1 = await faz('T6.1a', `A sua tarefa é ${N}/T6.1a.md. O que a conferência do Alto e do Extra deixou: ${deixou(r4, a2)}
 Antes dela, um conserto curto nos textos que o código gera (src/conversa/prompt.ts e as descrições em src/conversa/ferramentas/), que a prova prática dos prompts mostrou: ${JSON.stringify(geral)}. Aplique o que se sustenta, atualize ${RAIZ}/docs/estudos/especialistas-2026-12/GUIA-DE-REDACAO.md na seção 1 para continuar igual ao código, e diga no relatório o que não aplicou e por quê.`)
 await grava('T6.1a', 'feat(chat): Máximo com plano, crítica, aprovação e construção por marcos (T6.1a)', b1)
+if (!b1) return parou('T6.1a')
 const b2 = await faz('T6.1b', `A sua tarefa é ${N}/T6.1b.md. O que a primeira metade deixou: ${deixou(b1)}`)
 await grava('T6.1b', 'feat(chat): Máximo com dois revisores, conferente e marcos, e ultracode de leitura (T6.1b)', b2)
+if (!b2) return parou('T6.1b')
 const [tl, pg] = await Promise.all([tela, paginas])
 const r6 = await faz('T6.1c', `A sua tarefa é ${N}/T6.1c.md. Relatórios de quem fez (podem estar errados): ${JSON.stringify({ b1, b2 })}`, { verbo: 'confere', phase: 'Conferência', schema: CONF })
 await grava('T6.1c', 'fix(chat): correções da conferência do Máximo e do ultracode', r6)
