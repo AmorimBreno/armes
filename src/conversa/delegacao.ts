@@ -485,6 +485,8 @@ export class Delegacao {
           exec: async (c, sig) => {
             const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown };
             if (c.name === "bash" && !bashSoLe(String(a.command ?? ""))) {
+              // a mesma porta do Chefe: sem ela, quem só lê gravaria por comando antes do combinado
+              if (!o.automatico && ctx.regras?.contrato && !ctx.trabalho?.contrato) return "erro: antes de o Chefe registrar o contrato só rodam comandos de leitura. Siga lendo, e diga em nao_conferido o que precisava deste comando.";
               if (grava) podeTerGravado = true;
               else vigia ??= await this.vigiar(esp);
             }

@@ -52,9 +52,10 @@ test("lerContrato: item sem prova, com prova pela metade ou que nunca falha é r
   assert.match(com3({ prova: { tipo: "comando", comando: "npm test" } }), /item 1: comportamento/);
   assert.match(com3(null), /item 1: comportamento.*item 1: prova\.tipo/);
   assert.match(faltou({ itens: [cmd("a"), cmd("A"), cmd("c")] }), /item 2: repete o item 1/);
-  for (const c of ["true", "echo ok", "exit 0", "npm test || true", "npm test; echo fim"]) assert.match(com3(cmd("a", c)), /passa sempre/, c);
+  for (const c of ["true", "echo ok", "exit 0", "npm test || true", "npm test; echo fim", "node prova.mjs | tail -5", "node prova.mjs 2>&1 | tee log.txt", "node prova.mjs || printf falhou", "node prova.mjs || { echo falhou; }", "node prova.mjs || true && echo ok", "echo a && echo b", "node prova.mjs &", "npm run prova --if-present"]) assert.match(com3(cmd("a", c)), /passa sempre/, c);
   for (const c of ["npm run dev", "npm start", "npx vitest --watch"]) assert.match(com3(cmd("a", c)), /fica rodando/, c);
-  ler([cmd("a", "npm test && node confere.js"), cmd("b", "test -f dist/index.html"), cmd("c", 'grep -q "true" x.json')]);
+  const podem = ["npm test && node confere.js", "test -f dist/index.html", 'grep -q "true" x.json', "node prova.mjs && echo ok", "node prova.mjs | grep -q pronto", "set -o pipefail; node prova.mjs | tail -5", "set -e; node prova.mjs; echo ok", "test $(ls dist | wc -l) -eq 3", "node prova.mjs || { echo falhou; exit 1; }"];
+  ler(podem.map((c, n) => cmd(`item ${n}`, c)));
 });
 
 test("lerContrato: a situação é do app: o que o modelo manda nela não entra", () => {

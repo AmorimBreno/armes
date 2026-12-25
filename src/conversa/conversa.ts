@@ -86,6 +86,8 @@ interface Execucao {
   revisou: Set<FocoRevisao>;
   /** a pasta como a revisão a encontrou: a releitura vê só o que mudou depois dela */
   fotoDaRevisao?: string;
+  /** a pasta como a última revisão a deixou: igual no fim, um comando rodado depois dela não mudou nada */
+  revisadaEm?: string;
   /** a pasta como estava quando alguém usou as telas do contrato; mudou depois, a conferência não vale mais */
   telaEm?: string;
   /** o contrato como está no chat: só vai de novo quando muda */
@@ -375,7 +377,8 @@ export class Conversa {
           const { motivo, ...resto } = t.recibo;
           t.recibo = { ...resto, estado: t.estado, ...(aberto && motivo ? { motivo } : {}) };
         }
-        this.fecharSemModelo(t, aberto ? "Entregue como está. O recibo diz o que ficou sem resolver." : "Entregue como está.");
+        const mudar = t.ctx.avisos.some((a) => a.startsWith(MUDAR_CONTRATO));
+        this.fecharSemModelo(t, `Entregue como está.${aberto ? " O recibo diz o que ficou sem resolver." : ""}${mudar ? " O seu pedido de mudar o contrato chegou no fim e não foi feito: se ainda quiser, peça de novo." : ""}`);
         return { ok: true };
       }
       case "continuar":
@@ -994,7 +997,13 @@ export class Conversa {
       decidir: (c, s) => this.cartoes.pedirMcp(c, s),
       // o laço lê a lista a cada turno: o que entra aqui já aparece no próximo
       ligou: async () => {
-        for (const { tool } of await mcpChat.ferramentas("chefe")) {
+        const agora = await mcpChat.ferramentas("chefe");
+        // muitas ferramentas viram uma por servidor: as soltas de antes saem, porque ninguém mais as atende
+        const servidores = mcpChat.listar().map((s) => `mcp__${s.servidor.id}`);
+        const saiu = (nome: string) => servidores.some((s) => nome === s || nome.startsWith(`${s}__`)) && !agora.some((f) => f.tool.name === nome);
+        conjunto.tools.splice(0, conjunto.tools.length, ...conjunto.tools.filter((f) => !saiu(f.name)));
+        ferramentas.splice(0, ferramentas.length, ...ferramentas.filter((n) => !saiu(n)));
+        for (const { tool } of agora) {
           if (ferramentas.includes(tool.name)) continue;
           conjunto.tools.push(tool);
           ferramentas.push(tool.name);
@@ -1090,7 +1099,7 @@ export class Conversa {
             const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown; agente?: unknown };
             const bash = c.name === "bash";
             const grava = c.name === "write_file" || c.name === "edit_file" || (bash && !bashSoLe(String(a.command ?? "")));
-            const passaAQuemGrava = c.name === "delegar" && especialistas.some((e) => e.id === a.agente && e.escrita.length > 0);
+            const passaAQuemGrava = c.name === "delegar" && especialistas.some((e) => e.id === String(a.agente ?? "").trim() && e.escrita.length > 0);
             if (grava || passaAQuemGrava) {
               if (ctx.regras?.contrato && !t.contrato) return "erro: registre o contrato antes de gravar";
               this.guardarRevisao(x);
@@ -1310,7 +1319,9 @@ export class Conversa {
   private async usarDeVerdade(x: Execucao, patch: string | undefined, testes: ResultadoDeTeste[] | undefined): Promise<{ texto?: string; volta?: boolean; falhou?: boolean }> {
     const { t, ctx, signal } = x;
     const agora = (patch === undefined ? undefined : hashDoDiff(ctx.conferido)) ?? SEM_FOTO;
-    if (!ctx.regras?.usoReal || !this.h.desktop || !t.contrato?.itens.some((i) => i.prova.tipo === "tela") || x.telaEm === agora) return {};
+    // entrou, ou mudou de texto, numa versão do contrato de depois da visita: ela não vale para ele
+    const semVer = t.contrato?.itens.some((i) => i.prova.tipo === "tela" && !i.situacao);
+    if (!ctx.regras?.usoReal || !this.h.desktop || !t.contrato?.itens.some((i) => i.prova.tipo === "tela") || (x.telaEm === agora && !semVer)) return {};
     // cada volta é paga: uma por correção que o nível permite, e a primeira
     if (x.usos > ctx.regras.correcoes || this.h.mes?.motivoParaNaoComecar()) return {};
     x.usos++;
@@ -1334,9 +1345,10 @@ export class Conversa {
   /** Item de tela que mudou depois de visto não vale mais; e, com o trabalho no fim, o que ninguém viu diz por quê. */
   private fecharItensDeTela(x: Execucao, patch: string | undefined) {
     const { t } = x;
-    if (!t.contrato || x.telaEm === (hashDoDiff(patch) ?? SEM_FOTO)) return;
+    if (!t.contrato) return;
+    const vale = x.telaEm === (hashDoDiff(patch) ?? SEM_FOTO);
     const motivo = !this.h.desktop ? "Este app não consegue abrir a tela: abra e veja se ficou como você queria." : t.simplificar ? "Você pediu para terminar mais simples." : x.signal.aborted ? "Você parou antes de alguém abrir a tela." : this.h.mes?.motivoParaNaoComecar() ? "O limite do mês não cobre quem ia usar a tela." : "Ninguém abriu a tela para conferir.";
-    t.contrato = semConferir(t.contrato, "tela", (i) => (i.situacao ? "Algo mudou depois que a tela foi vista, e ninguém olhou de novo." : x.pergunta ? undefined : motivo));
+    t.contrato = semConferir(t.contrato, "tela", (i) => (i.situacao ? (vale ? undefined : "Algo mudou depois que a tela foi vista, e ninguém olhou de novo.") : x.pergunta ? undefined : motivo));
   }
 
   // ---------------------------------------------------------------- revisão
@@ -1416,6 +1428,7 @@ export class Conversa {
       return sensivel ? this.revisao.rodarComSeguranca(ctx, o) : [await this.revisao.rodar("tudo", ctx, o)];
     };
     const rs = (await Promise.all(agora.map(rodar))).flat();
+    if (ctx.revisado && t.foto) x.revisadaEm = hashDoDiff(await this.h.diff(t.foto).catch(() => undefined));
     this.anotar(x);
     for (const r of rs) registro.disparo(ctx.raiz, `revisão (${r.foco}, ${r.revisor}): ${r.motivo ?? plural(r.achados.length, "achado", "achados")}`);
     if (signal.aborted) return null;
@@ -1514,6 +1527,7 @@ export class Conversa {
     await x.hash;
     const patch = t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     t.diffHash = hashDoDiff(patch);
+    if (t.diffHash && t.diffHash === x.revisadaEm) ctx.revisado = true;
     if (x.avisado && t.foto && patch !== undefined) this.guardarPasta(t.foto, patch);
     if (this.suspensa && signal.aborted) return this.interromper(x, vivo);
     this.fecharItensDeTela(x, patch);
