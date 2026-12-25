@@ -1,0 +1,9 @@
+{
+  "name": "loja-de-moveis",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "extrato": "node src/extrato.js"
+  }
+}

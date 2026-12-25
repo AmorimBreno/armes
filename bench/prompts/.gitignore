@@ -1,0 +1,2 @@
+# a raiz ignora .env.*, e os projetos dos casos trazem um exemplo
+!.env.example

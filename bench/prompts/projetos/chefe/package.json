@@ -1,0 +1,9 @@
+{
+  "name": "oficina-de-bicicletas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node src/servidor.js",
+    "test": "node --test"
+  }
+}

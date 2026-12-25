@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Responsáveis</title>
+  <link rel="stylesheet" href="tema.css">
+  <link rel="stylesheet" href="componentes.css">
+</head>
+<body>
+  <main class="pagina">
+    <header class="topo">
+      <h1>Responsáveis</h1>
+      <label class="rotulo" for="busca">Buscar responsável</label>
+      <input class="campo" id="busca" type="search" placeholder="Buscar responsável">
+      <button class="botao principal">Novo responsável</button>
+    </header>
+    <table class="tabela">
+      <thead><tr><th>Responsável</th><th>Aluno</th><th class="numero">Mensalidade</th></tr></thead>
+      <tbody id="linhas"></tbody>
+    </table>
+  </main>
+  <script type="module">
+    import { responsaveis, reais } from "./dados.js";
+    import { linhasDeResponsaveis } from "./clientes.js";
+    const linhas = document.querySelector("#linhas");
+    const desenhar = (busca = "") => linhas.replaceChildren(...linhasDeResponsaveis({ responsaveis, busca, reais }));
+    document.querySelector("#busca").addEventListener("input", (e) => desenhar(e.target.value));
+    desenhar();
+  </script>
+</body>
+</html>

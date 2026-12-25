@@ -1,0 +1,6 @@
+{
+  "name": "ingressos-do-teatro",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

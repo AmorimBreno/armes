@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedidos do dia</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <main>
+    <h1>Pedidos do dia</h1>
+    <div class="filtros">
+      <select id="status">
+        <option value="">Todos</option>
+        <option value="novo">Novos</option>
+        <option value="forno">No forno</option>
+        <option value="pronto">Prontos</option>
+      </select>
+      <input id="busca" placeholder="Buscar cliente">
+    </div>
+    <ul id="lista"></ul>
+    <h2>Novo pedido</h2>
+    <form id="novo">
+      <input name="cliente" placeholder="Cliente">
+      <input name="total" placeholder="Valor em reais">
+      <button>Adicionar</button>
+    </form>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

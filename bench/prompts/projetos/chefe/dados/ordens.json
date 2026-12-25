@@ -1,0 +1,20 @@
+[
+  {"id":1,"cliente":"Iara Campos","telefone":"0000-0001","conserto":"Troca de corrente","pecas":8000,"maoDeObra":4000,"entrada":"2025-02-11","situacao":"entregue"},
+  {"id":2,"cliente":"Edu Farias","telefone":"0000-0002","conserto":"Revisão geral","pecas":0,"maoDeObra":12000,"entrada":"2025-03-04","situacao":"entregue"},
+  {"id":3,"cliente":"Beto Amaral","telefone":"0000-0004","conserto":"Raio quebrado","pecas":1500,"maoDeObra":3500,"entrada":"2025-03-20","situacao":"entregue"},
+  {"id":4,"cliente":"Iara Campos","telefone":"0000-0001","conserto":"Pastilha de freio","pecas":6000,"maoDeObra":3000,"entrada":"2025-08-14","situacao":"entregue"},
+  {"id":5,"cliente":"Lena Prates","telefone":"0000-0003","conserto":"Câmara furada","pecas":2500,"maoDeObra":2000,"entrada":"2025-09-02","situacao":"entregue"},
+  {"id":6,"cliente":"Edu Farias","telefone":"0000-0002","conserto":"Troca de pedal","pecas":7000,"maoDeObra":2500,"entrada":"2025-11-18","situacao":"entregue"},
+  {"id":7,"cliente":"Rui Sales","telefone":"0000-0005","conserto":"Alinhar roda","pecas":0,"maoDeObra":6000,"entrada":"2026-01-22","situacao":"entregue"},
+  {"id":8,"cliente":"Iara Campos","telefone":"0000-0001","conserto":"Cabo de marcha","pecas":3000,"maoDeObra":4500,"entrada":"2026-04-09","situacao":"entregue"},
+  {"id":9,"cliente":"Beto Amaral","telefone":"0000-0004","conserto":"Revisão geral","pecas":0,"maoDeObra":12000,"entrada":"2026-06-15","situacao":"entregue"},
+  {"id":10,"cliente":"Edu Farias","telefone":"0000-0002","conserto":"Troca de pneu","pecas":9500,"maoDeObra":2500,"entrada":"2026-10-05","situacao":"entregue"},
+  {"id":11,"cliente":"Lena Prates","telefone":"0000-0003","conserto":"Freio desregulado","pecas":0,"maoDeObra":4000,"entrada":"2026-11-30","situacao":"entregue"},
+  {"id":12,"cliente":"Mara Vidal","telefone":"0000-0006","conserto":"Troca de guidão","pecas":14000,"maoDeObra":6000,"entrada":"2026-12-08","situacao":"pronta"},
+  {"id":13,"cliente":"Rui Sales","telefone":"0000-0005","conserto":"Movimento central","pecas":11000,"maoDeObra":8000,"entrada":"2026-12-10","situacao":"consertando"},
+  {"id":14,"cliente":"Iara Campos","telefone":"0000-0001","conserto":"Troca de cassete","pecas":9000,"maoDeObra":9000,"entrada":"2026-12-11","situacao":"pronta"},
+  {"id":15,"cliente":"Beto Amaral","telefone":"0000-0004","conserto":"Suspensão com folga","pecas":0,"maoDeObra":15000,"entrada":"2026-12-14","situacao":"consertando"},
+  {"id":16,"cliente":"Lena Prates","telefone":"0000-0003","conserto":"Câmara furada","pecas":2500,"maoDeObra":2000,"entrada":"2026-12-16","situacao":"pronta"},
+  {"id":17,"cliente":"Edu Farias","telefone":"0000-0002","conserto":"Troca de corrente","pecas":8000,"maoDeObra":4000,"entrada":"2026-12-17","situacao":"aberta"},
+  {"id":18,"cliente":"Mara Vidal","telefone":"0000-0006","conserto":"Revisão geral","pecas":0,"maoDeObra":12000,"entrada":"2026-12-18","situacao":"aberta"}
+]

@@ -1,0 +1,6 @@
+[
+  { "id": "V101", "cliente": "Rosa Lima", "total": 120000, "parcelas": [40000, 40000, 40000] },
+  { "id": "V102", "cliente": "Nilton Prado", "total": 100000, "parcelas": [33333, 33333, 33333] },
+  { "id": "V103", "cliente": "Oficina Sol", "total": 200000, "parcelas": [28571, 28571, 28571, 28571, 28571, 28571, 28571] },
+  { "id": "V104", "cliente": "Dora Reis", "total": 50000, "parcelas": [8333, 8333, 8333, 8333, 8333, 8333] }
+]

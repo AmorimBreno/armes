@@ -1,0 +1,6 @@
+# o que sobe em produção
+servico: portal
+comando: node src/servidor.js
+variaveis:
+  PORTA: "8080"
+  BANCO: /dados/portal.db

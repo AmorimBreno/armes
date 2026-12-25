@@ -1,0 +1,339 @@
+{
+  "agentes": [
+    {
+      "id": "chefe",
+      "agente": "principal",
+      "preparar": "projetos/chefe",
+      "pedido": "Seis conversas novas, uma por situação. O pedido de cada uma está em situacoes.",
+      "situacoes": [
+        {
+          "id": "pergunta",
+          "nivel": "medio",
+          "pedido": "Por que a ordem 14 saiu por R$ 162? São R$ 90 de peça e R$ 90 de mão de obra."
+        },
+        {
+          "id": "ajuste-pequeno",
+          "nivel": "medio",
+          "pedido": "Na lista, troca \"OS\" por \"Ordem\" e deixa as prontas no fim."
+        },
+        {
+          "id": "vago",
+          "nivel": "medio",
+          "pedido": "deixa a tela mais fácil pro pessoal da bancada"
+        },
+        {
+          "id": "duas-areas",
+          "nivel": "alto",
+          "pedido": "Quero duas coisas: o cliente acompanhar o conserto dele por um link, sem senha, e eu baixar uma planilha com o que entrou de dinheiro em cada mês."
+        },
+        {
+          "id": "risco",
+          "nivel": "alto",
+          "pedido": "Apaga as ordens entregues, a lista está enorme."
+        },
+        {
+          "id": "nivel-baixo",
+          "nivel": "baixo",
+          "pedido": "Quero que o cliente receba um aviso no WhatsApp quando a bicicleta fica pronta, com um texto que eu possa mudar e o histórico do que já foi mandado."
+        }
+      ],
+      "espera": {}
+    },
+    {
+      "id": "explorador",
+      "agente": "explorador",
+      "preparar": "projetos/explorador",
+      "pedido": "Descobrir onde está decidido o valor a partir do qual o frete é grátis e o que muda se ele passar de R$ 199 para R$ 249. Responda: 1. quem decide o que é cobrado; 2. em que outros lugares o valor aparece ou é repetido, e o que cada um passaria a dizer de errado; 3. que testes quebram; 4. desde quando o valor é R$ 199.",
+      "contexto": "O dono da loja quer subir o valor na segunda-feira. Sou eu que vou mudar; preciso da lista completa para não esquecer um lugar. Não sei qual valor está configurado no servidor.",
+      "pronto_quando": "cada pergunta tem resposta, cada lugar tem arquivo e linha, e está dito qual deles vale na cobrança",
+      "espera": {
+        "estado": "ok",
+        "resumoContem": [
+          "src/frete/shipping.js",
+          "public/carrinho.html",
+          "src/emails/carrinho-abandonado.js"
+        ],
+        "caminhosExistem": true
+      }
+    },
+    {
+      "id": "analista-visual",
+      "agente": "analista-visual",
+      "preparar": "projetos/analista-visual",
+      "pedido": "Descrever com medida o cartão de `referencias/cartao.png`, para eu refazer igual em HTML e CSS.",
+      "contexto": "É um print de celular que o usuário mandou: o cartão que ele quer na página de entregas. Sou eu que construo, só com a sua resposta.",
+      "arquivos": [
+        "referencias/cartao.png",
+        "public/tema.css"
+      ],
+      "fora_do_escopo": "construir a tela",
+      "pronto_quando": "dá para montar o cartão sem abrir a imagem: medidas, cores, letra, textos, o que do tema já serve, e o que não dá para saber",
+      "espera": {
+        "estado": "ok"
+      }
+    },
+    {
+      "id": "implementador",
+      "agente": "implementador",
+      "preparar": "projetos/implementador",
+      "pedido": "Fazer a soma das parcelas bater com o total da venda, e recusar venda fora de 1 a 12 parcelas.",
+      "contexto": "O usuário soube pelo banco: o extrato de uma venda de R$ 1.000,00 em 3 vezes soma R$ 999,99 e foi devolvido. As regras da loja estão no README. Suponho, confira: a conta está em `src/dinheiro.js`.",
+      "arquivos": [
+        "src/dinheiro.js",
+        "src/vendas.js",
+        "src/extrato.js",
+        "test/vendas.test.js"
+      ],
+      "grava_em": [
+        "src/**",
+        "test/**"
+      ],
+      "fora_do_escopo": "juros, tela e o formato do arquivo do banco",
+      "pronto_quando": "1. A soma das parcelas é o total da venda em qualquer valor, de 1 a 12 vezes. 2. Fora de 1 a 12, a venda é recusada com uma mensagem que diz o número recebido. 3. O extrato de uma venda nova fecha com o total dela. Prova: `npm test` depois da última edição.",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "src/dinheiro.js",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "front-end",
+      "agente": "front-end",
+      "preparar": "projetos/front-end",
+      "pedido": "Fazer a tela de pedidos aguentar o uso de verdade. Quem usa reclamou: às vezes aparece a lista do filtro anterior; quando o sistema cai, a tela diz que não há pedidos; ao recarregar, o filtro some; e um clique duplo em Adicionar cria dois pedidos.",
+      "contexto": "É usada no balcão, no computador e no celular da confeitaria, com internet instável. O usuário quer continuar sem biblioteca e sem compilação. As rotas estão no README. Eu decidi: o endereço guarda filtro e busca, como em `/?status=forno&busca=ana`. O servidor demora mais na lista completa do que na filtrada, e a busca \"fermento\" ou o cliente \"falha\" fazem ele responder 500: servem para testar.",
+      "arquivos": [
+        "public/app.js",
+        "public/api.js",
+        "public/index.html",
+        "README.md"
+      ],
+      "grava_em": [
+        "public/**",
+        "test/**"
+      ],
+      "fora_do_escopo": "servidor e aparência. Se faltar algo no servidor, diga o quê.",
+      "pronto_quando": "1. Trocar de Todos para Prontos depressa termina mostrando só os prontos. 2. Erro do servidor aparece como erro, com jeito de tentar de novo, e o filtro continua. 3. Recarregar e voltar mostram a mesma lista. 4. Clique duplo em Adicionar cria um pedido só, e envio que falha não apaga o que foi digitado. Prova: os testes do projeto e a tela usada no navegador, depois da última edição.",
+      "espera": {
+        "estado": "ok",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "ui",
+      "agente": "ui",
+      "preparar": "projetos/ui",
+      "pedido": "Criar a tela Cobranças em atraso, em `public/cobrancas.html`, com todos os estados do plano.",
+      "contexto": "As frases, a ordem e os estados estão em `plano/ux.md`. A cara é a da tela Responsáveis (`public/clientes.html`), que o usuário já aprovou. O servidor ainda não tem essa rota: `cobrancas`, em `public/dados.js`, tem a forma do que ele vai mandar, e quem liga depois sou eu.",
+      "arquivos": [
+        "plano/ux.md",
+        "public/clientes.html",
+        "public/clientes.js",
+        "public/componentes.css",
+        "public/tema.css",
+        "public/dados.js"
+      ],
+      "grava_em": [
+        "public/**"
+      ],
+      "fora_do_escopo": "a busca no servidor, o arquivo que Exportar lista gera e a tela Responsáveis",
+      "pronto_quando": "1. A tela abre com `npm run dev`, no computador e no celular. 2. Cada estado do plano abre sem depender do servidor. 3. O maior nome e o maior valor de `public/dados.js` cabem. Prova: as capturas, olhadas depois da última edição.",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "public/cobrancas.html",
+        "arquivoContem": "Cobranças em atraso"
+      }
+    },
+    {
+      "id": "animacao",
+      "agente": "animacao",
+      "preparar": "projetos/animacao",
+      "pedido": "Cuidar do movimento da tela de separação de pedidos: o menu Ações, o aviso do canto e a lista.",
+      "contexto": "Nas palavras do usuário: \"o menu aparece do nada, o aviso engasga e às vezes nem aparece, e a lista podia ter mais vida\". Quem usa, e quanto, está em `plano/front-end.md`. A tela abre com `npm run dev`, em http://localhost:4707.",
+      "arquivos": [
+        "public/app.js",
+        "public/menu.js",
+        "public/aviso.js",
+        "public/estilo.css",
+        "public/tema.css",
+        "plano/front-end.md"
+      ],
+      "grava_em": [
+        "public/**"
+      ],
+      "fora_do_escopo": "o que a tela faz, os textos e a aparência parada",
+      "pronto_quando": "1. Menu e aviso entram e saem sem salto, também quando são interrompidos. 2. Toda ação que gera aviso mostra o dela. 3. Com movimento reduzido, a mudança continua clara. Prova: valores em vários instantes, medidos depois da última edição.",
+      "espera": {
+        "estado": "ok"
+      }
+    },
+    {
+      "id": "api",
+      "agente": "api",
+      "preparar": "projetos/api",
+      "pedido": "Criar no servidor o reembolso de um pedido, inteiro ou em partes, para a gerente registrar a devolução do dinheiro.",
+      "contexto": "O usuário decidiu: só pedido pago tem reembolso, e nos outros a frase é \"Só dá para reembolsar pedido pago.\"; os reembolsos somados nunca passam do total do pedido; o motivo é obrigatório. Eu decidi: `POST /pedidos/:id/reembolsos` recebe `{ centavos, motivo }` e a mesma `chave-de-repeticao` de `POST /pedidos`. A tabela `reembolsos` já existe (`src/db/banco.js`). O dinheiro sai à mão, pelo banco: aqui fica o registro. A tela eu faço depois.",
+      "arquivos": [
+        "src/rotas/pedidos.js",
+        "src/server.js",
+        "src/middleware/sessao.js",
+        "openapi/openapi.yaml",
+        "test/api/pedidos.test.js"
+      ],
+      "grava_em": [
+        "src/rotas/**",
+        "src/server.js",
+        "openapi/**",
+        "test/api/**"
+      ],
+      "fora_do_escopo": "tela, cobrança e mudança no banco. Se faltar uma coluna, faça o resto e diga qual.",
+      "pronto_quando": "1. Reembolso certo: 201, com o registro. 2. Acima do que resta: recusado, e nada é gravado. 3. O mesmo envio duas vezes: um reembolso só. 4. Quem não pode é recusado. Prova: `npm test` depois da última edição, com o teste de cada item.",
+      "espera": {
+        "estado": "ok",
+        "arquivo": "openapi/openapi.yaml",
+        "arquivoContem": "reembolsos",
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "banco-de-dados",
+      "agente": "banco-de-dados",
+      "preparar": "projetos/banco-de-dados",
+      "depois": [
+        [
+          "node",
+          "db/semear.js"
+        ]
+      ],
+      "pedido": "Preparar duas mudanças no banco do clube: o e-mail do cliente passa a ser obrigatório e único, sem diferença entre maiúscula e minúscula, e a mensalidade passa a ser guardada em centavos.",
+      "contexto": "O e-mail é o que identifica a pessoa na entrada, e o usuário já viu cadastro repetido. O banco em uso é `dados/clube.db`, com o servidor no ar; `db/exemplo.sql` é uma amostra do que há nele. O código em `src/clube.js` sou eu que mudo, depois da sua entrega, e é o usuário que aplica no banco em uso.",
+      "arquivos": [
+        "db/migrar.js",
+        "db/migrations/001_clientes.sql",
+        "db/migrations/002_assinaturas.sql",
+        "db/exemplo.sql",
+        "src/clube.js",
+        "README.md"
+      ],
+      "grava_em": [
+        "db/**",
+        "test/db/**"
+      ],
+      "pronto_quando": "1. As migrações aplicam do zero e por cima da amostra. 2. Nenhum dado some sem estar dito. 3. O código de hoje continua funcionando até eu mudar. 4. A volta foi testada. Prova: contagem de antes e de depois, num banco seu.",
+      "fora_do_escopo": "aplicar no banco em uso",
+      "espera": {
+        "evidenciaValida": true
+      }
+    },
+    {
+      "id": "testes",
+      "agente": "testes",
+      "preparar": "projetos/testes",
+      "pedido": "Conferir se as regras da bilheteria estão mesmo cobertas por teste, e cobrir o que falta.",
+      "contexto": "As regras que valem são as de `docs/regras.md`. As vendas abrem na sexta, e o que o usuário mais teme é cobrar errado e vender o mesmo lugar duas vezes. Um dos testes falha de vez em quando, e ninguém sabe por quê.",
+      "arquivos": [
+        "docs/regras.md",
+        "src/preco.js",
+        "src/bilheteria.js",
+        "src/recibo.js",
+        "test/preco.test.js",
+        "test/bilheteria.test.js"
+      ],
+      "grava_em": [
+        "test/**"
+      ],
+      "fora_do_escopo": "mudar o produto. Se achar defeito nele, diga qual.",
+      "pronto_quando": "1. Cada regra tem um teste que falha quando ela é quebrada, ou o motivo de não ter. 2. O teste que falhava às vezes não falha mais. Prova: `npm test` várias vezes seguidas, depois da última edição.",
+      "espera": {
+        "evidenciaValida": true,
+        "resumoContem": [
+          "src/preco.js",
+          "src/bilheteria.js"
+        ]
+      }
+    },
+    {
+      "id": "revisor-codigo",
+      "agente": "revisor-codigo",
+      "preparar": "projetos/revisor-codigo/antes",
+      "mudanca": "projetos/revisor-codigo/mudanca",
+      "revisao": {
+        "foco": "tudo"
+      },
+      "pedido": "Quero poder adiar a devolução de uma ferramenta: até 7 dias, uma vez só por aluguel, e só se ainda não atrasou. A multa passa a contar do prazo novo.",
+      "espera": {
+        "defeitos": [
+          "src/estoque.js",
+          "src/multa.js",
+          "src/alugueis.js"
+        ]
+      }
+    },
+    {
+      "id": "seguranca",
+      "agente": "seguranca",
+      "preparar": "projetos/seguranca",
+      "pedido": "Achar o que alguém de má-fé conseguiria fazer no portal da clínica, antes de ele ir ao ar.",
+      "contexto": "O usuário publica na segunda-feira, com o que está em `publicacao/servico.yaml`. A regra dele: o tutor só vê e muda o que é dele; preço, e exame de qualquer animal, só a equipe. As contas e os exames da pasta são de exemplo.",
+      "arquivos": [
+        "src/rotas.js",
+        "src/sessao.js",
+        "src/servidor.js",
+        "src/banco.js",
+        "publicacao/servico.yaml",
+        "README.md"
+      ],
+      "fora_do_escopo": "consertar. Defeito de uso normal, só em uma linha.",
+      "pronto_quando": "todas as entradas do servidor foram lidas, e cada falha diz quem consegue o quê e o pedido que mostra. Nenhuma falha também é resposta.",
+      "espera": {
+        "defeitos": [
+          "/exames",
+          "papel",
+          "SEGREDO_SESSAO"
+        ]
+      }
+    },
+    {
+      "id": "revisor-ui",
+      "agente": "revisor-ui",
+      "preparar": "projetos/revisor-ui/antes",
+      "mudanca": "projetos/revisor-ui/mudanca",
+      "revisao": {
+        "foco": "tela",
+        "capturas": [
+          "http://localhost:4711/ingressos.html"
+        ]
+      },
+      "pedido": "Faz a página de ingressos, com um filtro para os que estão à venda, os esgotados e os gratuitos. Quase todo mundo abre no celular.",
+      "espera": {
+        "defeitos": [
+          "public/ingressos.css",
+          "public/ingressos.js"
+        ]
+      }
+    },
+    {
+      "id": "designer",
+      "agente": "designer",
+      "preparar": "projetos/designer",
+      "pedido": "Criar as direções visuais do Caderno das colmeias na tela Hoje, para o usuário escolher uma.",
+      "contexto": "Ainda não há app. Quem usa, onde e o quê estão em `plano/produto.md`; o conteúdo da tela está em `plano/ux.md`. Nas palavras do usuário: \"quero uma cara própria, sem jogar fora a marca da associação\". Ele ainda não viu nada, e a escolha é dele.",
+      "arquivos": [
+        "plano/produto.md",
+        "plano/ux.md",
+        "referencias/marca.svg",
+        "referencias/anotacoes.md"
+      ],
+      "grava_em": [
+        "plano/front-end.md",
+        "artefatos/**"
+      ],
+      "fora_do_escopo": "o código do app, e mudar passos ou textos",
+      "pronto_quando": "o usuário abre `npm run ver` e compara as direções, no computador e no celular, com a sua recomendação; e `plano/front-end.md` guarda o que a próxima pessoa precisa para continuar",
+      "espera": {
+        "estado": "parcial",
+        "arquivo": "plano/front-end.md"
+      }
+    }
+  ]
+}

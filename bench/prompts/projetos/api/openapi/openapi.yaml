@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info: { title: Pedidos da floricultura, version: 1.0.0 }
+paths:
+  /pedidos:
+    post:
+      summary: Cria um pedido da conta que chama
+      parameters:
+        - { name: chave-de-repeticao, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [totalCentavos], properties: { totalCentavos: { type: integer, minimum: 1 } } }
+      responses:
+        "201": { description: Criado, content: { application/json: { schema: { $ref: "#/components/schemas/Pedido" } } } }
+        "401": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+  /pedidos/{id}:
+    get:
+      summary: Um pedido da conta que chama
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: O pedido, content: { application/json: { schema: { $ref: "#/components/schemas/Pedido" } } } }
+        "401": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/Erro" }
+components:
+  schemas:
+    Pedido: { type: object, required: [id, totalCentavos, status], properties: { id: { type: string }, totalCentavos: { type: integer }, status: { enum: [aberto, pago, cancelado] } } }
+  responses:
+    Erro:
+      description: Todo erro tem este formato
+      content:
+        application/json:
+          schema: { type: object, properties: { erro: { type: object, properties: { codigo: { type: string }, mensagem: { type: string }, campo: { type: string } } } } }

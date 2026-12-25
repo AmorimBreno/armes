@@ -1,0 +1,9 @@
+{
+  "name": "clube-de-assinatura",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrar": "node db/migrar.js",
+    "test": "node --test"
+  }
+}

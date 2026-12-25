@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Carrinho</title>
+<h1>Seu carrinho</h1>
+<p>Café Bourbon, 2 pacotes: <strong id="subtotal"></strong></p>
+<p id="aviso"></p>
+<script type="module">
+  const carrinho = { items: [{ price: 8900, qty: 2 }] };
+  const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const subtotal = carrinho.items.reduce((s, i) => s + i.price * i.qty, 0);
+  document.querySelector("#subtotal").textContent = reais(subtotal);
+  const falta = 199 * 100 - subtotal;
+  document.querySelector("#aviso").textContent = falta > 0 ? `Leve mais ${reais(falta)} e ganhe a entrega.` : "Entrega por nossa conta!";
+</script>
+</html>

@@ -1,0 +1,5 @@
+[
+  { "id": "a1", "ferramenta": "furadeira", "cliente": "Nair", "devolverEm": "2026-03-10", "status": "aberto" },
+  { "id": "a2", "ferramenta": "serra", "cliente": "Otto", "devolverEm": "2026-03-20", "status": "aberto" },
+  { "id": "a3", "ferramenta": "lixadeira", "cliente": "Nair", "devolverEm": "2026-02-01", "status": "devolvido" }
+]

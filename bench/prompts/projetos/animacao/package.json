@@ -1,0 +1,6 @@
+{
+  "name": "separacao-de-pedidos",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node src/servidor.js" }
+}

@@ -1,0 +1,8 @@
+.filtro { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.filtro select { height: 44px; padding: 0 12px; border: 1px solid var(--borda-campo); border-radius: var(--raio); background: var(--superficie); color: var(--texto); font: inherit; }
+.ingresso { display: flex; flex-direction: column; gap: 12px; }
+.ingresso h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ingresso .quando { margin: 0; font-size: 14px; color: #a59eb0; }
+.ingresso .pe { display: flex; align-items: center; gap: 12px; margin-top: auto; }
+.ingresso .preco { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ingresso .avisar { height: 34px; border-radius: 4px; }

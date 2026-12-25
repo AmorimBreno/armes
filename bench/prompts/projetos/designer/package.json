@@ -1,0 +1,6 @@
+{
+  "name": "caderno-das-colmeias",
+  "private": true,
+  "type": "module",
+  "scripts": { "ver": "node src/ver.js" }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "financeiro-da-escola",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node src/servidor.js" }
+}

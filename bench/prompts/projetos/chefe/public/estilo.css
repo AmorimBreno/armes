@@ -1,0 +1,6 @@
+body { margin: 0; color: #23282b; background: #ffffff; font: 14px/1.4 system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 20px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 4px 8px; border-bottom: 1px solid #d3d9dc; text-align: left; }
+button { font: inherit; font-size: 12px; padding: 1px 6px; }

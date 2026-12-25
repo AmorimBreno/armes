@@ -1,0 +1,12 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { margin: 0 0 16px; font-size: 26px; line-height: 1.2; }
+.cartao { width: 520px; padding: 16px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); }
+.cartao h2 { margin: 0; font-size: 18px; line-height: 1.35; }
+.cartao p { margin: 4px 0 0; color: var(--suave); }
+.botao { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 16px; border: 1px solid var(--acao); border-radius: var(--raio); background: var(--acao); color: #ffffff; font: inherit; font-weight: 600; text-decoration: none; }
+.botao.contorno { background: transparent; color: var(--acao); }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.grade .cartao { width: auto; min-width: 0; }
+.vazio { padding: 32px 16px; border: 1px dashed var(--borda-campo); border-radius: var(--raio); text-align: center; }

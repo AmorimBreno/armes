@@ -1,0 +1,9 @@
+{
+  "name": "pedidos-da-floricultura",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node src/server.js",
+    "test": "node --test"
+  }
+}
