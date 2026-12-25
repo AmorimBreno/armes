@@ -1,6 +1,7 @@
-import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
 import { StringDecoder } from "node:string_decoder";
+import { arvore, comAviso, derrubarJa, encerrarArvores, encerrarComandos, gruposDoBash, lerSistema, ouvirGrupo, pausa, semAviso, shellVivo, sinal, soltar, vigiar, WIN, type Comando, type LerSistema, type ProcessoDoSistema } from "../../agent/arvore-processos.js";
 import { bashPath } from "../../agent/bash-path.js";
 import { DEFAULT_POLICY, decideBash, policyForMode } from "../../agent/permissions.js";
 import { argumentosInvalidos } from "../../agent/tools.js";
@@ -10,138 +11,16 @@ import { TOOL_PROCESSO } from "./descricoes.js";
 
 /**
  * Comandos em segundo plano da conversa: o servidor do projeto fica no ar enquanto o agente trabalha, e nada sobra depois.
- *
- * `taskkill /T` sozinho não basta no Windows. Ele segue o pai de cada processo, e o Git Bash quebra essa corrente: quando um
- * programa dele executa outro (o `npm`, que é um script; qualquer `x &`), o do meio morre e o neto fica com um pai que não
- * existe mais. `npm run dev` deixava o servidor vivo. O que não se perde é o grupo de processos do Git Bash, que o `ps` dele
- * mostra. Por isso encerramos o grupo inteiro, cada um com os filhos dele (o `taskkill /T` confere a hora de início do pai: medido
- * com pid reaproveitado). Para o que fica no banco, a árvore é montada com as duas informações e a hora de início de cada um; ler
- * isso passa pelo PowerShell e leva de 1 a 10 s, então parar um processo não depende dessa leitura.
- *
- * Fica de fora o programa que se desliga de propósito (o pai nativo morre antes, ou `setsid`): ninguém mais o liga a nós.
+ * Como cada árvore é achada e encerrada está em src/agent/arvore-processos.ts. O que fica no banco leva a hora de início de cada
+ * processo; ler isso no Windows leva de 1 a 10 s, então parar um processo não depende dessa leitura.
  */
 
-const WIN = process.platform === "win32";
 export const MAX_PROCESSOS = 4;
 export const MAX_SAIDA_GUARDADA = 200_000;
 const PRAZO_PARAR_MS = 5_000;
 const INTERVALO_SOBRA_MS = 2_000;
 /** quanto o `bash` espera antes de responder: o comando que erra na hora já volta com o erro */
 const ESPERA_INICIAL_MS = 2_000;
-
-const pausa = (ms: number) => new Promise<void>((ok) => void setTimeout(ok, ms).unref());
-
-// ---------------------------------------------------------------- o que o sistema mostra
-
-export interface ProcessoDoSistema {
-  pid: number;
-  pai: number;
-  /** microssegundos desde 1970, pelo relógio do sistema */
-  inicio: number;
-  /** grupo de processos: o do Git Bash no Windows, o do sistema fora dele */
-  grupo?: number;
-}
-type Raiz = Pick<ProcessoDoSistema, "pid"> & { inicio?: number };
-type LerSistema = () => Promise<ProcessoDoSistema[]>;
-
-const rodar = (arquivo: string, args: string[], prazoMs = 10_000) =>
-  new Promise<string>((ok, falha) => {
-    execFile(arquivo, args, { windowsHide: true, maxBuffer: 16_000_000, timeout: prazoMs, env: { ...process.env, LC_ALL: "C" } }, (e, saida) => (e ? falha(e) : ok(saida)));
-  });
-
-/** `ps` do Git Bash: pid do Windows de cada processo e o grupo dele. Outro bash (o do WSL) não casa com o formato e dá vazio. */
-function lerGrupos(saida: string): { pid: number; grupo: number }[] {
-  return saida.split("\n").flatMap((l) => {
-    const m = /^\s*[A-Z]?\s*\d+\s+\d+\s+(\d+)\s+(\d+)\s/.exec(l);
-    return m ? [{ grupo: Number(m[1]), pid: Number(m[2]) }] : [];
-  });
-}
-const gruposDoBash = () => rodar(bashPath(), ["-c", "ps"]).then(lerGrupos, () => []);
-
-const EPOCA_WINDOWS = 621_355_968_000_000_000n;
-const TABELA_WINDOWS =
-  "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { if ($_.CreationDate) { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToUniversalTime().Ticks)\" } }; exit 0";
-
-/** Todos os processos da máquina. Lança quando o sistema não entrega a lista (PowerShell bloqueado, por exemplo). */
-export async function lerSistema(): Promise<ProcessoDoSistema[]> {
-  let nos: ProcessoDoSistema[];
-  if (WIN) {
-    const [tabela, grupos] = await Promise.all([rodar("powershell", ["-NoProfile", "-NonInteractive", "-Command", TABELA_WINDOWS], 30_000), gruposDoBash()]);
-    const grupoDe = new Map(grupos.map((g) => [g.pid, g.grupo]));
-    nos = tabela.split(/\r?\n/).flatMap((l) => {
-      const m = /^(\d+) (\d+) (\d+)$/.exec(l);
-      if (!m) return [];
-      const grupo = grupoDe.get(Number(m[1]));
-      return [{ pid: Number(m[1]), pai: Number(m[2]), inicio: Number((BigInt(m[3]) - EPOCA_WINDOWS) / 10n), ...(grupo !== undefined ? { grupo } : {}) }];
-    });
-  } else {
-    nos = (await rodar("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="])).split("\n").flatMap((l) => {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(l);
-      // zumbi já morreu; só espera o pai recolher
-      return m && !m[4].startsWith("Z") ? [{ pid: Number(m[1]), pai: Number(m[2]), grupo: Number(m[3]), inicio: Date.parse(m[5]) * 1000 }] : [];
-    });
-  }
-  if (!nos.length) throw new Error("o sistema não listou os processos");
-  return nos;
-}
-
-/** Fora do Windows o `ps` recalcula a hora a cada leitura, em segundos inteiros. */
-const FOLGA_HORA = WIN ? 0 : 1_000_000;
-const mesmaHora = (a: number, b: number) => Math.abs(a - b) <= FOLGA_HORA;
-
-/**
- * As raízes que ainda são as mesmas (pid e hora), os descendentes delas e quem está nos grupos delas. `mortos`: encerrados
- * agora há pouco, que ainda valem como pai (um filho pode ter nascido entre a leitura e o encerramento).
- */
-export function arvore(nos: ProcessoDoSistema[], raizes: Raiz[], gruposNossos: number[], mortos: Raiz[] = []): ProcessoDoSistema[] {
-  const porPid = new Map(nos.map((n) => [n.pid, n]));
-  const dentro = new Set<ProcessoDoSistema>();
-  const pais = new Map<number, number>();
-  const grupos = new Set(gruposNossos);
-  const entra = (n: ProcessoDoSistema) => {
-    dentro.add(n);
-    pais.set(n.pid, n.inicio);
-    if (n.grupo !== undefined) grupos.add(n.grupo);
-  };
-  for (const m of mortos) if (!porPid.has(m.pid) && m.inicio !== undefined) pais.set(m.pid, m.inicio);
-  for (const r of [...raizes, ...mortos]) {
-    const n = porPid.get(r.pid);
-    if (n && n.pid !== process.pid && (r.inicio === undefined || mesmaHora(n.inicio, r.inicio))) entra(n);
-  }
-  for (let antes = -1; antes !== dentro.size; ) {
-    antes = dentro.size;
-    for (const n of nos) {
-      if (dentro.has(n) || n.pid === process.pid) continue;
-      const pai = pais.get(n.pai);
-      // filho mais velho que o pai é de outro processo, que tinha este pid antes
-      if ((pai !== undefined && n.inicio + FOLGA_HORA >= pai) || (n.grupo !== undefined && grupos.has(n.grupo))) entra(n);
-    }
-  }
-  // o pai primeiro: quem vigia os filhos não tem tempo de subir outro no lugar
-  return [...dentro].sort((a, b) => a.inicio - b.inicio);
-}
-
-/** Encerra e relê o sistema até não sobrar ninguém. `raizes` é função porque a resposta muda enquanto a leitura anda. */
-async function encerrarArvores(ler: LerSistema, raizes: () => Raiz[], grupos: number[]): Promise<{ limpo: boolean; encerrados: number }> {
-  const mortos = new Map<string, Raiz>();
-  for (let volta = 0; volta < 5; volta++) {
-    const vivos = arvore(await ler(), raizes(), grupos, [...mortos.values()]);
-    if (!vivos.length) return { limpo: true, encerrados: mortos.size };
-    if (WIN) await rodar("taskkill", ["/F", ...vivos.flatMap((n) => ["/PID", String(n.pid)])]).catch(() => {});
-    else for (const n of vivos) sinal(n.pid, "SIGKILL");
-    for (const n of vivos) mortos.set(`${n.pid} ${n.inicio}`, n);
-  }
-  return { limpo: false, encerrados: mortos.size };
-}
-
-function sinal(pid: number, s: "SIGKILL" | 0): boolean {
-  try {
-    process.kill(pid, s);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 
 // ---------------------------------------------------------------- tabela
 
@@ -190,17 +69,13 @@ export async function encerrarOrfaos(db: DatabaseSync, o: { ler?: LerSistema } =
 
 // ---------------------------------------------------------------- processos de uma conversa
 
-interface Aberto {
+interface Aberto extends Comando {
   id: string;
   comando: string;
-  filho: ChildProcess;
-  /** o shell já saiu; o que ele deixou rodando (`servidor &`) continua sendo deste processo */
-  saiu: boolean;
-  shellSaiu: Promise<void>;
   codigo?: number;
   parado: boolean;
+  /** o shell pode já ter saído: o que ele deixou (`servidor &`) continua sendo deste processo */
   rodando: boolean;
-  grupo?: number;
   /** a última árvore lida, que é a que está no banco */
   nos: ProcessoDoSistema[];
   fotos: Promise<unknown>;
@@ -212,34 +87,6 @@ interface Aberto {
   fim: Promise<void>;
   avisarFim: () => void;
 }
-
-/** De todas as conversas, para o encerramento de última hora. */
-const abertos = new Set<Aberto>();
-let ganchoLigado = false;
-
-/** Enquanto o Node não avisou a saída do shell, o pid dele não foi reaproveitado. */
-const shellVivo = (v: Aberto): Raiz[] => (v.saiu || v.filho.pid === undefined ? [] : [{ pid: v.filho.pid }]);
-
-/** Windows: argumentos do `taskkill` para os shells ainda vivos e todos os membros dos grupos deles; vazio = não resta ninguém. */
-function alvos(quais: Aberto[], doBash: ReturnType<typeof lerGrupos>): string[] {
-  const grupos = new Set(quais.map((v) => v.grupo));
-  const pids = [...quais.flatMap(shellVivo), ...doBash.filter((g) => grupos.has(g.grupo))].flatMap((x) => ["/PID", String(x.pid)]);
-  return pids.length ? ["/T", "/F", ...pids] : [];
-}
-
-/** Síncrono: o núcleo está saindo (`process.on("exit")`) e nada mais espera. */
-function derrubarJa(quais: Aberto[]): void {
-  if (!quais.length) return;
-  if (!WIN) {
-    for (const v of quais) if (v.grupo !== undefined) sinal(-v.grupo, "SIGKILL");
-    return;
-  }
-  const args = alvos(quais, lerGrupos(spawnSync(bashPath(), ["-c", "ps"], { encoding: "utf8", windowsHide: true, timeout: 3_000 }).stdout ?? ""));
-  if (args.length) spawnSync("taskkill", args, { windowsHide: true, timeout: 5_000 });
-}
-
-/** O bash conta o próprio grupo na primeira linha. Em linha separada, erro de sintaxe no comando não impede o aviso. */
-const AVISO_GRUPO = `printf 'armes-grupo %s\\n' "$$"\n`;
 
 export class Processos {
   private todos = new Map<string, Aberto>();
@@ -260,18 +107,13 @@ export class Processos {
     // no Windows o nome da variável não diferencia maiúsculas
     const tirar = new Set(DEFAULT_POLICY.bash.scrubEnv);
     const env = Object.fromEntries(Object.entries(o.env ?? process.env).filter(([k]) => !tirar.has(k.toUpperCase())));
-    if (!ganchoLigado) {
-      ganchoLigado = true;
-      process.on("exit", () => derrubarJa([...abertos]));
-    }
-    const filho = spawn(bashPath(), ["-c", WIN ? AVISO_GRUPO + comando : comando], { cwd: o.cwd, env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const filho = spawn(bashPath(), ["-c", comAviso(comando)], { cwd: o.cwd, env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let avisarFim = () => {};
     const fim = new Promise<void>((ok) => (avisarFim = ok));
     const fechou = new Promise<void>((ok) => filho.once("close", () => ok()));
-    const shellSaiu = new Promise<void>((ok) => filho.once("exit", () => ok()));
-    const v: Aberto = { id: `p${++this.seq}`, comando, filho, saiu: false, shellSaiu, parado: false, rodando: true, nos: [], fotos: Promise.resolve(), saida: "", perdidos: 0, fechou, fim, avisarFim };
+    const v: Aberto = { id: `p${++this.seq}`, comando, filho, parado: false, rodando: true, nos: [], fotos: Promise.resolve(), saida: "", perdidos: 0, fechou, fim, avisarFim };
     this.todos.set(v.id, v);
-    abertos.add(v);
+    vigiar(v);
     this.ouvir(v);
     filho.on("error", (e) => {
       // sem pid, o comando nem começou (pasta que não existe, bash ausente)
@@ -280,7 +122,6 @@ export class Processos {
       this.terminar(v);
     });
     filho.on("exit", (codigo) => {
-      v.saiu = true;
       if (codigo !== null) v.codigo = codigo;
       void this.acompanharSobra(v);
     });
@@ -294,7 +135,7 @@ export class Processos {
   /** `saida` é só o que apareceu desde a última vez. */
   ver(id: string): { saida: string; rodando: boolean; codigo?: number } {
     const v = this.achar(id);
-    const saida = (v.perdidos ? `[… ${v.perdidos} caracteres mais antigos descartados …]\n` : "") + v.saida;
+    const saida = (v.perdidos ? `[… ${v.perdidos} caracteres mais antigos descartados …]\n` : "") + semAviso(v.saida);
     v.saida = "";
     v.perdidos = 0;
     return { saida, rodando: v.rodando, ...(!v.rodando && !v.parado && v.codigo !== undefined ? { codigo: v.codigo } : {}) };
@@ -334,17 +175,7 @@ export class Processos {
   }
 
   private async derrubar(vivos: Aberto[]): Promise<void> {
-    if (WIN) {
-      let resta = true;
-      for (let volta = 0; resta && volta < 5; volta++) {
-        const args = alvos(vivos, await gruposDoBash());
-        resta = args.length > 0;
-        if (!resta) break;
-        await rodar("taskkill", args).catch(() => {});
-        await Promise.race([Promise.all(vivos.map((v) => v.shellSaiu)), pausa(500)]);
-      }
-      if (resta) return;
-    }
+    if (WIN && !(await encerrarComandos(vivos))) return;
     // quem estava na última foto e ainda responde: a leitura diz se é ele mesmo ou outro com o mesmo pid
     if (!WIN || vivos.some((v) => v.nos.some((n) => sinal(n.pid, 0))))
       try {
@@ -362,20 +193,13 @@ export class Processos {
   }
 
   private ouvir(v: Aberto): void {
-    let cabecalho: string | undefined = WIN ? "" : undefined;
-    const receber = (texto: string) => {
-      if (cabecalho === undefined) return this.guardar(v, texto);
-      cabecalho += texto;
-      const i = cabecalho.indexOf("\n");
-      if (i < 0) return;
-      const m = /^armes-grupo (\d+)$/.exec(cabecalho.slice(0, i));
-      const resto = m ? cabecalho.slice(i + 1) : cabecalho;
-      cabecalho = undefined;
-      this.guardar(v, resto);
-      if (!m) return;
-      v.grupo = Number(m[1]);
-      void this.fotografar(v);
-    };
+    const receber = ouvirGrupo(
+      (grupo) => {
+        v.grupo = grupo;
+        void this.fotografar(v);
+      },
+      (t) => this.guardar(v, t),
+    );
     for (const [canal, para] of [[v.filho.stdout, receber], [v.filho.stderr, (t: string) => this.guardar(v, t)]] as const) {
       // letra com acento pode chegar partida em dois pedaços
       const letras = new StringDecoder("utf8");
@@ -429,7 +253,7 @@ export class Processos {
     // quem herdou a saída e se desligou de nós não segura o núcleo aberto
     v.filho.stdout?.destroy();
     v.filho.stderr?.destroy();
-    abertos.delete(v);
+    soltar(v);
     this.banco?.gravar(v.nos, [], v.comando);
     v.nos = [];
     v.avisarFim();

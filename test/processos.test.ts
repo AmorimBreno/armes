@@ -10,10 +10,11 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { arvore, lerSistema } from "../src/agent/arvore-processos.js";
 import { policyForMode } from "../src/agent/permissions.js";
 import { Workspace } from "../src/agent/tools.js";
 import type { CtxFerramenta } from "../src/conversa/tipos.js";
-import { arvore, encerrarOrfaos, ferramentaProcesso, lerSistema, MAX_SAIDA_GUARDADA, Processos, rodarEmSegundoPlano } from "../src/conversa/ferramentas/processos.js";
+import { encerrarOrfaos, ferramentaProcesso, MAX_SAIDA_GUARDADA, Processos, rodarEmSegundoPlano } from "../src/conversa/ferramentas/processos.js";
 import { ROOT } from "../src/core/config.js";
 
 const base = mkdtempSync(join(tmpdir(), "armes-processos-"));

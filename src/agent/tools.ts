@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { comAviso, encerrarComandos, ouvirGrupo, semAviso, soltar, vigiar, WIN, type Comando } from "./arvore-processos.js";
 import { bashPath } from "./bash-path.js";
 import { DEFAULT_ASK_TIMEOUT_MS, DEFAULT_POLICY, decideTool, resolveInside, type AskDecision, type AskHandler, type AskRequest, type AuditLog, type DecidedBy, type Decision, type PermissionPolicy } from "./permissions.js";
 
@@ -146,13 +147,13 @@ export class Workspace {
   /**
    * bash assíncrono (execAsync): mesmo formato de saída do síncrono, mas não trava o processo do Armes e
    * pode ser interrompido. No Parar (signal) ou no tempo esgotado, mata o grupo de processos inteiro
-   * (bash e filhos, ex.: `sleep` ou um servidor iniciado pelo comando); no Windows, `taskkill /T /F`.
+   * (bash e filhos, ex.: `sleep` ou um servidor iniciado pelo comando). No Windows, `taskkill /T /F` no shell e, sem fazer a
+   * chamada esperar, no resto do grupo do Git Bash (ver arvore-processos.ts).
    */
   private bashAsync(command: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
     const b = this.policy.bash;
     const env: Record<string, string | undefined> = { ...process.env };
     for (const k of b.scrubEnv) delete env[k];
-    const win = process.platform === "win32";
     return new Promise((done) => {
       let stdout = "";
       let stderr = "";
@@ -162,26 +163,35 @@ export class Workspace {
       let finished = false;
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn(bashPath(), ["-c", command], { cwd: this.root, env, detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        child = spawn(bashPath(), ["-c", comAviso(command)], { cwd: this.root, env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       } catch (e) {
         return done(`erro: ${(e as Error).message}`);
       }
+      const comando: Comando = { filho: child, ...(!WIN && child.pid !== undefined ? { grupo: child.pid } : {}) };
+      vigiar(comando);
+      let sweeping = false;
       const kill = () => {
         if (finished || child.pid === undefined) return;
         try {
-          if (win) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+          if (WIN) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
           else process.kill(-child.pid, "SIGKILL");
         } catch { try { child.kill("SIGKILL"); } catch { /* já saiu */ } }
-        // no Windows um neto do bash do Git pode sobreviver segurando os pipes; não esperar por ele
+        // no Windows um neto do bash do Git sobrevive ao taskkill e segura os pipes: a varredura o encerra, e a chamada não espera
+        if (WIN && !sweeping) {
+          sweeping = true;
+          void encerrarComandos([comando]).finally(() => soltar(comando));
+        }
         setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); finish(null); }, 500).unref();
       };
-      const take = (which: "out" | "err") => (chunk: Buffer) => {
+      const take = (which: "out" | "err") => (chunk: string) => {
         if (cut) return;
-        if (which === "out") stdout += chunk.toString("utf8"); else stderr += chunk.toString("utf8");
+        if (which === "out") stdout += chunk; else stderr += chunk;
         if (stdout.length + stderr.length > b.maxOutputBytes) { cut = true; kill(); }
       };
-      child.stdout?.on("data", take("out"));
-      child.stderr?.on("data", take("err"));
+      const takeOut = ouvirGrupo((grupo) => { comando.grupo = grupo; }, take("out"));
+      const takeErr = take("err");
+      child.stdout?.on("data", (c: Buffer) => takeOut(c.toString("utf8")));
+      child.stderr?.on("data", (c: Buffer) => takeErr(c.toString("utf8")));
       const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
       const onAbort = () => { interrupted = true; kill(); };
       if (signal?.aborted) onAbort(); else signal?.addEventListener("abort", onAbort, { once: true });
@@ -190,6 +200,8 @@ export class Workspace {
         finished = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
+        if (!sweeping) soltar(comando);
+        stderr = semAviso(stderr);
         if (err && !stdout && !stderr) return done(`erro: ${err.message}`);
         let out = stdout + (stderr ? `\n[stderr]\n${stderr}` : "");
         if (cut || out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
