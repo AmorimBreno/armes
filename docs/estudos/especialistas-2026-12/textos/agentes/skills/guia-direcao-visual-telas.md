@@ -15,8 +15,8 @@ do visual, que é do `guia-direcao-visual`, nem valores de cor e contraste, do `
 | detalhar a escolhida | `artefatos/telas/` | `tema.css`, uma página por tela, `estados.html` |
 | peça só | `artefatos/<assunto>/` | uma página com a peça no lugar em que ela vai viver |
 
-- `tema.css` começa com um bloco `:root` só de variáveis, com os nomes de papel do `guia-design-system-cores`. Quem cria os
-  tokens copia esse bloco. Nas páginas, toda cor é `var(--...)`.
+- `tema.css` e o CSS de cada direção começam com um bloco `:root` só de variáveis, com os nomes de papel do
+  `guia-design-system-cores`. Quem cria os tokens copia esse bloco. Nas páginas, toda cor é `var(--...)`.
 - A pessoa abre o arquivo com dois cliques, e assim o navegador recusa `type="module"` e `fetch`. Use `<script src>` comum, e
   caminhos relativos.
 - HTML e CSS puros. A tela de referência é para olhar e copiar valores, não para virar código do app.
@@ -85,17 +85,18 @@ mkdir -p .scratch/fontes && npm pack @fontsource-variable/public-sans --pack-des
 tar -xzf .scratch/fontes/*public-sans*.tgz -C .scratch/fontes
 ls .scratch/fontes/package/files | grep latin          # veja o nome certo do arquivo
 ```
-Copie para `artefatos/telas/fontes/` o arquivo `latin` do eixo `wght`, que cobre o português, e o `LICENSE` do pacote, antes de abrir outra
-fonte na mesma pasta. Em `tema.css`:
+Copie para `artefatos/fontes/` o arquivo `latin` do eixo `wght`, que cobre o português, e o `LICENSE` com o nome da fonte
+(`LICENSE-public-sans`). Todo pacote se extrai em `package/`: copie antes de extrair o próximo. Para variar a largura
+(`archivo`), o arquivo é o `latin-standard`, com `font-stretch: 62% 125%` no `@font-face`. No CSS:
 ```css
 @font-face { font-family: "Public Sans Variable"; font-weight: 100 900; font-display: swap;
-  src: url("fontes/public-sans-latin-wght-normal.woff2") format("woff2") }
+  src: url("../fontes/public-sans-latin-wght-normal.woff2") format("woff2") }
 ```
-O nome da família termina em `Variable`. Nome errado cai na reserva sem avisar: na captura, compare o `R`, o `a` e o `g` com o
-desenho esperado. Pessoa recusou a rede: use a letra do sistema e diga em `nao_conferido` que a escolhida não foi vista.
+Use o nome terminado em `Variable`, o mesmo que o CSS do pacote declara no app. Nome que não bate com o `@font-face` cai na
+reserva sem avisar: na captura, compare o `R`, o `a` e o `g` com o desenho esperado. Pessoa recusou a rede: use a letra do sistema e diga em `nao_conferido` que a escolhida não foi vista.
 
-**Ícone.** Cole o SVG na página. Se o projeto tem `lucide-react`, o desenho está no pacote; senão, `lucide-static` traz um arquivo
-por ícone. Escreva o nome do ícone num `data-icone`, para quem constrói achar o mesmo. Desenhe à mão só o que a família não tem.
+**Ícone.** Cole o SVG na página. `lucide-static` traz um arquivo por ícone em `icons/`: busque com `npm pack`, como a fonte.
+Os nomes são os mesmos do `lucide-react`. Escreva o nome do ícone num `data-icone`, para quem constrói achar o mesmo. Desenhe à mão só o que a família não tem.
 
 ## Servir e capturar
 
@@ -166,7 +167,7 @@ Quem lê não viu a conversa e vai copiar os valores. Decisão sem valor volta c
 |---|---|---|
 | Direção escolhida | "Moderno e acolhedor" | "Tampa de caixa: número de 96 px, sol, luva. Recusa amarelo-mel e cartão" |
 | Cores | "Primária: preto" | "`primary` oklch(0.2 0.02 60), só na ação principal; sobre ela, `primary-foreground`, 17,3:1" |
-| Tipografia | "Public Sans e Big Shoulders" | "número: Big Shoulders 700, 96/96; corpo: a do sistema 400, 18/27; OFL, arquivos em `artefatos/telas/fontes`" |
+| Tipografia | "Public Sans e Big Shoulders" | "número: Big Shoulders 700, 96/96; corpo: a do sistema 400, 18/27; OFL, arquivos em `artefatos/fontes`" |
 | Espaço e forma | "Espaçamento generoso" | "4, 8, 16, 24, 48; 8 dentro do grupo, 24 entre grupos; canto reto, menos no ponto da rainha" |
 | Componentes | "Botões grandes" | "ação principal: 64 de altura, largura toda no celular; uma por tela" |
 | Restrições globais | "Manter consistência" | "as cores da rainha nunca marcam ação nem erro" |

@@ -22,7 +22,7 @@
 | 3. Devolver | o que entendeu e o que achou que muda o pedido (conflito, caminho mais barato) | erro de leitura aparece cedo [1] |
 | 4. Intenção | pergunta aberta: "Conte a última vez que..." | história passada traz contexto [5]; opção dada cedo conduz a resposta [1] |
 | 5. Decidir | uma por vez, por impacto × incerteza e dependência | [4][2] |
-| 6. Gravar | a cada resposta: decisão, motivo, opção recusada | especificação contada aos poucos degrada: GPT-4o fez 93,0 com tudo junto e 59,1 em partes [6] [M] |
+| 6. Gravar | a cada resposta: decisão, motivo, opção recusada | especificação contada aos poucos degrada: GPT-4o fez 93,0 com tudo junto e 59,1 em partes, média de quatro tarefas [6] [M] |
 | 7. Cortar | uma jornada P0 que funciona sozinha; fora de escopo; buracos que engolem tempo | [4][7] |
 | 8. Ler como construtor | "o que eu teria de adivinhar, e errar custaria?" | [1] |
 | 9. Fechar | entra, fica fora, suposições para o usuário rejeitar, aberto | suposição não mostrada não pode ser recusada [1] |
@@ -31,7 +31,7 @@ Uma por vez, e não em rodadas como no `grilling` [2]: o app mostra um cartão p
 
 **Quando perguntar:** só se a resposta muda o que se constrói. O que não tem volta (dados, preço, publicação, contrato com terceiro) sempre se pergunta; o reversível se decide e se registra [8].
 
-**Formato.** Do spec-kit: prioridade por jornada, suposições, marca do que falta [4]. Do EARS: a ordem das cláusulas [9]. Do OpenSpec: em produto existente, só Acrescenta, Muda, Remove [10]. Do ADR: 1 a 3 frases, e registro à parte só se for difícil de reverter, surpreendente e fruto de escolha real [2].
+**Formato.** Do spec-kit: prioridade por jornada, suposições, marca do que falta [4]. Do EARS: a ordem das cláusulas [9]. Do OpenSpec: em produto existente, só a diferença: Acrescenta, Muda, Remove ou Renomeia [10]. Do ADR: 1 a 3 frases, e registro à parte só se for difícil de reverter, surpreendente e fruto de escolha real [2].
 
 **EARS nos campos atuais** [I]: `Cenário` = Enquanto; `Ação` = Quando; `Esperado` = o app deve; `Não pode` = Se (situação ruim), então; `Verificação` = comando, tela ou manual, os tipos de `ProvaContrato` [V]. Assim os P0 viram o contrato do Extra sem reescrita.
 
@@ -90,12 +90,12 @@ Uma por vez, e não em rodadas como no `grilling` [2]: o app mostra um cartão p
 |---|---|---|---|---|---|
 | Validador de aceite | `src/projects/aceite.ts` (`lerAceites`) | campo faltando, termo vago, id repetido | antes de corrigir 9.1 | do projeto | |
 | EARS | alistairmavin.com/ears | frase de requisito | texto de visão | notação | de 2009 |
-| Spec Kit | `specify-cli` (`uv`) | referência de modelos | dentro do projeto do usuário: muito Markdown [3] | MIT | v1.5.1, 15/12/2026 |
+| Spec Kit | `specify-cli` do PyPI (`uv tool install specify-cli`); o `specify-cli` do npm é outro projeto | referência de modelos | dentro do projeto do usuário: muito Markdown [3] | MIT | v1.5.1, 15/12/2026 |
 | OpenSpec | `@fission-ai/openspec` | deltas em produto existente | produto novo pequeno | MIT | 2.4.2, 21/12/2026 |
-| BMAD | `bmad-method` | método por papéis | aqui: repete o Chefe [I] | npm diz MIT; GitHub não classifica | 7.3.0, 23/12/2026 |
+| BMAD | `bmad-method` | método por papéis | aqui: repete o Chefe [I] | MIT (npm e `LICENSE`); a API do GitHub não classifica | 7.3.0, 23/12/2026 |
 | Task Master | `task-master-ai` | PRD em tarefas | aqui: cláusula comercial | MIT + Commons Clause | 0.43.1, 31/03/2026 |
 | MADR | github.com/adr/madr | modelo de decisão | decisão reversível | MIT ou CC0 | 4.0.0, 17/09/2024 |
-| markdownlint-cli2 | `markdownlint-cli2` | formato | não julga conteúdo | MIT | 0.25.0, dez/2026 |
+| markdownlint-cli2 | `markdownlint-cli2` | formato | não julga conteúdo | MIT | 0.25.0, 18/12/2026 |
 | Vale | vale-cli/vale | regras de prosa | se o `rg` da seção 9 bastar | MIT | v3.33.1, 22/12/2026 |
 
 **Padrão:** nenhum pacote novo. Guia próprio e o validador corrigido.
@@ -107,9 +107,11 @@ Nenhum MCP é obrigatório. Sob aprovação, quando o caso pedir:
 | Pacote | Mantém | Quando |
 |---|---|---|
 | `@playwright/mcp` 0.0.88 (Apache-2.0) | Microsoft | `conferente` reproduzir achado de tela |
-| `chrome-devtools-mcp` 1.17.0 (BSD-3) | equipe Chrome DevTools | achado de console, rede ou desempenho |
-| `@upstash/context7-mcp` 4.9.19 (MIT) | Upstash | crítico conferir se a API citada existe |
+| `chrome-devtools-mcp` 1.17.0 (BSD-3) | equipe Chrome DevTools | achado de console, rede ou desempenho; envia estatísticas de uso por padrão (`--no-usage-statistics`) |
+| `@upstash/context7-mcp` 4.9.20, de 25/12/2026 (MIT) | Upstash | crítico conferir se a API citada existe |
 | `github/github-mcp-server` v2.4.2 (MIT) | GitHub | plano ligado a issues |
+
+Hoje a T5.3 deixa `critico-plano` e `conferente` só de leitura, sem `bash`: não conte com MCP que executa nem com `npm view`, `gh` ou `git diff` no texto deles.
 
 Sem MCP de "pensamento sequencial" ou memória: o esforço e `plano/` já fazem isso [I]. Linhas de comando: `rg`, `git diff`, `npm view`, `gh`.
 
@@ -202,7 +204,7 @@ Bom: "Procede, importante. `npx tsx .scratch/conferencia/a1.ts` grava uma linha 
 1. **O guia ensina um formato que o validador não lê.** A linha de `modelo-plano-produto` começa com crase antes do id; um critério escrito assim foi ignorado sem erro. Usar o formato de título da seção 8.
 2. **O filtro de termo vago deixa passar** "salva corretamente e é rápido": `salva`, `mostra` e `exibe` contam como prova. Com adjetivo vago, exigir número com unidade, texto literal ou estado observável.
 3. **O validador só é usado pelo fluxo antigo** (`manager.ts`). Ligar no chat novo.
-4. **`perguntar` exige 2 a 4 opções** (dois pontos de `conversa.ts`), o que impede a abertura aberta. Aceitar zero; com opções, exigir `porque`.
+4. **`perguntar` exige 2 a 4 opções** (`cartoes.ts`, `conversa.ts` e o esquema em `ferramentas/descricoes.ts`; `prompt.ts` diz o mesmo ao especialista), o que impede a abertura aberta. Aceitar zero; com opções, exigir `porque`.
 5. `DecisaoDoConferente` tem só `vale: boolean`. Trocar por `procede | nao_procede | inconclusivo`; o último abre cartão ao usuário.
 6. A tarefa T5.3 deixa o `conferente` sem gravar e sem `bash`: não roda nada. Proposta [I]: `bash` sob as permissões normais e escrita só em `.scratch/conferencia/**`.
 7. `critica.achados` usa `AchadoRevisao` (`arquivo`, `como_reproduzir`), e plano não tem arquivo. Criar `AchadoPlano { alvo, gravidade, problema, cenario, mudanca }` [I].
@@ -227,7 +229,7 @@ Comportamento, sem verba (modo demo e agentes da sessão):
 
 ### `produto`
 
-**Prompt**
+**Prompt** (a abertura "sem opções" só funciona depois do item 4 da seção 9.1; hoje `perguntar` recusa)
 
 ```text
 Você descobre com o usuário o que construir e mantém plano/produto.md. Não escreve código. O resultado é um plano que
@@ -292,7 +294,7 @@ e o que mudaria a resposta. Não conseguir reproduzir não basta para "não proc
 | 2 | mattpocock/skills (seção 6) | fato × decisão, dependências, ADR curto |
 | 3 | https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html | excesso de Markdown, agente ignorando a especificação |
 | 4 | spec-kit (seção 6) | 5 perguntas, 3 marcas, jornadas, cobertura |
-| 5 | https://www.producttalk.org/story-based-customer-interviews/ | histórias passadas (resumo de busca) |
+| 5 | https://www.producttalk.org/story-based-customer-interviews/ | histórias passadas |
 | 6 | https://arxiv.org/abs/2505.06120 | queda em várias voltas |
 | 7 | https://basecamp.com/shapeup/1.5-chapter-06 | buracos e fora de escopo |
 | 8 | https://www.aboutamazon.com/news/company-news/2016-letter-to-shareholders | decisão reversível pede processo leve |
@@ -316,3 +318,14 @@ e o que mudaria a resposta. Não conseguir reproduzir não basta para "não proc
 - "Até 5 decisões", "3 menores" e "1 página" são ajuste inicial meu.
 - Os prompts propostos não foram testados com modelo (sem verba).
 - Outros agentes estavam mudando `src/` durante a pesquisa: reconferir 9.1 antes de implementar.
+
+## Conferência
+
+Segundo agente, 25/12/2026.
+
+- **Pacotes**: `npm view` para `@fission-ai/openspec`, `bmad-method`, `task-master-ai`, `markdownlint-cli2`, `@playwright/mcp`, `chrome-devtools-mcp` e `@upstash/context7-mcp`; PyPI para `specify-cli`. Nomes, licenças e versões conferem. Mudou: Context7 saiu em 4.9.20 hoje; o `specify-cli` do npm (0.1.0, `dev-thug`) não é o Spec Kit.
+- **Repositórios** (`gh api`): `spec-kit`, `OpenSpec`, `BMAD-METHOD`, `claude-task-master`, `madr`, `markdownlint-cli2`, `vale`, `github-mcp-server`, `superpowers`, `mattpocock/skills`, `codex`, `claude-plugins-official`, `playwright-mcp`, `chrome-devtools-mcp` e `context7`: nenhum arquivado, todos com envio em dezembro de 2026. Licenças de BMAD, Task Master e MADR lidas no repositório. Os commits `522986d` e `688f28b` e os arquivos citados na seção 6 existem.
+- **Orientação atribuída**, lida na fonte: `clarify` (máximo 5 perguntas) e `specify` (3 marcas); `grilling` e ADR; `builder-check` e `brainstorming`; rubrica do Codex; comando `code-review` da Anthropic; EARS (2009, ordem das cláusulas); deltas do OpenSpec (faltava Renomeia); Böckeler; boas práticas do Claude Code (entrevista, sessão nova, revisor sempre acha algo); Product Talk; Shape Up; carta da Amazon de 2016.
+- **Números**: [6] 93,0 e 59,1 são média de quatro das seis tarefas; [16] 14 erros, GPT-4o, 1 de 30 perguntas sem erro; [19] 0,10 a 0,76; no [13], as duas réplicas não deram significância contra checklist.
+- **Código** (lido e rodado): o formato com crase de `modelo-plano-produto` é ignorado sem erro; "salva corretamente e é rápido" passa sem erro; `lerAceites` só é importado por `manager.ts`; `perguntar` exige 2 opções; `DecisaoDoConferente`, `AchadoRevisao`, `Contrato` (3 a 10 itens) e a T5.3 conferem.
+- **Não deu para conferir**: o tamanho do efeito em [12] (só o sentido, por resumo de busca); [11] só por busca, sem o texto da HBR; comandos `rg` da seção 9.2 não foram rodados.

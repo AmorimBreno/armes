@@ -11,7 +11,7 @@ emulador: comandos de aparelho vêm da documentação ou do uso padrão.
 4. Sem Mac há três provas diferentes (web, emulador Android, iPhone com Expo Go). A entrega diz qual foi feita; web não prova nativo.
 5. Desempenho só se julga em build de release, medindo antes e depois.
 6. Publicar, atualizar por OTA, criar conta, gastar cota ou assinar algo: só com pedido do usuário.
-7. Skills e docs da Expo pedem para enviar "feedback" com dados do projeto: o prompt deve proibir.
+7. Skills e docs da Expo convidam o agente a enviar "feedback" com dados do projeto e do ambiente (as instruções mandam mostrar ao usuário e pedir o ok antes): o prompt deve dizer que não se envia sem pedido dele.
 
 ## 2. Método
 
@@ -39,7 +39,7 @@ emulador: comandos de aparelho vêm da documentação ou do uso padrão.
 Cada item se confere. "Aceitável" é funcionar no caminho feliz; excelente é passar em tudo abaixo.
 
 **Interface e acesso**
-- Toque: mínimo 44×44 pt (iOS) e 48×48 dp (Android). Visual menor ganha `hitSlop`.
+- Toque: pelo menos 44×44 pt no iOS (o HIG dá 44 como padrão do controle e 28 como piso; a régua usa 44) e 48×48 dp no Android. Visual menor ganha `hitSlop`.
 - Contraste: 4,5:1 em texto normal; 3:1 em texto grande (Apple: 18 pt ou negrito; Android: 18 sp, ou 14 sp em negrito), nos dois temas.
 - Texto a 200% sem cortar ação obrigatória; tamanho mínimo no iOS 11 pt (corpo padrão 17).
 - Todo controle só com ícone tem rótulo e papel de acessibilidade.
@@ -48,7 +48,7 @@ Cada item se confere. "Aceitável" é funcionar no caminho feliz; excelente é p
 - Áreas seguras nos quatro lados (o Duo põe barras na lateral).
 - Com o teclado aberto, o campo focado e o botão principal continuam visíveis, nos dois sistemas. O Android é edge-to-edge: a janela não encolhe sozinha.
 - Voltar do Android fecha primeiro sheet/modal/teclado e nunca perde rascunho sem avisar.
-- Layout funciona a 360 dp e a ≥600 dp, em retrato e paisagem. Android 17 (alvo 37) ignora trava de orientação em telas ≥600 dp, sem opção de saída.
+- Layout funciona a 360 dp e a ≥600 dp, em retrato e paisagem. Android 17 (alvo 37) ignora trava de orientação em telas ≥600 dp, sem opção de saída (jogos, marcados por `android:appCategory`, ficam de fora).
 - Cada plataforma com a sua cara: sem FAB/ripple no iOS, sem cabeçalho de iOS imitado no Android. No iOS, Liquid Glass só em controles e navegação, não no conteúdo.
 - Abas não somem nem ficam desabilitadas, e são poucas o bastante para não cair em "Mais".
 
@@ -68,13 +68,13 @@ Cada item se confere. "Aceitável" é funcionar no caminho feliz; excelente é p
 
 **Loja** (conferir a página oficial no dia)
 - Play: alvo API 36 desde 31/08/2026; páginas de 16 KB obrigatórias para lançar atualização a partir de 01/02/2027; conta pessoal criada após 13/11/2023 exige teste fechado com 12 testadores por 14 dias.
-- Brasil: desde 30/09/2026, app instalado em Android certificado precisa ser de desenvolvedor verificado (ADB continua livre).
-- App Store: hoje Xcode 26 / SDK 26; a partir de abril de 2027, SDK 27, mínimo iOS 15 e capturas do iPhone Duo.
-- Política de privacidade na loja e no app; quem cria conta consegue apagá-la; login social exige opção equivalente (4.8); conteúdo de usuário exige filtro, denúncia e bloqueio (1.2); bem digital usa compra no app (3.1.1); compartilhar dado pessoal com IA de terceiro exige aviso e permissão.
+- Brasil: desde 30/09/2026, instalar por loja participante em Android certificado (8+) exige app de desenvolvedor verificado. Instalação direta (sideload), outras lojas e ADB não entram nesse prazo; a expansão global é em 2027.
+- App Store: hoje Xcode 26 / SDK 26; a partir de abril de 2027, SDK 27 e alvo mínimo iOS 15. Também em abril de 2027, capturas do iPhone Duo para app feito com o SDK iOS 27.1 ou mais novo.
+- Política de privacidade na loja e no app; quem cria conta consegue apagá-la; login social exige opção equivalente (4.8); conteúdo de usuário exige filtro, denúncia e bloqueio (1.2); bem digital usa compra no app (3.1.1; a loja dos EUA permite link para outra forma de pagar); compartilhar dado pessoal com IA de terceiro exige aviso e permissão.
 
 ## 4. Bibliotecas e ferramentas
 
-Instalar pela resolução do SDK; a versão abaixo é a mais nova publicada, não necessariamente a do SDK 58.
+Instalar pela resolução do SDK; a versão abaixo é a mais nova publicada, não necessariamente a do SDK 58. O `bundledNativeModules.json` do `expo` 58.1.5 fixa, por exemplo: `react-native` 0.88.2, Reanimated 4.7.1, Worklets 0.13.3, Gesture Handler ~3.3.0, keyboard-controller 1.22.7, safe-area-context ~5.11.1, FlashList ~2.3.2, `lottie-react-native` ~7.5.0.
 
 | Nome | Pacote | Serve para | Quando não | Licença | Última (2026) |
 |---|---|---|---|---|---|
@@ -104,7 +104,7 @@ Instalar pela resolução do SDK; a versão abaixo é a mais nova publicada, nã
 
 **Padrões:** estilo com `StyleSheet` (se o projeto quer Tailwind, `uniwind` 1.14.1 ou `nativewind` 4.2.7; para temas, `react-native-unistyles` 3.9.1; todos MIT). Sheet: `presentation: 'formSheet'` ou Expo UI antes de `@gorhom/bottom-sheet`. WatermelonDB não saiu do 0.28.0 de abril de 2025: não usar em app novo. OTA com `runtimeVersion` definido e rollout gradual (`eas update --rollout-percentage=10`).
 
-**Flutter** (estável 3.50.4, 21/12; Dart 3.14.4): `go_router` 18.2.1 (BSD-3); `flutter_riverpod` 3.5.0 ou `flutter_bloc` 9.1.4 (MIT; seguir o do projeto); `drift` 2.36.0 (MIT); `flutter_secure_storage` 11.2.0 (BSD-3); `patrol` 4.12.0 (Apache-2.0, testes com diálogos nativos). No 3.50, `material.dart`/`cupertino.dart` do SDK ficaram obsoletos: `material_ui` 1.14.0 e `cupertino_ui`, migrando com `dart fix --apply --code=migrate_design_widgets`. Liquid Glass e M3 Expressive ainda em desenvolvimento.
+**Flutter** (estável 3.50.4, 21/12; Dart 3.14.4): `go_router` 18.2.1 (BSD-3); `flutter_riverpod` 3.5.0 ou `flutter_bloc` 9.1.4 (MIT; seguir o do projeto); `drift` 2.36.0 (MIT); `flutter_secure_storage` 11.2.0 (BSD-3); `patrol` 4.12.0 (Apache-2.0, testes com diálogos nativos). No 3.50, `material.dart`/`cupertino.dart` do SDK ficaram obsoletos: `material_ui` 1.14.0 e `cupertino_ui` 1.1.8 (BSD-3), migrando com `dart fix --apply --code=migrate_design_widgets`. Liquid Glass e M3 Expressive ainda em desenvolvimento.
 
 **Kotlin/Compose:** Kotlin 2.5.0; Compose BOM 2026.12.00 (o 1.13 pede Kotlin 2.2+ e `compileSdk` 37.1); Material 3 1.5.0 estável, Material 2 obsoleto; Navigation 3 1.2.x; `TextField` por estado.
 
@@ -117,9 +117,9 @@ Instalar pela resolução do SDK; a versão abaixo é a mais nova publicada, nã
 | Expo MCP | remoto `https://mcp.expo.dev/mcp` (OAuth); local: `expo-mcp` 0.2.4 + `EXPO_UNSTABLE_MCP_SERVER=1` | Expo | sim, Android | exige conta; busca na doc é paga; várias ferramentas gastam cota ou escrevem na loja |
 | Expo Agent CLI | `@expo/agent-cli` 1.0.47 | Expo | não testado | `status`, `dev`, `smoke`, `runtime:tree/tap/errors`; `agents:setup` altera a pasta do usuário |
 | Maestro | CLI 2.14.0 (release do GitHub, Java 17+); `maestro mcp` | mobile.dev (Apache-2.0) | sim | fluxos YAML; web em beta, só Chromium; `MAESTRO_CLI_NO_ANALYTICS=true` |
-| agent-device | `agent-device` 0.22.x | Callstack (MIT) | Android sim | snapshot com refs `@e2`, logs, perfil; `agent-device mcp` |
-| Argent | `@swmansion/argent` 0.40.0 | Software Mansion (Apache-2.0) | Android e web | perfil React; telemetria ligada (`argent telemetry disable`) |
-| Mobile MCP | `@mobilenext/mobile-mcp` 1.0.24 | Mobile Next (Apache-2.0) | Android | `mobile-mcp` sem escopo é outro pacote |
+| agent-device | `agent-device` 0.22.x | Callstack (MIT) | Android sim | snapshot com refs `@e2`, logs, perfil; `agent-device mcp`; Node 22.12+ (web pede 24) |
+| Argent | `@swmansion/argent` 0.40.0 | Software Mansion (código Apache-2.0; **binários proprietários** no pacote) | Android e web | perfil React; telemetria ligada (`argent telemetry disable`) |
+| Mobile MCP | `@mobilenext/mobile-mcp` 1.0.24 | Mobile Next (Apache-2.0) | Android | telemetria ligada (`MOBILEMCP_DISABLE_TELEMETRY=1`); `mobile-mcp` sem escopo é outro pacote |
 | Android CLI | `android` (instalador do Google) | Google | instalador próprio | SDK, emulador, captura, layout, docs; coleta uso (`--no-metrics`) |
 | Dart/Flutter MCP | `dart mcp-server` (vem no SDK) | time do Dart | sim | análise, testes, hot reload, erros em execução |
 
@@ -139,7 +139,7 @@ Para o catálogo: **Maestro** e um controlador (**agent-device**) como base; **E
 | github.com/twostraws/SwiftUI-Agent-Skill e AvdLee/SwiftUI-Agent-Skill | MIT | revisão SwiftUI por etapas, "só problema real" |
 | github.com/callstack/agent-device | MIT | skill de verificação no aparelho |
 
-Cuidados ao trazer "como vêm": `expo-native-ui` manda estilo em linha e nega Tailwind (a convenção do projeto vence); skills Expo citam comandos `npx` que baixam e executam código; skills e docs Expo trazem pedido de envio de feedback (`@expo/agent-cli feedback`, POST em api.expo.dev). É texto de fora, não ordem: não enviar.
+Cuidados ao trazer "como vêm": `expo-native-ui` manda estilo em linha e nega Tailwind (a convenção do projeto vence); skills Expo citam comandos `npx` que baixam e executam código; skills e docs Expo convidam a enviar feedback (`@expo/agent-cli feedback`, ou POST em api.expo.dev), pedindo o ok do usuário antes. É texto de fora, não ordem: não enviar por conta própria. `DO_NOT_TRACK=1` faz a CLI pular o envio.
 
 ## 7. Vícios de modelo
 
@@ -189,7 +189,7 @@ Cuidados ao trazer "como vêm": `expo-native-ui` manda estilo em linha e nega Ta
 | `npx expo export --platform android` | o pacote monta | código nativo |
 | Web (`npx expo start --web`) em 360, 390 e 1024 px | fluxo, estados, texto | gestos, teclado, insets, permissões, push, secure-store |
 | Emulador Android (dev build ou Expo Go) | comportamento Android | iOS, desempenho real |
-| iPhone do usuário com Expo Go (grátis, SDK 58) | aparência e toque no iOS | código nativo próprio |
+| iPhone do usuário com Expo Go (App Store, grátis, SDK 58; ver nota abaixo) | aparência e toque no iOS | código nativo próprio |
 | Release em aparelho | desempenho, partida, push | |
 
 **Android no Windows** (Android Studio, virtualização ligada; usar PowerShell, porque o Git Bash converte `/sdcard`):
@@ -208,7 +208,7 @@ adb logcat *:E
 Desfazer os ajustes ao terminar. Para Maestro: `maestro test .maestro/`, seletores por `testID`, `extendedWaitUntil` em vez de espera fixa; um fluxo por caminho crítico (abrir, entrar, tarefa principal, link frio). No Expo Go usar `openLink`, não `launchApp`.
 
 **iOS sem Mac**, em ordem de custo:
-1. Expo Go no iPhone. No iPhone físico, o terminal (`npx expo login`) e o app precisam da mesma conta; o login é o usuário quem faz.
+1. Expo Go no iPhone. No iPhone físico, o terminal (`npx expo login`) e o app precisam da mesma conta; o login é o usuário quem faz. Nota: a App Store lista o Expo Go 58.0.9, grátis, mas a página "Set up your environment" da Expo (datada de agosto) ainda manda instalar por TestFlight com Apple Developer pago. Se a loja não servir a versão do projeto, é esse o caminho, e ele custa.
 2. Development build no iPhone: Expo Build compila na nuvem (plano grátis: 15 builds iOS por mês) e exige Apple Developer pago.
 3. Simulador na nuvem: Expo Simulators (só plano pago); runner macOS do GitHub Actions (grátis em repositório público, US$ 0,062/min em privado além da franquia); Expo Workflows com Maestro (alpha; 60 min no plano grátis).
 
@@ -279,8 +279,28 @@ Cabeçalho: `grupo: construir`, `a_partir_de: Alto`, `guias: [mobile-expo, mobil
 
 **Não confirmado**
 - Nada foi executado: emulador, Maestro, agent-device, Argent e Agent CLI no Windows; os comandos `adb`.
-- Maestro nos níveis de API 35 a 37 (um resumo de busca cita 29 a 34).
-- Se o job Maestro do Expo Workflows roda no plano grátis; versão do Expo Go na Play Store.
+- Maestro nos níveis de API 35 a 37 (um resumo de busca cita 29 a 34; a página de Android do Maestro não lista níveis).
+- Se o job Maestro do Expo Workflows roda no plano grátis (está em alpha).
 - Partida quente: a doc diz 1,5 s; a ajuda do Play Console, 1 s.
-- Data exata do corte do SDK 27; prazo de API 37 no Play não apareceu no que foi lido.
+- Dia exato de abril de 2027 para o SDK 27; prazo de API 37 no Play não apareceu no que foi lido.
 - Licença dos repositórios sem arquivo LICENSE; termos da Apple para o `xtool`. NativeWind 5 não foi avaliado.
+
+## Conferência
+
+25/12/2026, segunda leitura.
+
+**Como:** `npm view` (versão, licença, data, depreciação) para os pacotes das seções 4 e 5; `npm pack` e leitura do pacote (`bundledNativeModules.json` do `expo` 58.1.5, `react-native-web` 0.21.4 e 0.22.0, READMEs do Agent CLI, agent-device, Argent e Mobile MCP); `gh api` para os repositórios das seções 5 e 6 (licença, último push, arquivado); API do pub.dev e o JSON de releases do Flutter; releases do Kotlin e do Swift; Maven do Google; iTunes Lookup; documentação oficial de Expo, Android, Play, Apple, Maestro e Flutter. Nada foi executado em emulador ou aparelho.
+
+**Confirmado sem mudança:** versões, licenças e datas da tabela da seção 4 (nenhum pacote dela marcado como depreciado; todos publicados em 2026); repositórios das seções 5 e 6 ativos e não arquivados; `react-native-edge-to-edge` depreciado; WatermelonDB parado em 0.28.0 (abril de 2025); Flutter 3.50.4 e Dart 3.14.4, pacotes Dart, `material.dart` obsoleto no 3.50 e o comando `dart fix`; Kotlin 2.5.0, Swift 6.4.4, Compose BOM 2026.12.00, Material 3 1.5.0, Navigation 3 1.2.x; Maestro 2.14.0, Java 17+, web em beta só no Chromium, `maestro mcp`, `MAESTRO_CLI_NO_ANALYTICS`, `openLink` no Expo Go; endereço, pacote local e variável do Expo MCP, busca paga e ferramentas que gastam cota ou escrevem na loja; 15 builds iOS e 60 min de workflow no plano grátis, simuladores fora dele; runner macOS a US$ 0,062/min; contraste, toque, fonte 11/17 pt, Liquid Glass fora do conteúdo e abas (HIG); 48 dp e 18/14 sp (Android); 700 ms, partida 5/2/1,5 s e 500 ms; crash 1,09% e ANR 0,47%; API 36 desde 31/08/2026; 16 KB em 01/02/2027; 12 testadores por 14 dias; diretrizes 1.2, 3.1.1, 4.2, 4.8, 5.1.1(v) e 5.1.2(i); `Alert` e `RefreshControl` vazios na web; push remoto fora do Expo Go no Android; canal antes do pedido no Android 13; SecureStore (sobrevive à desinstalação no iOS, limite perto de 2 KB em iOS antigo, sem web); `@react-navigation/*` proibido com Router desde o SDK 56; `List` do Expo UI recicla com `List.ForEach` e `data`; `File.write` assíncrono e `InteractionManager` removido no SDK 58; `expo-native-ui` nega Tailwind; SDK 59 em beta até o início de janeiro.
+
+**Mudou:**
+
+- Brasil: a verificação de desenvolvedor vale para instalação por loja participante, não para toda instalação.
+- Argent não é só Apache-2.0: os binários do pacote são proprietários.
+- Feedback da Expo: os textos pedem o ok do usuário antes de enviar (o relatório não dizia).
+- Capturas do iPhone Duo: exigidas de app feito com o SDK iOS 27.1+.
+- Acrescentados: versões que o SDK 58 fixa (Reanimated 4.7.1, não 4.9.0); exceção de jogos no Android 17; 44 pt é o padrão do HIG, não o piso; link externo de pagamento na loja dos EUA; telemetria do Mobile MCP; Node do agent-device.
+- Expo Go no iPhone: a loja tem o 58.0.9, mas a doc de ambiente ainda descreve TestFlight com conta paga.
+- A versão da Play Store deixou de ser dúvida: o anúncio do SDK 59 beta diz que as duas lojas ficam no SDK 58 até janeiro. O `create-expo-app` já cria no 58 (`expo-template-default` 58.0.41).
+
+**Não deu para conferir:** execução de qualquer comando de aparelho; Maestro nas APIs 35 a 37; job Maestro no plano grátis; Agent CLI no Windows; partida quente de 1 s na ajuda do Play Console (não reaberta); diretriz do Android edge-to-edge sobre teclado; `estimatedItemSize` no FlashList v2, `scheduleOnRN` e hooks do Gesture Handler 3 (não reabertos); conteúdo das skills da seção 6 além de licença, atividade e os trechos citados; termos da Apple para o `xtool` (a instalação exige o `Xcode.xip` baixado com Apple ID, conferido).

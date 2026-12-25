@@ -147,10 +147,10 @@ pela voz e confira no texto real.
 | jornal, notícia | `schibsted-grotesk` | número muito alinhado, sem antes testar |
 | placa, estêncil, número enorme | `big-shoulders`, `archivo` (na largura estreita) | texto corrido |
 | popular, conversa | `bricolage-grotesque`, `figtree` | documento sério |
-| baixa visão | `atkinson-hyperlegible-next` | nunca atrapalha |
+| baixa visão | `atkinson-hyperlegible-next` | a marca pede outra voz e o público enxerga bem |
 | código e medida | `jetbrains-mono`, `martian-mono` | rótulo, para parecer técnico |
 
-- Inter, Space Grotesk, Playfair, Fraunces, DM Sans, Outfit, Plus Jakarta e Instrument aparecem sozinhas. Podem ficar, com um
+- Inter, Space Grotesk, Playfair, Fraunces, DM Sans, Outfit, Plus Jakarta e Instrument saem no automático. Podem ficar, com um
   motivo que não seja o costume.
 - Duas famílias no máximo, com trabalhos diferentes. Duas sem serifa parecidas parecem erro. Uma só, com pesos distantes
   (400 e 700), já separa título de texto.
@@ -208,8 +208,8 @@ Sem imagem boa, a página se resolve com letra e dado. Mancha colorida e forma f
 ## Como conferir
 
 - **Troca de marca:** ponha o nome de um concorrente. O que ficou errado na tela? Nada: volte ao conceito.
-- **Cinco palavras:** quem vê só a captura descreveria algo perto da cena? Peça ao Chefe um `analista-visual` sem contexto,
-  em `pendente`, quando a decisão for cara.
+- **Cinco palavras:** quem vê só a captura descreveria algo perto da cena? Quando a decisão for cara, sugira à pessoa
+  mostrar a imagem a alguém que não conhece o projeto e anotar as palavras.
 - **Corrente:** cubra a coluna "de onde veio". Se a decisão continuaria igual em outro produto, ela não veio da cena.
 - **Eixos:** escreva os seis valores de cada direção lado a lado. Menos de três diferentes entre duas delas: refaça uma.
 
