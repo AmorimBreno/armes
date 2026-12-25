@@ -9,11 +9,12 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
 import type { TurnResult } from "../src/agent/loop.js";
-import { impressaoDosComandos } from "../src/conversa/conferencia.js";
+import { bashSoLe, Conferencia, impressaoDosComandos } from "../src/conversa/conferencia.js";
 import { Conversa, type HostConversa } from "../src/conversa/conversa.js";
+import { roteiroEspecialista } from "../src/conversa/demo.js";
 import { lerEspecialista, type Especialista } from "../src/conversa/especialistas.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import type { CapacidadesDesktop, NivelConversa } from "../src/conversa/tipos.js";
+import { novoCtx, type CapacidadesDesktop, type NivelConversa, type TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
 import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
@@ -452,4 +453,68 @@ test("tela: só conta a captura do próprio projeto feita depois da última grav
   assert.ok(item(antes, "não conferido").some((i) => i.texto === "Tela não conferida"));
   const sem = await com([pagina]);
   assert.match(item(sem, "não conferido").map((i) => i.detalhe).join(), /Este app não consegue abrir a tela/);
+});
+
+// ---------------------------------------------------------------- revisão da T2.1
+
+test("teste que a pessoa quebrou enquanto a pergunta esperava não é cobrado do Chefe como falha dele", async () => {
+  const pergunta = [fauxToolCall("perguntar", { pergunta: "A ou B?", opcoes: ["A", "B"], recomendada: "A" })];
+  const c = chat({ falhas: ["velho"], roteiro: (_a, _x, n) => turno(n === 1 ? [grava("src/a.mjs", "1;\n")] : n === 2 ? pergunta : n === 3 ? [grava("src/b.mjs", "2;\n")] : "Feito.") });
+  await c.falar("faça o x");
+  assert.equal(c.t().ctx.testesDeAntes![0].situacao, "falhou");
+  c.poe("da-pessoa.txt", "mexi");
+  c.conv.responder(c.cartoes("question")[0].id, ["A"], "");
+  await c.fim();
+  assert.equal(item(c, "já falhava antes").length, 1, "o que já se sabia continua valendo");
+
+  // gravando depois da resposta, a falha volta sem culpar o Chefe
+  const e = chat({ roteiro: (_a, _x, n) => turno(n === 1 || n === 3 ? [grava(`src/${n}.mjs`, "1;\n")] : n === 2 ? pergunta : "Feito.") });
+  await e.falar("faça o x");
+  e.poe("falhas.txt", "da pessoa");
+  e.conv.responder(e.cartoes("question")[0].id, ["A"], "");
+  await e.fim();
+  assert.match(e.chegou(4), /Não sei se isto já falhava antes/);
+  assert.match(item(e, "não concluído")[0].detalhe!, /Não sei se já falhava antes/);
+
+  // nada gravado ainda: dá para medir de novo, e aí se sabe
+  const f = chat({ roteiro: (_a, _x, n) => turno(n === 1 ? [bash("node -v")] : n === 2 ? pergunta : n === 3 ? [grava("src/a.mjs", "1;\n")] : "Feito.") });
+  await f.falar("faça o x");
+  f.poe("falhas.txt", "da pessoa");
+  f.conv.responder(f.cartoes("question")[0].id, ["A"], "");
+  await f.fim();
+  assert.equal(f.t().estado, "concluido");
+  assert.equal(item(f, "já falhava antes").length, 1);
+});
+
+test("bashSoLe: comando de leitura que grava por uma opção ou por dentro de outro não passa por leitura", () => {
+  for (const c of ["ls -la | sort", "cat a 2>/dev/null | uniq -c", "git log --oneline -5 && git diff", "grep -o x a", "sort -k2 -t: a", "uniq a", "tree -L 2", "grep -o sort a b", "cat notas-ok.md", "ls | sort\nuniq a\nls b"]) assert.equal(bashSoLe(c), true, c);
+  for (const c of ["cat <(touch a)", "ls | sort -o a", "sort -o a b", "sort -uo a b", "sort --output=a b", "uniq a b", "tree -o a", "git diff --output=a", "git log -p --output a", "find . -fls a", "find . -ok rm {} ;", "rg --pre ./x.sh a", "sort --compress-program=./x.sh a"]) assert.equal(bashSoLe(c), false, c);
+});
+
+test("teste que grava na pasta não faz a conferência do fim rodar duas vezes", async () => {
+  const c = chat({ testes: ["node teste.mjs && echo $RANDOM$RANDOM > cobertura.txt"], roteiro: simples });
+  await c.falar("faça o x");
+  assert.equal(c.rodadas(), 2, "uma antes e uma no fim");
+});
+
+test("prazo estourado: antes da mudança não diz nada; no fim é falha", async () => {
+  const h = { dir: () => "", modoPermissao: () => "autonomous", comandosDeTeste: () => ["npm test"], compararTestes: true, evento: () => {}, diff: async () => "diff --git a/a.ts b/a.ts\n+1\n" } as unknown as HostConversa;
+  const conf = new Conferencia({ h, workspace: () => ({ execAsync: async () => "[tempo esgotado]" }) } as unknown as ConstructorParameters<typeof Conferencia>[0]);
+  const trabalho = { id: "t", ctx: {} } as TrabalhoSalvo;
+  const ctx = { ...novoCtx("m", "p-m", "faça"), trabalho };
+  const { signal } = new AbortController();
+  await conf.testarAntes(ctx, signal);
+  assert.deepEqual(trabalho.ctx.testesDeAntes, [{ comando: "npm test", situacao: "nao-rodou", assinatura: [] }]);
+  const { falha } = await conf.conferir("s1", ctx, signal);
+  assert.match(falha!.texto, /Não sei se isto já falhava antes/);
+});
+
+test("demo: especialista cuja primeira área é um arquivo só grava numa pasta dele, ou no próprio arquivo", () => {
+  const escreve = (areas: string) => {
+    const r = roteiroEspecialista("produto", { systemPrompt: `Áreas de gravação: ${areas}. Gravar fora delas é recusado.`, messages: [{ role: "user", content: "faça", timestamp: 0 }], tools: [{ name: "write_file" }] } as unknown as Context) as FauxContentBlock[];
+    return r.flatMap((b) => (b.type === "toolCall" ? [b.arguments.path] : []))[0];
+  };
+  assert.equal(escreve("`plano/produto.md`, `plano/produto/**`"), "plano/produto/demo-produto.md");
+  assert.equal(escreve("`plano/produto.md`"), "plano/produto.md");
+  assert.equal(escreve("`src/**`, `package.json`"), "src/demo-produto.md");
 });

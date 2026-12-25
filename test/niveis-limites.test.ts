@@ -789,3 +789,137 @@ test("demo: as marcas da onda 2 chegam ao limite, ao conserto e à permissão se
     await plano.conv.fechar();
   }
 });
+
+// ---------------------------------------------------------------- revisão da T2.1
+
+for (const foto of [true, false]) test(`${foto ? "com" : "sem"} a foto, o que foi gravado depois da última conferência é conferido de novo ao bater no limite`, async () => {
+  const testes = ["exit 1"];
+  let c!: ReturnType<typeof chat>;
+  c = chat({
+    testes,
+    roteiro: (_a, _x, n) => {
+      if (n === 3) {
+        testes[0] = "exit 0";
+        c.m.patch = OUTRA;
+        c.m.agora += 21 * 60_000;
+      }
+      return turno(n === 2 ? "Feito." : [fauxToolCall("write_file", { path: "a.txt", content: String(n) })]);
+    },
+  });
+  c.m.patch = MUDANCA;
+  if (!foto) c.host.snapshot = async () => undefined;
+  await c.falar("faça o x");
+  assert.equal(c.t().limite, "tempo");
+  assert.deepEqual(c.t().recibo!.itens.filter((i) => /testes do projeto/.test(i.texto)).map((i) => i.situacao), ["conferido por comando"], "vale o resultado de depois do conserto");
+});
+
+test("sem foto nenhuma, continuar depois de uma pergunta não diz que a pasta mudou", async () => {
+  const c = chat({ roteiro: (_a, _x, n) => turno(n === 1 ? [fauxToolCall("write_file", { path: "a.txt", content: "1" })] : n === 2 ? PERGUNTA : "Fiz.") });
+  c.host.snapshot = async () => undefined;
+  await c.falar("faça o x");
+  await c.escolher("A");
+  assert.ok(c.t().recibo!.itens.some((i) => /Não deu para ver tudo o que mudou/.test(i.texto)));
+  assert.ok(!c.t().recibo!.itens.some((i) => /antes da pausa/.test(i.texto)));
+});
+
+test("Parar com outro trabalho esperando, ou na fila: cada um fica com o botão Continuar no chat", async () => {
+  let soltar!: () => void;
+  const presa = new Promise<void>((ok) => (soltar = ok));
+  const c = chat({ nivel: () => "baixo", roteiro: async (a, x, n) => (n === 1 ? turno(PERGUNTA) : n <= 31 ? semFim(a, x, n) : n === 32 ? (await presa, turno("Outra.")) : turno("Fiz.")) });
+  await c.falar("primeiro");
+  const espera = c.t().id;
+  await c.falar("segundo");
+  const naFila = c.trabalhos().find((t) => t.id !== espera)!.id;
+  c.conv.enviar("terceiro");
+  await ate(() => c.m.chamadas === 32, "terceiro rodando");
+  assert.deepEqual(c.conv.agir(naFila, "continuar"), { ok: true });
+  c.conv.parar();
+  soltar();
+  await c.fim();
+  for (const id of [espera, naFila]) {
+    assert.equal(c.repo.ler("p", id)!.estado, "parado");
+    const m = c.mensagens.filter((x) => x.trabalho === id).at(-1)!;
+    assert.deepEqual(m.acoes?.map((a) => a.acao), ["continuar"], id === espera ? "o que esperava" : "o da fila");
+  }
+  assert.deepEqual(c.conv.agir(espera, "continuar"), { ok: true });
+  await c.fim();
+  assert.equal(c.repo.ler("p", espera)!.estado, "concluido");
+});
+
+test("parar um trabalho cuja resposta está na fila tira a resposta da fila, também na tela", async () => {
+  let soltar!: () => void;
+  const presa = new Promise<void>((ok) => (soltar = ok));
+  const c = chat({ roteiro: async (_a, _x, n) => (n === 1 ? turno(PERGUNTA) : (await presa, turno("Outra."))) });
+  await c.falar("primeiro");
+  const { id } = c.t();
+  c.conv.enviar("segundo");
+  await ate(() => c.m.chamadas === 2, "segundo rodando");
+  c.conv.responder(c.cartoes()[0].ask!.id, ["B"], "");
+  assert.equal(c.mensagens.at(-1)!.queued, true);
+  assert.deepEqual(c.conv.agir(id, "parar"), { ok: true });
+  soltar();
+  await c.fim();
+  assert.equal(c.m.chamadas, 2, "a resposta não rodou");
+  assert.equal(c.mensagens.filter((x) => x.from === "me").at(-1)!.discarded, true);
+});
+
+test("pedido longo: a resposta dada sem saldo chega ao Chefe quando o trabalho continua", async () => {
+  let limite = 1;
+  const mes = new LimiteMensal(":memory:", { limite: () => limite, simulado: () => false });
+  const c = chat({ mes, roteiro: (_a, _x, n) => (n === 1 ? turno(PERGUNTA) : turno("Certo.")) });
+  await c.falar(`faça o x ${"com muitos detalhes ".repeat(400)}`);
+  mes.registrar({ usd: 2, agente: "outro", modelo: "m" });
+  await c.escolher("B");
+  limite = 10;
+  assert.deepEqual(c.conv.agir(c.t().id, "continuar"), { ok: true });
+  await c.fim();
+  const chegou = JSON.stringify(c.m.pedidos[1].messages.at(-1));
+  assert.match(chegou, /faça o x com muitos/);
+  assert.match(chegou, /A ou B\?”: B/);
+});
+
+test("app fechado duas vezes no mesmo trabalho: o segundo aviso é outro, no fim da conversa", async () => {
+  const presas: ((t: TurnResult) => void)[] = [];
+  const prende = () => new Promise<TurnResult>((ok) => presas.push(ok));
+  const a = chat({ roteiro: prende });
+  a.conv.enviar("faça o x");
+  await ate(() => a.m.chamadas === 1, "a rodando");
+  const b = chat({ antes: a.antes(), roteiro: prende });
+  b.conv.retomar();
+  const { id } = b.t();
+  assert.deepEqual(b.conv.agir(id, "continuar"), { ok: true });
+  await ate(() => b.m.chamadas === 1, "b rodando");
+  const d = chat({ antes: a.antes(), roteiro: () => turno("Fiz.") });
+  d.conv.retomar();
+  assert.notEqual(d.mensagens[0].id, b.mensagens[0].id, "com o id de antes, ele tomaria o lugar do primeiro, lá em cima");
+  for (const s of presas) s(turno("Tarde demais."));
+  await a.fim();
+  await b.fim();
+});
+
+test("erro do provedor depois de uma devolução: a resposta já paga e a falha ficam no histórico", async () => {
+  const c = chat({ testes: ["exit 1"], roteiro: (_a, _x, n) => (n === 1 ? turno("Mudei o x.") : turno("", { parada: "error", erro: "400 pedido inválido" })) });
+  c.m.patch = MUDANCA;
+  await c.falar("mude o x");
+  assert.equal(c.t().estado, "parado");
+  const h = JSON.stringify(c.registro.historico("p"));
+  assert.match(h, /Mudei o x\./);
+  assert.match(h, /\[Armes, testes\]/);
+});
+
+test("app fechado no meio, com a pasta diferente: o teste que falha não sai como “já falhava antes”", async () => {
+  let soltar!: (t: TurnResult) => void;
+  const a = chat({ roteiro: (_a, _x, n) => (n === 1 ? turno([ler()]) : new Promise<TurnResult>((ok) => (soltar = ok))) });
+  a.conv.enviar("faça o x");
+  await ate(() => a.m.chamadas === 2 && a.t().contadores.turnos === 1, "segundo turno preso");
+  const b = chat({ antes: a.antes(), testes: ["exit 1"], roteiro: (_a, _x, n) => turno(n === 1 ? [fauxToolCall("write_file", { path: "a.txt", content: "1" })] : "Feito.") });
+  b.host.compararTestes = true;
+  b.m.patch = MUDANCA; // pode ter sido o próprio trabalho, no turno que se perdeu
+  b.conv.retomar();
+  assert.deepEqual(b.conv.agir(b.t().id, "continuar"), { ok: true });
+  await b.fim();
+  assert.ok(!situacoes(b.t()).includes("já falhava antes"));
+  assert.match(b.t().recibo!.itens.find((i) => i.situacao === "não concluído")!.detalhe!, /Não sei se já falhava antes/);
+  soltar(turno("Tarde demais."));
+  await a.fim();
+});

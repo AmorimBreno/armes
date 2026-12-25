@@ -31,7 +31,9 @@ export function diffNasAreas(patch: string, areas: readonly string[]): string {
  */
 export function bashSoLe(comando: string): boolean {
   const c = comando.replace(/\d?>\s*&\d|\d?>\s*\/dev\/null/g, "");
-  if (/[>`]|\$\(|-delete\b|-exec|-fprint/.test(c)) return false;
+  if (/[>`]|[$<]\(|-delete\b|-exec|\s-ok(?:dir)?\b|-fprint|-fls\b|--output|--pre\b|--compress-prog/.test(c)) return false;
+  // leitura que grava no arquivo dado: `sort -o a`, `tree -o a` e o segundo nome de `uniq a b`
+  if (/(?:^|[;|&\n])\s*(?:(?:sort|tree)\s[^;|&\n]*?(?<=\s)-[a-zA-Z]*o|uniq\s+(?:-\S+\s+)*[^\s;|&-][^\s;|&]*[ \t]+[^\s;|&])/.test(c)) return false;
   return c.split(/&&|\|\||[;|&\n]/).every((p) => !p.trim() || /^\s*(ls|dir|cat|head|tail|grep|rg|find|pwd|cd|wc|which|type|stat|file|du|tree|echo|sort|uniq|cut|true|git\s+(status|log|diff|show|ls-files|rev-parse|blame))(\s|$)/.test(p));
 }
 

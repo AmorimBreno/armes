@@ -287,7 +287,7 @@ test("conversa direta: o Produto pergunta ao usuário pelo chat, grava o plano e
     const r = await call("POST", `/api/projects/${id}/messages`, { text: "Pacientes, sem dúvida" });
     assert.equal(r.body.resposta, true);
     await ate(async () => !(await call("GET", `/api/projects/${id}`)).body.conversa.ocupada, "fim da descoberta");
-    const plano = readFileSync(join(dir, "plano", "demo-produto.md"), "utf8");
+    const plano = readFileSync(join(dir, "plano", "produto", "demo-produto.md"), "utf8");
     assert.match(plano, /Pacientes, sem dúvida/);
     const [raiz] = await arvore(call, id);
     assert.equal(raiz.filhos[0].agente, "produto");
@@ -374,7 +374,9 @@ test("especialistas do usuário sobrepõem os do Armes; arquivo inválido é ign
     assert.equal(ex.nome, "Explorador local");
     assert.equal(ex.origem, "usuario");
     assert.ok(r.erros.some((e) => /quebrado/.test(e)));
-    assert.deepEqual(r.lista.map((e) => e.id).sort(), ["api", "banco-de-dados", "designer", "explorador", "firmware", "hardware", "implementador", "produto", "revisor-codigo", "verificador-design"]);
+    const ids = r.lista.map((e) => e.id);
+    for (const id of ["api", "banco-de-dados", "designer", "explorador", "firmware", "hardware", "implementador", "produto", "revisor-codigo", "revisor-ui"]) assert.ok(ids.includes(id), id);
+    assert.ok(!ids.includes("verificador-design"), "virou revisor-ui");
     assert.deepEqual(r.lista.filter((e) => e.tipos).map((e) => [e.id, e.tipos]), [["firmware", ["hardware"]], ["hardware", ["hardware"]]]);
     // toda skill citada por um especialista do Armes existe (uma skill que falta sumiria calada do prompt)
     const skills = new Set(["agentes/skills", "bancadas/ecc/skills"].flatMap((d) => createSkillLoader({ dir: join(ROOT, d), maxChars: 200_000 }).index().map((s) => s.name)));
@@ -383,7 +385,7 @@ test("especialistas do usuário sobrepõem os do Armes; arquivo inválido é ign
     assert.match(String(lerEspecialista(join(pasta, "tipo.md"), "usuario")), /tipos desconhecidos: foguete/);
     const produto = r.lista.find((e) => e.id === "produto")!;
     assert.equal(produto.conversaDireta, true);
-    assert.deepEqual(produto.escrita, ["plano/**"]);
+    assert.deepEqual(produto.escrita, ["plano/produto.md", "plano/produto/**"]);
     assert.equal(typeof lerEspecialista(join(pasta, "quebrado.md"), "usuario"), "string");
   } finally {
     rmSync(pasta, { recursive: true, force: true });

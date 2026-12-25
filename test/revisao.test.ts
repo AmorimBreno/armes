@@ -424,3 +424,56 @@ test("dupla sem segundo modelo: um só olha tudo, e o recibo pode dizer por que 
     assert.match(recibo.itens.find((i) => i.texto === "Só um revisor leu a mudança")!.detalhe!, motivo);
   }
 });
+
+// ---------------------------------------------------------------- o que fecha um achado
+
+const aceito = (id: string) => ({ id, decisao: "aceito" as const, motivo: "vou corrigir" });
+const releitura = revisao({ passada: 2, foco: "correcao" });
+
+test("uma releitura só fecha o que veio antes dela: o grave do marco seguinte continua em aberto", () => {
+  const revisoes = [revisao({ achados: [achado("A1")], respostas: [aceito("A1")] }), releitura, revisao({ achados: [achado("B1")], respostas: [aceito("B1")] })];
+  assert.deepEqual(gravesAbertos(revisoes).map((x) => x.achado.id), ["B1"]);
+  assert.deepEqual(gravesAbertos([...revisoes, releitura]), []);
+});
+
+test("depois da releitura, mudar a resposta para aceito não fecha o que ela não leu", async () => {
+  let rs = [revisao({ achados: [achado("A1"), achado("A2"), achado("A3")], respostas: [aceito("A1"), { id: "A2", decisao: "recusado", motivo: "a rota valida" }] }), releitura];
+  const f = ferramentaResponderRevisao({ revisoes: () => rs, registrar: (r) => void (rs = r) });
+  const r = String(await f.run({ respostas: [aceito("A2"), aceito("A3"), aceito("A1")] }, {} as CtxFerramenta));
+  assert.match(r, /A2: o conserto já foi relido/);
+  assert.match(r, /A3: o conserto já foi relido/);
+  assert.deepEqual(gravesAbertos(rs).map((x) => x.achado.id), ["A2", "A3"]);
+  // o achado que a própria releitura trouxe, e o de uma revisão posterior, se respondem como sempre
+  const depois = [...rs, revisao({ passada: 2, foco: "correcao", achados: [achado("B1")] }), revisao({ foco: "tela", achados: [achado("C1")] })];
+  assert.deepEqual(lerRespostas({ respostas: [aceito("B1"), aceito("C1")] }, depois).erros, []);
+});
+
+test("a releitura do marco seguinte não manda reler o que já foi relido", async (t) => {
+  const a = montar(t);
+  a.ctx.trabalho!.revisoes.push(
+    revisao({ achados: [achado("A1", { problema: "Defeito do primeiro marco" })], respostas: [aceito("A1")] }),
+    releitura,
+    revisao({ achados: [achado("B1", { problema: "Defeito do segundo marco" })], respostas: [aceito("B1")] }),
+  );
+  await a.revisor.rodar("correcao", a.ctx, a.op());
+  assert.match(a.chamadas[0].pedido, /Defeito do segundo marco/);
+  assert.doesNotMatch(a.chamadas[0].pedido, /Defeito do primeiro marco/);
+});
+
+test("releitura que nem começa porque nada mudou não desfaz a revisão que valeu", async (t) => {
+  const a = montar(t);
+  await a.revisor.rodar("tudo", a.ctx, a.op());
+  await a.revisor.rodar("correcao", a.ctx, a.op({ patch: "" }));
+  assert.equal(a.ctx.revisado, true);
+  const recibo = montarRecibo({ trabalho: { ...a.ctx.trabalho!, estado: "concluido" }, agentes: [], patch: PATCH, testes: [] });
+  assert.equal(recibo.itens.filter((i) => /não foi relido/.test(i.texto)).length, 0);
+});
+
+test("juntar não perde o segundo caso: o como reproduzir dos dois fica, e dois defeitos vizinhos continuam dois", () => {
+  const a = revisao({ achados: [achado("A1", { como_reproduzir: "calcularFrete(31)" })] });
+  const [x] = juntarRevisoes(a, revisao({ modelo: "m2", achados: [achado("B1", { linha: 19, problema: "Frete grátis para pedido acima de 30 kg", como_reproduzir: "POST /frete com peso 45" })] }));
+  assert.match(x.achados[0].como_reproduzir, /calcularFrete\(31\)[\s\S]*POST \/frete com peso 45/);
+  assert.equal(juntarRevisoes(a, revisao({ achados: [achado("B1")] }))[0].achados[0].como_reproduzir, "calcularFrete(31)", "o mesmo caso não se repete");
+  const [y, z] = juntarRevisoes(a, revisao({ modelo: "m2", achados: [achado("B1", { linha: 19, problema: "Pedido acima de 30 kg é cobrado duas vezes" })] }));
+  assert.deepEqual([y.achados.map((i) => i.id), z.achados.map((i) => i.id)], [["A1"], ["B1"]]);
+});

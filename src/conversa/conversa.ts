@@ -121,6 +121,9 @@ const tudoConferido = (r: Recibo) => r.estado === "concluido" && r.itens.every((
 
 const ehLocal = (url: string) => URL.canParse(url) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
 
+/** Pedido longo por inteiro nas duas pontas: a resposta dada a uma pergunta entra no fim dele. */
+const comecoEFim = (s: string, comeco: number, fim: number) => (s.length > comeco + fim ? `${s.slice(0, comeco)}\n[...]\n${s.slice(-fim)}` : s);
+
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 /** O que acabou, em frase para quem não programa. `r`: as regras do nível já com as cotas; `correcoes` são as que ele chegou a fazer. */
@@ -279,6 +282,7 @@ export class Conversa {
       case "parar":
         if (this.atual?.t === t) this.parar();
         else {
+          for (const m of this.fila) if (m.trabalho === t.id) this.mostrar(m, { discarded: true });
           this.fila = this.fila.filter((m) => m.trabalho !== t.id);
           this.pararSalvo(t, botao.rotulo);
           this.fecharSemModelo(t, "Parado. O que já foi gravado continua na pasta.");
@@ -342,8 +346,8 @@ export class Conversa {
         }
         this.cartoes.abrirDoTrabalho(t.cartao, t.id);
       } else if (t.interrompido)
-        // id fixo: abrir o app várias vezes não repete o aviso
-        this.h.mensagem({ id: `interrompido-${t.id}`, from: "ai", system: true, t: `O app fechou no meio deste trabalho: “${clip(t.ctx.pedido.replace(/\s+/g, " ").trim(), 160)}”. O que já foi gravado continua na pasta.`, trabalho: t.id, acoes: acoesPossiveis(t, this.acima(t)) });
+        // id fixo por execução: abrir o app várias vezes não repete o aviso, e fechar no meio de novo dá outro, no fim da conversa
+        this.h.mensagem({ id: `interrompido-${t.id}-${t.mensagens.length}`, from: "ai", system: true, t: `O app fechou no meio deste trabalho: “${clip(t.ctx.pedido.replace(/\s+/g, " ").trim(), 160)}”. O que já foi gravado continua na pasta.`, trabalho: t.id, acoes: acoesPossiveis(t, this.acima(t)) });
     }
   }
 
@@ -364,7 +368,7 @@ export class Conversa {
       else c.resolver({ escolha: c.tipo === "permissao" ? "Negar" : DEVOLVER, texto: "" });
     }
     this.cartoes.abertos.clear();
-    for (const id of esperavam) this.pararSalvo(this.ler(id));
+    for (const id of esperavam) this.pararEAvisar(this.ler(id));
     return { discarded: this.descartarFila() };
   }
 
@@ -373,7 +377,7 @@ export class Conversa {
     this.fila = [];
     for (const m of fora) {
       this.mostrar(m, { discarded: true });
-      if (m.trabalho) this.pararSalvo(this.ler(m.trabalho));
+      if (m.trabalho) this.pararEAvisar(this.ler(m.trabalho));
     }
     return fora.filter((m) => !m.interna).length;
   }
@@ -487,6 +491,13 @@ export class Conversa {
     this.salvar(t);
   }
 
+  /** Parado junto com o resto, sem ninguém clicar nele: sem esta mensagem, não sobraria no chat um botão para continuar. */
+  private pararEAvisar(t: TrabalhoSalvo | undefined) {
+    if (!t || this.atual?.t === t) return;
+    this.pararSalvo(t);
+    this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Parei “${clip(t.ctx.pedido.replace(/\s+/g, " ").trim(), 160)}”. O que já foi gravado continua na pasta.`, trabalho: t.id, acoes: acoesPossiveis(t, this.acima(t)) });
+  }
+
   /** Mensagem de um trabalho que terminou por decisão do usuário, sem turno de modelo. */
   private fecharSemModelo(t: TrabalhoSalvo, texto: string) {
     this.guardar(t);
@@ -526,7 +537,7 @@ export class Conversa {
     const aberto = (t.recibo?.itens ?? []).filter((i) => i.situacao === "não concluído").map((i) => `- ${i.texto}${i.detalhe ? `. ${i.detalhe}` : ""}`);
     return [
       `[Armes, continuar] ${porque}`,
-      `Pedido do usuário:\n${clip(t.ctx.pedido, 4000)}`,
+      `Pedido do usuário:\n${comecoEFim(t.ctx.pedido, 3000, 1000)}`,
       aberto.length ? `Ficou sem resolver:\n${aberto.join("\n")}` : "",
       "Siga de onde parou, sem refazer o que já está pronto e sem repetir o que já falhou.",
     ]
@@ -637,7 +648,9 @@ export class Conversa {
         return;
       }
     }
-    if ((t.foto ? t.diffHash !== undefined && t.diffHash !== SEM_MUDANCA : ctx.escreveu) && !ctx.revisado) ctx.ficouSemRevisao = true;
+    const mudou = t.foto ? t.diffHash !== undefined && t.diffHash !== SEM_MUDANCA : ctx.escreveu;
+    const tinhaFoto = !!t.foto;
+    const intacta = t.diffHash === SEM_MUDANCA;
     const foto = await this.serializarSnapshot(() => this.h.snapshot(`antes: ${clip(ctx.pedido.replace(/\s+/g, " "), 60)}`));
     if (foto) {
       t.foto = foto;
@@ -646,6 +659,23 @@ export class Conversa {
       delete t.foto;
       delete t.diffHash;
     }
+    // sem foto antes nem agora, a conferência não perdeu nada: ela continua valendo para a pasta inteira
+    if (mudou && !ctx.revisado && (tinhaFoto || foto)) ctx.ficouSemRevisao = true;
+    if (tinhaFoto) this.esquecerTestesDeAntes(ctx, intacta);
+  }
+
+  /**
+   * Alguém mexeu na pasta enquanto o trabalho esperava, e pode ter quebrado um teste que passava: a culpa não é do Chefe. Sem nada
+   * gravado por ele, mede-se de novo; senão, do que passava não se sabe mais. O que já falhava continua sabido.
+   */
+  private esquecerTestesDeAntes(ctx: MsgCtx, intacta: boolean) {
+    const salvo = ctx.trabalho!.ctx;
+    if (!salvo.testesDeAntes) return;
+    if (intacta) {
+      delete salvo.testesDeAntes;
+      // um comando que podia gravar rodou, e a foto mostra que não gravou
+      ctx.escreveu = false;
+    } else salvo.testesDeAntes = salvo.testesDeAntes.map((r) => (r.situacao === "passou" ? { ...r, situacao: "nao-rodou" } : r));
   }
 
   // ---------------------------------------------------------------- principal
@@ -771,9 +801,11 @@ export class Conversa {
     };
     let ultimoUsd = 0;
     let emendando = false;
+    // a lista viva do laço: tem também o que entrou depois do último `onCheckpoint`
+    let enviadas: Message[] | undefined;
     try {
       const r = await runAgentLoop(
-        driver,
+        { model: driver.model, turn: (c, o) => driver.turn({ ...c, messages: (enviadas = c.messages) }, o) },
         {
           system,
           prompt: texto,
@@ -812,6 +844,8 @@ export class Conversa {
               return (await conjunto.exec(c, sig)) ?? `erro: ferramenta ${c.name} não existe`;
             } finally {
               if (vez?.ok) vez.soltar();
+              // sem a foto não há diff que diga que a pasta mudou: o que foi conferido antes desta gravação não vale mais
+              if (!t.foto && x.gravou) ctx.conferido = undefined;
               if (grava || passaAQuemGrava || c.name.startsWith("mcp__")) x.viuTela = false;
               else if (c.name === "capturar_tela" && (this.h.veImagem?.(driver.model) ?? true) && conjunto.feito.capturas.slice(capturas).some((t) => ehLocal(t.url))) x.viuTela = true;
             }
@@ -858,6 +892,14 @@ export class Conversa {
       if (r.messages) this.h.registro.salvarHistorico(this.h.projeto, r.messages);
       const parou: Fim["parou"] = r.status === "aborted" ? "usuario" : r.status === "done" ? undefined : r.stopReason === "maxTurns" ? "turnos" : r.stopReason === PAROU_TEMPO ? "tempo" : r.stopReason === PAROU_MES ? "mes" : "outro";
       return { resposta: r.text.trim(), motivo: r.stopReason, ...(parou ? { parou } : {}) };
+    } catch (err) {
+      // a resposta que uma conferência recusou e a devolução já estavam pagas: quem continuar precisa vê-las
+      try {
+        if (enviadas) this.h.registro.salvarHistorico(this.h.projeto, enviadas);
+      } catch {
+        // o erro que interessa é o de cima
+      }
+      throw err;
     } finally {
       t.contadores.tempoAtivoMs = relogio.ativoMs();
       delete x.relogio;

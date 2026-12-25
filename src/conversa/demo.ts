@@ -204,11 +204,12 @@ export function roteiroPrincipal(ctx: Context): Reply {
   return `No modo demo eu respondo sem ferramentas. Você disse: “${pedido.replace(/\[[^\]]*\]/g, "").trim().slice(0, 200)}”.`;
 }
 
-/** Áreas de gravação que o sistema do especialista declara (linha "Áreas de gravação: a, b"). */
+/** Áreas de gravação que o sistema do especialista declara (linha "Áreas de gravação: `a`, `b`. ..."). */
 function areas(ctx: Context): string[] {
   const m = /Áreas de gravação: ([^\n]+)/.exec(ctx.systemPrompt ?? "");
   if (!m || /nenhuma/i.test(m[1])) return [];
-  return m[1].split(",").map((s) => s.trim().replace(/`/g, "")).filter(Boolean);
+  // só o que está entre crases: depois da última área a linha continua com uma frase
+  return [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]);
 }
 
 const pastaDe = (padrao: string) => padrao.replace(/\*\*?.*$/, "").replace(/\/+$/, "") || ".";
@@ -243,7 +244,9 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
 
   const grava = ferramentas.has("write_file");
   const zona = areas(ctx);
-  const arq = `${pastaDe(zona[0] ?? "demo")}/demo-${agente}.md`.replace(/^\.\//, "");
+  // área que é um arquivo só (`plano/produto.md`) não tem pasta para o arquivo do demo: gravar dentro dela seria recusado para sempre
+  const pasta = zona.find((a) => a.endsWith("/**"));
+  const arq = !pasta && zona.length && !zona[0].includes("*") ? zona[0] : `${pastaDe(pasta ?? zona[0] ?? "demo")}/demo-${agente}.md`.replace(/^\.\//, "");
   if (grava && zona.length) {
     const gravacoes = [...feitas("write_file")];
     if (/\[demo:fora\]/.test(pedido) && !gravacoes.length) return [fauxText("Gravo uma nota fora da minha área."), fauxToolCall("write_file", { path: "fora-da-area/nota.md", content: "não devia\n" })];

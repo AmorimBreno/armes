@@ -246,7 +246,8 @@ function mesmoAchado(a: AchadoRevisao, b: AchadoRevisao): boolean {
   if (perto === false) return false;
   const [x, y] = [palavras(a.problema), palavras(b.problema)];
   const comuns = [...x].filter((p) => y.has(p)).length;
-  return comuns >= 2 && comuns / Math.min(x.size, y.size) >= (perto ? 0.5 : 0.7);
+  // mais da metade: "o pedido acima de 30 kg" é o assunto de dois defeitos diferentes, não o defeito
+  return comuns >= 2 && comuns / Math.min(x.size, y.size) >= (perto ? 0.6 : 0.7);
 }
 
 /**
@@ -262,6 +263,8 @@ export function juntarRevisoes(a: ResultadoRevisao, b: ResultadoRevisao): [Resul
     const [y] = resta.splice(i, 1);
     const [forte, outro] = PESO[y.gravidade] < PESO[x.gravidade] ? [y, x] : [x, y];
     const sugestao = forte.sugestao ?? outro.sugestao;
+    // o outro pode ter visto um segundo caso: sem ele, o conserto e a releitura só olham o primeiro
+    const como = simples(forte.como_reproduzir) === simples(outro.como_reproduzir) ? forte.como_reproduzir : `${forte.como_reproduzir}\nSegundo o outro revisor: ${outro.como_reproduzir}`;
     return {
       ...forte,
       id: x.id,
@@ -269,6 +272,7 @@ export function juntarRevisoes(a: ResultadoRevisao, b: ResultadoRevisao): [Resul
       // achado por dois que não se viram
       confianca: "alta" as const,
       problema: `${forte.problema} (O outro revisor disse: ${outro.problema})`,
+      como_reproduzir: como,
       ...(sugestao ? { sugestao } : {}),
     };
   });
@@ -284,19 +288,21 @@ export const faltaResponder = (r: ResultadoRevisao): AchadoRevisao[] => r.achado
 /** O defeito vale: o Chefe aceitou, ou recusou e o conferente disse que existe. */
 const vale = (r: ResultadoRevisao, id: string) => respostaDe(r, id)?.decisao === "aceito" || (respostaDe(r, id)?.decisao === "recusado" && !!conferenteDe(r, id)?.vale);
 
+/** A releitura só fecha o que veio antes dela: o mesmo trabalho tem uma revisão por marco e por correção. */
+const relidaDepois = (revisoes: readonly ResultadoRevisao[], i: number) => revisoes.slice(i + 1).some((r) => r.passada === 2 && r.estado === "ok");
+
 /** Só um grave que vale paga uma releitura, e a releitura não puxa outra. Quem chama vê antes se já houve uma. */
 export const precisaSegundaPassada = (r: ResultadoRevisao): boolean => r.passada === 1 && r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id));
 
 /** Achados graves que ninguém resolveu, com o porquê, na frase do recibo. Aceito só fecha quando a releitura do conserto terminou. */
 export function gravesAbertos(revisoes: readonly ResultadoRevisao[]): { achado: AchadoRevisao; porque: string }[] {
-  const relida = revisoes.some((r) => r.passada === 2 && r.estado === "ok");
-  return revisoes.flatMap((r) =>
+  return revisoes.flatMap((r, i) =>
     r.achados
       .filter((a) => a.gravidade === "grave")
       .flatMap((achado) => {
         const resposta = respostaDe(r, achado.id);
         if (!resposta) return [{ achado, porque: "Ficou sem resposta do Chefe." }];
-        if (vale(r, achado.id)) return relida && r.passada === 1 ? [] : [{ achado, porque: resposta.decisao === "aceito" ? "O Chefe concordou, mas ninguém releu o conserto." : "Um segundo olhar confirmou o defeito, e ninguém releu o conserto." }];
+        if (vale(r, achado.id)) return r.passada === 1 && relidaDepois(revisoes, i) ? [] : [{ achado, porque: resposta.decisao === "aceito" ? "O Chefe concordou, mas ninguém releu o conserto." : "Um segundo olhar confirmou o defeito, e ninguém releu o conserto." }];
         if (conferenteDe(r, achado.id)) return [];
         const motivo = clip(resposta.motivo.replace(/\s+/g, " ").trim(), 200);
         return [{ achado, porque: `O Chefe não concordou, e ninguém desempatou. Motivo dele: ${motivo}${/[.!?…]$/.test(motivo) ? "" : "."}` }];
@@ -321,6 +327,9 @@ export function lerRespostas(args: Record<string, unknown>, revisoes: readonly R
     else if (decisao !== "aceito" && decisao !== "recusado") erros.push(`${id}: decisao é aceito ou recusado`);
     else if (decisao === "recusado" && NAO_DIZ_NADA.test(simples(motivo))) erros.push(`${id}: recusa sem motivo. Diga a linha, o requisito ou o comando que mostra que não é defeito, ou aceite`);
     else if (revisoes.some((r) => conferenteDe(r, id))) erros.push(`${id}: o conferente já decidiu`);
+    // aceitar agora fecharia o grave sem ninguém ter lido conserto nenhum
+    else if (decisao === "aceito" && revisoes.some((r, i) => r.passada === 1 && r.achados.some((a) => a.id === id && a.gravidade === "grave") && !vale(r, id) && relidaDepois(revisoes, i)))
+      erros.push(`${id}: o conserto já foi relido sem este achado, e a resposta não muda. Pode corrigir: ele sai em aberto no recibo`);
     else respostas.set(id, { id, decisao, motivo });
   }
   return { respostas: [...respostas.values()], erros };
@@ -405,7 +414,7 @@ export class Revisao {
 
   /** Uma revisão. O resultado entra em `trabalho.revisoes`; quem chama salva o trabalho e manda `textoDaRevisao` ao Chefe. */
   async rodar(foco: FocoRevisao, ctx: MsgCtx, o: OpcoesDaRevisao): Promise<ResultadoRevisao> {
-    const antes = { houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
+    const antes = { revisado: ctx.revisado, houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
     const r = await this.chamar(foco, ctx, o);
     return this.guardar([r], ctx, antes)[0];
   }
@@ -415,7 +424,7 @@ export class Revisao {
    * modelo. Sem segundo modelo, um só olha tudo, e o outro resultado diz por que faltou.
    */
   async rodarDupla(ctx: MsgCtx, o: Omit<OpcoesDaRevisao, "agente" | "modelo">): Promise<[ResultadoRevisao, ResultadoRevisao]> {
-    const antes = { houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
+    const antes = { revisado: ctx.revisado, houve: ctx.houveRevisao, parcial: ctx.revisaoParcial };
     const segundo = this.h.segundoRevisor?.();
     if (!segundo?.ligado || !segundo.modelo) {
       const motivo = !segundo?.ligado ? "o segundo revisor está desligado" : (segundo.falta?.motivo ?? "o segundo revisor não tem modelo escolhido");
@@ -428,7 +437,7 @@ export class Revisao {
   }
 
   /** Dá os ids, junta os repetidos, guarda no trabalho e diz no contexto se houve revisão. */
-  private guardar(rs: ResultadoRevisao[], ctx: MsgCtx, antes: { houve: boolean; parcial?: boolean }): ResultadoRevisao[] {
+  private guardar(rs: ResultadoRevisao[], ctx: MsgCtx, antes: { revisado: boolean; houve: boolean; parcial?: boolean }): ResultadoRevisao[] {
     const guardadas = ctx.trabalho?.revisoes ?? [];
     // sem `await` até o fim: duas revisões que terminam juntas não pegam a mesma letra
     const comId: ResultadoRevisao[] = [];
@@ -445,7 +454,8 @@ export class Revisao {
     if (leram.length) {
       Object.assign(ctx, { revisado: true, houveRevisao: true, semRevisao: undefined, revisaoParcial: !inteira });
     } else {
-      Object.assign(ctx, { revisado: false, houveRevisao: antes.houve, revisaoParcial: antes.parcial });
+      // como antes de chamar: a delegação marca quem parou sem relatar, e o que já estava revisado continua
+      Object.assign(ctx, { revisado: antes.revisado, houveRevisao: antes.houve, revisaoParcial: antes.parcial });
       // releitura que não aconteceu não apaga a primeira revisão: o recibo diz que o conserto não foi relido
       if (doCodigo[0].passada === 1) ctx.semRevisao = doCodigo[0].motivo;
     }
@@ -469,7 +479,7 @@ export class Revisao {
     const teto = this.h.tetoAtingido?.();
     if (teto) return nao(teto);
 
-    const corrigidos = foco === "correcao" ? (ctx.trabalho?.revisoes ?? []).flatMap((r) => (r.passada === 1 ? r.achados.filter((a) => vale(r, a.id)) : [])) : [];
+    const corrigidos = foco === "correcao" ? (ctx.trabalho?.revisoes ?? []).flatMap((r, i, todas) => (r.passada === 1 && !relidaDepois(todas, i) ? r.achados.filter((a) => vale(r, a.id)) : [])) : [];
     const pedido = pedidoDeRevisao({
       pedido: ctx.pedido,
       ...(o.patch !== undefined ? { diff: o.patch } : {}),
