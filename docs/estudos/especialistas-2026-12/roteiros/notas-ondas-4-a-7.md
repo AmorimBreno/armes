@@ -53,6 +53,15 @@ Seções 5.6 e 5.10 (web e tela). `NIVEIS_PRONTOS` ganha `alto`.
 21. Estado novo que o Chefe precise saber (contrato, etapa): uma chave em `LINHAS`, em prompt.ts, e o valor em `estadoDoArmes`, em conversa.ts.
     Para ler mensagens do histórico sem o bloco, `semEstado`.
 
+22. A regra que troca a revisão por "limite do mês", do Alto para cima, em `revisarFim`, não tem teste: escreva.
+23. recibo.ts, `itensDaRevisao`: achado importante trazido pela releitura (passada 2) e não respondido não aparece, porque `semResposta` só
+    olha `passada === 1`. E `gravesEmAberto` perde o grave do segundo marco: mais um motivo para ficar só com `gravesAbertos`.
+24. **Decisão: `pastaIncerta` passa a ser salvo.** O aviso de que a pasta pode ter mudado com o app fechado fica só em memória e se perde se o
+    app fechar de novo. Acrescente o campo opcional a `TrabalhoSalvo`, em tipos.ts. Esta mudança em tipos.ts está autorizada.
+25. **Decisão: a fila não roda sozinha ao reabrir, e a pessoa fica sabendo.** Mensagem que estava na fila quando o app fechou deixa de aparecer
+    como "na fila": ganha o estado de não rodou, com o motivo em uma frase e um jeito simples de mandar de novo. Rodar sozinha ao abrir
+    seria surpresa, porque pode gastar e gravar.
+
 ## T4.1b: Extra de pé
 
 Seções 5.7 e 5.10 (MCP). `NIVEIS_PRONTOS` ganha `extra`.
@@ -100,6 +109,9 @@ cima. `CartaoUltracode.projecaoUsd` é o custo do que falta.
 
 A reserva de modelo do segundo revisor é a do arquivo dele. Se o modelo do outro fabricante cair, os dois podem acabar no mesmo
 fabricante sem aviso: a reserva dele precisa ser de outro fabricante também, ou ele sai como falhou, com o motivo.
+
+`precisaSegundaPassada(r)` olha só `r` e continua verdadeira para uma revisão já relida. Com marcos, considere apenas as revisões
+posteriores à última releitura `ok`.
 
 ## T6.3: tela
 
