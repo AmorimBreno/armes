@@ -54,8 +54,8 @@ export interface AgentLoopOptions {
   pruneAboveTokens: number;
   /** bloco dinâmico no fim do histórico (estável para cache) em vez de no início do sistema */
   stablePrefix: boolean;
-  /** bloco dinâmico por turno (o bench usa um sintético); ausente = sem bloco */
-  dynamic?: (turn: number) => string;
+  /** bloco dinâmico por turno (o bench usa um sintético); ausente = sem bloco, e `undefined` = nada a dizer neste turno */
+  dynamic?: (turn: number) => string | undefined;
   /** regra de parada: ao tentar encerrar com arquivo alterado e não testado, último bash falho ou sem nenhuma ferramenta usada, devolve o turno ao agente (máx. N vezes); 0/ausente = desliga */
   verifyBeforeStop?: number;
   /** false = verifyBeforeStop não exige ter gravado arquivo (nós do app que podem só responder); padrão true, como no bench */
