@@ -156,8 +156,8 @@ Ao tirar um, olhe o que entrou no lugar: trocar cartão por borda em tudo é o m
 3. `analisar_imagem` na captura mostra contraste, margens e espaços em pixels. Texto miúdo pode faltar na lista de cores:
    nesse caso, calcule pelos valores dos tokens.
 4. Teclado: `passos` com `tecla` Tab, algumas vezes, e a foto mostra o foco. Depois Enter e Esc.
-5. O que a captura não faz (320 px, tema do sistema, alvo pequeno), o Playwright do projeto faz. Salve em
-   `.scratch/medir.mjs` e rode `node .scratch/medir.mjs http://localhost:5173/`:
+5. O que a captura não faz (320 px, tema do sistema, alvo pequeno), o Playwright do projeto faz. Grave pelo `bash`
+   (`write_file` só alcança as suas áreas) em `.scratch/medir.mjs` e rode `node .scratch/medir.mjs http://localhost:5173/`:
 ```js
 import { chromium } from "@playwright/test";
 const nav = await chromium.launch();
@@ -179,4 +179,4 @@ await nav.close();
 6. Falta de rótulo e contraste: `@axe-core/playwright`, se o projeto já tem. Ele acha pouco mais da metade dos problemas;
    teclado e sentido do texto continuam com você.
 
-Conferido em 24/12/2026.
+Conferido em 25/12/2026.

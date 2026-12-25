@@ -122,7 +122,7 @@ UI SDK (`@ui-sdk/react`, Vercel Labs, Apache-2.0) é a quarta base do shadcn, em
 | Peça | Base UI | Radix |
 |---|---|---|
 | gatilho próprio | `<DialogTrigger render={<Button />}>Abrir</DialogTrigger>` | `<DialogTrigger asChild><Button>Abrir</Button></DialogTrigger>` |
-| `Select` | `items` na raiz; placeholder é item com `value: null` | `<SelectValue placeholder="…">` |
+| `Select` | `items` na raiz; `placeholder` no `Select.Value` desde a 1.1; item com `value: null` só para poder esvaziar | `<SelectValue placeholder="…">` |
 | `ToggleGroup` | valor sempre lista; `multiple` | `type="single"`, valor texto |
 | toast | `toast.add()` | `toast()` do `sonner` |
 | `render` que troca o botão por outro elemento | `nativeButton={false}` | não existe |
@@ -340,3 +340,11 @@ Segundo agente, 24/12/2026. Li fontes e registros; nada foi instalado nem execut
 - **MCPs:** comandos e avisos de shadcn, Playwright, Chrome DevTools, Magic UI e 21st batem com os READMEs. Do Storybook conferi só o pacote e a mudança de repositório.
 - **`[Claude]`:** guias do Opus 5.5 e do Sonnet 5.5 lidos; as atribuições procedem.
 - **Não refeito:** preço e plano grátis da Aceternity, termos do 21st.dev, Phosphor/Tabler além do npm, vícios do DeepSeek.
+
+**25/12/2026, ao escrever os textos.** Lida a documentação que vem dentro de `@base-ui/react@1.10.0` (`docs/`, do cache local do npm):
+
+- Corrigido: o `Select` do Base UI tem `placeholder` no `Select.Value` (1.1). Busca com texto livre é `Autocomplete`; gatilho em botão com
+  filtro é `Select`; `Combobox` só aceita o que está na lista.
+- Rodados no Edge, sem rede: o botão do exemplo 1 (mesma largura, foco mantido, nome "Salvando…", segundo Enter sem efeito), o esqueleto
+  com a mesma altura da linha, o alvo ampliado de 44 px e o script de medida do `guia-ui-acabamento`. Leitor de tela segue sem teste.
+- Nome, versão e licença de 28 pacotes de tela conferidos de novo com `npm view`.

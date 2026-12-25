@@ -374,3 +374,12 @@ Segundo agente, 25/12/2026.
 - Critérios e números da WCAG 2.2, CSP estrita, limiar de 50 ms e os blogs de Astro 7 e Vite 8 não foram relidos nesta passada.
 - Os percentuais da Vercel e do Chrome são dos próprios fornecedores.
 - O limite de 10 KB por acréscimo segue como proposta, sem base externa.
+
+**25/12/2026, ao escrever os textos.** Pacotes instalados do cache local do npm e trechos rodados no Edge:
+
+- `z.url()` do Zod 4.6.7 aceita `javascript:alert(1)` e `data:`; `z.url({ protocol: /^https?$/ })` recusa. `z.coerce.number()` lê campo
+  vazio como 0.
+- Dois envios seguidos numa ação de `useActionState` rodam os dois; campo sem `defaultValue` devolvido volta vazio.
+- MSW 3 importa `http` e `HttpResponse` de `msw/http`. O build da Next 16 não mostra mais "First Load JS".
+- `tsc` passou nos trechos de Query, react-hook-form, Table 9, `use(browser())` e `useEffectEvent`. Os de MSW, Testing Library e
+  Playwright não rodaram, porque os pacotes não estavam no cache.

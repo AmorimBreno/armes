@@ -57,7 +57,7 @@ const q = useQuery({
   queryKey: ["pedidos", { status, pagina }],
   queryFn: ({ signal }) => api(`/api/pedidos?${new URLSearchParams({ status, pagina: String(pagina) })}`, Pedidos, { signal }),
   staleTime: 30_000,
-  retry: (n, e) => !(e instanceof ErroApi && e.status < 500) && n < 2,
+  retry: (n, e) => n < 2 && (e instanceof TypeError || (e instanceof ErroApi && e.status >= 500)),
 })
 if (q.isPending) return <EsqueletoPedidos />
 if (!q.data) return <Falha erro={q.error} aoTentar={() => q.refetch()} />
@@ -71,7 +71,8 @@ return <>
   tela por uma falha de rede de um segundo.
 - `staleTime` é zero por padrão: a busca se repete ao montar, ao voltar para a janela e ao reconectar. Escolha pelo dado: saldo,
   zero; lista de cidades, horas.
-- O padrão repete três vezes qualquer erro. Um 404 fica segundos no esqueleto: repita só falha do servidor e de rede.
+- O padrão repete três vezes qualquer erro. Um 404 fica segundos no esqueleto: repita só falha do servidor e de rede
+  (`fetch` sem rede lança `TypeError`).
 - Troca de página sem piscar: `placeholderData: keepPreviousData`, com a lista esmaecida enquanto `isPlaceholderData`.
 
 **Cascata.** Se B não usa o resultado de A, os dois partem juntos: `Promise.all` no carregador, ou duas `useQuery` no mesmo
@@ -82,21 +83,22 @@ depois do pai carregar também é fila: suba a busca para a rota.
 ```tsx
 const cliente = useQueryClient()
 const criar = useMutation({
-  mutationFn: (novo: NovoPedido & { chave: string }) => api("/api/pedidos", Pedido, {
-    method: "POST", body: JSON.stringify(novo), headers: { "content-type": "application/json", "idempotency-key": novo.chave } }),
+  mutationFn: ({ chave, ...novo }: NovoPedido & { chave: string }) => api("/api/pedidos", Pedido, {
+    method: "POST", body: JSON.stringify(novo), headers: { "content-type": "application/json", "idempotency-key": chave } }),
   onSuccess: () => cliente.invalidateQueries({ queryKey: ["pedidos"] }),
 })
-const enviando = useRef(false)
+const enviando = useRef(false), chave = useRef(crypto.randomUUID())
 async function enviar(dados: NovoPedido) {
-  if (enviando.current) return
+  if (enviando.current) return false
   enviando.current = true
-  try { await criar.mutateAsync({ ...dados, chave: chave.current }); chave.current = crypto.randomUUID() }
-  catch { /* criar.error já está na tela */ }
+  try { await criar.mutateAsync({ ...dados, chave: chave.current }); chave.current = crypto.randomUUID(); return true }
   finally { enviando.current = false }
 }
 ```
-- `const chave = useRef(crypto.randomUUID())`: a chave só muda depois do sucesso. Se a rede cair depois de o servidor gravar, a nova
-  tentativa leva a mesma chave. Só protege se o servidor a guarda; se não guarda, escreva isso em `pendente`.
+- `enviar` lança quando falha, e quem chama mostra o erro. Devolve `false` para o clique repetido: sem isso, o segundo clique
+  acha que deu certo e limpa o formulário com o primeiro ainda no ar.
+- A chave só muda depois do sucesso. Se a rede cair depois de o servidor gravar, a nova tentativa leva a mesma chave. Só protege se o servidor a guarda; se não guarda, escreva isso em `pendente`. Depois de um erro de
+  validação (422), troque a chave: nada foi criado, e muitos servidores recusam a mesma chave com outro corpo.
 - Devolver a promessa de `invalidateQueries` mantém o envio em curso até a lista nova chegar.
 - Limpe o formulário no sucesso, nunca no clique.
 
@@ -114,20 +116,20 @@ const [estado, acao, enviando] = useActionState(salvar, { valores: { email: "" }
     aria-invalid={!!estado.erros.email} aria-describedby={estado.erros.email ? "email-erro" : undefined} />
   {estado.erros.email && <p id="email-erro">{estado.erros.email}</p>}
   {estado.falha && <p role="alert">{estado.falha}</p>}
-  <button aria-disabled={enviando}>{enviando ? "Salvando…" : "Salvar"}</button>
+  <button aria-disabled={enviando} className="min-w-28">{enviando ? "Salvando…" : "Salvar"}</button>
 </form>
 ```
-`salvar` devolve erro esperado como estado. Se ela lançar, o limite de erro mais próximo troca o
-formulário por uma falha, e o que foi digitado some. As chamadas vão em fila: o segundo
-clique vira um segundo envio, então a trava é a do servidor ou uma referência no `onSubmit`.
+`salvar` devolve erro esperado como estado. Se ela lançar, o limite de erro mais próximo troca o formulário por uma falha, e o que foi
+digitado some. As chamadas vão em fila: o segundo clique vira um segundo envio. A trava é a chave no servidor, ou uma referência que o
+`onSubmit` consulta e que o `finally` da ação solta.
 
 **Formulário grande**, com `react-hook-form` e `zod`.
 ```tsx
 const Forma = z.object({ nome: z.string().trim().min(1, "Diga o nome"),
   vagas: z.string().regex(/^\d+$/, "Use só números").transform(Number) })
 const f = useForm({ resolver: zodResolver(Forma), defaultValues: { nome: "", vagas: "" }, mode: "onTouched" })
-const enviar = f.handleSubmit(async (dados) => {
-  try { await criar.mutateAsync(dados) }
+const aoEnviar = f.handleSubmit(async (dados) => {
+  try { if (await enviar(dados)) f.reset() }
   catch (e) {
     const campos = e instanceof ErroApi ? Object.entries(e.campos).filter(([c]) => c in dados) : []
     campos.forEach(([c, message], i) => f.setError(c as "nome" | "vagas", { message }, { shouldFocus: i === 0 }))
@@ -165,10 +167,10 @@ de clique nem o de `setTimeout`: esses viram estado. "Tentar de novo" precisa ze
 ```tsx
 <dialog ref={ref} aria-labelledby="t" onClose={(e) => { if (e.currentTarget.returnValue === "excluir") excluir() }}>
   <h2 id="t">Excluir a fatura 1042?</h2>
-  <form method="dialog"><button autoFocus>Cancelar</button><button value="excluir">Excluir fatura</button></form>
+  <form method="dialog"><button>Cancelar</button><button value="excluir">Excluir fatura</button></form>
 </dialog>
 ```
-Para abrir: `ref.current.returnValue = ""; ref.current.showModal()`. Sem zerar, Esc repete a resposta da vez anterior. Se o envio pode
+Cancelar vem primeiro para receber o foco. Para abrir: `ref.current.returnValue = ""; ref.current.showModal()`. Sem zerar, Esc repete a resposta da vez anterior. Se o envio pode
 falhar, não feche no clique: feche no sucesso.
 
 **Foco e aviso.** Item apagado leva o foco para o próximo da lista, ou para o título se ela acabou. Página nova sem recarregar leva o
@@ -196,7 +198,7 @@ que liga também desliga, no retorno. Reagir a um clique é no próprio clique. 
 ## Como conferir
 
 1. Sirva a API com `MODO=erro`, `vazio` e `lento` (receita no `guia-front-prova`) e capture cada um.
-2. Troque o filtro duas vezes depressa com a API lenta: a tela termina no segundo.
+2. Atrase só o primeiro filtro (`atraso`, na mesma receita) e troque duas vezes: a tela termina no segundo.
 3. Clique duas vezes em enviar: a API recebeu uma chamada, ou duas com a mesma chave.
 4. Derrube a API com a lista na tela: ela continua, com o aviso.
 5. Aplique filtro, abra um item, volte e recarregue: a mesma tela.

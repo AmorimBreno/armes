@@ -18,8 +18,9 @@ npm ls react next vite tailwindcss zod @tanstack/react-query --depth=0   # troqu
 O que está no `package.json` é uma faixa; o que roda está no lockfile e no `node_modules`. Depois, nesta ordem:
 
 1. Arquivo do projeto que já usa aquela API e funciona.
-2. Tipos e textos dentro do pacote: `node_modules/<pacote>/dist/*.d.ts`, `README.md`, `CHANGELOG.md`. A Next, desde a 16.2, traz a
-   documentação inteira em `node_modules/next/dist/docs/`. `grep` pula `node_modules`: passe o caminho dele em `path`, ou use `bash`.
+2. Tipos e textos dentro do pacote: `node_modules/<pacote>/dist/*.d.ts`, `README.md`, `CHANGELOG.md`. Alguns trazem a documentação
+   inteira: a Next, desde a 16.2, em `next/dist/docs/`; o Base UI em `@base-ui/react/docs/`; a Table 9 em
+   `@tanstack/react-table/skills/`, com o guia de sair da 8. `grep` pula `node_modules`: passe o caminho dele em `path`, ou use `bash`.
 3. A página oficial daquela versão, com `web_ler`. A página sem versão no endereço mostra a mais nova.
 
 ## Versões que não se usa
@@ -89,7 +90,8 @@ O 4 pede Safari 16.4, Chrome 111 e Firefox 128. Público mais antigo fica no 3.4
 
 | Hábito | Vale | A partir de |
 |---|---|---|
-| `useQuery(chave, fn)`; `isLoading`; `cacheTime`; `keepPreviousData: true` | objeto; `isPending`; `gcTime`; `placeholderData: keepPreviousData` | Query 5 |
+| `useQuery(chave, fn)`; `cacheTime`; `keepPreviousData: true` | um objeto só; `gcTime`; `placeholderData: keepPreviousData` | Query 5 |
+| `isLoading` para "ainda não tem dado" | `isPending`; o `isLoading` virou "sem dado e buscando agora" | Query 5 |
 | `onSuccess` dentro de `useQuery` | não existe: use o dado ao desenhar | Query 5 |
 | `react-router-dom` | `react-router`; `RouterProvider` vem de `react-router/dom` | Router 7; na 8 o antigo sumiu |
 | `z.string().email()`, `.url()`, `.uuid()` | `z.email()`, `z.url()`, `z.uuid()` | Zod 4 |

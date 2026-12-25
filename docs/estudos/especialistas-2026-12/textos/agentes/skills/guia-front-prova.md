@@ -21,22 +21,30 @@ Cobre API falsa, teste do que você mudou, velocidade e segurança do que vai ao
 
 ## Forçar cada resultado
 
-Troque o servidor, não o componente. Uma API falsa de um arquivo serve a qualquer pilha, sem instalar nada. Salve em
-`.scratch/api.mjs`, pelo `bash`, e rode com `segundo_plano`:
+Troque o servidor, não o componente. Uma API falsa de um arquivo serve a qualquer pilha, sem instalar nada. Os arquivos de
+`.scratch/` se gravam pelo `bash`, porque `write_file` só alcança as suas áreas. Salve em `.scratch/api.mjs` e rode com
+`segundo_plano`:
 ```js
 import { createServer } from "node:http"
 import { setTimeout as espera } from "node:timers/promises"
 const itens = [{ id: "1", nome: "Maria Aparecida dos Santos Albuquerque de Oliveira e Vasconcelos", total: 128400 }]
-let modo = "ok", vistos = []
+let modo = "ok", atraso = "", vistos = []
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x")
-  const manda = (s, corpo) => res.writeHead(s, { "content-type": "application/json" }).end(JSON.stringify(corpo))
-  if (url.pathname === "/modo") { modo = url.searchParams.get("m") ?? modo; manda(200, { modo, vistos }); vistos = []; return }
+  const cors = { "access-control-allow-origin": req.headers.origin ?? "*", "access-control-allow-credentials": "true",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE", "access-control-allow-headers": "content-type,authorization,idempotency-key" }
+  if (req.method === "OPTIONS") return res.writeHead(204, cors).end()
+  const manda = (s, corpo) => res.writeHead(s, { ...cors, "content-type": "application/json" }).end(JSON.stringify(corpo))
+  if (url.pathname === "/modo") {
+    modo = url.searchParams.get("m") ?? modo; atraso = url.searchParams.get("atraso") ?? ""
+    manda(200, { modo, atraso, vistos }); vistos = []; return
+  }
   vistos.push(`${req.method} ${req.url} ${req.headers["idempotency-key"] ?? ""}`)
-  if (modo === "lento") await espera(3000)
+  if (modo === "lento" || (atraso && req.url.includes(atraso))) await espera(3000)
   if (modo === "erro") return manda(500, { erro: "falha simulada" })
   if (modo === "campo" && req.method !== "GET") return manda(422, { campos: { nome: "Já existe um com esse nome" } })
-  manda(200, req.method !== "GET" ? itens[0] : modo === "vazio" ? [] : itens)
+  const lista = atraso ? itens.map((i) => ({ ...i, nome: `${url.search} ${i.nome}` })) : itens
+  manda(200, req.method !== "GET" ? itens[0] : modo === "vazio" ? [] : lista)
 }).listen(4010, "127.0.0.1")
 ```
 `curl -s "localhost:4010/modo?m=erro"` troca o modo e devolve o que chegou desde a última troca: é assim que se conta envio repetido.
@@ -53,13 +61,15 @@ export default async (env) => {
 - Ponha a forma real do dado, copiada de um tipo ou de uma resposta do projeto. API falsa com forma inventada prova outra coisa.
 - Pare os dois processos no fim e diga na entrega que a prova foi com servidor falso.
 
-Corrida: com `lento`, `passos` clica no filtro A, no B e espera 4 segundos. A tela tem de mostrar B.
+Corrida: `curl -s "localhost:4010/modo?m=ok&atraso=status=aberto"` atrasa só o filtro A e faz a lista dizer de que pedido veio.
+`passos` clica em A, em B e espera 4000 ms; a tela tem de mostrar B. Atraso igual para todos não prova nada: chegam na ordem.
 
 ## Testes
 
 Teste do que você mudou, no executor que o projeto tem. Cada comportamento novo leva o caminho certo, um erro e um vazio. Simule a rede,
 não o seu código: teste que simula `usePedidos` passa com `usePedidos` quebrado.
 ```tsx
+// http e HttpResponse vêm de "msw/http" (até a 2, de "msw"); setupServer, de "msw/node"
 const servidor = setupServer(http.get("*/api/pedidos", () => HttpResponse.json([])))
 beforeAll(() => servidor.listen())
 afterEach(() => servidor.resetHandlers())
@@ -105,7 +115,7 @@ No Playwright, sem API falsa: `page.route("**/api/pedidos*", (r) => r.fulfill({ 
 
 A ordem vale: tirar uma ida à rede rende mais que cem `useMemo`.
 
-**Tamanho.** Soma, comprimido, o JS que a primeira página pede. Salve em `.scratch/tamanho.mjs`, rode antes e depois do build:
+**Tamanho.** Soma, comprimido, o JS que a primeira página pede. Salve em `.scratch/tamanho.mjs` e rode no build de antes e no de depois:
 ```js
 import { readFileSync } from "node:fs"
 import { gzipSync } from "node:zlib"
@@ -156,7 +166,7 @@ tamanho e a ordem dos pedidos, e escreva em `nao_conferido` que o tempo não foi
 | botão escondido para quem não pode | única proteção | o servidor recusa; esconder é só conforto |
 
 Depois do build, procure no que foi publicado o nome e o começo das chaves que o projeto usa, sem imprimir o valor:
-`grep -rlE "sk_live_|sk-[A-Za-z0-9]{20}|service_role|BEGIN PRIVATE" dist` tem de voltar vazio. Troque `dist` por `.next/static` na Next.
+`grep -rlE "sk_live_|sk-[A-Za-z0-9_-]{20}|service_role|BEGIN PRIVATE" dist` tem de voltar vazio. Troque `dist` por `.next/static` na Next.
 O arquivo `.map` publicado mostra o código todo: decida de propósito.
 
 ## Como conferir
