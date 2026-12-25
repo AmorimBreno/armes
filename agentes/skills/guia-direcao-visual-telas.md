@@ -75,6 +75,9 @@ if (q.get("estado") === "vazio") window.conteudo.itens = [];
 A moldura fica neutra, com a letra do sistema: ela não pode parecer uma das direções. Se o produto é de celular, troque 1440 e
 900 por 390 e 844, e a proporção por `390 / 844`.
 
+A pessoa também abre a página pelo chat do Armes, num arquivo só de até 2 MB: as três entram embutidas nesta, com fontes e
+imagens, e o link abre cada uma por cima. O quadro só aceita página da mesma pasta, e sem `?` no endereço.
+
 ## Fonte e ícone sem rede
 
 **Fonte.** O que carrega da internet pode faltar na captura e no computador da pessoa. Traga o arquivo para a pasta. O comando

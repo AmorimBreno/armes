@@ -276,13 +276,14 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 | Rota | Resposta |
 |---|---|
 | `GET …/artefatos` | `{ artefatos: [...] }` (resumos, mais recente primeiro) |
+| `POST /api/projects/:id/artefatos` | `{ caminho }` (`artefatos/<pasta>/<arquivo>.html` da pasta do projeto) → o artefato: `{ id, projectId, titulo, versao, origem, tamanho, avisos?... }`. Conteúdo igual ao da versão atual devolve o que já existe, sem versão nova nem evento. Id: o da pasta para `index.html`, `<pasta>-<arquivo>` para os outros. Título: o `<title>`, ou o nome do arquivo. Erros: 400 (caminho ou id inválido), 403 (fora de `artefatos/<pasta>/`, `..`, absoluto, link), 404, 409 (projeto arquivado ou 50 artefatos), 413 (mais de 2 MB, ou mais de 3 s para empacotar), 415 (não é .html). Só em projeto: em `/api/global`, 405. Recurso `artefato-arquivo` em `GET /api/versao` |
 | `GET …/artefatos/:aid` | o resumo + `versoes: [{ versao, criadoEm, tamanho, restauradaDe? }]` |
 | `GET …/artefatos/:aid/conteudo[?v=n]` | `text/html` com `content-security-policy` (CSP do artefato + `sandbox allow-scripts`), `nosniff`, `no-referrer`, `no-store`, `x-armes-artefato-versao` |
 | `POST …/artefatos/:aid/restaurar` | `{ versao }` → `{ artefato }` (versão nova com aquele conteúdo; 409 se já é a atual, 404 se não existe) |
 | `GET …/artefatos/:aid/exportar[?v=n]` | o HTML como anexo (`<id>-v<n>.html`) |
 
 - `GET /api/projects/:id` traz `artefatos` (resumos). Mensagens com artefato trazem `artefato: { id, projectId, titulo, versao, benchId?, chars? }`.
-- Como chegam: ferramenta `apresentar_artefato(caminho, titulo)` nas bancadas que gravam (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chefe e do chat global. O bloco sai do texto e nunca aparece nos `delta`.
+- Como chegam: a pessoa clica no caminho do arquivo no chat (`POST …/artefatos`), ferramenta `apresentar_artefato(caminho, titulo)` nas bancadas que gravam (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chefe e do chat global. O bloco sai do texto e nunca aparece nos `delta`.
 - Erros: 400 (caminho ou HTML inválido), 404, 405, 409 (limite de 50 por projeto, projeto arquivado, restaurar a atual), 413 (acima de 2 MB depois de embutir CSS/JS/imagens/bibliotecas).
 
 ## Biblioteca, uso, saúde e chave

@@ -6,6 +6,7 @@ import { ProjectError, type ProjectManager } from "../projects/manager.js";
  * Rotas dos artefatos HTML (docs/ARTEFATOS.md, docs/API.md "Artefatos"). Todas sob o token do núcleo, como o resto de /api.
  *
  *   GET  /api/projects/:id/artefatos                    lista (resumos)
+ *   POST /api/projects/:id/artefatos                    { caminho } → abre como artefato uma página de artefatos/ (só em projeto)
  *   GET  /api/projects/:id/artefatos/:aid               metadados + versões
  *   GET  /api/projects/:id/artefatos/:aid/conteudo?v=   HTML empacotado (text/html, com a CSP do artefato)
  *   POST /api/projects/:id/artefatos/:aid/restaurar     { versao } → versão nova igual à escolhida
@@ -55,8 +56,9 @@ export async function artefatosApi(o: {
   try {
     art.checarEscopo(escopo);
     if (aid === undefined) {
-      only("GET");
-      json(res, 200, { artefatos: art.lista(escopo) });
+      only("GET", ...(escopo === GLOBAL_ESCOPO ? [] : ["POST"])); // o chat global não tem pasta de projeto
+      if (method === "POST") json(res, 200, art.registrarPagina(escopo, (await o.body()).caminho));
+      else json(res, 200, { artefatos: art.lista(escopo) });
       return true;
     }
     switch (m[3]) {

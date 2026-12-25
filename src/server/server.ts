@@ -320,6 +320,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           "licoes",
           "stocktake",
           "niveis",
+          "artefato-arquivo",
         ],
       });
       return true;

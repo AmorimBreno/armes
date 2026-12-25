@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { extname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import type { ExtraTool } from "../core/session.js";
 import { libDe, ARTEFATO_LIBS } from "./artefatos-libs.js";
 import { ProjectFileError, safeResolve } from "./files.js";
@@ -15,9 +17,12 @@ import { ProjectFileError, safeResolve } from "./files.js";
  *   cru, com o título na linha da cerca, ou JSON `{ titulo, html, id? }`). O núcleo grava o arquivo: o chefe em
  *   `artefatos/<id>/index.html` na pasta do projeto; o global em `<dados>/artefatos-globais/<id>/index.html` (o global
  *   nunca escreve em pasta de projeto).
+ * - Pessoa que clica no caminho no chat: `registrarPagina` abre qualquer `artefatos/<pasta>/<arquivo>.html` (as páginas do
+ *   especialista `designer`), sem ninguém apresentar.
  * - Registrar = validar o caminho (só dentro de `artefatos/<id>/`, as mesmas defesas do `safeResolve`), EMPACOTAR num
  *   arquivo único (CSS/JS/imagens relativos da pasta do artefato e as bibliotecas `armes:lib/<nome>` viram conteúdo
- *   embutido; nada é buscado na rede), conferir os limites e guardar uma VERSÃO nova. Pedir mudança = registrar de novo
+ *   embutido, e o `<iframe>` de página da mesma pasta vira `srcdoc`; nada é buscado na rede), conferir os limites e guardar
+ *   uma VERSÃO nova. Pedir mudança = registrar de novo
  *   o mesmo id = versão nova (o histórico fica; restaurar cria uma versão nova igual à escolhida).
  *
  * Guardado nas tabelas `project_artefatos` e `project_artefato_versoes` do mesmo SQLite dos projetos (escopo = id do
@@ -35,11 +40,15 @@ export const ARTEFATO_LIMITES = {
   porMensagem: 2,
   /** profundidade de @import de CSS local */
   imports: 3,
+  /** tempo para empacotar uma página (o núcleo fica parado enquanto isso; o normal são milissegundos) */
+  prazoMs: 3000,
 } as const;
 
 /** id do artefato: minúsculas, números e hífen (o nome da pasta; sem maiúsculas para não haver dois ids iguais no Windows) */
 export const ARTEFATO_ID = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 export const GLOBAL_ESCOPO = "$global";
+/** `origem` da página aberta pelo caminho do arquivo (registrarPagina): ninguém a apresentou */
+const ORIGEM_ARQUIVO = "arquivo";
 
 /**
  * Política de conteúdo do artefato: scripts e estilos embutidos rodam; nada de rede (connect-src 'none'), de frames,
@@ -67,7 +76,7 @@ export interface Artefato {
   /** id do projeto ou `$global` */
   projectId: string;
   benchId?: string;
-  /** quem apresentou: "chefe", "global" ou o id do agente da bancada */
+  /** quem apresentou: "chefe", "global", o id do agente da bancada ou "arquivo" (a pessoa abriu o arquivo) */
   origem: string;
   versao: number;
   tamanho: number;
@@ -107,6 +116,25 @@ const slug = (t: string) =>
     .replace(/-+$/, "");
 export const idDoTitulo = (t: string) => slug(t) || "artefato";
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
+/** id de página cujo nome natural já é de outra: o mesmo, com um pedaço do hash do caminho no fim (até 48) */
+const idComHash = (id: string, rel: string) => `${id.slice(0, 39).replace(/-+$/, "")}-${createHash("sha256").update(rel).digest("hex").slice(0, 8)}`;
+
+const ENTIDADES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** `<title>` da página (o de um SVG não conta), cortado no limite do título. Vazio se não há. */
+function tituloDaPagina(html: string): string {
+  const semBlocos = html.replace(/<!--[\s\S]*?-->|<(script|style|svg)\b[\s\S]*?<\/\1\s*>/gi, "");
+  return (/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(semBlocos)?.[1] ?? "")
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (tudo, dec?: string, hex?: string, nome?: string) => {
+      if (nome) return ENTIDADES[nome.toLowerCase()] ?? tudo;
+      const n = dec ? Number(dec) : parseInt(hex!, 16);
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : tudo;
+    })
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, ARTEFATO_LIMITES.titulo)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trim();
+}
 
 // ---------------------------------------------------------------- caminhos
 
@@ -163,6 +191,19 @@ function gravarHtml(dir: string, html: string) {
 
 // ---------------------------------------------------------------- empacotar
 
+/**
+ * Roda `fn` com prazo. As buscas do empacotador ficam lentas numa página malfeita de propósito (200 KB de "<iframe " sem
+ * fechar levam 12 s), e o núcleo inteiro pararia junto. O prazo do `vm` interrompe também uma expressão regular no meio.
+ */
+function comPrazo<T>(fn: () => T): T {
+  try {
+    return runInNewContext("fn()", { fn }, { timeout: ARTEFATO_LIMITES.prazoMs }) as T;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException | undefined)?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new ArtefatoErro("a página demora demais para empacotar: confira se há marcação sem fechar (comentário, script, style, aspas)", 413);
+    throw e;
+  }
+}
+
 const MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -189,30 +230,89 @@ const MIME: Record<string, string> = {
 
 const EXTERNA = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 const ignorar = (ref: string) => !ref || /^(data:|blob:|#|about:|javascript:|mailto:)/i.test(ref);
+const FONTE = /^\.\.\/(fontes\/.+\.(?:woff2?|ttf|otf))$/i;
+/** link local para outra página, também quando o JavaScript da página monta o HTML */
+const LINK_DE_PAGINA = /\bhref\s*=\s*\\?["']?(?:\.\/)?[^"'\s<>:?#/\\]+\.html?\b/i;
+const emAtributo = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * Entra no fim da página que tem quadro embutido ou link para outra página local. O artefato é uma página só: seguir
+ * `<a href="a.html">` trocaria o quadro do app por um erro, sem volta. O clique abre a página embutida por cima, em tamanho
+ * real, com "Voltar"; se ela não foi embutida, diz isso. Dentro de um `srcdoc` nenhum link pode navegar, nem `#secao`
+ * (resolve para o endereço de fora, que `frame-src 'none'` bloqueia): a âncora só rola a página.
+ */
+const LINKS = `<script>(function(){
+var dentro=location.protocol==="about:",nome=function(s){try{return decodeURIComponent(s)}catch(e){return s}};
+function abrir(quadro,aviso){
+var casa=document.createElement("armes-pagina"),raiz=casa.attachShadow({mode:"closed"});
+raiz.innerHTML='<style>dialog{box-sizing:border-box;max-width:min(420px,90%);padding:16px;border:1px solid #767676;border-radius:8px;background:#fff;color:#1a1a1a;font:14px/1.5 system-ui}dialog.pagina{width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;border-radius:0}dialog.pagina[open]{display:flex;flex-direction:column}button{align-self:flex-start;padding:6px 14px;font:inherit;color:inherit;background:#fff;border:1px solid #767676;border-radius:6px;cursor:pointer}.pagina button{margin:8px}iframe{flex:1;width:100%;border:0}p{margin:0 0 12px;overflow-wrap:anywhere}</style><dialog><button type="button"></button></dialog>';
+var d=raiz.querySelector("dialog"),b=raiz.querySelector("button"),x=document.createElement(quadro?"iframe":"p");
+if(quadro){x.title=quadro.title||"Página";x.srcdoc=quadro.srcdoc;d.className="pagina";d.append(x)}else{x.textContent=aviso;d.prepend(x)}
+b.textContent=quadro?"Voltar":"Fechar";d.setAttribute("aria-label",quadro?x.title:"Aviso");
+b.onclick=function(){d.close()};d.onclose=function(){casa.remove()};
+document.body.appendChild(casa);d.showModal();
+}
+document.addEventListener("click",function(e){
+var a=e.target.closest&&e.target.closest("a[href]"),h=a&&a.getAttribute("href").trim();
+if(!a||e.defaultPrevented||/^javascript:/i.test(h))return;
+var pagina=/^(?:\\.\\/)?([^\\/\\\\:?#]+\\.html?)(?:[?#]|$)/i.exec(h);
+if(!h||h[0]==="#"){
+if(!dentro)return;
+e.preventDefault();
+var alvo=h&&document.getElementById(nome(h.slice(1)));
+if(alvo)alvo.scrollIntoView();else scrollTo(0,0);
+return;
+}
+if(!pagina&&!dentro)return;
+e.preventDefault();
+var n=pagina&&nome(pagina[1]).toLowerCase(),q=[].find.call(document.querySelectorAll("iframe[data-armes-pagina]"),function(f){return f.dataset.armesPagina.toLowerCase()===n});
+abrir(q,"Este link não abre aqui: "+h+(pagina?". Abra o arquivo pelo chat do projeto.":""));
+});
+})()</script>`;
 
 /**
  * Empacota o HTML de um artefato num arquivo único, sem rede: `<script src>` e `<link rel=stylesheet>` locais ou
- * `armes:lib/<nome>` viram `<script>`/`<style>` embutidos; imagens, mídia e `url()` do CSS locais viram `data:`;
- * `@import` local entra no CSS. Referência externa (http/https, `//`) fica como está e vira AVISO: a CSP do renderizador
+ * `armes:lib/<nome>` viram `<script>`/`<style>` embutidos; imagens, mídia, fontes e `url()` do CSS locais viram `data:`;
+ * `@import` local entra no CSS; `<iframe src="a.html">` da mesma pasta vira `srcdoc`, com a página de dentro empacotada do
+ * mesmo jeito (um nível só: quadro dentro dela não entra, então não há ciclo). O `srcdoc` herda a CSP e o sandbox do
+ * artefato; `frame-src` continua 'none'. Fora da pasta do artefato, só arquivo de fonte em `artefatos/fontes/`, que as
+ * pastas dividem. Referência externa (http/https, `//`) fica como está e vira AVISO: a CSP do renderizador
  * bloqueia, então a página não carrega nada de fora. Biblioteca `armes:lib` desconhecida é erro. Arquivo local que não
  * existe ou está fora da pasta do artefato vira aviso (a referência quebra, nada é lido de fora).
  */
-export function empacotar(dirArtefato: string, html: string): { html: string; avisos: string[] } {
+export function empacotar(dirArtefato: string, html: string, o: { arquivo?: string; dentro?: boolean } = {}): { html: string; avisos: string[] } {
   const avisos = new Set<string>();
   const externas = new Set<string>();
-  const ler = (ref: string): Buffer | undefined => {
-    const limpo = ref.replace(/[?#].*$/, "");
-    let rel = limpo;
+  // cada arquivo ou biblioteca entra inteiro no resultado, uma vez por citação: parar no limite evita montar gigabytes com o mesmo arquivo citado mil vezes
+  let citado = 0;
+  const somar = (n: number) => {
+    citado += n;
+    if (citado > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais depois de embutir os arquivos citados (máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
+  };
+  const conteudoDaLib = (lib: { conteudo: string }) => {
+    somar(lib.conteudo.length);
+    return lib.conteudo;
+  };
+  /** caminho a partir da pasta do artefato; `base` = pasta do CSS que faz a referência (no CSS, relativo é ao próprio CSS) */
+  const relativo = (ref: string, base = ""): string => {
+    let rel = ref.replace(/[?#].*$/, "");
     try {
-      rel = decodeURIComponent(limpo);
+      rel = decodeURIComponent(rel);
     } catch {
       /* fica como veio */
     }
+    return !rel || rel.startsWith("/") ? rel : posix.normalize(posix.join(base, rel));
+  };
+  const ler = (ref: string, base?: string): Buffer | undefined => {
+    const rel = relativo(ref, base);
     try {
-      const { abs } = safeResolve(dirArtefato, rel);
+      const pai = dirname(resolve(dirArtefato));
+      const fonte = basename(pai) === "artefatos" ? FONTE.exec(rel)?.[1] : undefined;
+      const { abs } = fonte ? safeResolve(pai, fonte) : safeResolve(dirArtefato, rel);
       const st = statSync(abs);
       if (!st.isFile()) throw new ProjectFileError("não é arquivo");
       if (st.size > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`arquivo grande demais para embutir: ${rel} (${kb(st.size)})`, 413);
+      somar(st.size);
       return readFileSync(abs);
     } catch (e) {
       if (e instanceof ArtefatoErro) throw e;
@@ -220,13 +320,13 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
       return undefined;
     }
   };
-  const dataUri = (ref: string): string | undefined => {
+  const dataUri = (ref: string, base?: string): string | undefined => {
     const mime = MIME[extname(ref.replace(/[?#].*$/, "")).toLowerCase()];
     if (!mime) {
       avisos.add(`tipo de arquivo não embutido: ${ref.slice(0, 120)}`);
       return undefined;
     }
-    const b = ler(ref);
+    const b = ler(ref, base);
     return b ? `data:${mime};base64,${b.toString("base64")}` : undefined;
   };
   const externa = (ref: string) => {
@@ -234,10 +334,10 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
     return undefined;
   };
 
-  const css = (texto: string, nivel = 0): string => {
+  const css = (texto: string, base = "", nivel = 0): string => {
     let out = texto.replace(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?[^;]*;/gi, (all, _q, ref: string) => {
       const lib = libDe(ref);
-      if (lib) return lib.tipo === "css" ? lib.conteudo : all;
+      if (lib) return lib.tipo === "css" ? conteudoDaLib(lib) : all;
       if (/^armes:/i.test(ref)) throw new ArtefatoErro(`biblioteca desconhecida: ${ref} (há: ${Object.keys(ARTEFATO_LIBS).join(", ")})`);
       if (EXTERNA.test(ref)) return externa(ref) ?? all;
       if (ignorar(ref)) return all;
@@ -245,14 +345,14 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
         avisos.add(`@import aninhado demais: ${ref.slice(0, 120)}`);
         return "";
       }
-      const b = ler(ref);
-      return b ? css(b.toString("utf8"), nivel + 1) : "";
+      const b = ler(ref, base);
+      return b ? css(b.toString("utf8"), posix.dirname(relativo(ref, base)), nivel + 1) : "";
     });
     out = out.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, _q, ref: string) => {
       ref = ref.trim();
       if (ignorar(ref)) return all;
       if (EXTERNA.test(ref)) return externa(ref) ?? all;
-      const d = dataUri(ref);
+      const d = dataUri(ref, base);
       return d ? `url("${d}")` : all;
     });
     return out;
@@ -260,7 +360,35 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
   const semFechamento = (s: string, tag: string) => s.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`);
   const attr = (tag: string, nome: string) => new RegExp(`\\s${nome}\\s*=\\s*(["'])(.*?)\\1`, "i").exec(tag)?.[2];
 
-  let out = html;
+  // <iframe src="a.html"> da mesma pasta (fora de comentário e de script). Escapado, o srcdoc não casa com as trocas de baixo
+  const paginas = new Map<string, string>();
+  let embutido = 0;
+  let out = html.replace(/<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<iframe\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, (tag) => {
+    const src = /^<iframe/i.test(tag) ? attr(tag, "src") : undefined;
+    if (src === undefined || ignorar(src) || attr(tag, "srcdoc") !== undefined) return tag;
+    if (EXTERNA.test(src)) return externa(src) ?? tag;
+    const nome = relativo(src);
+    const fora = (motivo: string) => {
+      avisos.add(`quadro (iframe) não embutido, ${motivo}: ${src.slice(0, 120)}`);
+      return tag;
+    };
+    if (!/^[^/\\]+\.html?$/i.test(nome)) return fora("só página .html da mesma pasta");
+    if (nome.toLowerCase() === o.arquivo?.toLowerCase()) return fora("é a própria página");
+    if (o.dentro) return fora("já está dentro de outro quadro");
+    let doc = paginas.get(nome);
+    if (doc === undefined) {
+      const b = ler(src);
+      if (!b) return tag;
+      const p = empacotar(dirArtefato, b.toString("utf8"), { arquivo: nome, dentro: true });
+      for (const a of p.avisos) avisos.add(`${nome}: ${a}`);
+      doc = emAtributo(p.html);
+      paginas.set(nome, doc);
+    }
+    embutido += doc.length;
+    if (embutido > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais depois de embutir as páginas dos quadros (máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
+    if (/[?#]/.test(src)) avisos.add(`a página do quadro abre sem o que vem depois de "?" ou "#": ${src.slice(0, 120)}`);
+    return tag.replace(/\ssrc\s*=\s*(["']).*?\1/i, () => ` data-armes-pagina="${emAtributo(nome)}" srcdoc="${doc}"`);
+  });
   // <script src="...">...</script>
   out = out.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (all, attrs: string, corpo: string) => {
     const src = attr(attrs, "src");
@@ -269,7 +397,7 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
     const lib = libDe(src);
     if (lib) {
       if (lib.tipo !== "js") throw new ArtefatoErro(`armes:lib/${lib.nome} é CSS: use <link rel="stylesheet">`);
-      return `<script${resto}>${semFechamento(lib.conteudo, "script")}</script>`;
+      return `<script${resto}>${semFechamento(conteudoDaLib(lib), "script")}</script>`;
     }
     if (/^armes:/i.test(src)) throw new ArtefatoErro(`biblioteca desconhecida: ${src} (há: ${Object.keys(ARTEFATO_LIBS).join(", ")})`);
     if (EXTERNA.test(src)) return externa(src) ?? all;
@@ -277,6 +405,8 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
     const b = ler(src);
     return b ? `<script${resto}>${semFechamento(b.toString("utf8"), "script")}${corpo.trim() ? "\n" + corpo : ""}</script>` : all;
   });
+  // <style> embutido: url() e @import locais (antes do <link>: o CSS que vem de arquivo já entra resolvido)
+  out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_all, a: string, corpo: string, z: string) => `${a}${css(corpo)}${z}`);
   // <link rel="stylesheet" href="..."> (e ícones locais)
   out = out.replace(/<link\b[^>]*>/gi, (tag) => {
     const href = attr(tag, "href");
@@ -286,21 +416,19 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
     if (rel.includes("stylesheet")) {
       if (lib) {
         if (lib.tipo !== "css") throw new ArtefatoErro(`armes:lib/${lib.nome} é JavaScript: use <script src>`);
-        return `<style>${semFechamento(lib.conteudo, "style")}</style>`;
+        return `<style>${semFechamento(conteudoDaLib(lib), "style")}</style>`;
       }
       if (/^armes:/i.test(href)) throw new ArtefatoErro(`biblioteca desconhecida: ${href} (há: ${Object.keys(ARTEFATO_LIBS).join(", ")})`);
       if (EXTERNA.test(href)) return externa(href) ?? tag;
       if (ignorar(href)) return tag;
       const b = ler(href);
-      return b ? `<style>${semFechamento(css(b.toString("utf8")), "style")}</style>` : tag;
+      return b ? `<style>${semFechamento(css(b.toString("utf8"), posix.dirname(relativo(href))), "style")}</style>` : tag;
     }
     if (EXTERNA.test(href)) return externa(href) ?? tag;
     if (ignorar(href) || lib) return tag;
     const d = rel.includes("icon") ? dataUri(href) : undefined;
     return d ? tag.replace(href, d) : tag;
   });
-  // <style> embutido: url() e @import locais
-  out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_all, a: string, corpo: string, z: string) => `${a}${css(corpo)}${z}`);
   // src/poster de imagens e mídia
   out = out.replace(/(<(?:img|source|video|audio|track|input|embed)\b[^>]*?\s)(src|poster)(\s*=\s*)(["'])(.*?)\4/gi, (all, a: string, nome: string, eq: string, q: string, ref: string) => {
     if (ignorar(ref)) return all;
@@ -313,6 +441,7 @@ export function empacotar(dirArtefato: string, html: string): { html: string; av
 
   if (externas.size) avisos.add(`referências externas bloqueadas pela política do renderizador (o artefato não acessa a rede): ${[...externas].slice(0, 5).join(", ")}${externas.size > 5 ? "…" : ""}`);
   if (/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/.test(out)) avisos.add("o código tenta acessar a rede (fetch/XMLHttpRequest/WebSocket): no renderizador isso falha (connect-src 'none')");
+  if (o.dentro || paginas.size || LINK_DE_PAGINA.test(out)) out += LINKS;
   return { html: out, avisos: [...avisos] };
 }
 
@@ -496,6 +625,56 @@ export class Artefatos {
   }
 
   /**
+   * Abre como artefato uma página que já está na pasta do projeto (POST .../artefatos): a pessoa clicou no caminho no chat.
+   * `index.html` usa o id da pasta, o mesmo de `apresentar_artefato`; outro arquivo tem id próprio, para `a.html` e
+   * `b.html` não virarem versões um do outro. Conteúdo igual ao da versão atual devolve o que já existe.
+   */
+  registrarPagina(pid: string, caminho: unknown): Artefato {
+    const root = this.p.pastaDoProjeto(pid, true);
+    const c = validarCaminho(root, caminho);
+    // o nome como está no disco: no Windows, A.html e a.html são o mesmo arquivo
+    const arquivo = basename(realpathSync.native(c.abs));
+    const rel = `artefatos/${c.id}/${arquivo}`;
+    const id = arquivo.toLowerCase() === "index.html" ? c.id : this.idDaPagina(pid, root, c.id, rel);
+    return this.gravar(pid, id, undefined, c.dir, c.abs, rel, ORIGEM_ARQUIVO);
+  }
+
+  /** `<pasta>-<arquivo>` (`direcoes-a`). Quem já tem id fica com ele; nome de outra pasta ou de outro arquivo (a_b e a-b) ganha hash. */
+  private idDaPagina(pid: string, root: string, pasta: string, rel: string): string {
+    const meu = this.lista(pid).find((a) => a.id !== pasta && this.fonteAtual(pid, a.id) === rel);
+    if (meu) return meu.id;
+    const id = idDoTitulo(`${pasta}-${basename(rel).replace(/\.html?$/i, "")}`);
+    return this.get(pid, id) || existsSync(join(root, "artefatos", id)) ? idComHash(id, rel) : id;
+  }
+
+  /** arquivo de onde veio a versão atual */
+  private fonteAtual(escopo: string, id: string): string {
+    const r = this.p.db.prepare("SELECT meta FROM project_artefato_versoes WHERE project_id = ? AND artefato_id = ? ORDER BY versao DESC LIMIT 1").get(escopo, id) as { meta: string } | undefined;
+    return r ? (JSON.parse(r.meta) as ArtefatoVersao).fonte : "";
+  }
+
+  /**
+   * O id da pasta é dela. Se uma página aberta antes de a pasta existir já o usa (`direcoes/a.html` como `direcoes-a`, e
+   * agora chega `direcoes-a/index.html`), a página passa para um id com hash, com as versões dela.
+   */
+  private liberarIdDaPasta(escopo: string, id: string, rel: string) {
+    const a = rel.startsWith(`artefatos/${id}/`) ? this.get(escopo, id) : undefined;
+    const fonte = a && this.fonteAtual(escopo, id);
+    if (!a || !fonte || fonte.startsWith(`artefatos/${id}/`)) return;
+    const novo = idComHash(id, fonte);
+    const db = this.p.db;
+    db.exec("BEGIN");
+    try {
+      db.prepare("UPDATE project_artefato_versoes SET artefato_id = ? WHERE project_id = ? AND artefato_id = ?").run(novo, escopo, id);
+      db.prepare("UPDATE project_artefatos SET id = ?, payload = ? WHERE project_id = ? AND id = ?").run(novo, JSON.stringify({ ...a, id: novo }), escopo, id);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  /**
    * Registra um artefato vindo de um bloco ```artefato: o núcleo grava o HTML (`artefatos/<id>/index.html` na pasta do
    * projeto; no escopo global, `<dados>/artefatos-globais/<id>/index.html`) e registra como se fosse da ferramenta.
    * Mesmo título (ou mesmo `id`) de um artefato que já existe = versão nova.
@@ -504,7 +683,8 @@ export class Artefatos {
     const global = escopo === GLOBAL_ESCOPO;
     const root = global ? this.p.pastaGlobal : this.p.pastaDoProjeto(escopo, true);
     const titulo = this.titulo(b.titulo);
-    const ex = this.lista(escopo).find((a) => a.titulo === titulo);
+    // página que só foi aberta não conta: título igual ao dela gravaria por cima do arquivo de outro
+    const ex = this.lista(escopo).find((a) => a.titulo === titulo && a.origem !== ORIGEM_ARQUIVO);
     const id = b.id ?? ex?.id ?? idDoTitulo(titulo);
     if (!ARTEFATO_ID.test(id)) throw new ArtefatoErro("id do artefato inválido");
     this.checarLimite(escopo, id);
@@ -540,15 +720,25 @@ export class Artefatos {
     if (n >= ARTEFATO_LIMITES.porProjeto) throw new ArtefatoErro(`limite de ${ARTEFATO_LIMITES.porProjeto} artefatos atingido: atualize um que já existe (mesmo id)`, 409);
   }
 
-  private gravar(escopo: string, id: string, titulo: string, dir: string, abs: string, rel: string, origem: string, benchId?: string): Artefato {
+  /** Sem `titulo` é a página aberta pelo arquivo: o título sai dela, e conteúdo igual ao atual não vira versão. */
+  private gravar(escopo: string, id: string, titulo: string | undefined, dir: string, abs: string, rel: string, origem: string, benchId?: string): Artefato {
     this.checarLimite(escopo, id);
     const st = statSync(abs);
     if (st.size > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais (${kb(st.size)}; máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
     const bruto = readFileSync(abs, "utf8");
-    const pac = empacotar(dir, bruto);
+    const pac = comPrazo(() => ({ ...empacotar(dir, bruto, { arquivo: basename(rel) }), titulo: titulo ?? tituloDaPagina(bruto) }));
     const tamanho = Buffer.byteLength(pac.html, "utf8");
     if (tamanho > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais depois de embutir CSS/JS/imagens (${kb(tamanho)}; máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
+    this.liberarIdDaPasta(escopo, id, rel);
     const prev = this.get(escopo, id);
+    if (!prev) this.checarLimite(escopo, id);
+    if (titulo === undefined) {
+      if (prev && this.conteudo(escopo, id).html === pac.html) return prev;
+      // este arquivo já foi apresentado por um agente: o título e a autoria que ele deu ficam
+      const deAgente = prev && prev.origem !== ORIGEM_ARQUIVO && this.fonteAtual(escopo, id) === rel;
+      titulo = deAgente ? prev.titulo : pac.titulo || basename(rel).slice(0, ARTEFATO_LIMITES.titulo);
+      if (deAgente) origem = prev.origem;
+    }
     const t = this.p.now();
     const base: Artefato = prev
       ? { ...prev, titulo, origem, ...(benchId ? { benchId } : {}) }

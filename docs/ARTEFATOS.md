@@ -15,6 +15,7 @@ Código:
 | Agente principal de uma bancada (com permissão de gravar) | grava `artefatos/<id>/index.html` (CSS, JS e imagens podem ficar na mesma pasta) e chama a ferramenta `apresentar_artefato(caminho, titulo)` | pasta do projeto, `artefatos/<id>/` (o caminho `artefatos/**` entra nos `writePaths` do workflow da bancada) |
 | Chefe do projeto | escreve um bloco ` ```artefato Título ` com o HTML completo na resposta | o núcleo grava `artefatos/<id>/index.html` na pasta do projeto |
 | Chat global | o mesmo bloco | `<dados>/artefatos-globais/<id>/` (não toca pasta de projeto) |
+| Especialista `designer` do chat simples | grava `artefatos/<pasta>/<arquivo>.html` e cita o caminho; a página abre quando a pessoa clica nele | pasta do projeto (veja "Abrir pelo caminho") |
 
 O bloco aceita duas formas:
 - HTML cru, com o título na linha da cerca.
@@ -25,6 +26,14 @@ Até 2 artefatos por resposta. O bloco sai do texto da mensagem, e os `delta` ao
 **Versão nova:** apresentar de novo com o mesmo título (o id sai do título) ou com o mesmo `id`/caminho cria uma versão nova do mesmo artefato.
 
 **Restaurar** uma versão antiga cria uma versão nova com aquele conteúdo (`restauradaDe`) e não mexe na pasta.
+
+### Abrir pelo caminho
+
+`POST /api/projects/:id/artefatos { caminho }` registra uma página que já está em `artefatos/<pasta>/<arquivo>.html` e devolve o artefato. A tela usa isso ao clicar no arquivo no chat, se `/api/versao` tem o recurso `artefato-arquivo`. Não existe no chat global.
+
+- **Id:** `index.html` fica com o id da pasta (`direcoes`), o mesmo de `apresentar_artefato`. Outro arquivo tem id próprio, `<pasta>-<arquivo>` (`direcoes-a`), para `a.html` e `b.html` não virarem versões um do outro. Se esse id já é de outra pasta ou de outro arquivo, ganha 8 letras do hash do caminho no fim. Se a pasta com esse nome só aparece depois, o id passa a ser dela, e a página leva as versões para o id com hash.
+- **Título:** o `<title>` da página, ou o nome do arquivo. Página que um agente apresentou mantém o título e a autoria que ele deu.
+- **Versão:** só se o conteúdo empacotado mudou. `apresentar_artefato` continua criando versão a cada chamada, com o id da pasta para qualquer arquivo dela.
 
 ## Bibliotecas embutidas (sem rede)
 
@@ -38,10 +47,22 @@ Referenciadas por `armes:lib/<nome>` em `<link href>` ou `<script src>`. O empac
 
 Ao registrar, o núcleo embute no próprio HTML:
 - o CSS e o JS locais (caminho relativo dentro da pasta do artefato);
-- as imagens locais, como `data:`;
+- as imagens e as fontes locais (`url()` de `@font-face`, relativa ao CSS que a cita), como `data:`;
+- a página de um `<iframe src="a.html">` da mesma pasta, como `srcdoc`, empacotada do mesmo jeito;
 - as bibliotecas `armes:lib/*`.
 
 Nada é buscado na rede. Uma referência externa (`http:`, `https:`, `//`, CDN) fica como está e vira um **aviso** guardado no artefato: dentro do app ela não carrega.
+
+**Quadros.** É um nível só: o `<iframe>` de dentro da página embutida não entra, e uma página não embute a si mesma. Quadro de subpasta, de outra pasta ou aninhado vira aviso. A página embutida abre sem o que vem depois de `?` ou `#` no endereço, também com aviso.
+
+**Links.** O artefato é uma página só: seguir `<a href="a.html">` trocaria o quadro por "Artefato não encontrado", sem volta. Por isso, na página que tem quadro embutido ou link para outra página local, o empacotador põe um script no fim que trata o clique:
+- link para uma página embutida: ela abre por cima, em tamanho real, com "Voltar" (ou Esc);
+- link para outra página local: um aviso diz para abrir o arquivo pelo chat;
+- dentro da página embutida, `#secao` só rola (no `srcdoc`, a âncora aponta para o endereço de fora e o Chromium a bloquearia), e qualquer outro link mostra o aviso.
+
+O script não trata `location.href = "a.html"` feito pela própria página.
+
+**Fontes.** Além da pasta do artefato, só `artefatos/fontes/` pode ser lida (`../fontes/x.woff2`), e só arquivo `.woff2`, `.woff`, `.ttf` ou `.otf`: é a pasta que as telas do `designer` dividem.
 
 Os caminhos passam pela mesma checagem do `safeResolve`: nada fora da pasta do projeto, sem `..`, sem junção ou link simbólico para fora e sem hardlink. Só são aceitos arquivos `.html`.
 
@@ -49,7 +70,9 @@ Os caminhos passam pela mesma checagem do `safeResolve`: nada fora da pasta do p
 
 | Limite | Valor |
 |---|---|
-| Tamanho depois de empacotar | 2 MB (413) |
+| Tamanho depois de empacotar, com as páginas dos quadros | 2 MB (413) |
+| Soma dos arquivos e bibliotecas citados, contando cada citação | 2 MB (413), conferida durante a leitura: o mesmo arquivo citado mil vezes não enche a memória |
+| Tempo para empacotar | 3 s (413): marcação malfeita de propósito não trava o núcleo |
 | HTML num bloco da resposta | 256 KB |
 | Artefatos por projeto (e no global) | 50 (409; atualizar um que existe continua valendo) |
 | Versões guardadas por artefato | 30 (as mais antigas saem) |
@@ -66,6 +89,7 @@ Projeto arquivado não recebe artefato novo (409).
   `default-src 'none'; script-src 'unsafe-inline' armes-artefato:; style-src 'unsafe-inline'; img-src data: blob: armes-artefato:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 
   Sem rede: `fetch`, XHR, WebSocket, imagens e fontes externas e formulários são barrados.
+- `frame-src 'none'` continua: nenhum quadro carrega endereço. O `srcdoc` não é um pedido de endereço, então abre, e herda a CSP e o sandbox do artefato: origem opaca, sem rede e sem armazenamento, e sem alcançar nem a página que o contém.
 - A CSP da página principal ganhou `frame-src armes-artefato:`. Ela só enquadra esse protocolo, e os pedidos de permissão vindos desses quadros são negados.
 - **Única conversa** com o artefato: o protocolo injeta uma ponte que manda `postMessage({ armesArtefato: 1, tipo: "altura", altura })`. O pai só aceita essa mensagem de um iframe que ele mesmo montou (confere pelo `contentWindow`).
 - **Abrir no navegador**: mostra um aviso, grava uma cópia temporária com a CSP numa `<meta>` e abre com o navegador padrão.
@@ -73,7 +97,11 @@ Projeto arquivado não recebe artefato novo (409).
 - Fora do app de desktop (página aberta direto no navegador), o artefato não é renderizado e aparece um aviso.
 - O teste `test/artefatos.test.ts` confere que a CSP do protocolo é idêntica à do núcleo e que o front não usa `allow-same-origin`.
 
-**Prova no Electron de verdade** (`node desktop/tools/smoke.mjs`, em modo demo e sem chaves): o chefe demo apresenta um bloco de teste e o iframe abre na aba. O resultado medido de dentro do quadro foi `{"script":true,"origin":"null","parent":false,"storage":false,"csp":["connect-src"],"fetch":"bloqueado"}`.
+**Prova no Electron de verdade** (`node desktop/tools/smoke.mjs --artefatos`, em modo demo e sem chaves; com `ARMES_OFFSCREEN=1` não abre janela): o chefe demo apresenta um bloco de teste e o iframe abre na aba. O resultado medido de dentro do quadro foi `{"script":true,"origin":"null","parent":false,"storage":false,"csp":["connect-src"],"fetch":"bloqueado"}`.
+
+A mesma prova abre uma página de comparar pelo caminho e mede de dentro do `srcdoc` (Electron 45.3.1): `{"url":"about:srcdoc","origin":"null","csp":["connect-src","img-src"],"parent":false,"top":false,"storage":false,"idb":false,"fetch":"bloqueado","fonte":1,"clipboard":"bloqueado"}`. `fonte: 1` é o woff2 de `artefatos/fontes/` carregado.
+
+Depois, uma página hostil e outra igual embutida nela em `srcdoc` tentam sair por todo caminho conhecido, para um servidor local que conta o que chega: `fetch`, XHR, beacon, WebSocket, SSE, imagem, CSS, fonte, script, `import()`, worker, `<link>` de todo tipo, mídia, `object`, formulário, janela, `ping`, navegação do quadro e da página do app, `meta refresh`, WebRTC, armazenamento e quadros aninhados com `allow-same-origin`. Só o WebRTC passa (veja "Lacunas conhecidas"), e por isso a prova termina com uma falha. Os caminhos de arquivo (`..`, junção, link físico, codificado) e as páginas enormes estão em `test/artefatos.test.ts`.
 
 ## Rotas
 
@@ -82,6 +110,7 @@ Iguais para `/api/projects/:id/artefatos…` e `/api/global/artefatos…`. Todas
 | Rota | O que faz |
 |---|---|
 | `GET …/artefatos` | lista (resumos, o mais recente primeiro) |
+| `POST /api/projects/:id/artefatos` | `{ caminho }` abre como artefato uma página de `artefatos/` (só em projeto; no global, 405) |
 | `GET …/artefatos/:aid` | detalhe com `versoes` |
 | `GET …/artefatos/:aid/conteudo[?v=n]` | o HTML, com CSP e `sandbox allow-scripts`, `nosniff`, `no-store` e `x-armes-artefato-versao` |
 | `POST …/artefatos/:aid/restaurar` | `{ versao }` cria uma versão nova com aquele conteúdo (409 se já é a atual) |
@@ -115,5 +144,7 @@ Se a mensagem já traz um bloco ` ```artefato `, o demo o apresenta como veio. �
 
 ## Lacunas conhecidas
 
+- **WebRTC sai do isolamento.** A CSP não cobre `RTCPeerConnection`: um artefato, com ou sem quadro, consegue mandar pacotes a um servidor STUN ou TURN, com texto escolhido por ele no nome de usuário. O Chromium do Electron 45 não conhece a diretiva `webrtc 'block'`. O conserto é no app de desktop: `nodeIntegrationInSubFrames: true` na janela e, no preload, apagar `RTCPeerConnection` nos quadros antes dos scripts da página.
 - Apagar um projeto (`ProjectStore.deleteProject`) não apaga as linhas de `project_artefatos` e de `project_artefato_versoes`.
+- Cada página aberta pelo caminho conta nos 50 artefatos do projeto, e não há como apagar um artefato.
 - Peças de artefato só nascem para artefatos novos: os que já existiam ao abrir o quadro não viram peça sozinhos.

@@ -8,7 +8,7 @@ import { loadConfig, ROOT } from "../src/core/config.js";
 import { loadGraphFile } from "../src/core/graph/load.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
-import { ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, extrairArtefatos, semArtefatoAoVivo, validarCaminho } from "../src/projects/artefatos.js";
+import { ARTEFATO_ID, ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, extrairArtefatos, semArtefatoAoVivo, validarCaminho } from "../src/projects/artefatos.js";
 import { dadosDoContexto, pedeArtefato } from "../src/projects/artefatos-demo.js";
 import { ProjectFileError } from "../src/projects/files.js";
 import { ProjectManager } from "../src/projects/manager.js";
@@ -239,6 +239,209 @@ test("limites: 2 MB depois de empacotar (413), 50 artefatos por projeto (409, at
   assert.equal(vs[0].versao, ARTEFATO_LIMITES.versoes + 4);
 });
 
+// ---------------------------------------------------------------- páginas do designer (quadros, links e fontes)
+
+const desescapar = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const quadros = (html: string) => [...html.matchAll(/<iframe data-armes-pagina="([^"]*)" srcdoc="([^"]*)"/g)].map((m) => ({ nome: m[1], doc: desescapar(m[2]) }));
+const temLinks = (html: string) => html.includes('createElement("armes-pagina")');
+
+test("empacotar: iframe de página da mesma pasta vira srcdoc, com o CSS, o JS e as imagens dela; o resto fica de fora com aviso", () => {
+  const d = tmp();
+  put(d, "a.css", 'body{background:url("fundo.png")}');
+  put(d, "fundo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  put(d, "conteudo.js", 'window.conteudo = { t: "aspas \\" e \'simples\' & </script>" };');
+  put(d, "a.html", `<!doctype html><title>A</title><link rel="stylesheet" href="a.css"><p title='x'>1 &lt; 2 &amp;amp; "3"</p><script src="conteudo.js"></script>`);
+  put(d, "b.html", '<iframe src="a.html"></iframe><iframe src="index.html"></iframe><p>B</p>');
+  put(d, "sub/c.html", "<p>C</p>");
+  const r = empacotar(
+    d,
+    `<!doctype html><h1>Três</h1><iframe src="a.html" title="Direção A"></iframe><iframe title='1 > 0' src='./b.html?estado=vazio'></iframe>
+<iframe src="index.html"></iframe><iframe src="sub/c.html"></iframe><iframe src="../fora.html"></iframe><iframe src="nao-existe.html"></iframe><iframe src="https://exemplo.com/x.html"></iframe>
+<!-- <iframe src="a.html"></iframe> --><iframe srcdoc="<p>meu</p>" src="a.html"></iframe><script>const t = '<iframe src="a.html"></iframe>';</script>`,
+    { arquivo: "index.html" },
+  );
+  const q = quadros(r.html.replace(` title='1 > 0'`, ""));
+  assert.deepEqual(q.map((x) => x.nome), ["a.html", "b.html"], "só os dois da mesma pasta, fora de comentário e de script");
+  const dentro = empacotar(d, readFileSync(join(d, "a.html"), "utf8"), { arquivo: "a.html", dentro: true }).html;
+  assert.equal(q[0].doc, dentro, "o srcdoc, sem o escape, é a página empacotada do mesmo jeito");
+  assert.match(q[0].doc, /url\("data:image\/png;base64,iVBORw==?"\)/);
+  assert.match(q[0].doc, /<script>window\.conteudo = \{ t: "aspas \\" e 'simples' & <\\\/script>" \};<\/script>/);
+  assert.match(r.html, /<iframe data-armes-pagina="a\.html" srcdoc="[^"]*" title="Direção A"><\/iframe>/, "os outros atributos ficam");
+  assert.match(q[1].doc, /<iframe src="a\.html"><\/iframe><iframe src="index\.html"><\/iframe><p>B<\/p>/, "um nível só: quadro dentro de quadro não entra, então não há ciclo");
+  assert.match(r.html, /<!-- <iframe src="a\.html"><\/iframe> -->/);
+  assert.match(r.html, /<iframe srcdoc="<p>meu<\/p>" src="a\.html">/);
+  const av = r.avisos.join("\n");
+  for (const re of [/é a própria página: index\.html/, /só página \.html da mesma pasta: sub\/c\.html/, /só página \.html da mesma pasta: \.\.\/fora\.html/, /não embutida.*nao-existe\.html/, /externas bloqueadas.*exemplo\.com\/x\.html/, /b\.html: quadro \(iframe\) não embutido, já está dentro de outro quadro: a\.html/, /sem o que vem depois de "\?" ou "#": \.\/b\.html\?estado=vazio/]) assert.match(av, re);
+  // três quadros que cabem um a um e não cabem juntos
+  put(d, "grande.html", "x".repeat(800_000));
+  assert.throws(() => empacotar(d, '<iframe src="grande.html"></iframe>'.repeat(3)), (e: any) => e.status === 413 && /quadros/.test(e.message));
+});
+
+test("empacotar: link para outra página local ganha o tratamento do clique; página sem link nem quadro sai como antes", () => {
+  const d = tmp();
+  put(d, "a.html", "<p>A</p>");
+  for (const h of ['<a href="a.html">A</a>', "<a href='./a.html#x'>A</a>", "<script>document.body.innerHTML = '<a href=\"tela.html\">T</a>'</script>", '<iframe src="a.html"></iframe>']) assert.ok(temLinks(empacotar(d, h).html), h);
+  for (const h of ['<a href="#fim">Fim</a>', '<a href="https://exemplo.com/a.html">fora</a>', "<p>a.html</p>"]) assert.equal(empacotar(d, h).html, h);
+  assert.ok(temLinks(empacotar(d, "<p>A</p>", { dentro: true }).html), "dentro de um srcdoc até #ancora navegaria: sempre entra");
+  const js = /<script>([\s\S]*)<\/script>$/.exec(empacotar(d, '<a href="a.html">A</a>').html)![1];
+  assert.doesNotThrow(() => new Function(js), "o script embutido é JavaScript válido");
+  assert.ok(!js.includes("</script"));
+});
+
+test("empacotar: fonte local do CSS vira data:, da pasta do artefato ou de artefatos/fontes/, e nada mais sai da pasta", () => {
+  const root = tmp(), d = join(root, "artefatos", "direcoes"), woff = Buffer.from("wOF2prova");
+  put(root, "artefatos/fontes/public.woff2", woff);
+  put(root, "artefatos/fontes/segredo.txt", "segredo");
+  put(root, "artefatos/outra/x.woff2", woff);
+  put(root, "artefatos/direcoes/fontes/local.woff2", woff);
+  put(root, "artefatos/direcoes/css/base.css", '@font-face{font-family:L;src:url("../fontes/local.woff2") format("woff2")}');
+  put(root, "artefatos/direcoes/a.css", '@import "css/base.css";@font-face{font-family:P;src:url(../fontes/public.woff2) format("woff2")}');
+  const uri = `url\\("data:font/woff2;base64,${woff.toString("base64")}"\\) format\\("woff2"\\)`;
+  const r = empacotar(d, '<link rel="stylesheet" href="a.css">');
+  assert.match(r.html, new RegExp(`font-family:L;src:${uri}`), "relativo é ao CSS que cita, não à página");
+  assert.match(r.html, new RegExp(`font-family:P;src:${uri}`), "a pasta de fontes é dividida entre as pastas de artefatos/");
+  assert.deepEqual(r.avisos, []);
+  for (const ref of ["../fontes/segredo.txt", "../outra/x.woff2", "../../artefatos/fontes/public.woff2", "../fontes/../outra/x.woff2", "../fontes/..\\..\\x.woff2"]) {
+    const f = empacotar(d, `<style>@font-face{src:url("${ref}")}</style>`);
+    assert.ok(!f.html.includes("data:") && f.avisos.some((a) => /não embutida/.test(a)), ref);
+  }
+  const solta = tmp();
+  put(solta, "fontes/public.woff2", woff);
+  assert.ok(!empacotar(join(solta, "x"), '<style>a{src:url("../fontes/public.woff2")}</style>').html.includes("data:"), "só vale dentro de artefatos/ (o chat global não tem essa pasta)");
+  put(root, "artefatos/fontes/enorme.woff2", Buffer.alloc(ARTEFATO_LIMITES.bytes + 1));
+  assert.throws(() => empacotar(d, '<style>a{src:url("../fontes/enorme.woff2")}</style>'), (e: any) => e.status === 413);
+});
+
+test("abrir página pelo caminho: id próprio por arquivo, título da página, conteúdo igual não cria versão, e a ferramenta segue como era", async () => {
+  const { m } = setup();
+  const p = m.create({ name: "Direções", kind: "web" });
+  const root = m.dirOf({ slug: p.slug } as any);
+  const abrir = (c: string) => m.artefatos.registrarPagina(p.id, `artefatos/${c}`);
+  const id = (c: string) => abrir(c).id;
+  const ev: any[] = [];
+  m.subscribe(p.id, (e) => ev.push(e));
+  put(root, "artefatos/direcoes/index.html", '<!doctype html><!-- <title>não</title> --><title>\n Três  direções &amp; uma &#233;poca </title><iframe src="a.html"></iframe>');
+  put(root, "artefatos/direcoes/a.html", "<svg><title>ícone</title></svg><p>A</p>");
+  put(root, "artefatos/direcoes/b.html", `<title>${"b".repeat(200)}</title>`);
+  const i1 = abrir("direcoes/index.html");
+  assert.deepEqual([i1.id, i1.titulo, i1.versao, i1.projectId, i1.origem], ["direcoes", "Três direções & uma época", 1, p.id, "arquivo"]);
+  const a1 = abrir("direcoes/a.html");
+  assert.deepEqual([a1.id, a1.titulo, a1.versao], ["direcoes-a", "a.html", 1], "sem <title> (o do SVG não conta) vale o nome do arquivo");
+  const b1 = abrir("direcoes/b.html");
+  assert.deepEqual([b1.id, b1.titulo.length, b1.versao], ["direcoes-b", ARTEFATO_LIMITES.titulo, 1]);
+  // de novo, sem mudança: o mesmo artefato, sem versão nem evento
+  const antes = ev.filter((e) => e.type === "artefato").length;
+  assert.equal(antes, 3);
+  assert.deepEqual([abrir("direcoes/index.html"), abrir("direcoes/a.html")], [i1, a1]);
+  assert.equal(ev.filter((e) => e.type === "artefato").length, antes);
+  // a página de dentro mudou: versão nova dela e da que a embute
+  put(root, "artefatos/direcoes/a.html", "<title>Tampa</title><p>A2</p>");
+  assert.deepEqual([abrir("direcoes/a.html").versao, abrir("direcoes/a.html").titulo, abrir("direcoes/index.html").versao, abrir("direcoes/b.html").versao], [2, "Tampa", 2, 1]);
+
+  // ids que bateriam com os de outra pasta ou de outro arquivo
+  put(root, "artefatos/telas-lista/index.html", "<p>pasta</p>");
+  put(root, "artefatos/telas/lista.html", "<p>arquivo</p>");
+  assert.match(id("telas/lista.html"), /^telas-lista-[0-9a-f]{8}$/, "a pasta telas-lista já existe, mesmo sem ter sido aberta");
+  assert.equal(id("telas-lista/index.html"), "telas-lista");
+  put(root, "artefatos/telas/a-b.html", "<p>1</p>");
+  put(root, "artefatos/telas/a_b.html", "<p>2</p>");
+  put(root, `artefatos/telas/${"n".repeat(80)}.html`, "<p>3</p>");
+  put(root, "artefatos/telas/日本.html", "<p>4</p>");
+  const ids = ["telas/a-b.html", "telas/a_b.html", `telas/${"n".repeat(80)}.html`, "telas/日本.html", "telas/lista.html"].map(id);
+  assert.equal(new Set([...ids, "telas"]).size, 6, ids.join(" "));
+  for (const x of ids) assert.match(x, ARTEFATO_ID);
+  assert.deepEqual(["telas/a-b.html", "telas/a_b.html"].map(id), ids.slice(0, 2), "o id não muda quando se abre de novo");
+  // a pasta chega depois da página: o id é da pasta, e a página leva as versões dela para outro
+  put(root, "artefatos/direcoes-a/index.html", "<p>pasta nova</p>");
+  const tool = ferramenta(m, p.id, "api");
+  assert.match(await tool.run({ caminho: "artefatos/direcoes-a/index.html", titulo: "Pasta nova" }, ctx), /^ok: .*id direcoes-a, versão 1/);
+  const mudou = abrir("direcoes/a.html");
+  assert.match(mudou.id, /^direcoes-a-[0-9a-f]{8}$/);
+  assert.deepEqual([mudou.versao, m.artefatos.versoes(p.id, mudou.id).length, m.artefatos.versoes(p.id, "direcoes-a").length], [2, 2, 1]);
+
+  // apresentar_artefato: o id continua sendo o da pasta, e chamar de novo cria versão mesmo com conteúdo igual
+  put(root, "artefatos/painel/outra.html", "<title>Da página</title><p>x</p>");
+  assert.match(await tool.run({ caminho: "artefatos/painel/outra.html", titulo: "Da bancada" }, ctx), /id painel, versão 1/);
+  assert.match(await tool.run({ caminho: "artefatos/painel/outra.html", titulo: "Da bancada" }, ctx), /id painel, versão 2/);
+  assert.equal(id("painel/outra.html"), "painel-outra");
+  // o que um agente apresentou guarda o título e a autoria quando a pessoa abre o arquivo mudado
+  put(root, "artefatos/vendas/index.html", "<title>Da página</title><p>1</p>");
+  await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas" }, ctx);
+  assert.equal(abrir("vendas/index.html").versao, 1);
+  put(root, "artefatos/vendas/index.html", "<title>Da página</title><p>2</p>");
+  const v = abrir("vendas/index.html");
+  assert.deepEqual([v.titulo, v.versao, v.origem, v.benchId], ["Vendas", 2, "api-1", "api"]);
+});
+
+// ---------------------------------------------------------------- tentativas de furar (as de rede e armazenamento, no Electron: desktop/tools/smoke.mjs --artefatos)
+
+test("furar: caminho com .., absoluto, codificado, fluxo NTFS, junção e link físico não leem nada de fora, nem pela rota nem por quadro, script, CSS ou imagem", () => {
+  const { m, dir } = setup();
+  const p = m.create({ name: "Furar", kind: "web" });
+  const root = m.dirOf({ slug: p.slug } as any), d = join(root, "artefatos", "x"), fora = join(dir, "fora");
+  const SEGREDO = "SEGREDO-DE-FORA", b64 = Buffer.from(SEGREDO).toString("base64");
+  for (const n of ["s.html", "s.js", "s.css", "s.png", "s.woff2"]) {
+    put(fora, n, SEGREDO);
+    put(root, n, SEGREDO);
+    put(root, `artefatos/y/${n}`, SEGREDO);
+  }
+  put(root, "artefatos/x/ok.html", "<p>ok</p>");
+  symlinkSync(fora, join(d, "junta"), "junction");
+  symlinkSync(fora, join(root, "artefatos", "fontes"), "junction");
+  symlinkSync(fora, join(root, "artefatos", "z"), "junction");
+  for (const n of ["html", "js", "css", "png", "woff2"]) linkSync(join(fora, `s.${n}`), join(d, `duro.${n}`));
+
+  for (const c of ["artefatos/x/duro.html", "artefatos/z/s.html", "artefatos/x/junta/s.html", "artefatos/x/../y/s.html", "artefatos\\x\\..\\..\\s.html", "artefatos/x/..%2f..%2fs.html", "artefatos/x/%2e%2e/s.html", join(fora, "s.html"), `file:///${fora}/s.html`, "\\\\servidor\\pasta\\s.html", "//servidor/pasta/s.html", "artefatos/x/ok.html::$DATA", "artefatos/x/ok.html\0.html", "artefatos/x", "artefatos//x/./nada.html"])
+    assert.throws(() => m.artefatos.registrarPagina(p.id, c), (e: any) => e instanceof ProjectFileError && [400, 403, 404, 415].includes(e.status), c);
+  assert.equal(m.artefatos.lista(p.id).length, 0, "nada recusado ficou registrado");
+
+  const bases = ["../../s", "../y/s", "junta/s", "duro", "../fontes/s", "..%2f..%2fs", "%2e%2e/%2e%2e/s", "..\\..\\s", "ok.html/../../../s", "&#46;&#46;/&#46;&#46;/s", `${fora.replace(/\\/g, "/")}/s`, `file:///${fora.replace(/\\/g, "/")}/s`, `file:${fora.replace(/\\/g, "/")}/s`, "//servidor/pasta/s", "\\\\servidor\\pasta\\s"];
+  const refs = (b: string) => `<iframe src="${b}.html"></iframe><script src="${b}.js"></script><link rel="stylesheet" href="${b}.css"><link rel="icon" href="${b}.png"><img src="${b}.png"><style>@import "${b}.css";@font-face{src:url("${b}.woff2")}</style><p style="background:url('${b}.png')"></p>`;
+  for (const b of bases) {
+    // direto na página e dentro da página de um quadro
+    put(root, "artefatos/x/dentro.html", refs(b));
+    const r = empacotar(d, refs(b) + '<iframe src="dentro.html"></iframe>', { arquivo: "index.html" });
+    assert.ok(!r.html.includes(SEGREDO) && !r.html.includes(b64), b);
+    assert.deepEqual(quadros(r.html).map((x) => x.nome), ["dentro.html"], b);
+    assert.ok(r.avisos.length >= 2, `${b}: a recusa vira aviso`);
+  }
+});
+
+test("furar: a página embutida não escapa do srcdoc, nem pelo texto nem pelo nome do arquivo", () => {
+  const d = tmp();
+  put(d, "a.html", `"></iframe><script>FUGA()</script><img onerror='FUGA()'>&quot;&gt;<iframe srcdoc="x">$& $1 $\``);
+  put(d, "o'b & c.html", "<p>x</p>");
+  const r = empacotar(d, `<iframe src="a.html"></iframe><iframe src="o'b%20&%20c.html"></iframe><p>fim</p>`).html;
+  const [a, b] = quadros(r);
+  assert.ok(a.doc.startsWith(readFileSync(join(d, "a.html"), "utf8")), "o conteúdo volta inteiro ao desfazer o escape, sem $& nem $1 trocados");
+  assert.equal(b.nome, "o&#39;b &amp; c.html");
+  const casca = r.replace(/ srcdoc="[^"]*"/g, "");
+  assert.ok(casca.startsWith('<iframe data-armes-pagina="a.html"></iframe><iframe data-armes-pagina="o&#39;b &amp; c.html"></iframe><p>fim</p><script>'));
+  assert.ok(!casca.includes("FUGA"));
+});
+
+test("furar: página enorme ou malfeita de propósito é recusada depressa (413), sem travar o núcleo nem deixar registro", () => {
+  const { m } = setup();
+  const p = m.create({ name: "Enorme", kind: "web" });
+  const root = m.dirOf({ slug: p.slug } as any);
+  put(root, "artefatos/x/g.png", Buffer.alloc(1_500_000, 1));
+  put(root, "artefatos/x/g.js", "x".repeat(1_500_000));
+  put(root, "artefatos/x/g.css", "x".repeat(1_500_000));
+  put(root, "artefatos/x/g.html", "x".repeat(1_500_000));
+  const lento = "<iframe ".repeat(250_000);
+  // sem o limite por citação, 3000 vezes o mesmo arquivo eram gigabytes na memória; sem o prazo, "lento" levava minutos com o núcleo parado
+  for (const [nome, html] of Object.entries({ imagens: '<img src="g.png">'.repeat(3000), scripts: '<script src="g.js"></script>'.repeat(3000), estilos: '<link rel="stylesheet" href="g.css">'.repeat(3000), quadros: '<iframe src="g.html"></iframe>'.repeat(3000), bibliotecas: '<script src="armes:lib/graficos.js"></script>'.repeat(30_000), importados: `<style>${'@import "g.css";'.repeat(3000)}</style>`, lento, titulo: "<title".repeat(300_000) })) {
+    put(root, `artefatos/x/${nome}.html`, html);
+    const t0 = Date.now();
+    assert.throws(() => m.artefatos.registrarPagina(p.id, `artefatos/x/${nome}.html`), (e: any) => e.status === 413, nome);
+    assert.ok(Date.now() - t0 < ARTEFATO_LIMITES.prazoMs + 3000, `${nome}: ${Date.now() - t0} ms`);
+  }
+  assert.equal(m.artefatos.lista(p.id).length, 0);
+  // no limite do tamanho, mas bem formada, abre
+  put(root, "artefatos/x/cheia.html", `<title>Cheia</title>${"<p class='a'>texto</p>".repeat(80_000)}`);
+  assert.equal(m.artefatos.registrarPagina(p.id, "artefatos/x/cheia.html").titulo, "Cheia");
+});
+
 // ---------------------------------------------------------------- chefe e global no modo demo
 
 test("modo demo: 'painel' no chat do projeto vira artefato (arquivo na pasta do projeto); no global vai para a pasta de dados e não toca projeto", async () => {
@@ -370,6 +573,24 @@ test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, 
       .filter((e) => e.type === "artefato");
     assert.deepEqual(evs.map((e) => e.artefato.versao), [1, 2, 3]);
     assert.ok(evs.every((e) => e.projectId === p.id && e.artefato.id === "tab"));
+
+    // abrir uma página pelo caminho (o que a tela faz ao clicar num arquivo de artefatos/ no chat)
+    assert.ok((await call("GET", "/api/versao")).json.recursos.includes("artefato-arquivo"));
+    put(root, "artefatos/direcoes/a.html", "<!doctype html><title>Direção A</title><h1>A</h1>");
+    const abrir = (caminho: unknown, pid = p.id) => call("POST", `/api/projects/${pid}/artefatos`, { caminho });
+    const pg = await abrir("artefatos/direcoes/a.html");
+    assert.equal(pg.status, 200);
+    assert.deepEqual([pg.json.id, pg.json.projectId, pg.json.titulo, pg.json.versao], ["direcoes-a", p.id, "Direção A", 1]);
+    assert.equal((await abrir("artefatos/direcoes/a.html")).json.versao, 1);
+    assert.match((await call("GET", `/api/projects/${p.id}/artefatos/direcoes-a/conteudo`)).text, /<h1>A<\/h1>/);
+    put(root, "artefatos/direcoes/grande.html", "x".repeat(ARTEFATO_LIMITES.bytes + 1));
+    put(root, "src/x.html", "<p>x</p>");
+    for (const [caminho, status] of [["artefatos/direcoes/nada.html", 404], ["artefatos/direcoes/../../src/x.html", 403], ["src/x.html", 403], [join(root, "artefatos/direcoes/a.html"), 403], ["artefatos/direcoes/a.css", 415], ["artefatos/Direcoes/a.html", 400], ["artefatos/direcoes/grande.html", 413], ["", 400], [undefined, 400], [7, 400]] as const) {
+      const r = await abrir(caminho);
+      assert.deepEqual([r.status, typeof r.json.error], [status, "string"], String(caminho));
+    }
+    assert.equal((await abrir("artefatos/direcoes/a.html", "p-naoexiste")).status, 404);
+    assert.equal((await call("POST", "/api/global/artefatos", { caminho: "artefatos/direcoes/a.html" })).status, 405, "só em projeto");
   } finally {
     await srv.close();
   }
