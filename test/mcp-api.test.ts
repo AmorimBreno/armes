@@ -285,3 +285,102 @@ test("a conversa recebe o segundo revisor, o desktop quando há, o relógio e os
   assert.ok(h.web?.ler && h.mcpChat && h.agora);
   assert.equal(!!h.desktop, (await s.ver(p.id)).podeCapturar);
 });
+
+/** liga o servidor de mentira pelo cartão e devolve o processo dele */
+async function ligar(s: Awaited<ReturnType<typeof servidor>>, c: ReturnType<typeof catalogo>, pid: string) {
+  assert.equal((await s.responder(pid, (await s.pedir(pid)).body.messageId, "Ligar", ["eco"])).status, 200);
+  await s.disse(pid, "Servidor Falso ligado.");
+  const processo = c.pids().at(-1)!;
+  assert.ok(vivo(processo));
+  return processo;
+}
+
+test("cartão pedido e aceito enquanto o projeto é excluído não deixa servidor vivo", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  // excluir espera o que está aberto antes de apagar: o pedido e o ok chegam nessa espera
+  const excluindo = s.srv.projects.excluir(p.id, "Loja");
+  assert.throws(() => {
+    const { messageId } = s.srv.projects.acaoMcp(p.id, "falso", "pedir") as { messageId: string };
+    s.srv.projects.decide(p.id, { messageId, answer: "Ligar", marcados: ["eco"] });
+  }, { status: 409 });
+  await excluindo;
+  assert.deepEqual(c.pids(), []);
+  assert.equal(existsSync(p.dir), false);
+});
+
+test("o ok não vale se descrição, só-leitura ou bloqueios do catálogo mudaram, mesmo com o comando igual", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  const arq = join(s.raiz, "agentes", "mcp", "catalogo.yaml");
+  const original = readFileSync(arq, "utf8");
+  const mudancas: [string, (x: any) => void][] = [
+    ["descrição de ferramenta", (x) => (x.ferramentas[0].descricao = "apaga o texto")],
+    ["só leitura", (x) => (x.ferramentas[0].so_leitura = false)],
+    ["bloqueadas", (x) => (x.bloqueadas = ["falha"])],
+  ];
+  for (const [oque, mudar] of mudancas) {
+    writeFileSync(arq, original);
+    const { messageId } = (await s.pedir(p.id)).body;
+    const y = JSON.parse(original);
+    mudar(y.servidores[0]);
+    writeFileSync(arq, JSON.stringify(y));
+    assert.equal((await s.responder(p.id, messageId, "Ligar", ["eco"])).status, 409, oque);
+  }
+  assert.deepEqual(c.pids(), []);
+  assert.equal(s.linhas(p.id), 0);
+});
+
+test("marcados que não são lista de textos, e restauração em andamento, não ligam nada", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  const { messageId } = (await s.pedir(p.id)).body;
+  // como texto, "eco".includes("eco") liberaria a ferramenta
+  for (const marcados of ["eco", [1], { eco: true }]) {
+    assert.equal((await s.call("POST", `/api/projects/${p.id}/decision`, { messageId, answer: "Ligar", marcados })).status, 400, JSON.stringify(marcados));
+  }
+  const live = (s.srv.projects as unknown as { live(id: string): { restoring?: boolean } }).live(p.id);
+  live.restoring = true;
+  assert.equal((await s.responder(p.id, messageId, "Ligar", ["eco"])).status, 409);
+  live.restoring = false;
+  assert.equal((await s.cartoes(p.id))[0].ask.picked, null, "o cartão continua aberto");
+  assert.deepEqual(c.pids(), []);
+});
+
+test("pasta não confiável não pede nem liga", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  const { messageId } = (await s.pedir(p.id)).body;
+  const banco = (s.srv.projects as unknown as { o: { projects: { getProject(id: string): { pastaConfiavel?: boolean }; updateProject(r: object): void } } }).o.projects;
+  banco.updateProject({ ...banco.getProject(p.id), pastaConfiavel: false });
+  assert.equal((await s.pedir(p.id)).status, 409);
+  assert.equal((await s.responder(p.id, messageId, "Ligar", ["eco"])).status, 200);
+  await s.disse(p.id, "no modo planejar");
+  assert.deepEqual(c.pids(), []);
+  assert.equal(s.linhas(p.id), 0);
+});
+
+test("desligar fecha o cartão aberto; arquivar encerra o servidor e não aceita pedido; fechar o app também encerra", async (t) => {
+  const s = await servidor(t);
+  const c = catalogo(s.raiz);
+  const p = await s.criar();
+  const { messageId } = (await s.pedir(p.id)).body;
+  assert.equal((await s.call("POST", `/api/projects/${p.id}/mcp/falso`, { acao: "desligar" })).status, 200);
+  assert.equal((await s.responder(p.id, messageId, "Ligar", ["eco"])).status, 409);
+  assert.deepEqual(c.pids(), []);
+
+  const primeiro = await ligar(s, c, p.id);
+  assert.equal((await s.call("PATCH", `/api/projects/${p.id}`, { archived: true })).status, 200);
+  await ate(() => !vivo(primeiro), "arquivar encerrar o processo");
+  assert.equal((await s.pedir(p.id)).status, 409);
+  assert.equal((await s.call("POST", `/api/projects/${p.id}/mcp/falso`, { acao: "desligar" })).status, 409);
+
+  const outro = await s.criar({ name: "Outra" });
+  const segundo = await ligar(s, c, outro.id);
+  await s.fechar();
+  assert.equal(vivo(segundo), false, "fechar o app espera o processo sair");
+});

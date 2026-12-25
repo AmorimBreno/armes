@@ -8,7 +8,7 @@ import { ProjectError, type ProjectManager } from "../projects/manager.js";
  *   GET  /api/projects/:id/delegacoes?limite=...      árvore das delegações por mensagem (quem chamou quem, entregas, gasto e disparos)
  *   POST /api/projects/:id/agentes/:aid/parar         para um especialista (o principal e os outros seguem)
  *   PATCH /api/projects/:id/nivel                     { nivel }: nível do projeto, a partir da próxima mensagem
- *   GET  /api/projects/:id/trabalhos/:tid             o trabalho salvo, sem o contexto do laço
+ *   GET  /api/projects/:id/trabalhos/:tid             o trabalho salvo, sem o contexto do laço (com `plano` e `ultracode`)
  *   POST /api/projects/:id/trabalhos/:tid/acao        { acao, texto? }: botão de um trabalho (continuar, entregar, parar…)
  *   GET  /api/usage/mes                               gasto, limite e o que resta do mês
  *   GET  /api/projects/:id/mcp                        servidores MCP do catálogo e a situação de cada um

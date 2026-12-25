@@ -115,6 +115,8 @@ export class ConversasDoProjeto {
   /** aprovações ainda ligando o servidor, e quantas vezes o projeto foi fechado (a que ficou para trás não avisa) */
   private ligando = new Map<string, Set<Promise<void>>>();
   private fechamentos = new Map<string, number>();
+  /** projetos com o `fechar` ainda esperando: um ok dado nessa espera abriria um servidor que ninguém mais fecha */
+  private emFechamento = new Map<string, number>();
   private catalogoAvisado = new Set<string>();
 
   constructor(private p: PortasConversa) {
@@ -141,9 +143,15 @@ export class ConversasDoProjeto {
     const quais = pid === undefined ? [...this.conversas.values()] : [this.conversas.get(pid)].filter((c) => c !== undefined);
     const comMcp = [...this.mcps].filter(([id]) => pid === undefined || id === pid);
     for (const [id] of comMcp) this.fechamentos.set(id, (this.fechamentos.get(id) ?? 0) + 1);
-    await Promise.allSettled([...quais.map((c) => c.fechar()), ...comMcp.map(([, m]) => m.fechar())]);
-    // fechado o servidor, a aprovação em andamento acaba na hora; o banco só fecha depois dela
-    await Promise.allSettled(comMcp.flatMap(([id]) => [...(this.ligando.get(id) ?? [])]));
+    const marcar = (n: number) => pid !== undefined && this.emFechamento.set(pid, (this.emFechamento.get(pid) ?? 0) + n);
+    marcar(1);
+    try {
+      await Promise.allSettled([...quais.map((c) => c.fechar()), ...comMcp.map(([, m]) => m.fechar())]);
+      // fechado o servidor, a aprovação em andamento acaba na hora; o banco só fecha depois dela
+      await Promise.allSettled(comMcp.flatMap(([id]) => [...(this.ligando.get(id) ?? [])]));
+    } finally {
+      marcar(-1);
+    }
   }
 
   /** O projeto foi excluído. */
@@ -409,6 +417,7 @@ export class ConversasDoProjeto {
       return { ok: true };
     }
     if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    if (this.emFechamento.get(pid)) throw this.p.erro("o projeto está sendo fechado: tente de novo em instantes", 409);
     const mcp = this.mcp(pid);
     // o ok vale para o cartão que `mcp` abriu por último; aberto de novo agora, só segue se disser o mesmo que o usuário leu
     const agora = mcp.cartao(cartao.servidor, "");
@@ -516,6 +525,7 @@ export class ConversasDoProjeto {
     if (!escolhas.length && !(texto && m.ask.livre)) throw this.p.erro(m.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
     const fora = escolhas.filter((x) => !m.ask!.opts.includes(x));
     if (fora.length) throw this.p.erro(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
+    if (m.ask.kind === "plano" && m.ask.plano) this.conferirPlano(pid, conv, m, (marcados ?? []) as string[]);
     if (m.ask.kind === "mcp") {
       // nada ligado sem o usuário ter dito o quê
       if (escolhas[0] === m.ask.opts[0] && !(marcados as string[] | undefined)?.length) throw this.p.erro("marque ao menos uma ferramenta para ligar o servidor");
@@ -529,12 +539,16 @@ export class ConversasDoProjeto {
       return { ok: true };
     }
     // a resposta começa uma execução nova: as mesmas travas de uma mensagem digitada, com o cartão ainda aberto
-    if (conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind) && (m.ask.kind === "question" || !NAO_GASTAM.has(escolhas[0]))) {
+    // o plano e o ok do ultracode contam pelo tipo: o trabalho que eles soltam é pago, seja como o cartão estiver aberto
+    const doMaximo = m.ask.kind === "plano" || m.ask.kind === "ultracode";
+    if ((doMaximo || conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind)) && (m.ask.kind === "question" || !NAO_GASTAM.has(escolhas[0]))) {
       exigeModelo?.();
       if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
       this.p.checarGasto(this.p.projeto(pid));
     }
     if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto, marcados ? { marcados: marcados as string[] } : undefined)) {
+      // o ok de um plano ou de um lote nunca some calado: sem quem o espere, o cartão fica como está
+      if (doMaximo) throw this.p.erro("este cartão não está esperando resposta agora", 409);
       // cartão de uma execução que já acabou (app reaberto): fecha e, se for pergunta, manda a resposta como mensagem
       this.p.fecharPergunta(pid, m.id, escolhas[0] ?? "Outra resposta", undefined, texto || undefined);
       if (m.ask.kind === "mcp" && escolhas[0] === m.ask.opts[0]) {
@@ -545,6 +559,23 @@ export class ConversasDoProjeto {
     }
     this.p.atualizar(pid);
     return { ok: true };
+  }
+
+  /**
+   * O ok vale para o plano que o usuário leu: cartão de uma versão antiga sai sem resposta, e id que não está no plano é erro
+   * antes de o cartão fechar. Quem entra ou não, e se está disponível, é a conversa que aplica (`aplicarAprovacao`).
+   */
+  private conferirPlano(pid: string, conv: Conversa, m: ProjectMessage, marcados: string[]) {
+    const lido = m.ask!.plano!;
+    const t = m.trabalho ? conv.trabalho(m.trabalho) : undefined;
+    if (!t?.plano || t.plano.versao !== lido.versao || t.estado === "concluido" || t.estado === "nao_concluido") {
+      this.p.fecharPergunta(pid, m.id, "—", "este plano não vale mais; nada foi aprovado");
+      this.p.atualizar(pid);
+      throw this.p.erro("este plano não vale mais: responda o mais novo da conversa", 409);
+    }
+    if (t.estado !== "esperando_plano") throw this.p.erro("este plano não está esperando resposta", 409);
+    const estranhos = marcados.filter((id) => !lido.equipe.some((e) => e.id === id));
+    if (estranhos.length) throw this.p.erro(`não estão neste plano: ${estranhos.map((x) => x.slice(0, 40)).join(", ")}`);
   }
 
   /** Árvore das delegações do chat simples (uma raiz por mensagem do usuário, os especialistas embaixo). */
