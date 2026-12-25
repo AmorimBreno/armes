@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AskRequest } from "../agent/permissions.js";
+import { DEFAULT_ASK_TIMEOUT_MS, type AskRequest } from "../agent/permissions.js";
 import type { Workspace } from "../agent/tools.js";
 import type { PapelBancada } from "../workbench/bancada.js";
 import type { Equipe } from "./equipe.js";
@@ -26,6 +26,9 @@ export interface OpcoesWorkspace {
   /** comandos exatos que o usuário já liberou para a conferência: rodam sem cartão */
   liberados?: readonly string[];
 }
+
+/** Opções do cartão que libera os comandos da conferência, na ordem em que aparecem. */
+const CONFERENCIA = { sempre: "Sempre neste projeto", vez: "Só desta vez", nao: "Não" } as const;
 
 interface CartaoAberto {
   /** `limite`: o cartão de um trabalho que parou num limite; a escolha é uma das ações dele */
@@ -139,6 +142,40 @@ export class Cartoes {
       execSignal.addEventListener("abort", () => fim("deny", "parado"), { once: true });
       // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
       if (sig.aborted || execSignal.aborted) fim("deny", "parado");
+    });
+  }
+
+  /**
+   * Um cartão só para todos os comandos que conferem o trabalho. `scripts`: o que cada um roda no package.json. `mudou`: o usuário já
+   * tinha liberado neste trabalho, e o que eles fazem não é mais o mesmo. Sem resposta a tempo é "não"; `parado` não é resposta.
+   */
+  pedirConferencia(comandos: readonly string[], scripts: readonly [string, string][], o: { mudou: boolean; sempre: boolean }, signal: AbortSignal): Promise<keyof typeof CONFERENCIA | "parado"> {
+    const id = `conf-${randomUUID()}`;
+    const pergunta = "Para conferir o trabalho, posso rodar estes comandos do projeto?";
+    // os comandos vão também em `q`, porque a tela mostra só ela enquanto o cartão está aberto
+    const q = `${pergunta} ${comandos.join(" · ")}`;
+    const porque = o.mudou ? "o que estes comandos fazem mudou durante o trabalho, por isso pergunto de novo" : "rodo antes e depois da mudança, para saber o que já falhava";
+    const texto = [q, comandos.map((c) => `- \`${c}\``).join("\n"), scripts.length ? `No package.json:\n${scripts.map(([nome, faz]) => `- ${nome}: \`${clip(faz, 200)}\``).join("\n")}` : "", `(${porque})`].filter(Boolean).join("\n\n");
+    const acabou = this.esperar();
+    return new Promise((resolver) => {
+      const ok = (r: keyof typeof CONFERENCIA | "parado") => {
+        clearTimeout(prazo);
+        signal.removeEventListener("abort", parou);
+        acabou();
+        resolver(r);
+      };
+      const fim = (r: "nao" | "parado", escolha: string, nota?: string) => {
+        if (!this.abertos.delete(id)) return;
+        this.h.fecharCartao(id, escolha, nota);
+        ok(r);
+      };
+      const parou = () => fim("parado", "parado");
+      const prazo = setTimeout(() => fim("nao", CONFERENCIA.nao, "sem resposta a tempo: não rodei"), this.h.askTimeoutMs ?? DEFAULT_ASK_TIMEOUT_MS);
+      this.abertos.set(id, { tipo: "permissao", q, resolver: ({ escolha }) => ok(escolha === CONFERENCIA.sempre && o.sempre ? "sempre" : escolha === CONFERENCIA.vez ? "vez" : "nao") });
+      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...(o.sempre ? [CONFERENCIA.sempre] : []), CONFERENCIA.vez, CONFERENCIA.nao], kind: "permission", texto } });
+      signal.addEventListener("abort", parou, { once: true });
+      // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
+      if (signal.aborted) parou();
     });
   }
 

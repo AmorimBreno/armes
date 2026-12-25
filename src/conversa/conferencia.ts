@@ -1,10 +1,14 @@
-import { matchWritePath } from "../agent/permissions.js";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { decideTool, matchWritePath, policyForMode } from "../agent/permissions.js";
 import { classificarComando } from "../core/loop/comando.js";
 import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import type { Nucleo } from "./cartoes.js";
-import type { HostConversa, MsgCtx } from "./tipos.js";
+import { assinaturaDaFalha, compararTestes, nomesDosTestes, type FalhaDeTeste } from "./sinais.js";
+import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste } from "./tipos.js";
 
 /** marca de "conferido sem foto" em MsgCtx.conferido */
 const SEM_FOTO = "sem foto";
@@ -45,21 +49,112 @@ export function portoesDoDiff(patch: string): string | null {
   return null;
 }
 
+/** O nível deste trabalho tem revisão? Vale o que foi fixado no começo dele, e não o do projeto agora. */
+export const pedeRevisao = (ctx: MsgCtx) => (ctx.regras?.revisao ?? "nenhuma") !== "nenhuma";
+
+// ---------------------------------------------------------------- comandos do projeto
+
+/** `npm t` roda o script `test` */
+const APELIDOS: Record<string, string> = { t: "test", tst: "test" };
+
+/**
+ * Os scripts do `package.json` que estes comandos chamam, com `pre`, `post` e os que um chama do outro. Qualquer palavra igual
+ * ao nome de um script conta: errar para mais só faz perguntar de novo.
+ */
+export function scriptsDosComandos(dir: string, comandos: readonly string[]): [nome: string, texto: string][] {
+  let texto: string;
+  try {
+    texto = readFileSync(join(dir, "package.json"), "utf8");
+  } catch {
+    return [];
+  }
+  let scripts: Record<string, unknown>;
+  try {
+    scripts = (JSON.parse(texto) as { scripts?: Record<string, unknown> } | null)?.scripts ?? {};
+  } catch {
+    // ilegível: vale o arquivo inteiro, para qualquer mudança nele contar
+    return [["package.json", texto]];
+  }
+  const nomes = Object.keys(scripts);
+  const achados = new Map<string, string>();
+  const visitar = (comando: string) => {
+    for (const palavra of comando.split(/[\s"'`;&|()<>=]+/)) {
+      const curinga = palavra.indexOf("*");
+      const chamados = curinga > 0 ? nomes.filter((n) => n.startsWith(palavra.slice(0, curinga))) : [APELIDOS[palavra] ?? palavra];
+      for (const n of chamados.flatMap((c) => [`pre${c}`, c, `post${c}`])) {
+        const script = Object.hasOwn(scripts, n) ? scripts[n] : undefined;
+        if (typeof script !== "string" || achados.has(n)) continue;
+        achados.set(n, script);
+        visitar(script);
+      }
+    }
+  };
+  comandos.forEach(visitar);
+  return [...achados].sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+/** Muda quando muda um dos comandos ou o texto de um script que eles chamam: é a ela que a liberação do usuário fica presa. */
+export function impressaoDosComandos(dir: string, comandos: readonly string[]): string {
+  return createHash("sha256").update(JSON.stringify([comandos, scriptsDosComandos(dir, comandos)])).digest("hex");
+}
+
+// ---------------------------------------------------------------- conferências
+
+/** antes da primeira gravação o usuário está esperando o trabalho começar */
+const PRAZO_ANTES_MS = 120_000;
+const PRAZO_MS = 300_000;
+
+/** O que a última conferência viu, para o recibo. */
+export interface Conferido {
+  /** um por comando; vazio = o projeto não tem comando de teste; ausente = não chegaram a rodar */
+  testes?: ResultadoDeTeste[];
+  portao?: string;
+}
+
+interface Rodado extends ResultadoDeTeste {
+  saida: string;
+}
+
+const citar = (f: FalhaDeTeste) => {
+  const n = nomesDosTestes(f);
+  return n.length ? n.slice(0, 10).map((x) => `“${clip(x, 120)}”`).join(", ") : `\`${f.comando}\``;
+};
+
 /** O que o código confere sem chamar modelo, e as notas do que ficou em aberto. */
 export class Conferencia {
   private h: HostConversa;
+  private ultima: Conferido = {};
+  /**
+   * Trabalho → impressão dos comandos liberados para ele, e é só aqui que "Só desta vez" fica: depois de reabrir o app, pergunta de
+   * novo. Impressão diferente da guardada = um comando mudou no meio do trabalho.
+   */
+  private liberadosNo = new Map<string, string>();
 
   constructor(private n: Nucleo) {
     this.h = n.h;
   }
 
   /**
-   * Conferências sobre o que mudou desde a foto: portões do diff e testes do projeto. Não chama modelo. O que ficou em
-   * aberto fica em `ctx.pendencias`, para o usuário saber mesmo quando nada volta ao agente.
+   * Os testes como estavam antes da primeira gravação do trabalho, para saber no fim o que já falhava. Uma vez por trabalho; quem
+   * chama espera. O que não rodou fica anotado, e a falha do fim sai como "não sei se já falhava antes".
    */
-  async conferir(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { semComandos?: boolean } = {}): Promise<{ patch?: string; portao?: string; testes?: string }> {
+  async testarAntes(ctx: MsgCtx, signal: AbortSignal): Promise<void> {
+    const t = ctx.trabalho;
+    // depois de gravar já é tarde: a falha poderia ser deste trabalho
+    if (!this.h.compararTestes || !t || t.ctx.testesDeAntes || ctx.escreveu) return;
+    const r = await this.rodar(ctx, signal, { antes: true });
+    if (!signal.aborted) t.ctx.testesDeAntes = r.map(({ saida: _, ...x }) => x);
+  }
+
+  /**
+   * Conferências sobre o que mudou desde a foto: portões do diff e testes do projeto. Não chama modelo. O que ficou em
+   * aberto fica em `ctx.pendencias`, para o usuário saber mesmo quando nada volta ao agente. `falha` é só a que apareceu neste
+   * trabalho, ou a que não dá para saber: a que já existia vai para o recibo.
+   */
+  async conferir(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { semComandos?: boolean } = {}): Promise<{ patch?: string; portao?: string; falha?: { texto: string; assinatura: string } }> {
     ctx.pendencias = [];
     ctx.conferido = undefined;
+    this.ultima = {};
     const patch = snapshot ? await this.h.diff(snapshot) : undefined;
     if (patch === undefined ? !ctx.escreveu : !patch.trim()) {
       ctx.conferido = patch ?? SEM_FOTO;
@@ -67,33 +162,40 @@ export class Conferencia {
     }
     if (patch === undefined) ctx.pendencias.push("Não conferido: sem a foto de antes, não deu para olhar o que mudou (segredo no código e testes adulterados).");
     const portao = patch ? portoesDoDiff(patch) : null;
-    if (portao) ctx.pendencias.push(`Não concluído. ${portao}`);
-    let testes: string | undefined;
-    const querTestes = this.h.nivel() !== "economica" && this.h.comandosDeTeste().length > 0;
-    if (querTestes && !o.semComandos && !signal.aborted) {
-      const t = await this.rodarTestes(ctx, signal);
-      if (t.falha) {
-        testes = `Os testes do projeto falharam (\`${t.falha.comando}\`). Corrija a causa e confira de novo.\n\n${t.falha.saida.slice(-3000)}`;
-        ctx.pendencias.push(`Testes falhando: \`${t.falha.comando}\`.`);
-      }
-      for (const c of t.naoRodaram) ctx.pendencias.push(`Testes não conferidos: \`${c}\` não rodou (sem aprovação, ou bloqueado pelo modo de permissão).`);
+    if (portao) {
+      this.ultima.portao = portao;
+      ctx.pendencias.push(`Não concluído. ${portao}`);
     }
-    if (querTestes && (o.semComandos || signal.aborted)) ctx.pendencias.push("Testes não conferidos: você parou antes de terminarem.");
+    const temTestes = this.h.comandosDeTeste().length > 0;
+    let falha: { texto: string; assinatura: string } | undefined;
+    if (!temTestes) this.ultima.testes = [];
+    else if (!o.semComandos && !signal.aborted) {
+      const r = await this.rodar(ctx, signal);
+      if (!signal.aborted) {
+        this.ultima.testes = r.map(({ saida: _, ...x }) => x);
+        falha = this.falhaDe(r, ctx);
+      }
+      for (const { comando } of r) if (ctx.recusados.has(comando)) ctx.pendencias.push(`Testes não conferidos: \`${comando}\` não rodou (sem aprovação, ou bloqueado pelo modo de permissão).`);
+    }
+    if (temTestes && (o.semComandos || signal.aborted)) ctx.pendencias.push("Testes não conferidos: você parou antes de terminarem.");
     // os testes podem gravar arquivos: o que vale como conferido é o estado depois deles
     if (!o.semComandos && !signal.aborted) ctx.conferido = (snapshot ? await this.h.diff(snapshot) : undefined) ?? patch ?? SEM_FOTO;
-    return { patch, ...(portao ? { portao } : {}), ...(testes ? { testes } : {}) };
+    return { patch, ...(portao ? { portao } : {}), ...(falha ? { falha } : {}) };
   }
 
   /**
    * O laço pode sair sem passar pelas conferências (teto, pergunta, erro, Parar): confere o que faltou e devolve o que
    * ficou em aberto. Parado pelo usuário, não roda comandos nem chama modelo.
    */
-  async fecharConferencias(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { parado?: boolean; perguntou?: boolean; antesDoFim?: boolean }): Promise<string[]> {
+  async fecharConferencias(snapshot: string | undefined, ctx: MsgCtx, signal: AbortSignal, o: { parado?: boolean; perguntou?: boolean; antesDoFim?: boolean }): Promise<Conferido & { notas: string[] }> {
     const atual = snapshot ? await this.h.diff(snapshot) : undefined;
     if (ctx.conferido !== (atual ?? SEM_FOTO)) await this.conferir(snapshot, ctx, signal, { semComandos: !!o.parado });
-    const notas = [...ctx.pendencias];
     const mudou = atual === undefined ? ctx.escreveu : !!atual.trim();
-    if (this.h.nivel() !== "forte") return notas;
+    return { ...this.ultima, notas: [...ctx.pendencias, ...(pedeRevisao(ctx) ? this.notasDaRevisao(ctx, signal, mudou, o) : [])] };
+  }
+
+  private notasDaRevisao(ctx: MsgCtx, signal: AbortSignal, mudou: boolean, o: { perguntou?: boolean; antesDoFim?: boolean }): string[] {
+    const notas: string[] = [];
     if (ctx.ficouSemRevisao) notas.push("Não revisado: o que foi feito antes da pergunta ficou fora, porque a pasta mudou enquanto ela esperava.");
     if (!mudou) return notas;
     if (ctx.semRevisao) notas.push(`Não revisado: ${ctx.semRevisao}.`);
@@ -104,21 +206,82 @@ export class Conferencia {
     return notas;
   }
 
-  private async rodarTestes(ctx: MsgCtx, signal: AbortSignal): Promise<{ falha?: { comando: string; saida: string }; naoRodaram: string[] }> {
-    // quem chama vê `signal.aborted` e diz que os testes não foram conferidos
-    const ws = this.n.workspace(signal, { nome: "Armes (conferência)" });
-    const naoRodaram: string[] = [];
-    for (const comando of this.h.comandosDeTeste()) {
-      if (!ctx.recusados.has(comando)) {
-        const saida = await ws.execAsync("bash", { command: comando, timeout_ms: 300_000 }, { signal });
-        if (signal.aborted) break;
-        const cls = classificarComando("bash", { command: comando }, saida, { forcarVerificacao: true });
-        if (cls.resultado === "falhou" || cls.resultado === "tempo") return { falha: { comando, saida }, naoRodaram };
-        if (cls.resultado !== "recusado") continue;
-        ctx.recusados.add(comando);
+  /** A falha que volta ao Chefe, com o texto dele; e as notas do que falha, novo ou antigo. */
+  private falhaDe(r: readonly Rodado[], ctx: MsgCtx): { texto: string; assinatura: string } | undefined {
+    const { novas, antigas, semSaber } = compararTestes(ctx.trabalho?.ctx.testesDeAntes, r);
+    for (const f of antigas) ctx.pendencias.push(`Já falhava antes deste trabalho: \`${f.comando}\`.`);
+    const f = novas[0] ?? semSaber[0];
+    if (!f) return undefined;
+    ctx.pendencias.push(`Testes falhando: \`${f.comando}\`.`);
+    const { saida, assinatura } = r.find((x) => x.comando === f.comando)!;
+    const velha = antigas.find((x) => x.comando === f.comando);
+    const texto = [
+      `Os testes do projeto falharam (\`${f.comando}\`). Corrija a causa e confira de novo.`,
+      velha ? `Falhas novas: ${citar(f)}. Já falhavam antes deste trabalho, e não são para consertar agora: ${citar(velha)}.` : "",
+      this.h.compararTestes && semSaber.includes(f) ? "Não sei se isto já falhava antes deste trabalho. Se a causa não for a sua mudança, não conserte: diga ao usuário." : "",
+      saida.slice(-3000),
+    ];
+    return { texto: texto.filter(Boolean).join("\n\n"), assinatura: JSON.stringify([f.comando, assinatura]) };
+  }
+
+  /**
+   * Um resultado por comando do projeto. `antes`: todos rodam, com prazo curto, e estourar o prazo não diz nada. No fim, a
+   * primeira falha que não é antiga encerra a rodada: dos que vêm depois não se sabe.
+   */
+  private async rodar(ctx: MsgCtx, signal: AbortSignal, o: { antes?: boolean } = {}): Promise<Rodado[]> {
+    const comandos = this.h.comandosDeTeste();
+    if (!comandos.length) return [];
+    const liberados = await this.liberar(comandos, ctx, signal);
+    if (o.antes && comandos.some((c) => !ctx.recusados.has(c) && this.decisao(c) !== "deny")) this.h.evento({ type: "narration", text: "Antes de mudar, vejo se os testes do projeto passam." });
+    // sem `rede`: comando de rede escondido aqui é negado na hora. Quem chama vê `signal.aborted`
+    const ws = this.n.workspace(signal, { nome: "Armes (conferência)" }, { liberados });
+    const r: Rodado[] = [];
+    let chega = false;
+    for (const comando of comandos) {
+      let x: Rodado = { comando, situacao: "nao-rodou", assinatura: [], saida: "" };
+      if (!chega && !signal.aborted && !ctx.recusados.has(comando)) {
+        const saida = await ws.execAsync("bash", { command: comando, timeout_ms: o.antes ? PRAZO_ANTES_MS : PRAZO_MS }, { signal });
+        const { resultado } = classificarComando("bash", { command: comando }, saida, { forcarVerificacao: true });
+        if (signal.aborted) chega = true;
+        else if (resultado === "recusado") ctx.recusados.add(comando);
+        else if (resultado === "passou") x = { ...x, situacao: "passou", saida };
+        else if (resultado === "falhou") x = { ...x, situacao: "falhou", assinatura: assinaturaDaFalha(comando, saida), saida };
+        // a saída cortada muda a cada vez: a assinatura é o próprio estouro
+        else if (resultado === "tempo" && !o.antes) x = { ...x, situacao: "falhou", assinatura: [`erro: ${clip(comando, 200)} não terminou a tempo`], saida };
+        if (!o.antes && x.situacao === "falhou") {
+          const c = compararTestes(ctx.trabalho?.ctx.testesDeAntes, [x]);
+          chega = c.novas.length + c.semSaber.length > 0;
+        }
       }
-      naoRodaram.push(comando);
+      r.push(x);
     }
-    return { naoRodaram };
+    return r;
+  }
+
+  /** o que a política do modo de permissão diz do comando; rede é sempre negada aqui */
+  private decisao(comando: string) {
+    return decideTool("bash", { command: comando }, this.h.dir(), policyForMode(this.h.modoPermissao())).action;
+  }
+
+  /**
+   * Os comandos que a política manda perguntar e o usuário liberou, com um cartão só para todos. Os que ele não quis entram em
+   * `ctx.recusados`: neste trabalho não se pergunta de novo. Sem `compararTestes`, cada comando pede a permissão dele ao rodar.
+   */
+  private async liberar(comandos: readonly string[], ctx: MsgCtx, signal: AbortSignal): Promise<string[]> {
+    if (!this.h.compararTestes) return [];
+    const dir = this.h.dir();
+    const pedem = comandos.filter((c) => !ctx.recusados.has(c) && this.decisao(c) === "ask");
+    if (!pedem.length) return [];
+    const impressao = impressaoDosComandos(dir, pedem);
+    const trabalho = ctx.trabalho?.id ?? ctx.id;
+    const antes = this.liberadosNo.get(trabalho);
+    if (antes !== impressao && !this.h.conferenciaLiberada?.(impressao)) {
+      const r = await this.n.cartoes.pedirConferencia(pedem, scriptsDosComandos(dir, pedem), { mudou: antes !== undefined, sempre: !!this.h.liberarConferencia }, signal);
+      if (r === "nao") for (const c of pedem) ctx.recusados.add(c);
+      if (r === "nao" || r === "parado") return [];
+      if (r === "sempre") this.h.liberarConferencia?.(impressao);
+    }
+    this.liberadosNo.set(trabalho, impressao);
+    return pedem;
   }
 }

@@ -4,7 +4,7 @@ import { runAgentLoop, type ToolOutput } from "../agent/loop.js";
 import { estimarAgente, estimarTurno, LimiteMensalError } from "../core/conta-mes.js";
 import { toolOutcome } from "../core/tool-events.js";
 import { Cartoes, type Nucleo } from "./cartoes.js";
-import { bashSoLe, Conferencia, emAberto } from "./conferencia.js";
+import { bashSoLe, Conferencia, emAberto, pedeRevisao, type Conferido } from "./conferencia.js";
 import { Delegacao } from "./delegacao.js";
 import { roteiroPrincipal } from "./demo.js";
 import { TOOL_DELEGAR } from "./entrega.js";
@@ -15,10 +15,11 @@ import { CaixaDeFerramentas, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./f
 import { podarHistorico } from "./historico.js";
 import { lerNivel, nivelAcima, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { systemPrincipal } from "./prompt.js";
-import { montarRecibo } from "./recibo.js";
+import { montarRecibo, textoDoRecibo } from "./recibo.js";
 import { Revisao } from "./revisao.js";
+import { compararTestes } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
-import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FerramentaDaConversa, type HostConversa, type LimiteBatido, type Mensagem, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type TrabalhoSalvo } from "./tipos.js";
+import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FerramentaDaConversa, type HostConversa, type LimiteBatido, type Mensagem, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type TrabalhoSalvo } from "./tipos.js";
 
 // quem está fora da pasta importa daqui; dentro dela, cada módulo importa do dono
 export { diffNasAreas, portoesDoDiff } from "./conferencia.js";
@@ -67,6 +68,14 @@ interface Execucao {
   hash: Promise<void>;
   /** a pergunta que ele deixou para o usuário */
   pergunta?: CartaoConversa;
+  /** os testes de antes da primeira gravação: quem for gravar espera por eles */
+  testesDeAntes?: Promise<void>;
+  /** a última falha de teste que voltou ao Chefe */
+  ultimaFalha?: string;
+  /** ela se repetiu igual: não adianta devolver de novo */
+  mesmaFalha?: boolean;
+  /** o Chefe abriu a tela do projeto depois da última gravação */
+  viuTela?: boolean;
 }
 
 /** Como o laço terminou. `parou` ausente = o Chefe encerrou. */
@@ -94,9 +103,16 @@ function dominiosEscritos(texto: string): string[] {
 const AVISO_SIMPLIFICAR =
   "[Armes, simplificar] O usuário pediu para terminar mais simples. Feche com o que já está feito: sem novas delegações, sem novas correções e sem revisão. Deixe a pasta num estado que funciona e responda dizendo o que ficou pronto e o que ficou de fora.";
 
+/** ordem em que o cartão cita os limites */
+const LIMITES_DO_CARTAO: readonly LimiteBatido[] = ["tempo", "turnos", "correcoes", "delegacoes"];
+
+const tudoConferido = (r: Recibo) => r.estado === "concluido" && r.itens.every((i) => i.situacao === "conferido por comando" || i.situacao === "conferido na tela" || i.situacao === "revisado");
+
+const ehLocal = (url: string) => URL.canParse(url) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname);
+
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-/** O que acabou, em frase para quem não programa. `r`: as regras do nível já com as cotas. */
+/** O que acabou, em frase para quem não programa. `r`: as regras do nível já com as cotas; `correcoes` são as que ele chegou a fazer. */
 const LIMITE_EM_FRASE: Record<LimiteBatido, (r: { turnos: number; minutos: number; correcoes: number; delegacoes: number }) => string> = {
   tempo: (r) => `o tempo deste nível acabou (${r.minutos} min)`,
   turnos: (r) => `os ${r.turnos} passos deste nível acabaram`,
@@ -753,18 +769,24 @@ export class Conversa {
         },
         {
           exec: async (c, sig) => {
-            const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown };
-
+            const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown; agente?: unknown };
             const bash = c.name === "bash";
             const grava = c.name === "write_file" || c.name === "edit_file" || (bash && !bashSoLe(String(a.command ?? "")));
-            // T2.1b: os testes de antes da primeira gravação rodam aqui, quando `grava` (ou `delegar` para quem grava)
+            const passaAQuemGrava = c.name === "delegar" && especialistas.some((e) => e.id === a.agente && e.escrita.length > 0);
+            if (grava || passaAQuemGrava) {
+              await this.testarAntes(x);
+              if (signal.aborted) return "erro: interrompido";
+            }
             const vez = grava ? this.delegacao.vezDoChefe(bash ? undefined : String(a.path ?? "")) : undefined;
             if (vez && !vez.ok) return `erro: ${vez.quem} está gravando em ${vez.areas.join(", ") || "arquivos do projeto"}; espere a entrega dele ou grave em outro lugar`;
             if (grava || c.name === "delegar" || c.name.startsWith("mcp__")) x.gravou = true;
+            const capturas = conjunto.feito.capturas.length;
             try {
               return (await conjunto.exec(c, sig)) ?? `erro: ferramenta ${c.name} não existe`;
             } finally {
               if (vez?.ok) vez.soltar();
+              if (grava || passaAQuemGrava || c.name.startsWith("mcp__")) x.viuTela = false;
+              else if (c.name === "capturar_tela" && (this.h.veImagem?.(driver.model) ?? true) && conjunto.feito.capturas.slice(capturas).some((t) => ehLocal(t.url))) x.viuTela = true;
             }
           },
           onToolStart: (c) => eventoFerramenta(this.h, c, "running", undefined, undefined),
@@ -818,6 +840,16 @@ export class Conversa {
     }
   }
 
+  /** Quem chega enquanto eles rodam espera a mesma rodada. Não deu para rodar: o trabalho segue sem saber o que já falhava. */
+  private testarAntes(x: Execucao): Promise<void> {
+    // o app fechou no meio e a pasta não é a que ele conhecia: já pode haver gravação deste trabalho nela
+    if (this.pastaIncerta.has(x.t.id)) return Promise.resolve();
+    return (x.testesDeAntes ??= this.conferencia
+      .testarAntes(x.ctx, x.signal)
+      .catch((e: unknown) => this.h.registro.disparo(x.ctx.raiz, `testes de antes: ${e instanceof Error ? e.message : String(e)}`))
+      .then(() => this.anotar(x)));
+  }
+
   /** A ferramenta `perguntar`: o cartão abre com o trabalho já salvo, a execução encerra e a resposta a continua. */
   private perguntar(x: Execucao, a: Record<string, unknown>): string | ToolOutput {
     const opts = Array.isArray(a.opcoes) ? a.opcoes.filter((o): o is string => typeof o === "string" && !!o.trim()).slice(0, 4) : [];
@@ -847,21 +879,22 @@ export class Conversa {
       anotar("portão", c.portao);
       if (n <= TETOS.devolucoesDePortao) return `[Armes] ${c.portao}`;
     }
-    if (c.testes) {
-      // T2.1b: a mesma falha duas vezes encerra antes, e falha que já existia não volta
-      anotar("testes", c.testes);
+    if (c.falha) {
+      anotar("testes", c.falha.texto);
+      if (t.simplificar) return null;
+      x.mesmaFalha = x.ultimaFalha === c.falha.assinatura;
+      x.ultimaFalha = c.falha.assinatura;
       const regras = comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas);
-      if (t.simplificar || t.contadores.correcoes >= regras.correcoes) return null;
+      if (x.mesmaFalha || t.contadores.correcoes >= regras.correcoes) return null;
       t.contadores.correcoes++;
       this.anotar(x);
-      return `[Armes, testes] ${c.testes}`;
+      return `[Armes, testes] ${c.falha.texto}`;
     }
     if (t.simplificar) {
       ctx.semRevisao = "você pediu para terminar mais simples";
       return null;
     }
-    // T2.1b: a condição de entrada da revisão passa a ser o nível do trabalho (ctx.regras)
-    if (this.h.mes?.motivoParaNaoComecar()) {
+    if (pedeRevisao(ctx) && this.h.mes?.motivoParaNaoComecar()) {
       ctx.semRevisao = PAROU_MES;
       return null;
     }
@@ -875,9 +908,9 @@ export class Conversa {
     const { t, ctx, signal } = x;
     if (fim.parou === "usuario" || fim.erro) vivo.guardar();
     this.etapa(x, "entregar");
-    const notas = await this.conferencia
+    const { notas, ...conferido } = await this.conferencia
       .fecharConferencias(t.foto, ctx, signal, { parado: fim.parou === "usuario", perguntou: !!x.pergunta, antesDoFim: !!fim.parou })
-      .catch(() => ["Não conferido: a conferência também falhou."]);
+      .catch((): Conferido & { notas: string[] } => ({ notas: ["Não conferido: a conferência também falhou."] }));
     await x.hash;
     const patch = t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     t.diffHash = hashDoDiff(patch);
@@ -886,7 +919,7 @@ export class Conversa {
     if (parou === "outro") t.motivo = fim.erro ? `não consegui terminar: ${clip(fim.erro, 300)}` : traduzirParada(fim.motivo);
     this.retrato(x);
     x.t.ctx = paraSalvar(ctx);
-    const cartao = this.decidirEstado(x, parou, patch);
+    const cartao = this.decidirEstado(x, parou, patch, conferido);
     this.anotar(x);
 
     this.h.registro.fechar(ctx.raiz, {
@@ -895,8 +928,10 @@ export class Conversa {
     });
     const semResposta = fim.parou === "usuario" ? (fim.erro ? "Parado." : "Parado. O que já foi gravado continua na pasta (dá para desfazer pelo painel Git).") : fim.erro ? `Não consegui terminar: ${clip(fim.erro, 300)}` : "";
     const aviso = semResposta ? "" : signal.aborted ? "_Parado durante a conferência._" : parou ? `_Parei antes do fim: ${traduzirParada(fim.motivo)}._` : "";
-    // T2.1b: com o trabalho salvo, o texto do recibo (textoDoRecibo) entra no lugar de emAberto(notas)
-    const texto = [semResposta || fim.resposta, aviso, emAberto(notas)].filter(Boolean).join("\n\n");
+    // com o trabalho salvo, quem diz o que ficou em aberto é o recibo; numa pergunta ele ainda não existe. Sem nada em aberto, ou
+    // em mensagem do app, que a tela não lê como markdown, ele vai só no campo dele
+    const fechamento = !this.h.trabalhos || !t.recibo ? emAberto(notas) : semResposta || tudoConferido(t.recibo) ? "" : textoDoRecibo(t.recibo);
+    const texto = [semResposta || fim.resposta, aviso, fechamento].filter(Boolean).join("\n\n");
     // depois de uma pergunta sem texto, o que sobra são os avisos do app, não uma fala do chefe
     const system = !!semResposta || (!!x.pergunta && !fim.resposta);
     // o recibo é do fim do trabalho: numa pergunta ele ainda não acabou. Com cartão, quem tem os botões é o cartão
@@ -907,7 +942,7 @@ export class Conversa {
   }
 
   /** Estado, limite e recibo do trabalho; devolve o cartão `limite` quando o usuário precisa decidir. */
-  private decidirEstado(x: Execucao, parou: Fim["parou"], patch: string | undefined): CartaoConversa | undefined {
+  private decidirEstado(x: Execucao, parou: Fim["parou"], patch: string | undefined, conferido: Conferido): CartaoConversa | undefined {
     const { t } = x;
     if (parou !== "usuario" && x.pergunta) {
       t.estado = "esperando_resposta";
@@ -916,18 +951,21 @@ export class Conversa {
     delete t.cartao;
     if (parou === "mes") t.limite = "mes";
     t.estado = parou === "usuario" || parou === "outro" ? "parado" : parou === "mes" ? "esperando_limite" : parou ? "nao_concluido" : "concluido";
-    const recibo = this.recibo(t, x.ctx, patch);
+    const recibo = this.recibo(x, patch, conferido);
     // o Chefe encerrou: quem diz se está pronto é o que ficou em aberto
     if (!parou) t.estado = recibo.estado;
     t.recibo = recibo;
     if (t.simplificar || (t.estado !== "concluido" && t.estado !== "nao_concluido")) return undefined;
     const base = TABELA_NIVEIS[t.nivel];
-    const falhando = this.testesDoFim(x.ctx)?.some((r) => r.situacao === "falhou");
-    const batidos = limitesBatidos(t, base).filter((l) => l !== "correcoes" || falhando);
+    const { novas, semSaber } = compararTestes(t.ctx.testesDeAntes, conferido.testes ?? []);
+    const falhando = novas.length + semSaber.length > 0;
+    const daConta = limitesBatidos(t, base);
+    // a mesma falha repetida encerra as correções antes de a cota acabar
+    const batidos = LIMITES_DO_CARTAO.filter((l) => (l === "correcoes" ? falhando && (x.mesmaFalha || daConta.includes(l)) : daConta.includes(l)));
     if (!batidos.length) return undefined;
     t.limite = batidos[0];
     // de novo, agora que se sabe o limite: é ele o motivo que o recibo dá
-    t.recibo = this.recibo(t, x.ctx, patch);
+    t.recibo = this.recibo(x, patch, conferido);
     t.estado = "esperando_resposta";
     return (t.cartao = this.cartaoDoLimite(t, batidos));
   }
@@ -938,7 +976,7 @@ export class Conversa {
     const acoes = acoesPossiveis(t, this.acima(t));
     const subir = acoes.find((a) => a.acao === "subir-nivel");
     const pronto = t.recibo?.estado === "concluido";
-    const frases = batidos.map((l) => LIMITE_EM_FRASE[l](r)).join("; ");
+    const frases = batidos.map((l) => LIMITE_EM_FRASE[l]({ ...r, correcoes: c.correcoes })).join("; ");
     const uso: Record<LimiteBatido, string> = {
       tempo: `${Math.round(c.tempoAtivoMs / 60_000)} de ${r.minutos} min`,
       turnos: `${c.turnos} de ${r.turnos}`,
@@ -964,37 +1002,19 @@ export class Conversa {
     return this.h.registro.nos(this.h.projeto, 1000).filter((n) => t.mensagens.includes(n.mensagem));
   }
 
-  private recibo(t: TrabalhoSalvo, ctx: MsgCtx, patch: string | undefined): Recibo {
+  private recibo({ t, viuTela }: Execucao, patch: string | undefined, conferido: Conferido): Recibo {
     const nomes = this.nomesDosEspecialistas();
-    const testes = this.testesDoFim(ctx);
     return montarRecibo({
       trabalho: t,
       agentes: this.nosDoTrabalho(t)
         .filter((n) => n.turnos > 0)
         .map((n) => ({ agente: n.agente, nome: n.agente === "principal" ? this.h.nomeChefe() : (nomes[n.agente]?.nome ?? n.agente), modelo: n.modelo, custoUsd: n.custoUsd, turnos: n.turnos })),
       ...(patch !== undefined ? { patch } : {}),
-      ...(testes ? { testes } : {}),
+      ...conferido,
+      tela: { vista: !!viuTela, ...(this.h.desktop ? {} : { motivo: "este app não consegue abrir a tela" }) },
       ...(this.pastaIncerta.has(t.id) ? { pastaPodeTerMudado: true } : {}),
       ...(this.h.mes?.uso().simulado ? { simulado: true } : {}),
     });
-  }
-
-  /**
-   * Resultado de cada comando na última conferência, tirado das notas dela; `undefined` = não terminaram de rodar.
-   * T2.1b: `Conferencia` passa a devolver isto com a assinatura das falhas, e este método sai.
-   */
-  private testesDoFim(ctx: MsgCtx): ResultadoDeTeste[] | undefined {
-    const comandos = this.h.comandosDeTeste();
-    if (!comandos.length) return [];
-    if (ctx.conferido === undefined) return undefined;
-    const nota = (comeco: string, c: string) => ctx.pendencias.some((p) => p.startsWith(`${comeco}: \`${c}\``));
-    const falhou = comandos.findIndex((c) => nota("Testes falhando", c));
-    // o primeiro que falha encerra a rodada: dos que vêm depois não se sabe nada
-    return comandos.map((comando, i) =>
-      i === falhou
-        ? { comando, situacao: "falhou" as const, assinatura: [`${clip(comando, 200)} falhou`] }
-        : { comando, situacao: nota("Testes não conferidos", comando) || (falhou >= 0 && i > falhou) ? ("nao-rodou" as const) : ("passou" as const), assinatura: [] },
-    );
   }
 
   private serializarSnapshot<T>(fn: () => Promise<T>): Promise<T> {

@@ -216,7 +216,9 @@ test("tempo: conta pelo relógio, para antes do próximo turno e não corre com 
 });
 
 test("correções: no Baixo a falha volta uma vez; depois o cartão oferece o Médio, que retoma o mesmo trabalho com o diff e a falha", async () => {
-  const c = chat({ nivel: () => "baixo", roteiro: () => turno("Feito."), testes: ["exit 1"] });
+  // cada conserto muda a falha: a mesma duas vezes pararia antes da cota
+  const testes = ["exit 1"];
+  const c = chat({ nivel: () => "baixo", roteiro: (_a, _x, n) => ((testes[0] = `echo "falha ${n}"; exit 1`), turno("Feito.")), testes });
   c.m.patch = MUDANCA;
   await c.falar("mude o x");
   const t = c.t();

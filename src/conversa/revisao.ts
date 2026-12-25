@@ -1,8 +1,9 @@
 import type { Nucleo } from "./cartoes.js";
+import { pedeRevisao } from "./conferencia.js";
 import type { Delegacao } from "./delegacao.js";
 import { clip, type HostConversa, type MsgCtx } from "./tipos.js";
 
-/** Revisão por modelo: o Revisor que o app chama sozinho no fim da mensagem (Forte). */
+/** Revisão por modelo: o Revisor que o app chama sozinho no fim da mensagem, nos níveis que têm revisão. */
 export class Revisao {
   private h: HostConversa;
 
@@ -17,7 +18,7 @@ export class Revisao {
   async revisarMudanca(patch: string | undefined, ctx: MsgCtx, signal: AbortSignal): Promise<string | null> {
     // sem a foto não há diff para listar os arquivos, mas a revisão obrigatória continua valendo se algo foi gravado
     const mudou = patch === undefined ? ctx.escreveu : !!patch.trim();
-    if (this.h.nivel() !== "forte" || !mudou || ctx.revisado || ctx.devolucoes.get("revisor")) return null;
+    if (!pedeRevisao(ctx) || !mudou || ctx.revisado || ctx.devolucoes.get("revisor")) return null;
     const revisores = this.h.especialistas().filter((e) => e.id === "revisor-codigo" && !this.n.equipe.desligados.has(e.id));
     if (!revisores.length) {
       ctx.semRevisao = this.n.equipe.desligados.has("revisor-codigo") ? "o Revisor está desligado nesta conversa porque falhou" : "não há Revisor instalado";
