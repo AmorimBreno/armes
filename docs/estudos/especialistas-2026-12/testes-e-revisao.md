@@ -68,12 +68,12 @@ Conferido em 24/12/2026 (npm, GitHub, documentação oficial, arXiv). Nada foi i
 - Cada teste novo tem um vermelho mostrado: comando, mensagem, motivo certo.
 - Correção de defeito traz um teste que falha na base e passa na mudança.
 - Zero asserção só de presença (`toBeDefined`, `toBeTruthy`, "não lançou") quando existe valor a conferir. Num estudo com oito repositórios assistidos por IA, até 30% dos testes de um projeto só conferiam presença.
-- Todo caminho de validação ou falha tem teste negativo. No mesmo estudo, só 2 a 20% dos testes esperavam falha.
+- Todo caminho de validação ou falha tem teste negativo. No mesmo estudo, só 2 a 19% dos testes em Python e Go esperavam falha, conforme o projeto.
 - Nenhum dublê de módulo de regra de negócio do próprio projeto; em três projetos Python do estudo, 38 a 74% dos dublês eram desse tipo.
 - Mutação nas linhas mudadas: nenhum sobrevivente sem explicação. Como referência, o Stryker pinta de verde a partir de 80 e de vermelho abaixo de 60; os projetos do estudo cobravam 70 a 75. Não é lei.
 - Cobertura de **ramos** serve para achar buraco, nunca como meta. Há suíte com 100% de cobertura e 4% de mutação.
 - Zero espera por tempo fixo. Relógio, fuso, aleatório e rede sob controle.
-- Passa sozinho, em ordem embaralhada e repetido 10 vezes. O número é prático; o momento tem base: 78% dos testes instáveis de um estudo já nasceram assim, então vale repetir ao criar.
+- Passa sozinho, em ordem embaralhada e repetido 10 vezes. O número é prático (`--repeats=10` do Vitest roda 11 vezes: a primeira mais 10); o momento tem base: 78% dos testes instáveis de um estudo já nasceram assim, então vale repetir ao criar.
 - Nenhum `.only`, `.skip` novo, tolerância alargada ou instantâneo regravado sem justificativa.
 - Instantâneo pequeno, em linha e lido; nunca de árvore inteira.
 
@@ -114,8 +114,11 @@ Data = publicação da última versão no npm. **Padrão: o que o projeto já us
 - **Vitest 5**: pede Node 22.12 e Vite 6.4. `clearMocks` ligado por padrão; `vi.mock` fora do topo do arquivo falha; `resolves`/`rejects` sem `await` falha; `test.sequential` saiu; `-t` separa níveis com ` > `; no modo navegador, `toHaveTextContent` virou igualdade exata (parcial é `toMatchTextContent`).
 - **fast-check 5**: só ESM, sem import default, e **`assert` é sempre assíncrono**. `fc.assert(...)` sem `await` pode passar sem verificar nada. `asyncProperty` virou apelido de `property`.
 - **MSW 3**: só ESM, Node 22, `graphql` em `msw/graphql`; não contorna mais relógio falso, então é preciso avançá-lo.
-- **Playwright**: `@playwright/experimental-ct-*` parou. Componente agora usa o modelo de histórias e galeria (1.62) ou o modo navegador do Vitest.
-- **Stryker com `node:test`**: usar `@stryker-mutator/tap-runner`; com TypeScript, `"nodeArgs": ["--import", "tsx"]` ou compilar antes, que é mais rápido.
+- **Vitest na linha de comando**: `vitest` sozinho fica observando arquivos num terminal interativo; o agente roda `vitest run`.
+- **node:test**: `--test-randomize` existe a partir do Node 24.16 e 26.1; `--experimental-test-module-mocks` e a cobertura seguem experimentais.
+- **Stryker com Vitest 5**: pede `@stryker-mutator/vitest-runner` 10.1.0 ou mais novo; o runner não cobre o modo navegador. Há erro aberto ao usar `--logLevel debug` (stryker-js #6272, visto na 10.1.1).
+- **Playwright**: `--shuffle` só a partir da 1.64. `@playwright/experimental-ct-*` parou. Componente agora usa o modelo de histórias e galeria (1.62) ou o modo navegador do Vitest.
+- **Stryker com `node:test`**: usar `@stryker-mutator/tap-runner`; com TypeScript, `"nodeArgs": ["--import", "tsx"]` ou compilar antes, que é mais rápido. Nesse runner cada arquivo conta como um teste e mutante estático (avaliado na carga do módulo) não é detectado.
 
 ## 5. MCPs e linhas de comando
 
@@ -123,11 +126,11 @@ Para agente com terminal, preferir linha de comando: o próprio Playwright diz q
 
 | Nome | Uso | Mantém |
 |---|---|---|
-| `npx playwright cli` (`@playwright/cli`) | explorar a tela e achar localizadores | Microsoft |
-| `npx playwright mcp` (`@playwright/mcp`) | sessão longa e exploratória | Microsoft |
-| `chrome-devtools-mcp` | console, rede e desempenho | equipe do Chrome DevTools |
-| `@eslint/mcp` | lint por MCP; o comando costuma bastar | ESLint |
-| `semgrep mcp` (dentro do Semgrep, LGPL-2.1) | análise por padrões | Semgrep |
+| `npx playwright cli` (embutido no Playwright 1.62+; avulso: `@playwright/cli` 0.1.27, Apache-2.0) | explorar a tela e achar localizadores | Microsoft |
+| `npx playwright mcp` (embutido 1.62+; avulso: `@playwright/mcp` 0.0.88, Apache-2.0) | sessão longa e exploratória | Microsoft |
+| `chrome-devtools-mcp` (1.17.0, BSD-3-Clause) | console, rede e desempenho | equipe do Chrome DevTools |
+| `@eslint/mcp` (0.3.17, Apache-2.0) | lint por MCP; o comando costuma bastar | ESLint |
+| `semgrep mcp` (dentro do Semgrep, LGPL-2.1; o repositório avulso `semgrep/mcp` está arquivado) | análise por padrões | Semgrep |
 
 Não achei MCP oficial do Vitest nem do Stryker. `@djankies/vitest-mcp` é de terceiro: não indicar.
 
@@ -137,14 +140,14 @@ Não achei MCP oficial do Vitest nem do Stryker. `@djankies/vitest-mcp` é de te
 |---|---|
 | `openai/codex`, `codex-rs/prompts/templates/review/rubric.md` (Apache-2.0) `[OpenAI]` | oito critérios do que é defeito; não especular; listar todos os que o autor corrigiria; preferir zero a encher |
 | `anthropics/claude-plugins-official`, `plugins/code-review` (Apache-2.0) `[Claude]` | achadores em paralelo e um validador por achado; lista de falsos positivos |
-| mesmo repositório, `plugins/pr-review-toolkit`: `silent-failure-hunter`, `pr-test-analyzer` | perguntas sobre `catch` e valor de reserva. Descartar o tom absoluto e a nota de confiança de 0 a 100 |
-| `obra/superpowers`, `skills/test-driven-development/writing-good-tests.md` (MIT) | "nomear a quebra", detector de mudança, dublê no nível certo. Descartar a ordem de apagar código escrito antes do teste |
+| mesmo repositório, `plugins/pr-review-toolkit`: `silent-failure-hunter`, `pr-test-analyzer` | perguntas sobre `catch` e valor de reserva. Descartar o tom absoluto (`silent-failure-hunter`) e as notas numéricas (1 a 10 no `pr-test-analyzer`; 0 a 100 no `code-reviewer` do mesmo pacote) |
+| `obra/superpowers`, `skills/test-driven-development/writing-good-tests.md` (MIT) | "nomear a quebra", detector de mudança, dublê no nível certo. Descartar a ordem de apagar código escrito antes do teste, que está no `SKILL.md` ao lado |
 | `mattpocock/skills`, `skills/engineering/tdd` e `code-review` (MIT) | teste tautológico, dublê que se afasta do real; revisão separada em pedido e padrões |
 | `trailofbits/skills`, `property-based-testing`, `patching-bugs` (CC-BY-SA-4.0) | catálogo de propriedades; prova em três braços: base falha, correção passa, reversão falha. Licença exige atribuição e mesma licença ao adaptar |
 | `getsentry/skills`, `find-bugs` (Apache-2.0) | declarar o que não foi verificado |
 | `vitest.dev/guide/learn/writing-tests-with-ai` | checklist oficial para teste escrito por IA |
 
-`npx playwright init-agents` gera planejador, gerador e "healer". O healer conserta teste que falha: só aceitar depois de decidir se o defeito é do produto.
+`npx playwright init-agents` gera planejador, gerador e "healer". O healer conserta teste que falha e pode marcá-lo como pulado quando julga que o produto está quebrado: só aceitar depois de decidir se o defeito é do produto.
 
 ## 7. Vícios de modelos
 
@@ -161,7 +164,7 @@ Não achei MCP oficial do Vitest nem do Stryker. `@djankies/vitest-mcp` é de te
 | Nova tentativa ou espera maior para calar instabilidade | achar a causa: espera, corrida, estado partilhado ou relógio. Às vezes o defeito é do produto: 24% das correções mexeram no código testado |
 | Dizer "tudo passa" tendo rodado um arquivo | comando, totais e pulados da suíte inteira |
 
-Contraponto: o mesmo estudo dos oito repositórios revisou 34 commits suspeitos e não achou teste enfraquecido para passar. O risco é real em testes de laboratório; não tratar todo teste alterado como fraude.
+Contraponto: o mesmo estudo dos oito repositórios revisou 34 commits suspeitos e não achou teste enfraquecido para passar. A busca foi por palavra no commit (skip, disable, delete), então afrouxamento silencioso de asserção não fica descartado. O risco é real em testes de laboratório; não tratar todo teste alterado como fraude.
 
 ### `revisor-codigo`
 
@@ -297,7 +300,7 @@ Tabela de níveis; armadilhas de versão; catálogo de propriedades (ida e volta
 
 Mudanças sobre o prompt atual: sai o teto fixo de 8 (perde defeito em mudança grande; limitar o texto de cada achado); entram as linhas removidas, a etapa de derrubar e o "não confirmado". Gravidade: **crítico** (perda de dado, brecha, app não abre), **alto** (fluxo comum errado), **médio** (caso real menos comum). Abaixo disso, não relatar.
 
-**Por fabricante**: `[Claude]` pedir cobertura na busca e filtrar depois; não escrever "só o que for grave". `[OpenAI]` o formato do Codex pede título imperativo, um parágrafo, prioridade e veredito geral; serve como saída estruturada.
+**Por fabricante**: `[Claude]` pedir cobertura na busca e filtrar depois; não escrever "só o que for grave". `[OpenAI]` o formato do Codex pede título imperativo, um parágrafo, prioridade e veredito geral; serve como saída estruturada. `[Claude]` o guia do Opus 5 diz que instrução explícita de conferir de novo ("passo final de verificação", "use um subagente para conferir") causa verificação em excesso: pedir a prova concreta (rodar o teste, mostrar a saída), não releitura. O Sonnet 5.5 em esforço baixo é o contrário: pode declarar pronto sem rodar nada.
 
 ### Guia `guia-revisao` e `guia-refatoracao-segura`
 
@@ -305,7 +308,7 @@ O primeiro leva a tabela de defeitos da seção 7, perguntas por lente e falsos 
 
 ### No app
 
-- Nas revisões do nível Máximo, duas buscas independentes e união verificada valem mais que uma revisão longa: agregação elevou F1 em até 43,67% no SWR-Bench.
+- Nas revisões do nível Máximo, vale testar duas buscas independentes com união verificada no lugar de uma revisão longa: no SWR-Bench, agregar várias revisões elevou F1 em até 43,67% (a verificação da união é proposta nossa).
 - Portão mecânico barato: sinalizar, sem bloquear, diff que remove asserção, acrescenta `skip` ou regrava instantâneo.
 - A técnica `prova-vermelho`, hoje desligada, é a que tem a melhor base aqui. Vale medir primeiro.
 
@@ -316,7 +319,7 @@ O primeiro leva a tabela de defeitos da seção 7, perguntas por lente e falsos 
 - [SWE-PRBench, 2603.26130](https://arxiv.org/abs/2603.26130): 15 a 31% dos problemas humanos achados só com diff; contexto em massa piorou. Modelos de geração anterior, sem agente com ferramentas.
 - [CR-Bench, 2603.11078](https://arxiv.org/abs/2603.11078): achar tudo custa ruído. [SWR-Bench, 2509.01494](https://arxiv.org/abs/2509.01494): agregação de revisões. [Revisores em PRs, 2604.03196](https://arxiv.org/abs/2604.03196): 12 de 13 com sinal médio abaixo de 60%.
 - [Bugbot](https://cursor.com/blog/building-bugbot): votação, validador e depois agente com ferramentas.
-- [Claude Code Review](https://code.claude.com/docs/en/code-review) e [personalização](https://code.claude.com/docs/en/code-review-customize): achar, verificar, ordenar; exigir citação de linha.
+- [Claude Code Review](https://code.claude.com/docs/en/code-review) e [personalização](https://code.claude.com/docs/en/code-review-customize): achar, verificar, ordenar; a personalização sugere exigir citação `arquivo:linha` para afirmação de comportamento.
 - Guias da Anthropic para [Opus 4.8](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-4-8) e [Opus 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5): filtro vago reduz o que é relatado. [Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5): em esforço baixo pode encerrar sem rodar checagem.
 
 **Testes**
@@ -325,7 +328,7 @@ O primeiro leva a tabela de defeitos da seção 7, perguntas por lente e falsos 
 - [Dublês por agentes, 2602.00409](https://arxiv.org/abs/2602.00409): 36% contra 26%. [MockBench, 2610.14629](https://arxiv.org/abs/2610.14629): dublê executável não quer dizer fiel.
 - [ImpossibleBench, 2510.20270](https://arxiv.org/abs/2510.20270): prompt estrito, testes somente leitura e opção de parar reduzem trapaça; parar ajudou muito modelos da OpenAI e pouco o Opus 4.1.
 - [Propriedades com agente, 2510.09907](https://arxiv.org/abs/2510.09907): 56% dos relatos válidos; 86% entre os mais bem ordenados.
-- [Testes instáveis no Google](https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html) e [Luo et al., 2014](https://huang.isis.vanderbilt.edu/cs8395/paper/flakytest.pdf): causas principais são espera assíncrona, concorrência e ordem; 78% nascem instáveis; 24% das correções mudam o código testado.
+- [Testes instáveis no Google](https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html) (contexto) e [Luo et al., 2014](https://huang.isis.vanderbilt.edu/cs8395/paper/flakytest.pdf), 161 correções em projetos Apache: causas principais são espera assíncrona, concorrência e ordem; 78% nascem instáveis; 24% das correções mudam o código testado.
 - Documentação: [migração do Vitest 5](https://vitest.dev/guide/migration), [fast-check 5](https://github.com/dubzzz/fast-check/blob/main/website/docs/migration/from-4.x-to-5.x.md), [MSW 3](https://github.com/mswjs/msw/releases/tag/v3.0.0), [Playwright](https://playwright.dev/docs/best-practices), [Stryker TAP](https://stryker-mutator.io/docs/stryker-js/tap-runner/) e [incremental](https://stryker-mutator.io/docs/stryker-js/incremental/), [node:test](https://nodejs.org/docs/latest/api/test.html), [prioridade de consultas](https://testing-library.com/docs/queries/about/).
 
 **Defeitos de IA e refatoração**
@@ -339,3 +342,13 @@ O primeiro leva a tabela de defeitos da seção 7, perguntas por lente e falsos 
 - A maioria dos artigos foi lida pelo resumo e por trechos, não inteira.
 - Comandos da seção 9 e exemplos da seção 8 não foram executados; em especial, Stryker com `node:test` no Windows precisa de teste.
 - "Repetir 10 vezes", "20 a 30 mudanças" e a escala de gravidade são escolhas práticas minhas.
+
+## Conferência
+
+25/12/2026, segunda leitura.
+
+- **Como**: `npm view` (versão, licença, data, engines) dos pacotes das seções 4 e 5; `gh api` nos repositórios da seção 6 e das ferramentas; documentação no código-fonte de Vitest 5.1.2, fast-check, MSW (notas da 3.0.0), Playwright 1.66.1, Stryker e Node 24.24.0/26.15.1; resumos dos 15 artigos do arXiv pela API; texto de 2612.22284, 2607.03316, 2510.20270 e Luo et al.; páginas do Bugbot, Claude Code Review, CodeRabbit e guias do Opus 4.8, Opus 5, Opus 5.5 e Sonnet 5.5.
+- **Conferido e certo**: nomes, versões, datas e licenças da tabela da seção 4; armadilhas do Vitest 5, fast-check 5, MSW 3 e Playwright; opções da seção 9 (`--repeats`, `--changed`, `--detectAsyncLeaks`, `--shuffle`, `--only-changed`, `--fail-on-flaky-tests`, `--mutate` com faixa de linhas, `--incremental --force`); limiares 80/60 do Stryker; licenças das skills; 36,4/56,3/43,3/43% do CodeRabbit; 15 a 31% do SWE-PRBench; 43,67%; 12 de 13; 5,2/21,7%; 36 contra 26%; 19 a 35% e 21%; 56 e 86%; 100% contra 4%; 30%, 38 a 74%, 70 a 75 e 34 commits; 78% e 24%; 52% para mais de 70%; 470 PRs.
+- **Corrigido**: teste negativo é 2 a 19% no artigo; a ordem de apagar código está no `SKILL.md` do superpowers, não no arquivo citado; a nota de 0 a 100 é do `code-reviewer`, não dos dois agentes citados; "união verificada" não foi medida pelo SWR-Bench; as causas de instabilidade são de Luo, não do blog do Google.
+- **Acrescentado**: versões e licenças dos MCPs; `semgrep/mcp` arquivado; Vitest 5 no Stryker; limites do tap-runner; Node mínimo do `--test-randomize`; `vitest run`; healer que pula teste; alcance do contraponto sobre enfraquecimento; guia do Opus 5 sobre verificação em excesso.
+- **Não deu para conferir**: comandos e exemplos continuam sem execução; não há pacote `@vitest/mcp` nem `@stryker-mutator/mcp` no npm, o que não prova que não exista outro MCP oficial; o guia do Opus 5.5 não fala de filtro de gravidade, então a orientação de revisão vem dos guias do 4.8 e do 5; nada sobre DeepSeek V4.1 Flash; a maior parte dos artigos segue lida por resumo e trechos; o texto do blog do Google não veio na página.

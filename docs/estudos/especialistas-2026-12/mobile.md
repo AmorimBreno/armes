@@ -304,3 +304,10 @@ Cabeçalho: `grupo: construir`, `a_partir_de: Alto`, `guias: [mobile-expo, mobil
 - A versão da Play Store deixou de ser dúvida: o anúncio do SDK 59 beta diz que as duas lojas ficam no SDK 58 até janeiro. O `create-expo-app` já cria no 58 (`expo-template-default` 58.0.41).
 
 **Não deu para conferir:** execução de qualquer comando de aparelho; Maestro nas APIs 35 a 37; job Maestro no plano grátis; Agent CLI no Windows; partida quente de 1 s na ajuda do Play Console (não reaberta); diretriz do Android edge-to-edge sobre teclado; `estimatedItemSize` no FlashList v2, `scheduleOnRN` e hooks do Gesture Handler 3 (não reabertos); conteúdo das skills da seção 6 além de licença, atividade e os trechos citados; termos da Apple para o `xtool` (a instalação exige o `Xcode.xip` baixado com Apple ID, conferido).
+
+**Depois, ao escrever os textos (25/12/2026), lido nos pacotes que o SDK 58 fixa e na documentação:**
+
+- Confirmado: a FlashList 2.3.2 não tem `estimatedItemSize`; o Worklets 0.13.3 exporta `scheduleOnRN`, e `runOnJS` está obsoleto; o Gesture Handler 3.3.0 exporta `usePanGesture` com `onUpdate` e `onDeactivate`; `KeyboardAvoidingView` precisa de `behavior` no Android.
+- Novo: `NativeTabs` saiu de `unstable` no SDK 58 (`expo-router/native-tabs`); `Tabs` importado de `expo-router` está obsoleto (`expo-router/js-tabs`); `react-native-keyboard-controller` não vem no Expo Go; `Stack.Protected` tem `redirectTo` com nome de rota; `create-expo-app` grava `AGENTS.md` e `.claude/settings.json` sem `--no-agents-md`.
+- Movimento reduzido no Android: o React Native lê `transition_animation_scale`, e não `animator_duration_scale`.
+- No `bash` do chat, a política do Armes recusa `export`, programa fora da pasta do projeto e caminho absoluto do aparelho fora de aspas: `adb` precisa estar no `PATH`. Testado com `decideBash`, sem `adb` nesta máquina.

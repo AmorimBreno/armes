@@ -33,8 +33,10 @@ Expo ainda descreve um caminho com conta paga da Apple. Não prometa que é grá
 
 ## Começar
 
-- Criar: `npx create-expo-app nome --yes --no-agents-md`. Baixa pacotes e abre pedido de permissão. Sem `--no-agents-md` ele grava um
-  `AGENTS.md` e um `.claude/settings.json` que ninguém pediu. O modelo padrão vem com telas de demonstração: troque-as.
+- Criar: `npx create-expo-app .scratch/novo --yes --no-install --no-agents-md`, e copie o conteúdo para a pasta do projeto, que já tem `plano/` e
+  outros arquivos. Confira antes se algum nome se repete, e deixe para trás a pasta `.git`, se ele criar uma. Depois, `npm install`. Os dois baixam pacotes e abrem pedido de permissão. Sem
+  `--no-agents-md`, ele grava um `AGENTS.md` e um `.claude/settings.json` que ninguém pediu.
+- Acerte `name`, `slug` e `scheme` no `app.json`. As telas de demonstração do modelo saem na primeira entrega.
 - O SDK 58 usa React Native 0.88 e só a Nova Arquitetura. As rotas do modelo ficam em `src/app/`; projeto antigo usa `app/`.
 - Pacote: `npx expo install <pacote>`. A versão certa é a do SDK, e costuma ser mais velha que a do npm. No 58, por exemplo, Reanimated é
   4.7.1, com 4.9 já publicado.
@@ -89,7 +91,8 @@ return (
 - `keyboardShouldPersistTaps="handled"`: sem ele, o primeiro toque no botão só fecha o teclado.
 - Não junte com `softwareKeyboardLayoutMode: "pan"`: a tela sobe duas vezes.
 - Cada campo diz ao teclado o que é: `keyboardType`, `autoComplete`, `textContentType`, `returnKeyType`. "Próximo" leva ao campo seguinte.
-- Sair com rascunho: `usePreventRemove(mudou, ({ repeat }) => ...)`, do `expo-router`, pergunta antes e chama `repeat()` para sair.
+- Sair com rascunho: `usePreventRemove(mudou, ({ repeat }) => ...)`, do `expo-router` (SDK 58), segura a saída. Se a pessoa
+  confirmar o descarte, ponha `mudou` em falso e só então chame `repeat()`.
 
 ### Lista com os quatro resultados
 ```tsx
@@ -102,7 +105,7 @@ return (
 )
 ```
 A FlashList 2 mede sozinha: `estimatedItemSize` é da 1. Ela reaproveita a linha: `useState` dentro da linha aparece no item errado; guarde o
-estado na tela, por id. Linhas de formas diferentes pedem `getItemType`.
+estado na tela, por id, ou use `useRecyclingState`, do mesmo pacote. Linhas de formas diferentes pedem `getItemType`.
 
 ### Abas
 Até cinco, sempre visíveis. As do sistema: `NativeTabs`, de `expo-router/native-tabs` (do SDK 54 ao 57, `expo-router/unstable-native-tabs`).
@@ -117,7 +120,7 @@ Abas em JavaScript: `Tabs`, de `expo-router/js-tabs`; importar `Tabs` direto de 
 ```
 - Segure a tela de abertura (`SplashScreen.preventAutoHideAsync()`) até ler a sessão. Sem isso, quem já entrou vê o login piscar, e o link
   se perde.
-- App aberto por link numa rota protegida mostra a rota padrão, e o destino some. Guarde o endereço inicial (`Linking.getInitialURL()`)
+- App aberto por link numa rota protegida cai no login ou na rota padrão, e o destino some. Guarde o endereço inicial (`Linking.getInitialURL()`)
   antes de trocar de tela, e vá a ele depois do login, se for um caminho seu.
 - `Protected` só esconde a tela. Quem protege o dado é o servidor.
 - Endereço `https://` que abre o app: `intentFilters` com `autoVerify` e `/.well-known/assetlinks.json` no Android; `associatedDomains` e
@@ -141,6 +144,9 @@ useEffect(() => {
   return () => inscrito.remove()
 }, [])
 ```
+Esse efeito fica dentro do navegador e roda depois de ler a sessão: antes disso, o `router.push` se perde. Com o app aberto, o
+aviso só aparece se houver `Notifications.setNotificationHandler`.
+
 Aviso por servidor pede `projectId` da Expo e app de desenvolvimento: precisa de conta da pessoa.
 
 ### Gravar sem rede
