@@ -26,37 +26,30 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 02h11, último commit `a5eebae`)
+## Onde parou (25/12/2026, 13h45, commit `9c646e2`)
 
-**Em commit:** onda 0; onda 1 inteira (T1.1 a T1.14); T2.4, T2.5, T2.6; T3.2, T3.3, T3.4, T3.6; T5.1, T5.2, T5.4.
-**"Em commit" não quer dizer "ligado ao chat":** boa parte são peças que a conversa ainda não usa.
+**Funciona no app, em modo demo:** Baixo e Médio (trabalho salvo, limites, testes de antes e depois, recibo, prompt novo do Chefe, resumo
+de conversa longa), limite do mês, catálogo de MCP, busca na web e a tela dos níveis.
+**Pronto e testado, mas ainda não ligado ao chat:** revisão, contrato, plano, condutor do Máximo e ultracode. Isso é das ondas 4 a 6.
+
+**Em commit:** ondas 0, 1, 2 e 3 inteiras; T4.2, T4.3; T5.1, T5.2, T5.4; T7.3; os textos dos 28 especialistas, com os guias.
 
 **Rodando** (roteiros em `docs/estudos/especialistas-2026-12/roteiros/`):
 
-| Roteiro | O que faz |
-|---|---|
-| `nucleo-ondas-2-e-3.js` | T2.1a → T2.1b → T2.1c em fila; T2.2, T2.3 e T3.5 ao lado; depois T3.1 e T4.2. Outro agente confere e há um commit por tarefa |
-| `textos-dos-especialistas.js` | os textos que faltam, em `estudos/especialistas-2026-12/textos/`, com leitor de prova e commit por área. Há 10 agentes e 12 guias ou modelos gravados lá (`f15c9ec`, parcial) |
+| Roteiro | O que faz | Notas que os agentes leem |
+|---|---|---|
+| `ondas-4-a-7.js` | T4.1a → T4.1b → conferência → T6.1a → T6.1b → conferência → T7.1, em fila; conferência da T4.2, T6.2 e T6.3 ao lado | `notas-ondas-4-a-7.md` |
+| `textos-fechar.js` | editor lê os 28 textos como um conjunto; T3.7, T3.8 e T5.3 põem os textos em `agentes/`; prova prática em `bench/prompts/` | `textos-fechar.args.json` (o que cada área deixou aberto) |
 
-Sem commit agora: `src/projects/conversa-projeto.ts`, `src/projects/manager.ts`, `src/projects/store.ts`, `agentes/mcp/catalogo.yaml`, `src/conversa/mcp.ts`.
+Cada tarefa tem commit próprio, com o número no título. Para retomar noutra conta: veja no `git log` qual é a última tarefa da fila em
+commit, leia o que está sem commit (`git status`), tire do roteiro as tarefas já feitas e lance o que sobra.
 
-**Falta depois disso, nesta ordem de dependência:**
-
-1. T3.7 e T3.8: levar os textos para `agentes/`, com os testes.
-2. T4.1 e T4.3 (Alto e Extra ligados).
-3. T5.3 (textos do Máximo).
-4. T6.1 a T6.3 (Máximo e ultracode).
-5. T7.1 a T7.3 (cenários, documentação, instalador).
-6. Prova prática dos prompts com agentes da sessão.
-
+**Falta depois disso:** T7.2 (documentação), suíte inteira, revisão final das mudanças e uma conferência da tela nos cinco níveis.
 H (paralelo com cópia isolada) fica fora: só se a medição mandar.
 
-**Pesquisa:** os 22 relatórios existem. Sem a seção "Conferência" (segunda leitura): `3d`, `api-e-banco`, `front-end`,
-`infra-e-desempenho`, `mobile`, `produto-e-plano`, `testes-e-revisao` (o roteiro dos textos confere antes de escrever) e
-`mcps` (conferido junto com o catálogo na T3.5).
-
 **Limite de uso:** quando a janela de 5 horas acaba, os agentes esperam e continuam sozinhos se o app ficar aberto. Trocar
-de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo.
+de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo. Medido em 25/12: com sete agentes ao
+mesmo tempo, uma janela dura uns 45 minutos e gasta cerca de 16% da semana.
 
 ## Decisões do dono (24/12/2026)
 
@@ -153,3 +146,6 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
 - **25/12/2026, quinto marco (02h11)** Onda 1 inteira e dez tarefas das ondas 2, 3 e 5 em commit (até `a5eebae`). Rodando: o
   restante das ondas 2 a 4 no núcleo e os textos dos especialistas. Falta: T3.7, T3.8, T4.1, T4.3, T5.3, ondas 6 e 7 e a
   prova dos prompts.
+- **25/12/2026, sexto marco (13h45, de volta à primeira conta)** Ondas 2 e 3 fechadas, cada tarefa conferida por outro agente; T4.2, T4.3 e T7.3
+  em commit; os 28 textos escritos e lidos por um segundo agente. Pausa pelo limite de uso das 3h12 às 12h43. Rodando: ondas 4 a 7 e o
+  fecho dos textos com a prova prática.
