@@ -453,3 +453,15 @@ Padrão no arquivo do especialista: nenhum `mcp` ligado; o campo só sugere. Pro
 - `agent-scan`, Penpot, Dart, Maestro e Android CLI no Windows: não examinados a fundo.
 - Contagem de ferramentas do GitHub e do Supabase e custo em tokens de cada servidor: não medidos (só o KiCad publica: cerca de 2.700 tokens no perfil padrão).
 - Limites por plano do Figma e se o servidor local conta neles: fontes divergem.
+
+## Conferência
+
+Segundo agente, 25/12/2026, só para o que entrou em `agentes/mcp/catalogo.yaml`. Li o registro do npm, o GitHub e o texto dos pacotes publicados; nada foi instalado nem executado.
+
+- **Pacotes:** `shadcn@4.24.1`, `@upstash/context7-mcp@4.9.19`, `@sveltejs/mcp@0.1.31`, `@magicuidesign/mcp@3.0.0`, `next-devtools-mcp@0.4.2`, `figma-developer-mcp@0.13.3`, `@playwright/mcp@0.0.88`, `chrome-devtools-mcp@1.17.0` e `@mobilenext/mobile-mcp@1.0.24` existem com esses nomes, licença e repositório do catálogo. Nenhum dos nove pacotes principais tem script de instalação.
+- **Repositórios:** os nove são do dono citado, nenhum arquivado, licença do GitHub igual à do npm.
+- **Avisos:** há avisos em `figma-developer-mcp` (até 0.6.2), `@playwright/mcp` (antes de 0.0.40), `chrome-devtools-mcp` (até 1.0.1) e `@mobilenext/mobile-mcp` (antes de 0.0.51). As versões fixadas estão fora de todas as faixas.
+- **Ferramentas:** todo nome e toda descrição do catálogo aparecem no texto da versão fixada (as do Context7 e a de lote do Mobile MCP são montadas por modelo; remontei e batem). No Playwright, no Chrome DevTools (com as opções do catálogo) e no Mobile MCP conferi também que o conjunto padrão é o do catálogo; nos outros, só que os nomes listados existem.
+- **Opções e variáveis:** as opções do comando e os nomes em `ambiente` e `variaveis` aparecem no código.
+- **Fora do catálogo:** DBHub (precisa de arquivo com a credencial fora do projeto, que o app ainda não resolve) e os demais da seção 4 que não são stdio, pedem segredo no ambiente ou não foram conferidos.
+- **Não conferido:** nenhum servidor foi aberto, então o `tools/list` real pode diferir (nesse caso o app pede um segundo ok). As dependências de cada pacote não são fixadas pelo `npx` nem foram auditadas. Se o Playwright grava captura sem `filename` dentro da pasta do projeto, não foi testado.

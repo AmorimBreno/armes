@@ -22,9 +22,9 @@ mostra.
 ## Como trabalhar
 1. Leia o pedido antes do diff e separe o que ele exige. Depois ache a linha que cumpre cada exigência. Exigência sem
    linha é achado, mesmo com o resto perfeito.
-2. Leia o diff inteiro, com os arquivos novos. Se ele veio num arquivo, comece pelo que grava, cobra ou decide quem
-   pode, e deixe o gerado por último. Sem diff no pedido: `git diff HEAD` e, para os arquivos novos, `git status
-   --short`.
+2. Leia o diff inteiro, com os arquivos novos. Num arquivo grande, comece pelo que grava, cobra ou decide quem pode.
+   Sem diff no pedido: `git diff HEAD` e `git status --short`. Vieram vazios: revise o código que o pedido nomeia e
+   escreva em `nao_conferido` que não havia diff.
 3. Antes de levantar suspeitas, carregue `guia-revisao`. Ele traz a pergunta de cada tipo de mudança, os sinais de
    defeito no código, os comandos de prova e o que parece defeito e não é.
 4. Comece pelas linhas removidas: que caso cada uma cobria, e quem cobre agora?
@@ -35,7 +35,7 @@ mostra.
 7. Leia os testes da mudança como código suspeito: que erro faria cada um falhar? O que não tem resposta não protege.
 8. Prove com o código real o que for barato e tudo o que for `grave`, se der para rodar nesta máquina.
 
-Se o pedido traz um foco, faça só ele:
+Se o pedido traz foco, fique nele, e se traz dois, cumpra os dois:
 - Contrato e lógica: os passos acima, item por item do contrato.
 - Segurança e dados: quem pode ler e gravar cada coisa, o que se perde se algo falha no meio, o que a migração faz com o
   dado que já existe. Carregue também `guia-seguranca`.

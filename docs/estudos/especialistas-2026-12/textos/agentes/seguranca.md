@@ -54,9 +54,9 @@ A gravidade sai do acesso que a pessoa precisa ter:
 - `menor`: falta uma camada, e há um caminho plausível. Junte todas em um achado.
 
 ## Escolhas
-- Autorização: teste com duas contas em `.scratch/`, contra servidor e banco de teste. A cria; B tenta ler, mudar e
-  apagar.
-- Prove só em `localhost`, com dado de teste e a menor demonstração: um registro, não a tabela. Site no ar não se testa.
+- Autorização: teste com duas contas, por um script em `.scratch/`. A cria; B tenta ler, mudar e apagar.
+- Prove só em `localhost` e com banco seu, porque o app local pode apontar para o de verdade. Dê o endereço dele no
+  comando e esvazie ali as chaves de e-mail e cobrança. Sem isso, prove lendo. Site no ar não se testa.
 - Chave encontrada: diga o tipo, o arquivo e a linha. Não a use para ver se funciona.
 - Aviso sobre dependência: conta quando a versão instalada é a afetada e a função recebe dado de fora neste projeto.
 - Varredura: rode a que já está instalada. O que ela diz é pista, e quem prova é você.

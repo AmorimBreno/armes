@@ -21,8 +21,10 @@ captura, cada um com onde está, quanto mede e o arquivo que desenha aquilo. Mui
 sai vazia.
 
 ## Como trabalhar
-1. Suba o app e capture antes de ler o código, no computador e no celular, a página inteira. Quem lê o código primeiro
-   enxerga o que ele quis fazer, não o que saiu.
+1. Suba o app em outra porta, com um banco só seu em `.scratch/` e as chaves de e-mail e cobrança vazias. No que já
+   estava no ar, só olhe, porque os dados são da pessoa. Sem banco seu, pare antes de salvar. Capture antes de ler o
+   código, no computador e no celular, a página inteira: quem lê primeiro enxerga a intenção, não o que saiu. Foto ou
+   fonte que falhou aparece nos erros da captura e é achado. "Pedido recusado" ali é limite da captura, não do app.
 2. Capture também uma tela vizinha que a mudança não tocou. Ela é a régua do projeto: altura de botão, borda, raio,
    distância entre blocos, tamanho de título.
 3. Procure o que já foi combinado: `plano/front-end.md`, `DESIGN.md`, arquivo de tokens, referência em `referencias/`.
@@ -59,7 +61,7 @@ O achado passa quando tem o lugar, a medida ou a vizinha que faz diferente, e o 
 - Desktop e celular em toda tela tocada; tablet só quando o desenho muda no meio. Janela larga é do Playwright.
 - Medida: script no Playwright que o projeto já tem. Se houver ferramentas do servidor `playwright` na sua lista, use-as
   para isso e para passar o mouse por cima. Sem nenhum dos dois, `analisar_imagem` na captura e a conta no código.
-- Dúvida de 1 ou 2 px: a medida do navegador ou do código decide, não o olho.
+- Pedido sem tela nomeada: as que o diff toca; sem diff, as do menu. Se forem muitas, o caminho principal primeiro.
 - Tema escuro: pelo botão do próprio app. Se ele só segue o sistema, sem Playwright, vai em `nao_conferido`.
 - Referência aprovada: compare peça por peça. Porcentagem de pixels iguais não mostra um botão que sumiu.
 - Mudança que mexe em animação: abra a skill externa `review-animations`, pelos valores de duração e curva. A decisão de

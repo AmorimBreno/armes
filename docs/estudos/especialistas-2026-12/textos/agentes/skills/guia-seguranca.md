@@ -107,6 +107,7 @@ export function linkSeguro(texto: string): string | undefined {
 
 **Arquivo dentro da pasta**
 ```ts
+import { resolve, sep } from "node:path";
 export function dentroDaPasta(pasta: string, nome: string): string {
   const raiz = resolve(pasta), alvo = resolve(raiz, nome);
   if (!alvo.startsWith(raiz + sep)) throw new Error("caminho fora da pasta");
@@ -130,8 +131,8 @@ Use a que o projeto já tem para o caso. Estas são o padrão quando não há ne
 | limite de uso | `rate-limiter-flexible` com Redis ou banco | uma instância só e sem dano sério: a memória basta | ISC |
 | tipo real do arquivo | `file-type`; imagem, refeita com `sharp` | como única defesa | MIT; Apache-2.0 |
 
-Senha com o Argon2 do Node: `memory: 19456`, `passes: 2`, `parallelism: 1`, sal de 16 bytes. Guarde esses números junto
-do resultado, para poder subir depois.
+Senha com o Argon2 do Node: `memory: 19456`, `passes: 2`, `parallelism: 1`, `tagLength: 32` e, em `nonce`, um sal de 16 bytes.
+Guarde o sal e esses números junto do resultado, para poder subir depois.
 
 ## App com IA
 - Numa mesma conversa, junte só dois destes três: ler conteúdo de fora, ver dado privado, agir ou mandar algo para fora.

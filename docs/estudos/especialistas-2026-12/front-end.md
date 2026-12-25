@@ -44,12 +44,13 @@ Data: 24/12/2026. Versões conferidas no npm e nas fontes da seção 11.
 | Usuário quer Vue | Vue 3.5 + Vite, ou Nuxt 4 com SSR | 3.6 ainda é RC |
 
 Fatos que mudam instrução:
-- **React 19.3**: `<ViewTransition>` e Fragment Refs estáveis; suporte a Trusted Types. React Server Components teve várias CVEs; a última crítica (14/10/2026) se corrige em 19.0.9, 19.1.10, 19.2.9 e 19.3.1. SPA sem RSC não é afetada.
-- **Next 16**: APIs de requisição assíncronas, `middleware` virou `proxy`, `next lint` saiu. Desde a 16.4, Cache Components (`'use cache'` + Suspense) é o recomendado e vira padrão na 17. Lançamento de segurança em 15/12: mínimo 16.5.2 ou 15.5.31.
+- **React 19.3**: `<ViewTransition>` e Fragment Refs estáveis; suporte a Trusted Types. React Server Components teve várias CVEs; a última crítica (14/10/2026) se corrige nos pacotes `react-server-dom-webpack`, `-turbopack` e `-parcel` 19.0.9, 19.1.10, 19.2.9 e 19.3.1. SPA sem RSC não é afetada.
+- **Next 16**: APIs de requisição assíncronas, `middleware` virou `proxy`, `next lint` saiu. Desde a 16.4, Cache Components (`'use cache'` + Suspense) é o recomendado, já vem ligado em app novo do `create-next-app` e vira padrão na 17. Lançamento de segurança em 15/12: mínimo 16.5.2 ou 15.5.31.
 - **Vite 8**: empacotador Rolldown; configurações antigas passam por camada de compatibilidade.
 - **React Router 8**: `react-router-dom` foi removido; exige Node 22.22+, React 19.2.7+, Vite 7+.
-- **SvelteKit 3**: configuração no `vite.config.ts`; `$lib` virou `#lib`; migração com `npx sv migrate`.
-- **TypeScript 7** (nativo) é o `latest`; respeitar a versão do projeto.
+- **SvelteKit 3**: configuração no `vite.config.ts`; `$lib` virou `#lib`; migração com `npx sv migrate sveltekit-3`.
+- **TypeScript 7** (nativo) é o `latest`; respeitar a versão do projeto. A 7.0 saiu sem API programática e o `typescript-eslint` 8.77.0 declara `typescript <6.1.0`: projeto com lint tipado fica no TS 6 (ou roda os dois lado a lado).
+- **TanStack Start**: XSS refletido crítico nas respostas de server function (30/09/2026); mínimo `@tanstack/react-start` 1.168.60.
 
 ## 3. Régua
 
@@ -80,7 +81,7 @@ Cada item se confere. "Aceitável" é funcionar no caminho feliz; "excelente" cu
 - Metas de campo no percentil 75, celular e desktop separados: LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1.
 - Nenhuma tarefa nova acima de 50 ms na interação principal.
 - Imagem com dimensões; a imagem do LCP não é `lazy` e tem prioridade alta.
-- Orçamento: o do projeto. Sem um, 170–200 KB comprimidos de JS inicial como teto (convenção de web.dev e de Addy Osmani, não norma). Proposta: justificar qualquer acréscimo acima de 10 KB comprimidos no carregamento inicial.
+- Orçamento: o do projeto. Sem um, 170 KB comprimidos de JS inicial como teto. É convenção, não norma: a web.dev sugere menos de 170 KB para todo o caminho crítico (não só JS) e mostra 200 KB de JS como exemplo em 4G lento. Proposta: justificar qualquer acréscimo acima de 10 KB comprimidos no carregamento inicial.
 
 **Segurança**
 - Nada secreto em `VITE_*`, `NEXT_PUBLIC_*`, `PUBLIC_*` nem no bundle.
@@ -103,17 +104,17 @@ Versão e data são do `latest` no npm em 24/12/2026.
 | `next` | full-stack React | SPA interna sem SEO | MIT | 16.5.3, 17/12 |
 | `vite` | build de SPA e base de metaframeworks | projeto já em Next | MIT | 8.4.6, 24/12 |
 | `react-router` | rotas, 3 modos | projeto já em outro roteador | MIT | 8.5.5, 16/12 |
-| `@tanstack/react-router` | rotas com tipos, search params validados | app de uma tela | MIT | 1.172.1, 23/12 |
+| `@tanstack/react-router` | rotas com tipos, search params validados | app de uma tela | MIT | 1.173.1 (conferido em 25/12) |
 | `@tanstack/react-start` | full-stack sobre o Router | equipe já em Next | MIT | 1.170.3, 23/12 |
 | `@tanstack/react-query` | cache de dados do servidor | dados só no servidor (RSC) ou um fetch coberto pelo loader | MIT | 5.108.9, 18/12 |
-| `@tanstack/react-table` | tabela headless | tabela estática | MIT | 9.3.7, 22/12 |
+| `@tanstack/react-table` | tabela headless | tabela estática | MIT | 9.3.8, 25/12 |
 | `@tanstack/react-virtual` | listas com milhares de itens | centenas (tentar `content-visibility`) | MIT | 3.15.4, 18/12 |
 | `react-hook-form` | formulário grande | um ou dois campos (usar `<form action>`) | MIT | 7.94.0, 18/12 |
 | `@tanstack/react-form` | formulário com tipos fortes | projeto já em RHF | MIT | 1.33.6, 26/11 |
 | `zod` | schema e tipo | pacote mínimo (ver `valibot`, 1.6.0, MIT) | MIT | 4.6.7, 12/10 |
 | `zustand` | estado global de cliente | dado do servidor ou estado local | MIT | 5.1.1, 22/12 |
 | `nuqs` | estado na URL (Next e outros) | TanStack Router, que já faz | MIT | 2.10.3, 10/11 |
-| `tailwindcss` | estilo | projeto com CSS Modules ou outro sistema; navegador anterior a Safari 16.4/Chrome 111 (ficar na 3.4) | MIT | 4.3.5, 06/11 |
+| `tailwindcss` | estilo | projeto com CSS Modules ou outro sistema; navegador anterior a Safari 16.4, Chrome 111 ou Firefox 128 (ficar na 3.4) | MIT | 4.3.5, 06/11 |
 | `shadcn` (CLI) | copia componentes para o projeto | já há biblioteca de componentes | MIT | 4.24.1, 04/12 |
 | `@base-ui/react` | primitivos acessíveis, padrão do shadcn desde 07/2026 | projeto em Radix (continua suportado) | MIT | 1.10.0, 18/12 |
 | `react-aria-components` | primitivos com i18n e a11y exigentes | app simples | Apache-2.0 | 1.23.0, 02/12 |
@@ -124,7 +125,7 @@ Versão e data são do `latest` no npm em 24/12/2026.
 | `vitest` | testes de unidade e componente; Browser Mode | projeto já em Jest | MIT | 5.1.2, 25/11 |
 | `vitest-browser-react` | render no navegador real | projeto sem Browser Mode | MIT | 2.3.0, 04/09 |
 | `@testing-library/react` | teste por comportamento (jsdom) | precisa de layout ou foco reais | MIT | 16.3.3, 27/08 |
-| `msw` | simular rede | a 3.x é só ESM e exige Node 22 | MIT | 3.0.13, 21/12 |
+| `msw` | simular rede | a 3.x é só ESM e exige Node 22.12+ | MIT | 3.0.13, 21/12 |
 | `@playwright/test` | ponta a ponta, snapshot ARIA | lógica pura | Apache-2.0 | 1.66.1, 17/12 |
 | `@axe-core/playwright` | checagem de a11y | como única prova | MPL-2.0 | 4.14.1, 24/11 |
 | `eslint-plugin-react-hooks` | regras de hooks e do compilador | fora de React | MIT | 7.1.1, 17/04 |
@@ -146,14 +147,16 @@ Instalação: pnpm já segura versões com menos de 1 dia (`minimumReleaseAge` 1
 |---|---|---|---|
 | Playwright CLI | `@playwright/cli` (0.1.27) | Microsoft | **padrão** para dirigir o navegador: gasta menos contexto que o MCP; traz skills |
 | Playwright MCP | `@playwright/mcp` (0.0.88) | Microsoft | exploração longa com estado |
-| Chrome DevTools MCP | `chrome-devtools-mcp` (1.17.0) | Google Chrome | trace, Lighthouse, console, rede. Ligar com `--isolated --no-usage-statistics --no-performance-crux` (estatística ligada por padrão; o trace manda URL ao CrUX) |
-| Modern Web Guidance | `npx modern-web-guidance` (1.0.5) | Google Chrome, com Firefox e Edge | `search` e `retrieve` de guias; busca local. Telemetria: desligar com `DISABLE_TELEMETRY=1` |
+| Chrome DevTools MCP | `chrome-devtools-mcp` (1.17.0) | Google Chrome | trace, Lighthouse, console, rede. Ligar com `--isolated --no-usage-statistics --no-performance-crux` (estatística ligada por padrão; o trace manda URL ao CrUX). `lighthouse_audit` não mede desempenho: para isso é o trace (`performance_start_trace`) |
+| Modern Web Guidance | `npx modern-web-guidance` (1.0.5) | Google Chrome, com Firefox e Edge | `search` e `retrieve` de guias; busca local. Telemetria ligada quando há rede: desligar com `DISABLE_TELEMETRY=1` ou `--telemetry=false` |
 | Svelte MCP | `@sveltejs/mcp` (0.1.31) | time Svelte | doc e `svelte-autofixer` |
-| Next DevTools MCP | `next-devtools-mcp` (0.4.2) | Vercel | erros, rotas e logs do dev server; só Next 16+ |
+| Next DevTools MCP | `next-devtools-mcp` (0.4.2) | Vercel | erros, rotas e logs do dev server; só Next 16+. Telemetria: desligar com `NEXT_TELEMETRY_DISABLED=1` |
 | shadcn MCP | `npx shadcn@latest mcp` | shadcn | buscar e instalar componentes |
 | Astro Docs MCP | `https://mcp.docs.astro.build/mcp` | Astro | remoto |
 | Context7 | `@upstash/context7-mcp` (4.9.19) | Upstash | doc de libs; a consulta sai para terceiro |
 | Storybook MCP | `@storybook/addon-mcp` (11.1.0) | Storybook | só com Storybook no projeto |
+
+Licenças: Apache-2.0 em `@playwright/cli`, `@playwright/mcp` e `modern-web-guidance`; BSD-3-Clause em `chrome-devtools-mcp`; MIT nos demais pacotes npm da tabela. O `@storybook/addon-mcp` agora é mantido no repositório `storybookjs/storybook` (o antigo `storybookjs/mcp` está arquivado).
 
 No catálogo, fixar a versão em vez de `@latest`. Nada liga sem ok do usuário. CLIs de checagem: `tsc --noEmit`, `svelte-check`, `vue-tsc`, `astro check`, Biome ou Oxlint (se o projeto usa), `knip`, `npm audit`/`pnpm audit`.
 
@@ -168,7 +171,7 @@ No catálogo, fixar a versão em vez de `@latest`. Nada liga sem ok do usuário.
 | github.com/sveltejs/ai-tools (`32e081d9b0e5`): `svelte-core-bestpractices` | MIT | quando usar `$state`, `$derived`, `$effect` |
 | github.com/vuejs-ai/skills (`198f0cd8f7f9`) | MIT | fronteiras de componente antes de codar |
 | github.com/addyosmani/agent-skills (`702dac3bb228`): `frontend-ui-engineering`, `performance-optimization` | MIT | tabela de "cara de IA"; ciclo medir, corrigir, medir, manter ou reverter. Cita WCAG 2.1: trocar por 2.2 |
-| github.com/anthropics/skills `frontend-design` | ver `LICENSE.txt` | direção visual: é do `ui`/`designer`, não deste |
+| github.com/anthropics/skills `frontend-design` | Apache-2.0 (`LICENSE.txt`) | direção visual: é do `ui`/`designer`, não deste |
 
 Recomendação: como skill externa, `react-best-practices` e `svelte-core-bestpractices`; Modern Web Guidance como CLI opcional. O resto vira matéria-prima do guia próprio.
 
@@ -191,7 +194,7 @@ O Chrome mediu agentes sem guia passando cerca de metade das checagens (52% cont
 | `vh` em tela cheia; `scroll` listener para efeito visual | `dvh`/`svh`; CSS ou IntersectionObserver |
 | `'use client'` no topo da árvore | cliente só nas folhas interativas |
 | Sanitizador caseiro ou nenhum | `setHTML()` onde houver, DOMPurify como reserva carregada sob demanda |
-| `@tailwind base`, `tailwind.config.js`, `shadow-sm`, `outline-none` no sentido antigo | `@import "tailwindcss"`, `@theme`, `shadow-xs`, `outline-hidden` |
+| `@tailwind base`, `tailwind.config.js` novo (o v4 só o lê com `@config`), `shadow-sm`, `outline-none` no sentido antigo | `@import "tailwindcss"`, `@theme`, `shadow-xs`, `outline-hidden` |
 | `params` síncrono, `middleware.ts`, `next lint` | `await params`, `proxy.ts`, ESLint ou Biome direto |
 | `z.string().email()`, `useReactTable`, `react-router-dom` | `z.email()`, `useTable`, `react-router` (se a versão instalada for a nova) |
 | Instalar pacote para o que a plataforma faz | checar Baseline e o `package.json` |
@@ -270,7 +273,7 @@ Descobrir os scripts no `package.json` e usar o gerenciador do lockfile.
 3. **Estados**: forçar com MSW ou `page.route` do Playwright.
 4. **Teclado**: Tab, Shift+Tab, Enter, Espaço, Esc; ver o foco em cada parada.
 5. **Acessibilidade**: `@axe-core/playwright` e `toMatchAriaSnapshot` no que é estrutural.
-6. **Desempenho**: tamanho dos chunks antes e depois; trace e `lighthouse_audit` pelo DevTools MCP. Laboratório não mede o INP real: usar o trace da interação e, em produção, `web-vitals`.
+6. **Desempenho**: tamanho dos chunks antes e depois; trace pelo DevTools MCP (`performance_start_trace`; o `lighthouse_audit` dele cobre acessibilidade, SEO e boas práticas, não desempenho). Laboratório não mede o INP real: usar o trace da interação e, em produção, `web-vitals`.
 7. **Componente**: Vitest Browser Mode quando foco, layout ou eventos reais importam (usar o `userEvent` de `vitest/browser`, que dispara eventos reais); jsdom para o resto.
 8. **Segurança**: procurar `dangerouslySetInnerHTML|{@html|v-html`; procurar segredos no `dist`; rodar `audit`. CSP estrita de referência: `script-src 'nonce-{aleatório}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`.
 
@@ -337,10 +340,37 @@ Os guias de acessibilidade, formulários e desempenho também servem ao Chefe e 
 | READMEs de chrome-devtools-mcp, playwright-mcp, playwright-cli, next-devtools-mcp, ai-tools, modern-web-guidance-src | seção 5 |
 
 **Não confirmado**
-- Compatibilidade de typescript-eslint e outras ferramentas com o TypeScript 7.
+- Compatibilidade com o TypeScript 7 de ferramentas além do `typescript-eslint`.
 - Os números 52%/91% e 56% são de avaliações dos próprios fornecedores; não os reproduzi.
-- Os incidentes de `axios` e `@tanstack` vêm de resumo de busca, sem leitura do aviso original.
 - Não rodei nenhum MCP, CLI ou skill; nomes e opções vêm da documentação.
 - Os blocos de código da seção 8 não foram compilados.
 - O limite de 10 KB por acréscimo é proposta minha, sem base externa.
 - Qual modelo vai rodar este especialista: nada aqui é específico de um fabricante.
+
+## Conferência
+
+Segundo agente, 25/12/2026.
+
+**Como**: `npm view` (versão, licença, data, descontinuação, engines, peerDependencies); `gh api` (repositórios, licenças, commits citados, árvores, SKILL.md, avisos de segurança); `api.webstatus.dev`; páginas oficiais por WebFetch; pacotes de `chrome-devtools-mcp` e `modern-web-guidance` baixados e lidos, sem executar.
+
+**Conferido e correto**
+- Pacotes das seções 4 e 5: os nomes existem, as licenças da seção 4 batem e nenhum está marcado como descontinuado. Versões batem, salvo as duas abaixo. `vitest-axe` sem versão desde 10/2022 e `eslint-plugin-jsx-a11y` desde 10/2024.
+- Seção 5: flags do `chrome-devtools-mcp`, comando do shadcn MCP, endereço do Astro Docs MCP, Next DevTools só 16+, CLI do Playwright como opção que gasta menos contexto.
+- Seção 6: os cinco commits existem, com as skills citadas; 70 regras na `react-best-practices`; SHA-256 na `web-design-guidelines`; WCAG 2.1 na skill do Addy Osmani.
+- Números: 56% (Vercel, 27/01/2026), 52%/91% (Chrome, artigo dos dez erros, dados de 09/11/2026), 57% (axe-core), LCP, INP, CLS e percentil 75, `staleTime` 0.
+- Orientação: Cache Components (blog 16.4), docs no pacote desde a Next 16.2, Base UI padrão com Radix mantido, React Router 8, SvelteKit 3, View Transitions e Fragment Refs estáveis no React 19.3, `useReactTable` e `watch` incompatíveis com o compilador, Table 9 com `useTable`, port em Rust experimental, sintaxe do Tailwind 4, pnpm com `minimumReleaseAge` 1440 e scripts bloqueados, `min-release-age` no npm.
+- Segurança: versões corrigidas do React e da Next (16.5.2 e 15.5.31). Os incidentes de `axios` (31/03) e `@tanstack/*` (11/05, 42 pacotes) têm aviso publicado no GitHub.
+- Baseline: todos os status da seção 7.
+
+**O que mudou**
+- `@tanstack/react-table` 9.3.8 e `@tanstack/react-router` 1.173.1 saíram depois da pesquisa.
+- `lighthouse_audit` não mede desempenho (descrição da própria ferramenta).
+- O teto de 170 KB na web.dev é do caminho crítico inteiro, não só do JS.
+- A correção do React é nos pacotes `react-server-dom-*`, não em `react`.
+- Acrescentados: aviso crítico do TanStack Start, limite do `typescript-eslint` com o TS 7, telemetria do Next DevTools MCP, licenças dos MCPs, mudança de repositório do Storybook MCP, comando de migração do SvelteKit 3, Firefox 128 no Tailwind 4.
+
+**Não conferido**
+- Nenhum MCP, CLI ou skill foi executado; os exemplos da seção 8 não foram compilados.
+- Critérios e números da WCAG 2.2, CSP estrita, limiar de 50 ms e os blogs de Astro 7 e Vite 8 não foram relidos nesta passada.
+- Os percentuais da Vercel e do Chrome são dos próprios fornecedores.
+- O limite de 10 KB por acréscimo segue como proposta, sem base externa.
