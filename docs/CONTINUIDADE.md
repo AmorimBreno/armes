@@ -82,9 +82,9 @@ mesmo tempo, uma janela dura uns 45 minutos e gasta cerca de 16% da semana.
 
 ## Estado do código
 
-- Suíte conferida em 25/12, 13h50, numa cópia separada do commit `fba6289`: typecheck passa e os 116 arquivos de teste passam (uns 1.690
-  testes). Como rodar sem atrapalhar os agentes: `git clone` da pasta para fora dela, junção de `node_modules` e
-  `node scripts/suite-paralela.mjs`.
+- Suíte conferida em 25/12, 13h50, numa cópia separada: typecheck passa; 116 arquivos, 1.686 testes, nenhuma falha. Rodou no commit
+  `1b4f1bd`; os 44 arquivos que dependem dos textos foram repetidos depois que eles entraram (até `fba6289`). Para rodar sem atrapalhar os
+  agentes: `git clone` da pasta para fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
 - O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
 - Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
