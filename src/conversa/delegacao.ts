@@ -102,6 +102,17 @@ class Fila<T> {
   }
 }
 
+/** A reserva pode ser de outro fabricante, e o texto de sistema muda com ele. Montado uma vez, para o cache dela valer. */
+function comOTextoDele(d: TurnDriver, sistema: (modelo: string) => string): TurnDriver {
+  let texto: string | undefined;
+  return {
+    get model() {
+      return d.model;
+    },
+    turn: (ctx, t) => d.turn({ ...ctx, systemPrompt: (texto ??= sistema(d.model)) }, t),
+  };
+}
+
 interface Escritor { id: string; nome: string; areas: readonly string[] }
 /** Quem só lê e rodou um comando que pode ter gravado. `sozinho` cai quando outro pode ter mexido na pasta no mesmo tempo. */
 interface Vigia { foto?: string; sozinho: boolean }
@@ -358,7 +369,8 @@ export class Delegacao {
       if (mes && reservaPropria && !mes.garantir(reservaPropria, estimarAgente(this.h.preco?.(principal.model), esp.maxTurnos)))
         return semSaldo(mes.motivoParaNaoComecar() ?? "O que resta do limite do mês não cobre mais um especialista.");
       let trocouPara: string | undefined;
-      const driver = driverComReserva(principal, reserva, (erro) => {
+      const sistema = (modelo: string) => this.textoDeSistema(esp, pedido, modelo, o.encerrarCom?.name);
+      const driver = driverComReserva(principal, reserva && comOTextoDele(reserva, sistema), (erro) => {
         trocouPara = reserva?.model;
         this.h.registro.disparo(id, `modelo de reserva: ${principal.model} falhou (${clip(erro, 160)}); seguiu com ${reserva?.model}`);
       }, { parado: () => signal.aborted });
@@ -428,7 +440,7 @@ export class Delegacao {
       const r = await runAgentLoop(
         driver,
         {
-          system: this.textoDeSistema(esp, pedido, o.encerrarCom?.name),
+          system: sistema(principal.model),
           prompt,
           tools: conjunto.tools,
           maxTurns: esp.maxTurnos,
@@ -559,10 +571,16 @@ export class Delegacao {
     }
   }
 
-  /** O texto de sistema dele, num lugar só: `ferramentaFinal` é a que encerra no lugar de `entregar`. */
-  private textoDeSistema(esp: Especialista, pedido: PedidoDelegacao, ferramentaFinal?: string): string {
-    const texto = systemEspecialista({ ...esp, escrita: pedido.grava_em ?? esp.escrita }, esp.conversaDireta, { dir: this.h.dir(), memoria: this.h.memoria(), carregarSkill: (s) => this.h.skills().carregar(s) });
-    return ferramentaFinal ? `${texto}\n\nNesta tarefa você não tem \`entregar\`: onde o texto acima fala dela, termine com \`${ferramentaFinal}\`, uma vez, no fim.` : texto;
+  /** O texto de sistema dele, num lugar só: `modelo` é o que vai rodar, e `ferramentaFinal`, a que encerra no lugar de `entregar`. */
+  private textoDeSistema(esp: Especialista, pedido: PedidoDelegacao, modelo: string, ferramentaFinal?: string): string {
+    return systemEspecialista({ ...esp, escrita: pedido.grava_em ?? esp.escrita }, esp.conversaDireta, {
+      dir: this.h.dir(),
+      memoria: this.h.memoria(),
+      carregarSkill: (s) => this.h.skills().carregar(s),
+      modelo,
+      testes: this.h.comandosDeTeste(),
+      ...(ferramentaFinal ? { encerrarCom: ferramentaFinal } : {}),
+    });
   }
 
   /** O aviso de que quem só lê mudou a pasta. Com outro gravando ao mesmo tempo não dá para saber quem foi: não acusa ninguém. */

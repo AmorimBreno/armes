@@ -6,7 +6,6 @@ export const TETOS = {
   mesmaTarefaMesmoEspecialista: 2,
   custoEspecialistasUsd: 3,
   falhasParaDesligar: 2,
-  turnosPrincipal: 60,
   /** portão do diff (segredo, integridade dos testes): devoluções próprias, fora de `correcoes` */
   devolucoesDePortao: 2,
   /** especialista citado com @ pela pessoa: quantas vezes cada um, e quantos nomes por trabalho */

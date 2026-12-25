@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ImageContent, Message } from "@earendil-works/pi-ai";
-import { runAgentLoop, type ToolOutput } from "../agent/loop.js";
-import { estimarAgente, estimarTurno, LimiteMensalError } from "../core/conta-mes.js";
+import { runAgentLoop, type ToolOutput, type TurnUsage } from "../agent/loop.js";
+import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../core/conta-mes.js";
 import { toolOutcome } from "../core/tool-events.js";
 import { Cartoes, type Nucleo } from "./cartoes.js";
 import { bashSoLe, Conferencia, emAberto, pedeRevisao, type Conferido } from "./conferencia.js";
@@ -9,15 +9,16 @@ import { Delegacao } from "./delegacao.js";
 import { roteiroPrincipal } from "./demo.js";
 import { TOOL_DELEGAR } from "./entrega.js";
 import { citadosComArroba, Equipe } from "./equipe.js";
+import { aPartirDePadrao, grupoPadrao, type Especialista } from "./especialistas.js";
 import { eventoFerramenta, fraseDeAndamento, resumoDoTrabalho, resumoFerramenta, textoAoVivo, traduzirParada } from "./eventos.js";
 import { dominioDe } from "./ferramentas/web.js";
-import { CaixaDeFerramentas, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
-import { podarHistorico } from "./historico.js";
-import { lerNivel, nivelAcima, TABELA_NIVEIS, TETOS } from "./niveis.js";
-import { systemPrincipal } from "./prompt.js";
+import { CaixaDeFerramentas, especialistaIndisponivel, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
+import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocarImagensAntigas } from "./historico.js";
+import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
+import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { montarRecibo, textoDoRecibo } from "./recibo.js";
 import { Revisao } from "./revisao.js";
-import { compararTestes } from "./sinais.js";
+import { arquivosDoDiff, compararTestes } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
 import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FerramentaDaConversa, type HostConversa, type LimiteBatido, type Mensagem, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type TrabalhoSalvo } from "./tipos.js";
 
@@ -76,6 +77,8 @@ interface Execucao {
   mesmaFalha?: boolean;
   /** o Chefe abriu a tela do projeto depois da última gravação */
   viuTela?: boolean;
+  /** o Chefe já recebeu o estado desta execução, com o que mudou na pasta por fora */
+  avisado?: boolean;
 }
 
 /** Como o laço terminou. `parou` ausente = o Chefe encerrou. */
@@ -91,6 +94,14 @@ interface NaoComeca { motivo: string; mes?: boolean }
 
 const hashDoDiff = (patch: string | undefined) => (patch === undefined ? undefined : createHash("sha256").update(patch.trim()).digest("hex"));
 const SEM_MUDANCA = hashDoDiff("");
+
+/** acima disto não vale guardar: a lista não caberia no aviso, e ela é regravada a cada execução */
+const MAX_ARQUIVOS_DA_PASTA = 500;
+
+/** O pedaço do diff de cada arquivo, em hash: comparado com o de depois, diz quais mudaram. */
+function porArquivo(patch: string): Record<string, string> {
+  return Object.fromEntries(patch.split(/^(?=diff --git )/m).flatMap((p) => arquivosDoDiff(p).map((a) => [a, createHash("sha256").update(p.trimEnd()).digest("hex").slice(0, 16)])));
+}
 
 /** Domínios dos endereços com http(s) ou www que a pessoa escreveu. Nome solto fica de fora: `README.md` também é um domínio. */
 function dominiosEscritos(texto: string): string[] {
@@ -704,7 +715,8 @@ export class Conversa {
     const { t, ctx, signal } = x;
     const regras = comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas);
     const mes = this.h.mes;
-    const especialistas = this.h.especialistas().filter((e) => !this.equipe.desligados.has(e.id));
+    // a lista só muda com a instalação: nível e desligados vão no estado, para as ferramentas (e o cache) ficarem iguais
+    const especialistas = this.h.especialistas().filter((e) => !especialistaIndisponivel(this.h, e));
     // o que o Chefe já gastou neste trabalho, nas execuções de antes
     const gastoDoChefe = this.nosDoTrabalho(t).reduce((s, n) => (n.agente === "principal" ? s + n.custoUsd : s), 0);
     // preenchida lá embaixo: montar as ferramentas depende do modelo, que só o motorista sabe
@@ -715,23 +727,39 @@ export class Conversa {
     this.anotar(x);
     const diff = m.comDiff && t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     const texto = diff?.trim() ? `${m.texto}\n\nO que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : m.texto;
-    // T2.1c: o prefixo salvo, o <estado_do_armes>, o resumo de conversa longa e a troca das imagens antigas entram daqui até `resume`
-    const historico = this.h.registro.historico(this.h.projeto);
-    const conteudo: Message = m.imagens?.length
-      ? { role: "user", content: [{ type: "text", text: texto }, ...m.imagens], timestamp: Date.now() }
-      : { role: "user", content: texto, timestamp: Date.now() };
-    const mensagens = [...historico, conteudo];
-    // antes do primeiro turno: se o app fechar agora, quem continuar ainda acha o pedido
-    this.h.registro.salvarHistorico(this.h.projeto, mensagens);
-    const system = systemPrincipal(especialistas, this.h.skills().indice().length > 0, { nomeChefe: this.h.nomeChefe(), dir: this.h.dir(), memoria: this.h.memoria() });
     const ws = workspace(this.h, this.cartoes, signal, { nome: "Chefe" }, { rede: "perguntar" });
     const proprias: FerramentaDaConversa[] = [
       { tool: TOOL_PERGUNTAR, run: async (a) => this.perguntar(x, a) },
       { tool: TOOL_TAREFAS, run: async (a) => this.equipe.atualizarTarefas(a) },
       ...(especialistas.length ? [{ tool: TOOL_DELEGAR(especialistas), run: async (a, c) => (await this.delegacao.executar(a, ctx, c.signal)).texto } satisfies FerramentaDaConversa] : []),
     ];
-    const conjunto = await this.caixa.montar({ quem: "Chefe", ctx, ws, signal, modelo: driver.model, proprias });
+    const conjunto = await this.caixa.montar({ quem: "Chefe", ctx, ws, signal, modelo: () => driver.model, proprias });
     ferramentas.push(...conjunto.tools.map((f) => f.name));
+    const uso = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turnos: 0 };
+    const contar = (u: TurnUsage) => {
+      x.custo += u.costUsd;
+      uso.turnos++;
+      for (const k of ["input", "output", "cacheRead", "cacheWrite"] as const) uso[k] += u[k];
+      this.h.custo({ agente: "principal", papel: "chefe", modelo: driver.model, input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, custoUsd: u.costUsd, turnos: 1, ...(u.costSource ? { fonte: u.costSource } : {}) });
+      this.h.registro.uso(ctx.raiz, { ...uso, custoUsd: x.custo, modelo: driver.model });
+    };
+    /** a conversa longa em poucas linhas, num turno à parte; `undefined` = não deu, ou não cabe no mês */
+    const resumir = async (msgs: Message[]) => {
+      const preco = this.h.preco?.(driver.model) ?? PRECO_PADRAO;
+      if (mes && ctx.reservaMes && !mes.garantir(ctx.reservaMes, (estimarTokens(msgs) * preco.input + 4000 * preco.output) / 1e6)) return undefined;
+      this.h.evento({ type: "narration", text: "A conversa ficou longa: faço um resumo dela antes de seguir." });
+      const contado: typeof driver = {
+        model: driver.model,
+        turn: async (c, o) => {
+          const r = await driver.turn(c, o);
+          // também o resumo que não presta foi pago
+          contar(r.usage);
+          return r;
+        },
+      };
+      return (await resumirHistorico(msgs, { driver: contado, texto: textoDoResumo(this.h.textosDoChefe), signal }))?.mensagens;
+    };
+    const { system, mensagens } = await this.preparar(x, texto, { imagens: m.imagens ?? [], ferramentas, especialistas, resumir });
     const relogio = (x.relogio = new Relogio(t.contadores.tempoAtivoMs, () => this.agora()));
     ctx.tempoEsgotado = () => relogio.esgotou(regras.minutos);
     this.cartoes.espera = {
@@ -741,7 +769,6 @@ export class Conversa {
       },
       acabou: () => relogio.retomar(),
     };
-    const uso = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turnos: 0 };
     let ultimoUsd = 0;
     let emendando = false;
     try {
@@ -753,7 +780,7 @@ export class Conversa {
           resume: { messages: mensagens, turn: t.contadores.turnos },
           tools: conjunto.tools,
           maxTurns: regras.turnos,
-          maxUsd: Math.max(0, (this.h.limiteUsd?.() ?? Infinity) - gastoDoChefe),
+          maxUsd: Math.max(0, (this.h.limiteUsd?.() ?? Infinity) - gastoDoChefe - x.custo),
           repeatWindow: 3,
           truncateChars: 30_000,
           // quem garante os testes é a conferência; o lembrete do laço gastaria turno com o que já falhava antes
@@ -809,12 +836,8 @@ export class Conversa {
             const chamou = message.content.some((p) => p.type === "toolCall");
             emendando = message.stopReason === "length" && !chamou;
             ultimoUsd = usage.costUsd;
-            x.custo += usage.costUsd;
             t.contadores.turnos++;
-            uso.turnos++;
-            for (const k of ["input", "output", "cacheRead", "cacheWrite"] as const) uso[k] += usage[k];
-            this.h.custo({ agente: "principal", papel: "chefe", modelo: driver.model, input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, custoUsd: usage.costUsd, turnos: 1, ...(usage.costSource ? { fonte: usage.costSource } : {}) });
-            this.h.registro.uso(ctx.raiz, { ...uso, custoUsd: x.custo, modelo: driver.model });
+            contar(usage);
             this.anotar(x);
             if (!chamou) return;
             vivo.descartar();   // era a frase antes das ferramentas: fica como narração, não como resposta
@@ -822,7 +845,8 @@ export class Conversa {
             if (frase) this.h.evento({ type: "narration", text: frase });
           },
           onCheckpoint: ({ messages }) => {
-            this.h.registro.salvarHistorico(this.h.projeto, podarHistorico(messages));
+            // sem podar: o que já foi lido em cache continua igual, e o raciocínio volta com a assinatura dele
+            this.h.registro.salvarHistorico(this.h.projeto, messages);
             this.anotar(x);
             if (!x.gravou) return;
             x.gravou = false;
@@ -831,13 +855,96 @@ export class Conversa {
           review: async () => this.revisarFim(x),
         },
       );
-      if (r.messages) this.h.registro.salvarHistorico(this.h.projeto, podarHistorico(r.messages));
+      if (r.messages) this.h.registro.salvarHistorico(this.h.projeto, r.messages);
       const parou: Fim["parou"] = r.status === "aborted" ? "usuario" : r.status === "done" ? undefined : r.stopReason === "maxTurns" ? "turnos" : r.stopReason === PAROU_TEMPO ? "tempo" : r.stopReason === PAROU_MES ? "mes" : "outro";
       return { resposta: r.text.trim(), motivo: r.stopReason, ...(parou ? { parou } : {}) };
     } finally {
       t.contadores.tempoAtivoMs = relogio.ativoMs();
       delete x.relogio;
     }
+  }
+
+  /**
+   * O que o modelo recebe (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, seção 5.4): o prefixo, que só é refeito quando o cache já se
+   * perdeu; o histórico, só acrescentado; e a mensagem, com o estado que mudou desde a última.
+   */
+  private async preparar(
+    x: Execucao,
+    texto: string,
+    o: { imagens: ImageContent[]; ferramentas: string[]; especialistas: Especialista[]; resumir: (msgs: Message[]) => Promise<Message[] | undefined> },
+  ): Promise<{ system: string; mensagens: Message[] }> {
+    const { registro, projeto, textosDoChefe } = this.h;
+    const salvo = lerPrefixo(registro.prefixo(projeto));
+    const antes = registro.historico(projeto);
+    // no começo de um trabalho, as imagens dos outros viram uma linha: reenviá-las em todo turno custaria mais que refazer o cache
+    let historico = x.t.mensagens.length > 1 ? antes : trocarImagensAntigas(antes);
+    let inteiro = historico.length > 0;
+    if (precisaResumir(historico)) {
+      const resumido = await o.resumir(historico);
+      if (!x.signal.aborted) {
+        registro.disparo(x.ctx.raiz, resumido ? "conversa longa: resumida" : "conversa longa: sem resumo, as mensagens antigas foram cortadas");
+        historico = resumido ?? podarHistorico(historico);
+        inteiro = false;
+      }
+    }
+    const modelo = promptDoChefe(textosDoChefe);
+    const impressao = impressaoDoPrefixo(modelo, o.ferramentas);
+    const memoria = this.h.memoria();
+    const valores = valoresDoPrefixo({ nome: this.h.nomeChefe(), dir: this.h.dir(), testes: this.h.comandosDeTeste(), ...(memoria ? { memoria } : {}) });
+    const serve = inteiro && salvo?.impressao === impressao;
+    const system = serve ? salvo.texto : preencherPrefixo(modelo, valores);
+    const dito: Estado = { ...(inteiro ? salvo?.dito : {}), ...(serve ? {} : valores) };
+    const agora = this.estadoDoArmes(x, o.especialistas, valores);
+    const estado = blocoDeEstado(agora, dito, await this.mexidosPorFora(salvo?.pasta));
+    const comEstado = estado ? `${texto}\n\n${estado}` : texto;
+    const mensagens: Message[] = [...historico, { role: "user", content: o.imagens.length ? [{ type: "text", text: comEstado }, ...o.imagens] : comEstado, timestamp: Date.now() }];
+    // antes do primeiro turno: se o app fechar agora, quem continuar ainda acha o pedido
+    registro.salvarHistorico(projeto, mensagens);
+    registro.salvarPrefixo(projeto, JSON.stringify({ impressao, texto: system, dito: agora } satisfies PrefixoSalvo));
+    x.avisado = true;
+    return { system, mensagens };
+  }
+
+  private estadoDoArmes({ t, ctx }: Execucao, especialistas: Especialista[], valores: ValoresDoPrefixo): Estado {
+    const { desligados } = this.equipe;
+    const citado = (e: Especialista) => (ctx.chamadosComArroba?.get(e.id) ?? Infinity) < TETOS.chamadasPorArroba;
+    const doNivel = (e: Especialista) => {
+      const grupo = grupoPadrao(e);
+      return podeChamar(t.nivel, { grupo, aPartirDe: e.aPartirDe ?? aPartirDePadrao(grupo) });
+    };
+    const ids = (l: Especialista[]) => l.map((e) => e.id).join(", ");
+    const livres = especialistas.filter((e) => !desligados.has(e.id));
+    const comArroba = ids(livres.filter(citado));
+    const ausentes = this.h.especialistas().flatMap((e) => {
+      const motivo = doNivel(e) || citado(e) ? especialistaIndisponivel(this.h, e) : undefined;
+      return motivo ? [`${e.id}, ${motivo}`] : [];
+    });
+    return {
+      data: dia(this.agora()),
+      nivel: textoDoNivel(this.h.textosDoChefe, t.nivel),
+      chamar: [ids(livres.filter((e) => doNivel(e) && !citado(e))), comArroba && `${comArroba} (citado pelo usuário com @, fora da conta do nível)`].filter(Boolean).join(", ") || "ninguém",
+      indisponiveis: ausentes.join("; "),
+      desligados: ids(especialistas.filter((e) => desligados.has(e.id))),
+      modo: this.h.modoPermissao(),
+      ramo: ramoDoGit(this.h.dir()) ?? "",
+      processos: this.caixa.processos().map((p) => `${p.id} \`${clip(p.comando.replace(/\s+/g, " "), 120)}\``).join(", "),
+      ...valores,
+    };
+  }
+
+  /** Arquivos que mudaram desde que o Chefe parou. Sem a foto daquela hora, não se sabe, e ele não é avisado. */
+  private async mexidosPorFora(pasta: PrefixoSalvo["pasta"]): Promise<string[]> {
+    const patch = pasta && (await this.h.diff(pasta.foto).catch(() => undefined));
+    if (!pasta || patch === undefined) return [];
+    const agora = porArquivo(patch);
+    return [...new Set([...Object.keys(pasta.arquivos), ...Object.keys(agora)])].filter((a) => pasta.arquivos[a] !== agora[a]).sort();
+  }
+
+  /** Como a pasta ficou quando o Chefe parou, para a próxima mensagem dizer o que mudou por fora. */
+  private guardarPasta(foto: string, patch: string) {
+    const salvo = lerPrefixo(this.h.registro.prefixo(this.h.projeto));
+    const arquivos = porArquivo(patch);
+    if (salvo && Object.keys(arquivos).length <= MAX_ARQUIVOS_DA_PASTA) this.h.registro.salvarPrefixo(this.h.projeto, JSON.stringify({ ...salvo, pasta: { foto, arquivos } } satisfies PrefixoSalvo));
   }
 
   /** Quem chega enquanto eles rodam espera a mesma rodada. Não deu para rodar: o trabalho segue sem saber o que já falhava. */
@@ -914,6 +1021,7 @@ export class Conversa {
     await x.hash;
     const patch = t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     t.diffHash = hashDoDiff(patch);
+    if (x.avisado && t.foto && patch !== undefined) this.guardarPasta(t.foto, patch);
     // Parar pode cair com o laço já terminado, no meio da conferência
     const parou = signal.aborted ? "usuario" : fim.parou;
     if (parou === "outro") t.motivo = fim.erro ? `não consegui terminar: ${clip(fim.erro, 300)}` : traduzirParada(fim.motivo);

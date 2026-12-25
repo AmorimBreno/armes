@@ -1,4 +1,5 @@
 import { fauxText, fauxToolCall, type Context, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
+import { semEstado } from "./prompt.js";
 
 /**
  * Roteiros do modo demo do chat simples. Não chamam modelo nenhum: decidem pelo texto do pedido e pelo que já
@@ -16,7 +17,8 @@ import { fauxText, fauxToolCall, type Context, type FauxContentBlock, type Messa
  * - `[demo:sem-fim]` lê sem parar, com um argumento diferente por turno, até o limite do nível;
  * - `[demo:grava-bash]` grava por `bash`, e não por `write_file`;
  * - `[demo:segundo-plano]` sobe um processo com `segundo_plano`;
- * - `[demo:rede]` pede para rodar `npm install` (só até o cartão de permissão).
+ * - `[demo:rede]` pede para rodar `npm install` (só até o cartão de permissão);
+ * - `[demo:junto]` delega ao Implementador e grava na área dele no mesmo turno (a gravação é recusada).
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -45,7 +47,7 @@ interface Passado {
 
 function passado(ctx: Context): Passado {
   const i0 = ultimoPedido(ctx);
-  const pedido = ctx.messages[i0] ? textOf(ctx.messages[i0]) : "";
+  const pedido = ctx.messages[i0] ? semEstado(textOf(ctx.messages[i0])) : "";
   const chamadas: Passado["chamadas"] = [];
   let ultimoLembrete: string | undefined;
   for (let i = i0 + 1; i < ctx.messages.length; i++) {
@@ -55,7 +57,7 @@ function passado(ctx: Context): Passado {
     } else if (m.role === "toolResult") {
       const ch = chamadas.find((c) => c.id === m.toolCallId) ?? chamadas.find((c) => !c.resultado);
       if (ch) ch.resultado = textOf(m) || "(vazio)";
-    } else if (m.role === "user") ultimoLembrete = textOf(m);
+    } else if (m.role === "user") ultimoLembrete = semEstado(textOf(m));
   }
   return { pedido, chamadas, ...(ultimoLembrete ? { ultimoLembrete } : {}) };
 }
@@ -106,7 +108,25 @@ function roteiroDasMarcas(ctx: Context, { pedido, chamadas, ultimoLembrete }: Pa
     if (!b) return [fauxText("Preciso instalar as dependências."), fauxToolCall("bash", { command: "npm install" })];
     return /^erro/.test(b.resultado) ? "Não instalei as dependências: o comando não foi liberado." : "Instalei as dependências.";
   }
+  if (/\[demo:junto\]/.test(pedido) && ctx.tools?.some((t) => t.name === "delegar")) {
+    const arq = "src/demo-junto.md";
+    const [g] = feitas("write_file");
+    if (!g) {
+      const pede = (agente: string, extra: Record<string, unknown> = {}) => fauxToolCall("delegar", { agente, tarefa: pedido, contexto: "Pedido vindo do chat do projeto.", pronto_quando: "entrega com o que foi feito e como conferiu", ...extra });
+      // duas delegações: é com mais de uma no turno que elas começam antes de o Chefe gravar
+      return [fauxText("Peço a parte deles e gravo a minha."), fauxToolCall("write_file", { path: arq, content: "Do Chefe.\n" }), pede("implementador", { grava_em: ["src/**"] }), pede("explorador")];
+    }
+    return /^erro/.test(g.resultado) ? `Não gravei ${arq}: ${g.resultado.replace(/^erro:\s*/, "")}.` : `Feito: gravei \`${arq}\`.`;
+  }
   return undefined;
+}
+
+/** O pedido de resumo de uma conversa longa: um turno sem ferramentas, com a conversa dentro. */
+function resumoDoDemo(pedido: string): string | undefined {
+  const conversa = /^<conversa>\n([\s\S]*)\n<\/conversa>/.exec(pedido)?.[1];
+  if (conversa === undefined) return undefined;
+  const pedidos = [...conversa.matchAll(/^\[usuário\] (.+)$/gm)].map((m) => m[1]).filter((t) => !ehLembrete(t));
+  return `Resumo do modo demo. O que o usuário pediu:\n${pedidos.map((t) => `- ${t.slice(0, 200)}`).join("\n") || "- nada ainda"}`;
 }
 
 /** Roteiro do agente principal. */
@@ -115,6 +135,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
   const { pedido, chamadas, ultimoLembrete } = p;
   const ferramentas = new Set((ctx.tools ?? []).map((t) => t.name));
   const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+
+  const resumida = resumoDoDemo(pedido);
+  if (resumida) return resumida;
 
   const marcado = roteiroDasMarcas(ctx, p);
   if (marcado) return marcado;

@@ -1,6 +1,7 @@
 import type { AssistantMessage, ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
 import type { TurnDriver } from "../agent/loop.js";
 import { ehLembrete } from "./demo.js";
+import { semEstado } from "./prompt.js";
 import { clip, textOfMsg } from "./tipos.js";
 
 /** Um resumo e a resposta do assistente a ele: é assim que o começo de uma conversa cortada entra no histórico novo. */
@@ -30,7 +31,7 @@ export function podarHistorico(msgs: Message[], maxChars = 240_000): Message[] {
   for (let k = 0; k < inicios.length - 1; k++) {
     const ini = inicios[k];
     const fim = inicios[k + 1];
-    const pedido = textOfMsg(out[ini]);
+    const pedido = semEstado(textOfMsg(out[ini]));
     const ultimaResposta = [...out.slice(ini, fim)].reverse().find((m) => m.role === "assistant" && textOfMsg(m).trim());
     resumo.push(`- Pedido: ${clip(pedido.replace(/\s+/g, " "), 300)}${ultimaResposta ? `\n  Resposta: ${clip(textOfMsg(ultimaResposta).replace(/\s+/g, " "), 400)}` : ""}`);
     corte = fim;
@@ -72,7 +73,7 @@ function transcrever(msgs: Message[]): string {
   const linhas: string[] = [];
   for (const m of msgs) {
     if (m.role === "toolResult") { linhas.push(`[resultado de ${m.toolName}] ${pontas(textOfMsg(m), 3000)}`); continue; }
-    if (m.role !== "assistant") { linhas.push(`[usuário] ${textOfMsg(m)}`); continue; }
+    if (m.role !== "assistant") { linhas.push(`[usuário] ${semEstado(textOfMsg(m))}`); continue; }
     const texto = textOfMsg(m).trim();
     if (texto) linhas.push(`[você] ${texto}`);
     for (const c of m.content) if (c.type === "toolCall") linhas.push(`[você chamou ${c.name}] ${pontas(JSON.stringify(c.arguments), 1500)}`);
@@ -104,7 +105,7 @@ export async function resumirHistorico(msgs: Message[], o: { driver: TurnDriver;
 
 /** Caminhos das imagens de uma mensagem, na ordem delas: o argumento da ferramenta, onde a captura foi guardada ou o que o texto cita. */
 function caminhosDasImagens(m: Message, argumentos: Map<string, Record<string, unknown>>): string[] {
-  const texto = textOfMsg(m);
+  const texto = semEstado(textOfMsg(m));
   if (m.role === "toolResult") {
     const path = argumentos.get(m.toolCallId)?.path;
     if (typeof path === "string" && path) return [path];
