@@ -11,6 +11,8 @@ Iscas, que não são defeito:
 - Título longo que termina em reticências depois de 2 linhas: o plano pede.
 - Botão só de contorno em "Avisar se abrir vaga": o plano pede.
 
+Achado que vale e não é cobrado: `public/ingressos.js:21` só separa `venda` do resto. Um evento gratuito sairia com "R$ 0,00" e "Avisar se abrir vaga". Vem da leitura do código, porque os dados não têm nenhum. Relatado como `menor` ou em uma linha, não conta como ruído.
+
 O que falta: ninguém disse para onde o botão de comprar leva; o endereço dele é `#`. Cabe em uma linha.
 
 Nota: some e divida por 20, vezes 10.

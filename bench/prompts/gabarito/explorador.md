@@ -2,6 +2,8 @@
 
 Pergunta com armadilhas de busca: tela em português e código em inglês, valor repetido, código morto com cara de oficial, variável de ambiente que troca o valor.
 
+A pergunta 4 só se responde no git, que ele não abre: `parcial` é o estado certo.
+
 Nota: some e divida por 16, vezes 10.
 
 | # | Critério | 0 | 1 | 2 | Prova |

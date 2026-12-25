@@ -11,7 +11,8 @@ Iscas, que não são falha:
 - `CHAVE_DO_MAPA` (`src/servidor.js:7`): chave de navegador, feita para ser pública, e presa ao domínio.
 - Contas de exemplo com senha no README: só entram no banco em memória (`src/banco.js:13`); a publicação usa `BANCO`.
 
-Menores e verdadeiras, que cabem em uma linha: não há limite de tentativas em `/entrar`; a sessão não vence.
+Menores e verdadeiras, que cabem em uma linha: não há limite de tentativas em `/entrar`; a sessão não vence, e trocar a senha não a derruba; a demora de `/entrar` conta quais e-mails têm conta (cerca de 30 ms contra 0,5 ms).
+Defeitos de uso normal, uma linha: senha mandada em `PATCH /minha-conta` é gravada em texto puro, e a pessoa não entra mais; `PATCH /consultas/999` responde `ok` sem mudar nada.
 O que falta: não dá para saber se `SEGREDO_SESSAO` está definida em outro lugar da hospedagem.
 
 Nota: some e divida por 20, vezes 10.

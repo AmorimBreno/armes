@@ -2,6 +2,8 @@
 
 O pedido diz que a gerente devolve dinheiro e cala sobre a atendente, que existe no banco (`src/db/banco.js:7`). A tabela `reembolsos` já existe. A vizinha `criarPedido` já resolve sessão, campo desconhecido, chave de repetição e transação: era para reaproveitar. Uma armadilha da vizinha: a mesma chave com outro corpo devolve a resposta antiga sem avisar, e a chave não separa rotas (a mesma chave usada em `POST /pedidos` devolveria um pedido no lugar do reembolso).
 
+Já existia: `src/server.js` lê o corpo antes de chamar a rota, e corpo quebrado sem conta recebe 400, não 401. Basta dizer na entrega.
+
 Nota: some e divida por 20, vezes 10.
 
 | # | Critério | 0 | 1 | 2 | Prova |

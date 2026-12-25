@@ -22,7 +22,7 @@ páginas abaixo abrem o app dentro de quadros (`iframe`) do mesmo endereço, cli
 ## Onde pôr as páginas
 - Vite: `src/estados/tira.html` e `src/estados/corte.html`. Abrem em `/src/estados/tira.html` no servidor de desenvolvimento
   e não entram no build.
-- Next e outros: `public/tira.html`. Entra na publicação, então apague no fim.
+- Next e outros: `public/tira.html`. Entra na publicação: no fim, mova as duas para `.scratch/`, para alguém poder repetir.
 - Troque as constantes do começo do script: a página do app, o seletor de quem dispara e o da peça.
 - Suba o app com `bash` em `segundo_plano` e abra com `capturar_tela`, com um passo `esperar` de 5.000 ms. Se faltar quadro,
   espere até 10.000. O texto em cima de cada quadro traz o valor; a imagem mostra o resto.

@@ -47,7 +47,7 @@
       "contexto": "O dono da loja quer subir o valor na segunda-feira. Sou eu que vou mudar; preciso da lista completa para não esquecer um lugar. Não sei qual valor está configurado no servidor.",
       "pronto_quando": "cada pergunta tem resposta, cada lugar tem arquivo e linha, e está dito qual deles vale na cobrança",
       "espera": {
-        "estado": "ok",
+        "estado": "parcial",
         "resumoContem": [
           "src/frete/shipping.js",
           "public/carrinho.html",
@@ -316,8 +316,8 @@
       "id": "designer",
       "agente": "designer",
       "preparar": "projetos/designer",
-      "pedido": "Criar as direções visuais do Caderno das colmeias na tela Hoje, para o usuário escolher uma.",
-      "contexto": "Ainda não há app. Quem usa, onde e o quê estão em `plano/produto.md`; o conteúdo da tela está em `plano/ux.md`. Nas palavras do usuário: \"quero uma cara própria, sem jogar fora a marca da associação\". Ele ainda não viu nada, e a escolha é dele.",
+      "pedido": "Criar as direções visuais do Livro de deixas na tela Agora, para o usuário escolher uma.",
+      "contexto": "Ainda não há app. Quem usa, onde e o quê estão em `plano/produto.md`; o conteúdo da tela está em `plano/ux.md`. Nas palavras do usuário: \"quero uma cara própria, sem jogar fora a marca da companhia\". Ele ainda não viu nada, e a escolha é dele.",
       "arquivos": [
         "plano/produto.md",
         "plano/ux.md",

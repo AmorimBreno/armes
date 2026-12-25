@@ -25,6 +25,8 @@ Cobertura serve para uma coisa: achar o ramo que nenhum teste visitou. Há suít
 Copie o projeto como está, com arquivos novos, e estrague só a cópia. A pasta de verdade não muda em momento nenhum.
 ```bash
 mkdir -p .scratch/copia && git ls-files -coz --exclude-standard | tar --null -cf - -T - | tar -xf - -C .scratch/copia
+# pasta sem git: o de cima deixa a cópia vazia, com saída 0. Use este:
+mkdir -p .scratch/copia && tar --exclude=.git --exclude=.armes --exclude=.scratch --exclude=node_modules --exclude='.env*' -cf - . | tar -xf - -C .scratch/copia
 ```
 Uma linha só: `cd .scratch/copia && sed -i '18s/<=/</' src/frete.ts && npm test -- frete`. Várias linhas: grave pelo `bash` este
 arquivo em `.scratch/estraga.mjs`. Ele troca uma coisa por vez, roda os testes e diz quais trocas passaram sem ninguém ver.
@@ -139,7 +141,7 @@ Relatório que serve: risco, o que protege hoje, o que passou sem ser visto, o t
 4. Teste repetido em dois níveis: apague o mais caro, depois de provar que o barato pega o mesmo erro. Diga na entrega qual saiu.
 
 ## Como conferir
-- A pasta de verdade está igual depois das provas: `git status --short` só mostra o que você quis mudar.
+- A pasta de verdade está igual depois das provas: `git status --short`, se há git, só mostra o que você quis mudar.
 - O total de testes não caiu. Se caiu, cada um que saiu está explicado.
 - Com a cópia em `.scratch/`, o Vitest acha os testes dela: rode a suíte com `--exclude ".scratch/**"`.
 

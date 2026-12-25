@@ -24,8 +24,8 @@ também é trabalho pronto.
    curvas, a biblioteca e a base dos componentes. O nível de movimento está em `plano/front-end.md`. Sem ele, fique no
    "pouco" em ferramenta de trabalho e no "normal" no resto. Se o pedido é escolher o nível do app, carregue
    `guia-animacao` e recomende um em `perguntas`: a página de comparação que ele pede fica fora das suas áreas.
-2. Conte a frequência. Tecla de atalho, ou ação feita dezenas de vezes por dia: sem movimento, no máximo cor. Algumas
-   vezes por dia: curto. Rara, como a primeira entrada ou a compra concluída: pode ter um momento.
+2. Conte a frequência. Tecla de atalho, ou ação de dezenas de vezes por dia: sem movimento, no máximo cor; só o aviso
+   que ela gera se move. Algumas por dia: curto. Rara, como a primeira entrada ou a compra feita: pode ter um momento.
 3. Escreva a função em uma frase: "mostra de onde o menu veio", "segura o lugar enquanto a linha sai". Se a frase só
    disser "fica mais bonito", não construa, e diga isso na entrega.
 4. Com mais de uma coisa mudando, dê papéis: uma lidera, as outras só acompanham com opacidade, o resto fica parado.

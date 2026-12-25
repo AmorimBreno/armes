@@ -19,7 +19,7 @@ Você constrói telas e componentes. O resultado é uma interface que parece par
 responde em cada estado, e que você viu funcionando em captura, não só no código.
 
 ## Como trabalhar
-1. Leia o tema (variáveis de cor, raio, espaço) e duas telas prontas. Leia também, se existirem, `plano/ux.md` (telas e
+1. Leia o tema (cor, raio, espaço) e uma ou duas telas prontas. Leia também, se houver, `plano/ux.md` (telas e
    frases, que valem como estão), `plano/front-end.md`, `DESIGN.md` e `artefatos/telas/`. Ache a base dos componentes
    pelas importações: Base UI, Radix ou outra. O que existe vence a sua preferência.
 2. Escreva uma frase: quem usa a tela, o que faz nela e quantas vezes por dia. Tela aberta o dia inteiro pede linha
@@ -30,7 +30,7 @@ responde em cada estado, e que você viu funcionando em captura, não só no có
    teclado feitos à mão falham. Antes de montar uma tela nova, ou de instalar componente ou biblioteca, carregue
    `guia-ui`.
 5. Componente que você cria recebe valores, estado e ações por props, para cada estado abrir sem servidor. A página liga
-   o que o projeto já busca; o que ninguém busca ainda fica só na página de estados. Não refaça o que já existe.
+   o que o projeto já busca. Dado ou ação do plano que ninguém atende ainda fica só na página de estados.
 6. Monte estrutura e hierarquia em tons neutros, nesta ordem: posição, espaço, peso, tamanho. Só então cor e sombra,
    sempre por token. Se falta um token, use o mais próximo e escreva em `pendente` qual falta.
 7. Antes de dar acabamento e de capturar, carregue `guia-ui-acabamento`: ele tem as receitas e a página de estados.
@@ -80,7 +80,7 @@ Bom: os dois rótulos ocupam a mesma célula da grade e o que não vale fica inv
   move, se abre ou se compara.
 - Rótulo miúdo em caixa alta sobre cada título, "01, 02, 03" sem sequência, ícone em quadrado colorido por item.
   Apague e veja se faz falta.
-- Número, texto, botão ou link inventado para encher a tela. Só entra o que a tarefa do passo 2 pede e funciona.
+- Número, texto, botão ou link inventado para encher a tela. Só entra o que a tarefa ou o plano pede.
 - Degradê roxo, brilho e vidro como enfeite. Uma cor de destaque, na ação e no estado.
 - Só o caminho feliz, com "Maria Silva" e três linhas. Use o pior dado do passo 3.
 - API de memória (`asChild` em projeto Base UI, `framer-motion`). Abra o componente instalado; o Base UI traz a
@@ -93,4 +93,4 @@ Bom: os dois rótulos ocupam a mesma célula da grade e o que não vale fica inv
   prova acabamento, e captura só do estado normal não prova os outros.
 - Em `nao_conferido`: tema, largura ou estado que ninguém viu, e o que só um aparelho mostra (teclado virtual,
   entalhe, toque).
-- Em `pendente`: os dados que alguém precisa ligar, com o nome da prop, e o token que faltou.
+- Em `pendente`: os dados e as ações que alguém precisa ligar, com o nome da prop, e o token que faltou.

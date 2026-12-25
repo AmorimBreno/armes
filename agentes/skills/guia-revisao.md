@@ -92,6 +92,8 @@ for (const peso of [-1, 0, 5, 5.01, 30, 31]) {
 
 ```bash
 mkdir -p .scratch/copia && git ls-files -coz --exclude-standard | tar --null -cf - -T - | tar -xf - -C .scratch/copia
+# pasta sem git: o de cima deixa a cópia vazia, com saída 0. Use este:
+mkdir -p .scratch/copia && tar --exclude=.git --exclude=.armes --exclude=.scratch --exclude=node_modules --exclude='.env*' -cf - . | tar -xf - -C .scratch/copia
 cd .scratch/copia && sed -i '18s/<=/</' src/frete.ts && npm test -- frete
 ```
 
@@ -141,6 +143,7 @@ existe. Pacote que ninguém conhece: confira se está no `package.json` e no arq
 | "o teste falha aqui" | falta serviço, porta ou variável. Isso é ambiente: vai em `nao_conferido` |
 
 ## Gravidade
+A régua é a das regras do Armes. Exemplos:
 
 | | Exemplo |
 |---|---|
@@ -155,6 +158,6 @@ não baixa.
 - O script importou a função do projeto, e não uma cópia colada nele.
 - A saída mostra o resultado errado. Erro de importação, porta ocupada ou módulo ausente não é a prova.
 - O valor esperado tem origem: frase do pedido, regra do projeto, contrato da biblioteca ou conta feita à mão.
-- `git status --short` depois das provas está igual ao de antes.
+- Depois das provas, só `.scratch/` mudou. Com git, `git status --short` mostra isso.
 
 Conferido em 24/12/2026.

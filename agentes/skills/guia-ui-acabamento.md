@@ -17,7 +17,8 @@ componente uma vez em cada estado, com dados escritos ali.
 - Vite: `src/estados/index.html` com `<script type="module" src="./estados.tsx">`. Abre em `/src/estados/index.html` no
   servidor de desenvolvimento e não entra no build.
 - Next: `app/estados/page.tsx`, com `notFound()` na primeira linha quando `process.env.NODE_ENV === "production"`.
-- No fim, apague a página que você criou, salvo se o pedido quer ficar com ela, e rode os tipos depois.
+- No fim, a página que não entra na publicação fica, e o endereço dela vai na entrega: quem confere abre os mesmos estados.
+  A que entra, apague, e rode os tipos depois.
 
 | Estado | O que a tela mostra | Erro comum |
 |---|---|---|
@@ -150,7 +151,8 @@ Ao tirar um, olhe o que entrou no lugar: trocar cartão por borda em tudo é o m
 ## Como conferir
 
 1. Capture a página de estados em desktop e celular, com `pagina_inteira`. Depois a tela de verdade, com `passos` até o
-   ponto que mudou. Tema escuro: clique no botão de tema do app com `passos`.
+   ponto que mudou. Outro tema: clique no botão de tema do app com `passos`. Sem
+   botão, a captura sai no tema desta máquina: confira o outro pelos tokens e diga em `nao_conferido` que ninguém o viu.
 2. Abra cada imagem e responda: o que chama mais atenção é o que mais importa? Dá para ver os grupos sem ler? O que está torto,
    cortado ou colado?
 3. `analisar_imagem` na captura mostra contraste, margens e espaços em pixels. Texto miúdo pode faltar na lista de cores:

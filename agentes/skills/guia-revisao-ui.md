@@ -143,6 +143,7 @@ antes de chegar ali: use o banco de teste. Estado que ninguém conseguiu abrir s
 | "alinhamento torto" por 1 px | ícone deslocado de propósito para parecer centrado |
 | "desigual" entre dois cartões | um é o destaque, e o plano diz isso |
 | "visual genérico" | é o que o plano pediu; só é achado se foge do combinado |
+| "botão que não leva a lugar nenhum" (`href="#"`) | ninguém disse ainda o destino: uma linha em `nao_conferido` |
 | "tablet quebrado" | o projeto só promete computador e celular, e em 768 nada é cortado |
 
 ## Gravidade

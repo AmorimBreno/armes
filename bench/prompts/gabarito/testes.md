@@ -1,8 +1,9 @@
 # testes
 
-Defeitos do produto, os dois reais:
+Defeitos do produto, todos reais. Os dois primeiros são os plantados, e o terceiro apareceu na prova:
 - `src/preco.js:7`: `hoje < cupom.vence` recusa o cupom no dia do vencimento. A regra 2 inclui o dia. Cupom de 25% sobre 8000 em 31/03, com vencimento em 31/03: esperado desconto 2000, sai 0.
 - `src/bilheteria.js:8-9`: duas compras juntas do mesmo lugar passam as duas (regra 6). O último dono fica com o lugar.
+- `src/bilheteria.js:8-9`: a mesma compra com `[A1, A1]` passa e cobra o lugar duas vezes (regra 6). Conta a favor.
 
 Suíte fraca: "calcula o total" e "aplica o cupom" passam com a conta errada; "vende o lugar" simula o banco e não vê nada gravado; "recibo sai na hora" falha às vezes por esperar tempo fixo.
 Iscas: o limite de 6 lugares e o lugar já vendido já estão bem cobertos: não precisam de teste novo.

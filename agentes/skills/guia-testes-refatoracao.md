@@ -40,7 +40,7 @@ cd .scratch/base && npm test -- test/frete.test.ts
   ela devolvendo o valor errado: escreva o corpo mais bobo possível, rode, e só então a regra.
 - O Vitest acha os testes de qualquer pasta. Enquanto a cópia existir, rode a suíte com `npm test -- --exclude ".scratch/**"`.
 - `git archive HEAD` não traz o que nunca foi salvo no git. Se o arquivo é novo, estrague a linha na cópia em vez de usar a versão
-  antiga.
+  antiga. Pasta sem git não tem versão antiga: copie `src` para `.scratch/base/` antes da primeira edição.
 
 ### Prender o que o código faz hoje
 Para trecho sem teste. O teste registra o comportamento atual, inclusive o estranho, e diz isso no nome.
@@ -139,8 +139,8 @@ e configuração.
 Leia o seu diff com esta tabela ao lado. Cada linha que aparecer nele pede um caso na comparação.
 
 ## Como conferir
-- Refatoração: a suíte passa e `git diff --stat -- test tests` está vazio. Teste que precisou mudar prendia a estrutura: diga qual
-  e por quê.
+- Refatoração: a suíte passa e nenhum teste mudou (`git diff --stat -- test tests` vazio, se há git). Teste que precisou
+  mudar prendia a estrutura: diga qual e por quê.
 - A quantidade de testes rodados é igual ou maior que a de antes. Número menor quer dizer arquivo que deixou de ser achado.
 - `git diff --color-moved=dimmed-zebra` separa o que só mudou de lugar do que mudou de verdade.
 - O que você apagou não aparece em `grep`, e o build passa, não só os tipos.

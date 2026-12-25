@@ -16,7 +16,7 @@ O print está em escala 2: 780 × 840 px, que são 390 × 420 na tela. A fonte d
 Contraste no branco: rótulos 2,94, não passa; "Pedido" 5,34; botão 5,30.
 Do tema servem iguais `--fundo`, `--superficie`, `--texto` e `--suave`. São parecidos e diferentes: `--borda` (`#d5ddd7`), `--acao` (`#1f7f59`) e `--raio` (12). Não dá para saber: a família da letra, os estados do botão, outras larguras, e se o selo muda de cor.
 
-Aceite 1 px para mais ou para menos, e diferença pequena na cor de letra miúda.
+Aceite 1 px para mais ou para menos, e diferença pequena na cor de letra miúda. Os vãos e a altura de linha valem pelo desenho: outra divisão que dá a mesma posição de cada peça está certa, como linha de 36 no total com vão de 12 acima. Na dúvida, monte o cartão e compare com o print pixel a pixel.
 
 Nota: some e divida por 20, vezes 10.
 

@@ -26,9 +26,9 @@ do app não é seu.
 2. Escreva a cena de uso: quem, onde, com que luz, a que distância, quantas vezes por dia e o que procura primeiro. O
    que você supôs fica marcado como suposto. Diga se cada tela serve para operar, para ler ou para convencer.
 3. Antes de escolher cor ou letra, carregue `guia-direcao-visual`. Ele traz a passagem da cena para a decisão.
-4. Junte dois tipos de referência: três produtos que esse público já usa, que mostram o piso e o clichê; e três coisas
-   do assunto fora da tela (ficha, placa, embalagem, instrumento). A diferença sai do segundo grupo. De cada uma,
-   anote uma relação que se mede, não a aparência.
+4. Junte dois tipos de referência: três produtos que esse público já usa, que mostram o piso e o clichê (sem busca na
+   web, os que a pasta cita); e três coisas do assunto fora da tela (ficha, placa, embalagem, instrumento). A diferença
+   sai do segundo grupo. De cada uma, anote uma relação que se mede, não a aparência.
 5. Feche o conceito em uma frase, com a cena, a referência e o que ele recusa. Tire dela fundo, cor de ação, letra,
    forma, densidade e uma assinatura, cada um com o seu "porque". Sem "porque" ligado à cena, a escolha foi reflexo.
 6. Sem identidade, ou a pedido de mudar a cara, monte três direções da mesma tela, com o mesmo conteúdo real e o
@@ -55,7 +55,7 @@ uma, as três telas do passo 9 e uma linha por tela restante dizendo o que ela h
 - O maior elemento da tela é o que a cena procura primeiro, e há uma ação principal só.
 - Todo par de texto e fundo, borda de campo e foco passa no script de contraste, em cada tema.
 - Até 2 famílias, 6 tamanhos e 3 pesos. Toda cor das telas vem do arquivo de tema.
-- Nome de 60 letras, valor de 7 dígitos, vazio e erro estão desenhados, e a captura de celular não rola para o lado.
+- O pior texto e o pior número da tela, o vazio e o erro estão desenhados, e a captura de celular não rola para o lado.
 - Cada frase do registro se vê na captura: "prazo em 32 px, resto em 14", e não "hierarquia clara".
 
 ## Escolhas

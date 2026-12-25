@@ -50,6 +50,8 @@ export async function api<T extends z.ZodType>(url: string, forma: T, init?: Req
 }
 ```
 `campos` é a forma que o seu servidor usa para erro de validação: ajuste. Sem o teste de `r.ok`, um 500 vira dado.
+Chamada que não volta também é falha: em leitura, junte `AbortSignal.timeout(15_000)` ao `signal` com `AbortSignal.any`. Envio
+que passa do prazo pode ter sido gravado: diga isso na tela e mande a mesma chave na nova tentativa.
 
 **Leitura com quatro resultados.**
 ```tsx
@@ -97,8 +99,11 @@ async function enviar(dados: NovoPedido) {
 ```
 - `enviar` lança quando falha, e quem chama mostra o erro. Devolve `false` para o clique repetido: sem isso, o segundo clique
   acha que deu certo e limpa o formulário com o primeiro ainda no ar.
-- A chave só muda depois do sucesso. Se a rede cair depois de o servidor gravar, a nova tentativa leva a mesma chave. Só protege se o servidor a guarda; se não guarda, escreva isso em `pendente`. Depois de um erro de
-  validação (422), troque a chave: nada foi criado, e muitos servidores recusam a mesma chave com outro corpo.
+- A chave só muda depois do sucesso. Se a rede cair depois de o servidor gravar, a nova tentativa leva a mesma chave. Só
+  protege se o servidor a guarda; se não guarda, escreva isso em `pendente`. Depois de um erro de validação (422), troque a
+  chave: nada foi criado, e muitos servidores recusam a mesma chave com outro corpo.
+- `crypto.randomUUID` só existe em `https` e em `localhost`. App aberto por `http` na rede local gera a chave com
+  `crypto.getRandomValues`.
 - Devolver a promessa de `invalidateQueries` mantém o envio em curso até a lista nova chegar.
 - Limpe o formulário no sucesso, nunca no clique.
 

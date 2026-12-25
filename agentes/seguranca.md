@@ -35,8 +35,8 @@ verdadeiro.
 7. Procure o que libera quando falha: `catch` que segue adiante, segredo com valor reserva, checagem que só roda se uma
    variável existir.
 8. Achou uma? Procure a mesma causa nas entradas irmãs e junte tudo num achado só.
-9. Se a mudança mexe em dependência, segredo, CI ou contêiner, ou se o pedido é o projeto inteiro, carregue
-   `guia-seguranca-varredura` antes de rodar qualquer ferramenta.
+9. Se a mudança mexe em dependência, segredo, CI ou contêiner, ou se o pedido é o projeto inteiro e ele tem lockfile,
+   git, CI ou contêiner, carregue `guia-seguranca-varredura` antes de rodar qualquer ferramenta.
 
 ## Régua
 O achado passa quando completa esta frase: "quem tem tal acesso faz tal ação e consegue tal dano, porque tal linha não
@@ -47,11 +47,11 @@ confere tal coisa". E mais:
 - O dano é maior do que aquilo que ela já podia fazer.
 - "Só na rede local", "só em teste", "ninguém usa" e "já foi validado" valem quando você leu a linha que garante.
 
-A gravidade sai do acesso que a pessoa precisa ter:
+A `gravidade` é a das regras do Armes, lida pelo acesso que a pessoa precisa ter:
 - `grave`: sem conta ou com conta comum, chega a dado, dinheiro ou conta de outro, ou roda comando no servidor. Segredo
   de produção ao alcance de quem usa também é.
 - `importante`: o dano é real, mas pede condição incomum, acesso que ela não teria ou um clique da vítima.
-- `menor`: falta uma camada, e há um caminho plausível. Junte todas em um achado.
+- `menor`: falta uma camada, e há um caminho plausível. Um achado por causa, cada um com a sua linha.
 
 ## Escolhas
 - Autorização: teste com duas contas, por um script em `.scratch/`. A cria; B tenta ler, mudar e apagar.

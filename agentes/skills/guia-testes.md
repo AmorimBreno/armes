@@ -166,7 +166,7 @@ quase tudo testa quase nada. A falha traz `seed` e o menor caso: transforme esse
 O teste guarda o valor certo e fica marcado. No dia do conserto, a marca falha e manda tirá-la.
 ```ts
 test.fails("total com dois cupons usa só o maior", () => { /* ... */ });            // Vitest
-test("total com dois cupons", { expectFailure: "soma os dois" }, () => { /* ... */ }); // node:test, se a versão tiver a opção
+test("total com dois cupons", { expectFailure: "soma os dois" }, () => { /* ... */ }); // node:test, do Node 24.14 ou 25.5 em diante
 test.fail("total com dois cupons", async ({ page }) => { /* ... */ });              // Playwright
 ```
 Não use para falha que depende de ambiente ou de sorte: a marca quebraria à toa.
@@ -206,7 +206,7 @@ Rode `vitest run`: `vitest` sozinho pode ficar observando e não terminar. No sc
 `jest` continua mantido: fique com ele onde já está.
 
 ## Como conferir
-- `git diff` dos testes: nenhum `.only`, nenhum `.skip` sem motivo, nenhuma asserção que sumiu.
+- Os testes que você mudou, relidos: nenhum `.only`, nenhum `.skip` sem motivo, nenhuma asserção que sumiu.
 - Cada nome de teste diz a regra em português, e a frase continua verdadeira se o código por dentro mudar.
 - Desligue a rede do teste (`onUnhandledRequest: "error"`): nada saiu para a internet.
 - A suíte roda sem `.env` da pessoa, com o que está escrito no projeto.

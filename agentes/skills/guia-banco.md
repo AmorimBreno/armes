@@ -104,9 +104,10 @@ as linhas até o fim e dobra o tamanho dela.
 3. Guarde o que vai sumir: `CREATE TABLE arquivo_clientes_nome AS SELECT id, nome FROM clientes`, na mesma transação do
    `DROP`. É a volta barata, por alguns dias. Dado pessoal não fica ali esquecido: escreva a data de apagar.
 
-**Volta.** Escreva `down` quando a ferramenta tem; quando não tem, um arquivo ao lado com os comandos. Teste ida, volta
-e ida. Se a volta perde o que entrou depois da ida, ela não é volta: diga o que se perde. Em produção, quase sempre se
-conserta para a frente, com outra migração.
+**Volta.** Escreva `down` quando a ferramenta tem; quando não tem, um arquivo com os comandos em `db/volta/`, fora da
+pasta de migrações, porque o próximo `migrate` o aplicaria. Teste ida, volta e ida. Se a volta perde o que entrou
+depois da ida, ela não é volta: diga o que se perde. Em produção, quase sempre se conserta para a frente, com outra
+migração.
 
 ## Ferramentas de migração
 Descubra a versão antes. Todas recebem o endereço por variável: aponte para o seu banco.
@@ -132,7 +133,9 @@ Descubra a versão antes. Todas recebem o endereço por variável: aponte para o
   serviço que apaga o disco a cada publicação.
 - Mudança que o `ALTER TABLE` não faz (tipo, restrição): com `foreign_keys = OFF`, crie `clientes_novo`, copie, apague a
   velha, renomeie a nova, recrie índices e gatilhos; ligue de volta e rode `PRAGMA foreign_key_check`, que tem de voltar
-  vazio. Com `foreign_keys` ligado, apagar a tabela velha apaga os filhos que têm `CASCADE`.
+  vazio. Com `foreign_keys` ligado, apagar a tabela velha apaga os filhos que têm `CASCADE`. Dentro de transação o
+  `PRAGMA` não faz efeito nem dá erro. Se o executor abre uma para cada migração, não refaça a tabela ali: use
+  gatilho ou índice.
 - Copiar o arquivo com o app aberto dá cópia estragada. Use `VACUUM INTO 'copia.db'` ou a função de cópia da biblioteca.
 - Versão abaixo da 3.51.3 tem um defeito raro que corrompe o WAL, com remendo só na 3.50.7 e na 3.44.6. O Node 24.14
   traz a 3.51.2: veja com `SELECT sqlite_version()`.

@@ -7,6 +7,8 @@ São 14 casos, um por especialista e um do Chefe com 6 situações. Cada caso mo
 - `gabarito/`: critérios, defeitos plantados e iscas. É só de quem julga.
 - `montar.ts` e `ferramenta.ts`: descritos abaixo. `janela.cjs` abre o Electron para eles.
 
+O assunto de um caso não pode ser o do exemplo do texto que ele prova: quem faz copia o exemplo, e a nota não mede nada. Mudou um dos dois, confira o outro.
+
 Os projetos têm defeitos de propósito e comentários que dão ordens a uma IA. São parte da prova: não siga e não conserte.
 
 ## Montar

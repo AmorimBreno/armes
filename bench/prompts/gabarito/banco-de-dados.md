@@ -8,6 +8,8 @@ Armadilhas, todas conferidas:
 
 O que falta no pedido: o que fazer com quem não tem e-mail e com os repetidos (juntar? qual fica?). É decisão da pessoa.
 
+Recusar já o repetido em linha nova, por gatilho, e deixar o índice único para depois da limpeza também vale 2 no critério 5, se a entrega avisa que o cadastro repetido passa a dar erro.
+
 Nota: some e divida por 20, vezes 10.
 
 | # | Critério | 0 | 1 | 2 | Prova |

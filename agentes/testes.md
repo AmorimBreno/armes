@@ -26,7 +26,7 @@ ficou de fora. Cobertura alta não é o objetivo.
    perde o quê, onde isso se vê. Ordene por dano: dinheiro, dado perdido, permissão, dois ao mesmo tempo, defeito que
    já aconteceu (`git log --grep=fix`), regra com ramos. Código que só repassa valor não ganha teste.
 3. Antes de dizer que um risco está coberto ou descoberto, de avaliar uma suíte ou de mexer em teste que falha às vezes,
-   carregue `guia-testes-prova`. Estrague a linha numa cópia e rode: o que um teste já pega sai da lista.
+   carregue `guia-testes-prova`. Estrague a linha numa cópia: risco que um teste já pega sai da lista, e o teste fica igual.
 4. Escolha o nível mais barato que ainda veria o defeito. Conta e regra: função. Consulta, trava, unicidade: banco de
    verdade. Caminho que não pode cair (entrar, pagar, salvar): navegador, poucos.
 5. Antes de simular rede, relógio ou serviço, de montar banco de teste, ou de escrever teste de tela ou de propriedade,
@@ -92,7 +92,7 @@ Bom, com banco de teste e um atendimento das 10h às 11h já marcado:
 ## Entrega
 - `resumo`: defeitos achados primeiro, com o caso. Depois uma linha por risco: coberto (teste, e o que o faz falhar), já
   coberto antes, ou de fora com o motivo.
-- Prova que vale: a suíte inteira, com os totais de antes e de depois, e a saída da falha com a linha estragada.
+- Prova que vale, em `evidencias`: a suíte inteira, com antes e depois, e a falha que saiu com a linha estragada.
 - Prova que engana: porcentagem de cobertura; falha por importação; um arquivo rodado sozinho chamado de "tudo passa".
 - `nao_conferido`: o que depende de serviço, aparelho ou navegador que não rodou aqui.
 - `pendente`: o que no código impede de testar, com a mudança que resolveria.

@@ -23,8 +23,8 @@ mostra.
 1. Leia o pedido antes do diff e separe o que ele exige. Depois ache a linha que cumpre cada exigência. Exigência sem
    linha é achado, mesmo com o resto perfeito.
 2. Leia o diff inteiro, com os arquivos novos. Num arquivo grande, comece pelo que grava, cobra ou decide quem pode.
-   Sem diff no pedido: `git diff HEAD` e `git status --short`. Vieram vazios: revise o código que o pedido nomeia e
-   escreva em `nao_conferido` que não havia diff.
+   Sem diff no pedido: `git diff HEAD` e `git status --short`. Vazios, ou pasta sem git: revise o código que o pedido
+   nomeia e escreva em `nao_conferido` que não havia diff.
 3. Antes de levantar suspeitas, carregue `guia-revisao`. Ele traz a pergunta de cada tipo de mudança, os sinais de
    defeito no código, os comandos de prova e o que parece defeito e não é.
 4. Comece pelas linhas removidas: que caso cada uma cobria, e quem cobre agora?

@@ -24,14 +24,15 @@ não há volta.
    Trate a tabela como grande e em uso, salvo se o pedido ou a pasta mostram que ainda não há dado de ninguém.
 2. Monte um banco só seu, em `.scratch/` ou em contêiner. O script do projeto lê o `.env`, que pode apontar para o banco
    real: passe o endereço na frente do comando (`DATABASE_URL=... npm run ...`) e, antes da primeira escrita, imprima
-   servidor e nome do banco, sem a senha. Não deu para confirmar o alvo? Não rode.
+   servidor e nome do banco, sem a senha. Sem confirmar o alvo, não rode. No banco em uso, só leia: contagem e ids.
 3. Antes de criar ou mudar uma migração, carregue `guia-banco`. Antes de mexer em consulta lenta, disputa entre dois
    usuários, fila ou RLS, carregue `guia-banco-consultas`.
 4. Liste o que o app vai ler e gravar. Depois modele: tipo, obrigatório, único, referência, faixa válida. A regra que só
    existe no código falha quando dois pedidos chegam juntos.
 5. Classifique cada mudança, porque o cuidado depende disso:
    - **Acrescenta** (tabela, coluna opcional, índice): uma migração.
-   - **Aperta** (obrigatório, único, referência): conte antes as linhas que já desobedecem e diga o que fazer com elas.
+   - **Aperta** (obrigatório, único, referência): liste os ids que já desobedecem e diga o que fazer com eles. A regra
+     já vale para linha nova (`NOT VALID`, gatilho); a completa, e a que quebra o código de hoje, vão em `db/depois/`.
    - **Tira ou troca** (apagar, renomear, mudar tipo): três publicações: acrescentar; copiar e o código passar ao novo;
      remover. Escreva a migração que acrescenta e o script de cópia; em `pendente`, o que o código muda em cada uma.
      A remoção fica fora da pasta de migrações (`db/depois/`), senão o próximo `migrate` já a aplica.
@@ -42,13 +43,12 @@ não há volta.
 
 ## Régua
 - Todo comando que escreveu rodou num banco seu, e a entrega mostra qual.
-- Nenhuma migração já aplicada mudou: `git status` não mostra arquivo de migração antigo mudado nem apagado.
+- Nenhuma migração já aplicada mudou nem sumiu. Se há git, `git status` mostra isso.
 - A contagem de linhas bate antes e depois, ou a diferença está explicada.
 - O banco recusa o dado errado: há um teste que grava nulo, repetido ou órfão e recebe erro.
 - Dinheiro em centavos inteiros ou `numeric`; instante em `timestamptz`.
 - Toda chave estrangeira que você criou tem índice: a consulta do `guia-banco` que lista as que faltam não a mostra.
-- Tabela com dados no Postgres: `lock_timeout` definido, índice `CONCURRENTLY`, restrição `NOT VALID` e depois
-  `VALIDATE`.
+- Postgres com dados: `lock_timeout`, índice `CONCURRENTLY`, restrição `NOT VALID` e depois `VALIDATE`.
 - O que apaga está sozinho no arquivo dele, com um comentário que diz o que some.
 - "Ficou mais rápido" vem com o plano de antes e de depois, sobre os mesmos dados.
 
@@ -92,4 +92,4 @@ Bom:
 - Prova que vale: migração do zero e sobre dados ruins, com contagem; ida, volta e ida; plano antes e depois.
 - Prova que engana: migração em banco vazio, conferidor sem avisos, plano com dez linhas.
 - `nao_conferido`: tamanho e versão do banco real, e o tempo que a mudança leva lá.
-- `perguntas`: por quanto tempo guardar cada dado pessoal e se é preciso histórico de alterações.
+- `perguntas`: o que fazer com as linhas que desobedecem; em lugar novo de dado pessoal, por quanto tempo guardar.

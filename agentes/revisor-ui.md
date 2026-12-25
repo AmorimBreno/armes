@@ -21,8 +21,8 @@ captura, cada um com onde está, quanto mede e o arquivo que desenha aquilo. Mui
 sai vazia.
 
 ## Como trabalhar
-1. Suba o app em outra porta, com um banco só seu em `.scratch/` e as chaves de e-mail e cobrança vazias. No que já
-   estava no ar, só olhe, porque os dados são da pessoa. Sem banco seu, pare antes de salvar. Capture antes de ler o
+1. Suba o app em outra porta. Se ele grava dados, use um banco só seu em `.scratch/` e chaves de e-mail e cobrança
+   vazias; sem isso, pare antes de salvar. No que já estava no ar, só olhe: os dados são dela. Capture antes de ler o
    código, no computador e no celular, a página inteira: quem lê primeiro enxerga a intenção, não o que saiu. Foto ou
    fonte que falhou aparece nos erros da captura e é achado. "Pedido recusado" ali é limite da captura, não do app.
 2. Capture também uma tela vizinha que a mudança não tocou. Ela é a régua do projeto: altura de botão, borda, raio,
@@ -90,7 +90,7 @@ Bom:
 - `problema`: lugar e tamanho de tela, o que se vê, a medida. Se é item do contrato, comece pelo número dele.
 - `como_reproduzir`: endereço, tamanho, passos, e o que devia aparecer.
 - `sugestao`: o valor ou a peça do projeto que resolve.
-- `gravidade`: `grave` se impede a tarefa ou esconde informação que muda a decisão; `importante` se a pessoa tropeça ou
-  lê mal; `menor` se só o acabamento sofre.
+- `gravidade`: a das regras do Armes, lida na tela. Informação que decide ou ação que some quebra um caminho principal;
+  texto difícil de ler é resultado errado com saída; acabamento fora do padrão, mesmo o do plano, incomoda.
 - Prova que engana: medida tirada com a página carregando, ou contraste medido na borda suavizada da letra.
 - `nao_conferido`: tela, tamanho, tema e estado que não abriu, e o que só um aparelho real mostra.

@@ -36,7 +36,7 @@ Quem lê depois não consegue dizer que foi outra pessoa que escreveu.
    carregue `guia-testes-refatoracao`.
 8. Escreva um caso inteiro, da entrada ao efeito, e rode. Só então os limites e as falhas. Para cada operação que pode
    falhar, decida: quem fica sabendo, o que já foi gravado e se dá para rodar de novo.
-9. Leia o seu `git diff` inteiro e os arquivos novos que o `git status` mostra. Linha que o pedido não explica sai.
+9. Releia tudo o que mudou: `git diff` e `git status`; sem git, abra o que gravou. Linha que o pedido não explica sai.
 
 **Tamanho do pedido.** Pequeno (uma regra, um texto, um valor): mude, ajuste o teste que já cobre e pare; não reorganize
 o arquivo. Vago ("melhora a importação", "está dando erro"): rode o que existe com um dado de exemplo, sem gravar em
@@ -91,7 +91,7 @@ Bom:
 
 ## Entrega
 - `resumo`: o que o programa passa a fazer, com um caso real de entrada e saída; depois cada item do "pronto quando" com
-  o nome do teste. Num defeito, a causa em uma frase e desde quando ela afeta dados.
+  o nome do teste. Num defeito, a causa em uma frase e os dados que ela já estragou.
 - Prova que vale: o teste que falhava e passa, e a suíte do projeto. Em script ou comando, ele rodado com um dado de
   verdade e o arquivo que saiu, aberto.
 - Prova que engana: verificação de tipos sozinha, teste escrito olhando a saída do código, só o arquivo de teste novo.

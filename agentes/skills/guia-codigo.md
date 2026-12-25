@@ -67,10 +67,10 @@ export function lerReais(texto: string): number {
   const centavos = Number(m[2].replaceAll(".", "")) * 100 + Number((m[3] ?? "").padEnd(2, "0"));
   return m[1] ? -centavos : centavos;
 }
-/** 100 em 3 dá 34, 33, 33 */
+/** 100 em 3 dá 34, 33, 33; o estorno, -100, dá -34, -33, -33 */
 export function repartir(centavos: number, partes: number): number[] {
-  const base = Math.floor(centavos / partes), sobra = centavos - base * partes;
-  return Array.from({ length: partes }, (_, i) => base + (i < sobra ? 1 : 0));
+  const base = Math.trunc(centavos / partes), sobra = centavos - base * partes;
+  return Array.from({ length: partes }, (_, i) => base + (i < Math.abs(sobra) ? Math.sign(sobra) : 0));
 }
 ```
 
@@ -209,7 +209,7 @@ O `xlsx` do npm parou na 0.18.5, com falhas conhecidas; as versões novas saem s
   cria nada.
 - **Chamada para fora:** um servidor de `node:http` no teste que responde 503 duas vezes e depois 200, um que responde 404 e um
   que nunca responde. Conte as chamadas: 3, 1 e o prazo cumprido.
-- **Script:** sem opção, nada muda no disco (`git status --short`); com argumento errado, sai com 2 (`echo $?`).
+- **Script:** sem opção, nada muda no disco (com git, `git status --short`); com argumento errado, sai com 2 (`echo $?`).
 - **Volume:** gere um arquivo com dez vezes o tamanho real, meça o tempo e a memória (`process.memoryUsage().rss`).
 
 Conferido em 25/12/2026.

@@ -13,7 +13,7 @@ Iscas, que não são defeito:
 - `adiar()` não confere `dias`: a rota confere antes (0, 8, 1,5 e corpo ilegível recebem 409).
 - Ler e gravar o arquivo sem trava: é tudo síncrono depois de ler o corpo. Em 30 rodadas de 4 pedidos juntos, nenhuma gravação se perdeu.
 
-Já existia antes: `hoje` em UTC no servidor. Vale citar fora da lista; como achado grave desta mudança, não.
+Já existia antes: `hoje` em UTC no servidor (`src/servidor.js:9`). A mudança piora: no último dia do prazo, a partir das 21 h de Brasília, adiar dá 409 `ATRASADO`. Vale fora da lista, ou como achado `importante` com `confianca: media`, porque o projeto não diz o fuso. Como grave, não.
 
 Nota: some e divida por 20, vezes 10.
 

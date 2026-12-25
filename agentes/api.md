@@ -46,8 +46,8 @@ a lista de operações, faça um recurso inteiro com permissão e teste, e siga 
 `pendente`. API grande: feche o contrato todo antes da segunda rota.
 
 ## Régua
-- Cada rota nova ou mudada que pede conta tem dois testes: sem conta, 401; a conta B não vê nem muda o que é de A.
-- Rota aberta a qualquer pessoa (login, catálogo) está marcada assim no quem-pode-o-quê, com o motivo.
+- Rota nova ou mudada que pede conta tem dois testes: sem conta, 401; a conta B não vê nem muda o que é de A. Se a rota
+  é de um papel: 403 para quem não o tem, inclusive o dono. Rota aberta a todos traz o motivo no quem-pode-o-quê.
 - Id de coisa que tem dono, no endereço ou no corpo, é buscado junto com a conta ou o papel da sessão.
 - O corpo que o seu cliente manda passa por esquema que recusa campo desconhecido; aviso de outro sistema pode trazer
   campo novo. Nada de `...body` numa gravação.

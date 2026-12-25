@@ -1,14 +1,14 @@
-# Tela Hoje
+# Tela Agora
 
-A primeira que abre. Lista das colmeias para visitar, as urgentes antes.
+Abre quando a peça começa. As deixas que faltam, na ordem da peça: a próxima é a primeira.
 
 Dados de exemplo:
 
-| Colmeia | Local | Última visita | Situação | Próximo passo |
+| Deixa | Quando | O que muda | Quem | Aviso |
 |---|---|---|---|---|
-| 07 | Pomar | 21 dias | Rainha não vista | Procurar a rainha |
-| 31 | Beira do rio | 16 dias | Pouco mel | Alimentar |
-| 12 | Pomar | 9 dias | Em ordem | Pôr mais um quadro |
-| 58 | Alto da serra, perto da cerca velha do seu Anselmo e da caixa d'água | 8 dias | Em ordem | Olhar a cria |
+| L14 | "Ninguém mais bateu à porta." | Apagar a sala, deixar a janela | Rafa | Mudou no ensaio |
+| S07 | Ela fecha a gaveta | Trovão ao longe | Ivone | |
+| C03 | No escuro | Tirar a mesa e as duas cadeiras | Tito e Bel | |
+| L15 | "Quando a chuva parar, eu conto tudo o que vi lá de cima do telhado." | Abrir o fundo em 8 segundos | Rafa | |
 
-Ação da tela: **Registrar visita**. Vazio: "Nenhuma colmeia para hoje. A próxima é a 12, na quinta."
+Ação da tela: **Já foi**. Vazio: "Fim do primeiro ato. A próxima é a C04, na volta do intervalo."

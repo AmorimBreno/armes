@@ -28,7 +28,7 @@ O número só vale depois de dividido pela escala. Três pistas, da mais forte p
 
 | Largura do print | Provável | Largura em px de CSS |
 |---|---|---|
-| 750, 828 | celular 2× | 375, 414 |
+| 750, 780, 828 | celular 2× | 375, 390, 414 |
 | 1125, 1170, 1179, 1206, 1290, 1320 | iPhone 3× | 375, 390, 393, 402, 430, 440 |
 | 1080 | Android, 2,625× ou 3× | 411 ou 360 |
 | 1920 | Windows em 100%, 125% ou 150% | 1920, 1536 ou 1280 |
@@ -45,7 +45,7 @@ Nenhuma ferramenta daqui devolve isso para imagem. Dá para estimar:
 - **Tamanho:** altura de uma maiúscula sem curva (H, E, T) dividida por 0,71. Vale para as sem serifa comuns, que ficam
   entre 0,70 e 0,73. Com serifa ou de largura fixa, use 0,66.
 - **Altura de linha:** distância entre o topo de uma linha e o topo da seguinte, no mesmo parágrafo.
-- **Peso:** compare com outro texto da mesma tela. Escreva "mais pesado que o corpo", não "600".
+- **Peso:** compare com outro texto da mesma tela. Escreva "mais pesado que o corpo (600 inferido)", e não só "600".
 - O resultado é `inferido`, com erro de 1 a 2 px. Arredonde para a escala que o projeto já usa e diga a diferença.
 
 ### Site
@@ -90,7 +90,7 @@ regras:
   grade: { largura: 1280, colunas: 3 de 384, vao: 24, margem: 40, origem: medido }
   espacos: { escala: [8, 16, 24, 40], excecoes: ["31 acima do rodapé"], origem: medido }
   tipo:
-    - { papel: título, tamanho: 32, linha: 40, peso: mais pesado que o corpo, origem: inferido }
+    - { papel: título, tamanho: 32, linha: 40, peso: mais pesado que o corpo (700), origem: inferido }
     - { papel: corpo, tamanho: 16, linha: 24, origem: inferido }
   cores:
     - { hex: "#2F6FED", papel: ação, area: 0.9%, origem: medido }
@@ -115,7 +115,7 @@ nao_da_para_saber: [fonte exata, menu aberto, versão de celular, lista vazia]
 
 | Por hábito | O que vale | Como se descobre |
 |---|---|---|
-| ler cor de texto miúdo na imagem | a borda da letra mistura texto e fundo; a cor vem do traço mais grosso | o tom sai na lista de "misturados" |
+| ler cor de texto miúdo na imagem | a borda da letra mistura texto e fundo; a cor vem do traço mais grosso. Sem traço grosso, dê o token mais próximo como `visto` | o tom sai em "misturados", ou não aparece em lista nenhuma |
 | tomar o vão até a letra como margem | a medida vai até a tinta, e a caixa da linha é maior | no mesmo cartão, topo com 28 e lateral com 24: a margem é 24 |
 | tomar a primeira fonte da lista como a usada | a lista é o que a página pediu; faltando o arquivo, aparece a seguinte | compare as letras da captura com o nome |
 | dizer a fonte pelo print | o olho erra a família com frequência, até com confiança alta | dê a categoria e as candidatas |
@@ -141,4 +141,4 @@ Estrutura, ritmo, proporção e solução de uso servem de referência. Marca, l
 têm dono: na especificação, entram como função ("foto de comida em plano fechado"), nunca como arquivo a baixar. Só
 copie como está quando o pedido diz que o material é da pessoa.
 
-Conferido em 24/12/2026.
+Conferido em 25/12/2026.

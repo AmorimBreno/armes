@@ -9,7 +9,8 @@ Cobre o desenho e a escrita das rotas do projeto. Não cobre webhook, cobrança,
 são do `guia-banco`.
 
 ## Qual caminho
-Projeto que já tem um estilo não troca. Para começar um:
+Projeto que já tem um estilo não troca: o formato de erro e o nome do cabeçalho de repetição são os dele, mesmo quando
+a receita daqui usa outro. Para começar um:
 
 | Quem chama | Estilo | Contrato mora em | Cuidado |
 |---|---|---|---|
@@ -126,7 +127,8 @@ export function umaVez(conta: string, rota: string, chave: string, corpo: unknow
 }
 ```
 - A tabela tem chave primária `(conta_id, rota, chave)`. A segunda chamada espera a primeira terminar e lê a resposta
-  dela.
+  dela. A tabela do projeto não tem `rota`? Grave a chave com a rota e o id na frente. Sem `impressao`, compare o corpo
+  com o que foi gravado.
 - `respostaGuardada` devolve o que foi salvo; impressão diferente é 422, porque a mesma chave veio com outro pedido.
 - Guarde por 24 h ou mais e apague as velhas. Com cobrança no meio, a receita é outra: `guia-api-integracao`.
 - Às vezes uma regra do negócio basta: `UNIQUE (conta_id, evento_id)` numa inscrição dispensa a chave.

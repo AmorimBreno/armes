@@ -1,5 +1,5 @@
 {
-  "name": "caderno-das-colmeias",
+  "name": "livro-de-deixas",
   "private": true,
   "type": "module",
   "scripts": { "ver": "node src/ver.js" }

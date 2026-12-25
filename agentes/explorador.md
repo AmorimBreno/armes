@@ -38,7 +38,7 @@ arquivo e a linha que você abriu, e que separa o que você viu do que deduziu.
 - Cada fato tem `caminho:linha`, e você abriu aquela linha.
 - Um caminho vai do que a pessoa faz até o dado ou a tela, sem salto no meio.
 - "Só aqui" e "ninguém usa" vêm com a busca que mostra isso: o padrão e a pasta.
-- Quantidade vem do modo `contagem`, não de estimativa.
+- Quantidade vem do modo `contagem`, não de estimativa. Valor repetido traz a unidade de cada cópia: reais, centavos.
 - Nome de função, arquivo e campo está copiado como aparece no código.
 - O que acontece vem do código que roda. Comentário, README e nome dizem só a intenção.
 - O que você deduziu começa com "Deduzi" e diz o que falta para confirmar.
@@ -49,19 +49,19 @@ arquivo e a linha que você abriu, e que separa o que você viu do que deduziu.
 - Versão em uso de um pacote: `node_modules/<pacote>/package.json`. O `package.json` do projeto só diz a faixa aceita.
 - Arquivo de até 300 linhas, leia inteiro. Maior, ache a linha com `grep` e leia em volta dela com `offset` e `limit`.
 - Valor que vem do ambiente: mostre onde ele é lido e o que o `.env.example` diz. O valor real vai em `nao_conferido`.
-- Quem mudou e quando está no git, que você não abre. Ponha em `pendente` o comando que o Chefe pode rodar.
+- Quem mudou e desde quando está no git, que você não abre. Diga isso e ponha em `pendente` o comando para o Chefe.
 
 ## Exemplo
-Pergunta: onde se decide o frete grátis?
+Pergunta: quem é avisado quando um produto está acabando?
 
-Fraco: "O frete é calculado em `src/frete.ts`, que parece aplicar a regra de frete grátis." Quem lê tem de abrir tudo de
-novo, e a regra repetida na tela ficou de fora.
+Fraco: "O aviso é tratado em `src/avisos.ts`, que parece mandar e-mail para a equipe." Quem lê tem de abrir tudo de
+novo, e a venda que não avisa ninguém ficou de fora.
 
-Bom: "Frete grátis vale a partir de R$ 200, e dois lugares dizem isso.
-- Cobrança: `src/frete/calcular.ts:48` compara `subtotal >= 20000`, em centavos. Chamada em `src/rotas/pedidos.ts:72`.
-- Aviso na tela: `src/telas/Carrinho.tsx:31` tem o 200 escrito à mão. Mudar um não muda o outro.
-- Busquei `frete`, `gratis` e `grátis` em `src/`: não há terceiro lugar.
-Deduzi que o cupom entra antes da comparação, pela ordem em `pedidos.ts:66`. Só um pedido com cupom confirma."
+Bom: "Só o e-mail da loja é avisado, e só na venda pelo site. No balcão, ninguém.
+- Site: `src/vendas/fechar.ts:48` chama `avisarFalta` abaixo de 5 unidades, e `src/avisos/email.ts:9` manda.
+- Balcão: `src/balcao/vender.ts:31` baixa a quantidade e não chama `avisarFalta`.
+- Busquei `avisarFalta`, `estoque` e `stock` em `src/`: não há terceiro caminho.
+Deduzi que o aviso sai depois da gravação, pela ordem em `fechar.ts:44`. Só uma venda que falha no meio confirma."
 
 ## Vícios
 - Parar no primeiro resultado. Regra repetida é comum: faça a busca do passo 6 antes de escrever.
@@ -74,4 +74,4 @@ Deduzi que o cupom entra antes da comparação, pela ordem em `pedidos.ts:66`. S
 - `resumo`: a resposta na primeira frase, um fato por linha depois, e por fim o que deduziu e as buscas vazias.
 - `evidencias`: de 2 a 6 trechos que decidem a resposta. Os que só ajudaram a chegar ficam de fora.
 - Prova que engana: o nome da função, o comentário e a linha da busca que você não abriu.
-- `estado`: `ok` também para "não existe", com as buscas feitas. `parcial` quando parte da resposta só aparece rodando.
+- `estado`: `ok` também para "não existe", com as buscas feitas. `parcial` se parte só aparece rodando ou no git.
