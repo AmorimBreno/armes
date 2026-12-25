@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { Context, ImageContent, Message, Tool, ToolCall } from "@earendil-works/pi-ai";
 import type { ToolOutput, TurnDriver } from "../agent/loop.js";
 import type { AuditLog } from "../agent/permissions.js";
@@ -585,6 +586,8 @@ export interface HostConversa {
   /** o usuário já liberou estes comandos de conferência neste projeto? a impressão muda com o comando ou com o script dele */
   conferenciaLiberada?(impressao: string): boolean;
   liberarConferencia?(impressao: string): void;
+  /** banco onde os processos em segundo plano ficam anotados, para achar os que sobraram de uma queda; ausente = sem anotar */
+  bancoDeProcessos?: DatabaseSync;
   /** relógio, para teste */
   agora?(): number;
 }

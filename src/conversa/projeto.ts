@@ -11,7 +11,7 @@ import { carregarEspecialistas, type Especialista } from "./especialistas.js";
 import type { RegistroConversa } from "./registro.js";
 
 /** O que passa direto para o anfitrião, sem adaptar nada aqui. Tudo opcional: quem não entrega fica com o de hoje. */
-const REPASSADOS = ["mes", "preco", "veImagem", "trabalhos", "modeloDoChefe", "segundoRevisor", "desktop", "web", "mcpChat", "textosDoChefe", "compararTestes", "conferenciaLiberada", "liberarConferencia", "agora"] as const;
+const REPASSADOS = ["mes", "preco", "veImagem", "trabalhos", "modeloDoChefe", "segundoRevisor", "desktop", "web", "mcpChat", "textosDoChefe", "compararTestes", "conferenciaLiberada", "liberarConferencia", "bancoDeProcessos", "agora"] as const;
 type Repassados = Pick<HostConversa, (typeof REPASSADOS)[number]>;
 
 /**
