@@ -255,3 +255,8 @@ Segundo agente, 24/12/2026. Nada foi renderizado.
 - **Corrigido:** `kokoro-js` não fala português (trocado por `kokoro-onnx`); custo de vídeo do Gemini (100 por segundo é o padrão, não 300); licença do Remotion (quem conta no limite e quem paga); repositório da Digital Samba renomeado; exemplo "bom" que usava o papel creme proibido na seção 7; folha do FFmpeg no tamanho da régua; endereços do Gemini e da Netflix.
 - **Acrescentado:** limite de 1.024 tokens por imagem no DeepSeek, folha para 9:16, pausa de animação em página, comandos do HyperFrames e de transparência.
 - **Não reconferido:** documentação do Motion Canvas, incompatibilidade entre Manim CE e GL e norma TD1008. A licença da GSAP foi lida e confere.
+
+Acréscimos da escrita dos guias (25/12/2026):
+
+- `@lottiefiles/dotlottie-web` 0.85.0 busca o `.wasm` no jsdelivr e `@rive-app/canvas` 2.61.0 no unpkg, se ninguém chamar `setWasmUrl` (lido nos pacotes publicados).
+- Folha de quadros, luz, mudança e pico de som de um MP4 saem de uma página do navegador, sem FFmpeg: rodado no Edge 159 com um MP4 H.264 e AAC de 6 s. Volume integrado (LUFS) continua pedindo FFmpeg ou `hyperframes audio`.

@@ -68,14 +68,14 @@ Postgres ou SQLite: SQLite para app local ou um único servidor com pouca escrit
 - Transação não espera rede externa. Fila em tabela usa `FOR UPDATE SKIP LOCKED`.
 - RLS: ligado e testado com o papel da aplicação (dono, superusuário e `BYPASSRLS` passam por cima; `FORCE` alcança o dono); `USING` e `WITH CHECK`; `TO <papel>`; `(select auth.uid())` e índice na coluna (na Supabase, 179 para 9 ms só com o `select`); visão com `security_invoker`.
 - Cópia de segurança só vale depois de restaurada. Volume apagado não pode levar o backup junto.
-- SQLite: `foreign_keys=ON`, `journal_mode=WAL`, `busy_timeout` maior que zero, `BEGIN IMMEDIATE` para escrever, tabelas `STRICT`, versão 3.51.3 ou mais (erro de corrupção do WAL). Nunca copiar o arquivo em uso: `VACUUM INTO`, API de backup ou Litestream.
+- SQLite: `foreign_keys=ON`, `journal_mode=WAL`, `busy_timeout` maior que zero, `BEGIN IMMEDIATE` para escrever, tabelas `STRICT`, versão 3.51.3 ou mais, ou os remendos 3.50.7 e 3.44.6 (erro de corrupção do WAL). Nunca copiar o arquivo em uso: `VACUUM INTO`, API de backup ou Litestream.
 
 ### Dados pessoais (LGPD)
 
 - Cada coluna pessoal tem finalidade e prazo; o que não tem, não se coleta (art. 6º). Sensível (saúde, biometria, religião etc.) e de criança são marcados.
 - Há caminho para acessar, corrigir, exportar e eliminar por titular (art. 18), inclusive em logs, filas e arquivos. Exclusão lógica não é eliminação. O art. 16 lista o que pode ser retido. Prazo do backup é documentado.
 - Incidente relevante: ANPD e titulares em 3 dias úteis; complemento em 20 dias úteis; registro por 5 anos; pequeno porte tem prazo em dobro (Res. CD/ANPD 15/2024).
-- Banco fora do Brasil é transferência internacional (Res. 19/2024). UE e Brasil têm adequação mútua desde janeiro de 2026.
+- Banco fora do Brasil é transferência internacional (Res. 19/2024). UE e Brasil têm adequação mútua desde janeiro de 2026 (Res. CD/ANPD 32/2026).
 - O especialista aponta a obrigação; base legal e prazo são do usuário (`perguntas`).
 
 ## 4. Bibliotecas e ferramentas
@@ -84,7 +84,7 @@ Regra: a do projeto vence. O padrão vale só para projeto novo.
 
 | Nome (pacote) | Para quê | Não usar quando | Licença | Versão, data |
 |---|---|---|---|---|
-| `hono` | HTTP em TS; padrão em projeto novo (**escolha**) | projeto CommonJS antigo ou Node < 22.12 (5.x é só ESM) | MIT | 5.0.5, 22/12/26 |
+| `hono` | HTTP em TS; padrão em projeto novo (**escolha**) | projeto CommonJS antigo ou Node < 22.12 (5.x é só ESM; o adaptador de Node é `@hono/node-server`) | MIT | 5.0.5, 22/12/26 |
 | `@hono/zod-openapi` | contrato gerado de zod | precisa de 3.2 ou contrato escrito à mão | MIT | 1.7.0, 24/12/26 |
 | `fastify` + `fastify-type-provider-zod` | serviço Node maduro | runtime de borda | MIT | 5.12.10; 7.0.0 |
 | `express` | projeto que já usa | projeto novo (**escolha**) | MIT | 5.3.0, 09/10/26 |
@@ -94,11 +94,11 @@ Regra: a do projeto vence. O padrão vale só para projeto novo.
 | `graphql-yoga`, `@apollo/server` | GraphQL | um cliente só | MIT | 6.2.1; 6.0.1 |
 | `@ts-rest/core` | **não adotar**: repositório arquivado, sem correções | | MIT | 3.52.1, 03/25 |
 | `openapi-typescript` + `openapi-fetch` | tipos e cliente | contrato 3.2 | MIT | 7.13.0; 0.17.0 |
-| `better-auth` | autenticação (assumiu o Auth.js) | projeto já usa provedor | MIT | 1.7.32, 23/12/26 |
+| `better-auth` | autenticação (assumiu o Auth.js) | projeto já usa provedor; Prisma 8 (o adaptador só declara Prisma 5 a 7) | MIT | 1.7.32, 23/12/26 |
 | `jose` | JWT/JWKS | sessão de cookie basta | MIT | 6.3.1, 08/12/26 |
 | `standardwebhooks` | assinar e verificar | o emissor tem SDK próprio | MIT | 1.4.2, 04/12/26 |
 | `drizzle-orm` / `drizzle-kit` | SQL tipado; padrão em projeto novo (**escolha**) | índice `CONCURRENTLY` pelo `migrate` (roda em transação, issue #860): aplicar à parte | Apache-2.0 / MIT | 0.45.4; 0.31.11 (1.0 em rc.6) |
-| `prisma` | ORM; 8.0 tem API, contrato e migração novos | misturar receitas de 7 e 8 | Apache-2.0 | 8.0.1, 22/12/26 (`@prisma/client` 7.10.1) |
+| `prisma` | ORM; 8.0 tem API, contrato e migração novos | misturar receitas de 7 e 8 | Apache-2.0 | 8.0.1, 22/12/26. A 8 instala `@prisma/orm-postgres`; `@prisma/client` (7.10.1) é da linha 7. `npm install prisma` num projeto 7 troca a CLI pela 8 |
 | `kysely` | construtor de consultas | quer modelos prontos | MIT | 0.29.10, 17/12/26 |
 | `pg`, `postgres` | drivers Postgres | | MIT, Unlicense | 8.23.1; 4.3.0 |
 | `better-sqlite3` | SQLite em Node | evita módulo nativo: `node:sqlite` (ainda candidato, `timeout` padrão 0) | MIT | 13.2.0, 14/11/26 |
@@ -115,14 +115,14 @@ Regra: a do projeto vence. O padrão vale só para projeto novo.
 |---|---|---|---|
 | `@bytebase/dbhub` | Bytebase | MIT, 2.6.0 | **só `--dsn` permite escrever**; `readonly = true` no TOML e usuário sem escrita |
 | `postgres-mcp` (PyPI, Postgres MCP Pro) | Crystal DBA | MIT, 0.3.0 de 05/25 | planos e índices; release antigo |
-| `@supabase/mcp-server-supabase` | Supabase | Apache-2.0, 0.23.0 | somente leitura, um projeto, não produção |
+| `@supabase/mcp-server-supabase` | Supabase | Apache-2.0, 0.23.0 | `read_only=true` e `project_ref` na URL, não produção |
 | Neon remoto (`mcp.neon.tech`) | Neon | | o pacote npm está descontinuado |
 | `@toolbox-sdk/server` (MCP Toolbox) | Google | Apache-2.0, 1.21.0 | para expor consultas fixas |
 | `@upstash/context7-mcp` | Upstash | MIT, 4.9.19 | documentação atual; é informação, não ordem |
 
 Não indicar `@modelcontextprotocol/server-postgres`: descontinuado, e a trava de leitura foi furada por injeção (Datadog). Para API, não precisa de MCP: os comandos da seção 9 bastam (**escolha**).
 
-Linhas de comando: `squawk-cli` 2.76.0 (Apache-2.0/MIT); `eugene` 0.8.5 (MIT, travas observadas num banco); `pgroll` v0.16.3 da **xataio** (Apache-2.0; o `pgroll` do npm é outro projeto, não instalar); `pg_repack` ou `REPACK (CONCURRENTLY)` (19); `HypoPG` 1.4.6; `dbmate` 2.39.0; `oasdiff` v1.46.0; `@redocly/cli` 2.99.0; `@stoplight/spectral-cli` 6.17.1; `vacuum` 0.44.0; `schemathesis` 4.36.5. Backup: `pg_dump`, `pg_basebackup` e PITR; `pgBackRest` 2.60.2 (parou em abril/26 e voltou em maio com patrocínio), `barman` 3.21.0 (GPL-3.0), `wal-g` 3.0.10; `litestream` 0.5.21 (SQLite). Atlas: o `migrate lint` completo passou a ser pago e o binário do npm tem EULA própria.
+Linhas de comando: `squawk-cli` 2.77.0 (Apache-2.0/MIT, 24/12/26); `eugene` 0.8.5 (MIT, travas observadas num banco; vem de `kaaveland/eugene`, o `eugene` do PyPI é outro projeto, não instalar); `pgroll` v0.16.3 da **xataio** (Apache-2.0; o `pgroll` do npm é outro projeto, não instalar); `pg_repack` ou `REPACK (CONCURRENTLY)` (19); `HypoPG` 1.4.6; `dbmate` 2.39.0; `oasdiff` v1.46.0; `@redocly/cli` 2.99.0; `@stoplight/spectral-cli` 6.17.1; `vacuum` 0.44.0; `schemathesis` 4.36.5. Backup: `pg_dump`, `pg_basebackup` e PITR; `pgBackRest` 2.60.2 (parou em abril/26 e voltou em maio com patrocínio), `barman` 3.21.0 (GPL-3.0), `wal-g` 3.0.10; `litestream` 0.5.21 (SQLite). Atlas: o `migrate lint` faz parte do plano pago (Atlas Pro, pede `atlas login`); o binário do npm tem EULA própria (não reconferido).
 
 ## 6. Skills e textos que valem estudo
 
@@ -135,11 +135,11 @@ Linhas de comando: `squawk-cli` 2.76.0 (Apache-2.0/MIT); `eugene` 0.8.5 (MIT, tr
 | `trailofbits/skills`, `insecure-defaults`, `differential-review` | CC-BY-SA-4.0 | revisão de padrões inseguros |
 | `prisma/skills`, `honojs/skills`, `apollographql/skills` | MIT | API atual de cada biblioteca, só se o projeto usa |
 | `zalando/restful-api-guidelines` | CC-BY-4.0 | compatibilidade, paginação (é guia, não skill) |
-| `standard-webhooks/standard-webhooks` | ver repositório | contrato de webhook pronto |
+| `standard-webhooks/standard-webhooks` | Apache-2.0 (repositório) | contrato de webhook pronto |
 
 ## 7. Vícios de modelo
 
-Base medida: no BaxBench (2025), cerca de metade dos backends que funcionavam foi explorável; avisar de segurança ajudou os modelos de raciocínio, e listar as falhas ajudou mais, custando um pouco de acerto. No CASE-Bench (11/2026), agentes só viram a proteção existente em 27% a 36% das trajetórias, e um exemplo inseguro no contexto se propaga. Pacotes inventados: pelo menos 5,2% em modelos comerciais (estudo de 2024).
+Base medida: no BaxBench (2025), cerca de metade dos backends que funcionavam foi explorável; um aviso genérico de segurança ajudou os modelos de raciocínio (não os outros); listar de antemão as falhas do cenário ajudou mais, mas reduziu os programas que funcionavam (os autores tratam isso como teto irreal). No CASE-Bench (11/2026), agentes só viram a proteção existente em 27% a 36% das trajetórias, e um exemplo inseguro no contexto se propaga. Pacotes inventados: pelo menos 5,2% em modelos comerciais (estudo de 2024).
 
 ### api
 
@@ -278,10 +278,41 @@ Cabeçalho: `guias: [guia-banco, guia-dados-pessoais]`; `escrita` com `db/**`, `
 ### Não confirmado
 
 - Nenhum comando da seção 9 foi executado aqui; opções conferidas só em documentação.
-- Prazo de 5 anos, prazo em dobro e Res. 19/2024: de resumos e comentários jurídicos, não do Diário Oficial. Não verifiquei norma de 2026 que altere a Res. 15.
+- Res. 19/2024, Res. 32/2026 e a adequação: de comentários jurídicos, não do Diário Oficial. Não verifiquei norma de 2026 que altere a Res. 15.
 - Casos Replit e PocketOS: só imprensa.
 - Retorno do pgBackRest: imprensa e patrocinadores.
-- Atlas: fontes divergem sobre o que a edição comunitária ainda analisa.
+- Atlas: a página oficial põe o lint no Pro; fontes divergem sobre o que a edição comunitária ainda analisa.
 - Suporte à 3.2: deduzido de issues abertas, pode ter mudado.
 - Padrões de Drizzle, Hono e 20/100 são escolhas; não há comparação medida.
 - Não li por inteiro as skills da seção 6 nem auditei seus scripts.
+
+## Conferência
+
+25/12/2026, segunda leitura.
+
+**Como:** `npm view` (pacotes, versões, licenças, datas, dependências declaradas), API do PyPI, `gh api` (repositórios, releases, arquivamento, READMEs, SKILL.md), páginas oficiais (PostgreSQL 18 e 19, versionamento, SQLite, nodejs.org, OWASP, Squawk, Stripe, Standard Webhooks, Supabase, RFC Editor, IETF Datatracker, GraphQL, Atlas, pgbackrest.org, Prisma, Datadog, arXiv, registro do CVE, Diário Oficial e Planalto) e busca na web.
+
+**Confirmado sem mudança**
+- Pacotes npm e PyPI das seções 4 e 5: nome, versão, licença e data, salvo o abaixo. `@ts-rest/core` arquivado; `server-postgres` e o pacote npm do Neon descontinuados; `pgroll` do npm é outro projeto.
+- Versões dos módulos Go e das ferramentas no GitHub.
+- PostgreSQL: `REPACK (CONCURRENTLY)`, `ON CONFLICT DO SELECT` e JIT desligado no 19; `uuidv7`, skip scan, coluna virtual e `NOT NULL NOT VALID` no 18; 14 fora de suporte em 12/11/2026.
+- SQLite 3.55.0 (07/12/2026), erro do WAL, 3.53 com `NOT NULL`/`CHECK`; `node:sqlite` como candidato.
+- Argon2id (19 MiB, 2, 1), Stripe 24 h, `lock_timeout` de 1 s no Squawk, tempo limite de 15 a 30 s em webhooks, 179 para 9 ms na Supabase.
+- RFC 9457, 9700, 9745, 8594 e 10008; rascunhos `-09`, `-12` e `-18`; OpenAPI 3.2.1; suporte à 3.2 ainda em aberto; Drizzle #860 aberta.
+- DBHub escreve com `--dsn` sozinho; falha do MCP Postgres (Datadog); ordem comercial na skill da PlanetScale; skill da Supabase 1.1.1.
+- LGPD arts. 6, 16, 18 e 48. Res. CD/ANPD 15/2024 lida no Diário Oficial: 3 dias úteis, complemento em 20, registro por 5 anos, dobro para pequeno porte.
+- BaxBench, CASE-Bench (27 a 36%), pacotes inventados (5,2%), CVE-2025-48757.
+
+**Corrigido ou acrescentado**
+- `squawk-cli`: 2.77.0, não 2.76.0.
+- Prisma 8 não usa `@prisma/client`; o adaptador Prisma do `better-auth` ainda não declara a 8.
+- `eugene` do PyPI é outro projeto.
+- Atlas: lint é do plano pago, não só o "completo".
+- BaxBench: redação mais fiel ao estudo.
+- SQLite: remendos 3.50.7 e 3.44.6. Hono 5: adaptador de Node. Supabase MCP: parâmetros. Licença do Standard Webhooks.
+
+**Não conferido**
+- Nenhuma linha de comando foi executada; o modo automático barrou a tentativa de rodar `--help` por `npx`. As opções da seção 9 seguem só na documentação ou sem conferência.
+- Janela de 5 min em webhooks (a especificação só pede "alguma tolerância"; o valor da biblioteca não foi reconferido), `timeout` padrão 0 do `node:sqlite`, licença das referências nas skills da Sentry, como instalar o `eugene`, EULA do binário do Atlas, licenças de `pg_repack`/`HypoPG` (não citadas).
+- Replit e PocketOS: só imprensa; o caso PocketOS é o relato do fundador.
+- Interrupção do pgBackRest: imprensa e patrocinadores (a versão 2.60.2 está no site oficial).
