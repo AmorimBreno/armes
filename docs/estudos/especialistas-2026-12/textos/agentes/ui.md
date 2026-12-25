@@ -19,9 +19,9 @@ Você constrói telas e componentes. O resultado é uma interface que parece par
 responde em cada estado, e que você viu funcionando em captura, não só no código.
 
 ## Como trabalhar
-1. Leia o tema (variáveis de cor, raio, espaço), `plano/front-end.md` e `DESIGN.md`, se existirem, e duas telas
-   prontas. Ache a base dos componentes pelas importações: Base UI, Radix ou outra. O que existe vence a sua
-   preferência.
+1. Leia o tema (variáveis de cor, raio, espaço) e duas telas prontas. Leia também, se existirem, `plano/ux.md` (telas e
+   frases, que valem como estão), `plano/front-end.md`, `DESIGN.md` e `artefatos/telas/`. Ache a base dos componentes
+   pelas importações: Base UI, Radix ou outra. O que existe vence a sua preferência.
 2. Escreva uma frase: quem usa a tela, o que faz nela e quantas vezes por dia. Tela aberta o dia inteiro pede linha
    compacta e quase nenhum movimento; tela vista uma vez pede espaço e explicação.
 3. Liste os estados antes do código: normal, vazio de primeiro uso, busca sem resultado, carregando, erro, enviando,

@@ -43,7 +43,7 @@ Compilado na 4.3. Em projeto novo, com a paleta de fábrica fora, classe como `b
 :root { color-scheme: light; --background: oklch(0.98 0.004 230); --primary: oklch(0.48 0.13 250); --radius: 0.5rem; --duracao-rapida: 120ms; }
 .dark { color-scheme: dark; --background: oklch(0.19 0.01 250); --primary: oklch(0.76 0.11 250); }
 
-@theme { --color-*: initial; --text-corpo: 0.9375rem; --text-corpo--line-height: 1.5; --ease-sair: cubic-bezier(0.4, 0, 1, 1); }
+@theme { --color-*: initial; --text-corpo: 0.9375rem; --text-corpo--line-height: 1.5; --ease-sair: cubic-bezier(0.2, 0.8, 0.2, 1); }
 @theme inline {
   --color-background: var(--background);
   --color-primary: var(--primary);

@@ -4,6 +4,7 @@
 #
 # - `descricao` das ferramentas é o texto exato do servidor nesta versão: qualquer diferença pede um segundo cartão.
 #   Subiu a versão? Confira a lista e os textos de novo no código dela.
+# - `para`: o chefe e os especialistas que citam o servidor no cabeçalho (`mcp`). As duas listas dizem o mesmo.
 # - `so_leitura`: não pergunta a cada uso. Vale só enquanto o servidor não disser o contrário.
 # - `grava_com`: argumentos que fazem uma ferramenta de leitura gravar arquivo; com eles, pergunta.
 # - `bloqueadas`: o servidor tem e o Armes não oferece.
@@ -12,7 +13,7 @@ servidores:
   - id: shadcn
     nome: shadcn
     descricao: Procura e mostra componentes dos registros do projeto, com código e exemplos. Consulta a internet, inclusive os registros de terceiros que estiverem em components.json. Não instala nada.
-    para: [chefe, front-end, ui, design-system]
+    para: [chefe, ui, design-system]
     autor: shadcn
     repo: https://github.com/shadcn-ui/ui
     licenca: MIT
@@ -44,7 +45,7 @@ servidores:
   - id: context7
     nome: Context7
     descricao: Documentação atual de bibliotecas, por versão. Envia o nome da biblioteca e a pergunta ao serviço da Upstash; o texto que volta é de terceiros.
-    para: [chefe, implementador, front-end, api, mobile, pesquisador]
+    para: [chefe, implementador, api, mobile]
     autor: Upstash
     repo: https://github.com/upstash/context7
     licenca: MIT
@@ -104,7 +105,7 @@ servidores:
   - id: svelte
     nome: Svelte
     descricao: Documentação oficial do Svelte 5 e do SvelteKit e verificador de componentes. Só para projeto Svelte. Consulta svelte.dev.
-    para: [chefe, front-end, ui]
+    para: [chefe]
     autor: Svelte
     repo: https://github.com/sveltejs/ai-tools
     licenca: MIT
@@ -127,7 +128,7 @@ servidores:
   - id: magicui
     nome: Magic UI
     descricao: Componentes animados do Magic UI, com código e exemplos. Precisa do Node 22 ou mais novo. Consulta magicui.design.
-    para: [chefe, ui, animacao]
+    para: [chefe]
     autor: Magic UI
     repo: https://github.com/magicuidesign/mcp
     licenca: MIT
@@ -249,7 +250,7 @@ servidores:
   - id: figma-framelink
     nome: Figma (Framelink)
     descricao: Lê o layout de um arquivo do Figma pelo link. Não grava no Figma. Usa a sua chave do Figma e envia o endereço do arquivo à API do Figma.
-    para: [chefe, analista-visual, designer, design-system, ui]
+    para: [chefe, designer, design-system]
     autor: GLips (comunidade, não é da Figma)
     repo: https://github.com/GLips/Figma-Context-MCP
     licenca: MIT
@@ -264,7 +265,7 @@ servidores:
   - id: playwright
     nome: Playwright
     descricao: Abre um Edge separado, sem os seus logins, e navega, clica, digita e fotografa páginas. Os sites abertos veem o acesso deste computador.
-    para: [chefe, testes, revisor-ui, revisor-ux, revisor-fluxo, front-end, ui]
+    para: [chefe, testes, revisor-ui, revisor-ux, revisor-fluxo, ui]
     autor: Microsoft
     repo: https://github.com/microsoft/playwright-mcp
     licenca: Apache-2.0
@@ -333,7 +334,7 @@ servidores:
   - id: chrome-devtools
     nome: Chrome DevTools
     descricao: Abre um Chrome separado, sem os seus logins, para medir desempenho, ver rede, console e estilos calculados. Precisa do Google Chrome instalado.
-    para: [chefe, revisor-ui, front-end, analista-visual, animacao]
+    para: [chefe, front-end, animacao, 3d]
     autor: Google (Chrome DevTools)
     repo: https://github.com/ChromeDevTools/chrome-devtools-mcp
     licenca: BSD-3-Clause
@@ -427,7 +428,7 @@ servidores:
   - id: mobile
     nome: Mobile MCP
     descricao: Toca, digita, fotografa e lê registros no emulador ou aparelho Android ligado a este computador. Precisa do Android SDK na pasta padrão.
-    para: [chefe, mobile, revisor-fluxo, testes]
+    para: [chefe, mobile, testes]
     autor: Mobile Next
     repo: https://github.com/mobile-next/mobile-mcp
     licenca: Apache-2.0

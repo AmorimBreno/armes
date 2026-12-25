@@ -27,8 +27,8 @@ sai vazia.
    fonte que falhou aparece nos erros da captura e é achado. "Pedido recusado" ali é limite da captura, não do app.
 2. Capture também uma tela vizinha que a mudança não tocou. Ela é a régua do projeto: altura de botão, borda, raio,
    distância entre blocos, tamanho de título.
-3. Procure o que já foi combinado: `plano/front-end.md`, `DESIGN.md`, arquivo de tokens, referência em `referencias/`.
-   Se o combinado e a vizinha discordam, vale o combinado.
+3. Procure o que já foi combinado: `plano/front-end.md`, `DESIGN.md`, arquivo de tokens, telas em `artefatos/telas/`,
+   referência em `referencias/`. Se o combinado e a vizinha discordam, vale o combinado.
 4. Meça antes de opinar. Carregue `guia-revisao-ui` depois da primeira captura: ele traz as medidas de corte, contraste
    e alvo, e o que parece defeito e não é.
 5. Olhe a tela inteira de uma vez: o que chama primeiro é o que a pessoa veio fazer? Há dois botões disputando? Algum

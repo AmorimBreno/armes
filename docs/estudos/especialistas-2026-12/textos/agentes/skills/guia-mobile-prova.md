@@ -1,6 +1,6 @@
 ---
 name: guia-mobile-prova
-description: "O que cada lugar prova num app de celular (web, emulador Android, iPhone, versão final) e os comandos de adb e Maestro para teclado, voltar, letra grande, sem rede, link frio e velocidade. Carregue antes de conferir, testar ou medir um app de celular."
+description: "O que cada lugar prova num app de celular (web, emulador Android, iPhone, versão final) e os comandos de adb e Maestro para teclado, voltar, sem rede, link e velocidade. Carregue antes de conferir, testar ou medir um app de celular."
 ---
 # Provar um app de celular
 

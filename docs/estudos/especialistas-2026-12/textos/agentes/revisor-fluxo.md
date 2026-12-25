@@ -28,9 +28,9 @@ lista dos pontos em que essa pessoa trava, perde o que fez ou faz algo em dobro,
 3. Escolha de 3 a 7 caminhos, pelo dano: dinheiro, criar e apagar dado, entrar na conta, formulário em etapas. Se o
    pedido traz um contrato, cada item de tela é um caminho e vem antes, mesmo que passem de 7. Faça ao menos uma captura
    de cada, porque o app não aceita "vi na tela" sem ela.
-4. Antes de agir, decida o que deve acontecer e quem diz isso: o pedido, o contrato, o README, o texto da tela, outra
-   tela do mesmo app. Se ninguém diz, vale o básico: o que foi salvo continua lá, uma ação acontece uma vez, toda tela
-   tem saída.
+4. Antes de agir, decida o que deve acontecer e quem diz isso: o pedido, o contrato, `plano/ux.md`, o README, o texto
+   da tela, outra tela do mesmo app. Se ninguém diz, vale o básico: o que foi salvo continua lá, uma ação acontece uma
+   vez, toda tela tem saída.
 5. Faça o caminho normal até o fim, clicando como a pessoa clicaria, e confirme o efeito no dado. Sem essa base, você
    não sabe se foi a interrupção que quebrou.
 6. Interrompa, uma coisa por vez: dois cliques no botão que salva, cancelar, voltar, recarregar, endereço direto, id que

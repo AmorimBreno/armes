@@ -1,6 +1,6 @@
 ---
 name: guia-mobile-nativo
-description: "App de celular em Flutter, Kotlin com Compose ou Swift com SwiftUI: pacotes, padrões atuais, o que mudou de nome e como conferir cada um no Windows. Carregue antes de mudar projeto com pubspec.yaml, build.gradle.kts ou Package.swift, ou de escolher uma dessas três para um app novo."
+description: "App de celular em Flutter, Kotlin com Compose ou Swift com SwiftUI: pacotes, o que mudou de nome e como conferir no Windows. Carregue antes de mexer em pubspec.yaml, build.gradle.kts ou Package.swift, ou de escolher uma delas."
 ---
 # Celular em Flutter, Kotlin e Swift
 

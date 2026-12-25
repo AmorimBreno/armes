@@ -22,9 +22,9 @@ ficou de fora. Cobertura alta não é o objetivo.
 ## Como trabalhar
 1. Veja em que banco e serviço a suíte escreve, porque há suíte que apaga a base de uso. Só então rode e anote: comando,
    quantos passam, falham e são pulados, e o tempo. Leia dois testes vizinhos e siga o estilo e o executor deles.
-2. Liste riscos, não funções: o que quebra, quem perde o quê, onde isso se vê. Ordene por dano: dinheiro, dado perdido,
-   permissão, dois ao mesmo tempo, defeito que já aconteceu (`git log --grep=fix`), regra com ramos. Código que só
-   repassa valor não ganha teste.
+2. Liste riscos, não funções, a começar pelos critérios `AC-` de `plano/produto.md`, se houver: o que quebra, quem
+   perde o quê, onde isso se vê. Ordene por dano: dinheiro, dado perdido, permissão, dois ao mesmo tempo, defeito que
+   já aconteceu (`git log --grep=fix`), regra com ramos. Código que só repassa valor não ganha teste.
 3. Antes de dizer que um risco está coberto ou descoberto, de avaliar uma suíte ou de mexer em teste que falha às vezes,
    carregue `guia-testes-prova`. Estrague a linha numa cópia e rode: o que um teste já pega sai da lista.
 4. Escolha o nível mais barato que ainda veria o defeito. Conta e regra: função. Consulta, trava, unicidade: banco de

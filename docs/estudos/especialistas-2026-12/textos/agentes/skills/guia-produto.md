@@ -1,6 +1,6 @@
 ---
 name: guia-produto
-description: "Como descobrir o que construir: que perguntas fazer e em que ordem, como escrever as opções, cortar a primeira versão, escrever critério que se confere e registrar decisão. Carregue antes da primeira pergunta sobre um produto ou uma função, e antes de escrever critério de aceite."
+description: "Que perguntas fazer e em que ordem, como escrever opções, cortar a primeira versão, escrever critério que se confere e registrar decisão. Carregue antes da primeira pergunta sobre um produto e antes de escrever critério de aceite."
 ---
 # Descobrir o produto e escrever o plano
 

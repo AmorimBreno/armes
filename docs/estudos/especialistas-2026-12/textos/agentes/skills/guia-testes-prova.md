@@ -32,7 +32,7 @@ arquivo em `.scratch/estraga.mjs`. Ele troca uma coisa por vez, roda os testes e
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 const [arquivo, faixa, comando] = process.argv.slice(2);
-if (!process.cwd().replaceAll("\\", "/").includes("/.scratch/")) throw new Error("rode dentro da cópia, em .scratch/");
+process.chdir(".scratch/copia"); // sem a cópia, para aqui: nunca mexe na pasta de verdade
 const trocas = [[/<=/, "<"], [/>=/, ">"], [/(?<![<=>])<(?![<=/])/, "<="], [/(?<![=<>])>(?![>=])/, ">="], [/===/, "!=="],
   [/&&/, "||"], [/\|\|/, "&&"], [/ \+ /, " - "], [/ - /, " + "], [/\bawait /, ""], [/\btrue\b/, "false"],
   [/\breturn [^;]+;/, "return undefined;"], [/\bif \(/, "if (false && "]];
@@ -48,7 +48,7 @@ try {
   }
 } finally { writeFileSync(arquivo, original); }
 ```
-`cd .scratch/copia && node ../estraga.mjs src/frete.ts 10-40 "npm test -- frete"`
+`node .scratch/estraga.mjs src/frete.ts 10-40 "npm test -- frete"`, da raiz do projeto.
 
 Leia cada `PASSOU`:
 - **Falta caso.** O mais comum é o limite: `<=` virou `<` e ninguém testou o valor exato. Escreva o teste.

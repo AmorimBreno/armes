@@ -4,9 +4,9 @@ description: Modelo do plano de produto (plano/produto.md), com visão, público
 ---
 # Plano de produto: {{projeto}}
 
-> Modelo de `plano/produto.md`. Preencha conforme a conversa avança. O que ainda não foi conversado fica como `a
-definir`; > hipótese aberta fica como `a validar: <método>`. Os blocos entre marcadores `armes:` são do Armes: deixe os
-marcadores onde > estão.
+> Modelo de `plano/produto.md`. Preencha conforme a conversa avança. Apague a seção que este produto não tem.
+> `a definir` marca só o que falta alguém responder; hipótese aberta fica como `a validar: <método>`.
+> Os blocos entre marcadores `armes:` são do Armes: deixe os marcadores onde estão.
 
 ## Visão
 - **O que é**: uma frase clara, nas palavras do usuário.
@@ -55,14 +55,14 @@ abaixo são exemplo: troque pelos do produto.
 - **Ação**: escolher 14h, preencher o nome e tocar em Reservar.
 - **Esperado**: a tela mostra `Reservado para amanhã, 14h`, e a lista passa a ter 1 reserva nesse horário.
 - **Não pode**: aceitar duas reservas para o mesmo horário.
-- **Verificação**: teste automático da reserva dupla, e captura da tela depois de tocar em Reservar.
+- **Verificação**: comando: `npm test -- reserva`, com o caso das duas reservas ao mesmo tempo.
 
 ### AC-002 [P1] Avisar quando falta o nome
 - **Cenário**: formulário de reserva aberto, com o nome vazio.
 - **Ação**: tocar em Reservar.
 - **Esperado**: o campo mostra `Diga seu nome`, e o horário escolhido continua marcado.
 - **Não pode**: gravar a reserva sem nome.
-- **Verificação**: captura da tela com o aviso.
+- **Verificação**: tela: tocar em Reservar sem nome e olhar o campo e o horário.
 
 ## Contratos externos
 - Serviços de terceiros, moeda e fuso que aparecem, dados pessoais e por quanto tempo ficam, equipamento ligado ao app,

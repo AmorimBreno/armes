@@ -1,6 +1,6 @@
 ---
 name: guia-publicacao-lojas
-description: "Preparar app para Google Play e App Store: o que só a pessoa decide, identidade e versão, exigências e prazos de cada loja, privacidade, textos, atualização pelo ar e lista de envio. Carregue quando o pedido falar em loja, versão de produção ou atualizar app já instalado."
+description: "Preparar app para Google Play e App Store: decisões da pessoa, versão, exigências e prazos de cada loja, privacidade, textos e atualização pelo ar. Carregue quando o pedido falar em loja, versão de produção ou atualizar app instalado."
 ---
 # Publicar nas lojas
 

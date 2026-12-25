@@ -173,7 +173,7 @@ escrita: ["db/**", "src/db/**", "migrations/**", "drizzle/**", "prisma/**", "sup
 skills: []                # guia que toda chamada precisa: no máximo um, curto
 guias: [guia-banco]       # carregados quando o corpo mandar
 mcp: []                   # ids da seção 4.4
-max_turnos: 45            # ler e revisar 25, planejar 40, construir 45; percorrer telas 40
+max_turnos: 45            # ler e revisar 25, planejar 40, construir 45; percorrer telas 40. Fora disso, com motivo: seguranca 30, designer 50, produto 60
 ---
 ```
 
@@ -201,7 +201,7 @@ max_turnos: 45            # ler e revisar 25, planejar 40, construir 45; percorr
 | revisor-ui | medio · high · pesado | acabamento visto na captura | fluxo, texto | `guia-revisao-ui` |
 | revisor-ux | medio · high · pesado | compreensão, acessibilidade e texto | beco e perda de dado; pixel | `guia-revisao-ux` |
 | revisor-fluxo | medio · high · pesado | beco, estado que falta, volta, repetição, perda de dado | acabamento, texto | `guia-revisao-fluxo` |
-| implementador | medio · medium · leve | código sem dono de área | tudo que tem dono abaixo | `guia-testes-refatoracao` |
+| implementador | medio · medium · leve | código sem dono de área | tudo que tem dono abaixo | `guia-codigo`, `guia-testes-refatoracao` |
 | front-end | medio · medium · pesado | estado, dados, rotas, formulário, desempenho da tela | aparência, movimento | `guia-front` |
 | ui | medio · medium · pesado | telas e componentes com acabamento e estados | direção visual, tokens novos | `guia-ui` |
 | animacao | medio · medium · pesado | movimento da interface | vídeo, cena 3D | `guia-animacao-codigo` |
@@ -227,6 +227,15 @@ max_turnos: 45            # ler e revisar 25, planejar 40, construir 45; percorr
 `critico-plano` e `conferente` são `revisar`, só no `maximo`. Quem é `planejar` só grava em `plano/**`, `artefatos/**` e
 `referencias/**`: por isso a direção visual não vai para a raiz do projeto. Um `DESIGN.md` que já exista na raiz é identidade do
 projeto: lê-se e respeita-se.
+
+**O que um entrega ao outro.** Mudou o arquivo, o lugar ou o nome? Mude nos dois textos.
+
+| Quem escreve | Arquivo | Quem lê |
+|---|---|---|
+| produto | `plano/produto.md`, critérios `AC-` | ux, designer, testes, mobile |
+| ux | `plano/ux.md`: telas `T1`, frases `F1`, nomes | designer, ui, front-end, mobile, revisor-ux, revisor-fluxo |
+| designer | `plano/front-end.md`, `artefatos/telas/` (`tema.css`, `estados.html`) | design-system, ui, animacao, mobile, revisor-ui |
+| hardware | `hw/esquematico/pinos.md` | firmware |
 
 ### 2.3 Corpo
 De 40 a 90 linhas de até 120 colunas, contando as vazias (um teste confere). Mire em 60 a 80. Títulos e ordem exatos, na tabela
@@ -261,8 +270,9 @@ Guia é conhecimento: tabela, receita, armadilha. Serve também ao Chefe quando 
 - **Tamanho:** 80 a 250 linhas. Ele traz o que o modelo erra ou não sabe; o que ele já faz bem sozinho fica fora.
 - **Divida em dois** quando passar de 250 linhas ou quando houver dois momentos de uso, como escolher e conferir. O principal
   mantém o nome da tabela 2.2; o segundo acrescenta um sufixo (`guia-ui`, `guia-ui-acabamento`). Não divida por assunto que se usa
-  junto. Um guia não manda carregar outro: quem manda é o corpo do especialista.
-- **Um dono por guia.** Para citar o de outra área, use só o nome da tabela 2.2.
+  junto. Um guia não manda carregar outro: quem manda é o corpo do especialista. O especialista só
+  abre os guias do campo `guias` dele e as skills externas que o listam: o que ele precisa saber mora ali.
+- **Um dono por guia.** O de outra área se cita só para dizer de quem é o assunto; vale também para o segundo guia dela.
 
 ```markdown
 ---
@@ -281,13 +291,16 @@ Cobre X e Y. Não cobre Z, que é do guia W.
 Conferido em 24/12/2026.
 ```
 
-`description` em uma linha só, porque o leitor de guias não lê a segunda. Diz o assunto e a hora de carregar.
+`description` em uma linha só, porque o leitor de guias não lê a segunda, e com até 240 caracteres, porque o resto é cortado.
+Diz o assunto e, no fim, a hora de carregar.
 
 - **Tabela** para escolher entre opções pelas mesmas colunas, de 3 a 5 colunas, célula curta. Explicação vai em frase. Separador
   `|---|`, sem alinhar com espaços, porque o Chefe também lê e copia.
 - **Código** de até 15 linhas, com a linguagem na cerca, pronto para colar. Reticências nunca no ponto que importa. Rode o trecho
   numa pasta temporária quando não custar rede; o que não rodou, diga no seu retorno. Um par fraco e bom vale mais que três
   variações do bom.
+- **Receita de prova** se testa duas vezes: num caso certo, em que ela passa, e num com o defeito, em que ela acusa.
+- **Padrão de busca** vai em bloco de código: dentro de tabela, a barra vertical precisa de escape e o padrão copiado falha.
 - **Fato que envelhece** (versão, suporte de navegador, preço, licença, nome de API) mora no guia, nunca no corpo. Diga a partir
   de quando: "Table 9 usa `useTable`; até a 8 era `useReactTable`". Não escreva "a mais nova é a 9.3.7". A última linha é sempre
   `Conferido em DD/MM/AAAA.`, com essa grafia, para acharmos por busca o que está velho.
@@ -324,9 +337,8 @@ No cabeçalho, o id. No corpo: `` Se houver ferramentas do servidor `playwright`
 fazer>. `` O servidor começa desligado, e só o Chefe pode pedir para ligar (`pedir_mcp`). O especialista que sentir falta dele diz
 em `pendente` o que ganharia (o revisor, em `nao_conferido`).
 
-- Ids para usar até o catálogo sair: `playwright` (`@playwright/mcp`), `chrome-devtools` (`chrome-devtools-mcp`), `shadcn`,
-  `svelte` (`@sveltejs/mcp`), `next-devtools` (`next-devtools-mcp`), `storybook` (`@storybook/addon-mcp`), `context7`
-  (`@upstash/context7-mcp`), `maestro`. Precisa de outro? Diga no seu retorno: id, pacote, quem mantém, licença e para quê.
+- Ids: os de `agentes/mcp/catalogo.yaml` (`shadcn`, `context7`, `svelte`, `magicui`, `next-devtools`, `figma-framelink`,
+  `playwright`, `chrome-devtools`, `mobile`). O campo `para` de lá e o `mcp` do cabeçalho dizem o mesmo. Precisa de outro? Diga no seu retorno: id, pacote, quem mantém, licença e para quê.
 - Até dois por especialista, e nenhum é a única forma de fazer o trabalho. Servidor remoto, só por endereço, não cabe no catálogo.
 - Não escreva nomes `mcp__...`, opções de linha de comando nem versão: isso é do catálogo.
 
@@ -337,6 +349,9 @@ em `pendente` o que ganharia (o revisor, em `nao_conferido`).
   algo, e então escreva: "baixa um pacote e abre pedido de permissão; use só quando <caso>".
 - O terminal é bash, também no Windows. Sem PowerShell. Sem `sudo`, sem baixar e executar direto, sem `@latest`.
 - Comando que espera resposta no terminal trava: dê a forma sem perguntas. Servidor vai com `segundo_plano`.
+- O app recusa `export`, `docker`, `gh`, `kill`, `chmod`, `git -c`, caminho montado com `$(...)` e tudo fora da pasta do
+  projeto. Variável vai na frente do comando. O que só esses fazem fica em `pendente`, para a pessoa rodar.
+- Quem sobe o app usa banco próprio e esvazia as chaves de e-mail e cobrança: `localhost` não quer dizer dado de teste.
 
 ## 5. O que muda por modelo
 O corpo do especialista é um só para todos os modelos. Varia o bloco 1.3, o esforço e o que segue. Nenhum recebe temperatura.
@@ -375,17 +390,21 @@ entra no lugar dos itens 1 a 5.
 3. O corpo tem de 40 a 90 linhas e as sete partes, com os títulos exatos e na ordem.
 4. A abertura começa por verbo e diz o resultado. Não há currículo nem elogio.
 5. Troque a área por outra e releia o método: se ele continuar fazendo sentido, está genérico e não passa.
-6. Cada item da régua se responde com sim ou não, por número, comando ou captura que o app consegue fazer.
+6. Cada item da régua se responde com sim ou não, por número, comando ou captura que o app consegue fazer. A régua diz a que
+   pedido se aplica: lida como lista de tarefas, ela faz o pedido pequeno crescer, e o atalho do pequeno não pula o guia.
 7. Há um padrão por caso, com quando não usar. Todo pacote existe com aquele nome, e licença que limita está dita.
-8. O exemplo mostra o erro mais comum da área, o dano e o conserto. Copiado ao pé da letra, não faz mal.
+8. O exemplo mostra o erro mais comum da área, o dano e o conserto. Copiado ao pé da letra, não faz mal: não traz prova já
+   feita ("conferido no emulador"), que o modelo repete sem rodar.
 9. Todo vício tem nome e o que fazer no lugar, e veio do relatório da área.
-10. A entrega diz qual prova vale e qual engana nesta área. Não reexplica os campos.
+10. A entrega diz qual prova vale e qual engana nesta área. Não reexplica os campos. Entregar encerra: nada fica para depois
+    dela, nem à espera de outro especialista.
 11. Nada da lista 1.5 está repetido.
-12. Toda ferramenta, campo, valor, guia, skill e id de MCP existe (seções 2.2, 4 e 7, e o manifesto).
+12. Toda ferramenta, campo, valor, guia, skill e id de MCP existe (seções 2.2, 4 e 7, e o manifesto). Id de MCP do cabeçalho
+    aparece no corpo. Todo arquivo que o corpo ou o guia manda gravar cabe em `escrita`.
 13. Toda ferramenta usada no corpo está em `ferramentas`, e existe um caminho sem as que dependem do desktop, da chave ou de MCP.
 14. Cada guia citado tem um gatilho concreto no corpo e existe em `textos/`, ou é o nome de outra área na tabela 2.2.
-15. Não há contradição entre corpo, guia e moldura. Dois números para a mesma coisa não passam.
-16. Este comando não acha nada, ou cada resultado se justifica: `grep -nE "—|NUNCA|SEMPRE|IMPORTANTE|CRÍTICO|passo a passo|com cuidado|raciocínio|no máximo [0-9]+ (achados|defeitos|problemas)" <arquivo>`
+15. Não há contradição entre corpo, guias e moldura. Dois números para a mesma coisa não passam, nem em guias diferentes.
+16. Este comando não acha nada, ou cada resultado se justifica: `grep -nE "—|NUNCA|SEMPRE|IMPORTANTE|CRÍTICO|passo a passo|com cuidado|raciocínio|(até|no máximo) ([0-9]+|três|cinco|oito|dez) (achados|defeitos|problemas)" <arquivo>`
 17. O guia tem até 250 linhas, `description` de uma linha com a hora de carregar, e termina em `Conferido em DD/MM/AAAA.`. O corpo
     não tem versão que envelhece.
 18. Nenhuma frase foi copiada de skill, página ou relatório de terceiro.
@@ -397,10 +416,10 @@ entra no lugar dos itens 1 a 5.
 |---|---|---|
 | `read_file` | todos | até 2.000 linhas por vez, com `offset` e `limit`; abre imagem; recusa `.env`, lê `.env.example` |
 | `grep`, `glob`, `list_dir` | todos | pulam `node_modules` e o que o `.gitignore` lista |
-| `write_file`, `edit_file` | quem grava | só nas áreas dele |
+| `write_file`, `edit_file` | quem grava | só nas áreas dele; em `.scratch/`, quem tem áreas grava pelo `bash` |
 | `bash` | conforme o cabeçalho | rede e instalação perguntam; o que não termina sozinho vai com `segundo_plano` |
 | `processo` | quem sobe o app | ver a saída ou parar |
-| `capturar_tela` | quem olha tela | `url`, `tamanho` (desktop 1440 × 900, tablet 768 × 1024, celular 390 × 844), `pagina_inteira`, `passos`. Devolve também erros do console |
+| `capturar_tela` | quem olha tela | `url`, `tamanho` (desktop 1440 × 900, tablet 768 × 1024, celular 390 × 844), `pagina_inteira`, `passos`. Grava em `.scratch/capturas/`, devolve caminho, título e erros do console |
 | `analisar_imagem`, `analisar_site` | só especialista | medidas de uma imagem; três capturas mais fontes, cores, espaços e animações de um site |
 | `web_buscar`, `web_ler` | conforme o cabeçalho | `web_ler` pergunta quando o domínio não veio do usuário nem da busca |
 | `usar_skill` | conforme o cabeçalho | abre guia, skill externa e arquivo de apoio |
@@ -409,7 +428,8 @@ entra no lugar dos itens 1 a 5.
 | `delegar`, `tarefas`, `pedir_mcp`, `contrato`, `responder_revisao`, `propor_plano`, `lista_de_itens` | só o Chefe | |
 
 `passos` aceita `clicar`, `digitar`, `tecla`, `rolar` e `esperar`, até 10, só em endereço desta máquina. Não há passar o mouse por
-cima, escolher tema, cortar a rede, ampliar uma região nem gravar vídeo. Quando o relatório da área pedir isso: use o que o app do
+cima, escolher tema, cortar a rede, ampliar uma região nem gravar vídeo. Cada chamada abre uma sessão nova, em janela escondida,
+responde não a `confirm()`, só alcança a própria origem e https, e não mostra o que rola dentro de um painel. Quando o relatório da área pedir isso: use o que o app do
 projeto oferece (botão de tema, por exemplo), depois o Playwright que o projeto já tiver, depois `nao_conferido`. Não prometa o
 que ninguém consegue olhar.
 
@@ -462,6 +482,8 @@ um desses nomes.
 | `conferente` em dúvida | `vale: true`, com `motivo` que começa por "Não deu para decidir:" | o campo só tem dois valores, e não reproduzir não prova que está certo |
 | Playwright como motor padrão | `capturar_tela` primeiro | já existe no app; instalar pede permissão |
 | Revisor de tela de outro fabricante | `revisor-ui` em `medio` | o `o3` foi desligado e o dono fixou os três modelos; o segundo revisor do Máximo já é de outro |
+| `conferente` diante de defeito que já existia | `vale: true`, com `motivo` que começa por "Já existia:" | o defeito é real; quem decide se conserta agora é o Chefe |
+| Página lenta para abrir | fora da revisão; o `front-end` mede quando o pedido é de velocidade | nenhum revisor tem medida confiável, e o recibo não promete |
 | Direção visual em `DESIGN.md` | `plano/front-end.md` | quem é do grupo `planejar` só grava nas pastas de plano |
 
 **No seu retorno, diga:** arquivos escritos, pacotes conferidos e como, ids de MCP usados, guias citados de outra área, trecho de

@@ -15,16 +15,19 @@ aparência, que é do `guia-revisao-ui`.
    muda:
 
 ```bash
-mkdir -p .scratch && export DATABASE_URL="file:$(pwd -W 2>/dev/null || pwd)/.scratch/fluxo.db"
-npm run db:migrate && npm run db:seed        # os nomes são os do projeto
+mkdir -p .scratch && (pwd -W 2>/dev/null || pwd)      # mostra a pasta: cole no lugar de PASTA
+DATABASE_URL="file:PASTA/.scratch/fluxo.db" npm run db:migrate      # os nomes são os do projeto
+DATABASE_URL="file:PASTA/.scratch/fluxo.db" npm run db:seed
 ```
+
+   O app recusa `export` e caminho montado com `$(...)`: o endereço vai escrito, na frente de cada comando.
 
 3. As outras chaves do `.env` continuam valendo: e-mail, cobrança e mensagem sairiam de verdade. Esvazie cada uma no
    comando que sobe o servidor. Se o app não sobe sem ela, não aperte o botão que a usa.
 
 ```bash
-export DATABASE_URL="file:$(pwd -W 2>/dev/null || pwd)/.scratch/fluxo.db"      # de novo: cada comando começa sem ela
-RESEND_API_KEY= STRIPE_SECRET_KEY= npm run dev -- --port 4310                # com segundo_plano
+# com segundo_plano
+DATABASE_URL="file:PASTA/.scratch/fluxo.db" RESEND_API_KEY= STRIPE_SECRET_KEY= npm run dev -- --port 4310
 ```
 
 4. Prove que o banco é o seu antes de gravar: crie um registro e conte no arquivo novo.
@@ -37,7 +40,7 @@ Conte o dado sem instalar nada:
 node -e "const {DatabaseSync:D}=require('node:sqlite');console.log(new D('.scratch/fluxo.db').prepare('select count(*) n from pedidos').get())"
 ```
 
-Precisa do Node 22.13 ou mais novo. Em Postgres, `psql "$DATABASE_URL" -c "select count(*) from pedidos"`, no banco de
+Precisa do Node 22.13 ou mais novo. Em Postgres, `psql "ENDERECO" -c "select count(*) from pedidos"`, no banco de
 teste.
 
 ## O mapa

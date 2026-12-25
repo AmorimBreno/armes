@@ -31,7 +31,7 @@ Nenhum é proibido. Cada um aparece sem que alguém tenha decidido: ou o plano d
   caracteres. Corpo de 13 ou 14 px só em ferramenta densa. Fonte da internet vai em arquivo dentro do projeto
   (Fontsource, por exemplo).
 - **Cor:** neutros para a estrutura, uma cor de ação, e sucesso, alerta e erro só para estado.
-- **Contraste:** 4,5:1 em texto; 3:1 a partir de 24 px, ou de 18,5 px em negrito, e em borda e ícone com função.
+- **Contraste:** 4,5:1 em texto; 3:1 a partir de 24 px, ou de 18,66 px em negrito, e em borda e ícone com função.
 - **Alvo:** 24 × 24 px é o mínimo aceito (WCAG 2.2, nível AA). Em tela de toque, use 44 × 44.
 - **Teclado:** tudo se alcança com Tab, na ordem da leitura, com foco visível.
 - **Estados:** normal, hover, foco, pressionado, desabilitado, carregando e erro no que se clica; vazio, carregando,

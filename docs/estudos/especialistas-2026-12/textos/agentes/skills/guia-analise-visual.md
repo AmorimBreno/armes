@@ -127,7 +127,7 @@ nao_da_para_saber: [fonte exata, menu aberto, versão de celular, lista vazia]
 
 ## Como conferir
 - **Fecha a conta:** a soma da grade dá a largura, e a soma das seções dá a altura da página.
-- **Contraste:** 4,5:1 em texto normal; 3:1 a partir de 24 px, ou de 18,5 px em negrito, e em borda e ícone com função.
+- **Contraste:** 4,5:1 em texto normal; 3:1 a partir de 24 px, ou de 18,66 px em negrito, e em borda e ícone com função.
   Não arredonde: `#777777` no branco dá 4,48 e não passa; `#767676` dá 4,54 e passa.
 - **Cobertura:** todo texto da tela está em `textos`, e todo bloco visível está em `estrutura` ou `componentes`.
 - **Construção:** leia só a especificação e desenhe a tela na cabeça, de cima para baixo. Cada "de que tamanho?" sem

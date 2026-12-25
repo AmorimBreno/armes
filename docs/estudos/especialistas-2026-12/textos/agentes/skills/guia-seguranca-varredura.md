@@ -10,8 +10,9 @@ Cobre o que se acha com ferramenta e como separar o que importa. Não cobre falh
 ## Antes de rodar
 - Rode o que já está instalado. Instalar pede o ok da pessoa: sem ele, a linha vai para o que não foi conferido.
 - Relatório de ferramenta vai para `.scratch/`, nunca para o projeto: ele pode conter o segredo que achou.
-- Pasta de terceiro que você não conhece: `git status` e `git diff` podem rodar programa escrito no `.git/config`. Use
-  `git --no-pager -c core.fsmonitor=false diff --no-ext-diff --no-textconv`.
+- Pasta de terceiro que você não conhece: `git status` e `git diff` podem rodar programa escrito no `.git/config`. Leia
+  antes esse arquivo com `read_file`. Tem `fsmonitor`, `external`, `textconv` ou `filter`? Não rode o Git ali, e diga. Sem
+  eles: `git --no-pager diff --no-ext-diff --no-textconv`.
 - Saída 0 só quer dizer limpo quando a ferramenta leu alguma coisa. Confira na saída quantos pacotes ou arquivos ela
   leu.
 
@@ -49,7 +50,7 @@ Sem ferramenta instalada, o Git acha o grosso. Os dois primeiros não mostram o 
 R='[sr]k_live_|sb_secret_|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_|xox[baprs]-|BEGIN [A-Z ]*PRIVATE KEY'
 git log --all --format='%h %as %s' --name-only -G "$R"   # commit que pôs e commit que tirou
 git grep -lIE "$R"                                       # no que está versionado agora; saída 1 é nada
-git log --all --diff-filter=A --format='%h %as' --name-only -- '.env*' '*.pem' '*.key'
+git log --all --diff-filter=A --format= --name-only | sort -u | grep -iE '[.](pem|key|env)'
 ```
 - Achou? Trocar a chave no provedor vem primeiro. Apagar a linha ou reescrever o histórico não desfaz: quem já copiou
   tem.

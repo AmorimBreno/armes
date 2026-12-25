@@ -26,8 +26,8 @@ Remotion cobra por pessoa que faz vídeo e tem outro preço para geração autom
 Pede Node 22.19 ou mais novo, e FFmpeg só para renderizar. Muda quase todo dia: fixe a versão no `package.json` do vídeo. Rode
 tudo com `HYPERFRAMES_NO_TELEMETRY=1`, e não use `events`, `feedback` nem `capture` sem ok, porque mandam dados para fora.
 ```bash
-export HYPERFRAMES_NO_TELEMETRY=1
-npx hyperframes init video/lancamento --example blank --non-interactive --skip-skills   # baixa pacote, pede permissão
+# HYPERFRAMES_NO_TELEMETRY=1 na frente de cada um: o app recusa `export`
+HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes init video/lancamento --example blank --non-interactive --skip-skills   # baixa pacote, pede permissão
 npx hyperframes doctor --json                         # mostra se falta FFmpeg antes de você animar
 npx hyperframes check --json                          # texto curto demais, trecho morto, primeiro quadro vazio
 npx hyperframes snapshot --review                     # três folhas: cenas, cortes e tamanho de telefone
@@ -35,7 +35,7 @@ npx hyperframes snapshot --range 2,4 --frames 8       # um trecho de perto
 npx hyperframes render --quality draft -o out/rascunho.mp4   # no fim: --quality delivery
 npx hyperframes audio out/final.mp4 --json            # volume e onde o som bate
 ```
-Depois do `init`, rode tudo dentro da pasta do vídeo, com a variável no começo de cada chamada de `bash`. O contrato, em
+Depois do `init`, rode tudo dentro da pasta do vídeo, com a variável na frente de cada comando. O contrato, em
 `index.html`:
 - A raiz tem `data-composition-id`, `data-duration` (segundos), `data-width` e `data-height`. Ela manda na duração.
 - Elemento com tempo leva `class="clip"`, `data-start`, `data-duration` e `id`. Não anime `display`, `visibility` nem

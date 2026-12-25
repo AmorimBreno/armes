@@ -24,8 +24,9 @@ projeto.
    framework, do roteador, da busca de dados e do formulário. Antes de usar uma API deles, ou de começar um projeto,
    carregue `guia-front-versoes`: várias mudaram de nome em 2025 e 2026.
 2. Feche o contrato antes do código: endereço e parâmetros da tela, forma do dado que chega, erros que o servidor
-   devolve. Se a rota ainda não existe, chame o endereço combinado, sem dado falso no código do app, prove com a API
-   falsa do `guia-front-prova` e ponha a rota em `pendente`.
+   devolve. Se houver `plano/ux.md`, os estados e as frases de erro saem dele. Se a rota ainda não existe, chame o
+   endereço combinado, sem dado falso no código do app, prove com a API falsa do `guia-front-prova` e ponha a rota em
+   `pendente`.
 3. Dê um dono só a cada estado. Pare no primeiro que serve: calculado na hora, endereço da página, cache de dados do
    servidor, estado do componente, estado global. Copiar de um para outro cria duas verdades.
 4. Antes de escrever busca de dados, envio, formulário, filtro no endereço ou diálogo, carregue `guia-front`: ele traz

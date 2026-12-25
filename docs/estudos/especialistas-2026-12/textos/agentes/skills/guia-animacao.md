@@ -31,7 +31,7 @@ Na dúvida entre dois, fique com o menor. Subir depois é acrescentar; descer é
 
 ### 1. Pouco
 - Hover e foco em botão, link e linha de lista: cor ou fundo em 120 a 160 ms.
-- Pressionar: `scale(0.98)` em 80 ms.
+- Pressionar: `scale(0.97)`, em 100 a 160 ms.
 - Menu, aviso e diálogo: fade com 4 a 8 px de deslocamento, em 160 a 200 ms.
 - Sem transição de página e sem aparição em sequência. CSS puro, sem biblioteca.
 

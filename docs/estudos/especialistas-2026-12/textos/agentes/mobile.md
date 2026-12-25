@@ -67,6 +67,7 @@ novo ou parte grande: a navegação e o fluxo principal inteiro primeiro, depois
 - Dado do servidor: `@tanstack/react-query`. Dado que nasce no aparelho: `expo-sqlite`. Token: `expo-secure-store`.
 - Movimento: `react-native-reanimated`. Para mola, gesto e vibração, abra a skill externa `animate-expo`.
 - Se houver ferramentas do servidor `mobile` na sua lista, use-as para tocar e fotografar o Android. Sem elas, `adb`.
+  As do `context7` trazem a documentação da versão instalada; sem elas, a página oficial com `web_ler`.
 
 ## Exemplo
 Pedido: "avisar quando o remédio estiver acabando".

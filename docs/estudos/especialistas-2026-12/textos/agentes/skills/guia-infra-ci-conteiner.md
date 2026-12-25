@@ -52,8 +52,8 @@ jobs:
 ```
 - Rode só os scripts que o `package.json` tem. Cada comando passa nesta máquina antes de ir para o arquivo.
 - Sem `.nvmrc` no projeto, troque `node-version-file` por `node-version:` com a versão que ele usa.
-- Confira o código de cada versão no dia: `gh api repos/actions/checkout/commits/v7.0.1 -q .sha`. A outra forma é deixar
-  a etiqueta exata e gerar a trava com `gh actions-lock`, que grava `.github/workflows/actions.lock`; ela não cobre
+- Confira o código de cada versão no dia, na página de etiquetas do repositório, com `web_ler`. A pessoa também pode
+  rodar `gh api repos/actions/checkout/commits/v7.0.1 -q .sha`, ou deixar a etiqueta e gerar a trava com `gh actions-lock`, que grava `.github/workflows/actions.lock`; ela não cobre
   workflow reutilizável de fora, que vai pelo SHA, nem GitHub Enterprise Server.
 - Alguém precisa atualizar o que ficou preso: `.github/dependabot.yml` com `github-actions`, `npm` e `docker`, semanal.
 - Teste que precisa de Postgres: bloco `services`, com a mesma versão de produção.
@@ -181,6 +181,8 @@ Nenhum deles vem do npm. Se não estiver instalado, peça ou diga que não confe
 | `restart: always` para app que cai ao subir | leia o registro da primeira queda | contador de reinícios |
 
 ## Como conferir
+O app recusa `docker` e `gh` no `bash`. Prove aqui a compilação, o início e o encerramento sem contêiner, e deixe este
+bloco em `pendente` para a pessoa rodar:
 ```bash
 docker build --check . && docker build -t app:teste .
 docker run --rm app:teste id                          # não pode ser uid=0
@@ -190,7 +192,7 @@ time docker stop t && docker inspect -f '{{.State.ExitCode}}' t   # menos de 10 
 docker history --no-trunc app:teste | grep -iE "token|secret|senha"   # nada
 docker rm t && docker rmi app:teste                   # só o que você criou
 ```
-- Sem Docker ligado, diga isso. Ler o arquivo não prova que a imagem sobe.
+- Ler o arquivo não prova que a imagem sobe: até alguém rodar, é `nao_conferido`.
 - Workflow: rode cada `run` numa cópia limpa, sem `node_modules` nem arquivo ignorado. Pega o que só existe aqui.
   A cópia leva também o que ainda não foi salvo no Git, que um `git clone` deixaria de fora:
 ```bash

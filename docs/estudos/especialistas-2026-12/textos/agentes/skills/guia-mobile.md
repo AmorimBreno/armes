@@ -1,6 +1,6 @@
 ---
 name: guia-mobile
-description: "App de celular em Expo e React Native: que pilha usar, Expo Go ou app de desenvolvimento, receitas de teclado, lista, login por link, aviso, permissão, fila sem rede, gesto, e o que mudou de nome. Carregue antes de criar o projeto, instalar pacote ou escrever tela."
+description: "App de celular em Expo e React Native: pilha, Expo Go ou app de desenvolvimento, teclado, lista, login por link, aviso, permissão, fila sem rede e o que mudou de nome. Carregue antes de criar o projeto, instalar pacote ou escrever tela."
 ---
 # App de celular em Expo
 

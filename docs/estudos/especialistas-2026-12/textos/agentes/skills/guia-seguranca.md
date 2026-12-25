@@ -30,7 +30,7 @@ segredo no histórico, CI e contêiner, que são do `guia-seguranca-varredura`.
 | Senha | Argon2id; 8 caracteres ou mais; recusa as muito comuns; resposta igual para conta que não existe | SHA-256; exigir símbolo e aceitar `Senha@123` |
 | Link de senha ou convite | uso único, vence, preso à conta e guardado como resumo (hash) | convite que aceita trocar o e-mail ou o papel no pedido |
 | Pedido vindo de outro site | ação com cookie confere a origem ou um token; GET não muda nada | sair, apagar ou confirmar por link GET |
-| HTML e link | texto pela função normal do framework; HTML do usuário limpo; link com protocolo em lista | `dangerouslySetInnerHTML` com texto do usuário; `href` com `javascript:` |
+| HTML e link | texto pela função normal do framework; HTML do usuário limpo; link com protocolo em lista: `z.url()` do Zod 4 aceita `javascript:`, então `z.url({ protocol: /^https?$/ })` | `dangerouslySetInnerHTML` com texto do usuário; `href` com `javascript:` |
 | Consulta | parâmetro ou a forma do ORM; nome de coluna vem de lista | `$queryRawUnsafe`, `sql.raw`, `ORDER BY ${campo}` |
 | Comando | `execFile` ou `spawn` com lista e sem `shell`; `--` antes do valor | nome de arquivo que começa com `-` vira opção |
 | Arquivo | caminho resolvido e conferido dentro da pasta | `../` no nome; zip que escreve fora ou incha ao abrir |

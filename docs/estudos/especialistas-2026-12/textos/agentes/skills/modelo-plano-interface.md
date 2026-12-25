@@ -4,9 +4,9 @@ description: Modelo do plano de interface (plano/front-end.md), com referências
 ---
 # Plano do front-end: {{projeto}}
 
-> Modelo de `plano/front-end.md`. Quem cuida da direção visual preenche uma seção por vez, conforme o usuário decide. O
-que > ainda não foi conversado fica como `a definir`, ou como `a validar: <método>`; não invente para completar. Os
-blocos entre > marcadores `armes:` são do Armes: deixe os marcadores onde estão.
+> Modelo de `plano/front-end.md`. Quem cuida da direção visual preenche uma seção por vez, conforme o usuário decide.
+> O que ainda não foi conversado fica como `a definir`, ou como `a validar: <método>`; não invente para completar.
+> Os blocos entre marcadores `armes:` são do Armes: deixe os marcadores onde estão.
 
 ## Visão
 - **O que é**: uma frase, nas palavras do usuário.
@@ -22,7 +22,7 @@ blocos entre > marcadores `armes:` são do Armes: deixe os marcadores onde estã
 pé").
 
 ## 2. Design system (`a definir`)
-- **Onde está**: arquivo de tokens do projeto e a amostra em `artefatos/design-system`.
+- **Onde está**: arquivo de tokens do projeto, e a amostra em `artefatos/telas/` (`tema.css` e `estados.html`).
 - **Cores**, com função: fundo, superfície, texto 1/2/3, borda, ação primária, sucesso, alerta, erro, foco.
 - **Contraste**: cada par de texto e fundo, com a razão.
 - **Tipografia**: até 2 famílias, com licença; escala com tamanho, altura de linha e peso.

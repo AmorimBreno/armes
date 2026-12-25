@@ -40,8 +40,8 @@ compilação daqui a seis meses.
 | `mbedtls_sha256`, `mbedtls_aes_*` direto | PSA Crypto (`psa_hash_compute`) | ESP-IDF 6 |
 | `esptool.py write_flash` | `esptool write-flash` | esptool 5 |
 
-Leia a versão do projeto antes. Em dúvida, o cabeçalho instalado decide:
-`grep -rn "esp_err_t i2c_master_" "$IDF_PATH/components/esp_driver_i2c/include"`.
+Leia a versão do projeto antes. Os cabeçalhos instalados ficam fora da pasta do projeto, e o app não deixa abrir. Em dúvida,
+compile um uso mínimo: nome que saiu falha com arquivo e linha. Ou abra a documentação dessa versão com `web_ler`.
 
 ## Receitas
 

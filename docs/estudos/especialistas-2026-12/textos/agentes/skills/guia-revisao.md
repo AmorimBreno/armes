@@ -96,7 +96,8 @@ cd .scratch/copia && sed -i '18s/<=/</' src/frete.ts && npm test -- frete
 ```
 
 Passou com a linha estragada: o teste não a protege. Troque uma coisa por vez: `<` por `<=`, a condição pelo contrário,
-o retorno por vazio, tire o `await`. Erro de sintaxe não conta como falha do teste.
+o retorno por vazio, tire o `await`. Erro de sintaxe não conta como falha do teste. Com a cópia em `.scratch/`, o
+Vitest acha os testes dela também: rode a suíte do projeto com `--exclude ".scratch/**"`.
 
 **Dois ao mesmo tempo.** O banco precisa ser de teste e real, porque dublê não tem corrida. Conte o efeito, não a
 resposta.

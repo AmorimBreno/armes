@@ -106,7 +106,7 @@ Valem quando o projeto não tem as dele. Um nível de densidade por produto.
 
 - Espaço dentro do grupo menor que o espaço entre grupos, na razão de 1 para 2 ou mais. É isso que dispensa a caixa.
 - Até 4 tamanhos de texto e 3 pesos na mesma tela. Texto corrido entre 45 e 80 letras por linha.
-- Resposta ao toque em 100 a 160 ms; menu e dica em 150 a 250; janela e gaveta em até 300. Ação de teclado não anima.
+- Resposta ao toque em 100 a 160 ms; menu e dica em 160 a 200; janela e gaveta em até 300. Ação de teclado não anima.
 - Movimento só com `transform` e `opacity`, e nunca `transition-all`.
 
 ## Celular
