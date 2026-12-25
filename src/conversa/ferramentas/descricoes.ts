@@ -160,7 +160,7 @@ export const TOOL_USAR_SKILL = (indice: { name: string; description: string }[])
   ferramenta(
     "usar_skill",
     `Carrega um guia. Carregue antes de fazer o passo que é assunto dele, e só os que servem.\nGuias:\n${indice.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
-    { nome: umDe(indice.map((s) => s.name)), arquivo: texto("um arquivo de apoio que o guia citou; sem ele, vem o guia") },
+    { nome: umDe(indice.map((s) => s.name)), arquivo: texto("arquivo de apoio ou pasta da lista que veio com o guia; em arquivo grande, `caminho#2` traz o segundo pedaço. Sem ele, vem o guia") },
     ["nome"],
   );
 
