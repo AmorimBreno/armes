@@ -46,7 +46,7 @@ dizer o que muda.
 ## Segredo
 Sem ferramenta instalada, o Git acha o grosso. Os dois primeiros não mostram o valor:
 ```sh
-R='sk_live_|rk_live_|sb_secret_|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_|xox[baprs]-|BEGIN [A-Z ]*PRIVATE KEY'
+R='[sr]k_live_|sb_secret_|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_|xox[baprs]-|BEGIN [A-Z ]*PRIVATE KEY'
 git log --all --format='%h %as %s' --name-only -G "$R"   # commit que pôs e commit que tirou
 git grep -lIE "$R"                                       # no que está versionado agora; saída 1 é nada
 git log --all --diff-filter=A --format='%h %as' --name-only -- '.env*' '*.pem' '*.key'
@@ -60,8 +60,8 @@ git log --all --diff-filter=A --format='%h %as' --name-only -- '.env*' '*.pem' '
 
 ## Pacote novo ou atualizado
 - O nome está certo e é o que a documentação oficial manda instalar? Nome parecido e nome inventado são o golpe comum.
-- `npm view <pacote> name version time.modified repository.url license maintainers` antes de instalar. Pacote com dias
-  de vida, sem repositório ou com dono recém-trocado pede outra escolha.
+- `npm view <pacote> name version time.created repository.url license maintainers` antes de instalar. Pacote com dias de
+  vida, sem repositório ou com dono recém-trocado pede outra escolha.
 - O lockfile mudou só naquilo que o pedido explica? Endereço em `resolved` fora do registro de sempre é achado.
 - Script de instalação: o npm 12 não roda nenhum sem aprovação; nas versões antes dele, todos rodam. Aprovar tudo de uma
   vez devolve o problema.
