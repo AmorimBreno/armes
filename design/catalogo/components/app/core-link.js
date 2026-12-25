@@ -796,6 +796,18 @@
       const i = AD.projects.findIndex((p) => p.id === pid); if (i >= 0) AD.projects.splice(i, 1);
       AD.emit("projects", null); return r;
     },
+    /** abre um arquivo citado no chat. HTML de artefatos/<pasta>/ abre como página (núcleo com "artefato-arquivo" em /api/versao);
+        o resto, ou se não der, como código. Devolve "" ou a frase do que não deu certo */
+    async abrirArquivo(pid, caminho) {
+      const recursos = (AD.versao && AD.versao.recursos) || [];
+      let erro = "";
+      if (g.ArtefatoEmbed && g.ArtefatoEmbed.available && recursos.includes("artefato-arquivo") && /^artefatos\/[^/]+\/[^/]+\.html?$/i.test(caminho)) {
+        try { g.ArtefatoEmbed.open(await call("POST", pathOf(pid, "/artefatos"), { caminho })); return ""; }
+        catch (e) { erro = "Abri o código, porque não consegui mostrar a página. " + e.message; }
+      }
+      AD.emit("open-tab", { projectId: pid, id: "f:" + caminho });
+      return erro;
+    },
     file(pid, path) { return call("GET", pathOf(pid, "/file?path=" + encodeURIComponent(path))); },
     versao,
     async setPlataformas(pid, payload) {

@@ -179,7 +179,7 @@
       if (b) { const k = b.getAttribute("data-av"); if (abertos.has(k)) abertos.delete(k); else abertos.add(k); draw(); return; }
       if (e.target.closest("[data-again]")) { erro = ""; draw(); ler(); return; }
       if (e.target.closest("[data-more-msgs]")) { mostrar += POR_VEZ; draw(); return; }
-      const f = e.target.closest("[data-file]"); if (f) { AD.emit("open-tab", { projectId: pid, id: "f:" + f.dataset.file }); return; }
+      const f = e.target.closest("[data-file]"); if (f) { AD.core.abrirArquivo(pid, f.dataset.file).then((erro) => { if (erro && g.Hz && g.Hz.toast) g.Hz.toast(esc(erro)); }); return; }
       const s = e.target.closest("[data-stop]"); if (s) { s.disabled = true; AD.core.pararAgente(pid, s.dataset.stop).then(agendar, () => { s.disabled = false; }); }
     });
     const offMcp = AD.on("mcp", (ev) => { if (ev && ev.projectId === pid) drawMcp(); });

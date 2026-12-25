@@ -27,6 +27,7 @@
 .nm-det dt { color: var(--ink-3); }
 .nm-det dd { margin: 0; color: var(--ink); }
 .nm-so { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: 10px; cursor: pointer; }
+.nm-so[hidden] { display: none; }
 .nm-so:hover { background: var(--surface-2); }
 .nm-so input { margin: 3px 0 0; accent-color: var(--ink); }
 .nm-so b { display: block; font-weight: 500; }
@@ -35,6 +36,11 @@
 .nm-pop .nm-aj { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
 .nm-pop .nm-aj:hover { background: var(--surface-3); }
 .mm-btn__e[hidden] { display: none; }
+/* chat estreito: quem encurta é o "só nesta, muitos itens"; o nome do nível, o Parar e o Enviar ficam inteiros */
+.gc-modelw { display: flex; min-width: 0; }
+.nm .mm-btn { min-width: 0; }
+.nm .mm-btn__m { flex: none; }
+.nm .mm-btn__e { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm__st a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* trabalho em andamento, embaixo do "agora" do chefe: nível, etapa, quem trabalha, gasto e o botão de fechar mais simples */

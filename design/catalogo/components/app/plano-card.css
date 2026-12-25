@@ -38,7 +38,6 @@
 .plc__det dl { display: grid; gap: var(--s-1); padding: var(--s-1) 0 0; font-size: var(--fs-12); }
 .plc__det dt { color: var(--ink-3); }
 .plc__parte code { font-size: var(--fs-12); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.plc__tudo > .plc__custo { margin-top: var(--s-3); }
 .plc__tudo > .plc__bl { margin-top: var(--s-4); }
 
 /* crítica e prontos */

@@ -5,9 +5,10 @@
    Teclado: setas andam entre os níveis, Enter ou Espaço escolhe, Tab vai para a caixa e para Ajustar, Esc fecha.
 
    NivelMenu.create({ niveis, valor, onChange, onAjustar })
-     → { el, value(): { nivel, soNesta }, paint(p), enviada(), close(refocus), isOpen(), destroy() }
+     → { el, value(): { nivel, soNesta, ultracode }, paint(p), enviada(), close(refocus), isOpen(), destroy() }
    onChange({ nivel, soNesta }): sem soNesta, quem hospeda grava o nível no projeto; com soNesta, ele só vai junto da próxima
-   mensagem. enviada(): a mensagem saiu, e "Só nesta mensagem" volta sozinha para o nível do projeto. */
+   mensagem. enviada(): a mensagem saiu, e "Só nesta mensagem" volta sozinha para o nível do projeto.
+   "Muitos itens iguais" (ultracode) só existe nos níveis que têm isso, vale por um envio e nunca é gravada no projeto. */
 (function (g) {
   "use strict";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -36,21 +37,24 @@
   let uid = 0;
   function create(o) {
     const id = "nm" + (++uid), el = document.createElement("span");
-    el.className = "mm";
+    el.className = "mm nm";
     el.innerHTML = '<button class="mm-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="' + id + '"><span class="mm-btn__m"></span><span class="mm-btn__e" hidden>só nesta</span>' + ico("chevron-down", 12) + "</button>" +
       '<div class="mm-pop nm-pop" id="' + id + '" role="dialog" aria-label="Nível do trabalho" hidden><div data-lista></div>' +
+      '<label class="nm-so" data-ultra-l hidden><input type="checkbox" data-ultra><span><b>Muitos itens iguais</b><small>Um agente por item, só leitura. Testo poucos, mostro o custo e pergunto se sigo. Vale por um envio.</small></span></label>' +
       '<label class="nm-so"><input type="checkbox" data-so><span><b>Só nesta mensagem</b><small></small></span></label>' +
       '<div class="nm-pe"><span>Vale a partir da próxima mensagem.</span><button type="button" class="nm-aj" data-aj>' + ico("settings", 14) + "Ajustar</button></div></div>";
-    const btn = el.querySelector(".mm-btn"), pop = el.querySelector(".mm-pop"), lista = pop.querySelector("[data-lista]"), caixa = pop.querySelector("[data-so]"), ajustar = pop.querySelector("[data-aj]");
-    let niveis = o.niveis || [], projeto = o.valor || "medio", so = false, escolha = null, antes = null, desfeito = null, desenhado = "", vigia = 0;
+    const btn = el.querySelector(".mm-btn"), pop = el.querySelector(".mm-pop"), lista = pop.querySelector("[data-lista]"), caixa = pop.querySelector("[data-so]"), caixaUltra = pop.querySelector("[data-ultra]"), ajustar = pop.querySelector("[data-aj]");
+    let niveis = o.niveis || [], projeto = o.valor || "medio", so = false, ultra = false, escolha = null, antes = null, desfeito = null, desenhado = "", vigia = 0;
     const atual = () => (so && escolha ? escolha : projeto);
     const livre = (n) => { const x = niveis.find((k) => k.id === n); return !!(x && x.disponivel); };
+    const comUltra = () => { const x = niveis.find((k) => k.id === atual()); return !!(x && x.disponivel && x.ultracode); };
     const ops = () => [...lista.querySelectorAll(".nm-op")];
 
     function paintBtn() {
       const n = niveis.find((x) => x.id === atual()), nm = nome(atual(), niveis);
-      btn.querySelector(".mm-btn__m").textContent = nm; btn.querySelector(".mm-btn__e").hidden = !so;
-      btn.setAttribute("aria-label", "Nível do trabalho: " + nm + (so ? ", só nesta mensagem" : "") + ". Trocar");
+      if (!comUltra()) ultra = false;   // trocou para um nível sem isso: não volta marcada quando você voltar para o de cima
+      btn.querySelector(".mm-btn__m").textContent = nm; btn.querySelector(".mm-btn__e").textContent = [so ? "só nesta" : "", ultra ? "muitos itens" : ""].filter(Boolean).join(", "); btn.querySelector(".mm-btn__e").hidden = !so && !ultra;
+      btn.setAttribute("aria-label", "Nível do trabalho: " + nm + (so ? ", só nesta mensagem" : "") + (ultra ? ", com muitos itens iguais" : "") + ". Trocar");
       btn.title = n ? n.nome + ": " + n.paraQue : nm;
     }
     /* refaz a lista só quando os níveis mudam: com o menu aberto, um aviso do núcleo não pode levar o foco embora */
@@ -58,7 +62,7 @@
       const s = JSON.stringify(niveis);
       if (s !== desenhado) { desenhado = s; lista.innerHTML = menuHtml(niveis, atual(), id); }
       ops().forEach((b) => b.setAttribute("aria-checked", String(b.dataset.n === atual())));
-      caixa.checked = so;
+      caixa.checked = so; caixaUltra.checked = ultra; caixaUltra.closest("[data-ultra-l]").hidden = !comUltra();
       caixa.nextElementSibling.querySelector("small").textContent = "Depois de enviar, volta para o nível " + (so ? nome(projeto, niveis) : "do projeto") + ".";
     }
     /* parada em destaque: o detalhe dela aparece (os outros guardam o lugar, e o menu não muda de altura) */
@@ -125,6 +129,7 @@
     lista.addEventListener("click", (e) => { const b = e.target.closest(".nm-op"); if (!b) return; marcar(ops().indexOf(b), true); escolher(b.dataset.n); });
     lista.addEventListener("mousemove", (e) => { const b = e.target.closest(".nm-op"); if (b && !b.classList.contains("is-at")) marcar(ops().indexOf(b), lista.contains(document.activeElement)); });
     caixa.addEventListener("change", () => soNesta(caixa.checked));
+    caixaUltra.addEventListener("change", () => { ultra = caixaUltra.checked; paintBtn(); });
     ajustar.addEventListener("click", () => { close(false); if (o.onAjustar) o.onAjustar(); });
     pop.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
@@ -138,13 +143,13 @@
     paintBtn();
     return {
       el, close, isOpen: () => !pop.hidden,
-      value: () => ({ nivel: atual(), soNesta: so }),
+      value: () => ({ nivel: atual(), soNesta: so, ultracode: ultra }),
       paint(p) {
         if (p && Array.isArray(p.niveis)) niveis = p.niveis;
         if (p && p.nivel) projeto = p.nivel;
-        paintBtn(); if (!pop.hidden) { const i = ops().findIndex((b) => b.classList.contains("is-at")), foco = lista.contains(document.activeElement); draw(); marcar(Math.max(0, i), foco); }
+        paintBtn(); if (!pop.hidden) { const i = ops().findIndex((b) => b.classList.contains("is-at")), foco = lista.contains(document.activeElement); draw(); marcar(Math.max(0, i), foco); place(); }
       },
-      enviada() { so = false; escolha = null; antes = null; desfeito = null; caixa.checked = false; paintBtn(); },
+      enviada() { so = false; ultra = false; escolha = null; antes = null; desfeito = null; caixa.checked = false; caixaUltra.checked = false; paintBtn(); },
       destroy() { close(false); el.remove(); },
     };
   }

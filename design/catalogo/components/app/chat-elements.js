@@ -283,7 +283,7 @@
       const counted = f.add != null;
       const diff = !counted ? `<span class="${f.novo ? "is-new" : "is-edit"}">${f.novo ? "novo" : "editado"}</span>` : f.novo ? `<span class="is-new">novo</span><span class="is-add">+${f.add}</span>` : `<span class="is-add">+${f.add}</span><span class="is-del">−${f.del}</span>`;
       const lbl = !counted ? (f.novo ? "novo" : "editado") : `${f.novo ? "novo, " : ""}${f.add} linhas a mais${f.novo ? "" : ", " + f.del + " a menos"}`;
-      return `<li><button class="ce-file" type="button" data-open="${esc(f.path)}" aria-label="Abrir ${esc(f.path)}: ${lbl}">${fico(f.path, 22)}<span class="ce-file__p"><span>${esc(dir)}</span>${esc(name)}</span><span class="ce-diff" aria-hidden="true">${diff}</span><span class="ce-file__go" aria-hidden="true">${ico("chevron-right", 14)}</span></button></li>`;
+      return `<li><button class="ce-file" type="button" data-open="${esc(f.path)}" aria-label="Abrir ${esc(f.path)}: ${lbl}">${fico(f.path, 22)}<span class="ce-file__p"><span>${esc(dir)}</span><b>${esc(name)}</b></span><span class="ce-diff" aria-hidden="true">${diff}</span><span class="ce-file__go" aria-hidden="true">${ico("chevron-right", 14)}</span></button></li>`;
     }).join("")}</ul></section>`);
     el.appendChild(enter(box));
     return { el: box };

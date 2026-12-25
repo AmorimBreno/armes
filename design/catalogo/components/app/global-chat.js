@@ -101,10 +101,52 @@
 
   /* ── níveis do chat simples: o que é só texto e HTML (exportado para os testes) ── */
   const ETAPA = { fazer: "Fazendo", entender: "Entendendo o pedido", planejar: "Planejando", criticar: "Revendo o plano", aprovar: "Esperando o seu ok no plano", desenhar: "Desenhando", construir: "Construindo", conferir: "Conferindo", corrigir: "Corrigindo", entregar: "Entregando" };
+  const NO_MARCO = ["construir", "conferir", "corrigir", "entregar"];
   const QUAL = { turnos: "Limite de turnos", tempo: "Limite de tempo", correcoes: "Limite de correções", delegacoes: "Limite de especialistas", mes: "Limite do mês" };
   const usdTxt = (v) => (g.UsoMes ? g.UsoMes.usd(v) : "US$ " + (+v || 0).toFixed(2).replace(".", ","));
-  /* "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03" */
-  const trabalhoTxt = (t, n, niveis) => [g.NivelMenu ? g.NivelMenu.nome(t.nivel, niveis) : "", ETAPA[t.etapa] || "Trabalhando", n ? "Chefe e " + plural(n, "especialista", "especialistas") : "só o Chefe", usdTxt(t.custoUsd)].filter(Boolean).join(" · ");
+  /* Máximo, do ok do plano até a entrega: "etapa 1 de 2: Reservar (1 de 3 partes prontas)". O número e as partes prontas vêm no andamento do trabalho; os nomes, do plano */
+  function marcoTxt(t, plano) {
+    const a = t.andamento, ms = (plano && plano.marcos) || [], i = a ? ms.findIndex((m) => m.n === a.marco) : -1;
+    if (i < 0 || !NO_MARCO.includes(t.etapa)) return "";
+    const ps = (plano.partes || []).filter((x) => x.marco === a.marco), ok = ps.filter((x) => (a.prontas || []).includes(x.id)).length;
+    return (ms.length > 1 ? "etapa " + (i + 1) + " de " + ms.length + ": " : "") + clip(ms[i].titulo || "", 60) + (ps.length ? " (" + ok + " de " + plural(ps.length, "parte pronta", "partes prontas") + ")" : "");
+  }
+  /* "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03"; com plano aprovado, "Máximo · Construindo, etapa 1 de 2: …" */
+  const trabalhoTxt = (t, n, niveis, plano) => [g.NivelMenu ? g.NivelMenu.nome(t.nivel, niveis) : "", [ETAPA[t.etapa] || "Trabalhando", marcoTxt(t, plano)].filter(Boolean).join(", "), n ? "Chefe e " + plural(n, "especialista", "especialistas") : "só o Chefe", usdTxt(t.custoUsd)].filter(Boolean).join(" · ");
+  /* planos do Máximo na conversa: o trabalho é o mesmo quando os dois dizem qual é e bate */
+  const mesmoTrabalho = (a, b) => !a || !b || a === b;
+  /* há um plano mais novo do mesmo trabalho. O aprovado e o parado são a resposta final, e não um plano trocado */
+  function planoTrocado(m, msgs) {
+    const a = m.ask; if (!a || !a.plano || a.plano.aprovacao || a.picked === "Aprovar" || a.picked === "Parar") return false;
+    return (msgs || []).some((x) => x !== m && x.ask && x.ask.plano && (+x.ask.plano.versao || 0) > (+a.plano.versao || 0) && mesmoTrabalho(x.trabalho, m.trabalho));
+  }
+  const planoHtml = (m, p, restanteUsd) => g.PlanoCard.html(m.ask.plano, { respondido: m.ask.picked, restanteUsd, substituido: planoTrocado(m, p.messages), especialistas: p.especialistas, texto: m.ask.texto, acoes: m.ask.opts });
+  /* o plano do trabalho em curso: o que vem com ele ou o do último cartão */
+  function planoDoTrabalho(t, msgs) {
+    if (t.plano) return t.plano;
+    for (let i = (msgs || []).length - 1; i >= 0; i--) { const m = msgs[i]; if (m.ask && m.ask.plano && mesmoTrabalho(m.trabalho, t.id)) return m.ask.plano; }
+    return null;
+  }
+  /* muitos itens iguais: o último cartão do trabalho em curso acompanha os itens, quando eles vêm com o trabalho. null = só os números do cartão */
+  function itensAoVivo(m, t, msgs) {
+    const u = t && t.id === m.trabalho && t.ultracode; if (!u || !Array.isArray(u.itens)) return null;
+    if ((msgs || []).slice((msgs || []).indexOf(m) + 1).some((x) => x.ask && x.ask.ultracode && x.trabalho === m.trabalho)) return null;
+    return u;
+  }
+  function ultracodeHtml(m, t, msgs) {
+    const a = m.ask, u = itensAoVivo(m, t, msgs), n = (e) => u.itens.filter((i) => i.estado === e).length;
+    let c = a.ultracode;
+    if (u) {   // a estimativa do cartão era para o que faltava nele: encolhe junto
+      const falta = (x) => Math.max(0, x.total - x.feitos - x.falharam), agora = Object.assign({}, c, { feitos: n("feito"), falharam: n("falhou") });
+      c = Object.assign(agora, { projecaoUsd: falta(c) ? c.projecaoUsd * falta(agora) / falta(c) : 0 });
+    }
+    return g.UltracodeCard.html(c, u || undefined, { respondido: a.picked, acoes: a.opts });
+  }
+  /* o que a resposta ao plano leva ao núcleo: { extra } ou { falta: frase } */
+  function respostaDoPlano(op, marcados, recado) {
+    if (op === "Pedir mudança") return recado ? { extra: { texto: recado } } : { falta: "Escreva no recado o que você quer mudar no plano." };
+    return { extra: op === "Aprovar" ? Object.assign({ marcados }, recado ? { texto: recado } : {}) : null };
+  }
   /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele */
   function limiteHtml(l, niveis) {
     if (!l) return "";
@@ -229,6 +271,7 @@
     let mmenu = null, mmPid = null, nmenu = null, nmPid = null;
     const comNiveis = (p) => !!(p && p.modo === "conversa" && g.NivelMenu && AD.core && AD.core.temNiveis && AD.core.temNiveis() && p.niveis && p.niveis.length);
     const semSaldo = () => !!(AD.usoMes && AD.usoMes.atingido);
+    const restante = () => (AD.usoMes ? AD.usoMes.restanteUsd : undefined);
     function paintModel() {
       const w = $("[data-modelw]"); if (!w) return false;
       const p = proj(), nv = comNiveis(p), on = nv || !!(p && p.modo === "conversa" && g.ModelMenu && AD.core && AD.core.modelos);
@@ -263,7 +306,7 @@
     function escolhaNivel(p) {
       if (!nmenu || !comNiveis(p)) return null;
       const v = nmenu.value();
-      return v.soNesta ? { nivel: v.nivel, soNesta: true } : p._nivelIndo ? { nivel: v.nivel } : {};
+      return Object.assign(v.soNesta ? { nivel: v.nivel, soNesta: true } : p._nivelIndo ? { nivel: v.nivel } : {}, v.ultracode ? { ultracode: true } : {});
     }
     const escolhaModelo = () => (mmenu && proj() && proj().modo === "conversa" ? mmenu.value() : null);
     function paintTier() {
@@ -364,9 +407,10 @@
       const p = AD.get(d.projectId), b = p && p.benches.find((x) => x.id === d.benchId);
       return b && b.diagrams.find((x) => x.id === d.id) || { id: d.id, title: "Diagrama", kind: "architecture" };
     }
+    const sigItens = (m) => { const p = proj() || {}, u = itensAoVivo(m, p.trabalho, p.messages); return u ? ":" + u.fase + u.itens.map((i) => i.estado).join() : ""; };
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
+    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
     /* mensagem sua esperando a vez (o núcleo estava ocupado): 1, 2, 3... na ordem da fila; 0 = não está na fila */
     /* queued vem do núcleo (e sai quando a mensagem começa a rodar); queuedPos é a resposta do POST, só vale até o eco do SSE */
     const naFila = (m) => !!(m.queued || (m.queuedPos && m.local));
@@ -502,6 +546,8 @@
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
       if (a.kind === "mcp" && a.mcp && g.McpView) return g.McpView.cartao(a.mcp, { respondido: a.picked, acoes: a.opts });
+      if (a.kind === "plano" && a.plano && g.PlanoCard) return planoHtml(m, proj() || {}, restante());
+      if (a.kind === "ultracode" && a.ultracode && g.UltracodeCard) { const p = proj() || {}; return ultracodeHtml(m, p.trabalho, p.messages); }
       if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q || "") + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
       const opts = Array.isArray(a.opts) ? a.opts.filter((x) => typeof x === "string" && x.trim()) : [];
       const kind = a.kind || "";
@@ -640,10 +686,11 @@
       if (!el) { el = document.createElement("div"); els.set(m, el); owner.set(el, m); }
       el._sig = sigOf(m);
       el.className = "gm " + (m.from === "me" ? "gm--me" : "gm--ai") + (fresh && st.ready ? " is-new" : "");
-      const aberto = !fresh && el.querySelector(".rc__d[open]");
+      const LER = ".rc__d, .plc__tudo, .ulc__det", velho = fresh ? null : el.querySelector(LER), aberto = velho && velho.open;
       el.innerHTML = msgInner(m, false); linkMsg(el, m);
-      if (aberto) { const d = el.querySelector(".rc__d"); if (d) d.open = true; }   // o recibo que você estava lendo continua aberto
-      if (m._marcados) el.querySelectorAll("input[data-ferramenta]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // redesenhado: o que você desmarcou continua desmarcado
+      if (aberto) { const d = el.querySelector(LER); if (d) d.open = true; }   // o recibo, o plano ou os itens que você estava lendo continuam abertos
+      if (m._marcados) el.querySelectorAll("input[data-ferramenta], input[data-especialista]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // redesenhado: o que você desmarcou continua desmarcado, e o recado do plano não some
+      if (m._recado) { const x = el.querySelector(".plc [data-txt]"); if (x) x.value = m._recado; }
       return el;
     }
     const msgOf = (n) => { const el = n && n.closest(".gm"); return el ? owner.get(el) : null; };
@@ -953,7 +1000,7 @@
       nowEl.classList.toggle("tem-tr", on); box.hidden = !on; if (!on) return;
       const por = (s, v) => { const el = box.querySelector(s); if (el.textContent !== v) el.textContent = v; };   // só quando muda: não tira o foco nem a seleção
       const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length, fechando = !!t.simplificar || simplificados.has(t.id);
-      por("[data-tr-t]", trabalhoTxt(t, n, p.niveis));
+      por("[data-tr-t]", trabalhoTxt(t, n, p.niveis, t.nivel === "maximo" ? planoDoTrabalho(t, p.messages) : null));
       por("[data-tr-s]", fechando ? "Vou fechar com o que já está feito: sem novas delegações, sem novas correções e sem revisão." : "");
       box.querySelector("[data-tr-s]").hidden = !fechando;
       box.querySelector("[data-simples]").hidden = fechando || !!(t.estado && t.estado !== "rodando");
@@ -1124,7 +1171,10 @@
       if (d.kind === "new" && d.msg && d.msg.from === "me") { st.err = null; st.ajustePlano = false; }
       if (d.msg && d.msg.ask && d.msg.ask.kind === "approval" && d.msg.ask.picked && d.msg.ask.picked !== "Pedir ajuste") st.ajustePlano = false;
       render(); head(); fit(); syncAsks(); moodLive(); paintNote();
-      if (st.stick && !hidden()) toEnd();
+      if (!st.stick || hidden()) return;
+      /* o plano novo é mais alto que a tela: quem acompanhava o fim vê o começo dele, e não só os botões */
+      const plano = d.kind === "new" && d.msg && d.msg.ask && d.msg.ask.plano && !d.msg.ask.picked && els.get(d.msg);
+      if (plano) { st.stick = false; plano.scrollIntoView({ block: "start" }); } else toEnd();
     }
     function head() {
       const p = proj(), busy = !!(st.conv && st.conv.busy);
@@ -1237,6 +1287,9 @@
       if (kind === "done") syncAsks();
       if (st.stick && !hidden()) toEnd();
     }
+
+    /* o gasto do mês mudou com um plano esperando o ok: só o custo é trocado, sem tirar o cursor do recado */
+    const saldoNoPlano = () => log.querySelectorAll(".plc").forEach((c) => { const m = msgOf(c); if (m && !m.ask.picked && c.querySelector("[data-act]")) g.PlanoCard.saldo(c, m.ask.plano, restante()); });
 
     /* o que falta num cartão, dito nele mesmo, logo acima dos botões; "" tira o aviso */
     function avisoNoCartao(card, txt) {
@@ -1356,6 +1409,9 @@
       if (v === "todos") id = "tree";
       else if (v === "agentes") { const b = x.closest("[data-bench]"); if (!b) return; id = "b:" + b.dataset.bench; }
       else if (!/^(b|f|d|a):|^(tree|summary)$/.test(v)) id = "f:" + v;
+      if (LIVE() && AD.core.abrirArquivo && id.startsWith("f:")) {
+        AD.core.abrirArquivo(p.id, id.slice(2)).then((erro) => { if (erro && !st.dead && st.pid === p.id) liveErr(erro); }); return;
+      }
       AD.emit("open-tab", { projectId: p.id, id });
     }
     root.addEventListener("keydown", (e) => {
@@ -1382,7 +1438,7 @@
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
       if ((x = t.closest("[data-retry]")) && LIVE()) {
         const m = msgOf(x); if (!p || !m) return;
-        if (m.codigo === "nivel-bloqueado") { delete m.nivel; delete m.soNesta; }   // o nível pedido não abre: vai com o do projeto
+        if (m.codigo === "nivel-bloqueado") { delete m.nivel; delete m.soNesta; delete m.ultracode; }   // o nível pedido não abre: vai com o do projeto
         x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); return;
       }
       if ((x = t.closest("[data-contrato-mudar]")) && LIVE()) { const m = msgOf(x); if (p && m && m.trabalho) pedirMudanca(m.trabalho); return; }
@@ -1447,6 +1503,11 @@
           if (falta) { avisoNoCartao(card, falta); return; }
           m._marcados = g.McpView.marcados(card);
           if (liga) extra = { marcados: m._marcados };
+        }
+        if (m.ask.kind === "plano" && g.PlanoCard && card) {
+          const txt = card.querySelector("[data-txt]"), r = respostaDoPlano(op, g.PlanoCard.marcados(card), txt ? txt.value.trim() : "");
+          if (r.falta) { avisoNoCartao(card, r.falta); if (txt) txt.focus(); return; }
+          extra = r.extra;
         }
         if (!LIVE()) {
           m.ask.picked = op;
@@ -1520,8 +1581,18 @@
       if (m) m._marcados = g.McpView.marcados(card);
       avisoNoCartao(card, "");
     });
+    root.addEventListener("change", (e) => {
+      if (!e.target.matches || !e.target.matches("input[data-especialista]")) return;
+      const card = e.target.closest(".gask"), m = msgOf(card);
+      if (m) m._marcados = g.PlanoCard.marcados(card);
+    });
     root.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
-    root.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("[data-txt]")) syncAsks(); });
+    root.addEventListener("input", (e) => {
+      if (!e.target.matches || !e.target.matches("[data-txt]")) return;
+      const card = e.target.closest(".plc"), m = card && msgOf(card);
+      if (m) { m._recado = e.target.value; if (m._recado.trim()) avisoNoCartao(card, ""); }
+      syncAsks();
+    });
     input.addEventListener("input", () => { if (st.conv) st.conv.draft = input.value; fit(); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
@@ -1549,8 +1620,8 @@
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
       offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("versao", () => paintTier()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
-      offLive.push(AD.on("trabalho", (d) => { if (mine(d) && nowEl.isConnected) paintTrab(proj()); }));
-      offLive.push(AD.on("uso-mes", () => { paintUsage(); paintNote(); if (g.Recibo) g.Recibo.saldo(log, semSaldo()); }));
+      offLive.push(AD.on("trabalho", (d) => { if (!mine(d)) return; if (nowEl.isConnected) paintTrab(proj()); log.querySelectorAll(".ulc").forEach((c) => { const m = msgOf(c); if (m) nodeFor(m); }); }));
+      offLive.push(AD.on("uso-mes", () => { paintUsage(); paintNote(); if (g.Recibo) g.Recibo.saldo(log, semSaldo()); saldoNoPlano(); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
       let actRaf = 0;
       offLive.push(AD.on("act", (d) => {
@@ -1629,5 +1700,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, trabalhoTxt, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml };
+  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml };
 })(window);

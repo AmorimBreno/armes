@@ -16,8 +16,10 @@
 .um-l:focus-visible { outline: 2px solid var(--a-blue); outline-offset: 2px; }
 .um-l[data-um="aviso"], .um-l[data-um="aviso"] .num { color: var(--st-run-fg); }
 .um-l[data-um="cheio"], .um-l[data-um="cheio"] .num { color: var(--st-error-fg); }
-/* chat estreito: o gasto do mês desce para uma linha dele, em vez de sair cortado */
-@container (max-width: 470px) {
-  .gc-usage:has(> .um-l) { flex-wrap: wrap; row-gap: 0; }
+/* com o gasto do mês a linha é mais comprida. Com o painel aberto, saem a barra e o texto de apoio; sem lugar mesmo assim, ele desce
+   para uma linha dele, em vez de sair cortado */
+.gc-usage:has(> .um-l) { flex-wrap: wrap; row-gap: 0; }
+@container (max-width: 700px) { .gc-usage:has(> .um-l) > .gc-usage__bar, .gc-usage:has(> .um-l) > :not(.um-l) .gc-usage__lg { display: none; } }
+@container (max-width: 500px) {
   .gc-usage > [aria-hidden]:has(+ .um-l) { display: none; }
 }

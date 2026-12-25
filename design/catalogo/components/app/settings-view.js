@@ -118,7 +118,7 @@
     const AD = g.AppData || {};
     const live = !!(AD.live && AD.core && AD.core.call);
     let tab = TABS.some((t) => t[0] === (opts && opts.tab)) ? opts.tab : "modelos";
-    let data = null, dead = false, busy = false;
+    let data = null, dead = false;
     let licoes = null, stocktake = null;
     const open = { where: null, rm: null, met: null };   // editor aberto (skill), confirmação de remoção, métricas abertas
     const metCache = {};
@@ -148,6 +148,8 @@
 
     /* redesenha mantendo o foco no mesmo controle (data-k) */
     function paint() {
+      if (naFila) { faltaPintar = true; return; }   // desenhar agora desfaria à vista o que ainda está sendo gravado
+      faltaPintar = false;
       if (dead || !data) return;
       const a = document.activeElement, k = a && el.contains(a) && a.dataset ? a.dataset.k : null;
       const note = live ? "" : `<p class="demo-note">${ico("info", 16)}<span>Exemplo somente leitura. No app de desktop, com o núcleo do Armes ligado, esta página mostra e muda a configuração de verdade.</span></p>`;
@@ -260,37 +262,45 @@
     const VIEWS = { modelos: viewModelos, skills: viewSkills, ferramentas: viewTools, tecnicas: viewTecnicas };
 
     /* ───────── ações ───────── */
-    async function act(fn, okMsg, btn) {
-      if (busy || !live) return null;
-      busy = true; if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
-      try { const r = await fn(); if (okMsg) toast(typeof okMsg === "function" ? okMsg(r) : okMsg); return r; }
-      catch (e) { toast(e.message || "O núcleo recusou o pedido."); return null; }
-      finally { busy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute("aria-busy"); } }
+    /* uma gravação de cada vez, na ordem em que você mudou: antes, a segunda era descartada sem aviso. `fn` grava e já deixa `data` em
+       dia, e só monta o pedido na vez dele, porque a gravação anterior pode ter mudado `data`. A tela é redesenhada depois da última.
+       Devolve o que `fn` devolveu, ou null se o núcleo recusou */
+    let fila = Promise.resolve(), naFila = 0, faltaPintar = false;
+    function act(fn, okMsg, btn) {
+      if (!live) return Promise.resolve(null);
+      naFila++; if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+      const vez = fila.then(fn).then((r) => { faltaPintar = true; const t = typeof okMsg === "function" ? okMsg(r) : okMsg; if (t) toast(t); return r; })
+        .catch((e) => {
+          if (e) toast(e.message || "O núcleo recusou o pedido.");   // null = o formulário já mostrou o erro
+          if (btn && btn.matches("select")) faltaPintar = true;   // recusado: a lista volta ao que está gravado
+          return null;
+        })
+        .then((r) => { naFila--; if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute("aria-busy"); } if (faltaPintar) paint(); return r; });
+      fila = vez.catch(() => null);   // um erro ao desenhar não pode travar o que vem depois
+      return vez;
     }
     const reread = async () => { data = await call("GET", "/api/settings"); };
+    const gravar = async (corpo) => (data = await call("PUT", "/api/settings/models", corpo));
+    const gravarReler = async (m, rota, corpo) => { const r = await call(m, rota, corpo); await reread(); return r; };
 
     async function onChange(e) {
       const s = e.target;
       if (s.matches("select[data-nivel]")) {
         const t = s.dataset.nivel, v = s.value || null;
-        const r = await act(() => call("PUT", "/api/settings/models", { niveis: { [t]: v } }), () => `Nível ${NIVEL[t][0]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
-        if (r) data = r; paint();
+        await act(() => gravar({ niveis: { [t]: v } }), () => `Nível ${NIVEL[t][0]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
       } else if (s.matches('select[data-papel="chefe"], select[data-esforco="chefe"]')) {
         /* modelo e esforço vão juntos, como estão na tela; "Padrão" devolve os dois ao padrão */
-        const c = data.modelos.conversa.chefe, soEsforco = s.dataset.esforco === "chefe";
-        const modelo = soEsforco ? c.atual.modelo : s.value, esforco = el.querySelector('[data-esforco="chefe"]').value, cat = data.modelos.catalogo;
-        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { chefe: modelo ? { modelo, esforco } : null } }), () => (modelo ? `Chefe: ${nomeModelo(cat, modelo)}, esforço ${nomeEsforco(esforco).toLowerCase()}.` : "Chefe: modelo padrão."), s);
-        if (r) data = r; paint();
+        const soEsforco = s.dataset.esforco === "chefe", esforco = el.querySelector('[data-esforco="chefe"]').value;
+        let modelo = s.value;
+        await act(() => { if (soEsforco) modelo = data.modelos.conversa.chefe.atual.modelo; return gravar({ conversa: { chefe: modelo ? { modelo, esforco } : null } }); }, () => (modelo ? `Chefe: ${nomeModelo(data.modelos.catalogo, modelo)}, esforço ${nomeEsforco(esforco).toLowerCase()}.` : "Chefe: modelo padrão."), s);
       } else if (s.matches('select[data-papel="segundo-revisor"], select[data-esforco="segundo-revisor"]')) {
         /* aqui só o esforço pode mudar sozinho, com o modelo no padrão. "Padrão" devolve os dois, e ligado continua como está */
-        const c = data.modelos.conversa.segundoRevisor, soEsforco = s.dataset.esforco === "segundo-revisor", cat = data.modelos.catalogo;
-        const esforco = el.querySelector('[data-esforco="segundo-revisor"]').value, corpo = soEsforco ? { esforco } : s.value ? { modelo: s.value, esforco } : null;
-        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { segundoRevisor: corpo } }), () => (soEsforco ? `Segundo revisor: esforço ${nomeEsforco(esforco).toLowerCase()}.` : corpo ? `Segundo revisor: ${nomeModelo(cat, s.value)}.` : "Segundo revisor: modelo padrão."), s);
-        if (r) data = r; paint();
+        const soEsforco = s.dataset.esforco === "segundo-revisor", v = s.value;
+        const esforco = el.querySelector('[data-esforco="segundo-revisor"]').value, corpo = soEsforco ? { esforco } : v ? { modelo: v, esforco } : null;
+        await act(() => gravar({ conversa: { segundoRevisor: corpo } }), () => (soEsforco ? `Segundo revisor: esforço ${nomeEsforco(esforco).toLowerCase()}.` : corpo ? `Segundo revisor: ${nomeModelo(data.modelos.catalogo, v)}.` : "Segundo revisor: modelo padrão."), s);
       } else if (s.matches("select[data-papel]")) {
         const p = s.dataset.papel, v = s.value || null;
-        const r = await act(() => call("PUT", "/api/settings/models", { papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
-        if (r) data = r; paint();
+        await act(() => gravar({ papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
       } else if (s.matches("[data-eb]")) {
         const fs = s.closest("fieldset"); fs.querySelectorAll("[data-ea]").forEach((c) => { c.disabled = !s.checked; if (s.checked && !fs.querySelector("[data-ea]:checked")) fs.querySelectorAll("[data-ea]").forEach((x) => { x.checked = true; }); });
       }
@@ -319,8 +329,8 @@
           if (body.mensalUsd !== null && !(body.mensalUsd >= 1 && body.mensalUsd <= 10000)) { err.textContent = "O limite do mês vai de US$ 1 a US$ 10.000. Vazio volta para US$ 30."; err.hidden = false; f.mensalUsd.setAttribute("aria-invalid", "true"); f.mensalUsd.focus(); return; }
         }
         for (const [k, v] of Object.entries(body)) if (v !== null && !(v > 0)) { err.textContent = "Use um valor em US$ maior que zero, ou deixe vazio para não ter teto."; err.hidden = false; f[k].setAttribute("aria-invalid", "true"); f[k].focus(); return; }
-        const r = await act(() => call("PUT", "/api/settings/models", { limites: body }), "Tetos de gasto salvos.", f.querySelector("[type=submit]"));
-        if (r) { data = r; paint(); if (body.mensalUsd !== undefined) AD.core.usoMes(); }
+        const r = await act(() => gravar({ limites: body }), "Tetos de gasto salvos.", f.querySelector("[type=submit]"));
+        if (r && body.mensalUsd !== undefined) AD.core.usoMes();
       } else if (f.dataset.form === "skill") {
         const err = el.querySelector("#sv-sk-err"); err.hidden = true;
         const bad = (t, field) => { err.textContent = t; err.hidden = false; if (field) { field.setAttribute("aria-invalid", "true"); field.focus(); } };
@@ -331,14 +341,12 @@
         if (!conteudo.trim()) return bad("Cole o conteúdo da skill (markdown).", f.conteudo);
         const bancadas = [...f.querySelectorAll('[name="bancadas"]:checked')].map((x) => x.value);
         const btn = f.querySelector("[type=submit]");
-        let made = null;
-        busy = true; btn.disabled = true;
-        try { made = await call("POST", "/api/settings/skills", { nome, descricao, conteudo, ...(bancadas.length ? { bancadas } : {}) }); }
-        catch (x) { bad(x.message || "Não consegui adicionar a skill."); }
-        finally { busy = false; if (btn.isConnected) btn.disabled = false; }
+        const made = await act(async () => {
+          let r; try { r = await call("POST", "/api/settings/skills", { nome, descricao, conteudo, ...(bancadas.length ? { bancadas } : {}) }); }
+          catch (x) { bad(x.message || "Não consegui adicionar a skill."); throw null; }
+          await reread(); return r;
+        }, (x) => `Skill ${x.nome} adicionada${x.bancadas.length ? "" : ". Ligue-a numa bancada para os agentes usarem"}.`, btn);
         if (!made) return;
-        await reread(); paint();
-        toast(`Skill ${made.nome} adicionada${made.bancadas.length ? "" : ". Ligue-a numa bancada para os agentes usarem"}.`);
         const f2 = el.querySelector(`[data-k="son-${CSS.escape(made.id)}"]`); if (f2) f2.focus({ preventScroll: true });
       }
     }
@@ -348,8 +356,7 @@
       if (a === "retry") return load();
       if (a === "skill-on") {
         const s = data.skills.find((x) => x.id === id), on = !s.ativa;
-        const r = await act(() => call("PATCH", "/api/settings/skills/" + encodeURIComponent(id), { ativa: on }), `Skill ${s.nome} ${on ? "ligada" : "desligada"}.`, b);
-        if (r) { await reread(); paint(); }
+        await act(() => gravarReler("PATCH", "/api/settings/skills/" + encodeURIComponent(id), { ativa: on }), `Skill ${s.nome} ${on ? "ligada" : "desligada"}.`, b);
       } else if (a === "where") { open.where = open.where === id ? null : id; paint(); const f = el.querySelector(open.where ? `[data-eb]` : `[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
       else if (a === "where-save" || a === "where-reset") {
         let body = { bancadas: null, agentes: null };
@@ -363,30 +370,26 @@
           });
           body = { bancadas, agentes: agentes.length ? agentes : null };
         }
-        const r = await act(() => call("PATCH", "/api/settings/skills/" + encodeURIComponent(id), body), a === "where-save" ? "Bancadas da skill salvas." : "A skill voltou às bancadas padrão.", b);
-        if (r) { open.where = null; await reread(); paint(); const f = el.querySelector(`[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
+        const r = await act(async () => { const x = await gravarReler("PATCH", "/api/settings/skills/" + encodeURIComponent(id), body); if (open.where === id) open.where = null; return x; }, a === "where-save" ? "Bancadas da skill salvas." : "A skill voltou às bancadas padrão.", b);
+        if (r) { const f = el.querySelector(`[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
       } else if (a === "rm") { open.rm = id; paint(); const y = el.querySelector(`[data-k="rmy-${CSS.escape(id)}"]`); if (y) y.focus({ preventScroll: true }); }
       else if (a === "rm-no") { open.rm = null; paint(); const f = el.querySelector(`[data-k="rm-${CSS.escape(id)}"]`); if (f) f.focus({ preventScroll: true }); }
       else if (a === "rm-yes") {
         const s = data.skills.find((x) => x.id === id);
-        const r = await act(() => call("DELETE", "/api/settings/skills/" + encodeURIComponent(id)), `Skill ${s ? s.nome : id} removida.`, b);
-        if (r) { open.rm = null; await reread(); paint(); const f = el.querySelector(".sv-list [data-act]") || el.querySelector('[data-k="sk-nome"]'); if (f) f.focus({ preventScroll: true }); }
+        const r = await act(async () => { const x = await gravarReler("DELETE", "/api/settings/skills/" + encodeURIComponent(id)); if (open.rm === id) open.rm = null; return x; }, `Skill ${s ? s.nome : id} removida.`, b);
+        if (r) { const f = el.querySelector(".sv-list [data-act]") || el.querySelector('[data-k="sk-nome"]'); if (f) f.focus({ preventScroll: true }); }
       } else if (a === "rev2-on") {
         const on = !data.modelos.conversa.segundoRevisor.ligado;
-        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { segundoRevisor: { ligado: on } } }), `Segundo revisor ${on ? "ligado" : "desligado"}.`, b);
-        if (r) { data = r; paint(); }
+        await act(() => gravar({ conversa: { segundoRevisor: { ligado: on } } }), `Segundo revisor ${on ? "ligado" : "desligado"}.`, b);
       } else if (a === "tool-on") {
         const t = data.tools.find((x) => x.name === b.dataset.tool), on = !t.ativa;
-        const r = await act(() => call("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { ativa: on }), `${t.name} ${on ? "ligada" : "desligada"} para os agentes.`, b);
-        if (r) { await reread(); paint(); }
+        await act(() => gravarReler("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { ativa: on }), `${t.name} ${on ? "ligada" : "desligada"} para os agentes.`, b);
       } else if (a === "tool-papel") {
         const t = data.tools.find((x) => x.name === b.dataset.tool), p = b.dataset.papel, on = !t.papeis[p];
-        const r = await act(() => call("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { papeis: { [p]: on ? null : false } }), `${t.name} ${on ? "liberada" : "tirada"} do papel ${(PAPEL[p] || p).toLowerCase()}.`, b);
-        if (r) { await reread(); paint(); }
+        await act(() => gravarReler("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { papeis: { [p]: on ? null : false } }), `${t.name} ${on ? "liberada" : "tirada"} do papel ${(PAPEL[p] || p).toLowerCase()}.`, b);
       } else if (a === "tec-on") {
         const t = data.tecnicas.tecnicas.find((x) => x.id === id), on = !t.ativa;
-        const r = await act(() => call("PATCH", "/api/tecnicas/" + encodeURIComponent(id), { ativa: on }), `Técnica ${t.nome} ${on ? "ligada" : "desligada"}.`, b);
-        if (r) { await reread(); paint(); }
+        await act(() => gravarReler("PATCH", "/api/tecnicas/" + encodeURIComponent(id), { ativa: on }), `Técnica ${t.nome} ${on ? "ligada" : "desligada"}.`, b);
       } else if (a === "met") {
         open.met = open.met === id ? null : id; paint();
         if (open.met && live && !metCache[id]) {
@@ -394,18 +397,14 @@
           paint();
         }
       } else if (a === "reload") {
-        const r = await act(() => call("POST", "/api/tecnicas/reload"), (x) => `Técnicas recarregadas: ${x.tecnicas.length}${x.issues.length ? `, ${x.issues.length} recusada${x.issues.length > 1 ? "s" : ""}` : ""}.`, b);
-        if (r) { Object.keys(metCache).forEach((k) => delete metCache[k]); await reread(); paint(); }
+        await act(async () => { const x = await gravarReler("POST", "/api/tecnicas/reload"); Object.keys(metCache).forEach((k) => delete metCache[k]); return x; }, (x) => `Técnicas recarregadas: ${x.tecnicas.length}${x.issues.length ? `, ${x.issues.length} recusada${x.issues.length > 1 ? "s" : ""}` : ""}.`, b);
       } else if (a === "stocktake") {
-        const r = await act(() => call("GET", "/api/tecnicas/stocktake"), (x) => `Inventário gerado: ${x.relatorio.total} técnicas analisadas.`, b);
-        if (r && r.relatorio) { stocktake = r.relatorio; paint(); }
+        await act(async () => { const x = await call("GET", "/api/tecnicas/stocktake"); stocktake = x.relatorio; return x; }, (x) => `Inventário gerado: ${x.relatorio.total} técnicas analisadas.`, b);
       } else if (a === "lic-sync") {
-        const r = await act(() => call("POST", "/api/tecnicas/licoes/sincronizar", {}), (x) => `Sinais atualizados (${(x.criadas || []).length} nova(s) proposta(s)).`, b);
-        if (r) { await loadTecnicasExtras(); }
+        await act(async () => { const x = await call("POST", "/api/tecnicas/licoes/sincronizar", {}); await loadTecnicasExtras(); return x; }, (x) => `Sinais atualizados (${(x.criadas || []).length} nova(s) proposta(s)).`, b);
       } else if (a === "lic-ok" || a === "lic-no") {
         const dec = a === "lic-ok" ? "aprovar" : "rejeitar";
-        const r = await act(() => call("POST", "/api/tecnicas/licoes/" + encodeURIComponent(id) + "/decidir", { decisao: dec }), dec === "aprovar" ? "Lição aprovada." : "Lição rejeitada e silenciada.", b);
-        if (r) { await loadTecnicasExtras(); }
+        await act(async () => { const x = await call("POST", "/api/tecnicas/licoes/" + encodeURIComponent(id) + "/decidir", { decisao: dec }); await loadTecnicasExtras(); return x; }, dec === "aprovar" ? "Lição aprovada." : "Lição rejeitada e silenciada.", b);
       }
     }
     function onKey(e) {

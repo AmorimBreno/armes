@@ -5,12 +5,13 @@
    PlanoCard.html(plano, { respondido, restanteUsd, substituido, especialistas, texto, acoes }) → HTML   (plano: forma PlanoMaximo)
      respondido     a escolha feita (ask.picked) ou true: sem botões nem caixas, e o plano inteiro fica recolhido
      restanteUsd    o que resta no mês (usoMes.restanteUsd)
-     substituido    já existe uma versão mais nova: igual, com o aviso
+     substituido    já existe uma versão mais nova: sem botões, com o aviso; a escolha feita, se houve, continua à vista
      especialistas  project.especialistas: diz quem está indisponível ({ id, disponivel, motivo }); sem ela, ninguém aparece assim
      texto          o recado que a pessoa escreveu (ask.texto); na falta dele, vale plano.aprovacao.nota
      acoes          os rótulos que o app mandou (ask.opts); o primeiro é o principal
    Botões [data-act="rótulo"] e recado em [data-txt], como nos outros cartões.
-   PlanoCard.marcados(cartao) → ids marcados, na ordem em que aparecem na tela */
+   PlanoCard.marcados(cartao) → ids marcados, na ordem em que aparecem na tela
+   PlanoCard.saldo(cartao, plano, restanteUsd): o gasto do mês mudou com o cartão aberto; troca só o custo, sem mexer no recado */
 (function (g) {
   "use strict";
   const ACOES = ["Aprovar", "Pedir mudança", "Parar"];
@@ -95,15 +96,17 @@
     if (!p) return "";
     o = o || {};
     const travado = !!(o.respondido || o.substituido), v = +p.versao || 1, id = "plc-" + (++n), acoes = lista(o.acoes).length ? lista(o.acoes) : ACOES, nota = o.texto || (p.aprovacao && p.aprovacao.nota) || "";
-    const fim = o.substituido ? "" : o.respondido ? '<p class="gm__done">' + (o.respondido === "—" ? "Plano encerrado sem resposta." : o.respondido === true ? "Já respondido." : "Você escolheu: <strong>" + esc(o.respondido) + "</strong>") + "</p>" + (nota ? '<p class="plc__nota">“' + esc(nota) + "”</p>" : "")
+    const fim = o.substituido && !o.respondido ? "" : o.respondido ? '<p class="gm__done">' + (o.respondido === "—" ? "Plano encerrado sem resposta." : o.respondido === true ? "Já respondido." : "Você escolheu: <strong>" + esc(o.respondido) + "</strong>") + "</p>" + (nota ? '<p class="plc__nota">' + (o.respondido === "—" ? esc(frase(nota)) : "“" + esc(nota) + "”") + "</p>" : "")
       : '<label class="plc__rec" for="' + id + '-t">Recado para o Chefe<small>Para pedir mudança, escreva aqui o que mudar.</small></label><textarea class="gask__txt" id="' + id + '-t" data-txt rows="2" maxlength="2000"></textarea>' +
         '<div class="gask__opts" role="group" aria-label="Resposta ao plano">' + acoes.map((a, i) => '<button type="button" data-act="' + esc(a) + '"' + (i ? "" : ' class="is-pri"') + ">" + esc(a) + "</button>").join("") + "</div>";
-    const corpo = custoHtml(p, travado ? undefined : o.restanteUsd) + etapasHtml(p) + contratoHtml(p) + criticaHtml(p) + equipeHtml(p, o, travado);
+    const corpo = '<div class="plc__bl" data-plc-custo>' + custoHtml(p, travado ? undefined : o.restanteUsd) + "</div>" + etapasHtml(p) + contratoHtml(p) + criticaHtml(p) + equipeHtml(p, o, travado);
     return '<section class="gask is-phase plc" aria-labelledby="' + id + '" data-versao="' + v + '"><div class="plc__top"><h4 class="plc__tit" id="' + id + '">' + (travado ? "Plano" : "Este é o plano. Posso começar?") + "</h4>" + selo("versão " + v) + "</div>" +
-      (o.substituido ? aviso("Este plano foi trocado por uma versão mais nova. Responda no cartão mais novo.") : "") +
+      (o.substituido ? aviso("Este plano foi trocado por uma versão mais nova, que está mais abaixo na conversa.") : "") +
       '<p class="plc__res">' + esc(p.resumo) + "</p>" + (travado ? '<details class="plc__det plc__tudo"><summary>' + ico("chevron-down", 12) + "<span>Ver o plano inteiro</span></summary>" + corpo + "</details>" : '<p class="plc__mudo">Nenhum código é gravado antes do seu ok.</p>' + corpo) + fim + "</section>";
   }
   const marcados = (el) => (el ? [...el.querySelectorAll("input[data-especialista]:checked")].map((i) => i.value) : []);
 
-  g.PlanoCard = { html, marcados, ACOES };
+  function saldo(el, p, restante) { const c = el && el.querySelector("[data-plc-custo]"); if (c && p) c.innerHTML = custoHtml(p, restante); }
+
+  g.PlanoCard = { html, marcados, saldo, ACOES };
 })(window);

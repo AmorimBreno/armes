@@ -146,7 +146,7 @@
 @media (prefers-reduced-motion: reduce) { .gc-att img, .gc-att__x { transition: none; } }
 .gc-comp textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; line-height: 1.5; padding: var(--s-1) var(--s-2); min-height: 28px; max-height: 120px; }
 .gc-comp textarea::placeholder { color: var(--ink-3); }
-.gc-row { display: flex; align-items: center; gap: var(--s-2); }
+.gc-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .gc-hint { flex: 1; min-width: 0; font-size: var(--fs-12); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gchat .gc-send { width: 36px; height: 36px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
 .gchat .gc-send:hover { transform: translateY(-1px); }
@@ -181,7 +181,8 @@
 
 /* ── elementos do chat (chat-elements.js) no chat real ── */
 .gm__chefe { margin-bottom: calc(var(--s-1) * -1); }
-.gm-act { flex: none; display: grid; gap: var(--s-4); min-width: 0; }
+/* minmax(0, 1fr): a coluna "auto" cresce até caber o nome de arquivo mais comprido, e o cartão sai da tela estreita */
+.gm-act { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); min-width: 0; }
 .gm-act__crews { display: grid; gap: var(--s-3); }
 .gm-check { flex: none; display: grid; gap: var(--s-3); }
 .gm-act__crews:empty, .gm-act > [data-trail]:empty, .gm-act > [data-files]:empty { display: none; }
@@ -229,7 +230,7 @@
 .gc-tiermenu span { flex: 1; min-width: 0; display: grid; }
 .gc-tiermenu b { font-weight: 600; font-size: var(--fs-14); }
 .gc-tiermenu small { color: var(--ink-3); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gc-row > .gc-send { margin-left: auto; }
+.gc-row > .gc-send { flex: none; margin-left: auto; }
 .gchat .gc-send { border-radius: 50%; }
 /* uma linha só: cada parte fica inteira (sem "Contexto" numa linha e "0,3%" na outra); falta espaço, o que é menos útil sai primeiro */
 .gc-foot { container-type: inline-size; }
@@ -312,7 +313,7 @@
 .gask__rev.is-warn summary { color: var(--st-run-fg); }
 @media (prefers-reduced-motion: reduce) { .gchat .gask__chip, .gask__det summary svg.armes-icon { transition: none; } }
 /* rodada recolhida: o resumo no lugar das frases e ações; aberto, o conteúdo entra com o mesmo respiro */
-.gm-act__body { display: grid; gap: var(--s-1); padding-top: var(--s-2); }
+.gm-act__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding-top: var(--s-2); }
 .gm-act__body[hidden] { display: none; }
 .gm-act__head .ce-trail__sum > span:first-child { color: var(--ink); }
 
@@ -391,7 +392,7 @@
 @media (prefers-reduced-motion: reduce) { .mm-pop { animation: none; } .mm-btn { transition: none; } }
 .gc-modelw[hidden], .gc-tierw[hidden] { display: none; }
 .gchat--nohead .gc-head { display: none; }
-.gc-row > .gc-stop--comp { margin-left: auto; }
+.gc-row > .gc-stop--comp { flex: none; margin-left: auto; }
 .gc-row > .gc-stop--comp:not([hidden]) + .gc-send { margin-left: var(--s-2); }
 .mm-q input:focus-visible { outline: none; }
 .mm-q:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent); }

@@ -153,11 +153,14 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-files__h { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3) var(--s-2); font-size: var(--fs-12); color: var(--ink-2); }
 .ce-files__h b { color: var(--ink); font-weight: 600; }
 .ce-files__h .ce-link { margin-left: auto; }
-.ce-files ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ce-files ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .ce-file { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: 48px; padding: 0 var(--s-3); border-radius: var(--r-control); background: var(--surface); text-align: left; transition: box-shadow var(--dur-2) var(--ease-out); }
 .ce-file:hover { box-shadow: var(--e1); }
 .ce-file img, .ce-file svg { flex: none; }
-.ce-file__p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* falta largura: quem encolhe é a pasta; o nome do arquivo só é cortado se não couber sozinho */
+.ce-file__p { flex: 1; min-width: 0; display: flex; white-space: nowrap; }
+.ce-file__p > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ce-file__p b { flex: none; max-width: 100%; font-weight: inherit; }
 .ce-file__p span { color: var(--ink-3); }
 .ce-diff { display: inline-flex; gap: var(--s-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; font-weight: 600; }
 .ce-diff .is-add { color: var(--st-done-fg); }
