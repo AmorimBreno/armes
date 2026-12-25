@@ -1,0 +1,34 @@
+{
+  "guia_de_redacao": [
+    "A description do guia é cortada em 240 caracteres (src/conversa/skills.ts); a hora de carregar, que vem no fim, se perde.",
+    "write_file e edit_file são recusados em .scratch/ para quem constrói e quem planeja: ali só pelo bash.",
+    "A lista da seção 6 não confere: id de MCP no cabeçalho que o corpo nunca cita; arquivo que o corpo ou o guia mandam gravar fora de escrita; guias do mesmo especialista com números diferentes; receita de prova testada contra um caso com defeito; atalho do Tamanho do pedido que pula o passo do guia; régua cruzada com o pedido pequeno; teto de achados escrito por extenso; pedido que depende de outro especialista; código do guia rodado ou marcado como não rodado.",
+    "O exemplo bom não pode trazer prova já feita ('Conferido no emulador'), que o modelo repete sem ter rodado.",
+    "O especialista só abre os guias do próprio campo guias e as skills externas dele: o que ele precisa tem de estar no guia dele. Citar guia de outra área é só para dizer de quem é o assunto, e não cobre o segundo guia de uma área.",
+    "Quem planeja tem max_turnos 40, mas o designer usa 50 e o produto 60, com motivo.",
+    "Seção 4.4: os ids de MCP certos são os de agentes/mcp/catalogo.yaml (há figma-framelink, magicui e mobile; não há storybook nem maestro).",
+    "Seção 7.1, sobre capturar_tela: guarda o PNG em .scratch/capturas/ e devolve o caminho e o título; usa janela escondida; só alcança a própria origem e https; responde não a confirm(); abre sessão nova a cada chamada; não vê o resto de uma página que rola dentro de um painel.",
+    "Quem sobe o app isola o banco e esvazia as chaves de e-mail e cobrança: localhost não é dado de teste.",
+    "entregar encerra o trabalho: 'entregue X e só então Y' é impossível.",
+    "Padrão de busca vai em bloco de código, porque a barra vertical dentro de tabela precisa de escape.",
+    "A política do bash recusa export e programa fora da pasta do projeto; npx e git pedem permissão.",
+    "A régua precisa dizer a que pedidos se aplica: lida como lista de entrega, faz um pedido pequeno crescer."
+  ],
+  "entre_areas": [
+    "guia-design-verificacao e guia-analise-visual usam 18,5 px em negrito como texto grande; o certo da WCAG, usado nos outros, é 18,66 px (14 pt).",
+    "guia-codigo e guia-testes-refatoracao são do implementador; guia-codigo não está na tabela 2.2.",
+    "modelo-plano-produto.md: a citação do topo tem > no meio das linhas; manda deixar 'a definir' onde o produto manda apagar a seção; e a Verificação do AC-001 começa por 'teste automático...', que lerAceites lê como comando: troque por comando: ou tela:.",
+    "guia-revisao usa cópia do projeto em .scratch/ sem avisar do vitest --exclude \".scratch/**\".",
+    "3d declara o MCP chrome-devtools, mas o para dele no catálogo não inclui 3d.",
+    "Desempenho percebido (página lenta para abrir) não é de nenhum revisor: decida se entra no revisor-fluxo ou no revisor-ui, em uma linha, ou se fica de fora de propósito.",
+    "Como o designer mostra as três direções à pessoa: ele grava HTML em artefatos/ e diz o caminho. Se depender do app, diga em para_o_codigo.",
+    "z.url() do Zod 4 aceita javascript:alert(1): confira se seguranca e api sabem.",
+    "grep -niw com acento aborta no Git Bash: procure nos guias."
+  ],
+  "decididas_pelas_areas": [
+    "Contratos entre especialistas: plano/ux.md (telas T1, frases F1, tabela Nomes); plano/front-end.md e artefatos/telas/tema.css do designer; o design-system copia o bloco de cores; hw/esquematico/pinos.md entre hardware e firmware.",
+    "conferente: defeito real que já existia sai vale: true, com motivo que começa por 'Já existia:'; dúvida sai true com 'Não deu para decidir:'.",
+    "hardware mantém papel: planejador porque um teste antigo confere isso.",
+    "O especialista testes não conserta o produto: deixa o teste com o valor certo marcado como falha esperada e relata."
+  ]
+}
