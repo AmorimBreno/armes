@@ -300,6 +300,8 @@ export type EventoDoPlano =
   | { tipo: "pedir-mudanca" }
   /** entrega de quem desenha */
   | { tipo: "desenho"; agente: string; entregou: boolean }
+  /** quem estava marcado foi desligado, ou ficou sem modelo, depois do ok */
+  | { tipo: "indisponivel"; agente: string }
   /** `passou`: entregue e com o teste dela passando */
   | { tipo: "parte"; id: string; passou: boolean }
   /** testes, contrato, uso real e revisores terminaram; `aCorrigir`: algo volta ao Chefe */
@@ -321,6 +323,7 @@ const CABE: Record<EventoDoPlano["tipo"], { em: readonly EtapaTrabalho[]; nome: 
   "mudou-fora": { em: ["criticar", "aprovar"], nome: "conferência antes do cartão" },
   "pedir-mudanca": { em: ["aprovar"], nome: "pedido de mudança" },
   desenho: { em: ["desenhar"], nome: "entrega de desenho" },
+  indisponivel: { em: ["desenhar", "construir"], nome: "especialista que deixou de atender" },
   parte: { em: ["construir"], nome: "entrega de parte" },
   conferido: { em: ["conferir"], nome: "conferência" },
   corrigido: { em: ["corrigir"], nome: "correção" },
@@ -397,6 +400,17 @@ export function proximaEtapa(t: TrabalhoSalvo, ev: EventoDoPlano): Passo {
       if (!desenhistas(t).some((e) => e.id === ev.agente)) return erro(`${ev.agente} não está entre quem desenha neste plano`);
       const muda = ev.entregou ? { desenhos: [...new Set([...a.desenhos, ev.agente])] } : { falhas: [...a.falhas, ev.agente] };
       return vai(desenhosQueFaltam(t, { ...a, ...muda }).length ? "desenhar" : "construir", muda);
+    }
+    case "indisponivel": {
+      // esperar por quem não atende mais prenderia o trabalho, também depois de Continuar
+      if (desenhosQueFaltam(t, a).some((e) => e.id === ev.agente)) {
+        const falhas = [...a.falhas, ...Array<string>(TETOS.falhasParaDesligar).fill(ev.agente)];
+        return vai(desenhosQueFaltam(t, { ...a, falhas }).length ? "desenhar" : "construir", { falhas });
+      }
+      const dele = partesQueFaltam(t, a).filter((p) => p.autor === ev.agente);
+      if (t.etapa !== "construir" || !dele.length) return erro(`${ev.agente} não tem o que entregar agora`);
+      const passo = vai("construir");
+      return passo.ok ? { ...passo, trabalho: { ...passo.trabalho, plano: { ...t.plano!, partes: t.plano!.partes.map((p) => (dele.includes(p) ? { ...p, autor: CHEFE } : p)) } } } : passo;
     }
     case "parte": {
       const parte = t.plano?.partes.find((p) => p.id === ev.id);
@@ -592,6 +606,9 @@ export function pedidoDeParte(t: TrabalhoSalvo, e: EspecialistaInstalado, tarefa
   const a = andamentoDe(t);
   const ajuda = () => {
     const gravaEm = e.escrita.length ? emComum(areasPara(t, e.id), e.escrita) : undefined;
+    // sem corte valeriam as áreas dele inteiras, e com elas a parte do marco que ainda não abriu
+    const espera = gravaEm ? undefined : t.plano?.partes.find((p) => p.autor === e.id && p.marco > a.marco);
+    if (espera) return { erro: `${e.nome} só tem a parte ${espera.id}, do marco ${espera.marco}, e este é o marco ${a.marco}` };
     return { partes: [], ...(gravaEm ? { gravaEm } : {}), reforco: false };
   };
   if (t.etapa !== "construir") return ajuda();

@@ -11,6 +11,7 @@ import { especialistaIndisponivel } from "./ferramentas.js";
 import { jaVale, marcoQueVale } from "./contrato.js";
 import { TOOL_DECIDIR_ACHADO, TOOL_RELATAR_REVISAO, TOOL_RESPONDER_REVISAO } from "./ferramentas/descricoes.js";
 import { arquivosDoDiff, SEM_TESTES } from "./sinais.js";
+import { PAROU_MES } from "./trabalho.js";
 import {
   clip,
   type AchadoRevisao,
@@ -379,6 +380,10 @@ export const precisaSegundaPassada = (r: ResultadoRevisao): boolean => r.passada
  */
 export const faltaReler = (revisoes: readonly ResultadoRevisao[], o: { todas?: boolean } = {}): boolean =>
   revisoes.some((r, i) => (o.todas ? r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id)) : precisaSegundaPassada(r)) && !relidaDepois(revisoes, i));
+
+const SEM_SALDO = "o limite de gasto do mês";
+/** Quem ia revisar ou decidir não leu porque o mês não cobre: com saldo, ele ainda pode ler. */
+export const foiPorSaldo = (motivo: string | undefined): boolean => motivo === PAROU_MES || !!motivo?.startsWith(SEM_SALDO);
 
 /** Graves que o Chefe recusou e ninguém desempatou. */
 export const semDesempate = (revisoes: readonly ResultadoRevisao[]): AchadoRevisao[] =>
@@ -781,7 +786,7 @@ export class Revisao {
 
   private porQueParou(r: Delegado, nome: string, faria: "relatar" | "decidir"): string {
     const oque = faria === "relatar" ? "a revisão" : "a decisão";
-    const parou = { usuario: `você parou antes de ${oque} terminar`, turnos: `o ${nome} usou todos os passos e não ${faria === "relatar" ? "relatou" : "decidiu"}`, tempo: `o tempo deste nível acabou antes de ${oque} terminar`, mes: r.id ? `o limite de gasto do mês acabou no meio d${oque}` : `o limite de gasto do mês não cobre ${oque}` };
+    const parou = { usuario: `você parou antes de ${oque} terminar`, turnos: `o ${nome} usou todos os passos e não ${faria === "relatar" ? "relatou" : "decidiu"}`, tempo: `o tempo deste nível acabou antes de ${oque} terminar`, mes: r.id ? `${SEM_SALDO} acabou no meio d${oque}` : `${SEM_SALDO} não cobre ${oque}` };
     if (r.parou) return parou[r.parou];
     return r.semReserva ? `o modelo de um dos revisores caiu, e o de reserva não entrou porque é do fabricante do outro` : `o ${nome} não conseguiu terminar`;
   }

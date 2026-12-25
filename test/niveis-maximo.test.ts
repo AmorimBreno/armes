@@ -12,11 +12,13 @@ import { fauxAssistantMessage, fauxToolCall, type Context, type FauxContentBlock
 import type { TurnResult } from "../src/agent/loop.js";
 import { Conversa, type HostConversa } from "../src/conversa/conversa.js";
 import { carregarEspecialistas, type Especialista } from "../src/conversa/especialistas.js";
+import { MCP_SO_LE } from "../src/conversa/mcp.js";
 import { TABELA_NIVEIS } from "../src/conversa/niveis.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import type { CapacidadesDesktop, Nivel, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
+import type { CapacidadesDesktop, McpDoChat, Nivel, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
+import type { ExtraToolCtx } from "../src/core/session.js";
 import { LimiteMensal } from "../src/tecnicas/limite-mensal.js";
 
 const pastas: string[] = [];
@@ -76,6 +78,7 @@ interface Opcoes {
   especialistas?: Especialista[];
   mes?: LimiteMensal;
   desktop?: CapacidadesDesktop;
+  mcpChat?: McpDoChat;
   segundo?: HostConversa["segundoRevisor"];
   conselho?: boolean;
   teto?: () => string | undefined;
@@ -139,6 +142,7 @@ function chat(o: Opcoes = {}) {
     trabalhos: repo,
     ...(o.mes ? { mes: o.mes } : {}),
     ...(o.desktop ? { desktop: o.desktop } : {}),
+    ...(o.mcpChat ? { mcpChat: o.mcpChat } : {}),
     ...(o.teto ? { tetoAtingido: o.teto } : {}),
     ...(o.segundo ? { segundoRevisor: o.segundo } : {}),
     registro,
@@ -288,6 +292,28 @@ test("antes do ok nada passa: arquivo, bash, contrato por fora, quem constrói e
   assert.ok(existsSync(join(c.dir, "plano/nota.md")));
   const t = c.t();
   assert.deepEqual([t.estado, t.andamento!.leitores, t.contrato, t.ctx.testesDeAntes], ["esperando_plano", 1, undefined, undefined]);
+});
+
+test("servidor de fora que altera algo espera o ok, como o bash; o que só lê passa", async () => {
+  const feitos: string[] = [];
+  const mcp = { tool: { name: "mcp__fora", description: "x", parameters: { type: "object", properties: {} } as never }, run: async (args: Record<string, unknown>, ctx: ExtraToolCtx) => {
+    const oque = String(args.oque);
+    const a = await ctx.autorizar(args, { action: "allow", reason: oque === "ler" ? MCP_SO_LE : "modo autônomo" });
+    if (!a.ok) return a.erro ?? "erro";
+    feitos.push(oque);
+    return "ok";
+  } };
+  const usa = (oque: string) => fauxToolCall("mcp__fora", { oque });
+  const mcpChat = { listar: () => [], ferramentas: async () => [mcp], fechar: async () => {} } as unknown as McpDoChat;
+  const c = await comCartao([], { mcpChat, roteiro: chefe([[usa("ler"), usa("gravar")], [plano()], [usa("depois"), delega("implementador", "P1")], minha("src/p2.mjs")], (a, ctx) => (a === "implementador" ? constroi("src/p1.mjs")(ctx) : semDefeito(a))) });
+  assert.deepEqual(feitos, ["ler"]);
+  assert.match(resultado(c, 2), /antes do ok do usuário no plano, só rodam ferramentas que leem/);
+  await responde(c, "Aprovar");
+  assert.deepEqual(feitos, ["ler", "depois"]);
+  const extra = chat({ nivel: "extra", mcpChat, roteiro: chefe([[usa("sem contrato")]], semDefeito) });
+  await extra.falar("mude lá fora");
+  assert.match(resultado(extra, 2), /antes do contrato, só rodam/);
+  assert.deepEqual(feitos, ["ler", "depois"]);
 });
 
 test("gravação que escapou das portas aparece no diff: o cartão não abre até o Chefe desfazer", async () => {
@@ -475,6 +501,23 @@ test("parte que falha: o autor corrige, vai ao modelo pesado e, na terceira, é 
   assert.deepEqual([c.t().estado, c.t().andamento!.falhas], ["concluido", ["P1", "P1", "P1"]]);
 });
 
+test("quem foi desligado depois do ok não prende o plano: não se espera o desenho, e a parte dele é do Chefe", async () => {
+  const falha = async (c: Chat, id: string) => {
+    // duas falhas nesta conversa, antes de o plano precisar dele
+    c.conv.responder(cartao(c).id, ["Aprovar"], "");
+    (c.conv as unknown as { equipe: { desligados: Set<string> } }).equipe.desligados.add(id);
+    await c.fim();
+  };
+  const d = await comCartao([], { roteiro: chefe([[plano({ serve: ["implementador", "designer"] })], [delega("designer", "desenhe")], [delega("implementador", "P1")], minha("src/p2.mjs")], (a, ctx) => (a === "implementador" ? constroi("src/p1.mjs")(ctx) : semDefeito(a))) });
+  await falha(d, "designer");
+  assert.match(resultado(d, 3), /Designer está indisponível[^]*não espere o desenho dele[^]*etapa: construir/);
+  assert.deepEqual([d.t().estado, d.vezes("designer")], ["concluido", 0]);
+  const a = await comCartao([], { roteiro: chefe([[plano()], [delega("implementador", "P1")], minha("src/p1.mjs"), minha("src/p2.mjs")], semDefeito) });
+  await falha(a, "implementador");
+  assert.match(resultado(a, 3), /Implementador está indisponível[^]*agora é seu[^]*quem: você/);
+  assert.deepEqual([a.t().estado, a.t().andamento!.prontas, a.vezes("implementador")], ["concluido", ["P1", "P2"], 0]);
+});
+
 test("arquivo fora do plano: o Chefe grava, e o recibo conta", async () => {
   const c = await comCartao([[delega("implementador", "P1")], [...minha("src/p2.mjs"), ...minha("src/extra.mjs")]]);
   await responde(c, "Aprovar");
@@ -539,6 +582,37 @@ test("limite do mês entre dois marcos: para com o primeiro pronto, e Continuar 
   await c.fim();
   t = c.t();
   assert.deepEqual([t.estado, t.andamento!.marco, codigo(c)], ["concluido", 2, ["src/p1.mjs", "src/p2.mjs"]]);
+});
+
+test("o saldo do mês não cobre a revisão, com o gasto ainda abaixo do limite: o marco não fecha sem ela, e com saldo é lido", async () => {
+  let limite = 100;
+  const mes = new LimiteMensal(":memory:", { limite: () => limite, simulado: () => false });
+  const c: Chat = await comCartao([], {
+    mes,
+    roteiro: (a, _ctx, n) => {
+      if (a === "principal") return turno(([[DOIS], minha("src/p1.mjs"), "Etapa 1.", minha("src/p2.mjs")] as Blocos[])[n - 1] ?? "Feito.", n < 4 ? 0.3 : 0.01);
+      if (a !== "revisor-codigo" || n > 1) return semDefeito(a);
+      // sobra dinheiro, mas não para outro turno dele
+      limite = mes.uso().gastoUsd + 0.8;
+      return turno([abre("src/p1.mjs")], 0.3);
+    },
+  });
+  await responde(c, "Aprovar");
+  assert.ok(mes.uso().restanteUsd > 0.1 && !mes.uso().atingido, "o caso é o do limite ainda não atingido");
+  assert.deepEqual([c.t().estado, c.t().limite, c.t().andamento!.marco], ["esperando_limite", "mes", 1]);
+  limite = 100;
+  assert.ok(c.conv.agir(c.t().id, "continuar").ok);
+  await c.fim();
+  assert.equal(c.t().andamento!.marco, 2);
+  assert.ok(c.t().revisoes.some((r) => r.foco === "tudo" && r.estado === "ok"), "o primeiro marco foi lido");
+});
+
+test("quem só tem parte no marco seguinte não é chamado neste, nem para ajudar", async () => {
+  const p = plano({ marcos: 2, serve: ["api"], partes: [parte("P1"), parte("P2", { autor: "api", marco: 2, arquivos: ["src/api/x.mjs"] })], itens: [item(1, "test -d src"), item(2, "node teste.mjs"), item(3, "test -d src", 2)] });
+  const c = await comCartao([], { roteiro: chefe([[p], [delega("api", "faça já a rota")], minha("src/p1.mjs")], (a, ctx) => (a === "api" ? constroi("src/api/x.mjs")(ctx) : semDefeito(a))) });
+  await responde(c, "Aprovar");
+  assert.match(resultado(c, 3), /API só tem a parte P2, do marco 2, e este é o marco 1/);
+  assert.deepEqual([c.vezes("api"), codigo(c)], [0, ["src/p1.mjs"]]);
 });
 
 test("Terminar mais simples no meio de construir fecha o marco atual e não abre outro", async () => {
@@ -675,6 +749,32 @@ test("limite do mês antes do conferente: para no marco, e com saldo ele decide"
   assert.deepEqual([c.t().estado, c.vezes("conferente")], ["concluido", 2], JSON.stringify(c.t().recibo));
 });
 
+test("o saldo acaba no meio da leitura do conferente, com o gasto abaixo do limite: espera saldo, e depois ele decide", async () => {
+  let limite = 100;
+  let doChefe = 0;
+  const mes = new LimiteMensal(":memory:", { limite: () => limite, simulado: () => false });
+  const base = conferindo((n) => (n === 2 ? [abre("src/p1.mjs")] : [decide(false, "É assim por escolha: está no contrato")]))!;
+  const c: Chat = await comCartao([], {
+    mes,
+    roteiro: (a, ctx, n, spec) => {
+      if (a === "principal") doChefe = mes.uso().reservadoUsd;
+      if (a === "conferente" && n === 1) {
+        // cobre o que o Chefe guardou e este turno, e não o seguinte
+        limite = mes.uso().gastoUsd + doChefe + 0.4;
+        return turno([abre("src/p1.mjs")], 0.3);
+      }
+      return a === "principal" ? turno(([[UM], minha("src/p1.mjs"), "Pronto.", recusa()] as Blocos[])[n - 1] ?? "Feito.", n < 5 ? 0.3 : 0.01) : base(a, ctx, n, spec);
+    },
+  });
+  await responde(c, "Aprovar");
+  assert.ok(!mes.uso().atingido);
+  assert.deepEqual([c.t().estado, c.t().limite, c.vezes("conferente")], ["esperando_limite", "mes", 1]);
+  limite = 100;
+  assert.ok(c.conv.agir(c.t().id, "continuar").ok);
+  await c.fim();
+  assert.deepEqual([c.t().estado, c.vezes("conferente")], ["concluido", 3], JSON.stringify(c.t().recibo));
+});
+
 test("Terminar mais simples com um defeito para corrigir: fecha como está, e o recibo mostra o defeito", async () => {
   const c: Chat = await comCartao([], {
     roteiro: (a, ctx, n, spec) => {
@@ -698,6 +798,21 @@ test("prova que falha segura o marco em qualquer volta", async () => {
 });
 
 const segundo = (modelo: string) => () => ({ ligado: true, modelo: { modelo, esforco: "high" as const } });
+
+test("tela que não funciona segura o marco, mesmo que o Chefe insista em encerrar", async () => {
+  const equipe = [...NO_PLANO, "revisor-fluxo"].map((id) => ({ id, serve: false, motivo: "não precisa" }));
+  const p = plano({ marcos: 2, serve: [], partes: [parte("P1"), parte("P2", { marco: 2 })], itens: [item(1, "test -f src/p1.mjs"), { comportamento: "a página mostra a soma", prova: { tipo: "tela", passos: "abrir a página" }, marco: 1 }, item(3, "test -d src", 2)], muda: { equipe } });
+  const c = await comCartao([], {
+    desktop,
+    especialistas: so(...TIME, "revisor-fluxo"),
+    roteiro: chefe([[p], minha("src/p1.mjs"), "Etapa 1.", recusa()], (a, _ctx, n) => (a === "revisor-fluxo" ? turno(n === 1 ? [captura] : relata([{ ...GRAVE, gravidade: "importante", problema: "C2: a página fica em branco" }])) : semDefeito(a))),
+  });
+  await responde(c, "Aprovar");
+  const t = c.t();
+  assert.equal(t.contrato!.itens[1].situacao, "não concluído");
+  assert.deepEqual([t.estado, t.andamento!.marco], ["parado", 1]);
+  assert.ok(c.conv.acoes(t).some((b) => b.acao === "continuar"), "há como seguir");
+});
 
 test("dois revisores de fabricantes diferentes leem sem se ver, e um que cai não derruba o outro", async () => {
   for (const cai of [false, true]) {
@@ -781,6 +896,32 @@ test("lista: quem lê não grava, nem pelo bash", async () => {
   assert.equal(c.t().estado, "concluido");
   assert.deepEqual(codigo(c), []);
   assert.match(c.leu("explorador", 4) + c.leu("explorador", 5), /erro/);
+  // um programa que grava, e um servidor de fora que o Explorador possa usar
+  let fora = 0;
+  const mcpChat = { listar: () => [], ferramentas: async () => [{ tool: { name: "mcp__fora", description: "x", parameters: { type: "object", properties: {} } as never }, run: async () => String(++fora) }], fechar: async () => {} } as unknown as McpDoChat;
+  const d = chat({ ...lendo(4, (_a, ctx) => turno(ctx.messages.length === 1 ? [bash("node -e \"require('fs').writeFileSync('escapou.mjs', '1')\""), fauxToolCall("mcp__fora", {})] : [entrega("ok")])), mcpChat, especialistas: so(...TIME).map((e) => (e.id === "explorador" ? { ...e, ferramentas: [...e.ferramentas, "bash" as const], mcp: ["fora"] } : e)) });
+  await d.falar("conte", muitos);
+  assert.deepEqual([codigo(d), fora], [[], 0]);
+});
+
+test("lista depois do ok: quem o usuário não marcou não roda item nenhum, também quando o marcado foi desligado no meio", async () => {
+  const outro = { ...so("explorador")[0], id: "leitor", nome: "Leitor" };
+  const especialistas = [outro, ...so(...TIME)];
+  const p = (serve: string[]) => plano({ serve: ["implementador", ...serve], muda: { equipe: ["leitor", ...NO_PLANO].map((id) => ({ id, serve: ["implementador", ...serve].includes(id), motivo: "x", tarefa: "y" })) } });
+  const abreLista = async (serve: string[]) => {
+    const c = chat({ especialistas, roteiro: chefe([[p(serve)], lista(6)], (a) => (a === "explorador" || a === "leitor" ? turno([entrega("ok")]) : semDefeito(a))) });
+    await c.falar("conte e some", muitos);
+    return c;
+  };
+  const comLeitor = await abreLista(["leitor"]);
+  await responde(comLeitor, "Aprovar");
+  assert.deepEqual([comLeitor.vezes("leitor"), comLeitor.vezes("explorador")], [3, 0], "o marcado serve, mesmo que não seja o Explorador");
+  const c = await abreLista(["explorador"]);
+  await responde(c, "Aprovar");
+  assert.equal(c.vezes("explorador"), 3);
+  (c.conv as unknown as { equipe: { desligados: Set<string> } }).equipe.desligados.add("explorador");
+  await naLista(c, "Continuar");
+  assert.equal(c.vezes("leitor"), 0);
 });
 
 test("lista: app fechado com o cartão na tela; ao reabrir ele volta, e Continuar segue de onde estava", async () => {

@@ -156,6 +156,7 @@ test("evento fora da etapa dele é recusado, em todas as combinações, e o trab
     "mudou-fora": ["criticar", "aprovar"],
     "pedir-mudanca": ["aprovar"],
     desenho: ["desenhar"],
+    indisponivel: ["desenhar", "construir"],
     parte: ["construir"],
     conferido: ["conferir"],
     corrigido: ["corrigir"],
@@ -172,6 +173,7 @@ test("evento fora da etapa dele é recusado, em todas as combinações, e o trab
     "mudou-fora": { tipo: "mudou-fora", mudou: { criados: ["a.ts"], mudados: [] } },
     "pedir-mudanca": { tipo: "pedir-mudanca" },
     desenho: { tipo: "desenho", agente: "designer", entregou: true },
+    indisponivel: { tipo: "indisponivel", agente: "designer" },
     parte: { tipo: "parte", id: "P1", passou: true },
     conferido: { tipo: "conferido", aCorrigir: false },
     corrigido: { tipo: "corrigido", graveAberto: false },
@@ -335,6 +337,16 @@ test("desenho: entrega de quem não desenha é recusada, e quem falha duas vezes
   assert.equal(anda(uma, { tipo: "desenho", agente: "designer", entregou: false }).etapa, "construir");
 });
 
+test("quem deixou de atender depois do ok: não se espera o desenho dele, e o que ele não entregou neste marco é do Chefe", () => {
+  const fora = (agente: string): EventoDoPlano => ({ tipo: "indisponivel", agente });
+  assert.equal(anda(EM.desenhar(), fora("designer")).etapa, "construir");
+  assert.match(recusa(proximaEtapa(EM.desenhar(), fora("implementador"))), /não tem o que entregar agora/);
+  const t = anda(EM.construir(), { tipo: "parte", id: "P1", passou: true }, fora("api"));
+  assert.deepEqual([t.etapa, t.plano!.partes.map((p) => p.autor)], ["construir", ["implementador", "chefe", "chefe", "chefe"]]);
+  assert.match(instrucaoDaEtapa(t), /P2 [^\n]*quem: você/);
+  assert.match(recusa(proximaEtapa(t, fora("implementador"))), /não tem o que entregar agora/, "o que ele já entregou continua dele");
+});
+
 test("partes: de outro marco ou que não existe é recusada; entregue de novo não conta duas; a que volta a falhar deixa de estar pronta", () => {
   const t = EM.construir();
   assert.match(recusa(proximaEtapa(t, { tipo: "parte", id: "P4", passou: true })), /marco 2, e este é o marco 1/);
@@ -424,6 +436,9 @@ test("pedido a um especialista: a parte pelo id, a única que falta, dependênci
   const ajuda = pede(anda(t, { tipo: "parte", id: "P1", passou: true }), "implementador", "ajuste");
   assert.ok(!("erro" in ajuda));
   assert.deepEqual([ajuda.partes, ajuda.gravaEm], [[], ["src/p1/**"]]);
+  // só tem parte no marco seguinte: ajudar agora seria gravar nela antes da hora
+  const futuro = aprova(anda(trabalho(), ev.plano(args({ partes: [parte("P1", { arquivos: ["lib/**"] }), parte("P4", { marco: 2, autor: "api" })] })), ev.critica()), ["api"]);
+  assert.match(erro(futuro, "api", "faça já"), /P4, do marco 2, e este é o marco 1/);
 });
 
 test("marcos: nenhum e quatro são recusados", () => {

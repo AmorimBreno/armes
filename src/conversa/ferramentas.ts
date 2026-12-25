@@ -8,6 +8,7 @@ import { Workspace } from "../agent/tools.js";
 import type { ExtraTool } from "../core/session.js";
 import type { PapelBancada } from "../workbench/bancada.js";
 import type { Cartoes, OpcoesWorkspace } from "./cartoes.js";
+import { antesDoOk } from "./condutor.js";
 import { bashSoLe } from "./conferencia.js";
 import { FERRAMENTAS_ESPECIALISTA, type Especialista, type FerramentaEspecialista } from "./especialistas.js";
 import { comQuebraDoArquivo, ferramentasDeArquivo } from "./ferramentas/arquivos.js";
@@ -15,6 +16,7 @@ import { TOOL_BASH, TOOL_EDIT_FILE, TOOL_LIST_DIR, TOOL_USAR_SKILL, TOOL_WRITE_F
 import { ferramentaProcesso, Processos, rodarEmSegundoPlano } from "./ferramentas/processos.js";
 import { ferramentasDaTela } from "./ferramentas/tela.js";
 import { ferramentasDaWeb } from "./ferramentas/web.js";
+import { MCP_SO_LE } from "./mcp.js";
 import type { ConjuntoDeFerramentas, CtxFerramenta, FeitoPeloAgente, FerramentaDaConversa, HostConversa, MsgCtx } from "./tipos.js";
 
 export { TOOL_PERGUNTAR, TOOL_TAREFAS } from "./ferramentas/descricoes.js";
@@ -109,6 +111,12 @@ const rodou = (saida: string) => /\[exit -?\d+\]\s*$/.test(saida);
 
 const doWorkspace = (tool: Tool): FerramentaDaConversa => ({ tool, run: (a, x) => x.ws.execAsync(tool.name, a, x.signal ? { signal: x.signal } : {}) });
 
+/** O que o usuário ainda não viu ou aprovou, e sem o que nada é gravado neste nível. */
+function faltaCombinar({ regras, trabalho }: MsgCtx): string | undefined {
+  if (regras?.plano) return trabalho && antesDoOk(trabalho) ? "do ok do usuário no plano" : undefined;
+  return regras?.contrato && !trabalho?.contrato ? "do contrato" : undefined;
+}
+
 /** Ferramentas de um agente: monta a lista e executa todas, também as próprias de quem chama. Uma por conversa. */
 export class CaixaDeFerramentas {
   private abertos?: Processos;
@@ -144,7 +152,7 @@ export class CaixaDeFerramentas {
       const f = porNome.get(c.name);
       if (!f) {
         const x = mcp.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, o.esp));
-        return x ? this.rodarExtra(x, c, o.ws, o.quem, sig) : undefined;
+        return x ? this.rodarExtra(x, c, o, sig) : undefined;
       }
       const modelo = typeof o.modelo === "function" ? o.modelo() : o.modelo;
       const x: CtxFerramenta = { dir: this.h.dir(), ws: o.ws, ...(sig ? { signal: sig } : {}), quem: o.quem, modo: this.h.modoPermissao(), dominios, veImagem: this.h.veImagem?.(modelo) ?? true };
@@ -240,13 +248,16 @@ export class CaixaDeFerramentas {
     return esp ? todas.filter((x) => esp.mcp.some((id) => x.tool.name === `mcp__${id}` || x.tool.name.startsWith(`mcp__${id}__`))) : todas;
   }
 
-  private async rodarExtra(x: ExtraTool, c: ToolCall, ws: Workspace, quem: string, sig?: AbortSignal): Promise<string | ToolOutput> {
+  private async rodarExtra(x: ExtraTool, c: ToolCall, { ctx, ws, quem }: { ctx: MsgCtx; ws: Workspace; quem: string }, sig?: AbortSignal): Promise<string | ToolOutput> {
     try {
       return await x.run((c.arguments ?? {}) as Record<string, unknown>, {
         ...(sig ? { signal: sig } : {}),
         agent: quem,
         permissionMode: this.h.modoPermissao(),
         autorizar: async (a, d) => {
+          // a mesma porta do bash: servidor de fora também grava, e o que ele muda pode nem estar na pasta
+          const falta = d.reason === MCP_SO_LE ? undefined : faltaCombinar(ctx);
+          if (falta) return { ok: false, humano: false, erro: `erro: antes ${falta}, só rodam ferramentas que leem` };
           const r = await ws.autorizar(c.name, a, d, sig);
           return { ok: r.ok, humano: r.by === "human", ...(r.erro ? { erro: r.erro } : {}) };
         },

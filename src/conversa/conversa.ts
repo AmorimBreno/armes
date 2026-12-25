@@ -43,7 +43,7 @@ import { ferramentaPedirMcp } from "./mcp.js";
 import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { comRevisao, montarRecibo, textoDoRecibo } from "./recibo.js";
-import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
+import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, foiPorSaldo, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
 import { lerLista, Ultracode, type RodarItem } from "./ultracode.js";
@@ -1674,10 +1674,7 @@ export class Conversa {
         if (t.ultracode) return "erro: este trabalho já teve a lista dele. Siga com o resultado que chegou";
         const lista = lerLista(a);
         if ("faltou" in lista) return `erro: lista recusada. Falta: ${lista.faltou.join("; ")}. Corrija e mande de novo, ou siga como de costume.`;
-        const leitor = this.leitorDaLista();
-        if (!leitor) return "erro: não há, nesta instalação, um especialista que só leia para rodar a lista. Siga como de costume";
-        const marcados = t.plano?.aprovacao?.marcados;
-        if (marcados && !marcados.includes(leitor)) return `erro: o usuário não marcou ${leitor} no plano, e é ele quem roda a lista. Siga sem ela`;
+        if (!this.leitorDaLista(t)) return t.plano?.aprovacao ? "erro: o usuário não marcou no plano quem possa rodar a lista. Siga sem ela" : "erro: não há, nesta instalação, um especialista que só leia para rodar a lista. Siga como de costume";
         t.ultracode = lista;
         const texto = await this.rodarLista(x);
         if (texto !== undefined) return texto;
@@ -1686,9 +1683,10 @@ export class Conversa {
     };
   }
 
-  /** O Explorador, ou outro que só leia: quem tem onde gravar não entra, mesmo que a pessoa tenha trocado o arquivo dele. */
-  private leitorDaLista(): string | undefined {
-    const servem = this.h.especialistas().filter((e) => grupoPadrao(e) === "ler" && !e.escrita.length && !e.conversaDireta && !this.equipe.desligados.has(e.id) && !especialistaIndisponivel(this.h, e));
+  /** O Explorador, ou outro que só leia: quem tem onde gravar não entra, mesmo que a pessoa tenha trocado o arquivo dele. Com plano aprovado, só os marcados. */
+  private leitorDaLista(t: TrabalhoSalvo): string | undefined {
+    const marcados = t.plano?.aprovacao?.marcados;
+    const servem = this.h.especialistas().filter((e) => (!marcados || marcados.includes(e.id)) && grupoPadrao(e) === "ler" && !e.escrita.length && !e.conversaDireta && !this.equipe.desligados.has(e.id) && !especialistaIndisponivel(this.h, e));
     return (servem.find((e) => e.id === "explorador") ?? servem[0])?.id;
   }
 
@@ -1722,7 +1720,7 @@ export class Conversa {
   }
 
   private async rodarItem(x: Execucao, item: Parameters<RodarItem>[0], o: Parameters<RodarItem>[1]): ReturnType<RodarItem> {
-    const agente = this.leitorDaLista();
+    const agente = this.leitorDaLista(x.t);
     if (!agente) throw new Error("não há especialista que só leia para rodar a lista");
     const falta = this.semVerba();
     if (falta && !falta.mes) {
@@ -1912,8 +1910,13 @@ export class Conversa {
     // fora do Máximo, ou nome que não existe: a delegação responde
     if (!e) return (await this.delegacao.executar(a, ctx, signal)).texto;
     const pode = podeDelegar(t, e);
-    if (!pode.ok) return `erro: ${pode.motivo}`;
     const { etapa } = t;
+    if (!pode.ok) {
+      const trabalhando = t.plano?.partes.some((p) => p.autor === e.id && x.partes.has(p.id));
+      if (!e.indisponivel || trabalhando || this.passo(x, { tipo: "indisponivel", agente: e.id })) return `erro: ${pode.motivo}`;
+      this.avisarEtapa(x);
+      return `erro: ${pode.motivo}. O plano segue sem ele: ${etapa === "construir" ? "o que era dele agora é seu" : "não espere o desenho dele"}`;
+    }
     if (etapa === "construir") await this.partesDoChefe(x);
     const depoisDoOk = etapa === "construir" || etapa === "corrigir";
     const p = depoisDoOk ? pedidoDeParte(t, e, String(a.tarefa ?? "")) : { partes: [], reforco: false };
@@ -2003,6 +2006,7 @@ export class Conversa {
   private async fecharMarco(x: Execucao, patch: string | undefined, testes: ResultadoDeTeste[] | undefined, antes?: string): Promise<string | null> {
     const { t, ctx, signal } = x;
     const primeira = !this.jaLida(t);
+    const jaFeitas = t.revisoes.length;
     const confirmados = await this.desempatar(x, patch);
     if (signal.aborted) return null;
     // o que foi confirmado se corrige antes de pagar a releitura
@@ -2025,7 +2029,9 @@ export class Conversa {
       return volta;
     }
     const naoLeram = !this.jaLida(t) && !!ctx.semRevisao && ctx.semRevisao !== SEM_VERBA_PARA_REVISAR;
-    const falta = graves || naoLeram ? this.semVerba() : undefined;
+    // a reserva impede o gasto de chegar ao limite: quem leria pode não caber no mês com ele ainda abaixo
+    const porSaldo = [x.semDecisao, ...(naoLeram ? [ctx.semRevisao] : []), ...t.revisoes.slice(jaFeitas).filter((r) => r.foco === "correcao").map((r) => r.motivo)].some(foiPorSaldo);
+    const falta = graves || naoLeram ? (this.semVerba() ?? (porSaldo ? { motivo: PAROU_MES, mes: true } : undefined)) : undefined;
     if (falta) {
       // com saldo, o marco continua daqui, em vez de fechar sem quem o lesse
       x.parada = falta.mes ? { parou: "mes", motivo: PAROU_MES } : { parou: "outro", motivo: falta.motivo };

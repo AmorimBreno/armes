@@ -480,7 +480,7 @@ export class McpProjeto implements McpDoChat {
     const pedido = { servidor: s.id, ferramenta: f.nome, command: `${s.nome}, ${f.nome} ${JSON.stringify(args)}` };
     const soLe = f.soLeitura && !s.gravaCom.some((a) => args[a] != null);
     const livre = soLe || ctx.permissionMode === "autonomous";
-    const a = await ctx.autorizar(pedido, livre ? { action: "allow", reason: soLe ? "ferramenta MCP só de leitura" : "modo autônomo" } : { action: "ask", reason: `ferramenta de fora (${s.nome}) que pode alterar algo` });
+    const a = await ctx.autorizar(pedido, livre ? { action: "allow", reason: soLe ? MCP_SO_LE : "modo autônomo" } : { action: "ask", reason: `ferramenta de fora (${s.nome}) que pode alterar algo` });
     if (!a.ok) return a.erro ?? "erro: recusado";
     // entre a montagem da lista, o cartão e agora o usuário pode ter desligado, ou aprovado outra versão dela
     if (!this.liberada(s.id, f)) return `erro: ${s.nome} foi desligado, ou esta ferramenta deixou de estar liberada`;
@@ -508,6 +508,9 @@ function esquemaAceito(e: unknown): Record<string, unknown> {
   const { $schema: _, ...resto } = e;
   return { ...resto, type: "object", properties: objeto(e.properties) ? e.properties : {} };
 }
+
+/** O motivo com que uma ferramenta que só lê pede para rodar. Antes do combinado, é o único que passa. */
+export const MCP_SO_LE = "ferramenta MCP só de leitura";
 
 // ---------------------------------------------------------------- pedir_mcp
 
