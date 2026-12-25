@@ -1,36 +1,79 @@
 ---
 name: guia-infraestrutura-minima
-description: Como escolher o menor nível de infraestrutura que resolve a v1 do produto.
+description: Como escolher o menor nível de infraestrutura que resolve a primeira versão. Carregue antes de decidir se o produto precisa de servidor, contas ou banco.
 ---
-# Guia de infraestrutura do produto (bancada Produto — DESC-16b)
+# A menor infraestrutura que resolve
 
-Escolha sempre o menor nível de infraestrutura que resolve a v1 do produto. Subir de nível depois é possível; descer depois custa caro.
-Assim que o usuário confirmar o nível (ou quando a escolha ficar clara na F3), chame `definir_infraestrutura` com `nivel`, `por_que` e `bancadas_necessarias`. Bancadas desnecessárias saem do caminho automático e ficam marcadas como não aplicáveis.
+Cobre a escolha entre app local, servidor simples e serviço para muita gente. Não cobre como publicar nem como operar,
+que é do `guia-infra`.
 
-## Nível 1 — Local (uma pessoa)
-**Para**: ferramentas pessoais, utilitários, leitores e editores de arquivos do próprio usuário.
-- Sem servidor e sem contas. Roda no navegador, desktop ou aparelho local.
-- Dados locais (IndexedDB/OPFS, SQLite ou arquivos locais). Exportar/importar é o backup.
-- Bancadas técnicas necessárias: geralmente apenas `front-end` (ou bancadas de hardware, se for projeto físico).
+Escolha o menor nível que atende a primeira versão. Subir depois é possível. Descer custa caro: já há contas, dados e
+gente dependendo.
 
-## Nível 2 — Pequena equipe (algumas pessoas, com contas)
-**Para**: ferramentas internas, pequenos times, clientes de um negócio.
-- Login simples e papéis básicos (admin, membro).
-- API REST + banco gerenciado; anexos em armazenamento de objetos.
-- Bancadas técnicas necessárias: `front-end`, `api`, `banco-de-dados` (e `publicacao` se houver mobile).
+## Qual caminho
+Pare na primeira linha que servir.
 
-## Nível 3 — Multiusuário (público ou tempo real)
-**Para**: produtos públicos, colaboração em tempo real, múltiplos acessos simultâneos.
-- Contas com autorização por objeto, auditoria, tempo real (WebSocket/SSE), filas e observabilidade.
-- Bancadas técnicas necessárias: `front-end`, `api`, `banco-de-dados` (e `publicacao` se houver mobile).
+| Pergunta | Se sim |
+|---|---|
+| Só uma pessoa usa, e os dados podem ficar no aparelho dela? | nível 1 |
+| Um grupo conhecido precisa ver os mesmos dados ou ter conta? | nível 2 |
+| Qualquer pessoa entra, ou várias mexem na mesma coisa ao mesmo tempo? | nível 3 |
 
-## Segurança mínima por tipo de app
-- **Todo app**: CSP restritiva, sem `innerHTML` com entrada do usuário, segredos nunca no cliente nem em `.env.example`.
-- **Contas**: hash forte de senha no servidor, cookies `HttpOnly`/`Secure`/`SameSite`, limite de tentativas.
-- **Upload / arquivos do usuário**: validar tipo pelo conteúdo, limitar tamanho, desativar execução de scripts embutidos.
-- **Colaboração**: autorizar cada operação por objeto, não apenas na conexão.
+Pergunte ao usuário só o que muda a linha: quem mais vai usar, se precisa abrir em mais de um aparelho e o que acontece
+se os dados se perderem. O nível, você recomenda, em uma frase que ele entenda.
 
-## Como recomendar
-1. Só o usuário usa e os dados ficam no aparelho? → Nível 1 (`local`).
-2. Um grupo precisa compartilhar dados ou fazer login? → Nível 2 (`servidor-simples`).
-3. Produto público com colaboração simultânea? → Nível 3 (`multiusuario-nuvem`).
+## Receitas
+
+### Nível 1: local
+**Para:** ferramenta pessoal, utilitário, leitor ou editor de arquivos.
+- Sem servidor e sem conta. Navegador, computador ou celular da pessoa.
+- Dados no aparelho: IndexedDB no navegador; SQLite ou arquivo no computador.
+- Exportar e importar entram na primeira versão, porque são a única cópia de segurança. Navegador pode apagar os dados
+  de um site quando falta espaço.
+- Quem costuma entrar: `front-end` e `ui`; `mobile` se for app de celular; `hardware` e `firmware` se houver placa.
+
+### Nível 2: grupo conhecido
+**Para:** ferramenta interna, equipe pequena, clientes de um negócio.
+- Contas com dois papéis, no máximo: quem administra e quem usa. Login de um serviço ou biblioteca pronta, não feito à
+  mão.
+- Um servidor, um banco e, se houver anexo, armazenamento de arquivos. Tudo num lugar só.
+- Cópia de segurança automática do banco, com uma restauração feita de teste.
+- Quem costuma entrar: os do nível 1, mais `api` e `banco-de-dados`. `infra` na hora de publicar.
+
+### Nível 3: público ou ao mesmo tempo
+**Para:** produto aberto, edição em conjunto, muito acesso simultâneo.
+- Permissão conferida em cada objeto e em cada operação, registro de quem fez o quê, limite de uso por conta.
+- Tempo real, fila e cache só onde um requisito pede. Cada um é mais uma peça que cai.
+- Aviso quando o serviço para e quando o gasto passa do previsto.
+- Quem costuma entrar: os do nível 2, mais `seguranca`, e `infra` desde o começo.
+
+## Segurança por tipo de app
+
+| Tem | Precisa de |
+|---|---|
+| qualquer app na web | texto do usuário nunca vira HTML; segredo só no servidor; política de conteúdo (CSP) restrita |
+| conta | senha guardada com hash próprio para senha; cookie `HttpOnly`, `Secure` e `SameSite`; limite de tentativas |
+| envio de arquivo | tipo conferido pelo conteúdo, tamanho limitado, arquivo servido sem executar |
+| mais de uma pessoa nos dados | consulta que filtra pelo dono, em toda rota |
+
+## Armadilhas
+
+| Por hábito | O que vale | Como se descobre |
+|---|---|---|
+| servidor e banco para um app de uma pessoa | nível 1, com exportar | ninguém mais entra e nada precisa ser compartilhado |
+| "vai crescer", então nível 3 já | nível 2, com o caminho de subida escrito | não há data nem número para o crescimento |
+| vários serviços pequenos | um servidor só até doer | mais de um lugar para publicar uma mudança simples |
+| guardar no navegador o que não pode sumir | cópia fora do aparelho | a pessoa troca de celular e perde tudo |
+| plano gratuito como se não tivesse fim | ler o limite e o que acontece ao passar dele | fatura, ou serviço pausado sem aviso |
+
+## O que registrar
+No plano (`plano/produto.md`): o nível, o motivo em uma frase, onde os dados ficam, como voltam se algo se perder, o que
+faria subir de nível e que especialistas entram na primeira versão. Custo mensal previsto, se houver, com a fonte e a
+data do preço.
+
+## Como conferir
+- Nível 1: com a rede desligada, o app abre, grava e exporta. Importar num navegador limpo traz tudo de volta.
+- Nível 2: com a conta de uma pessoa, trocar o id no endereço não mostra o dado de outra.
+- Nível 3: o mesmo, em cada operação, e duas pessoas gravando juntas não se apagam.
+
+Conferido em 25/12/2026.

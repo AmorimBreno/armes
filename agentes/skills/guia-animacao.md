@@ -1,50 +1,76 @@
 ---
 name: guia-animacao
-description: Níveis de animação de interface, quando usar cada um e o que evitar.
+description: Os três níveis de movimento de uma interface, quando usar cada um e o que nunca se anima. Carregue antes de decidir quanto movimento um app vai ter.
 ---
-# Guia de animação (bancada Front-end)
+# Guia de animação: quanto movimento
 
-Três níveis. O nível vale para o app inteiro; o plano registra o escolhido e as exceções. Em todos os níveis:
-- só `transform` e `opacity` animam (nada de `width`, `top`, `box-shadow` animado em lista);
-- `prefers-reduced-motion: reduce` troca movimento por troca instantânea ou fade curto (≤ 120 ms);
-- animação nunca atrasa a ação: o clique responde na hora, a animação acompanha;
-- nada pisca, nada anima em loop sem motivo (carregando é a exceção).
+Cobre a escolha do nível e os limites de cada um. Não cobre como programar o movimento, que é do `guia-animacao-codigo`.
 
-## 1. Pouco — "um site normal"
-**Quando**: ferramentas de trabalho, apps de uso longo, painéis densos, leitores e editores.
-- Hover e foco em elementos interativos (botões, links, linhas de lista): cor/fundo em 120–160 ms, `ease-out`.
-- Pressionar: `scale(0.98)` em 80 ms.
-- Abrir menus, popovers e diálogos: fade + 4–8 px de deslocamento, 160–200 ms.
-- Sem transição de página, sem aparição em sequência, sem scroll-trigger.
-- CSS puro (`transition`), sem biblioteca.
+O nível vale para o app inteiro. O plano registra o escolhido e as exceções, com o motivo.
 
-## 2. Normal — "app com vida"
-**Quando**: apps de consumo, produtos com onboarding, sites de produto.
+## Qual caminho
+
+| O app é | Nível |
+|---|---|
+| ferramenta de trabalho, uso longo, painel denso, leitor ou editor | pouco |
+| produto usado todo dia, que precisa parecer vivo | normal |
+| página de apresentação, portfólio, experiência de marca | bem animado |
+
+Na dúvida entre dois, fique com o menor. Subir depois é acrescentar; descer é refazer.
+
+## Em qualquer nível
+- Movimento tem função: mostrar de onde algo veio, o que mudou ou que o clique valeu. Sem função, sai.
+- Ação feita por teclado ou repetida dezenas de vezes por dia não espera animação.
+- O clique responde na hora; o movimento acompanha e pode ser interrompido.
+- Anime `transform` e `opacity`. `width`, `height`, `top` e sombra em lista travam a tela em aparelho simples.
+- Com `prefers-reduced-motion: reduce`, deslocamento vira troca direta ou fade de até 120 ms.
+- Nada pisca nem gira sem parar, fora o indicador de que algo está carregando.
+- Entrar desacelera no fim (`cubic-bezier(.2, .8, .2, 1)`); sair é mais curto que entrar.
+
+## Os três níveis
+
+### 1. Pouco
+- Hover e foco em botão, link e linha de lista: cor ou fundo em 120 a 160 ms.
+- Pressionar: `scale(0.97)`, em 100 a 160 ms.
+- Menu, aviso e diálogo: fade com 4 a 8 px de deslocamento, em 160 a 200 ms.
+- Sem transição de página e sem aparição em sequência. CSS puro, sem biblioteca.
+
+### 2. Normal
 Tudo do nível 1, mais:
-- Ícones reagem ao hover (girar 8–15°, deslocar 2 px, traço que se desenha) em 160–220 ms.
-- Transição entre páginas: fade + deslize curto (12–24 px), 200–280 ms (View Transitions API quando houver; senão, CSS).
-- Aparição de itens ao entrar na tela: fade + 8 px, em sequência de 30–50 ms por item, no máximo 8 itens.
-- Esqueleto (skeleton) no carregando, com brilho lento (1,2–1,6 s).
-- Feedback de sucesso/erro com um movimento curto (check que se desenha, tremida de 2–3 px no erro).
-- Curvas: `cubic-bezier(.2,.8,.2,1)` para entrar, `ease-in` curto para sair.
+- Troca de página: fade com 12 a 24 px, em 200 a 280 ms. Use View Transitions onde o navegador tem, e troca direta onde
+  não tem.
+- Lista que aparece pela primeira vez: fade com 8 px, 30 a 50 ms entre itens, até 8 itens. Ao voltar, sem repetir.
+- Carregando com esqueleto do tamanho do conteúdo, para nada pular quando ele chega.
+- Sucesso e erro com um movimento curto: o sinal que se desenha, o campo que treme 2 a 3 px uma vez.
+- Ícone reage ao hover só quando isso explica a ação, como a seta que anda 2 px.
 
-## 3. Bem animado — "portfólio de web design"
-**Quando**: landing pages, portfólios, experiências de marca, apps onde a experiência é o produto.
+### 3. Bem animado
 Tudo do nível 2, mais:
-- Interação própria por página (cursor que reage, elementos que seguem o mouse, parallax leve).
-- Scroll-triggers: seções que entram, fixam (pin) e trocam de estado conforme a rolagem; progresso ligado ao scroll.
-- Formas e máscaras animadas (SVG morph, clip-path, traços que se desenham), tipografia animada por letra/palavra.
-- Transições de página coreografadas (elemento compartilhado que viaja entre páginas).
-- Duração de 400–900 ms nas coreografias, com molas (spring) onde fizer sentido.
-- Orçamento: 60 fps num notebook comum; nada de animar mais de ~12 elementos ao mesmo tempo; desliga tudo com movimento reduzido.
-- Pode usar biblioteca vendorizada (sem rede), registrada no plano.
+- Um momento forte por página, ligado ao assunto dela. O resto fica calmo, senão nada se destaca.
+- Seção que prende e muda conforme a rolagem, quando a rolagem conta uma sequência de verdade.
+- Traço que se desenha, máscara, elemento que viaja de uma página a outra. De 400 a 900 ms.
+- Biblioteca só para o que o CSS não faz. Registre no plano qual, por quê e a licença.
+- Limite: 60 quadros por segundo num computador comum e até 12 elementos em movimento ao mesmo tempo.
 
-## Como escolher (o designer recomenda)
-- Uso longo e foco na tarefa → **pouco**.
-- Produto que precisa parecer vivo, mas é usado todo dia → **normal**.
-- A experiência é o produto ou o objetivo é impressionar → **bem animado**.
+## Armadilhas
 
-## O artefato da fase
-`artefatos/animacoes/index.html`: os 3 níveis lado a lado, aplicados aos mesmos componentes do design system aprovado
-(botão, cartão, item de lista, menu, troca de página), cada coluna com um botão "repetir", e um aviso de que o movimento
-reduzido está sendo respeitado quando estiver.
+| Por hábito | O que vale | Como se descobre |
+|---|---|---|
+| fade que sobe em cada seção ao rolar | uma aparição por página, no que mais importa | role rápido: texto em branco esperando para aparecer |
+| hover que levanta todo cartão | só no que é clicável, e com cor antes de movimento | cartão que não leva a lugar nenhum se mexe |
+| parallax e cursor próprio em ferramenta | fora do nível 1 e 2 | a pessoa erra o alvo |
+| rolagem controlada por script | rolagem do navegador | teclado, busca na página e leitor de tela param de achar |
+| movimento sem versão reduzida | a tela inteira funciona com ele desligado | ligue "reduzir movimento" no sistema e use o app |
+
+## Para o usuário escolher
+Movimento não se decide por texto. Mostre os três níveis em `artefatos/animacoes/index.html`, sobre as mesmas peças do
+app (botão, item de lista, menu, troca de página), lado a lado, cada um com um botão para repetir. Diga qual você
+recomenda.
+
+## Como conferir
+- `grep` por `transition`, `animation` e `@keyframes`: durações e curvas cabem nas faixas do nível escolhido.
+- `grep` por `prefers-reduced-motion`: existe uma regra que cobre todas elas.
+- `capturar_tela` depois dos passos mostra o estado final, não o movimento. Fluidez fica como não conferida, ou vai para
+  quem pode olhar o app aberto.
+
+Conferido em 25/12/2026.

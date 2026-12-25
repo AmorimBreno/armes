@@ -1,43 +1,65 @@
 ---
 name: guia-implementacao-interface
-description: Como implementar telas a partir do design aprovado: estados, acessibilidade, componentes e testes.
+description: Ordem para construir telas a partir de um desenho aprovado, uma intenção por vez, e como dividir o trabalho. Carregue antes de construir ou delegar mais de uma tela.
 ---
-# Guia das fases de implementação (bancada Front-end)
+# Construir telas em etapas
 
-A implementação vai em 4 fases. Cada tarefa tem UMA intenção e roda numa execução própria: misturar layout, estilo e
-animação na mesma execução desperdiça raciocínio e produz meio-termo em tudo.
+Cobre a ordem e a divisão do trabalho. Não cobre como fazer cada componente, que é do `guia-ui`, nem estado e dados da
+tela, que são do `guia-front`.
 
-## Como quebrar em tarefas (designer, fase "Resumo e tarefas")
-- 3 a 8 tarefas por fase; cada uma cabe numa execução (uma tela ou um tipo de elemento).
-- `foco` diz o que fazer E o que não fazer ("só os botões; não mexa em layout nem em cores de fundo").
-- `arquivos` (opcional) aponta onde mexer.
-- A ordem importa: o que outras tarefas usam vem primeiro (tokens antes de componentes, componentes antes de telas).
+Estrutura, aparência e movimento misturados na mesma passada saem os três pela metade, e o conserto de um desfaz o
+outro.
 
-## Fase "layout" — Layout em mockup
-**Faz**: todas as telas do fluxo, a grade, as regiões (barra, sidebar, conteúdo), a navegação funcionando entre as telas,
-os estados (vazio, carregando, erro) como blocos, texto real nos rótulos.
-**Mockup simples**: retângulos neutros (cinza do design system) no lugar de imagens, ícones e componentes ricos; uma fonte;
-sem sombras, sem gradientes, sem animação.
-**Não faz**: estilo final, ícones definitivos, imagens, animação.
-Tarefas típicas: estrutura da aplicação e rotas; uma tarefa por tela principal; estados vazio/carregando/erro.
+## Qual caminho
 
-## Fase "elementos" — Elementos finais
-**Faz**: troca o mockup pelo elemento final, aplicando os tokens do design system aprovado, um tipo de elemento por tarefa.
-Ordem sugerida: tokens (variáveis CSS) → textos e tipografia → botões → inputs e formulários → ícones, imagens e mídia →
-cards e listas → navegação (barra, sidebar, abas, menus) → diálogos e avisos.
-**Não faz**: muda o layout aprovado; anima.
+| Situação | Faça |
+|---|---|
+| uma tela pequena, no estilo das que já existem | uma passada só, copiando a tela vizinha, e o acabamento do fim |
+| tela nova com desenho em `plano/front-end.md` | as quatro etapas |
+| várias telas | a etapa 1 em todas; depois as outras, por tipo de peça |
+| tela sem desenho nem vizinha parecida | decida o visual antes; construir não é a hora de escolher |
 
-## Fase "animacoes-ui" — Animações na interface
-**Faz**: aplica as regras do nível escolhido (guia de animação), começando pelos estados de interação e depois as
-transições e aparições; movimento reduzido em tudo.
-**Não faz**: muda layout, cores ou componentes.
+## Receitas
 
-## Fase "detalhes" — Detalhes e acabamento
-**Faz**: microinterações, estados caprichados (vazio com ação, erro com o que fazer, carregando com esqueleto),
-acessibilidade (teclado, rótulos, contraste, foco), responsivo quando o plano ou a plataforma pedir (no web, desktop
-por padrão; só inclua versão mobile/tablet se o plano pedir), textos finais, testes passando.
+### 1. Estrutura
+**Faz:** telas do fluxo, rotas, regiões (barra, lateral, conteúdo), navegação funcionando, texto real nos rótulos, e o
+lugar de vazio, carregando e erro. **Deixa para depois:** cor final, ícone, imagem, sombra, movimento. Bloco neutro no
+lugar deles. **Pronta quando:** dá para percorrer o fluxo inteiro clicando, nas larguras que o plano pede.
 
-## Ao terminar cada tarefa
-1. Marque a tarefa no plano (`- [x]`).
-2. Diga em 2 ou 3 linhas o que mudou e onde.
-3. O verificador de design confere; se ele pedir correção, a próxima execução é a correção (só os itens dele).
+### 2. Peças finais
+**Faz:** troca cada bloco pela peça final, com os tokens do projeto. Ordem: tokens, textos, botões, campos e
+formulários, ícones e imagens, listas e cartões, navegação, diálogos e avisos. **Deixa para depois:** movimento. Não
+muda a estrutura da etapa 1; se ela estiver errada, volte a ela. **Pronta quando:** nenhuma cor ou medida está solta no
+código, e as telas batem com o desenho.
+
+### 3. Movimento
+**Faz:** o que o nível escolhido no plano pede, começando por hover, foco e pressionar, e depois abrir, fechar e trocar
+de página. Movimento reduzido em tudo. **Pronta quando:** com o movimento reduzido ligado, a tela continua completa.
+
+### 4. Acabamento
+**Faz:** vazio com uma ação, erro que diz o que fazer, carregando que não muda o tamanho da tela, teclado, rótulo para
+leitor de tela, contraste, texto longo, lista com muitos itens. **Pronta quando:** as capturas de cada estado foram
+olhadas e os testes do projeto passam.
+
+### Dividir o trabalho
+- Uma tarefa tem uma intenção: uma tela na etapa 1, um tipo de peça na etapa 2.
+- O que as outras usam vem antes: tokens, depois componentes, depois telas. Tokens e rotas ficam com uma pessoa só.
+- Duas tarefas ao mesmo tempo só quando não dividem arquivo.
+- Diga também o que não fazer: "só os botões; estrutura e cor de fundo ficam como estão".
+- Peça a prova da etapa: endereço, largura e estado das capturas.
+
+## Armadilhas
+
+| Por hábito | O que vale | Como se descobre |
+|---|---|---|
+| fazer a primeira tela perfeita e copiar | estrutura de todas primeiro | a terceira tela não cabe na navegação |
+| valor solto "por enquanto" | token desde a etapa 2 | `grep` por `#` e `px` nos arquivos da tela |
+| só o caso com dados bonitos | vazio, erro e texto longo desde a etapa 1 | capture com a lista vazia |
+| criar componente novo parecido com o que existe | usar o do projeto, com variação | `glob` na pasta de componentes antes de criar |
+| versão de celular que ninguém pediu | a largura que o plano ou o projeto definem; sem quebrar nas outras | rolagem lateral em 390 |
+
+## Como conferir
+Capture depois de cada etapa, nas mesmas larguras e com os mesmos dados. Compare com a captura da etapa anterior: na 2,
+a estrutura não mexeu; na 3, a tela parada é igual; na 4, só os estados mudaram.
+
+Conferido em 25/12/2026.

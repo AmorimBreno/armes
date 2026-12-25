@@ -3,7 +3,7 @@
 Data: 24/12/2026. Para quem escreve ou revisa um texto de `agentes/`. Quem lê este guia não precisa abrir os estudos sobre
 prompts: o que vale deles está aqui, e as divergências estão decididas na seção 8. Do relatório da sua área você precisa.
 
-**Como usar.** Leia tudo uma vez. Escreva em `docs/estudos/especialistas-2026-12/textos/`, com a mesma árvore de `agentes/`.
+**Como usar.** Os textos moram em `agentes/` (especialistas) e `agentes/skills/` (guias). Leia tudo uma vez.
 Aplique a seção 6 antes de entregar. Se o relatório da área pedir algo que o app não faz, vale o app (seção 7).
 
 **A ideia**
@@ -402,7 +402,7 @@ entra no lugar dos itens 1 a 5.
 12. Toda ferramenta, campo, valor, guia, skill e id de MCP existe (seções 2.2, 4 e 7, e o manifesto). Id de MCP do cabeçalho
     aparece no corpo. Todo arquivo que o corpo ou o guia manda gravar cabe em `escrita`.
 13. Toda ferramenta usada no corpo está em `ferramentas`, e existe um caminho sem as que dependem do desktop, da chave ou de MCP.
-14. Cada guia citado tem um gatilho concreto no corpo e existe em `textos/`, ou é o nome de outra área na tabela 2.2.
+14. Cada guia citado tem um gatilho concreto no corpo e existe em `agentes/skills/`, ou é o nome de outra área na tabela 2.2.
 15. Não há contradição entre corpo, guias e moldura. Dois números para a mesma coisa não passam, nem em guias diferentes.
 16. Este comando não acha nada, ou cada resultado se justifica: `grep -nE "—|NUNCA|SEMPRE|IMPORTANTE|CRÍTICO|passo a passo|com cuidado|raciocínio|(até|no máximo) ([0-9]+|três|cinco|oito|dez) (achados|defeitos|problemas)" <arquivo>`
 17. O guia tem até 250 linhas, `description` de uma linha com a hora de carregar, e termina em `Conferido em DD/MM/AAAA.`. O corpo
