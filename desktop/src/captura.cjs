@@ -98,7 +98,7 @@ const seguro = (u) => u.protocol === "https:" || u.protocol === "wss:";
 const portaDe = (u) => (u.port === "" ? (seguro(u) ? 443 : 80) : Number(u.port));
 const semColchetes = (h) => h.replace(/^\[|\]$/g, "");
 const lerUrl = (t) => { try { return new URL(t); } catch { return null; } };
-const paraMostrar = (t) => { const u = lerUrl(t); return (u ? u.origin + u.pathname : String(t)).slice(0, 160); };   // sem a consulta: pode levar segredo
+const paraMostrar = (t) => { const u = lerUrl(t); return (u ? (u.origin === "null" ? u.protocol : u.origin) + u.pathname : String(t)).slice(0, 160); };   // sem a consulta: pode levar segredo
 
 /**
  * A regra de endereço, sem rede e sem Electron. Devolve { ok: true, tipo: "local" | "publico", ips } ou { ok: false, motivo }.

@@ -1,0 +1,523 @@
+# Servidores MCP que o chat pode pedir para ligar (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, 2.15 e 5.10).
+# Só entra o que foi conferido na fonte: docs/estudos/especialistas-2026-12/mcps.md, seção "Conferência".
+# O do usuário fica em <pasta de agentes do usuário>/mcp/catalogo.yaml e substitui o daqui quando o id é o mesmo.
+#
+# - `descricao` das ferramentas é o texto exato do servidor nesta versão: qualquer diferença pede um segundo cartão.
+#   Subiu a versão? Confira a lista e os textos de novo no código dela.
+# - `so_leitura`: não pergunta a cada uso. Vale só enquanto o servidor não disser o contrário.
+# - `grava_com`: argumentos que fazem uma ferramenta de leitura gravar arquivo; com eles, pergunta.
+# - `bloqueadas`: o servidor tem e o Armes não oferece.
+# - `variaveis`: só os nomes. `ambiente`: ajustes que não são segredo.
+servidores:
+  - id: shadcn
+    nome: shadcn
+    descricao: Procura e mostra componentes dos registros do projeto, com código e exemplos. Consulta a internet, inclusive os registros de terceiros que estiverem em components.json. Não instala nada.
+    para: [chefe, front-end, ui, design-system]
+    autor: shadcn
+    repo: https://github.com/shadcn-ui/ui
+    licenca: MIT
+    versao: 4.24.1
+    comando: [npx, -y, shadcn@4.24.1, mcp]
+    ferramentas:
+      - nome: get_project_registries
+        descricao: Get configured registry names from components.json - Returns error if no components.json exists (use init_project to create one)
+        so_leitura: true
+      - nome: list_items_in_registries
+        descricao: List items from registries (requires components.json - use init_project if missing)
+        so_leitura: true
+      - nome: search_items_in_registries
+        descricao: Search for components in registries using fuzzy matching (requires components.json). After finding an item, use get_item_examples_from_registries to see usage examples.
+        so_leitura: true
+      - nome: view_items_in_registries
+        descricao: View detailed information about specific registry items including the name, description, type and files content. For usage examples, use get_item_examples_from_registries instead.
+        so_leitura: true
+      - nome: get_item_examples_from_registries
+        descricao: Find usage examples and demos with their complete code. Search for patterns like 'accordion-demo', 'button example', 'card-demo', etc. Returns full implementation code with dependencies.
+        so_leitura: true
+      - nome: get_add_command_for_items
+        descricao: Get the shadcn CLI add command for specific items in a registry. This is useful for adding one or more components to your project.
+        so_leitura: true
+      - nome: get_audit_checklist
+        descricao: After creating new components or generating new code files, use this tool for a quick checklist to verify that everything is working as expected. Make sure to run the tool after all required steps have been completed.
+        so_leitura: true
+
+  - id: context7
+    nome: Context7
+    descricao: Documentação atual de bibliotecas, por versão. Envia o nome da biblioteca e a pergunta ao serviço da Upstash; o texto que volta é de terceiros.
+    para: [chefe, implementador, front-end, api, mobile, pesquisador]
+    autor: Upstash
+    repo: https://github.com/upstash/context7
+    licenca: MIT
+    versao: 4.9.19
+    comando: [npx, -y, "@upstash/context7-mcp@4.9.19"]
+    ambiente:
+      OTEL_SDK_DISABLED: "true"
+    ferramentas:
+      - nome: resolve-library-id
+        descricao: |-
+          Call this first for a question about a library, SDK, API, or CLI tool, unless the user pasted its docs. Returns library IDs.
+
+          You MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
+
+          Each result includes:
+          - Library ID: Context7-compatible identifier (format: /org/project)
+          - Name: Library or package name
+          - Description: Short summary
+          - Code Snippets: Number of available code examples
+          - Source Reputation: Authority indicator (High, Medium, Low, or Unknown)
+          - Benchmark Score: Quality indicator (100 is the highest score)
+
+          For best results, select libraries based on name match, source reputation, snippet coverage, benchmark score, and relevance to your use case.
+
+          Selection Process:
+          1. Analyze the query to understand what library/package the user is looking for
+          2. Return the most relevant match based on:
+          - Name similarity to the query (exact matches prioritized)
+          - Description relevance to the query's intent
+          - Documentation coverage (prioritize libraries with higher Code Snippet counts)
+          - Source reputation (consider libraries with High or Medium reputation more authoritative)
+          - Benchmark Score: Quality indicator (100 is the highest score)
+
+          Response Format:
+          - Return the selected library ID in a clearly marked section
+          - Provide a brief explanation for why this library was chosen
+          - If multiple good matches exist, acknowledge this but proceed with the most relevant one
+          - If no good matches exist, clearly state this and suggest query refinements
+
+          For ambiguous queries, request clarification before proceeding with a best-guess match.
+
+          IMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best result you have.
+        so_leitura: true
+      - nome: query-docs
+        descricao: |-
+          Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.
+
+          You must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
+
+          Do not call this tool more than 3 times per question.
+
+          If you know the programming language the user is working in, pass it as `language` so the results match their setup.
+
+          If the user's project or question names a version of the library (package.json, a lockfile, "Next.js 14"), pass it as `version`. Context7 serves that version's documentation, or the closest version it has, and says which one it served.
+        so_leitura: true
+
+  - id: svelte
+    nome: Svelte
+    descricao: Documentação oficial do Svelte 5 e do SvelteKit e verificador de componentes. Só para projeto Svelte. Consulta svelte.dev.
+    para: [chefe, front-end, ui]
+    autor: Svelte
+    repo: https://github.com/sveltejs/ai-tools
+    licenca: MIT
+    versao: 0.1.31
+    comando: [npx, -y, "@sveltejs/mcp@0.1.31"]
+    ferramentas:
+      - nome: list-sections
+        descricao: "Lists all available Svelte 5 and SvelteKit documentation sections in a structured format. Each section includes a \"use_cases\" field that describes WHEN this documentation would be useful. You should carefully analyze the use_cases field to determine which sections are relevant for the user's query. The use_cases contain comma-separated keywords describing project types (e.g., \"e-commerce\", \"blog\"), features (e.g., \"authentication\", \"forms\"), components (e.g., \"slider\", \"modal\"), development stages (e.g., \"deployment\", \"testing\"), or \"always\" for fundamental concepts. Match these use_cases against the user's intent - for example, if building an e-commerce site, fetch sections with use_cases containing \"e-commerce\", \"product listings\", \"shopping cart\", etc. If building a slider, look for \"slider\", \"carousel\", \"animation\", etc. Returns sections as \"* title: [section_title], use_cases: [use_cases], path: [file_path]\". Always run list-sections FIRST for any Svelte query, then analyze ALL use_cases to identify relevant sections, and finally use get-documentation to fetch ALL relevant sections at once."
+        so_leitura: true
+      - nome: get-documentation
+        descricao: Retrieves full documentation content for Svelte 5 or SvelteKit sections. Supports flexible search by title (e.g., "$state", "routing") or file path (e.g., "cli/overview"). Can accept a single section name or an array of sections. Before running this, make sure to analyze the users query, as well as the output from list-sections (which should be called first). Then ask for ALL relevant sections the user might require. For example, if the user asks to build anything interactive, you will need to fetch all relevant runes, and so on. Before calling this tool, try to implement Svelte components using your own knowledge and the `svelte-autofixer` tool, since calling this tool is token intensive.
+        so_leitura: true
+      - nome: svelte-autofixer
+        descricao: Given a svelte component or module returns a list of suggestions to fix any issues it has. This tool MUST be used whenever the user is asking to write svelte code before sending the code back to the user
+        so_leitura: true
+      - nome: playground-link
+        descricao: Generates a Playground link given a Svelte code snippet. Once you have the final version of the code you want to send to the user, ALWAYS ask the user if it wants a playground link to allow it to quickly check the code in the playground before calling this tool. NEVER use this tool if you have written the component to a file in the user project. The playground accept multiple files so if are importing from other files just include them all at the root level.
+        so_leitura: true
+
+  - id: magicui
+    nome: Magic UI
+    descricao: Componentes animados do Magic UI, com código e exemplos. Precisa do Node 22 ou mais novo. Consulta magicui.design.
+    para: [chefe, ui, animacao]
+    autor: Magic UI
+    repo: https://github.com/magicuidesign/mcp
+    licenca: MIT
+    versao: 3.0.0
+    comando: [npx, -y, "@magicuidesign/mcp@3.0.0"]
+    ferramentas:
+      - nome: listRegistryItems
+        descricao: Lists the name and description of Magic UI registry items, all components by default. Pick the items that fit from this list, then call getRegistryItem for install instructions, source, and examples.
+        so_leitura: true
+      - nome: getRegistryItem
+        descricao: Gets detailed information for a single Magic UI registry item.
+        so_leitura: true
+
+  - id: next-devtools
+    nome: Next.js DevTools
+    descricao: Erros, rotas e estado do servidor de desenvolvimento do Next.js 16 ou mais novo que já estiver rodando neste computador.
+    para: [chefe, front-end]
+    autor: Vercel
+    repo: https://github.com/vercel/next-devtools-mcp
+    licenca: MIT
+    versao: 0.4.2
+    comando: [npx, -y, next-devtools-mcp@0.4.2]
+    ambiente:
+      NEXT_TELEMETRY_DISABLED: "1"
+    bloqueadas: [browser_eval]
+    ferramentas:
+      - nome: browser_eval
+        descricao: |-
+          Set up and use browser automation for this project via the agent-browser CLI.
+
+          This tool does NOT drive the browser itself. It points you at `agent-browser` — a fast, native browser-automation CLI built for agents (https://github.com/vercel-labs/agent-browser) — and tells you how to install it (if needed) and where to start. You then run its commands directly (you have shell access), which is faster and more capable than proxying automation through MCP.
+
+          Call this when you need to open pages, click, type, screenshot, or capture console errors in a real browser.
+      - nome: nextjs_docs
+        descricao: |-
+          Find the version-accurate Next.js documentation for THIS project.
+
+          This tool does NOT fetch documentation. Recent Next.js releases ship their full docs inside the installed package at `node_modules/next/dist/docs/` (markdown), kept in sync with the exact version you have installed. This tool tells you where those docs are and how to read them — so you read the docs that match this project, not a generic or outdated copy.
+
+          Call this before answering Next.js questions or writing Next.js code. Then read the relevant guide from the path it returns. If the installed release has no bundled docs, it provides an online fallback. If dependencies are missing, it asks you to install them.
+        so_leitura: true
+      - nome: nextjs_index
+        descricao: |-
+          Discover all running Next.js development servers and list their available MCP tools.
+
+          WHEN TO USE THIS TOOL - Use proactively in these scenarios:
+
+          1. **Before implementing ANY changes to the app**: When asked to add, modify, or fix anything in the application:
+             - "Add a loading state" → Check current component structure and routes first
+             - "Fix the navigation" → Inspect existing routes and components
+             - "Update the API endpoint" → Query current routes and data flows
+             - "Add error handling" → Check runtime errors and component hierarchy
+             - "Refactor the auth logic" → Inspect current auth implementation and routes
+             - "Optimize performance" → Check runtime diagnostics and component tree
+             Use this to understand where changes should be made and what currently exists.
+
+          2. **For diagnostic and investigation questions**:
+             - "What's happening?" / "What's going on?" / "Why isn't this working?"
+             - "Check the errors" / "See what's wrong"
+             - "What routes are available?" / "Show me the routes"
+             - "Clear the cache" / "Reset everything"
+             - Questions about build status, compilation errors, or runtime diagnostics
+
+          3. **For agentic codebase search**: Use this as FIRST CHOICE for searching the currently running app. If not found, fallback to static codebase search tools.
+
+          KEY PRINCIPLE: If the request involves the running Next.js application (whether to investigate OR modify it), query the runtime FIRST to understand current state before proceeding.
+
+          REQUIREMENTS:
+          - Next.js 16 or later (MCP support was added in v16)
+          - If you're on Next.js 15 or earlier, upgrade first by running 'npx @next/codemod@latest upgrade latest'
+
+          Next.js 16+ exposes an MCP (Model Context Protocol) endpoint at /_next/mcp automatically when the dev server starts.
+          No configuration needed - MCP is enabled by default in Next.js 16 and later.
+
+          This tool discovers all running Next.js servers and returns:
+          - Server port, PID, and URL
+          - Complete list of available MCP tools for each server
+          - Tool descriptions and input schemas
+
+          After calling this tool, use 'nextjs_call' to execute specific tools.
+
+          [IMPORTANT] If auto-discovery returns no servers:
+          1. Ask the user which port their Next.js dev server is running on
+          2. Call this tool again with the 'port' parameter set to the user-provided port
+
+          If the MCP endpoint is not available:
+          1. Ensure you're running Next.js 16 or later (upgrade with 'npx @next/codemod@latest upgrade latest')
+          2. Verify the dev server is running (npm run dev)
+          3. Check that the dev server started successfully without errors
+        so_leitura: true
+      - nome: nextjs_call
+        descricao: |-
+          Call a specific MCP tool on a running Next.js development server.
+
+          REQUIREMENTS:
+          - Port number of the target Next.js dev server
+          - Tool name to execute
+          - Optional arguments object (if the tool requires parameters)
+
+          Use 'nextjs_index' first to discover available servers, tools, and their input schemas.
+          If 'nextjs_index' auto-discovery fails, ask the user for the port and call 'nextjs_index' again with the 'port' parameter.
+
+          IMPORTANT: When calling tools:
+          - The 'args' parameter MUST be an object (e.g., {key: "value"}), NOT a string
+          - If a tool doesn't require arguments, OMIT the 'args' parameter entirely - do NOT pass {} or "{}"
+          - Check the tool's inputSchema from 'nextjs_index' to see what arguments are required
+
+          Common Next.js MCP tools include:
+          - Error diagnostics (get compilation/runtime errors)
+          - Route information (list all routes)
+          - Build status (check compilation state)
+          - Cache management (clear caches)
+          - And more (varies by Next.js version)
+
+          Example usage:
+          1. Call 'nextjs_index' to see servers and tools
+          2. Call 'nextjs_call' with port=3000, toolName="get_errors" to get errors from server on port 3000
+
+  - id: figma-framelink
+    nome: Figma (Framelink)
+    descricao: Lê o layout de um arquivo do Figma pelo link. Não grava no Figma. Usa a sua chave do Figma e envia o endereço do arquivo à API do Figma.
+    para: [chefe, analista-visual, designer, design-system, ui]
+    autor: GLips (comunidade, não é da Figma)
+    repo: https://github.com/GLips/Figma-Context-MCP
+    licenca: MIT
+    versao: 0.13.3
+    comando: [npx, -y, figma-developer-mcp@0.13.3, --stdio, --no-telemetry, --skip-image-downloads, --env, /dev/null]
+    variaveis: [FIGMA_API_KEY]
+    ferramentas:
+      - nome: get_figma_data
+        descricao: Get comprehensive Figma file data including layout, content, visuals, and component information
+        so_leitura: true
+
+  - id: playwright
+    nome: Playwright
+    descricao: Abre um Edge separado, sem os seus logins, e navega, clica, digita e fotografa páginas. Os sites abertos veem o acesso deste computador.
+    para: [chefe, testes, revisor-ui, revisor-ux, revisor-fluxo, front-end, ui]
+    autor: Microsoft
+    repo: https://github.com/microsoft/playwright-mcp
+    licenca: Apache-2.0
+    versao: 0.0.88
+    comando: [npx, -y, "@playwright/mcp@0.0.88", --isolated, --headless, --browser, msedge, --no-webmcp]
+    bloqueadas: [browser_run_code_unsafe, browser_file_upload, browser_drop]
+    grava_com: [filename]
+    ferramentas:
+      - nome: browser_click
+        descricao: Perform click on a web page
+      - nome: browser_close
+        descricao: Close the browser and all open tabs.
+      - nome: browser_console_messages
+        descricao: Returns all console messages of the page and of its service workers
+        so_leitura: true
+      - nome: browser_drag
+        descricao: Perform drag and drop between two elements
+      - nome: browser_drop
+        descricao: Drop files or MIME-typed data onto an element, as if dragged from outside the page. At least one of "paths" or "data" must be provided.
+      - nome: browser_emulate_media
+        descricao: Emulate CSS media features for the page, for example switch between the light and dark color scheme. Omitted parameters are left unchanged; null clears an override.
+      - nome: browser_evaluate
+        descricao: Evaluate JavaScript expression on page or element
+      - nome: browser_file_upload
+        descricao: Upload one or multiple files
+      - nome: browser_fill_form
+        descricao: Fill multiple form fields
+      - nome: browser_find
+        descricao: Search the accessibility snapshot of the current page for text or a regular expression. Returns matching snapshot nodes with a few lines of surrounding context (like search snippets), each shown under its path from the root of the tree, which is cheaper than capturing the whole snapshot when you only need to locate an element and its ref.
+        so_leitura: true
+      - nome: browser_handle_dialog
+        descricao: Handle a dialog
+      - nome: browser_hover
+        descricao: Hover over element on page
+      - nome: browser_navigate
+        descricao: Navigate to a URL
+      - nome: browser_navigate_back
+        descricao: Go back to the previous page in the history
+      - nome: browser_network_request
+        descricao: Returns full details (headers and body) of a single network request, or a single part if `part` is set. Use the number from browser_network_requests.
+        so_leitura: true
+      - nome: browser_network_requests
+        descricao: Returns a numbered list of up to 1000 most recent network requests of the page and of its service workers since loading the page. Use browser_network_request with the number to get full details.
+        so_leitura: true
+      - nome: browser_press_key
+        descricao: Press a key on the keyboard
+      - nome: browser_resize
+        descricao: Resize the browser window
+      - nome: browser_run_code_unsafe
+        descricao: "Run a Playwright code snippet. Unsafe: executes arbitrary JavaScript in the Playwright server process and is RCE-equivalent."
+      - nome: browser_select_option
+        descricao: Select an option in a dropdown
+      - nome: browser_snapshot
+        descricao: Capture accessibility snapshot of the current page, this is better than screenshot
+        so_leitura: true
+      - nome: browser_take_screenshot
+        descricao: Take a screenshot of the current page. Use browser_snapshot for actions by default. With the vision capability enabled, use screenshot coordinates with the coordinate-based mouse tools for elements not exposed in the accessibility snapshot.
+        so_leitura: true
+      - nome: browser_type
+        descricao: Type text into editable element
+      - nome: browser_wait_for
+        descricao: Wait for text to appear or disappear or a specified time to pass. When both text and textGone are provided, waits for the first one to happen
+      - nome: browser_tabs
+        descricao: List, create, close, or select a browser tab.
+
+  - id: chrome-devtools
+    nome: Chrome DevTools
+    descricao: Abre um Chrome separado, sem os seus logins, para medir desempenho, ver rede, console e estilos calculados. Precisa do Google Chrome instalado.
+    para: [chefe, revisor-ui, front-end, analista-visual, animacao]
+    autor: Google (Chrome DevTools)
+    repo: https://github.com/ChromeDevTools/chrome-devtools-mcp
+    licenca: BSD-3-Clause
+    versao: 1.17.0
+    comando: [npx, -y, chrome-devtools-mcp@1.17.0, --isolated, --headless, --no-usage-statistics, --no-performance-crux, --no-category-memory, --no-devtools-comments, --no-javascript-evaluation]
+    ambiente:
+      CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY: "1"
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1"
+    bloqueadas: [upload_file]
+    ferramentas:
+      - nome: click
+        descricao: Clicks on the provided element
+      - nome: close_page
+        descricao: Closes the page by its index. The last open page cannot be closed.
+      - nome: drag
+        descricao: Drag an element onto another element
+      - nome: emulate
+        descricao: Emulates various features on the target page. Each call replaces all emulation settings (except extraHttpHeaders), so pass all desired settings in a single call.
+      - nome: fill
+        descricao: Type text into an input, text area or select an option from a <select> element.
+      - nome: fill_form
+        descricao: "Fill out multiple form elements (inputs, selects, checkboxes, radios) at once. ALWAYS prefer this tool over multiple individual 'fill' or 'click' calls when interacting with forms. It is significantly faster, more reliable, and reduces turn count. Example: Fill username, password, and check \"Remember Me\" in one call."
+      - nome: get_console_message
+        descricao: Gets a console message by its ID. You can get all messages by calling list_console_messages.
+        so_leitura: true
+      - nome: get_css_styles
+        descricao: |-
+          Retrieve computed styles, matched CSS rules, inline styles (element.style), inherited styles, custom properties, and cascade wrappers (@layer, @media, @container, @scope) for an element identified by its UID.
+          Computed styles for the target element itself (not its pseudo-elements) appears as the first entry, showing display, width, height, and properties from matched or inherited rules; pass computedProperties to include additional CSS properties in Computed styles.
+          Matched CSS rules follow from highest to lowest cascade precedence and include source line numbers (e.g. index:196). Active (winning) declarations have no prefix tag, while (losing) overridden declarations are prefixed with [overloaded]. Declarations referencing custom properties via var() include their resolved token values as inline comments (e.g. color: var(--brand); /* #ff0000 */). Computed styles shows final browser-computed longhand values.
+          Treat the matched cascade and computed values as authoritative.
+          Results are paginated (10 entries per page by default); use pageIdx to page through the remaining rules. Requires a UID from take_snapshot.
+        so_leitura: true
+      - nome: get_network_request
+        descricao: Gets a network request by an optional reqid, if omitted returns the currently selected request in the DevTools Network panel. Useful for inspecting request headers (including 'Cookie') and response headers (including 'Set-Cookie' and directives).
+      - nome: handle_dialog
+        descricao: If a browser dialog was opened, use this command to handle it
+      - nome: hover
+        descricao: Hover over the provided element
+      - nome: lighthouse_audit
+        descricao: Get Lighthouse scores, failing audits, and the DOM nodes they flag for accessibility, SEO, best practices, and agentic browsing. Full reports are saved to disk. This excludes performance. For performance audits, run performance_start_trace
+      - nome: list_console_messages
+        descricao: List all console messages for the target page since the last navigation.
+        so_leitura: true
+      - nome: list_network_requests
+        descricao: Lists the most recent requests for the target page since the last navigation.
+        so_leitura: true
+      - nome: list_pages
+        descricao: Get a list of pages open in the browser.
+        so_leitura: true
+      - nome: navigate_page
+        descricao: Go to a URL, or back, forward, or reload. Use project URL if not specified otherwise.
+      - nome: new_page
+        descricao: Open a new tab and load a URL. Use project URL if not specified otherwise.
+      - nome: performance_analyze_custom_track
+        descricao: Analyzes a custom extensibility track (from console.timeStamp or performance.measure) in the most recently recorded performance trace, returning top entry inclusive durations and paginated individual entries. Applies only to custom tracks listed under "# Custom tracks" in the trace summary, not built-in tracks such as Main, Network, or Frames.
+        so_leitura: true
+      - nome: performance_analyze_insight
+        descricao: Provides more detailed information on a specific Performance Insight of an insight set that was highlighted in the results of a trace recording.
+        so_leitura: true
+      - nome: performance_start_trace
+        descricao: Start a performance trace on the target webpage. Use to find frontend performance issues, Core Web Vitals (LCP, INP, CLS), and improve page load speed.
+      - nome: performance_stop_trace
+        descricao: Stop the active performance trace recording on the target webpage.
+      - nome: press_key
+        descricao: "Press a key or key combination. Use this when other input methods like fill() cannot be used (e.g., keyboard shortcuts, navigation keys, or special key combinations). Note: On macOS, native <select> elements cannot be operated with ArrowDown/Enter via press_key; use fill() on the combobox or click() on the option instead."
+      - nome: resize_page
+        descricao: Requests the specified page dimensions. Chrome may enforce a minimum window size, so the resulting page dimensions can differ from the requested values.
+      - nome: screencast_start
+        descricao: Starts recording a screencast (video) of the target page, or of its browser window when browserWindow is true.
+      - nome: screencast_stop
+        descricao: Stops the active screencast recording on the target page.
+      - nome: select_page
+        descricao: Select a page as a context for future tool calls.
+        so_leitura: true
+      - nome: take_screenshot
+        descricao: Take a screenshot of the page or element.
+      - nome: take_snapshot
+        descricao: |-
+          Take a text snapshot of the target page based on the a11y tree. The snapshot lists page elements along with a unique
+          identifier (uid). Always use the latest snapshot. Prefer taking a snapshot over taking a screenshot. The snapshot indicates the element selected
+          in the DevTools Elements panel (if any).
+      - nome: type_text
+        descricao: Type text using keyboard into a previously focused input
+      - nome: upload_file
+        descricao: Upload a file through a provided element.
+      - nome: wait_for
+        descricao: Wait for the specified text to appear on the selected page. By default, hidden text is also matched. Set visible to true to wait until the matched text is visible.
+        so_leitura: true
+
+  - id: mobile
+    nome: Mobile MCP
+    descricao: Toca, digita, fotografa e lê registros no emulador ou aparelho Android ligado a este computador. Precisa do Android SDK na pasta padrão.
+    para: [chefe, mobile, revisor-fluxo, testes]
+    autor: Mobile Next
+    repo: https://github.com/mobile-next/mobile-mcp
+    licenca: Apache-2.0
+    versao: 1.0.24
+    comando: [npx, -y, "@mobilenext/mobile-mcp@1.0.24"]
+    ambiente:
+      MOBILEMCP_DISABLE_TELEMETRY: "1"
+    bloqueadas: [mobile_batch_commands, mobile_login_to_cloud_provider, mobile_list_remote_devices, mobile_allocate_remote_device, mobile_release_remote_device]
+    grava_com: [saveTo]
+    ferramentas:
+      - nome: mobile_list_available_devices
+        descricao: List all available devices. This includes both physical mobile devices and mobile simulators and emulators. It returns both Android and iOS devices. These are local devices already connected to this machine, ready to use immediately at no cost - for devices from the shared remote cloud fleet, use mobile_list_remote_devices instead.
+        so_leitura: true
+      - nome: mobile_login_to_cloud_provider
+        descricao: Start authenticating this machine with the remote device cloud provider. This is required once before mobile_list_remote_devices or mobile_allocate_remote_device will work; if either of those fails with an authentication error, call this tool and then retry. This starts a browser-based device-code login and returns quickly with a URL and a one-time code - it does NOT wait for the login to complete. Show the URL and code to the user verbatim and ask them to open the URL and enter the code in their own browser. The login keeps running in the background after this tool returns; once the user confirms they've completed it, retry the remote devices tool that originally failed. Only call this after the user has asked for, or agreed to, remote/cloud devices - never call it speculatively, since it interrupts the user to act in their browser.
+      - nome: mobile_list_remote_devices
+        descricao: "List the catalog of device models (make, platform, OS version) available to reserve from the remote cloud device fleet. This is different from mobile_list_available_devices, which lists real devices and simulators/emulators already connected to this local machine and ready to use immediately at no cost. Remote devices live in a shared cloud fleet: they are not usable until reserved with mobile_allocate_remote_device, and reserving one may be a limited/billed resource. Each device has an availability: \"available\" means the user's current plan can reserve it; \"requires_upgrade\" means it cannot be reserved until the user upgrades their plan. Pick an \"available\" device. If only a \"requires_upgrade\" device fits the task, tell the user that it needs a plan upgrade instead of trying to reserve it. Requires mobile_login_to_cloud_provider to have been called first; if this fails with an authentication error, call that tool then retry."
+        so_leitura: true
+      - nome: mobile_allocate_remote_device
+        descricao: "Reserve a physical device from the remote cloud fleet for exclusive use, returning a device identifier usable with the other mobile_* tools. Unlike local devices, a remote device is a shared and billed resource borrowed for the session - never call this silently. If no local device is available, offer a remote device to the user and call this only after they agree. Requires mobile_login_to_cloud_provider to have been called first; if this fails with an authentication error, call that tool then retry. Use mobile_list_remote_devices first to see which names and versions actually exist in the fleet before filtering by them. Filter only by devices whose availability is \"available\": a \"requires_upgrade\" device is refused on the user's current plan. Release the device with mobile_release_remote_device once the whole task is finished - releasing wipes the device's state, so do not release and reallocate between steps of the same task just to be tidy."
+      - nome: mobile_release_remote_device
+        descricao: "Release a device previously reserved with mobile_allocate_remote_device back to the remote cloud fleet so it becomes available to others. Releasing is destructive to the device's state: apps installed, files pushed, and any other changes made during this session are lost, and a later mobile_allocate_remote_device call may take time and could return a different physical unit. Only release once the whole task is finished - if there is more work to do on the same device shortly, keep holding it rather than releasing and reallocating."
+      - nome: mobile_list_apps
+        descricao: List all the installed apps on the device
+        so_leitura: true
+      - nome: mobile_get_foreground_app
+        descricao: Get the app currently in the foreground on the device, including the focused activity class on Android or view controller class on iOS when available. Use this to verify which app or screen you are on before interacting with it.
+        so_leitura: true
+      - nome: mobile_launch_app
+        descricao: Launch an app on mobile device. Use this to open a specific app. You can find the package name of the app by calling mobile_list_apps.
+      - nome: mobile_terminate_app
+        descricao: Stop and terminate an app on mobile device
+      - nome: mobile_clear_app_data
+        descricao: Clear an app's data, such as its cache, documents, preferences and databases, and stop the app, so the next launch starts as if freshly installed. The app stays installed. Supported on Android devices and emulators and on iOS simulators, not on real iOS devices.
+      - nome: mobile_install_app
+        descricao: Install an app on mobile device
+      - nome: mobile_uninstall_app
+        descricao: Uninstall an app from mobile device
+      - nome: mobile_get_screen_size
+        descricao: Get the screen size of the mobile device in pixels
+        so_leitura: true
+      - nome: mobile_click_on_screen_at_coordinates
+        descricao: Click on the screen, either at x,y coordinates or on an element by its ref (e.g. "@e5") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.
+      - nome: mobile_double_tap_on_screen
+        descricao: Double-tap on the screen, either at x,y coordinates or on an element by its ref (e.g. "@e5") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.
+      - nome: mobile_drag_on_screen
+        descricao: Drag one finger from one point to another, e.g. to move a slider, reorder a list or drag and drop. Each end is either x,y coordinates or an element by its ref (e.g. "@e5") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.
+      - nome: mobile_long_press_on_screen_at_coordinates
+        descricao: Long press on the screen, either at x,y coordinates or on an element by its ref (e.g. "@e5") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.
+      - nome: mobile_list_elements_on_screen
+        descricao: List elements on screen with their ref, coordinates, and display text or accessibility label. Use the ref with mobile_click_on_screen_at_coordinates, mobile_double_tap_on_screen, mobile_long_press_on_screen_at_coordinates or mobile_drag_on_screen. Refs and coordinates stay valid as long as the screen does not change; re-list only after navigation or a layout change.
+        so_leitura: true
+      - nome: mobile_press_button
+        descricao: Press a button on device
+      - nome: mobile_open_url
+        descricao: Open an http:// or https:// URL in the browser on device. Other URL schemes, such as app deep links, are rejected unless the server was started with MOBILEMCP_ALLOW_UNSAFE_URLS=1.
+      - nome: mobile_swipe_on_screen
+        descricao: Swipe on the screen
+      - nome: mobile_type_keys
+        descricao: Type text into the focused element
+      - nome: mobile_fill_text
+        descricao: Replace the text of the focused text field. Pass an empty string to clear the field. Tap the field first so it has focus. Use mobile_type_keys instead to add text at the cursor.
+      - nome: mobile_save_screenshot
+        descricao: Save a screenshot of the mobile device to a file
+      - nome: mobile_take_screenshot
+        descricao: Take a screenshot of the mobile device. Use this to understand what's on screen, if you need to press an element that is available through view hierarchy then you must list elements on screen instead. The screenshot is usually smaller than the screen, so when the device reports its screen size the result also states how to convert positions in the screenshot into screen coordinates before tapping. Do not cache this result.
+        so_leitura: true
+      - nome: mobile_set_orientation
+        descricao: Change the screen orientation of the device
+      - nome: mobile_fold_device
+        descricao: Fold or unfold a foldable device, such as iPhone Duo simulators and foldable Android emulators. Provide either posture or angle.
+      - nome: mobile_set_location
+        descricao: Override the GPS location reported by the device, or clear the override to restore the real location. Omit latitude and longitude to clear.
+      - nome: mobile_clipboard
+        descricao: Read or replace the device clipboard. Pass text to set the clipboard, omit it to read the current clipboard.
+      - nome: mobile_get_device_logs
+        descricao: Collect live device logs (logcat on Android, unified log on iOS) as one JSON object per line. Only logs emitted after the call starts are captured, so trigger the behavior you want to observe right before or during the call. Stops after `limit` entries or after 30 seconds of silence. Each line of a stack trace counts as one entry, so filter by process or tag to avoid filling the limit with noise. Start with a small limit (20-50) for a quick look. For large captures, pass `saveTo` to write logs to a file and only the entry count is returned.
+        so_leitura: true
+      - nome: mobile_get_orientation
+        descricao: Get the current screen orientation of the device
+        so_leitura: true
+      - nome: mobile_start_screen_recording
+        descricao: Start recording the screen of a mobile device. The recording runs in the background until stopped with mobile_stop_screen_recording. Returns the path where the recording will be saved.
+      - nome: mobile_stop_screen_recording
+        descricao: Stop an active screen recording on a mobile device. Returns the file path, size, and approximate duration of the recording.
+      - nome: mobile_list_crashes
+        descricao: List crash reports available on the device
+        so_leitura: true
+      - nome: mobile_get_crash
+        descricao: Get the full content of a crash report by its ID. Use mobile_list_crashes to find available crash IDs.
+        so_leitura: true
+      - nome: mobile_batch_commands
+        descricao: 'Run multiple tools in sequence in a single call, e.g. click, type, click, type. Use this to fill forms or perform multi-step flows without round-trips. The device argument is applied to every step unless a step provides its own. Tools allowed as steps: mobile_list_available_devices, mobile_login_to_cloud_provider, mobile_list_remote_devices, mobile_allocate_remote_device, mobile_release_remote_device, mobile_list_apps, mobile_get_foreground_app, mobile_launch_app, mobile_terminate_app, mobile_clear_app_data, mobile_install_app, mobile_uninstall_app, mobile_get_screen_size, mobile_click_on_screen_at_coordinates, mobile_double_tap_on_screen, mobile_drag_on_screen, mobile_long_press_on_screen_at_coordinates, mobile_list_elements_on_screen, mobile_press_button, mobile_open_url, mobile_swipe_on_screen, mobile_type_keys, mobile_fill_text, mobile_save_screenshot, mobile_take_screenshot, mobile_set_orientation, mobile_fold_device, mobile_set_location, mobile_clipboard, mobile_get_device_logs, mobile_get_orientation, mobile_start_screen_recording, mobile_stop_screen_recording, mobile_list_crashes, mobile_get_crash. A step named "delay" with arguments {"milliseconds": N} (up to 10000) waits before the next step, e.g. for an animation or a page load to finish before looking at the screen.'

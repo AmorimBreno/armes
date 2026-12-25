@@ -130,6 +130,8 @@ test("política: redirecionamento de fora para dentro é recusado, na janela e n
   assert.equal((await p.pedido(pedidoDe(`${LOCAL}/apagar?token=abc`, { id: 900, initiatorOrigin: LOCAL }))).ok, false, "mesmo pedido, segundo salto");
   assert.equal((await p.pedido(pedidoDe(`${LOCAL}/apagar`, { initiatorOrigin: LOCAL }))).ok, true, "a página, por conta própria, pode");
   assert.deepEqual(notas, [`pedido recusado, ${LOCAL}/apagar: página de fora não alcança endereço local`], "o aviso não leva a consulta");
+  await p.pedido(pedidoDe("mailto:ana@exemplo.com?body=abc", { initiatorOrigin: LOCAL }));
+  assert.equal(notas[1], "pedido recusado, mailto:ana@exemplo.com: mailto: não é aceito: só http e https", "endereço sem origem aparece com o esquema, não como null");
 
   // a janela local vai para fora: dali não volta
   assert.equal((await p.pedido(pedidoDe("https://exemplo.com/", { resourceType: "mainFrame", initiatorOrigin: LOCAL }))).ok, true);
@@ -277,6 +279,34 @@ test("servidor: endereço recusado, passo inválido e imagem de outro tipo volta
     assert.equal((await manda(c, "/pixels", { mime: "image/png", base64: 'AA"+alert(1)+"' })).status, 400);
     assert.equal(janelas(), 0);
   });
+});
+
+test("servidor: passos só em endereço local; cada pedido tem sessão nova na memória, tudo pelo proxy, e certificado caseiro só no local", async () => {
+  const sessoes: { particao: string; proxy?: { proxyRules: string; proxyBypassRules: string }; certificado?: (q: { hostname: string }, cb: (n: number) => void) => void }[] = [];
+  const session = {
+    fromPartition(particao: string) {
+      const s: (typeof sessoes)[number] = { particao };
+      sessoes.push(s);
+      return { webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, closeAllConnections: async () => {}, clearStorageData: async () => {},
+        setProxy: async (p: typeof s.proxy) => { s.proxy = p; }, setCertificateVerifyProc: (f: typeof s.certificado) => { s.certificado = f; } };
+    },
+  };
+  const c = await captura.iniciar({ BrowserWindow: class { constructor() { throw new Error("parou na janela"); } }, session, portaDoNucleo: () => NUCLEO, resolver: async () => [PUBLICO], log: () => {} });
+  try {
+    sessoes.length = 0;   // a da rota antiga
+    const foto = (url: string, resto: object = {}) => manda(c, "/captura-url", { url, largura: 1440, altura: 900, ...resto });
+    const comPassos = await foto("https://exemplo.com/", { passos: [{ acao: "clicar", alvo: "Comprar" }] });
+    assert.deepEqual(comPassos, { status: 400, texto: "passos só em endereço local" });
+    for (const url of [`${LOCAL}/`, `${LOCAL}/`, "https://exemplo.com/"]) assert.match((await foto(url)).texto, /parou na janela/);
+    assert.equal(new Set(sessoes.map((s) => s.particao)).size, 4, "nenhum pedido reaproveita a sessão de outro");
+    assert.ok(sessoes.every((s) => !s.particao.startsWith("persist:")), "nada vai para o disco, nem vem dele");
+    for (const s of sessoes.slice(1)) {
+      assert.match(s.proxy!.proxyRules, /^127\.0\.0\.1:\d+$/);
+      assert.equal(s.proxy!.proxyBypassRules, "<-loopback>", "sem isto localhost não passaria pelo proxy");
+    }
+    const aceita = (i: number, hostname: string) => { let r = NaN; sessoes[i]!.certificado!({ hostname }, (n) => (r = n)); return r === 0; };
+    assert.deepEqual([aceita(1, "localhost"), aceita(1, "exemplo.com"), aceita(3, "exemplo.com"), aceita(3, "localhost")], [true, false, false, false]);
+  } finally { c.stop(); }
 });
 
 // ---------------------------------------------------------------- o cliente, no núcleo

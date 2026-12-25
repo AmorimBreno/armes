@@ -454,7 +454,10 @@ function globRe(seg: string): RegExp {
       const j = seg.indexOf("]", i + 2);
       if (j < 0) { re += "\\["; continue; }
       let cls = seg.slice(i + 1, j); if (cls[0] === "!") cls = "^" + cls.slice(1);
-      re += "[" + cls.replace(/\\/g, "\\\\") + "]"; i = j;
+      const classe = "[" + cls.replace(/\\/g, "\\\\") + "]";
+      // `[nao-existe]` não é intervalo em JavaScript, e no bash depende do idioma: vale qualquer letra, para não esconder um segredo
+      try { new RegExp(classe); re += classe; } catch { re += "[^/]"; }
+      i = j;
     } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
   }
   return new RegExp("^" + re + "$");
@@ -591,7 +594,46 @@ const deny = (reason: string): Decision => ({ action: "deny", reason });
 // ---------- rede com `rede: "perguntar"` ----------
 
 /** Continuam negados: abrem conexão crua, enviam pasta inteira ou rodam programa local por opção ou roteiro que a análise não vê. */
-const REDE_FECHADA = new Set(["nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "tftp", "rsync", "smbclient", "nmap", "aria2c", "lynx", "w3m", "links", "sendmail", "mail", "mutt", "certutil", "bitsadmin"]);
+const REDE_FECHADA = new Set(["nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "tftp", "rsync", "smbclient", "nmap", "aria2c", "lynx", "w3m", "links", "sendmail", "mail", "mutt", "certutil", "bitsadmin", "wget2", "curlie", "axel", "websocat", "rclone", "s3cmd"]);
+/** Baixam, instalam ou publicam em qualquer uso. As bancadas não os barram; no chat perguntam. */
+const OUTROS_DE_REDE = new Set(["corepack", "rustup", "nvm", "fnm", "volta", "asdf", "nuget", "pod", "yt-dlp", "youtube-dl", "ngrok", "cloudflared", "vercel", "netlify", "wrangler", "firebase", "heroku", "flyctl", "supabase", "terraform", "svn", "hg", "tracert", "test-netconnection"]);
+/** O que o npm faz sem registro. O resto pergunta: ele aceita apelido e abreviação (`npm ic`, `npm publ`), e uma lista do proibido sempre deixaria um de fora. */
+const NPM_LOCAL = /^(run(-script)?|rum|urn|t|tst|test|start|stop|restart|ls|list|ll|la|why|explain|pack|prune|rebuild|rb|root|prefix|bin|version|help|query|pkg|shrinkwrap|completion|uninstall|unlink|remove|rm|r|un|fund|sbom|)$/;
+const NPM_COM_VALOR = /^(--(prefix|workspace|loglevel|cache|tag|omit|include)|-C|-w)$/;
+/** Apelidos e subcomandos de rede que faltam em `PKG_NETWORK`, que as bancadas também usam. */
+const SUB_DE_REDE: Record<string, RegExp> = {
+  yarn: /^(npm|import|up|upgrade-interactive|policies)$/, pnpm: /^(fetch|import|deploy|env|self-update|setup)$/, bun: /^(a|c|ci|init|outdated|audit|info)$/,
+  cargo: /^(login|yank|owner)$/, gem: /^(i|in|ins.*|up.*|fe.*|pu.*|so.*)$/, uv: /^(publish|python|build|remove)$/, deno: /^(cache|outdated|init|x)$/,
+  bundle: /^(install|i|add|update|outdated|lock|package|cache|)$/, bundler: /^(install|i|add|update|outdated|lock|package|cache|)$/, composer: /^(i|in|ins.*|u|up.*|r|req.*|gl.*|cr.*|outdated)$/,
+  dotnet: /^(add|restore|tool|nuget|workload)$/, flutter: /^(pub|upgrade)$/, dart: /^pub$/, playwright: /^install/, puppeteer: /^browsers$/,
+  git: /^(subtree|remote-(https?|ftps?)|http-(push|fetch)|fetch-pack|send-pack)$/, openssl: /^(s_client|s_server|s_time)$/,
+};
+
+/** Motivo do pedido quando o comando usa a rede ou instala por um caminho que `NETWORK` e `PKG_NETWORK` não cobrem. */
+function outraRede(head: string, rest: string[], ctx: BashCtx): string | null {
+  if (OUTROS_DE_REDE.has(head)) return `acessa a rede: ${head}`;
+  const soltas = rest.filter((w, i) => !w.startsWith("-") && !w.startsWith("+") && !(head === "npm" && NPM_COM_VALOR.test(rest[i - 1] ?? "")));
+  const sub = soltas[0] ?? "";
+  if (head === "npx") {
+    // com --no ele recusa em vez de instalar; sem terminal, como aqui, instala sem perguntar o que não estiver no projeto
+    if (!sub || rest.some((w) => w === "--no" || w === "--no-install")) return null;
+    if (!pacoteLocal(sub, ctx)) return `baixa e executa pacote: npx ${sub}`;
+    return outraRede(sub, rest.slice(rest.indexOf(sub) + 1), ctx);
+  }
+  if (head === "npm" ? !NPM_LOCAL.test(sub) : SUB_DE_REDE[head]?.test(sub) || (head in PKG_NETWORK && (sub.includes("$") || (rest[0]?.startsWith("+") && PKG_NETWORK[head].includes(sub))))) return `instala, baixa ou publica: ${head} ${sub}`.trim();
+  if (head === "deno" && soltas.some((w) => /^(https?|npm|jsr):/.test(w))) return "baixa e executa código: deno";
+  if (head === "go" && sub === "run" && soltas.some((w) => /@/.test(w))) return "baixa e executa pacote: go run";
+  return null;
+}
+
+/** `npx nome` roda o que está em `node_modules/.bin` da pasta ou de uma acima; o que não está, ele baixa. */
+function pacoteLocal(nome: string, ctx: BashCtx): boolean {
+  if (/[\\/$]/.test(nome)) return false;
+  return ctx.cwds.some((cwd) => {
+    for (let d = cwd; isInside(ctx.rootReal, d); d = dirname(d)) if (existsSync(resolve(d, "node_modules", ".bin", nome))) return true;
+    return false;
+  });
+}
 const HTTP = new Set(["curl", "wget", "http", "https", "xh", "httpie", "invoke-webrequest", "iwr", "irm", "invoke-restmethod"]);
 /** Opções curtas que levam valor: num grupo como `-sST.env`, o resto da palavra é o valor da primeira delas. */
 const CURTAS_COM_VALOR: Record<string, string> = { curl: "AbcCdDeEFhHKmoPQrtTuUwxXyYz", wget: "aABDeiIloOPQRtTUwX" };
@@ -856,6 +898,13 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
     if (head === "deno" && rest.some((r) => /^-A$|^--allow-(all|net|run|env|ffi|sys)|^--allow-(read|write)$/.test(r))) return deny("deno com permissão ampla");
   }
 
+  if (ctx.rede && !perguntou) {
+    if (REDE_FECHADA.has(head)) return deny(`${head} não é permitido: a análise não vê o que ele envia ou executa`);
+    const motivo = outraRede(head, rest, ctx);
+    // chamado por `npx` e parecidos, o pedido já está feito
+    if (motivo && !(sc.semRede && ctx.rede.motivos.size)) { const r = usaRede(motivo, motivo); if (r) return r; }
+  }
+
   if (head === "find") {
     for (let j = 0; j < rest.length; j++) {
       if (/^-(exec|execdir|ok|okdir)$/.test(rest[j])) {
@@ -926,6 +975,7 @@ function analyze(sc: SimpleCmd, ctx: BashCtx): Decision | null {
           if (!/^(pip3?|ensurepip|venv)$/.test(mod)) return deny(`python -m ${mod}`);
           const d = usaRede(`python -m ${mod}`, `instala ou baixa pacotes: python -m ${mod}`); if (d) return d;
         }
+        if (ctx.rede && /^(pipx|uv|twine|poetry|conda)$/.test(mod)) { const d = usaRede(`python -m ${mod}`, `instala ou baixa pacotes: python -m ${mod}`); if (d) return d; }
         script = mod; break;
       }
       if (interp.includes(r)) { code = rest[j + 1] ?? ""; skip.add(j + 1); }
