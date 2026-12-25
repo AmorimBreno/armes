@@ -16,3 +16,4 @@ writeFileSync(DUR, JSON.stringify(dur, null, 1));
 console.log(`${ok} arquivos ok, ${ruins.length} com falha, ${testes} testes, ${Math.round((Date.now() - t0) / 1000)} s`);
 for (const [f, l] of ruins) console.log(f + "\n" + l.join("\n"));
 console.log("mais lentos: " + Object.entries(dur).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([f, d]) => `${f} ${Math.round(d / 1000)}s`).join(", "));
+if (ruins.length) process.exitCode = 1;
