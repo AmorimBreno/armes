@@ -37,7 +37,8 @@
 .ce-trail__head:hover { background: var(--surface-2); color: var(--ink); }
 .ce-trail__head .ce-chev { display: inline-flex; transition: transform var(--dur-2) var(--ease-out); }
 .ce-trail__head[aria-expanded="true"] .ce-chev { transform: rotate(90deg); }
-.ce-trail__sum { display: inline-flex; gap: var(--s-3); }
+.ce-trail__sum { display: inline-flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.ce-trail__sum > span { white-space: nowrap; }   /* em 380 px quebra entre os pedaços, e não entre o número e a palavra */
 .ce-trail__sum b { color: var(--ink); font-weight: 600; }
 .ce-trail__sum .ce-trail__blk { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--st-run-fg) 65%, var(--ink)); }   /* âmbar escurecido: texto de 12 px legível no claro */
 .ce-trail__sum .ce-trail__blk b { color: inherit; }
@@ -161,7 +162,9 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-file__p { flex: 1; min-width: 0; display: flex; white-space: nowrap; }
 .ce-file__p > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-file__p b { flex: none; max-width: 100%; font-weight: inherit; }
-.ce-file__p span { color: var(--ink-3); }
+/* abaixo da largura das reticências, o navegador deixa só um pedaço de letra da pasta: ela nunca fica menor que "d…" */
+.ce-file__p span { color: var(--ink-3); min-width: 2.5ch; }
+.ce-file__p span + b { max-width: calc(100% - 2.5ch); }
 .ce-diff { display: inline-flex; gap: var(--s-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; font-weight: 600; }
 .ce-diff .is-add { color: var(--st-done-fg); }
 .ce-diff .is-del { color: var(--st-error-fg); }

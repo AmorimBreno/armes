@@ -700,7 +700,7 @@
             <fieldset class="info-plats"><legend>Plataformas</legend><div class="info-plats__list" id="i-plats">${(D.PLATAFORMAS || []).map((pl) => `<label class="info-plat"><input type="checkbox" value="${esc(pl.id)}"><span>${esc(pl.curto)}</span></label>`).join("")}</div></fieldset>
             <div class="acts"><button type="button" class="is-primary" id="i-save">Salvar</button><button type="button" id="i-cancel">Cancelar</button></div></div>
         </div></div>
-      <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
+      <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false" title="Chat">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false" title="Whiteboard">${ico("layout", 16)}Whiteboard</button></div>
       <div class="top__r"><button class="pj-panel" type="button" id="panel-btn" aria-expanded="false" aria-label="Mostrar o painel" title="Mostrar o painel (arquivos, Git e o que estiver aberto)" hidden><span class="pj-panel__i">${ico("sidebar", 18)}</span><span class="pj-panel__n" id="panel-n" aria-hidden="true"></span></button><div class="usage" id="usage" hidden><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
           <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
             <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div><div id="u-mes" hidden></div></div></div></div>
@@ -756,8 +756,12 @@
     if (!top || !l || !mode || !r || !pn || !proj) return;
     const cs = getComputedStyle(top), gap = parseFloat(cs.columnGap) || 0, tr = top.getBoundingClientRect();
     const x0 = tr.left + (parseFloat(cs.paddingLeft) || 0), w = top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    top.classList.remove("is-curto");
     const nat = l.getBoundingClientRect().width + Math.max(0, pn.scrollWidth - pn.clientWidth);   // largura do nome sem cortar
-    const mw = mode.offsetWidth, rw = r.offsetWidth;
+    const rw = r.offsetWidth;
+    /* sem lugar para um pedaço do nome ao lado do seletor inteiro (380 px), o seletor fica só com os ícones */
+    top.classList.toggle("is-curto", Math.min(nat, 140) + mode.offsetWidth + rw + 2 * gap > w);
+    const mw = mode.offsetWidth;
     /* centro desejado: o do cartão; com o painel da direita aberto ao lado (não por cima), o da coluna do chat */
     const sc = proj.view === "chat" ? $("#slot .cv.has-side > .cv-col--side") : null;
     const lado = !!(sc && sc.offsetWidth && getComputedStyle(sc).position !== "absolute");

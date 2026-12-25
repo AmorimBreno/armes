@@ -94,7 +94,7 @@ function itensDoPortao(e: EntradaDoRecibo): ItemRecibo[] {
 
 function detalheDaFalha(f: FalhaDeTeste, antes = ""): string {
   const n = nomesDosTestes(f);
-  return [antes, n.length ? `${n.length === 1 ? "Falha" : "Falham"}: ${algunsDe(n.map((x) => `“${umaLinha(x, 80)}”`), 3)}.` : "", `Comando: ${umaLinha(f.comando, 120)}.`].filter(Boolean).join(" ");
+  return [antes, n.length ? `${n.length === 1 ? "Falha" : "Falham"}: ${algunsDe(n.map((x) => `“${umaLinha(x, 80)}”`), 3)}.` : "", frase(`Comando: ${umaLinha(f.comando, 120)}`)].filter(Boolean).join(" ");
 }
 
 function itensDosTestes(e: EntradaDoRecibo, soTexto: boolean): ItemRecibo[] {
@@ -109,7 +109,7 @@ function itensDosTestes(e: EntradaDoRecibo, soTexto: boolean): ItemRecibo[] {
     ...c.antigas.map((f): ItemRecibo => ({ texto: frasesDoComando(f.comando).antes, situacao: "já falhava antes", detalhe: detalheDaFalha(f) })),
   ];
   for (const r of e.testes) {
-    if (r.situacao === "passou") itens.push({ texto: frasesDoComando(r.comando).passou, situacao: "conferido por comando", detalhe: `Comando: ${umaLinha(r.comando, 120)}.` });
+    if (r.situacao === "passou") itens.push({ texto: frasesDoComando(r.comando).passou, situacao: "conferido por comando", detalhe: frase(`Comando: ${umaLinha(r.comando, 120)}`) });
     if (r.situacao !== "nao-rodou") continue;
     const semTestes = r.assinatura.includes(SEM_TESTES);
     itens.push({
@@ -195,7 +195,8 @@ function itensDaMudanca(e: EntradaDoRecibo): ItemRecibo[] {
   const combinado = t.contrato ? itensDoRecibo(t.contrato) : [];
   if (patch === undefined ? !t.ctx.escreveu : !patch.trim()) return combinado.length ? [{ texto: "Nenhum arquivo mudou neste trabalho", situacao: "não conferido" }, ...combinado] : [];
   const soTexto = soTextoEstiloDocs(patch ?? "");
-  const itens = [...itensDoPortao(e), ...itensDosTestes(e, soTexto), ...combinado];
+  const semContrato: ItemRecibo[] = TABELA_NIVEIS[t.nivel].contrato && !t.contrato ? [{ texto: "O que foi combinado não ficou escrito", situacao: "não conferido", detalhe: "O Chefe não registrou o contrato, então não dá para dizer, item por item, o que ficou pronto." }] : [];
+  const itens = [...itensDoPortao(e), ...itensDosTestes(e, soTexto), ...combinado, ...semContrato];
   itens.push(...itensDaRevisao(e, soTexto, itens));
   if (tocaTela(patch ?? ""))
     itens.push(
@@ -236,7 +237,7 @@ export function montarRecibo(e: EntradaDoRecibo): Recibo {
       ? t.motivo ? frase(t.motivo) : "Você pediu para parar."
       : estado === "concluido"
         ? t.limite === "delegacoes" ? limite : undefined
-        : (limite ?? (t.motivo ? frase(t.motivo) : aberto && `${aberto.texto}.`));
+        : (limite ?? (t.motivo ? frase(t.motivo) : aberto && frase(aberto.texto)));
   return {
     trabalho: t.id,
     nivel: t.nivel,
@@ -257,7 +258,7 @@ export function comRevisao(r: Recibo, e: Pick<EntradaDoRecibo, "trabalho" | "age
   const itens = [...r.itens.filter((i) => i.situacao !== "não revisado"), ...itensDaRevisao(e, false, [])];
   const aberto = itens.find((i) => i.situacao === "não concluído");
   const agentes = somarAgentes(e.agentes);
-  const motivo = r.motivo ?? (aberto && `${aberto.texto}.`);
+  const motivo = r.motivo ?? (aberto && frase(aberto.texto));
   return {
     ...r,
     estado: aberto ? "nao_concluido" : r.estado,
@@ -283,7 +284,7 @@ export function textoDoRecibo(r: Recibo): string {
   if (r.estado === "concluido" && !r.itens.length && !r.arquivos) return "";
   const falta = r.itens.some((i) => i.situacao === "não conferido" || i.situacao === "não revisado");
   const titulo = r.estado === "parado" ? "Parado." : r.estado === "nao_concluido" ? "Não concluído." : falta ? "Pronto, com partes sem conferir." : "Pronto.";
-  const repetido = r.itens.some((i) => `${i.texto}.` === r.motivo);
+  const repetido = r.itens.some((i) => frase(i.texto) === r.motivo);
   const min = Math.round(r.tempoAtivoMs / 60_000);
   const pe = [
     `Nível ${TABELA_NIVEIS[r.nivel].nome}`,

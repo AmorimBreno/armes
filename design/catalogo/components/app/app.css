@@ -367,6 +367,7 @@ html, body { height: 100%; overflow: hidden; }
 .top--pj > .pj-mode { flex: none; margin-left: var(--c-ml, 0px); }
 .top--pj > .top__r { flex: none; margin-left: auto; }
 .top--pj #p-name { max-width: none; }
+.top--pj.is-curto > .pj-mode button { width: 40px; padding: 0; gap: 0; font-size: 0; }
 /* no cartão (mesma cor das pílulas), principalmente no escuro, a sombra some: uma linha fina separa as pílulas do fundo */
 .app.has-sb .top :is(.pj-name, .pj-mode, .pj-panel, .pj-back, .pj-cbtn, .usage__btn, .dr-id, .fpill, .ico-btn) { box-shadow: var(--e2), 0 0 0 1px var(--line); }
 .app.has-sb .top :is(.pj-name, .pj-panel, .pj-back, .pj-cbtn, .usage__btn, .fpill, .ico-btn):hover { box-shadow: var(--e3), 0 0 0 1px var(--line); }

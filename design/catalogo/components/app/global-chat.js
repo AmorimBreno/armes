@@ -410,7 +410,9 @@
     const sigItens = (m) => { const p = proj() || {}, u = itensAoVivo(m, p.trabalho, p.messages); return u ? ":" + u.fase + u.itens.map((i) => i.estado).join() : ""; };
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
+    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" + (aoFechar(m) ? "f" : "") : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
+    /* saiu da fila porque o app fechou, e não por Parar: o núcleo manda o aviso "nao-rodou-<id>" dela ao reabrir */
+    const aoFechar = (m) => !!(proj() || {}).messages?.some((x) => x.id === "nao-rodou-" + m.id);
     /* mensagem sua esperando a vez (o núcleo estava ocupado): 1, 2, 3... na ordem da fila; 0 = não está na fila */
     /* queued vem do núcleo (e sai quando a mensagem começa a rodar); queuedPos é a resposta do POST, só vale até o eco do SSE */
     const naFila = (m) => !!(m.queued || (m.queuedPos && m.local));
@@ -543,6 +545,8 @@
         }).join("") + "</div>";
     }
     function askHtml(m, pop) {
+      /* "parado" é o app fechando o cartão (Parar ou app fechado), e não uma escolha sua */
+      if (m.ask.picked === "parado") m = Object.assign({}, m, { ask: Object.assign({}, m.ask, { picked: "—" }) });
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
       if (a.kind === "mcp" && a.mcp && g.McpView) return g.McpView.cartao(a.mcp, { respondido: a.picked, acoes: a.opts });
@@ -645,7 +649,7 @@
         const n = m.ctx ? m.ctx.length : 0;
         let st = "";
         if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span>" + (RESOLVER[m.codigo] ? '<a href="#/settings/modelos">' + RESOLVER[m.codigo] + "</a>" : "") + '<button type="button" data-retry>Tentar de novo</button></span>';
-        else if (m.discarded) st = '<span class="gm__st">Descartada ao parar</span>';
+        else if (m.discarded) st = '<span class="gm__st">' + (aoFechar(m) ? "Não rodou: o app fechou" : "Descartada ao parar") + "</span>";
         else if (filaPos(m)) st = '<span class="gm__st is-fila">' + ico("clock", 14) + "<span>Na fila (" + filaPos(m) + "ª). Roda quando o chefe terminar.</span></span>";
         else if (m.soNesta && m.nivel && g.NivelMenu) st = '<span class="gm__st">Nível ' + esc(g.NivelMenu.nome(m.nivel)) + ", só nesta mensagem</span>";
         const pid = (proj() || {}).id, ims = (m.anexos || []).map((c, i) => {
@@ -827,7 +831,8 @@
       const p = proj(), snap = gp.benches.get(e.bench) || (p && p.benches.find((b) => b.id === e.bench));
       const a = snap && (snap.agents || []).find((x) => x.id === e.agent);
       if (a) { const r = E.roleOf(a); return { name: a.nome || E.ROLE[r][0], role: r }; }
-      return { name: (snap && snap.name) || "Bancada", role: null };
+      /* chat simples: reaberta a tela, quem já terminou não está mais na equipe, e ele é um especialista, não uma bancada */
+      return { name: e.bench === "conversa" ? "Especialista" : (snap && snap.name) || "Bancada", role: null };
     }
     /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Front-end · 14 ações · 5 notas · 3 min"),
        como o Claude Code faz depois que acaba; ficam à vista o cartão dos agentes, os arquivos e as mensagens. Abre de novo com um clique. */

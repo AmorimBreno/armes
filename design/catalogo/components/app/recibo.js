@@ -39,7 +39,7 @@
   function reciboHtml(r) {
     const e = ESTADO[r.estado] || ESTADO.parado, itens = lista(r.itens), ag = lista(r.agentes), nivel = g.NivelMenu ? g.NivelMenu.nome(r.nivel) : "";
     const pe = [nivel && "Nível " + nivel, tempo(r.tempoAtivoMs) + " de trabalho", r.arquivos ? plural(r.arquivos, "arquivo mudado", "arquivos mudados") : "nenhum arquivo mudado", r.simulado && "valores simulados"].filter(Boolean);
-    return '<details class="rc__d"><summary><span class="rc__e" data-g="' + e[0] + '">' + ico(e[1], 14) + e[2] + '</span><span class="rc__l">' + esc(linha(r)) + '</span><span class="rc__v">' + ico("chevron-down", 14) + "</span></summary>" +
+    return '<details class="rc__d"><summary><span class="rc__e" data-g="' + e[0] + '">' + ico(e[1], 14) + e[2] + '</span><span class="rc__l">' + esc(linha(r)).replace(/US\$ /g, () => "US$\u00a0") + '</span><span class="rc__v">' + ico("chevron-down", 14) + "</span></summary>" +
       '<div class="rc__b">' + (itens.length ? '<ul class="rc__i">' + itens.map(itemHtml).join("") + "</ul>" : "") +
       (ag.length ? '<h4>Quem trabalhou</h4><ul class="rc__ag">' + ag.map(agenteHtml).join("") + "</ul>" : "") +
       '<p class="rc__pe">' + esc(pe.join(" · ")) + "</p></div></details>" +

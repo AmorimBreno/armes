@@ -29,10 +29,14 @@
     const como = p.tipo === "comando" ? "<code>" + esc(p.comando) + "</code>" : p.tipo === "tela" ? esc(p.passos) + (p.url ? " <code>" + esc(p.url) + "</code>" : "") : esc(p.como);
     return '<p class="ctr__prova">' + ico(t[0], 14) + "<span><b>" + t[1] + "</b>" + (como.trim() ? ": " + como : "") + "</span></p>";
   }
-  function itemHtml(i) {
-    const s = i.situacao && (SIT[i.situacao] || ["", "info"]);
+  function itemHtml(i, conferiu) {
+    /* à mão, o app nunca confere: depois de conferidos os outros, o item diz isso em vez de parecer esquecido */
+    const sit = i.situacao || (conferiu && i.prova && i.prova.tipo === "manual" ? "não conferido" : "");
+    const s = sit && (SIT[sit] || ["", "info"]);
+    /* conferido por comando, o detalhe só repete o comando que a linha da prova já mostra */
+    const repete = i.situacao === "conferido por comando" && i.prova && i.prova.tipo === "comando" && /^Comando: /.test(i.detalhe || "");
     return '<li class="ctr__item"><span class="ctr__id">' + esc(i.id) + '</span><div class="ctr__c"><p class="ctr__t">' + esc(i.comportamento) + "</p>" + provaHtml(i.prova) +
-      (s ? '<p class="ctr__sit"><span class="gask__stag ' + s[0] + '">' + ico(s[1], 12) + esc(frase(i.situacao)) + "</span>" + (i.detalhe ? "<span>" + esc(i.detalhe) + "</span>" : "") + "</p>" : "") + "</div></li>";
+      (s ? '<p class="ctr__sit"><span class="gask__stag ' + s[0] + '">' + ico(s[1], 12) + esc(frase(sit)) + "</span>" + (i.detalhe && !repete ? "<span>" + esc(i.detalhe) + "</span>" : "") + "</p>" : "") + "</div></li>";
   }
 
   function html(contrato, o) {
@@ -42,7 +46,7 @@
     const conta = Object.keys(PROVA).map((k) => [itens.filter((i) => i.prova && i.prova.tipo === k).length, PROVA[k][2]]).filter((x) => x[0]).map((x) => x[0] + " " + x[1]).join(", ");
     return '<section class="gask ctr" aria-label="Contrato do trabalho, versão ' + v + '">' +
       '<div class="ctr__top"><h4 class="ctr__h">' + ico("list", 16) + "O que vai ser entregue</h4>" + (v > 1 ? '<span class="gask__stag">versão ' + v + "</span>" : "") + "</div>" +
-      (itens.length ? '<ol class="ctr__itens">' + itens.map(itemHtml).join("") + "</ol>" : '<p class="ctr__nada">O contrato ainda não tem itens.</p>') +
+      (itens.length ? '<ol class="ctr__itens">' + itens.map((i) => itemHtml(i, itens.some((x) => x.situacao))).join("") + "</ol>" : '<p class="ctr__nada">O contrato ainda não tem itens.</p>') +
       (conta ? '<p class="ctr__nada">Como vai ser conferido: ' + conta + ".</p>" : "") +
       '<div class="ctr__par"><div><h5 class="ctr__sub">Fica de fora</h5>' + (fora.length ? '<ul class="ctr__lst">' + fora.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul>" : '<p class="ctr__nada">Nada foi deixado de fora.</p>') + "</div>" +
       '<div><h5 class="ctr__sub">Quem ajuda o Chefe</h5>' + (equipe.length ? '<ul class="ctr__lst">' + equipe.map((e) => "<li><b>" + esc(nomeDe(e.agente, o.especialistas)) + "</b>" + (e.motivo ? ": " + esc(e.motivo) : "") + "</li>").join("") + "</ul>" : '<p class="ctr__nada">Ninguém. O Chefe faz sozinho.</p>') + "</div></div>" +

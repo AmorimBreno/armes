@@ -19,8 +19,24 @@ const mesmoTexto = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 // ---------------------------------------------------------------- ler e trocar de versão
 
-/** passa sempre: não prova nada */
-const SEMPRE_PASSA = /^\s*(?:(?:echo|printf|true|sleep)\b[^&|;]*|:|exit\s+0)\s*$|(?:\|\||;)\s*(?:true|:|exit\s+0|echo\b[^&|;]*)\s*$/;
+/** comando que nunca dá erro */
+const NUNCA_FALHA = /^[\s({]*(?:(?:echo|printf|true|sleep|pwd|date)(?=\s|$).*|:|exit\s+0)[\s)}]*$/;
+/** recebe a saída de outro e termina bem, tenha ele falhado ou não */
+const SO_FILTRA = /^\s*(?:head|tail|cat|tee|sort|uniq|wc|cut|tr|less|more)(?=\s|$)/;
+
+/** O código de saída desta linha é 0 mesmo que tudo nela dê errado? Então ela não prova nada. */
+function passaSempre(comando: string): boolean {
+  // o que está entre aspas, ou dentro de `$( )`, não separa os comandos da linha
+  const nu = comando.replace(/\\.|"(?:\\.|[^"\\])*"|'[^']*'/g, "_").replace(/\d?>&\d|&>/g, " ").replace(/[$<]\([^()]*\)|`[^`]*`/g, "_");
+  if (/\s--if-present(?=\s|$)|(?<!&)&\s*$/.test(nu)) return true;
+  const partes = nu.split(/(&&|\|\||[|;&\n])/);
+  while (partes.length > 1 && /^[\s)}]*$/.test(partes.at(-1)!)) partes.splice(-2);
+  // `x && echo ok` só chega ao fim se `x` passou; com `set -e`, `x; echo ok` também
+  const para = /\bset\s+-\w*e/.test(nu) ? /^(?:&&|[;\n])$/ : /^&&$/;
+  while (partes.length > 1 && para.test(partes.at(-2)!) && NUNCA_FALHA.test(partes.at(-1)!)) partes.splice(-2);
+  const [ultimo, antes] = [partes.at(-1)!, partes.at(-2)];
+  return NUNCA_FALHA.test(ultimo) || (antes === "|" && SO_FILTRA.test(ultimo) && !/\bpipefail\b/.test(nu));
+}
 /** servidor ou modo de observação: ficaria rodando até estourar o tempo */
 const NAO_TERMINA = /^\s*(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|watch)\s*$|\s--watch(?:All)?(?=\s|$)|^\s*tail\s+-f\b/;
 
@@ -30,7 +46,7 @@ function lerProva(v: unknown): ProvaContrato | { falta: string } {
     // o comando roda como veio: só as pontas saem
     const comando = typeof p.comando === "string" ? p.comando.trim() : "";
     if (!comando) return { falta: "prova.comando" };
-    if (SEMPRE_PASSA.test(comando)) return { falta: `prova que possa falhar (\`${clip(comando, 80)}\` passa sempre)` };
+    if (passaSempre(comando)) return { falta: `prova que possa falhar (\`${clip(comando, 80)}\` passa sempre; tire o que esconde o erro, como \`| tail\` ou \`|| true\`)` };
     if (NAO_TERMINA.test(comando)) return { falta: `comando que termine sozinho (\`${clip(comando, 80)}\` fica rodando)` };
     return { tipo: "comando", comando };
   }
@@ -175,15 +191,16 @@ export async function rodarProvas(contrato: Contrato, ws: Pick<Workspace, "execA
   const feitos = new Map<string, { situacao: SituacaoItem; detalhe: string; falha?: Omit<ProvaQueFalhou, "id"> }>();
 
   const conferir = async (comando: string): Promise<{ situacao: SituacaoItem; detalhe: string; falha?: Omit<ProvaQueFalhou, "id"> }> => {
-    const curto = linha(comando, 120);
-    const semProva = (porque: string) => ({ situacao: "não conferido" as const, detalhe: `${porque}: ${curto}.` });
+    // comando que já termina em ponto (`test -d .`) não ganha outro
+    const curto = linha(comando, 120).replace(/[.…]?$/, (p) => p || ".");
+    const semProva = (porque: string) => ({ situacao: "não conferido" as const, detalhe: `${porque}: ${curto}` });
     const falhou = (assinatura: string[], saida: string, porque: string) => {
       const c = compararTestes(o.antes, [{ comando, situacao: "falhou", assinatura }]);
-      if (c.antigas.length && !c.novas.length) return { situacao: "já falhava antes" as const, detalhe: `O comando que confere este item já falhava antes: ${curto}.` };
-      return { situacao: "não concluído" as const, detalhe: `O comando que confere este item falhou: ${curto}.${porque ? ` Ele disse: ${porque}` : ""}`, falha: { comando, saida, assinatura } };
+      if (c.antigas.length && !c.novas.length) return { situacao: "já falhava antes" as const, detalhe: `O comando que confere este item já falhava antes: ${curto}` };
+      return { situacao: "não concluído" as const, detalhe: `O comando que confere este item falhou: ${curto}${porque ? ` Ele disse: ${porque}` : ""}`, falha: { comando, saida, assinatura } };
     };
     const ja = o.jaRodados?.find((r) => r.comando === comando && r.situacao !== "nao-rodou");
-    if (ja) return ja.situacao === "passou" ? { situacao: "conferido por comando", detalhe: `Comando: ${curto}.` } : falhou(ja.assinatura, ja.assinatura.join("\n"), "");
+    if (ja) return ja.situacao === "passou" ? { situacao: "conferido por comando", detalhe: `Comando: ${curto}` } : falhou(ja.assinatura, ja.assinatura.join("\n"), "");
     if (o.recusados?.has(comando)) return semProva("O comando não foi liberado");
     if (signal?.aborted) return semProva("Você parou antes de rodar o comando");
     const saida = await ws.execAsync("bash", { command: comando, timeout_ms: o.limiteMs ?? 300_000 }, { ...(signal ? { signal } : {}) });
@@ -191,7 +208,7 @@ export async function rodarProvas(contrato: Contrato, ws: Pick<Workspace, "execA
     const cls = classificarComando("bash", { command: comando }, saida, { forcarVerificacao: true });
     switch (cls.resultado) {
       case "passou":
-        return { situacao: "conferido por comando", detalhe: `Comando: ${curto}.` };
+        return { situacao: "conferido por comando", detalhe: `Comando: ${curto}` };
       case "recusado":
         o.recusados?.add(comando);
         return semProva("O comando não foi liberado");
