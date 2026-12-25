@@ -1,120 +1,238 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Tool, ToolCall } from "@earendil-works/pi-ai";
 import type { ToolOutput } from "../agent/loop.js";
-import { policyForMode } from "../agent/permissions.js";
-import { profileTools } from "../agent/profile.js";
+import { policyForMode, resolveInside } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import type { ExtraTool } from "../core/session.js";
-import type { ToolName } from "../core/types.js";
 import type { PapelBancada } from "../workbench/bancada.js";
 import type { Cartoes, OpcoesWorkspace } from "./cartoes.js";
 import { bashSoLe } from "./conferencia.js";
-import type { Especialista } from "./especialistas.js";
-import type { ConjuntoDeFerramentas, FeitoPeloAgente, FerramentaDaConversa, HostConversa, MsgCtx } from "./tipos.js";
+import { FERRAMENTAS_ESPECIALISTA, type Especialista, type FerramentaEspecialista } from "./especialistas.js";
+import { ferramentasDeArquivo } from "./ferramentas/arquivos.js";
+import { TOOL_BASH, TOOL_EDIT_FILE, TOOL_LIST_DIR, TOOL_USAR_SKILL, TOOL_WRITE_FILE } from "./ferramentas/descricoes.js";
+import { ferramentaProcesso, Processos, rodarEmSegundoPlano } from "./ferramentas/processos.js";
+import { ferramentasDaTela } from "./ferramentas/tela.js";
+import { ferramentasDaWeb } from "./ferramentas/web.js";
+import type { ConjuntoDeFerramentas, CtxFerramenta, FeitoPeloAgente, FerramentaDaConversa, HostConversa, MsgCtx } from "./tipos.js";
 
-export const TOOL_PERGUNTAR: Tool = {
-  name: "perguntar",
-  description:
-    "Faz UMA pergunta ao usuário, com 2 a 4 opções curtas e a que você recomenda. Use só para o que só o usuário decide e que muda o resultado. O usuário também pode responder com texto livre.",
-  parameters: {
-    type: "object",
-    properties: {
-      pergunta: { type: "string" },
-      opcoes: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4 },
-      recomendada: { type: "string", description: "uma das opções" },
-      porque: { type: "string", description: "por que você recomenda essa (uma frase)" },
-    },
-    required: ["pergunta", "opcoes", "recomendada"],
-  } as never,
-};
-
-export const TOOL_TAREFAS: Tool = {
-  name: "tarefas",
-  description:
-    "Mostra ao usuário a sua lista de tarefas deste pedido (substitui a lista inteira). Use quando o pedido tiver 3 passos ou mais; atualize ao começar e ao terminar cada passo. Estados: falta, andamento, feito.",
-  parameters: {
-    type: "object",
-    properties: { itens: { type: "array", items: { type: "object", properties: { texto: { type: "string" }, estado: { type: "string", enum: ["falta", "andamento", "feito"] } }, required: ["texto", "estado"] } } },
-    required: ["itens"],
-  } as never,
-};
-
-export const TOOL_SKILL = (indice: { name: string; description: string }[]): Tool => ({
-  name: "usar_skill",
-  description: `Carrega o texto completo de uma skill (guia de como fazer algo bem). Carregue só a que serve para o passo atual.\nSkills:\n${indice.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
-  parameters: { type: "object", properties: { nome: { type: "string", enum: indice.map((s) => s.name) } }, required: ["nome"] } as never,
-});
+export { TOOL_PERGUNTAR, TOOL_TAREFAS } from "./ferramentas/descricoes.js";
 
 /** Acesso de um agente à pasta do projeto: política do modo de permissão, áreas de gravação e cartão quando precisa perguntar. */
 export function workspace(h: HostConversa, cartoes: Cartoes, signal: AbortSignal, quem: { nome: string; papel?: PapelBancada }, o: OpcoesWorkspace = {}) {
+  const politica = policyForMode(h.modoPermissao());
   return new Workspace(h.dir(), {
-    policy: { ...policyForMode(h.modoPermissao()), ...(o.writePaths ? { writePaths: [...o.writePaths] } : {}) },
+    policy: { ...politica, ...(o.rede ? { bash: { ...politica.bash, rede: o.rede } } : {}), ...(o.writePaths ? { writePaths: [...o.writePaths] } : {}) },
     ...(h.audit ? { audit: h.audit } : {}),
     ...(h.askTimeoutMs !== undefined ? { askTimeoutMs: h.askTimeoutMs } : {}),
     onAsk: (r, sig) => (r.tool === "bash" && o.liberados?.includes(String((r.args as { command?: unknown }).command ?? "")) ? Promise.resolve("allow" as const) : cartoes.pedirPermissao(r, sig, quem, signal)),
   });
 }
 
-/** o Chefe grava em qualquer lugar da pasta; as ferramentas de um especialista vêm do arquivo dele */
-const PASTA_DO_CHEFE: ToolName[] = ["read_file", "write_file", "edit_file", "list_dir", "bash"];
-
 export const nadaFeito = (): FeitoPeloAgente => ({ rodados: [], lidos: [], capturas: [], rodadosAntesDaUltimaGravacao: 0 });
+
+// ---------------------------------------------------------------- o que a instalação tem
+
+/** Por que esta ferramenta não existe nesta instalação; undefined = existe. */
+export function ferramentaAusente(h: Pick<HostConversa, "desktop" | "web">, nome: FerramentaEspecialista): string | undefined {
+  if ((nome === "capturar_tela" || nome === "analisar_imagem" || nome === "analisar_site") && !h.desktop) return "só existe no aplicativo de desktop";
+  if (nome === "web_ler" && !h.web) return "a leitura de páginas não está ligada";
+  if (nome === "web_buscar" && !h.web?.buscar) return "a busca na web precisa de uma chave da OpenRouter";
+  return undefined;
+}
+
+/** Por que este especialista não pode ser oferecido aqui (campo `exige` do arquivo dele); undefined = pode. */
+export function especialistaIndisponivel(h: Pick<HostConversa, "desktop" | "web">, e: Pick<Especialista, "exige">): string | undefined {
+  const faltam = (e.exige ?? []).flatMap((f) => {
+    const motivo = ferramentaAusente(h, f);
+    return motivo ? [`${f} (${motivo})`] : [];
+  });
+  return faltam.length ? `precisa de ${faltam.join(" e de ")}` : undefined;
+}
+
+// ---------------------------------------------------------------- tamanho dos resultados
+
+const TETO_DO_RESULTADO = 50_000;
+/** o mesmo do laço (`truncateChars`): cortado aqui, o texto inteiro fica guardado */
+const TETO_DO_BASH = 30_000;
+/** as ferramentas que já se limitam a 50 mil põem os avisos delas por cima */
+const FOLGA_DOS_AVISOS = 2_000;
+
+function guardarInteiro(dir: string, texto: string): string | undefined {
+  try {
+    const pasta = resolveInside(dir, ".scratch");
+    mkdirSync(pasta, { recursive: true });
+    const nome = `saida-${randomUUID().slice(0, 8)}.txt`;
+    writeFileSync(join(pasta, nome), texto, { flag: "wx" });
+    return `.scratch/${nome}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Começo e fim do que passou do teto; o texto inteiro fica em `.scratch/`, e o aviso diz como ler o resto. */
+function cortarResultado(dir: string, ferramenta: string, texto: string): string {
+  const teto = ferramenta === "bash" ? TETO_DO_BASH : TETO_DO_RESULTADO;
+  if (texto.length <= (ferramenta === "bash" ? teto : teto + FOLGA_DOS_AVISOS)) return texto;
+  const k = Math.floor(teto * 0.45);
+  const arquivo = guardarInteiro(dir, texto);
+  const resto = arquivo ? `o texto inteiro está em ${arquivo}: leia o que falta com read_file (offset e limit) ou procure nele com grep` : "peça uma parte menor";
+  // o corte pode cair no meio de um emoji: metade solta estraga o JSON do próximo pedido
+  return `${texto.slice(0, k).replace(/[\ud800-\udbff]$/, "")}\n... [${texto.length - 2 * k} caracteres omitidos; ${resto}] ...\n${texto.slice(-k).replace(/^[\udc00-\udfff]/, "")}`;
+}
+
+/** Linhas que o `grep` mostrou no modo `linhas`: o agente viu cada uma, então servem de evidência como um trecho lido. */
+export function linhasDoGrep(saida: string): FeitoPeloAgente["lidos"] {
+  const lidos: FeitoPeloAgente["lidos"] = [];
+  let path = "";
+  // cada arquivo começa pelo caminho dele, e uma linha vazia separa os arquivos
+  let cabecalho = true;
+  for (const l of saida.split("\n")) {
+    if (!l) cabecalho = true;
+    else if (cabecalho) {
+      path = l;
+      cabecalho = false;
+    } else {
+      const n = Number(/^(\d+)[:-]/.exec(l)?.[1]);
+      const ultimo = lidos.at(-1);
+      if (!n) continue;
+      if (ultimo?.path === path && ultimo.ate === n - 1) ultimo.ate = n;
+      else lidos.push({ path, de: n, ate: n });
+    }
+  }
+  return lidos;
+}
+
+/** O comando rodou até o fim? Só então a saída termina com o código dele: recusado, parado, sem tempo ou ainda em segundo plano não é evidência. */
+const rodou = (saida: string) => /\[exit -?\d+\]\s*$/.test(saida);
+
+const doWorkspace = (tool: Tool): FerramentaDaConversa => ({ tool, run: (a, x) => x.ws.execAsync(tool.name, a, x.signal ? { signal: x.signal } : {}) });
 
 /** Ferramentas de um agente: monta a lista e executa todas, também as próprias de quem chama. Uma por conversa. */
 export class CaixaDeFerramentas {
+  private abertos?: Processos;
+
   constructor(private h: HostConversa) {}
 
   /**
    * `proprias`: as que quem chama executa (perguntar, tarefas, delegar, entregar…); a caixa acrescenta as demais. A ordem
-   * faz parte do começo do pedido (cache): pasta, próprias, MCP; no Chefe, `usar_skill` vem logo antes de `delegar`.
+   * faz parte do começo do pedido (cache): pasta, tela e web, próprias, MCP; `usar_skill` vem logo antes de `delegar`.
+   * `modelo` como função acompanha a troca para o modelo de reserva, que pode não ver imagem.
    */
-  async montar(o: { quem: string; esp?: Especialista; ctx: MsgCtx; ws: Workspace; signal: AbortSignal; modelo: string; proprias: FerramentaDaConversa[] }): Promise<ConjuntoDeFerramentas> {
-    const nomes = o.esp ? (o.esp.ferramentas as ToolName[]) : PASTA_DO_CHEFE;
-    const mcp = o.esp ? (o.esp.mcp.length ? this.h.mcp(o.esp.mcp) : []) : this.h.mcp();
-    const proprias = [...o.proprias];
-    const skills = o.esp ? [] : this.h.skills().indice();
-    if (skills.length) {
-      const i = proprias.findIndex((p) => p.tool.name === "delegar");
-      proprias.splice(i < 0 ? proprias.length : i, 0, {
-        tool: TOOL_SKILL(skills),
-        run: async (a) => {
-          try {
-            return this.h.skills().carregar(String(a.nome ?? ""));
-          } catch (e) {
-            return `erro: ${(e as Error).message}`;
-          }
-        },
-      });
-    }
+  async montar(o: { quem: string; esp?: Especialista; ctx: MsgCtx; ws: Workspace; signal: AbortSignal; modelo: string | (() => string); proprias: FerramentaDaConversa[] }): Promise<ConjuntoDeFerramentas> {
     const feito = nadaFeito();
-    const tools: Tool[] = [...profileTools(nomes, { richTools: true, parity: true }), ...proprias.map((p) => p.tool), ...mcp.map((x) => x.tool)];
-    const exec: ConjuntoDeFerramentas["exec"] = async (c, sig) => {
+    const quemPede = o.esp?.id ?? "chefe";
+    // o Chefe usa a pasta inteira e tudo o que a instalação tem; as de um especialista vêm do arquivo dele
+    const nomes: readonly string[] = o.esp?.ferramentas ?? FERRAMENTAS_ESPECIALISTA;
+    const existentes = new Map(this.daInstalacao(feito).map((f) => [f.tool.name, f]));
+    const locais = FERRAMENTAS_ESPECIALISTA.flatMap((n) => (nomes.includes(n) ? (existentes.get(n) ?? []) : []));
+    const proprias = [...o.proprias];
+    const guias = this.ferramentaDeGuias(quemPede);
+    if (guias) {
+      const i = proprias.findIndex((p) => p.tool.name === "delegar");
+      proprias.splice(i < 0 ? proprias.length : i, 0, guias);
+    }
+    const mcp = await this.deMcp(o.esp, o.ctx);
+    const porNome = new Map([...proprias, ...locais].map((f) => [f.tool.name, f]));
+    const tools: Tool[] = [...locais, ...proprias, ...mcp].map((f) => f.tool);
+    // um conjunto só por trabalho: é nele que fica o que o usuário liberou
+    const dominios = (o.ctx.dominios ??= new Set());
+
+    const rodar: ConjuntoDeFerramentas["exec"] = async (c, sig) => {
       const args = (c.arguments ?? {}) as Record<string, unknown>;
-      const propria = proprias.find((p) => p.tool.name === c.name);
-      if (propria) return propria.run(args, { dir: this.h.dir(), ws: o.ws, ...(sig ? { signal: sig } : {}), quem: o.quem, modo: this.h.modoPermissao(), dominios: o.ctx.dominios ?? new Set(), veImagem: this.h.veImagem?.(o.modelo) ?? true });
-      const x = mcp.find((e) => e.tool.name === c.name);
-      if (x) return this.rodarExtra(x, c, o.ws, o.quem, sig);
-      if (!nomes.includes(c.name as ToolName)) return undefined;
-      const out = await o.ws.execAsync(c.name, args, { signal: sig });
-      const gravou = c.name === "write_file" || c.name === "edit_file";
-      if (c.name === "bash") feito.rodados.push({ comando: String(args.command ?? ""), saida: out, ok: !/^erro: (bloqueado|requer aprovação)/.test(out) && !/\[interrompido\]/.test(out) });
-      else if (gravou && /^ok/.test(out)) feito.rodadosAntesDaUltimaGravacao = feito.rodados.length;
+      const f = porNome.get(c.name);
+      if (!f) {
+        const x = mcp.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, quemPede));
+        return x ? this.rodarExtra(x, c, o.ws, o.quem, sig) : undefined;
+      }
+      const modelo = typeof o.modelo === "function" ? o.modelo() : o.modelo;
+      const x: CtxFerramenta = { dir: this.h.dir(), ws: o.ws, ...(sig ? { signal: sig } : {}), quem: o.quem, modo: this.h.modoPermissao(), dominios, veImagem: this.h.veImagem?.(modelo) ?? true };
+      const out = await f.run(args, x);
+      const texto = typeof out === "string" ? out : out.text;
+      const comando = String(args.command ?? "");
+      const gravou = (c.name === "write_file" || c.name === "edit_file" || f.grava === true) && !/^erro/.test(texto);
+      if (c.name === "bash") feito.rodados.push({ comando, saida: texto, ok: rodou(texto) });
+      else if (c.name === "grep" && args.modo === "linhas" && !/^(erro:|nada encontrado)/.test(texto)) feito.lidos.push(...linhasDoGrep(texto));
+      if (gravou) feito.rodadosAntesDaUltimaGravacao = feito.rodados.length;
       // o que o especialista gravou, quem anota no trabalho é a delegação, quando ele entrega
-      if (!o.esp && (gravou || c.name === "bash") && !/^erro/.test(out)) {
-        if (gravou || !bashSoLe(String(args.command ?? ""))) o.ctx.escreveu = true;
+      if (!o.esp && (gravou || (c.name === "bash" && !/^erro/.test(texto)))) {
+        if (gravou || !bashSoLe(comando)) o.ctx.escreveu = true;
         o.ctx.revisado = false;
       }
       return out;
     };
+    const exec: ConjuntoDeFerramentas["exec"] = async (c, sig) => {
+      const out = await rodar(c, sig);
+      if (out === undefined) return undefined;
+      return typeof out === "string" ? cortarResultado(this.h.dir(), c.name, out) : { ...out, text: cortarResultado(this.h.dir(), c.name, out.text) };
+    };
     return { tools, exec, feito };
   }
 
-  /** processos em segundo plano desta conversa; ainda não há nenhum */
+  /** processos em segundo plano desta conversa */
   processos(): { id: string; comando: string }[] {
-    return [];
+    return this.abertos?.listar() ?? [];
   }
 
   /** encerra o que ficou aberto (processos, servidores MCP) e espera sair */
-  async fechar(): Promise<void> {}
+  async fechar(): Promise<void> {
+    await Promise.allSettled([this.abertos?.pararTodos(), this.h.mcpChat?.fechar()]);
+  }
+
+  private daInstalacao(feito: FeitoPeloAgente): FerramentaDaConversa[] {
+    const processos = (this.abertos ??= new Processos({ projeto: this.h.projeto, ...(this.h.bancoDeProcessos ? { db: this.h.bancoDeProcessos } : {}) }));
+    const bash = doWorkspace(TOOL_BASH);
+    return [
+      ...ferramentasDeArquivo((l) => feito.lidos.push(l)),
+      doWorkspace(TOOL_WRITE_FILE),
+      doWorkspace(TOOL_EDIT_FILE),
+      doWorkspace(TOOL_LIST_DIR),
+      { tool: TOOL_BASH, run: (a, x) => (a.segundo_plano === true ? rodarEmSegundoPlano(processos, a, x) : bash.run(a, x)) },
+      ferramentaProcesso(processos),
+      ...(this.h.desktop ? ferramentasDaTela(this.h.desktop, { aoCapturar: (c) => feito.capturas.push(c) }) : []),
+      ...(this.h.web ? ferramentasDaWeb(this.h.web) : []),
+    ];
+  }
+
+  /** `usar_skill`, quando este agente tem algum guia para abrir */
+  private ferramentaDeGuias(quem: string): FerramentaDaConversa | undefined {
+    const catalogo = this.h.skills(quem);
+    const indice = catalogo.indice();
+    if (!indice.length) return undefined;
+    return {
+      tool: TOOL_USAR_SKILL(indice),
+      run: async (a) => {
+        try {
+          return catalogo.carregar(String(a.nome ?? ""), typeof a.arquivo === "string" && a.arquivo.trim() ? a.arquivo : undefined);
+        } catch (e) {
+          return `erro: ${(e as Error).message}`;
+        }
+      },
+    };
+  }
+
+  /** Servidores do catálogo e técnicas MCP de Configurações. Id nos dois lugares: vale o do catálogo. */
+  private async deMcp(esp: Especialista | undefined, ctx: MsgCtx): Promise<ExtraTool[]> {
+    const chat = this.h.mcpChat;
+    const doCatalogo = new Set(chat?.listar().map((s) => s.servidor.id));
+    const ids = esp?.mcp.filter((id) => !doCatalogo.has(id));
+    let ligadas: ExtraTool[] = [];
+    try {
+      ligadas = (await chat?.ferramentas(esp?.id ?? "chefe")) ?? [];
+    } catch (e) {
+      this.h.registro.disparo(ctx.raiz, `MCP: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const nomes = new Set(ligadas.map((x) => x.tool.name));
+    const tecnicas = !ids ? this.h.mcp() : ids.length ? this.h.mcp(ids) : [];
+    return [...ligadas, ...tecnicas.filter((x) => !nomes.has(x.tool.name))];
+  }
+
+  /** O usuário ligou um servidor com o agente trabalhando: a ferramenta entrou na lista do laço depois da montagem. */
+  private async mcpLigadoNoMeio(nome: string, quem: string): Promise<ExtraTool | undefined> {
+    if (!nome.startsWith("mcp__")) return undefined;
+    return (await this.h.mcpChat?.ferramentas(quem).catch(() => []))?.find((x) => x.tool.name === nome);
+  }
 
   private async rodarExtra(x: ExtraTool, c: ToolCall, ws: Workspace, quem: string, sig?: AbortSignal): Promise<string | ToolOutput> {
     try {

@@ -1,4 +1,5 @@
 import type { TurnDriver, TurnResult } from "../agent/loop.js";
+import { LimiteMensalError } from "../core/conta-mes.js";
 import { classifyFailure } from "../providers/failure.js";
 import { ProviderError } from "../providers/types.js";
 
@@ -10,6 +11,7 @@ const passageira = (erro: string, e?: unknown) =>
  * Motorista com modelo de reserva. Passa para a reserva (até o fim da execução) quando o principal falha de um jeito
  * que repetir não resolve, ou depois de `repeticoes` falhas passageiras seguidas. `parado` diz se o usuário parou:
  * um turno cancelado sem isso é o laço desistindo de um modelo que não responde, e conta como falha passageira.
+ * O limite do mês não é falha do modelo: a reserva gastaria do mesmo saldo.
  */
 export function driverComReserva(principal: TurnDriver, reserva: TurnDriver | undefined, aoTrocar: (erro: string) => void, o: { repeticoes?: number; parado?: () => boolean } = {}): TurnDriver & { usouReserva(): boolean } {
   const repeticoes = o.repeticoes ?? 2;
@@ -42,7 +44,7 @@ export function driverComReserva(principal: TurnDriver, reserva: TurnDriver | un
         // o pedido deste turno já foi cancelado: o laço repete, agora na reserva
         if (mudo) return r;
       } catch (e) {
-        if (parado()) throw e;
+        if (parado() || e instanceof LimiteMensalError) throw e;
         const mudo = !!t.signal?.aborted;
         const erro = mudo ? "sem resposta do modelo" : e instanceof Error ? e.message : String(e);
         if ((mudo || passageira(erro, e)) && ++seguidas <= repeticoes) throw e;

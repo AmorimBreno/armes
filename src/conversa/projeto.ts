@@ -1,14 +1,15 @@
+import { join } from "node:path";
 import type { TurnDriver } from "../agent/loop.js";
-import type { AuditLog } from "../agent/permissions.js";
+import { isInside, type AuditLog } from "../agent/permissions.js";
 import { fauxDriver } from "../core/agent-driver.js";
 import type { Llm } from "../core/llm.js";
 import type { ExtraTool } from "../core/session.js";
 import type { ArmesConfig, PermissionMode, Role } from "../core/types.js";
-import { createSkillLoader } from "../workbench/loader.js";
 import type { PapelBancada, TipoProjeto } from "../workbench/bancada.js";
 import type { CatalogoSkills, HostConversa, NivelConversa, SpecDriver } from "./tipos.js";
 import { carregarEspecialistas, type Especialista } from "./especialistas.js";
 import type { RegistroConversa } from "./registro.js";
+import { catalogoDeSkills, type OpcoesCatalogo } from "./skills.js";
 
 /** O que passa direto para o anfitrião, sem adaptar nada aqui. Tudo opcional: quem não entrega fica com o de hoje. */
 const REPASSADOS = ["mes", "preco", "veImagem", "trabalhos", "modeloDoChefe", "segundoRevisor", "desktop", "web", "mcpChat", "textosDoChefe", "compararTestes", "conferenciaLiberada", "liberarConferencia", "bancoDeProcessos", "agora"] as const;
@@ -32,7 +33,7 @@ export interface DepsConversa extends Repassados {
   makeLlm(cfg: ArmesConfig): Llm;
   /** pastas dos especialistas: a do Armes e a do usuário (a do usuário sobrepõe a de mesmo id) */
   agentesDirs: { dir: string; origem: "armes" | "usuario" }[];
-  /** pastas de skills que os especialistas e o principal podem carregar */
+  /** pastas de guias; as que ficam dentro de `agentesDirs` têm a origem delas, e as outras são da ECC */
   skillsDirs: string[];
   mcp(ids?: string[]): ExtraTool[];
   snapshot(label: string): Promise<string | undefined>;
@@ -71,8 +72,23 @@ export function driverDemo(spec: SpecDriver, cfg: ArmesConfig): TurnDriver {
 /** os campos ausentes ficam ausentes, e não `undefined` */
 const repassar = (d: Repassados): Repassados => Object.fromEntries(REPASSADOS.filter((c) => d[c] !== undefined).map((c) => [c, d[c]]));
 
+/** De quem é cada pasta de guias. Só a do app escapa do filtro de conteúdo importado: na dúvida, é de fora. */
+function origemDaPasta(dir: string, agentesDirs: DepsConversa["agentesDirs"]): OpcoesCatalogo["pastas"][number]["origem"] {
+  const donos = agentesDirs.filter((a) => isInside(a.dir, dir)).sort((a, b) => b.dir.length - a.dir.length);
+  return donos[0]?.origem ?? "ecc";
+}
+
 export function hostDoProjeto(d: DepsConversa): HostConversa {
   const avisados = new Set<string>();
+  const especialistas = (): Especialista[] => {
+    const r = carregarEspecialistas(d.agentesDirs);
+    for (const e of r.erros) {
+      if (avisados.has(e)) continue;
+      avisados.add(e);
+      d.avisarErro?.(e);
+    }
+    return r.lista.filter((e) => !e.tipos || e.tipos.includes(d.tipo()));
+  };
   return {
     projeto: d.projeto,
     dir: d.dir,
@@ -85,37 +101,21 @@ export function hostDoProjeto(d: DepsConversa): HostConversa {
       const papel = spec.papel === "chefe" ? undefined : spec.papel;
       const cfg = d.cfg(papel ? { papel, tier: spec.tier, ...(spec.modelo ? { modelo: spec.modelo } : {}) } : undefined);
       const llm = d.makeLlm(cfg);
-      if (llm.mode === "demo") return driverDemo(spec, cfg);
+      const reserva = spec.reservaMes ? { reservaMes: spec.reservaMes } : {};
+      // o roteiro do demo não passa por `agentDriver`, que já conta o gasto dele: sem isto, ficaria fora da conta do mês
+      if (llm.mode === "demo") return llm.contarNoMes(driverDemo(spec, cfg), { agente: spec.agente, projeto: d.projeto, ...reserva });
       const role = ROLE[spec.papel];
-      return llm.agentDriver({ agent: spec.agente, tier: spec.tier, ...(role ? { role } : {}), tools: spec.ferramentas, ...(spec.afinidade ? { afinidade: spec.afinidade } : {}), ...(spec.papel === "chefe" && spec.modelo ? { modelo: spec.modelo } : {}), ...(spec.papel === "chefe" && spec.esforco ? { reasoning: spec.esforco } : {}) });
+      return llm.agentDriver({ agent: spec.agente, tier: spec.tier, projeto: d.projeto, ...reserva, ...(role ? { role } : {}), tools: spec.ferramentas, ...(spec.afinidade ? { afinidade: spec.afinidade } : {}), ...(spec.modelo ? { modelo: spec.modelo } : {}), ...(spec.esforco ? { reasoning: spec.esforco } : {}) });
     },
-    especialistas(): Especialista[] {
-      const r = carregarEspecialistas(d.agentesDirs);
-      for (const e of r.erros) {
-        if (avisados.has(e)) continue;
-        avisados.add(e);
-        d.avisarErro?.(e);
-      }
-      return r.lista.filter((e) => !e.tipos || e.tipos.includes(d.tipo()));
-    },
-    skills(): CatalogoSkills {
-      const loaders = d.skillsDirs.flatMap((dir) => {
-        try {
-          return [createSkillLoader({ dir, maxChars: 200_000 })];
-        } catch {
-          return [];
-        }
+    especialistas,
+    skills(para?: string): CatalogoSkills {
+      const doApp = d.agentesDirs.find((a) => a.origem === "armes")?.dir;
+      const quem = para && para !== "chefe" ? { id: para, guias: especialistas().find((e) => e.id === para)?.guias ?? [] } : (para as "chefe" | undefined);
+      return catalogoDeSkills({
+        pastas: d.skillsDirs.map((dir) => ({ dir, origem: origemDaPasta(dir, d.agentesDirs) })),
+        ...(doApp ? { externas: join(doApp, "skills-externas") } : {}),
+        ...(quem ? { para: quem } : {}),
       });
-      return {
-        indice: () => {
-          const vistos = new Set<string>();
-          return loaders.flatMap((l) => l.index()).filter((s) => (vistos.has(s.name) ? false : (vistos.add(s.name), true))).map((s) => ({ name: s.name, description: s.description }));
-        },
-        carregar: (nome) => {
-          for (const l of loaders) if (l.index().some((s) => s.name === nome)) return l.load(nome).content;
-          throw new Error(`skill ${nome} não existe`);
-        },
-      };
     },
     mcp: d.mcp,
     snapshot: d.snapshot,
