@@ -120,7 +120,7 @@
     return (Array.isArray(lista) ? lista : []).map((e) => [nota(e), e]).filter((x) => x[0] < 2).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   }
   const arrobaHtml = (l, at, id) => l.map((e, i) => '<li role="option" id="' + id + "-" + i + '" data-esp="' + esc(e.id) + '" aria-selected="' + (i === at) + '"' + (i === at ? ' class="is-at"' : "") + (e.disponivel === false ? ' aria-disabled="true"' : "") + "><b>" + esc(e.nome || e.id) + " <span>@" + esc(e.id) + "</span></b><span>" + esc(e.disponivel === false ? "Não dá para chamar agora. " + (e.motivo || "") : e.quandoUsar || "") + "</span></li>").join("");
-  const simplificados = new Set();   // trabalhos que o usuário mandou terminar mais simples (o núcleo não repete isso nos eventos)
+  const simplificados = new Set();   // trabalhos que o usuário mandou terminar mais simples (vale até o evento `trabalho` dizer)
 
   /* ── conversa por projeto (fora da tela) ──
      busy: respondendo · typing: texto do "pensando" · live: texto que está sendo escrito · job: conclui a resposta na hora */
@@ -907,7 +907,7 @@
       const box = nowEl.querySelector("[data-tr]"), t = p.trabalho, on = !!(t && comNiveis(p));
       nowEl.classList.toggle("tem-tr", on); box.hidden = !on; if (!on) return;
       const por = (s, v) => { const el = box.querySelector(s); if (el.textContent !== v) el.textContent = v; };   // só quando muda: não tira o foco nem a seleção
-      const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length, fechando = simplificados.has(t.id);
+      const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length, fechando = !!t.simplificar || simplificados.has(t.id);
       por("[data-tr-t]", trabalhoTxt(t, n, p.niveis));
       por("[data-tr-s]", fechando ? "Vou fechar com o que já está feito: sem novas delegações, sem novas correções e sem revisão." : "");
       box.querySelector("[data-tr-s]").hidden = !fechando;
