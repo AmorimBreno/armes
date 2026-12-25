@@ -46,8 +46,11 @@ export interface ContaDoMes {
   uso(): UsoDoMes;
   /** motivo para não começar trabalho novo, ou undefined */
   motivoParaNaoComecar(): string | undefined;
-  /** síncrona de propósito: dois agentes em paralelo não passam os dois pela mesma folga */
-  reservar(o: { usd: number; agente: string; projeto?: string }): ResultadoReserva;
+  /**
+   * síncrona de propósito: dois agentes em paralelo não passam os dois pela mesma folga.
+   * `simulado`: a conta de quem vai gastar, quando ele já sabe; ausente = a do modo de agora
+   */
+  reservar(o: { usd: number; agente: string; projeto?: string; simulado?: boolean }): ResultadoReserva;
   /** o próximo turno, que deve custar `usd`, ainda cabe? aumenta a retenção se for preciso */
   garantir(id: string, usd: number): boolean;
   registrar(g: GastoDoMes): void;

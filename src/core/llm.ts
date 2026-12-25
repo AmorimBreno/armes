@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { TurnDriver } from "../agent/loop.js";
 import { fauxDriver } from "./agent-driver.js";
+import { estimarTurno, LimiteMensalError, type ContaDoMes, type PrecoPorMilhao } from "./conta-mes.js";
 import { demoReply, demoToolTurn, type DemoFacts } from "./demo.js";
 import type { ArmesConfig, Role, Tier, Usage } from "./types.js";
 import {
@@ -17,6 +18,8 @@ import {
   profileReady,
   profilesOf,
   ProviderAbortError,
+  ProviderChainError,
+  ProviderError,
   type AttemptLog,
   type BuildOptions,
   type ProviderChain,
@@ -40,6 +43,8 @@ export interface LlmCall {
   signal?: AbortSignal;
   /** chave de afinidade de roteamento/cache (ECON-04) */
   afinidade?: string;
+  /** projeto a que o gasto pertence, na conta do mês */
+  projeto?: string;
 }
 
 export interface LlmResult {
@@ -63,7 +68,17 @@ export class LlmAbortError extends Error {
   }
 }
 
-export interface LlmOptions extends BuildOptions {}
+export interface LlmOptions extends BuildOptions {
+  /** conta do mês: toda chamada paga é registrada nela; ausente = sem limite (CLI, bench, testes) */
+  mes?: ContaDoMes;
+}
+
+/** De quem é o gasto na conta do mês. Com `reservaMes`, quem chama já reservou, e é ele quem garante o próximo turno. */
+export interface DonoDoGasto {
+  agente: string;
+  projeto?: string;
+  reservaMes?: string;
+}
 
 /** Pedido de um motorista de turnos para um agente com ferramentas (L1). */
 export interface AgentDriverSpec {
@@ -81,9 +96,19 @@ export interface AgentDriverSpec {
   modelo?: string;
   /** troca o esforço de raciocínio do nível (só vale em modelos que raciocinam) */
   reasoning?: "minimal" | "low" | "medium" | "high";
+  /** projeto a que o gasto pertence, na conta do mês */
+  projeto?: string;
+  /** reserva do mês deste agente; ausente = o motorista reserva um turno por vez */
+  reservaMes?: string;
 }
 
 const estTokens = (chars: number) => Math.ceil(chars / 4);
+/** Tokens do pedido, por tamanho. Imagem conta ~1.500: pelo base64 dela, um turno parado com capturas custaria dólares que ninguém cobrou. */
+const estPedido = (ctx: Context) => {
+  let imagens = 0;
+  const texto = JSON.stringify(ctx, (_k, v: unknown) => (v && typeof v === "object" && "type" in v && v.type === "image" ? (imagens++, null) : v));
+  return estTokens(texto.length) + imagens * 1_500;
+};
 
 /**
  * Modo padrão: `ARMES_MODE` manda; sem ele, live só quando o perfil principal exige chave e a chave está no
@@ -102,11 +127,13 @@ export class Llm {
   private faux?: ReturnType<typeof fauxProvider>;
   private chain?: ProviderChain;
   private prices: PriceTable;
+  private mes?: ContaDoMes;
 
   constructor(private cfg: ArmesConfig, mode?: "demo" | "live", opts: LlmOptions = {}) {
     const env = opts.env ?? process.env;
     this.mode = mode ?? defaultMode(cfg, env);
     this.prices = opts.prices ?? mergePriceTable(basePriceTable(), cfg.pricing);
+    this.mes = opts.mes;
     if (this.mode === "live") {
       const profiles = profilesOf(cfg);
       const names = chainNames(cfg);
@@ -181,8 +208,11 @@ export class Llm {
     return { input, output, costUsd, ...(estimated ? { estimated: true } : {}) };
   }
 
-  /** Converte o uso do provedor no `Usage` do núcleo, estimando o que faltar. */
-  private liveUsage(call: LlmCall, u: ProviderUsage | undefined, text: string, provider?: string, model?: string): Usage {
+  /**
+   * Converte o uso do provedor no `Usage` do núcleo, estimando o que faltar. `falhas` é o que as tentativas anteriores já
+   * cobraram: `u.costUsd` já o traz, mas a estimativa troca o valor inteiro e precisa somar de novo.
+   */
+  private liveUsage(call: LlmCall, u: ProviderUsage | undefined, text: string, provider?: string, model?: string, falhas = 0): Usage {
     let input = u ? u.input + u.cacheRead + u.cacheWrite : 0;
     let output = u?.output ?? 0;
     let estimated = !u || u.costSource === "estimated";
@@ -194,7 +224,7 @@ export class Llm {
     let costUsd = u?.costUsd ?? 0;
     const trusted = u && (u.costSource === "provider" || u.costSource === "table");
     if (estimated || (!trusted && !(costUsd > 0))) {
-      costUsd = this.estimateCost(call.tier, input, output, provider, model);
+      costUsd = this.estimateCost(call.tier, input, output, provider, model) + falhas;
       estimated = true;
     }
     const costSource = estimated ? "estimated" : u!.costSource;
@@ -209,12 +239,14 @@ export class Llm {
    */
   agentDriver(spec: AgentDriverSpec): TurnDriver {
     const role = spec.role ?? inferRole(spec.agent);
+    const dono: DonoDoGasto = { agente: spec.agent, projeto: spec.projeto, reservaMes: spec.reservaMes };
     if (!this.chain) {
       const tier = this.demoTier(spec.tier, role);
-      return fauxDriver((ctx) => demoToolTurn(spec.agent, spec.demoTask ?? "", spec.tools, ctx, spec.demoFacts), {
+      const demo = fauxDriver((ctx) => demoToolTurn(spec.agent, spec.demoTask ?? "", spec.tools, ctx, spec.demoFacts), {
         model: this.cfg.tiers[tier].model,
         price: this.cfg.demoPricing[tier],
       });
+      return this.contarNoMes(demo, dono);
     }
     const e = this.chain.entry(spec.tier, role);
     if (!e) throw new Error(`nenhum perfil da cadeia tem modelo para ${role ?? spec.tier}`);
@@ -224,26 +256,128 @@ export class Llm {
     const model = spec.modelo ?? e.resolved.model;
     const reasoning = spec.reasoning ?? e.resolved.reasoning;
     const provider = e.provider.name;
-    return {
+    const vivo: TurnDriver = {
       model,
       turn: async (ctx, t) => {
-        const r = await turn({ model, reasoning, context: ctx, ...(spec.afinidade ? { afinidade: spec.afinidade } : {}), signal: t.signal, onDelta: t.onDelta, onActivity: t.onActivity });
+        let texto = 0;
+        let eventos = 0;
+        const onDelta = (d: string) => {
+          texto += d.length;
+          t.onDelta?.(d);
+        };
+        const onActivity = () => {
+          eventos++;
+          t.onActivity?.();
+        };
+        const r = await turn({ model, reasoning, context: ctx, ...(spec.afinidade ? { afinidade: spec.afinidade } : {}), signal: t.signal, onDelta, onActivity }).catch((e: unknown) => {
+          // Conexão que cai no meio chega sem contagem, e o que já saiu foi cobrado. Resposta vazia do pi-ai tem dois eventos
+          // (abriu, falhou): mais que isso é texto, raciocínio ou chamada de ferramenta, a cerca de um token por evento.
+          if (!(e instanceof ProviderError) || e.usage || (!texto && eventos <= 2)) throw e;
+          const input = estPedido(ctx);
+          const output = Math.max(estTokens(texto), eventos);
+          const usage: ProviderUsage = { input, output, cacheRead: 0, cacheWrite: 0, costUsd: this.estimateCost(spec.tier, input, output, provider, model), costSource: "estimated" };
+          throw new ProviderError(e.kind, e.message, { provider: e.provider, status: e.status, retryAfterMs: e.retryAfterMs, usage, cause: e });
+        });
         const u = r.usage;
         let usage = { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, costUsd: u.costUsd, estimated: u.costSource === "estimated" };
         if (u.input + u.output + u.cacheRead + u.cacheWrite === 0) {
           // turno cortado antes do provedor contar: estima pelo tamanho do pedido e do que já tinha chegado
-          const input = estTokens(JSON.stringify(ctx).length);
+          const input = estPedido(ctx);
           const output = estTokens(r.message.content.map((c) => (c.type === "text" ? c.text : "")).join("").length);
           usage = { input, output, cacheRead: 0, cacheWrite: 0, costUsd: this.estimateCost(spec.tier, input, output, provider, model), estimated: true };
         }
         return { message: r.message, usage: { ...usage, estimated: usage.estimated || undefined, costSource: usage.estimated ? "estimated" : u.costSource } };
       },
     };
+    return this.contar(vivo, dono, provider);
+  }
+
+  /**
+   * Embrulha um motorista que não veio de `agentDriver` (o roteiro demo da conversa) para os turnos dele entrarem na conta
+   * do mês. O que `agentDriver` devolve já é contado: embrulhar de novo cobraria duas vezes.
+   */
+  contarNoMes(driver: TurnDriver, dono: DonoDoGasto): TurnDriver {
+    return this.contar(driver, dono, this.cfg.provider);
+  }
+
+  private contar(driver: TurnDriver, dono: DonoDoGasto, provider: string): TurnDriver {
+    const mes = this.mes;
+    if (!mes) return driver;
+    let ultimoUsd = 0;
+    const lancar = (u: { costUsd: number; estimated?: boolean }, reserva: string) => {
+      ultimoUsd = u.costUsd;
+      this.lancar(mes, dono, driver.model, u, reserva);
+    };
+    return {
+      get model() {
+        return driver.model;
+      },
+      turn: async (ctx, t) => {
+        const reserva = dono.reservaMes ?? this.reservarTurno(mes, dono, provider, driver.model, ultimoUsd);
+        try {
+          const r = await driver.turn(ctx, t).catch((e: unknown) => {
+            // o provedor cobrou e falhou: o laço só recebe o erro, então é aqui que o valor não se perde
+            if (e instanceof ProviderError && e.usage) lancar({ costUsd: e.usage.costUsd, estimated: e.usage.costSource === "estimated" }, reserva);
+            throw e;
+          });
+          lancar(r.usage, reserva);
+          return r;
+        } finally {
+          if (!dono.reservaMes) mes.soltar(reserva);
+        }
+      },
+    };
+  }
+
+  /** Reserva um turno. Sem saldo no mês, a chamada nem sai. */
+  private reservarTurno(mes: ContaDoMes, dono: DonoDoGasto, provider: string, model: string, ultimoUsd = 0): string {
+    // vai junto o modo deste Llm: a chave pode ter entrado ou saído do app com ele ainda trabalhando
+    const pedido = { usd: estimarTurno(this.precoDe(provider, model), ultimoUsd), agente: dono.agente, projeto: dono.projeto, simulado: this.mode === "demo" };
+    const r = mes.reservar(pedido);
+    if (!r.ok) throw new LimiteMensalError(r.motivo);
+    return r.id;
+  }
+
+  private lancar(mes: ContaDoMes, dono: DonoDoGasto, modelo: string, u: { costUsd: number; estimated?: boolean }, reserva: string) {
+    mes.registrar({ usd: u.costUsd, agente: dono.agente, modelo, projeto: dono.projeto, reserva, estimado: !!u.estimated, simulado: this.mode === "demo" });
+  }
+
+  private precoDe(provider: string, model: string): PrecoPorMilhao | undefined {
+    const p = lookupPrice(this.prices, [`${provider}/${model}`, `${profilesOf(this.cfg)[provider]?.type}/${model}`])?.price;
+    return p && { input: p.input, output: p.output, cacheRead: p.cacheRead ?? p.input, cacheWrite: p.cacheWrite ?? p.input };
   }
 
   async run(call: LlmCall): Promise<LlmResult> {
     const role = call.role ?? inferRole(call.agent);
-    return this.chain ? this.runLive(call, role) : this.runDemo(call, this.demoTier(call.tier, role));
+    const rodar = (c: LlmCall) => (this.chain ? this.runLive(c, role) : this.runDemo(c, this.demoTier(c.tier, role)));
+    const mes = this.mes;
+    if (!mes) return rodar(call);
+    const dono: DonoDoGasto = { agente: call.agent, projeto: call.projeto };
+    const modelo = this.modelFor(call.tier, role);
+    const reserva = this.reservarTurno(mes, dono, this.chain?.preview(call.tier, role)?.provider ?? this.cfg.provider, modelo);
+    let saiu = 0;
+    const onDelta = (d: string) => {
+      saiu += d.length;
+      call.onDelta?.(d);
+    };
+    try {
+      const r = await rodar({ ...call, onDelta }).catch((e: unknown) => {
+        if (e instanceof LlmAbortError) this.lancar(mes, dono, e.partial.model, e.partial.usage, reserva);
+        else if (e instanceof ProviderChainError) {
+          // caiu com o texto já saindo e sem contagem do provedor: foi cobrado, então entra estimado (a cadeia não repete depois disso)
+          const estimated = saiu > 0 && !e.last?.usage;
+          const ultima = e.attempts.at(-1);
+          const semContagem = estimated ? this.estimateCost(call.tier, estTokens(call.system.length + call.prompt.length), estTokens(saiu), ultima?.provider, ultima?.model) : 0;
+          const costUsd = e.failedCostUsd + semContagem;
+          if (costUsd > 0) this.lancar(mes, dono, ultima?.model ?? modelo, { costUsd, estimated }, reserva);
+        }
+        throw e;
+      });
+      this.lancar(mes, dono, r.model, r.usage, reserva);
+      return r;
+    } finally {
+      mes.soltar(reserva);
+    }
   }
 
   private async runLive(call: LlmCall, role?: Role): Promise<LlmResult> {
@@ -256,14 +390,14 @@ export class Llm {
         provider: r.provider,
         tokens: r.usage,
         attempts: r.attempts,
-        usage: this.liveUsage(call, r.usage, r.text, r.provider, r.resolved.model),
+        usage: this.liveUsage(call, r.usage, r.text, r.provider, r.resolved.model, r.failedCostUsd),
       };
     } catch (err) {
       if (err instanceof ProviderAbortError || call.signal?.aborted) {
         const partial = err instanceof ProviderAbortError ? err.partialText : "";
         const preview = chain.preview(call.tier, role);
         const model = preview?.resolved.model ?? this.cfg.tiers[call.tier].model;
-        const usage = this.liveUsage(call, err instanceof ProviderAbortError ? err.usage : undefined, partial, preview?.provider, model);
+        const usage = this.liveUsage(call, err instanceof ProviderAbortError ? err.usage : undefined, partial, preview?.provider, model, err instanceof ProviderChainError ? err.failedCostUsd : 0);
         throw new LlmAbortError({ text: partial, model, usage, provider: preview?.provider });
       }
       throw err;

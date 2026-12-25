@@ -96,6 +96,12 @@ export function explicarFalha(motivo: string): Falha {
 
   const base = { bruto, ...(agente ? { agente } : {}) };
 
+  // conta do mês: os textos de src/tecnicas/limite-mensal.ts começam assim
+  if (/^(o )?limite do mês/i.test(resto)) {
+    const causa = resto.replace(/^o limite do mês acabou\. /i, "");
+    return { ...base, tipo: "orcamento", titulo: "Chegou ao limite do mês", causa, acao: "Aumente o limite mensal em Configurações." };
+  }
+
   // regras de parada do próprio Armes (src/core/guard.ts)
   let m = /^limite de (\d+) iterações$/.exec(resto);
   if (m) return { ...base, tipo: "limite-chamadas", titulo: "Chegou ao limite de chamadas ao modelo", causa: `Esta execução já usou as ${m[1]} chamadas ao modelo permitidas e parou para não gastar além do combinado.`, acao: "Peça de novo para continuar de onde parou. O limite fica no bloco stop do armes.config.yaml." };
