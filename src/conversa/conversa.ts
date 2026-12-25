@@ -5,7 +5,7 @@ import { matchWritePath } from "../agent/permissions.js";
 import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../core/conta-mes.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { toolOutcome } from "../core/tool-events.js";
-import { Cartoes, OPCOES_MCP, OPCOES_PLANO, type Nucleo, type RespostaAoPlano } from "./cartoes.js";
+import { Cartoes, OPCOES_MCP, OPCOES_PLANO, OPCOES_ULTRACODE, type Nucleo, type RespostaAoPlano } from "./cartoes.js";
 import {
   andamentoDe,
   antesDoOk,
@@ -35,7 +35,7 @@ import { TOOL_DELEGAR } from "./entrega.js";
 import { citadosComArroba, Equipe } from "./equipe.js";
 import { aPartirDePadrao, grupoPadrao, modeloExplicito, type Especialista } from "./especialistas.js";
 import { eventoFerramenta, fraseDeAndamento, resumoDoTrabalho, resumoFerramenta, textoAoVivo, traduzirParada } from "./eventos.js";
-import { TOOL_PROPOR_PLANO } from "./ferramentas/descricoes.js";
+import { TOOL_LISTA_DE_ITENS, TOOL_PROPOR_PLANO } from "./ferramentas/descricoes.js";
 import { dominioDe, gastoDaBusca } from "./ferramentas/web.js";
 import { CaixaDeFerramentas, especialistaIndisponivel, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
 import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocarImagensAntigas } from "./historico.js";
@@ -43,9 +43,10 @@ import { ferramentaPedirMcp } from "./mcp.js";
 import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { comRevisao, montarRecibo, textoDoRecibo } from "./recibo.js";
-import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, gravesAbertos, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, SO_O_APP_CHAMA, textoDaRevisao } from "./revisao.js";
+import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
+import { lerLista, Ultracode, type RodarItem } from "./ultracode.js";
 import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type BotaoTrabalho, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FeitoPeloAgente, type FerramentaDaConversa, type FocoRevisao, type HostConversa, type LimiteBatido, type Mensagem, type MensagemConversa, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type ResultadoRevisao, type TrabalhoSalvo } from "./tipos.js";
 
 // quem está fora da pasta importa daqui; dentro dela, cada módulo importa do dono
@@ -129,6 +130,10 @@ interface Execucao {
   cobrou?: string;
   /** entre dois marcos: o que impede de começar o próximo */
   parada?: { parou: "mes" | "outro"; motivo: string };
+  /** Máximo: por que um grave recusado ficou sem ninguém que decidisse */
+  semDecisao?: string;
+  /** a lista de muitos itens, andando */
+  lista?: Ultracode;
   /** já tentou guardar no mês o dinheiro da revisão */
   guardouRevisao?: boolean;
   /** o Chefe já recebeu o estado desta execução, com o que mudou na pasta por fora */
@@ -177,6 +182,12 @@ const LIMITES_DO_CARTAO: readonly LimiteBatido[] = ["tempo", "turnos", "correcoe
 const MUDAR_CONTRATO = "[Armes, mudar o contrato]";
 /** em `ctx.devolucoes`: o Chefe recebeu o pedido do usuário e ainda não mandou a versão nova */
 const CONTRATO_A_PEDIDO = "contrato a pedido";
+/** em `ctx.devolucoes`: a pessoa marcou "Muitos itens iguais" na mensagem que abriu o trabalho */
+const MUITOS_ITENS = "muitos itens";
+/** em `ctx.devolucoes`: o Chefe já recebeu o resultado da lista, e ela não volta a andar */
+const LISTA_ENTREGUE = "lista entregue";
+const AVISO_DA_LISTA =
+  "[Armes, muitos itens] O usuário marcou “Muitos itens iguais”: ele quer a mesma leitura feita em cada item de uma lista. Descubra a lista na pasta e mande tudo de uma vez com `lista_de_itens`. Se der menos de 4 itens, ou se o pedido não for esse, siga como de costume.";
 const NAO_PRECISA = "erro: neste nível isso não é preciso";
 /** começo dos avisos de `instrucaoDaEtapa` */
 const ETAPA = "[Armes, etapa:";
@@ -222,10 +233,10 @@ function revisaoParaPessoa(r: ResultadoRevisao, pedido: string): string {
 }
 
 /** O que acabou, em frase para quem não programa. `r`: as regras do nível já com as cotas; `correcoes` são as que ele chegou a fazer. */
-const LIMITE_EM_FRASE: Record<LimiteBatido, (r: { turnos: number; minutos: number; correcoes: number; delegacoes: number; contrato: boolean }) => string> = {
+const LIMITE_EM_FRASE: Record<LimiteBatido, (r: { turnos: number; minutos: number; correcoes: number; delegacoes: number; resta: string }) => string> = {
   tempo: (r) => `o tempo deste nível acabou (${r.minutos} min)`,
   turnos: (r) => `os ${r.turnos} passos deste nível acabaram`,
-  correcoes: (r) => `${r.contrato ? "um item do contrato continua" : "os testes continuam"} falhando depois de ${plural(r.correcoes, "tentativa de conserto", "tentativas de conserto")}`,
+  correcoes: (r) => `${r.resta} depois de ${plural(r.correcoes, "tentativa de conserto", "tentativas de conserto")}`,
   delegacoes: (r) => `${plural(r.delegacoes, "pedido de ajuda deste nível acabou", "pedidos de ajuda deste nível acabaram")}, e o Chefe seguiu sozinho`,
   mes: () => "o limite de gasto do mês foi atingido",
 };
@@ -257,7 +268,7 @@ export class Conversa {
     h.registro.fecharAbertos(h.projeto);
     this.trabalhos = h.trabalhos ?? new RepositorioMemoria(() => this.agora());
     this.equipe = new Equipe(h, () => this.ocupado, () => ({ ...(this.atual ? { trabalho: this.retrato(this.atual) } : {}), processos: this.caixa.processos() }));
-    this.cartoes = new Cartoes(h, this.equipe, (texto, extra) => this.receber(texto, extra), (id, escolha) => this.escolherNoLimite(id, escolha), (id, r) => this.responderPlano(id, r));
+    this.cartoes = new Cartoes(h, this.equipe, (texto, extra) => this.receber(texto, extra), (id, escolha) => this.escolherNoLimite(id, escolha), (id, r) => this.responderPlano(id, r), (id, escolha) => this.responderLista(id, escolha));
     this.caixa = new CaixaDeFerramentas(h);
     const n: Nucleo = {
       h,
@@ -302,7 +313,7 @@ export class Conversa {
   /**
    * Mensagem do usuário. Ocupada: entra na fila; um especialista em conversa direta esperando recebe como resposta.
    * `nivel` vale para o trabalho que a mensagem começa (`soNesta` só fica anotado: quem muda o projeto é o anfitrião).
-   * `ultracode` ainda não muda nada.
+   * `ultracode`: ela pede o mesmo para muitos itens, e o Chefe pode mandar uma lista (do Alto para cima).
    */
   enviar(texto: string, extra: { imagens?: ImageContent[]; anexos?: string[]; escolha?: EscolhaModelo; nivel?: Nivel; soNesta?: boolean; ultracode?: boolean } = {}): { ok: true; queued?: boolean; position?: number; resposta?: boolean } {
     return this.receber(texto, extra);
@@ -398,6 +409,8 @@ export class Conversa {
         // antes do ok não há nada construído para fechar
         if (TABELA_NIVEIS[t.nivel].plano && antesDoOk(t)) return this.agir(id, "parar");
         t.simplificar = true;
+        // quem já está num item termina; os outros não começam
+        if (this.atual?.t === t) this.atual.lista?.fechar("você pediu para terminar mais simples");
         // na fila, o contexto salvo é o que a execução vai ler; rodando, é o da memória
         (this.atual?.t === t ? (this.atual.ctx.avisos ??= []) : t.ctx.avisos).push(AVISO_SIMPLIFICAR);
         this.guardar(t);
@@ -546,7 +559,7 @@ export class Conversa {
     if (this.ocupado) return;
     this.devolverFila(this.h.registro.fila<NaFila>(this.h.projeto));
     for (const t of this.trabalhos.recuperar(this.h.projeto)) {
-      if (t.cartao?.kind === "question" || t.cartao?.kind === "limite" || t.cartao?.kind === "plano") {
+      if (t.cartao?.kind === "question" || t.cartao?.kind === "limite" || t.cartao?.kind === "plano" || t.cartao?.kind === "ultracode") {
         if (t.estado === "parado") {
           // o app fechou entre a pergunta e o fim da conferência: a pergunta vale mais que o botão Continuar
           t.estado = t.cartao.kind === "plano" ? "esperando_plano" : "esperando_resposta";
@@ -857,7 +870,7 @@ export class Conversa {
       estado: "rodando",
       etapa: "fazer",
       contadores: { turnos: 0, delegacoes: 0, correcoes: 0, tempoAtivoMs: 0, custoUsd: 0, cotas: 1 },
-      ctx: paraSalvar(novoCtx(m.id, raiz, m.texto)),
+      ctx: { ...paraSalvar(novoCtx(m.id, raiz, m.texto)), devolucoes: m.ultracode && TABELA_NIVEIS[nivel].ultracode ? [[MUITOS_ITENS, 1]] : [] },
       revisoes: [],
       criado: agora,
       atualizado: agora,
@@ -873,7 +886,7 @@ export class Conversa {
   private abrir(m: NaFila, salvo: TrabalhoSalvo | undefined, nivel: Nivel, signal: AbortSignal): Execucao {
     const raiz = `p-${m.id}`;
     const t = salvo ?? this.criar(m, nivel);
-    const ctx: MsgCtx = salvo ? doSalvo(salvo.ctx, { id: m.id, raiz, trabalho: t }) : { ...novoCtx(m.id, raiz, m.texto), trabalho: t, chamadosComArroba: new Map(), avisos: m.aviso ? [m.aviso] : [] };
+    const ctx: MsgCtx = salvo ? doSalvo(salvo.ctx, { id: m.id, raiz, trabalho: t }) : { ...novoCtx(m.id, raiz, m.texto), trabalho: t, devolucoes: new Map(t.ctx.devolucoes), chamadosComArroba: new Map(), avisos: m.aviso ? [m.aviso] : [] };
     if (salvo && !m.interna && !m.noPedido) ctx.pedido += `\n${m.texto}`;
     ctx.regras = TABELA_NIVEIS[t.nivel];
     // só a palavra da pessoa libera especialista e endereço; no texto de uma resposta, a pergunta e as opções são do modelo
@@ -1064,8 +1077,24 @@ export class Conversa {
       }
       this.avisarEtapa(x);
     }
+    if (ctx.devolucoes.has(MUITOS_ITENS) && !t.ultracode && t.mensagens.length === 1) (ctx.avisos ??= []).push(AVISO_DA_LISTA);
+    let daLista: string | undefined;
+    if (t.ultracode && !ctx.devolucoes.has(LISTA_ENTREGUE)) {
+      // depois do ok, ou do que parou no meio: ela anda antes de gastar um turno do Chefe
+      const relogio = (x.relogio = new Relogio(t.contadores.tempoAtivoMs, () => this.agora()));
+      ctx.tempoEsgotado = () => relogio.esgotou(regras.minutos);
+      try {
+        daLista = await this.rodarLista(x);
+      } finally {
+        t.contadores.tempoAtivoMs = relogio.ativoMs();
+        delete x.relogio;
+      }
+      if (signal.aborted) return { resposta: "", parou: "usuario", motivo: "interrompido" };
+      if (x.pergunta) return { resposta: "", motivo: "lista" };
+      if (x.parada) return { resposta: "", ...x.parada };
+    }
     const diff = m.comDiff && t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
-    const texto = diff?.trim() ? `${m.texto}\n\nO que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : m.texto;
+    const texto = [m.texto, daLista, diff?.trim() ? `O que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : ""].filter(Boolean).join("\n\n");
     const ws = workspace(this.h, this.cartoes, signal, { nome: "Chefe" }, { rede: "perguntar" });
     const { mcpChat } = this.h;
     const pedirMcp = mcpChat && ferramentaPedirMcp(mcpChat, {
@@ -1093,6 +1122,7 @@ export class Conversa {
       this.contrato(x),
       this.responderRevisao(x),
       this.proporPlano(x),
+      this.listaDeItens(x),
     ];
     const uso = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turnos: 0 };
     const anotarUso = () => this.h.registro.uso(ctx.raiz, { ...uso, custoUsd: x.custo, modelo: driver.model });
@@ -1515,9 +1545,11 @@ export class Conversa {
     const lida = this.jaLida(t);
     const focos: FocoRevisao[] = [];
     const revisoes = this.revisoesDoMarco(t);
-    if (lida ? faltaReler(revisoes) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
+    // no Máximo relê-se a cada correção, e o que uma releitura achou também conta
+    const noPlano = !!ctx.regras!.plano;
+    if (lida ? faltaReler(revisoes, { todas: noPlano }) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
     if (tocaTela(patch ?? "") && this.delegacao.telas.length && !revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
-    const agora = focos.filter((f) => !x.revisou.has(f));
+    const agora = focos.filter((f) => !x.revisou.has(f) || (noPlano && f === "correcao"));
     if (!agora.length) return null;
     if (mes && !ctx.reservaRevisao && (ctx.semRevisao === SEM_VERBA_PARA_REVISAR || mes.motivoParaNaoComecar())) {
       if (!lida) ctx.semRevisao ??= PAROU_MES;
@@ -1526,10 +1558,8 @@ export class Conversa {
     for (const f of agora) x.revisou.add(f);
     this.h.evento({ type: "narration", text: agora.includes("correcao") ? "Quem revisou lê de novo, só o conserto." : "Quem não participou da mudança revisa antes de eu terminar." });
     const conserto = agora.includes("correcao") && x.fotoDaRevisao ? await this.h.diff(x.fotoDaRevisao).catch(() => undefined) : undefined;
-    if (agora.includes("tudo")) {
-      const foto = await this.serializarSnapshot(() => this.h.snapshot("antes da revisão"));
-      if (foto) x.fotoDaRevisao = foto;
-    }
+    const foto = agora.includes("tudo") || (noPlano && agora.includes("correcao")) ? await this.serializarSnapshot(() => this.h.snapshot("antes da revisão")) : undefined;
+    if (foto && agora.includes("tudo")) x.fotoDaRevisao = foto;
     const rodar = async (foco: FocoRevisao): Promise<ResultadoRevisao[]> => {
       const p = foco === "correcao" ? (conserto ?? patch) : patch;
       const o = { ...(p !== undefined ? { patch: p } : {}), ...(testes ? { testes } : {}), capturas: [...this.delegacao.telas], signal };
@@ -1540,6 +1570,8 @@ export class Conversa {
       return sensivel ? this.revisao.rodarComSeguranca(ctx, o) : [await this.revisao.rodar("tudo", ctx, o)];
     };
     const rs = (await Promise.all(agora.map(rodar))).flat();
+    // releitura que não terminou não viu o conserto: a próxima parte de onde esta partiu
+    if (foto && rs.some((r) => r.foco === "correcao" && r.estado === "ok")) x.fotoDaRevisao = foto;
     if (ctx.revisado && t.foto) x.revisadaEm = hashDoDiff(await this.h.diff(t.foto).catch(() => undefined));
     this.anotar(x);
     for (const r of rs) registro.disparo(ctx.raiz, `revisão (${r.foco}, ${r.revisor}): ${r.motivo ?? plural(r.achados.length, "achado", "achados")}`);
@@ -1548,8 +1580,21 @@ export class Conversa {
     return [textoDaRevisao(rs), ...tirarAvisos(ctx, AVISO_DA_REVISAO)].filter(Boolean).join("\n\n") || null;
   }
 
-  /** Quando o Chefe tenta encerrar: portões do diff, testes, provas do contrato, uso real e revisão. Um texto devolve o trabalho a ele. */
+  /** O Chefe tenta encerrar. Um texto devolve o trabalho a ele. */
   private async revisarFim(x: Execucao): Promise<string | null> {
+    const { t, ctx, signal } = x;
+    const volta = await this.conferirFim(x);
+    // no Máximo, o que passou em tudo já foi para `entregar`, ou para o marco seguinte: o que ficou aqui tem o que corrigir
+    if (ctx.regras?.plano && t.etapa === "conferir" && !signal.aborted) {
+      this.passo(x, { tipo: "conferido", aCorrigir: true });
+      // terminando mais simples, o condutor já entregou: um segredo no código ainda precisa sair
+      if (volta) this.etapa(x, "corrigir");
+    }
+    return volta;
+  }
+
+  /** Portões do diff, testes, provas do contrato, uso real e revisão. */
+  private async conferirFim(x: Execucao): Promise<string | null> {
     const { t, ctx, signal } = x;
     if (signal.aborted) return null;
     // antes dos testes: ele vai mexer de novo, e rodá-los agora seria à toa
@@ -1560,8 +1605,7 @@ export class Conversa {
     if (ctx.regras?.plano) {
       const volta = await this.fimDaEtapa(x);
       if (volta !== undefined || signal.aborted) return volta ?? null;
-    }
-    this.etapa(x, "conferir");
+    } else this.etapa(x, "conferir");
     const c = await this.conferencia.conferir(t.foto, ctx, signal);
     // parado no meio: nada volta ao agente nem ao histórico
     if (signal.aborted) return null;
@@ -1599,6 +1643,7 @@ export class Conversa {
     }
     if (t.simplificar) {
       if (!ctx.houveRevisao) ctx.semRevisao = "você pediu para terminar mais simples";
+      if (ctx.regras?.plano) this.marcoConferido(x);
       return null;
     }
     // com o portão aberto o trabalho não conclui, e o diff pode levar um segredo para outro modelo
@@ -1609,9 +1654,114 @@ export class Conversa {
     if (signal.aborted) return null;
     if (uso.falhou && !cabeCorrecao()) return null;
     if (uso.volta) return uso.texto!;
-    const volta = [uso.texto, await this.revisar(x, doMarco, c.testes)].filter(Boolean).join("\n\n");
-    if (volta || !ctx.regras?.plano || signal.aborted) return volta || null;
-    return this.proximoMarco(x);
+    if (ctx.regras?.plano) return this.fecharMarco(x, doMarco, c.testes, uso.texto);
+    return [uso.texto, await this.revisar(x, doMarco, c.testes)].filter(Boolean).join("\n\n") || null;
+  }
+
+  // ---------------------------------------------------------------- muitos itens iguais
+
+  /** A mesma ferramenta em todos os níveis, como `contrato`. Só vale quando a pessoa marcou a caixa na mensagem. */
+  private listaDeItens(x: Execucao): FerramentaDaConversa {
+    return {
+      tool: TOOL_LISTA_DE_ITENS,
+      run: async (a) => {
+        const { t, ctx, signal } = x;
+        if (!ctx.regras?.ultracode) return NAO_PRECISA;
+        if (!ctx.devolucoes.has(MUITOS_ITENS)) return "erro: o usuário não marcou “Muitos itens iguais” nesta mensagem. Siga como de costume; se a lista ajudar muito, diga a ele que pode marcar e pedir de novo";
+        if (x.pergunta) return "erro: já há uma pergunta esperando resposta";
+        if (signal.aborted) return "erro: interrompido";
+        if (t.simplificar) return "erro: o usuário pediu para terminar mais simples: não comece uma lista";
+        if (t.ultracode) return "erro: este trabalho já teve a lista dele. Siga com o resultado que chegou";
+        const lista = lerLista(a);
+        if ("faltou" in lista) return `erro: lista recusada. Falta: ${lista.faltou.join("; ")}. Corrija e mande de novo, ou siga como de costume.`;
+        const leitor = this.leitorDaLista();
+        if (!leitor) return "erro: não há, nesta instalação, um especialista que só leia para rodar a lista. Siga como de costume";
+        const marcados = t.plano?.aprovacao?.marcados;
+        if (marcados && !marcados.includes(leitor)) return `erro: o usuário não marcou ${leitor} no plano, e é ele quem roda a lista. Siga sem ela`;
+        t.ultracode = lista;
+        const texto = await this.rodarLista(x);
+        if (texto !== undefined) return texto;
+        return { text: x.pergunta ? "ok: os itens rodaram até aqui, e o custo está com o usuário. Encerre agora; os outros só rodam se ele deixar." : `A lista parou: ${x.parada?.motivo}. Encerre agora; ela segue daqui quando der para gastar.`, encerrar: true };
+      },
+    };
+  }
+
+  /** O Explorador, ou outro que só leia: quem tem onde gravar não entra, mesmo que a pessoa tenha trocado o arquivo dele. */
+  private leitorDaLista(): string | undefined {
+    const servem = this.h.especialistas().filter((e) => grupoPadrao(e) === "ler" && !e.escrita.length && !e.conversaDireta && !this.equipe.desligados.has(e.id) && !especialistaIndisponivel(this.h, e));
+    return (servem.find((e) => e.id === "explorador") ?? servem[0])?.id;
+  }
+
+  /**
+   * A lista anda até precisar do ok, acabar ou parar. Devolve o que o Chefe vai ler; `undefined` = a execução termina aqui, com o cartão
+   * aberto (`x.pergunta`) ou sem saldo no mês (`x.parada`).
+   */
+  private async rodarLista(x: Execucao): Promise<string | undefined> {
+    const { t, ctx, signal } = x;
+    const lista = (x.lista ??= new Ultracode(t.ultracode!, (item, o) => this.rodarItem(x, item, o), () => this.anotar(x)));
+    this.h.evento({ type: "narration", text: t.ultracode!.aprovados ? "Sigo com os itens da lista." : "Testo a lista com os primeiros itens." });
+    const s = await lista.rodar(signal);
+    this.h.registro.disparo(ctx.raiz, `lista de itens: ${s.fase === "parado" ? `parou, ${clip(s.motivo, 200)}` : s.fase}`);
+    if (signal.aborted) return "erro: interrompido";
+    if (s.fase === "esperando-ok") {
+      x.pergunta = t.cartao = this.cartoes.cartaoDaLista(s.cartao);
+      this.anotar(x);
+      this.cartoes.abrirDoTrabalho(x.pergunta, t.id);
+      return undefined;
+    }
+    if (x.parada) return undefined;
+    if (s.fase === "parado" && s.motivo === PAROU_MES) {
+      x.parada = { parou: "mes", motivo: PAROU_MES };
+      return undefined;
+    }
+    // no fim do tempo ela não acabou: segue se a pessoa mandar continuar o trabalho
+    if (s.fase === "fim" || s.motivo !== PAROU_TEMPO) ctx.devolucoes.set(LISTA_ENTREGUE, 1);
+    const tabela = lista.resposta((texto) => guardarEmScratch(this.h.dir(), "lista", "md", texto));
+    this.anotar(x);
+    return s.fase === "parado" ? `A lista parou antes do fim: ${s.motivo.replace(/\.$/, "")}.\n${tabela}` : tabela;
+  }
+
+  private async rodarItem(x: Execucao, item: Parameters<RodarItem>[0], o: Parameters<RodarItem>[1]): ReturnType<RodarItem> {
+    const agente = this.leitorDaLista();
+    if (!agente) throw new Error("não há especialista que só leia para rodar a lista");
+    const falta = this.semVerba();
+    if (falta && !falta.mes) {
+      // o teto do projeto não é culpa do item: ele continua faltando
+      x.parada = { parou: "outro", motivo: falta.motivo };
+      x.lista?.fechar(falta.motivo);
+      return { estado: "falhou", texto: falta.motivo, custoUsd: 0, parou: "mes" };
+    }
+    return this.delegacao.executar(
+      {
+        agente,
+        tarefa: `${item.instrucao}\n\nItem: ${item.alvo}`,
+        contexto: `Este é um item de uma lista. Olhe só ele: outros agentes estão nos outros. Você só lê.${o.reforco && item.motivo ? `\n\nA primeira tentativa neste item falhou: ${clip(item.motivo, 400)}` : ""}`,
+        pronto_quando: o.criterio,
+      },
+      x.ctx,
+      o.signal,
+      { automatico: true, soLeitura: true, ...(o.reforco ? { modelo: { modelo: "medio", esforco: "high" as const } } : {}) },
+    );
+  }
+
+  /** O que a pessoa respondeu no cartão da lista. Um motivo = não deu, e ele continua aberto. */
+  private responderLista(id: string, escolha: string): string | undefined {
+    const t = this.ler(id);
+    if (t?.cartao?.kind !== "ultracode" || t.ultracode?.fase !== "esperando-ok") return "esta lista não espera mais resposta";
+    if (escolha === OPCOES_ULTRACODE.parar) {
+      const p = this.agir(id, "parar");
+      return p.ok ? undefined : p.motivo;
+    }
+    if (escolha !== OPCOES_ULTRACODE.continuar) return `escolha ${Object.values(OPCOES_ULTRACODE).join(" ou ")}`;
+    const falta = this.semVerba();
+    if (falta) return falta.motivo;
+    new Ultracode(t.ultracode, () => Promise.reject(new Error("esta só dá o ok"))).aprovar();
+    this.fecharCartaoDo(t, escolha);
+    // já aqui, e não quando começar: o segundo clique encontra o trabalho andando e é recusado
+    t.estado = "rodando";
+    this.guardar(t);
+    this.enfileirar({ id: randomUUID(), texto: `[Armes, muitos itens] O usuário viu o custo e deixou a lista seguir.\n\nPedido do usuário:\n${comecoEFim(t.ctx.pedido, 3000, 1000)}`, trabalho: t.id, interna: true });
+    return undefined;
   }
 
   // ---------------------------------------------------------------- Máximo: do plano ao fim de um marco
@@ -1703,11 +1853,11 @@ export class Conversa {
       return erro ? `erro: ${erro}` : instrucaoDaEtapa(t);
     }
     const sabidos = patch === undefined ? undefined : mudouForaDoPlano(patch);
-    const segundo = this.h.segundoRevisor?.();
+    const segundo = this.revisao.segundo();
     x.pergunta = t.cartao = this.cartoes.cartaoDoPlano(t.plano, [
       ...(patch === undefined ? ["Não deu para conferir se algum arquivo do projeto já mudou, porque faltou a cópia de antes."] : []),
       ...(sabidos ? [`Já mudaram antes do seu ok: ${[...sabidos.criados, ...sabidos.mudados].slice(0, 10).join(", ")}.`] : []),
-      ...(segundo?.ligado && segundo.modelo ? [] : [`Só um revisor vai ler a mudança: ${segundo?.ligado ? (segundo.falta?.motivo ?? "o segundo não tem modelo escolhido").replace(/\.$/, "") : "o segundo está desligado"}.`]),
+      ...("motivo" in segundo ? [`Só um revisor vai ler a mudança: ${segundo.motivo.replace(/\.$/, "")}.`] : []),
     ]);
     this.anotar(x);
     this.cartoes.abrirDoTrabalho(x.pergunta, t.id);
@@ -1846,12 +1996,69 @@ export class Conversa {
     return cobrar(`${instrucaoDaEtapa(t)}\nAinda não acabou: ${falta}.${t.etapa === "construir" ? " Das suas, rode o teste depois da última gravação." : ""}`);
   }
 
-  /** O marco passou em tudo. Se há outro, e saldo, ele começa na mesma execução. */
+  /**
+   * Testes e provas passaram: agora quem decide o que foi recusado, quem revisa e quem relê o conserto. Um texto devolve o trabalho ao
+   * Chefe, enquanto couber correção; `null` com um grave em aberto para o trabalho, e o marco não fecha.
+   */
+  private async fecharMarco(x: Execucao, patch: string | undefined, testes: ResultadoDeTeste[] | undefined, antes?: string): Promise<string | null> {
+    const { t, ctx, signal } = x;
+    const primeira = !this.jaLida(t);
+    const confirmados = await this.desempatar(x, patch);
+    if (signal.aborted) return null;
+    // o que foi confirmado se corrige antes de pagar a releitura
+    const lido = confirmados ?? (await this.revisar(x, patch, testes));
+    if (signal.aborted) return null;
+    // o botão pode ter vindo enquanto eles liam
+    if (t.simplificar) {
+      this.marcoConferido(x);
+      return null;
+    }
+    const volta = [antes, lido].filter(Boolean).join("\n\n");
+    const graves = gravesAbertos(this.revisoesDoMarco(t)).length > 0;
+    if (volta) {
+      // a primeira leitura não é correção: quem gasta uma é o defeito que voltou depois dela
+      if (primeira || t.etapa === "conferir" || !graves) return volta;
+      this.passo(x, { tipo: "corrigido", graveAberto: true });
+      if (t.etapa !== "corrigir") return null;
+      t.contadores.correcoes++;
+      this.anotar(x);
+      return volta;
+    }
+    const naoLeram = !this.jaLida(t) && !!ctx.semRevisao && ctx.semRevisao !== SEM_VERBA_PARA_REVISAR;
+    const falta = graves || naoLeram ? this.semVerba() : undefined;
+    if (falta) {
+      // com saldo, o marco continua daqui, em vez de fechar sem quem o lesse
+      x.parada = falta.mes ? { parou: "mes", motivo: PAROU_MES } : { parou: "outro", motivo: falta.motivo };
+      return null;
+    }
+    if (graves || t.contrato?.itens.some((i) => jaVale(i, marcoQueVale(t)) && i.situacao === "não concluído")) return null;
+    this.marcoConferido(x);
+    return this.proximoMarco(x);
+  }
+
+  private marcoConferido(x: Execucao) {
+    this.passo(x, x.t.etapa === "conferir" ? { tipo: "conferido", aCorrigir: false } : { tipo: "corrigido", graveAberto: false });
+  }
+
+  /** Grave que o Chefe recusou vai a quem não é parte da conversa. Um texto = ele confirmou, e o Chefe corrige. */
+  private async desempatar(x: Execucao, patch: string | undefined): Promise<string | undefined> {
+    const { t, ctx, signal } = x;
+    delete x.semDecisao;
+    const revisoes = this.revisoesDoMarco(t);
+    const n = semDesempate(revisoes).length;
+    if (!n) return undefined;
+    this.h.evento({ type: "narration", text: "Discordei de um defeito grave. Quem não participou da conversa abre o código e decide." });
+    const { confirmados, faltou } = await this.revisao.desempatar(ctx, revisoes, { ...(patch !== undefined ? { patch } : {}), signal });
+    this.anotar(x);
+    this.h.registro.disparo(ctx.raiz, `conferente: ${plural(n, "achado", "achados")}, ${plural(confirmados.length, "confirmado", "confirmados")}${faltou ? `; sem decisão: ${faltou}` : ""}`);
+    if (faltou) x.semDecisao = faltou;
+    return confirmados.length ? textoDoDesempate(confirmados) : undefined;
+  }
+
+  /** O marco passou em tudo, e a etapa é `entregar`. Se há outro, e saldo, ele começa na mesma execução. */
   private async proximoMarco(x: Execucao): Promise<string | null> {
     const { t, ctx } = x;
     const marco = marcoQueVale(t);
-    if (gravesAbertos(this.revisoesDoMarco(t)).length || t.contrato?.itens.some((i) => jaVale(i, marco) && i.situacao === "não concluído")) return null;
-    this.etapa(x, "entregar");
     const feito = t.plano?.marcos.find((m) => m.n === marco);
     if (this.passo(x, { tipo: "marco-entregue" }) || !feito) return null;
     const foto = await this.serializarSnapshot(() => this.h.snapshot(`antes do marco ${marco + 1}`));
@@ -1957,16 +2164,18 @@ export class Conversa {
     const base = TABELA_NIVEIS[t.nivel];
     const { novas, semSaber } = compararTestes(t.ctx.testesDeAntes, conferido.testes ?? []);
     const semProva = !!t.contrato?.itens.some((i) => i.situacao === "não concluído");
-    const falhando = novas.length + semSaber.length > 0 || semProva;
+    // nos outros níveis ele só sai no recibo; aqui a pessoa pode mandar tentar de novo
+    const grave = !!base.plano && gravesAbertos(t.revisoes).length > 0;
+    const falhando = novas.length + semSaber.length > 0 || semProva || grave;
     const daConta = limitesBatidos(t, base);
     // a mesma falha repetida encerra as correções antes de a cota acabar
     const batidos = LIMITES_DO_CARTAO.filter((l) => (l === "correcoes" ? falhando && (x.mesmaFalha || daConta.includes(l)) : daConta.includes(l)));
     if (!batidos.length) {
       const { marco } = andamentoDe(t);
-      if (!parou && t.plano?.aprovacao && (partesQueFaltam(t).length || t.plano.marcos.some((m) => m.n > marco))) {
+      if (!parou && t.plano?.aprovacao && (grave || partesQueFaltam(t).length || t.plano.marcos.some((m) => m.n > marco))) {
         // parado, e não encerrado: falta parte do que a pessoa aprovou, e ela pode mandar continuar
         t.estado = "parado";
-        t.motivo = "o Chefe encerrou antes de terminar o plano";
+        t.motivo = grave ? `ficou um defeito grave em aberto${x.semDecisao ? `, e ninguém decidiu se ele existe: ${x.semDecisao}` : ""}` : "o Chefe encerrou antes de terminar o plano";
         t.recibo = this.recibo(x, patch, conferido);
       }
       return undefined;
@@ -1975,16 +2184,17 @@ export class Conversa {
     // de novo, agora que se sabe o limite: é ele o motivo que o recibo dá
     t.recibo = this.recibo(x, patch, conferido);
     t.estado = "esperando_resposta";
-    return (t.cartao = this.cartaoDoLimite(t, batidos, semProva && !novas.length && !semSaber.length));
+    const resta = novas.length || semSaber.length ? "os testes continuam falhando" : semProva ? "um item do contrato continua falhando" : grave ? "um defeito grave continua em aberto" : "os testes continuam falhando";
+    return (t.cartao = this.cartaoDoLimite(t, batidos, resta));
   }
 
-  private cartaoDoLimite(t: TrabalhoSalvo, batidos: LimiteBatido[], semProva: boolean): CartaoConversa {
+  private cartaoDoLimite(t: TrabalhoSalvo, batidos: LimiteBatido[], resta: string): CartaoConversa {
     const r = comCotas(TABELA_NIVEIS[t.nivel], t.contadores.cotas);
     const c = t.contadores;
     const acoes = this.acoes(t);
     const subir = acoes.find((a) => a.acao === "subir-nivel");
     const pronto = t.recibo?.estado === "concluido";
-    const frases = batidos.map((l) => LIMITE_EM_FRASE[l]({ ...r, correcoes: c.correcoes, contrato: semProva })).join("; ");
+    const frases = batidos.map((l) => LIMITE_EM_FRASE[l]({ ...r, correcoes: c.correcoes, resta })).join("; ");
     const uso: Record<LimiteBatido, string> = {
       tempo: `${Math.round(c.tempoAtivoMs / 60_000)} de ${r.minutos} min`,
       turnos: `${c.turnos} de ${r.turnos}`,

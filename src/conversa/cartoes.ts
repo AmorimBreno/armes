@@ -5,7 +5,7 @@ import type { PapelBancada } from "../workbench/bancada.js";
 import type { Equipe } from "./equipe.js";
 import type { Especialista } from "./especialistas.js";
 import type { CaixaDeFerramentas } from "./ferramentas.js";
-import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type CartaoMcp, type HostConversa, type PlanoMaximo } from "./tipos.js";
+import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type CartaoMcp, type CartaoUltracode, type HostConversa, type PlanoMaximo } from "./tipos.js";
 
 /** O que as classes da conversa recebem para falar umas com as outras. Fica aqui, e não em `tipos.ts`, para ele não importar classes. */
 export interface Nucleo {
@@ -36,6 +36,9 @@ export const OPCOES_MCP = ["Ligar", "Não ligar"] as const;
 /** Opções do cartão de plano, na ordem em que aparecem: a tela trata a primeira como a principal. */
 export const OPCOES_PLANO = { aprovar: "Aprovar", mudar: "Pedir mudança", parar: "Parar" } as const;
 
+/** Opções do cartão de muitos itens, na ordem em que aparecem: a primeira é a principal na tela. */
+export const OPCOES_ULTRACODE = { continuar: "Continuar", parar: "Parar" } as const;
+
 /** O que a pessoa respondeu ao plano. `marcados` ausente = ela não mexeu na lista. */
 export interface RespostaAoPlano {
   escolha: string;
@@ -45,7 +48,7 @@ export interface RespostaAoPlano {
 
 interface CartaoAberto {
   /** `limite`: o cartão de um trabalho que parou num limite; a escolha é uma das ações dele */
-  tipo: "permissao" | "especialista" | "principal" | "limite" | "plano" | "mcp";
+  tipo: "permissao" | "especialista" | "principal" | "limite" | "plano" | "ultracode" | "mcp";
   q: string;
   /** `marcados`: as linhas que a pessoa deixou ligadas no cartão, quando ele tem uma lista */
   resolver(r: { escolha: string; texto: string; marcados?: string[] }): void;
@@ -76,6 +79,8 @@ export class Cartoes {
     private noLimite: (trabalho: string, escolha: string) => string | undefined = () => "esta conversa não tem trabalho para continuar",
     /** a resposta ao plano; `erro` deixa o cartão aberto, e `plano` é o aprovado */
     private noPlano: (trabalho: string, r: RespostaAoPlano) => { erro: string } | { plano?: PlanoMaximo } = () => ({ erro: "esta conversa não tem plano para responder" }),
+    /** o ok, ou não, para seguir com a lista; devolve o motivo quando não dá, e o cartão continua aberto */
+    private naLista: (trabalho: string, escolha: string) => string | undefined = () => "esta conversa não tem lista para continuar",
   ) {}
 
   /** Marca o começo de uma espera e devolve o fim dela, que vale uma vez só (também depois de a execução ter mudado). */
@@ -101,9 +106,9 @@ export class Cartoes {
     const c = this.abertos.get(id);
     if (!c) return false;
     const naoDeu = (motivo: string) => this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Não deu para fazer isso agora: ${motivo.replace(/\.$/, "")}.` });
-    if (c.tipo === "limite") {
+    if (c.tipo === "limite" || c.tipo === "ultracode") {
       // quem fecha é a ação, se couber: sem saldo, por exemplo, o cartão continua aberto para depois
-      const motivo = this.noLimite(c.trabalho ?? "", escolhas[0] ?? "");
+      const motivo = (c.tipo === "limite" ? this.noLimite : this.naLista)(c.trabalho ?? "", escolhas[0] ?? "");
       if (motivo) naoDeu(motivo);
       return true;
     }
@@ -126,10 +131,10 @@ export class Cartoes {
     return true;
   }
 
-  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, limite, plano, ou cartão de uma execução que já acabou) */
+  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, limite, plano, lista, ou cartão de uma execução que já acabou) */
   abreExecucao(id: string, tipo: string | undefined): boolean {
     const c = this.abertos.get(id);
-    return c ? c.tipo === "principal" || c.tipo === "limite" || c.tipo === "plano" : tipo === "question";
+    return c ? c.tipo === "principal" || c.tipo === "limite" || c.tipo === "plano" || c.tipo === "ultracode" : tipo === "question";
   }
 
   /** Pergunta do principal, ainda fechada. `texto` é a mensagem inteira do cartão, para ela voltar igual depois de reabrir o app. */
@@ -151,10 +156,24 @@ export class Cartoes {
     };
   }
 
-  /** Abre, ou reabre com o mesmo id, um cartão que espera com a execução já encerrada: pergunta do principal, limite ou plano. */
+  /** O que os itens já rodados custaram, para o usuário decidir se seguem os outros; ainda fechado. */
+  cartaoDaLista(ultracode: CartaoUltracode): CartaoConversa {
+    const { feitos, falharam, total } = ultracode;
+    return {
+      id: `cu-${randomUUID()}`,
+      q: "Sigo com os outros itens?",
+      opts: Object.values(OPCOES_ULTRACODE),
+      recomendada: feitos > falharam ? OPCOES_ULTRACODE.continuar : OPCOES_ULTRACODE.parar,
+      kind: "ultracode",
+      texto: `Rodei ${feitos + falharam} de ${total} itens da lista, só lendo. Sigo quando você disser.`,
+      ultracode,
+    };
+  }
+
+  /** Abre, ou reabre com o mesmo id, um cartão que espera com a execução já encerrada: pergunta do principal, limite, plano ou lista. */
   abrirDoTrabalho(c: CartaoConversa, trabalho: string) {
     this.abertos.set(c.id, {
-      tipo: c.kind === "limite" || c.kind === "plano" ? c.kind : "principal",
+      tipo: c.kind === "limite" || c.kind === "plano" || c.kind === "ultracode" ? c.kind : "principal",
       q: c.q,
       trabalho,
       cartao: c,

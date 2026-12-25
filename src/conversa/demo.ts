@@ -31,7 +31,13 @@ import { semEstado } from "./prompt.js";
  * especialistas, responde ao crítico e, depois do ok, delega uma parte e faz a outra:
  * - `[demo:plano-ruim]` manda a primeira versão com dependência em círculo;
  * - `[demo:fura-plano]` tenta gravar código antes do ok, e segue com o plano;
- * - `[demo:critico-falha]` faz o crítico encerrar sem relatar.
+ * - `[demo:critico-falha]` faz o crítico encerrar sem relatar;
+ * - `[demo:conferente:revisor]` e `[demo:conferente:chefe]` dizem a quem o conferente dá razão quando o Chefe recusa um grave (sem a
+ *   marca, ao revisor); confirmado o defeito, o Chefe conserta.
+ *
+ * Com "Muitos itens iguais" marcado, do Alto para cima:
+ * - `[demo:itens:N]` manda uma lista com N itens;
+ * - `[demo:item-falha:K]` faz falhar o item K, nas duas tentativas. Pode vir mais de uma.
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -192,7 +198,8 @@ function responderRevisao({ pedido, chamadas, ultimoLembrete }: Passado): Reply 
   const achados = [...ultimoLembrete!.matchAll(/^([A-Z]+\d+) · (?:grave|importante|menor) · [^·]+ · ([^\s:]+)/gm)];
   const respondidos = new Set(chamadas.filter((c) => c.name === "responder_revisao").flatMap((c) => ((c.args.respostas ?? []) as { id: string }[]).map((r) => r.id)));
   const faltam = achados.filter((a) => !respondidos.has(a[1]));
-  const recusa = /\[demo:recusa\]/.test(pedido);
+  const confirmado = /^\[Armes, revisão\] Um conferente/.test(ultimoLembrete!);
+  const recusa = /\[demo:recusa\]/.test(pedido) && !confirmado;
   if (faltam.length) {
     const respostas = faltam.map((a) => ({ id: a[1], decisao: recusa ? "recusado" : "aceito", motivo: recusa ? "O pedido não fala deste caso." : "O defeito existe." }));
     return [fauxText("Respondo o que o revisor apontou."), fauxToolCall("responder_revisao", { respostas })];
@@ -266,6 +273,21 @@ function conduzir(ctx: Context, { pedido, chamadas }: Passado): Reply | undefine
   return [fauxText("Faço a minha parte."), ...onda.map((x) => fauxToolCall("write_file", { path: minha(x.arquivo), content: "// feito no modo demo\nexport const feito = true;\n" }))];
 }
 
+/** Uma lista de itens de mentira, e a resposta com o que voltou dela. */
+function mandarLista(ctx: Context, { pedido, chamadas }: Passado): Reply | undefined {
+  const n = Number(/\[demo:itens:(\d+)\]/.exec(pedido)?.[1]);
+  if (!n) return undefined;
+  const [feita] = chamadas.filter((c) => c.name === "lista_de_itens");
+  if (!feita) {
+    const ruins = new Set([...pedido.matchAll(/\[demo:item-falha:(\d+)\]/g)].map((m) => Number(m[1])));
+    const itens = Array.from({ length: n }, (_, i) => ({ alvo: `item ${i + 1}`, instrucao: `Diga o que há na pasta sobre isto.${ruins.has(i + 1) ? " [demo:item-ruim]" : ""}` }));
+    return [fauxText("Mando a lista."), fauxToolCall("lista_de_itens", { criterio: "diz o que achou, com o arquivo", itens })];
+  }
+  // no Máximo, o aviso da etapa vem depois da mensagem que traz a tabela
+  const conta = ctx.messages.map((m) => /^Lista de \d+ itens: [^.]+\./m.exec(textOf(m))?.[0]).findLast(Boolean);
+  return conta ? `Pronto. ${conta}` : `A lista não rodou: ${feita.resultado.replace(/^erro:\s*/, "").split("\n")[0]}`;
+}
+
 /** Roteiro do agente principal. */
 export function roteiroPrincipal(ctx: Context): Reply {
   const p = passado(ctx);
@@ -278,6 +300,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
 
   const revisao = responderRevisao(p);
   if (revisao) return revisao;
+
+  const lista = ferramentas.has("lista_de_itens") ? mandarLista(ctx, p) : undefined;
+  if (lista) return lista;
 
   const plano = conduzir(ctx, p);
   if (plano) return plano;
@@ -393,6 +418,15 @@ function roteiroDoRevisor(agente: string, pedido: string, p: Passado, ferramenta
   return [fauxText(achados.length ? "Relato o defeito que achei." : "Não achei defeito."), fauxToolCall("relatar_revisao", { estado: "ok", achados, nao_conferido: [] })];
 }
 
+/** Quem decide um achado que o Chefe recusou: abre o arquivo e dá razão a um dos dois. */
+function roteiroDoConferente(pedido: string, p: Passado): Reply {
+  const id = /Decida se o defeito (\S+) existe/.exec(pedido)?.[1] ?? "";
+  const arquivo = /^Arquivos relevantes: ([^,\n]+)/m.exec(pedido)?.[1] ?? "";
+  if (!p.chamadas.length) return [fauxText("Abro o arquivo do achado."), fauxToolCall("read_file", { path: arquivo })];
+  const vale = !/\[demo:conferente:chefe\]/.test(pedido);
+  return [fauxText("Decido."), fauxToolCall("decidir_achado", { id, vale, motivo: vale ? `Lido em ${arquivo}:1: o valor é sempre o mesmo, com qualquer entrada.` : `Lido em ${arquivo}:1: o pedido não fala de entradas diferentes.` })];
+}
+
 /** Roteiro de um especialista. Sem `bash`, ele lê com `read_file` e a evidência é o trecho lido. */
 export function roteiroEspecialista(agente: string, ctx: Context): Reply {
   const i0 = ctx.messages.findIndex((m) => m.role === "user");
@@ -404,6 +438,8 @@ export function roteiroEspecialista(agente: string, ctx: Context): Reply {
 
   if (/\[demo:lento\]/.test(pedido) && !p.chamadas.length) return [fauxText(`Leio tudo com calma. ${"Ainda lendo. ".repeat(250)}`), fauxToolCall("list_dir", { path: "." })];
 
+  if (ferramentas.has("decidir_achado")) return roteiroDoConferente(pedido, p);
+  if (/\[demo:item-ruim\]/.test(pedido)) return [fauxText("Não achei."), fauxToolCall("entregar", { estado: "falhou", resumo: "Não há nada na pasta sobre isto." })];
   if (ferramentas.has("relatar_revisao") && agente === "revisor-fluxo") return roteiroDoFluxo(pedido, p);
   if (ferramentas.has("relatar_revisao")) return roteiroDoRevisor(agente, pedido, p, ferramentas);
 

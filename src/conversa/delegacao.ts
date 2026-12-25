@@ -4,6 +4,7 @@ import type { Context } from "@earendil-works/pi-ai";
 import { AgentLoopError, runAgentLoop, type AgentLoopResult, type ToolOutput, type TurnDriver } from "../agent/loop.js";
 import { estimarAgente, estimarTurno, LimiteMensalError } from "../core/conta-mes.js";
 import { toolOutcome } from "../core/tool-events.js";
+import { fabricanteDe } from "../projects/fases.js";
 import type { Nucleo } from "./cartoes.js";
 import { podeRodar } from "./condutor.js";
 import { bashSoLe, diffNasAreas, portoesDoDiff } from "./conferencia.js";
@@ -128,6 +129,16 @@ const CHEFE = "chefe";
 export interface Delegado extends ResultadoDelegacao {
   /** ele só lê e mudou a pasta. Com `encerrarCom` o Chefe não vê `texto`: quem chamou é que passa este aviso adiante */
   mexeu?: string;
+  /** o modelo dele caiu, e o de reserva não podia entrar (`semFabricantes`) */
+  semReserva?: boolean;
+}
+
+/** O que só o app pede, além de `OpcoesDelegacao`. */
+export interface OpcoesDoApp extends OpcoesDelegacao {
+  /** um item de uma lista, ou quem decide um desacordo: nada que grave é aceito, e a falha não conta para desligar o especialista */
+  soLeitura?: boolean;
+  /** o modelo de reserva dele não entra se for de um destes fabricantes */
+  semFabricantes?: readonly string[];
 }
 
 // ---------------------------------------------------------------- delegação
@@ -158,7 +169,7 @@ export class Delegacao {
    * A chamada `delegar` do Chefe, ou uma automática do app (`automatico`: fora das cotas do nível). Confere o pedido, roda o
    * especialista e devolve a entrega; `texto` é o que volta ao Chefe. Uma recusa volta com `id` vazio.
    */
-  async executar(args: Record<string, unknown>, ctx: MsgCtx, sig?: AbortSignal, o: OpcoesDelegacao = {}): Promise<Delegado> {
+  async executar(args: Record<string, unknown>, ctx: MsgCtx, sig?: AbortSignal, o: OpcoesDoApp = {}): Promise<Delegado> {
     const recusa = (texto: string, disparo?: string): ResultadoDelegacao => {
       if (disparo) this.h.registro.disparo(ctx.raiz, disparo);
       return { id: "", agente: typeof args.agente === "string" ? args.agente : "", texto: `erro: ${texto}`, estado: "falhou", modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito() };
@@ -233,6 +244,23 @@ export class Delegacao {
     } finally {
       if (areas.length) this.soltar(id);
     }
+  }
+
+  /** Os modelos do arquivo dele, como o motorista os resolve hoje. Sem o especialista ou sem a chave, vazio. */
+  modelosDe(agente: string): { principal?: string; reserva?: string } {
+    const esp = this.h.especialistas().find((e) => e.id === agente);
+    const ver = (modelo: string | undefined) => {
+      if (!esp || !modelo) return undefined;
+      const explicito = modeloExplicito(modelo);
+      if (explicito) return explicito;
+      try {
+        return this.h.driver({ agente, papel: esp.papel, tier: nivelDoModelo(modelo), ferramentas: [], roteiro: () => "" }).model;
+      } catch {
+        return undefined;
+      }
+    };
+    const [principal, reserva] = [ver(esp?.modelo), ver(esp?.modeloReserva)];
+    return { ...(principal ? { principal } : {}), ...(reserva ? { reserva } : {}) };
   }
 
   /**
@@ -319,7 +347,7 @@ export class Delegacao {
     areas: readonly string[],
     ctx: MsgCtx,
     sigPai: AbortSignal | undefined,
-    o: OpcoesDelegacao,
+    o: OpcoesDoApp,
   ): Promise<Delegado> {
     const { mes } = this.h;
     const ctrl = new AbortController();
@@ -336,6 +364,7 @@ export class Delegacao {
     let snapshot: string | undefined;
     /** quem grava rodou um comando que pode ter mudado a pasta por fora de write_file e edit_file */
     let podeTerGravado = false;
+    let semReserva = false;
     let feito = nadaFeito();
     const arquivos = new Set<string>();
     let custo = 0;
@@ -380,6 +409,10 @@ export class Delegacao {
         reserva = esp.modeloReserva ? this.h.driver(spec(esp.modeloReserva, esp.esforco, demoFalhaTudo)) : undefined;
       } catch (e) {
         return this.falhaDeEspecialista(id, esp, `não consegui preparar o modelo: ${(e as Error).message}`, o);
+      }
+      if (reserva && o.semFabricantes?.includes(fabricanteDe(reserva.model))) {
+        reserva = undefined;
+        semReserva = true;
       }
       if (o.reserva && reserva) [principal, reserva] = [reserva, undefined];
       if (mes && reservaPropria && !mes.garantir(reservaPropria, estimarAgente(this.h.preco?.(principal.model), esp.maxTurnos)))
@@ -486,6 +519,10 @@ export class Delegacao {
           },
           exec: async (c, sig) => {
             const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown };
+            if (o.soLeitura && (c.name === "write_file" || c.name === "edit_file" || c.name.startsWith("mcp__") || (c.name === "bash" && !bashSoLe(String(a.command ?? ""))))) {
+              this.h.registro.disparo(id, `só leitura: ${c.name} recusado`);
+              return "erro: neste trabalho você só lê. Siga com o que dá para ler, e diga em nao_conferido o que faltou.";
+            }
             if (c.name === "bash" && !bashSoLe(String(a.command ?? ""))) {
               // a mesma porta do Chefe: sem ela, quem só lê gravaria por comando antes do combinado
               const pode = ctx.regras?.plano && ctx.trabalho ? podeRodar(ctx.trabalho, String(a.command ?? "")) : undefined;
@@ -562,7 +599,7 @@ export class Delegacao {
         this.h.registro.disparo(id, mexeu);
         final = { ...final, pendente: [...final.pendente, mexeu] };
       }
-      if (final.estado === "falhou" && !o.doPlano) this.n.equipe.contarFalha(esp);
+      if (final.estado === "falhou" && !o.doPlano && !o.soLeitura) this.n.equipe.contarFalha(esp);
       this.h.registro.fechar(id, {
         estado: r.status === "aborted" ? "parado" : final.estado,
         entrega: { ...final, arquivos: [...arquivos], evidenciasValidas: conf.validas, evidenciasAntigas: conf.antigas, evidenciasDescartadas: conf.descartadas, ...(relato ? { relato } : {}) },
@@ -587,7 +624,7 @@ export class Delegacao {
       if (signal.aborted) return { ...medido(), texto: `Entrega de ${esp.nome}: parcial (parado pelo usuário).`, estado: "parcial", parou: "usuario" };
       const falha = this.falhaDeEspecialista(id, esp, msg, o);
       const ficou = mexeu ?? (arquivos.size ? `Antes de falhar ele mudou: ${[...arquivos].join(", ")}. Confira como ficou.` : "");
-      return { ...falha, ...medido(), texto: [falha.texto, ficou].filter(Boolean).join(" ") };
+      return { ...falha, ...medido(), texto: [falha.texto, ficou].filter(Boolean).join(" "), ...(semReserva ? { semReserva } : {}) };
     } finally {
       sigPai?.removeEventListener("abort", onPai);
       if (vigia) this.vigias.delete(vigia);
@@ -626,8 +663,8 @@ export class Delegacao {
     return `${esp.nome} só lê, mas um comando dele mudou a pasta: ${mudados.slice(0, 10).join(", ")}${mudados.length > 10 ? ` e mais ${mudados.length - 10}` : ""}. Confira se isso devia ficar.`;
   }
 
-  private falhaDeEspecialista(id: string, esp: Especialista, erro: string, o: OpcoesDelegacao): ResultadoDelegacao {
-    if (!o.doPlano) this.n.equipe.contarFalha(esp);
-    return { id, agente: esp.id, modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito(), estado: "falhou", texto: `Entrega de ${esp.nome}: falhou. Motivo: ${clip(erro, 400)}.${o.doPlano ? "" : " Não mande o mesmo pedido de novo: faça você mesmo ou explique ao usuário."}` };
+  private falhaDeEspecialista(id: string, esp: Especialista, erro: string, o: OpcoesDoApp): ResultadoDelegacao {
+    if (!o.doPlano && !o.soLeitura) this.n.equipe.contarFalha(esp);
+    return { id, agente: esp.id, modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito(), estado: "falhou", texto: `Entrega de ${esp.nome}: falhou. Motivo: ${clip(erro, 400)}.${o.doPlano || o.soLeitura ? "" : " Não mande o mesmo pedido de novo: faça você mesmo ou explique ao usuário."}` };
   }
 }

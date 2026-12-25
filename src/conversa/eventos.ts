@@ -81,6 +81,8 @@ export const resumoDoTrabalho = (t: TrabalhoSalvo) => ({
   ...(t.contrato ? { contrato: t.contrato } : {}),
   // o resto do andamento é do condutor; a tela conta as partes prontas do marco
   ...(t.andamento ? { andamento: { marco: t.andamento.marco, prontas: t.andamento.prontas } } : {}),
+  // a tela mostra só o começo de cada resultado, e isto vai a cada item que termina
+  ...(t.ultracode ? { ultracode: { ...t.ultracode, itens: t.ultracode.itens.map((i) => (i.resultado ? { ...i, resultado: clip(i.resultado, 300) } : i)) } } : {}),
   // sem isto o botão "Terminar mais simples" reaparece ao recarregar a tela
   ...(t.simplificar ? { simplificar: true } : {}),
 });

@@ -22,6 +22,7 @@ import {
   ferramentaResponderRevisao,
   gravesAbertos,
   juntarRevisoes,
+  lerDecisao,
   lerRespostas,
   MAX_ACHADOS,
   pedidoDeRevisao,
@@ -422,6 +423,35 @@ test("dupla sem segundo modelo: um só olha tudo, e o recibo pode dizer por que 
     assert.match(y.motivo!, motivo);
     const recibo = montarRecibo({ trabalho: { ...a.ctx.trabalho!, nivel: "maximo", estado: "concluido" }, agentes: [], patch: PATCH, testes: [] });
     assert.match(recibo.itens.find((i) => i.texto === "Só um revisor leu a mudança")!.detalhe!, motivo);
+  }
+});
+
+test("dupla: quando um modelo cai, o de reserva não pode ser do fabricante do outro revisor", async (t) => {
+  // [modelo do segundo, reserva do arquivo, quem cai, quem fica sem leitura]
+  const casos = [
+    ["openai/o3", "anthropic/b", "openai/o3", "segundo"],
+    ["openai/o3", "openai/b", "anthropic/a", "primeiro"],
+    ["openai/o3", "google/b", "anthropic/a", undefined],
+    ["openai/o3", "openai/b", "openai/o3", undefined],
+  ] as const;
+  for (const [modelo, modeloReserva, cai, sem] of casos) {
+    const a = montar(t, {
+      especialistas: [esp("revisor-codigo", { modelo: "anthropic/a", modeloReserva })],
+      responde: ({ spec }) => (spec.modelo === cai ? new Error("400 recusado") : relata()),
+      host: { segundoRevisor: () => ({ ligado: true, modelo: { modelo, esforco: "high" } }) },
+    });
+    const [x, y] = await a.revisor.rodarDupla(a.ctx, a.op());
+    assert.deepEqual([x.estado, y.estado], [sem === "primeiro" ? "falhou" : "ok", sem === "segundo" ? "falhou" : "ok"], `${modeloReserva}, cai ${cai}`);
+    if (sem) assert.match((sem === "primeiro" ? x : y).motivo!, /o de reserva não entrou porque é do fabricante do outro/);
+    else assert.notEqual(x.modelo.split("/")[0], y.modelo.split("/")[0]);
+  }
+});
+
+test("decisão do conferente: outro achado, sem dizer se vale ou sem motivo não conta", () => {
+  assert.deepEqual(lerDecisao({ id: "a1", vale: "não", motivo: "Já existia: a linha é de antes" }, "A1"), { decisao: { id: "A1", vale: false, motivo: "Já existia: a linha é de antes" } });
+  for (const [args, erro] of [[{ id: "A2", vale: true, motivo: "existe" }, /sobre A2/], [{ id: "A1", motivo: "existe" }, /não disse se/], [{ id: "A1", vale: true, motivo: " " }, /por quê/]] as const) {
+    const r = lerDecisao(args, "A1");
+    assert.match("erro" in r ? r.erro : "", erro);
   }
 });
 

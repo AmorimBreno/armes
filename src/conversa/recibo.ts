@@ -163,10 +163,10 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   const inteiras = leu.filter((r) => r.estado === "ok");
   const quantos = new Set(inteiras.map((r) => `${r.revisor}|${r.modelo}`)).size;
   const incompleta = leu.length ? !inteiras.length : !!t.ctx.revisaoParcial;
-  const achados = leu.flatMap((r) => r.achados.map((a) => ({ a, resposta: r.respostas.find((x) => x.id === a.id) })));
+  const achados = leu.flatMap((r) => r.achados.map((a) => ({ a, resposta: r.respostas.find((x) => x.id === a.id), decisao: r.conferente.find((x) => x.id === a.id) })));
   const recusados = achados.filter((x) => x.resposta?.decisao === "recusado" && x.a.gravidade !== "menor");
   const conta = achados.length
-    ? [`${achados.length === 1 ? "Apontou 1 problema" : `Apontou ${achados.length} problemas`}.`, ...recusados.slice(0, 2).map((x) => `O Chefe não concordou com “${umaLinha(x.a.problema, 120)}”: ${frase(x.resposta!.motivo, 160)}`)].join(" ")
+    ? [`${achados.length === 1 ? "Apontou 1 problema" : `Apontou ${achados.length} problemas`}.`, ...recusados.slice(0, 2).map((x) => `O Chefe não concordou com “${umaLinha(x.a.problema, 120)}”: ${frase(x.resposta!.motivo, 160)}${x.decisao ? ` Um segundo olhar ${x.decisao.vale ? "confirmou o defeito" : "deu razão a ele"}: ${frase(x.decisao.motivo, 200)}` : ""}`)].join(" ")
     : leu.length
       ? "Nenhum defeito apontado."
       : "";
@@ -244,6 +244,18 @@ function itensDaMudanca(e: EntradaDoRecibo): ItemRecibo[] {
   return itens;
 }
 
+/** O que ficou para trás numa lista de muitos itens. O que deu certo está na resposta do Chefe. */
+function itensDaLista(t: TrabalhoSalvo): ItemRecibo[] {
+  const lista = t.ultracode?.itens ?? [];
+  const falharam = lista.filter((i) => i.estado === "falhou");
+  const faltam = lista.filter((i) => i.estado === "falta");
+  const nomes = (l: typeof lista) => algunsDe(l.map((i) => umaLinha(i.alvo, 80)), 4);
+  return [
+    ...(falharam.length ? [{ texto: `${falharam.length === 1 ? "Um item" : `${falharam.length} itens`} da lista de ${lista.length} não deu certo`, situacao: "não conferido", detalhe: `${nomes(falharam)}. ${frase(falharam[0].motivo ?? "", 200)}`.trim() } satisfies ItemRecibo] : []),
+    ...(faltam.length ? [{ texto: `${faltam.length === 1 ? "Um item" : `${faltam.length} itens`} da lista de ${lista.length} não ${faltam.length === 1 ? "foi lido" : "foram lidos"}`, situacao: "não conferido", detalhe: `${nomes(faltam)}.` } satisfies ItemRecibo] : []),
+  ];
+}
+
 // ---------------------------------------------------------------- recibo
 
 /** Chamadas repetidas do mesmo agente no mesmo modelo viram uma linha. */
@@ -259,7 +271,7 @@ function somarAgentes(agentes: Recibo["agentes"]): Recibo["agentes"] {
 
 export function montarRecibo(e: EntradaDoRecibo): Recibo {
   const t = e.trabalho;
-  const itens = itensDaMudanca(e);
+  const itens = [...itensDaMudanca(e), ...itensDaLista(t)];
   if (t.simplificar) itens.push({ texto: "Terminado mais simples, a seu pedido", situacao: "não conferido", detalhe: "Fechei com o que já estava feito: sem novas ajudas, sem novos consertos e sem revisão." });
   const aberto = itens.find((i) => i.situacao === "não concluído");
   const esperando = t.estado === "esperando_limite" || t.estado === "esperando_resposta" || t.estado === "esperando_plano";
