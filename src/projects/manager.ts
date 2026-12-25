@@ -157,7 +157,7 @@ import { lerNivel } from "../conversa/niveis.js";
 import { RegistroConversa } from "../conversa/registro.js";
 import type { CapacidadesDesktop, Nivel, RepositorioTrabalhos } from "../conversa/tipos.js";
 import { RepositorioSqlite } from "../conversa/trabalho.js";
-import { ConversasDoProjeto, type EscolhasDaMensagem } from "./conversa-projeto.js";
+import { ConversasDoProjeto, type BuscaDoChat, type EscolhasDaMensagem } from "./conversa-projeto.js";
 import { contarPassadasPagas, escolherModeloVerificador, montarCartaoNivel, NIVEIS_VERIFICACAO, politicaDe, recomendarNivel, type NivelVerificacao } from "./verificacao.js";
 
 /**
@@ -329,6 +329,8 @@ export interface ProjectManagerOptions {
   mes?: ContaDoMes;
   /** captura e leitura de páginas pelo app de desktop; ausente = os agentes não têm tela */
   desktop?: CapacidadesDesktop;
+  /** busca na web do chat: a chave atual, lida a cada uso; ausente = sem web_buscar */
+  busca?: BuscaDoChat;
 }
 
 /** no máximo um evento `uso-mes` por segundo: um agente faz vários turnos nesse tempo */
@@ -448,6 +450,7 @@ export class ProjectManager {
       trabalhos: this.trabalhos,
       ...(o.mes ? { mes: o.mes } : {}),
       ...(o.desktop ? { desktop: o.desktop } : {}),
+      ...(o.busca ? { busca: o.busca } : {}),
       snapshot: this.snap,
       bancadasDir: o.bancadasDir,
       ...(o.ajustes ? { ajustes: o.ajustes } : {}),
@@ -1040,6 +1043,17 @@ export class ProjectManager {
   acaoTrabalho(pid: string, tid: string, body: { acao?: unknown; texto?: unknown }) {
     if (this.active(pid).modo !== "conversa") throw new ProjectError("este projeto não está no chat simples", 409);
     return this.conversas.acaoTrabalho(pid, tid, body);
+  }
+
+  /** Servidores MCP do chat simples e a situação de cada um. */
+  servidoresMcp(pid: string) {
+    return this.conversas.servidoresMcp(pid);
+  }
+
+  /** `pedir` abre o cartão de aprovação no chat; `desligar` encerra o programa e esquece a aprovação. */
+  acaoMcp(pid: string, servidor: string, acao: unknown) {
+    if (this.active(pid).modo !== "conversa") throw new ProjectError("este projeto não está no chat simples", 409);
+    return this.conversas.acaoMcp(pid, servidor, acao);
   }
 
   /** Reativa uma bancada marcada como `nao_se_aplica` (DESC-16a). */

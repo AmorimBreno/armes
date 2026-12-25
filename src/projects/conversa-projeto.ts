@@ -4,16 +4,19 @@ import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { Conversa, ESFORCOS, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
 import { carregarEspecialistas, grupoPadrao } from "../conversa/especialistas.js";
+import { lerPagina } from "../conversa/ferramentas/web.js";
+import { AprovacoesMcp, carregarCatalogoMcp, McpProjeto, type ServidorDoCatalogo } from "../conversa/mcp.js";
 import { lerNivel, NIVEIS_PRONTOS, FALTA_NO_NIVEL, nivelAcima, niveisParaTela, TABELA_NIVEIS } from "../conversa/niveis.js";
 import { hostDoProjeto } from "../conversa/projeto.js";
 import type { RegistroConversa } from "../conversa/registro.js";
-import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
+import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type CapacidadesWeb, type CartaoMcp, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
 import { acoesPossiveis } from "../conversa/trabalho.js";
 import { limitesDoChat } from "../core/config.js";
 import type { ContaDoMes } from "../core/conta-mes.js";
 import type { Llm } from "../core/llm.js";
 import type { ExtraTool } from "../core/session.js";
-import type { ArmesConfig } from "../core/types.js";
+import type { ArmesConfig, PermissionMode } from "../core/types.js";
+import { buscarNaWeb } from "../providers/busca-openrouter.js";
 import { STATUS_CONVERSA, type Medicao } from "../tecnicas/metricas.js";
 import { diffSnapshot } from "../workbench/git-snapshot.js";
 import { loadProjectContext } from "../workbench/project-context.js";
@@ -21,6 +24,12 @@ import { nomeDoChefe } from "./chefe.js";
 import type { SnapshotOps } from "./manager.js";
 import type { Ask, ProjectMessage, ProjectRow, ProjectStore } from "./store.js";
 import { detectarComandos } from "./verificacao-projeto.js";
+
+/** Busca na web do chat. A chave é lida a cada uso: tirada em Configurações, a ferramenta some. */
+export interface BuscaDoChat {
+  chave(): string | undefined;
+  fetch?: typeof fetch;
+}
 
 /**
  * O que o ProjectManager faz pelo chat simples (projetos em modo `conversa`, src/conversa): uma `Conversa` por projeto,
@@ -38,6 +47,8 @@ export interface PortasConversa {
   mes?: ContaDoMes;
   /** captura e leitura de páginas; ausente fora do app de desktop */
   desktop?: CapacidadesDesktop;
+  /** ausente = sem web_buscar */
+  busca?: BuscaDoChat;
   snapshot: SnapshotOps;
   bancadasDir: string;
   ajustes?: Ajustes;
@@ -87,13 +98,28 @@ const NAO_GASTAM = new Set(["Parar", "Entregar como está"]);
 /** botões que não chamam modelo */
 export const ACOES_SEM_MODELO: readonly AcaoTrabalho[] = ["entregar", "parar", "simplificar"];
 const MAX_TEXTO_DA_ACAO = 20_000;
+/** começo do `ask.ref` do cartão aberto pela lista de servidores: quem o responde é o gerente, não a conversa */
+const PEDIDO_MCP = "mcp-rota-";
+/** a primeira é a que liga (McpView.ACOES na tela) */
+const OPCOES_MCP = ["Ligar", "Não ligar"];
+/** o que o usuário leu no cartão e precisa continuar igual na hora do ok; o motivo e a marca de "nova" são só texto */
+const oQueRoda = (c: CartaoMcp) => JSON.stringify([c.comando, c.origem, c.ferramentas.map((f) => [f.nome, f.descricao, f.soLeitura])]);
 
 export class ConversasDoProjeto {
   private conversas = new Map<string, Conversa>();
   /** projetos já recuperados nesta abertura do app, e se algum trabalho deles esperava algo */
   private esperavam = new Map<string, boolean>();
+  private readonly aprovacoes: AprovacoesMcp;
+  /** servidores MCP de cada projeto; existem também sem conversa, porque a lista deles abre antes */
+  private mcps = new Map<string, McpProjeto>();
+  /** aprovações ainda ligando o servidor, e quantas vezes o projeto foi fechado (a que ficou para trás não avisa) */
+  private ligando = new Map<string, Set<Promise<void>>>();
+  private fechamentos = new Map<string, number>();
+  private catalogoAvisado = new Set<string>();
 
-  constructor(private p: PortasConversa) {}
+  constructor(private p: PortasConversa) {
+    this.aprovacoes = new AprovacoesMcp(p.projects.conexao, () => p.now());
+  }
 
   // As consultas abaixo não criam a conversa: projeto que ainda não falou nada responde como parado.
 
@@ -113,13 +139,19 @@ export class ConversasDoProjeto {
   /** Fecha o que as conversas abertas deixaram rodando (processos, servidores MCP) e espera. Com `pid`, só a dele. */
   async fechar(pid?: string): Promise<void> {
     const quais = pid === undefined ? [...this.conversas.values()] : [this.conversas.get(pid)].filter((c) => c !== undefined);
-    await Promise.allSettled(quais.map((c) => c.fechar()));
+    const comMcp = [...this.mcps].filter(([id]) => pid === undefined || id === pid);
+    for (const [id] of comMcp) this.fechamentos.set(id, (this.fechamentos.get(id) ?? 0) + 1);
+    await Promise.allSettled([...quais.map((c) => c.fechar()), ...comMcp.map(([, m]) => m.fechar())]);
+    // fechado o servidor, a aprovação em andamento acaba na hora; o banco só fecha depois dela
+    await Promise.allSettled(comMcp.flatMap(([id]) => [...(this.ligando.get(id) ?? [])]));
   }
 
   /** O projeto foi excluído. */
   esquecer(pid: string) {
     this.conversas.delete(pid);
     this.esperavam.delete(pid);
+    this.mcps.delete(pid);
+    this.ligando.delete(pid);
   }
 
   /**
@@ -154,7 +186,7 @@ export class ConversasDoProjeto {
         dir,
         tipo: () => row().kind,
         nomeChefe: () => nomeDoChefe(row().name),
-        modoPermissao: () => (row().pastaConfiavel === false ? "plan" : row().permissionMode),
+        modoPermissao: () => this.modoDe(row()),
         nivel: () => {
           const { nivel, verificacao } = row();
           // os dois dizem o mesmo (rota antiga grava os dois): vai o nome antigo, que é o que as conferências de hoje comparam
@@ -214,6 +246,9 @@ export class ConversasDoProjeto {
         agora: () => this.p.now(),
         ...(this.p.mes ? { mes: this.p.mes } : {}),
         ...(this.p.desktop ? { desktop: this.p.desktop } : {}),
+        web: this.web(pid),
+        mcpChat: this.mcp(pid),
+        ...(aj ? { segundoRevisor: () => aj.segundoRevisor() } : {}),
         ...(this.p.agentesDir ? { textosDoChefe: join(this.p.agentesDir, "_chefe") } : {}),
         ...(aj ? { modeloDoChefe: () => aj.modeloDoChefe(), preco: (id: string) => aj.precoDe(id), veImagem: (id: string) => aj.veImagem(id) } : {}),
         ...(this.p.audit ? { audit: this.p.audit } : {}),
@@ -261,6 +296,147 @@ export class ConversasDoProjeto {
       ...(this.p.agentesDir ? [{ dir: this.p.agentesDir, origem: "armes" as const }] : []),
       ...(this.p.userAgentesDir ? [{ dir: this.p.userAgentesDir, origem: "usuario" as const }] : []),
     ];
+  }
+
+  private modoDe(r: ProjectRow): PermissionMode {
+    return r.pastaConfiavel === false ? "plan" : r.permissionMode;
+  }
+
+  // ---------------------------------------------------------------- web
+
+  private web(pid: string): CapacidadesWeb {
+    // a chave é da OpenRouter: com outro provedor, o modelo leve só serve se o perfil dela disser qual é
+    const modelo = () => {
+      const cfg = this.p.ajustes?.cfgPara(this.p.cfg) ?? this.p.cfg;
+      return cfg.provider === "openrouter" ? cfg.tiers.light.model : cfg.providers?.openrouter?.tiers?.light?.model;
+    };
+    const pronta = () => {
+      const chave = this.p.busca?.chave();
+      const id = chave ? modelo() : undefined;
+      return chave && id ? { chave, id } : undefined;
+    };
+    const buscar: NonNullable<CapacidadesWeb["buscar"]> = async (consulta, o) => {
+      // lida de novo aqui: a chave pode ter saído depois de a ferramenta ser montada
+      const k = pronta();
+      if (!k) throw new Error("a busca na web precisa de uma chave da OpenRouter");
+      const preco = this.p.ajustes?.precoDe(k.id);
+      return buscarNaWeb(k.chave, consulta, { ...o, modelo: k.id, projeto: pid, ...(preco ? { preco } : {}), ...(this.p.mes ? { mes: this.p.mes } : {}), ...(this.p.busca?.fetch ? { fetch: this.p.busca.fetch } : {}) });
+    };
+    return {
+      ler: (url, signal) => lerPagina(url, signal ? { signal } : {}),
+      get buscar() {
+        return pronta() ? buscar : undefined;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- MCP
+
+  private catalogoMcp(pid: string): ServidorDoCatalogo[] {
+    const { servidores, erros } = carregarCatalogoMcp(this.pastasDosAgentes().map((a) => join(a.dir, "mcp", "catalogo.yaml")));
+    for (const erro of erros) {
+      if (this.catalogoAvisado.has(erro)) continue;
+      this.catalogoAvisado.add(erro);
+      this.aviso(pid, `Um servidor MCP do catálogo foi ignorado: ${erro}`);
+    }
+    return servidores;
+  }
+
+  private mcp(pid: string): McpProjeto {
+    const pronto = this.mcps.get(pid);
+    if (pronto) return pronto;
+    const row = () => this.p.projects.getProject(pid) ?? this.p.projeto(pid);
+    const novo: McpProjeto = new McpProjeto({
+      projeto: pid,
+      dir: () => this.p.pasta(row()),
+      aprovacoes: this.aprovacoes,
+      catalogo: () => this.catalogoMcp(pid),
+      modo: () => this.modoDe(row()),
+      mudou: () => this.p.emitir(pid, { type: "mcp", ts: this.p.now(), servidores: novo.listar() }, false),
+    });
+    this.mcps.set(pid, novo);
+    return novo;
+  }
+
+  private aviso(pid: string, t: string) {
+    this.p.salvarMensagem(pid, { id: randomUUID(), from: "ai", system: true, t, ts: this.p.now() });
+  }
+
+  servidoresMcp(pid: string) {
+    this.p.projeto(pid);
+    return { servidores: this.mcp(pid).listar() };
+  }
+
+  /** Botão da lista de servidores. Pedir só abre o cartão: quem liga é o ok dado nele. */
+  acaoMcp(pid: string, servidor: string, acao: unknown) {
+    const row = this.p.projeto(pid);
+    if (acao !== "pedir" && acao !== "desligar") throw this.p.erro("ação desconhecida: use pedir ou desligar");
+    const mcp = this.mcp(pid);
+    const s = mcp.listar().find((x) => x.servidor.id === servidor);
+    if (!s) throw this.p.erro("servidor MCP desconhecido", 404);
+    if (acao === "desligar") {
+      this.fecharPedidos(pid, servidor);
+      mcp.desligar(servidor);
+      this.p.atualizar(pid);
+      return { ok: true, servidores: mcp.listar() };
+    }
+    if (this.modoDe(row) === "plan") throw this.p.erro("no modo planejar nenhum servidor MCP roda", 409);
+    if (s.estado === "ligado" || s.estado === "ligando") throw this.p.erro(s.estado === "ligado" ? "este servidor já está ligado" : "este servidor já está ligando", 409);
+    return { ok: true, messageId: this.abrirPedido(pid, mcp, servidor, "Você pediu na lista de servidores.") };
+  }
+
+  /** Um cartão aberto por servidor: o de antes sai, senão o usuário poderia responder o que já não vale. */
+  private abrirPedido(pid: string, mcp: McpProjeto, servidor: string, motivo: string): string {
+    const c = mcp.cartao(servidor, motivo);
+    if ("erro" in c) throw this.p.erro("servidor MCP desconhecido", 404);
+    this.fecharPedidos(pid, servidor);
+    const id = `${PEDIDO_MCP}${randomUUID()}`;
+    this.p.salvarMensagem(pid, { id, from: "ai", t: `Pedido para ligar o servidor ${c.nome}. Nada roda antes do seu ok.`, ts: this.p.now(), ask: { q: `Ligar o servidor ${c.nome}?`, opts: [...OPCOES_MCP], picked: null, kind: "mcp", ref: id, pending: true, mcp: c } });
+    this.p.atualizar(pid);
+    return id;
+  }
+
+  private fecharPedidos(pid: string, servidor: string) {
+    for (const m of this.p.projects.messages(pid, 300)) {
+      if (m.ask && !m.ask.picked && m.ask.ref?.startsWith(PEDIDO_MCP) && m.ask.mcp?.servidor === servidor) this.p.fecharPergunta(pid, m.id, "—");
+    }
+  }
+
+  private responderPedido(pid: string, m: ProjectMessage, cartao: CartaoMcp, escolha: string, marcados: string[]) {
+    if (escolha !== m.ask!.opts[0]) {
+      this.p.fecharPergunta(pid, m.id, escolha);
+      this.p.atualizar(pid);
+      return { ok: true };
+    }
+    if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
+    const mcp = this.mcp(pid);
+    // o ok vale para o cartão que `mcp` abriu por último; aberto de novo agora, só segue se disser o mesmo que o usuário leu
+    const agora = mcp.cartao(cartao.servidor, "");
+    if ("erro" in agora || oQueRoda(agora) !== oQueRoda(cartao)) {
+      this.p.fecharPergunta(pid, m.id, "—", "o que o servidor roda ou oferece mudou depois que o pedido abriu; nada rodou");
+      this.p.atualizar(pid);
+      throw this.p.erro("este pedido não vale mais: o servidor mudou. Peça para ligar de novo", 409);
+    }
+    this.p.fecharPergunta(pid, m.id, escolha);
+    const vez = this.fechamentos.get(pid);
+    const atual = () => this.fechamentos.get(pid) === vez && this.mcps.get(pid) === mcp;
+    // abrir o servidor pode levar minutos (o npx baixa o pacote): a resposta da rota não espera
+    const p: Promise<void> = mcp
+      .aprovar(cartao.servidor, marcados)
+      .then((s) => {
+        if (!atual()) return;
+        if (s.estado === "mudou") this.abrirPedido(pid, mcp, cartao.servidor, "A lista que o servidor anunciou não é a do cartão anterior.");
+        else this.aviso(pid, s.estado === "ligado" ? `Servidor ${cartao.nome} ligado.` : `O servidor ${cartao.nome} não ligou. ${s.detalhe ?? ""}`.trim());
+      })
+      .catch((e: Error) => {
+        if (atual()) this.aviso(pid, `O servidor ${cartao.nome} não ligou. ${e.message}`);
+      })
+      .finally(() => this.ligando.get(pid)?.delete(p));
+    let lista = this.ligando.get(pid);
+    if (!lista) this.ligando.set(pid, (lista = new Set()));
+    lista.add(p);
+    this.p.atualizar(pid);
+    return { ok: true };
   }
 
   // ---------------------------------------------------------------- nível
@@ -340,6 +516,11 @@ export class ConversasDoProjeto {
     if (!escolhas.length && !(texto && m.ask.livre)) throw this.p.erro(m.ask.livre ? "escolha uma opção ou escreva a resposta" : "escolha uma opção");
     const fora = escolhas.filter((x) => !m.ask!.opts.includes(x));
     if (fora.length) throw this.p.erro(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
+    if (m.ask.kind === "mcp") {
+      // nada ligado sem o usuário ter dito o quê
+      if (escolhas[0] === m.ask.opts[0] && !(marcados as string[] | undefined)?.length) throw this.p.erro("marque ao menos uma ferramenta para ligar o servidor");
+      if (m.ask.ref?.startsWith(PEDIDO_MCP) && m.ask.mcp) return this.responderPedido(pid, m, m.ask.mcp, escolhas[0], (marcados ?? []) as string[]);
+    }
     if (m.ask.ref === "confiar-pasta") {
       // cartão de confiança da pasta aberta: não é da conversa, vale o mesmo que no fluxo de bancadas
       this.p.fecharPergunta(pid, m.id, escolhas[0] ?? "");
@@ -356,6 +537,10 @@ export class ConversasDoProjeto {
     if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto, marcados ? { marcados: marcados as string[] } : undefined)) {
       // cartão de uma execução que já acabou (app reaberto): fecha e, se for pergunta, manda a resposta como mensagem
       this.p.fecharPergunta(pid, m.id, escolhas[0] ?? "Outra resposta", undefined, texto || undefined);
+      if (m.ask.kind === "mcp" && escolhas[0] === m.ask.opts[0]) {
+        this.p.atualizar(pid);
+        throw this.p.erro("este pedido não vale mais: peça para ligar de novo", 409);
+      }
       if (m.ask.kind === "question") conv.enviar(`Resposta à pergunta “${m.ask.q}”: ${[escolhas[0], texto].filter(Boolean).join(". ")}`);
     }
     this.p.atualizar(pid);

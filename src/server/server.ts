@@ -56,6 +56,8 @@ export interface ServerOptions {
   openrouterKey?: string;
   /** fetch da consulta de saldo do OpenRouter (testes) */
   saldoFetch?: typeof fetch;
+  /** fetch da busca na web do chat (testes) */
+  buscaFetch?: typeof fetch;
   /**
    * Token local (padrão: ARMES_CORE_TOKEN). Definido: toda rota `/api/*` (menos `GET /api/health`) e o `/events` exigem
    * o cabeçalho `x-armes-token` ou `?token=`; sem ele, 401. Indefinido: sem exigência (comportamento antigo).
@@ -215,6 +217,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     ajustes,
     mes,
     ...(desktop ? { desktop } : {}),
+    // no demo não há busca: ela é uma chamada paga
+    busca: { chave: () => (llmMode === "demo" ? undefined : (apiKey ?? baseEnv.OPENROUTER_API_KEY)), ...(opts.buscaFetch ? { fetch: opts.buscaFetch } : {}) },
     projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
     bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
     // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)

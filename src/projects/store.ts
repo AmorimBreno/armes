@@ -392,6 +392,11 @@ export class ProjectStore {
         /* só existe depois da primeira subida do servidor */
       }
       try {
+        this.db.prepare("DELETE FROM conversa_mcp WHERE projeto = ?").run(id);
+      } catch {
+        /* só existe depois que o gerente de projetos abriu o banco */
+      }
+      try {
         this.db.prepare("DELETE FROM project_memoria_fts WHERE project_id = ?").run(id);
       } catch {
         /* FTS5 opcional */

@@ -11,6 +11,8 @@ import { ProjectError, type ProjectManager } from "../projects/manager.js";
  *   GET  /api/projects/:id/trabalhos/:tid             o trabalho salvo, sem o contexto do laço
  *   POST /api/projects/:id/trabalhos/:tid/acao        { acao, texto? }: botão de um trabalho (continuar, entregar, parar…)
  *   GET  /api/usage/mes                               gasto, limite e o que resta do mês
+ *   GET  /api/projects/:id/mcp                        servidores MCP do catálogo e a situação de cada um
+ *   POST /api/projects/:id/mcp/:servidor              { acao: "pedir" | "desligar" }: pedir só abre o cartão no chat
  *
  * Mandar mensagem, responder cartão e parar tudo usam as rotas comuns do projeto (server.ts).
  */
@@ -60,6 +62,14 @@ export async function conversaApi(o: {
       if (!ACOES_SEM_MODELO.includes(b.acao)) exigeModelo();
       json(res, 200, projects.acaoTrabalho(pid, tid, b));
     }
+    return true;
+  }
+
+  const mcpMatch = p.match(/^\/api\/projects\/([^/]+)\/mcp(?:\/([^/]+))?$/);
+  if (mcpMatch) {
+    const pid = dec(mcpMatch[1]);
+    only(mcpMatch[2] ? "POST" : "GET");
+    json(res, 200, mcpMatch[2] ? projects.acaoMcp(pid, dec(mcpMatch[2]), (await body()).acao) : projects.servidoresMcp(pid));
     return true;
   }
 
