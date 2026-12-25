@@ -484,6 +484,15 @@
       const grid = t.panel.querySelector("[data-bgrid]"), stepsEl = t.panel.querySelector("[data-steps]");
       const sc = t.panel.querySelector("[data-sc]"), box = t.panel.querySelector(".cv-card--steps"); let opener = null, flip = null;
       const isOpen = () => sc.classList.contains("is-open");
+      /* chat simples com níveis: a barra é a dos cinco níveis (P.nivel); nas bancadas e em núcleo antigo, a de verificação */
+      const comNiveis = () => !!(P.modo === "conversa" && AD.core && AD.core.temNiveis && AD.core.temNiveis() && P.niveis && P.niveis.length);
+      const nivelHTML = () => {
+        const fora = P.niveis.filter((n) => !n.disponivel);
+        return `<div class="cv-ov__ver">
+            <span class="cv-ov__lbl">Nível</span>
+            <div class="cv-vseg" role="group" aria-label="Nível do projeto no chat">${P.niveis.map((n) => `<button type="button" class="cv-vbtn" data-nv="${esc(n.id)}" aria-pressed="${P.nivel === n.id}" title="${esc(n.disponivel ? n.paraQue : n.motivo || "")}"${n.disponivel ? "" : " disabled"}>${esc(n.nome)}</button>`).join("")}</div>
+          </div>${fora.length ? `<p class="cv-ov__fora">${fora.length === P.niveis.length ? "Nenhum nível pode ser escolhido ainda." : `Ainda não dá para escolher: ${fora.map((n) => esc(n.nome)).join(", ")}.`}</p>` : ""}`;
+      };
       const overviewHTML = () => {
         const pm = AD.PLAT_MAP || {};
         const pls = Array.isArray(P.plataformas) ? P.plataformas : [];
@@ -515,10 +524,10 @@
         return `<div class="cv-ov__row"><div class="cv-chips">${platChips}${dsChip}</div><span class="cv-ov__cost" title="Gasto acumulado do projeto">${esc(costTxt)}</span></div>
           ${cicloBar}
           ${autoBar}
-          <div class="cv-ov__ver">
+          ${comNiveis() ? nivelHTML() : `<div class="cv-ov__ver">
             <span class="cv-ov__lbl">Verificação</span>
             <div class="cv-vseg" role="group" aria-label="Nível de verificação do projeto">${NIVEIS.map(([id, rot, desc]) => `<button type="button" class="cv-vbtn" data-ver="${id}" aria-pressed="${nv === id}" title="${esc(desc)}">${esc(rot)}</button>`).join("")}</div>
-          </div>
+          </div>`}
           <div class="cv-ov__meta">
             <span>${openCards ? `<b>${openCards}</b> ${openCards === 1 ? "cartão aberto" : "cartões abertos"}${filaQ ? ` (+${filaQ} na fila)` : ""}` : "Sem cartões pendentes"}</span>
             <button type="button" class="cv-link" data-open-dec-btn>${supN ? `<b>${supN}</b> ${supN === 1 ? "suposição não revisada" : "suposições não revisadas"}` : "Ver decisões e suposições"}</button>
@@ -544,6 +553,12 @@
       };
       t.refresh();
       ovEl.addEventListener("click", (e) => {
+        const nb = e.target.closest("[data-nv]");
+        if (nb) {
+          const id = nb.dataset.nv, fim = () => { if (dead) return; t.refresh(); const b = ovEl.querySelector(`[data-nv="${id}"]`); if (b) b.focus({ preventScroll: true }); };
+          if (id !== P.nivel) AD.core.setNivel(projectId, id).then(fim, (err) => { fim(); if (g.Hz && g.Hz.toast) g.Hz.toast(esc((err && err.message) || "Não consegui trocar o nível.")); });
+          return;
+        }
         const vb = e.target.closest("[data-ver]");
         if (vb && AD.live && AD.core && AD.core.setVerificacao) {
           vb.disabled = true;

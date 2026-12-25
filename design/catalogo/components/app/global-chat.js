@@ -20,7 +20,9 @@
    A conversa (resposta em andamento, rascunho) vive FORA da tela, por projeto: trocar Chat ⇄ Whiteboard não perde a resposta;
    ao desmontar a última tela, a resposta pendente é concluída na hora (nenhum timer sobra).
    Eventos: escuta AppData 'board-selection' e 'current'; emite 'open-diagram' ({projectId,benchId,diagramId}) e 'decision'
-   ({projectId,benchId}); AppData.addDiagram emite 'diagram'. */
+   ({projectId,benchId}); AppData.addDiagram emite 'diagram'.
+   Níveis (chat simples em núcleo com "niveis" em /api/versao): o seletor é o nivel-menu.js, o recibo da resposta é o recibo.js e o
+   gasto do mês é o uso-mes.js. Em núcleo antigo, nada disso aparece e o seletor continua sendo o de modelo. */
 (function (g) {
   "use strict";
   const AD = g.AppData;
@@ -97,6 +99,29 @@
     return { text: pre + cite + ", posso seguir de três jeitos. Escolha um, ou peça um resumo do andamento.", ask: { q: "Por onde começamos?", opts: NEXT.opts.slice(), runs: NEXT.runs.slice(), bench: bench.id, menu: true } };
   }
 
+  /* ── níveis do chat simples: o que é só texto e HTML (exportado para os testes) ── */
+  const ETAPA = { fazer: "Fazendo", entender: "Entendendo o pedido", planejar: "Planejando", criticar: "Revendo o plano", aprovar: "Esperando o seu ok no plano", desenhar: "Desenhando", construir: "Construindo", conferir: "Conferindo", corrigir: "Corrigindo", entregar: "Entregando" };
+  const QUAL = { turnos: "Limite de turnos", tempo: "Limite de tempo", correcoes: "Limite de correções", delegacoes: "Limite de especialistas", mes: "Limite do mês" };
+  const usdTxt = (v) => (g.UsoMes ? g.UsoMes.usd(v) : "US$ " + (+v || 0).toFixed(2).replace(".", ","));
+  /* "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03" */
+  const trabalhoTxt = (t, n, niveis) => [g.NivelMenu ? g.NivelMenu.nome(t.nivel, niveis) : "", ETAPA[t.etapa] || "Trabalhando", n ? "Chefe e " + plural(n, "especialista", "especialistas") : "só o Chefe", usdTxt(t.custoUsd)].filter(Boolean).join(" · ");
+  /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele */
+  function limiteHtml(l, niveis) {
+    if (!l) return "";
+    const n = l.subirPara && (niveis || []).find((x) => x.id === l.subirPara);
+    return '<div class="gask__meta">' + ico("clock", 13) + "<span>" + (QUAL[l.qual] || "Limite do trabalho") + (l.uso ? ": <strong>" + esc(l.uso) + "</strong>" : "") + "</span></div>" +
+      (n ? '<p class="gask__dettxt"><strong>Nível ' + esc(n.nome) + ".</strong> Quem faz: " + esc(n.quemFaz) + ". Quem confere: " + esc(n.quemConfere) + ".</p>" : "");
+  }
+  /* @especialista: o termo que o cursor está escrevendo ({ ini, q }), quem combina com ele e a lista */
+  function termoArroba(t, pos) { const m = /(?:^|[\s(])@([\p{L}\d-]*)$/u.exec(String(t || "").slice(0, pos)); return m ? { ini: pos - m[1].length - 1, q: m[1] } : null; }
+  const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function acharEspecialistas(lista, q) {
+    const k = semAcento(q), nota = (e) => { const a = semAcento(e.id), b = semAcento(e.nome); return a.startsWith(k) || b.startsWith(k) ? 0 : a.includes(k) || b.includes(k) ? 1 : 2; };
+    return (Array.isArray(lista) ? lista : []).map((e) => [nota(e), e]).filter((x) => x[0] < 2).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  }
+  const arrobaHtml = (l, at, id) => l.map((e, i) => '<li role="option" id="' + id + "-" + i + '" data-esp="' + esc(e.id) + '" aria-selected="' + (i === at) + '"' + (i === at ? ' class="is-at"' : "") + (e.disponivel === false ? ' aria-disabled="true"' : "") + "><b>" + esc(e.nome || e.id) + " <span>@" + esc(e.id) + "</span></b><span>" + esc(e.disponivel === false ? "Não dá para chamar agora. " + (e.motivo || "") : e.quandoUsar || "") + "</span></li>").join("");
+  const simplificados = new Set();   // trabalhos que o usuário mandou terminar mais simples (o núcleo não repete isso nos eventos)
+
   /* ── conversa por projeto (fora da tela) ──
      busy: respondendo · typing: texto do "pensando" · live: texto que está sendo escrito · job: conclui a resposta na hora */
   const convos = {};
@@ -153,6 +178,7 @@
       '<div class="gc-sugg" data-sugg role="group" aria-label="Sugestões"></div>' +
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
       '<div class="gc-atts" data-atts role="list" aria-label="Imagens coladas"></div>' +
+      '<ul class="gc-arr" id="gca-' + uid + '" role="listbox" aria-label="Especialistas" data-arr hidden></ul>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
       '<div class="gc-row">' + (LIVE() ? '<span class="gc-tierw"><button class="gc-tier" type="button" data-tier aria-haspopup="menu" aria-expanded="false" aria-controls="gct-' + uid + '"></button>' +
       '<div class="gc-tiermenu" id="gct-' + uid + '" role="menu" aria-label="Nível do modelo do chefe" data-tiermenu hidden></div></span><span class="gc-modelw" data-modelw hidden></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
@@ -168,14 +194,33 @@
     const TIERS = [["light", "Leve", "var(--a-green)", "Mais rápido e barato"], ["medium", "Médio", "var(--a-blue)", "Equilíbrio para o dia a dia"], ["heavy", "Pesado", "var(--a-violet)", "Mais capaz, mais caro"]];
     const tierKey = () => "armes.chat.tier." + (st.pid || "");
     const tierNow = () => { try { const t = localStorage.getItem(tierKey()); return TIERS.some((x) => x[0] === t) ? t : "medium"; } catch (e) { return "medium"; } };
-    /* chat simples (projeto em modo conversa): no lugar do nível, o seletor de modelo e esforço (model-menu.js) */
-    let mmenu = null, mmPid = null;
+    /* chat simples (projeto em modo conversa): no lugar do nível do modelo, o seletor de nível do trabalho (nivel-menu.js);
+       em núcleo antigo, o de modelo e esforço (model-menu.js) */
+    let mmenu = null, mmPid = null, nmenu = null, nmPid = null;
+    const comNiveis = (p) => !!(p && p.modo === "conversa" && g.NivelMenu && AD.core && AD.core.temNiveis && AD.core.temNiveis() && p.niveis && p.niveis.length);
+    const semSaldo = () => !!(AD.usoMes && AD.usoMes.atingido);
     function paintModel() {
       const w = $("[data-modelw]"); if (!w) return false;
-      const p = proj(), on = !!(p && p.modo === "conversa" && g.ModelMenu && AD.core && AD.core.modelos);
+      const p = proj(), nv = comNiveis(p), on = nv || !!(p && p.modo === "conversa" && g.ModelMenu && AD.core && AD.core.modelos);
       const tw = root.querySelector(".gc-tierw"); if (tw) tw.hidden = on;
       w.hidden = !on;
-      if (!on) { if (mmenu) { mmenu.destroy(); mmenu = null; mmPid = null; } return false; }
+      if (mmenu && (!on || nv)) { mmenu.destroy(); mmenu = null; mmPid = null; }
+      if (nmenu && (!nv || nmPid !== p.id)) { nmenu.destroy(); nmenu = null; nmPid = null; }
+      if (!on) return false;
+      if (nv) {
+        if (nmenu) { nmenu.paint({ niveis: p.niveis, nivel: p.nivel }); return true; }
+        nmPid = p.id;
+        nmenu = g.NivelMenu.create({
+          niveis: p.niveis, valor: p.nivel,
+          onChange: (v) => {
+            if (!nmenu.isOpen()) input.focus({ preventScroll: true });
+            if (!v.soNesta) AD.core.setNivel(p.id, v.nivel).catch((err) => liveErr(err.message || "Não consegui trocar o nível."));
+          },
+          onAjustar: () => { location.hash = "#/settings/modelos"; },
+        });
+        w.appendChild(nmenu.el);
+        return true;
+      }
       if (!mmenu || mmPid !== p.id) {
         if (mmenu) mmenu.destroy();
         mmPid = p.id;
@@ -183,6 +228,12 @@
         w.appendChild(mmenu.el);
       } else mmenu.paint();
       return true;
+    }
+    /* o que vai junto da mensagem: o nível "só desta" ou, com a troca ainda a caminho do núcleo, o novo. Sem escolha, nada: vale o do projeto */
+    function escolhaNivel(p) {
+      if (!nmenu || !comNiveis(p)) return null;
+      const v = nmenu.value();
+      return v.soNesta ? { nivel: v.nivel, soNesta: true } : p._nivelIndo ? { nivel: v.nivel } : {};
     }
     const escolhaModelo = () => (mmenu && proj() && proj().modo === "conversa" ? mmenu.value() : null);
     function paintTier() {
@@ -218,7 +269,7 @@
       if (!usageEl) return;
       const p = proj(); if (!p) { usageEl.textContent = ""; return; }
       const esc_ = escolhaModelo(), raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0, model = esc_ || tierBtn ? "" : (p.modelos || {})[tierNow()] || "";   // com o seletor de nível, o modelo já está no botão
-      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> neste projeto</span></span>" + saldoHtml() + "<span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido: ' + esc(model) + '">' + esc(nomeModelo(model)) + "</span>" : "");
+      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> neste projeto</span></span>" + (AD.usoMes && g.UsoMes ? '<span aria-hidden="true">·</span>' + g.UsoMes.linha(AD.usoMes) : "") + saldoHtml() + "<span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido: ' + esc(model) + '">' + esc(nomeModelo(model)) + "</span>" : "");
     }
     /* saldo do OpenRouter (GET /api/saldo): o que ainda dá para gastar; os detalhes ficam no título */
     const usd2 = (v) => "US$ " + (+v || 0).toFixed(2).replace(".", ",");
@@ -285,7 +336,7 @@
     }
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") : "");
+    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") : "");
     /* mensagem sua esperando a vez (o núcleo estava ocupado): 1, 2, 3... na ordem da fila; 0 = não está na fila */
     /* queued vem do núcleo (e sai quando a mensagem começa a rodar); queuedPos é a resposta do POST, só vale até o eco do SSE */
     const naFila = (m) => !!(m.queued || (m.queuedPos && m.local));
@@ -438,7 +489,8 @@
       const acBox = askAceitesHtml(a);
       const peBox = askParecerEstruturadoHtml(a);
       const filaBadge = a.picked ? "" : askFilaBadgeHtml(a);
-      const isKnown = kind === "phase" || kind === "parada" || kind === "conferencia" || kind === "approval" || kind === "verificacao" || !kind || !!FORM_KINDS[kind];
+      const limite = kind === "limite" ? limiteHtml(a.limite, (proj() || {}).niveis) : "";
+      const isKnown = kind === "limite" || kind === "phase" || kind === "parada" || kind === "conferencia" || kind === "approval" || kind === "verificacao" || !kind || !!FORM_KINDS[kind];
       let extra = "";
       if (kind === "parada") {
         extra = custo + askResumoHtml(a.resumo, false) + warns + files + evBox + askDetalheHtml(a.detalhe, "Detalhes técnicos", true);
@@ -456,7 +508,7 @@
         extra = custo + ctxBox + mudouBox + acBox + cmd + askResumoHtml(a.resumo, !a.entrega) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
       } else {
         /* phase, approval, question, menu, proposal */
-        extra = ctxBox + acBox + askResumoHtml(a.resumo, false) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
+        extra = limite + ctxBox + acBox + askResumoHtml(a.resumo, false) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
       }
       const head = (a.picked ? "" : crumbOf(m)) + filaBadge + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(a.q || "") + "</span>" + extra;
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
@@ -468,7 +520,7 @@
           (fOpts.length ? '<span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span>' : "") + "</div>";
       }
       /* parada, conferência, aprovação de plano (INC-27) e fallback genérico (portao, verificacao, tipos futuros — CHEF-21) */
-      const isDirect = kind === "parada" || kind === "conferencia" || kind === "approval" || (!(!kind || !!FORM_KINDS[kind] || !!(a.multipla || a.livre || a.anexos)));
+      const isDirect = kind === "limite" || kind === "parada" || kind === "conferencia" || kind === "approval" || (!(!kind || !!FORM_KINDS[kind] || !!(a.multipla || a.livre || a.anexos)));
       if (isDirect) {
         const rec = a.recomendada || (kind === "approval" ? opts[0] : null);
         const mod = kind === "parada" ? " is-parada" : kind === "conferencia" ? " is-check" : kind === "approval" ? " is-approval" : " is-generic";
@@ -501,13 +553,16 @@
         (f.bruto && f.bruto !== f.causa ? '<details class="gfail__raw"><summary>' + ico("chevron-down", 12) + "Detalhes técnicos</summary>" + (tags ? '<div class="gfail__tags">' + tags + "</div>" : "") + "<pre>" + esc(f.bruto) + "</pre></details>" : "") +
         "</div>";
     }
+    const RESOLVER = { "limite-mensal": "Mudar o limite", "sem-modelo": "Escolher o modelo" };   // recusas que se resolvem em Configurações
+    const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.recibo, m.acoes, { semSaldo: semSaldo() }) : "");
     function msgInner(m, pop) {
       if (m.from === "me") {
         const n = m.ctx ? m.ctx.length : 0;
         let st = "";
-        if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + '</span><button type="button" data-retry>Tentar de novo</button></span>';
+        if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span>" + (RESOLVER[m.codigo] ? '<a href="#/settings/modelos">' + RESOLVER[m.codigo] + "</a>" : "") + '<button type="button" data-retry>Tentar de novo</button></span>';
         else if (m.discarded) st = '<span class="gm__st">Descartada ao parar</span>';
         else if (filaPos(m)) st = '<span class="gm__st is-fila">' + ico("clock", 14) + "<span>Na fila (" + filaPos(m) + "ª). Roda quando o chefe terminar.</span></span>";
+        else if (m.soNesta && m.nivel && g.NivelMenu) st = '<span class="gm__st">Nível ' + esc(g.NivelMenu.nome(m.nivel)) + ", só nesta mensagem</span>";
         const pid = (proj() || {}).id, ims = (m.anexos || []).map((c, i) => {
           const src = (m._thumbs && m._thumbs[i]) || (AD.core && AD.core.boards && pid ? AD.core.boards.toUrl("armes-asset:" + pid + "/" + c) : "");
           return src ? '<img src="' + esc(src) + '" alt="Imagem de referência ' + esc(c.split("/").pop()) + '" title="' + esc(c) + '" loading="lazy">' : "";
@@ -520,7 +575,7 @@
       if (m.streaming && (proj() || {}).modo === "conversa") return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // chat simples: a resposta já sai formatada
       if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
       const permOpen = m.ask && m.ask.kind === "permission" && !m.ask.picked && CE();   // o cartão de permissão já diz quem pede e por quê
-      if (m.falha) return from + falhaHtml(m.falha);
+      if (m.falha) return from + falhaHtml(m.falha) + reciboDe(m);
       /* o texto que só repete a pergunta do cartão logo abaixo some (fica o resto, como a recomendação) */
       let tx = m.t || "";
       if (m.ask && m.ask.q && !m.system) {
@@ -534,6 +589,7 @@
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
       }
       if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato, { rich: true });   // artefato HTML: prévia, "Abrir" (aba) e "⋯" (artefato-embed.js)
+      h += reciboDe(m);
       if (m.ask) h += askHtml(m, pop);   // a pergunta fica na conversa, no lugar dela (o agente pergunta por último)
       return h;
     }
@@ -544,7 +600,9 @@
       if (!el) { el = document.createElement("div"); els.set(m, el); owner.set(el, m); }
       el._sig = sigOf(m);
       el.className = "gm " + (m.from === "me" ? "gm--me" : "gm--ai") + (fresh && st.ready ? " is-new" : "");
+      const aberto = !fresh && el.querySelector(".rc__d[open]");
       el.innerHTML = msgInner(m, false); linkMsg(el, m);
+      if (aberto) { const d = el.querySelector(".rc__d"); if (d) d.open = true; }   // o recibo que você estava lendo continua aberto
       return el;
     }
     const msgOf = (n) => { const el = n && n.closest(".gm"); return el ? owner.get(el) : null; };
@@ -788,7 +846,8 @@
     /* ── o que o chefe está fazendo agora: embaixo de tudo (abaixo do checklist) enquanto o projeto trabalha.
        O blob do chefe anima conforme a ação (pensando, escrevendo, lendo, esperando você) e o tempo conta desde o começo do turno. ── */
     const nowEl = document.createElement("div"); nowEl.className = "gc-now ce"; nowEl.setAttribute("role", "status");
-    nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>';
+    nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>' +
+      '<div class="gc-tr" aria-live="off" data-tr hidden><span class="gc-tr__t" data-tr-t></span><button type="button" class="gc-tr__b" data-simples>Terminar mais simples</button><span class="gc-tr__s" role="status" data-tr-s></span></div>';
     let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
     const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
     function whatNow(p, lt, gs) {
@@ -840,8 +899,19 @@
         nowEl.querySelector("[data-now-say]").textContent = "Chefe: " + w[1];
         nowEl.querySelector("[data-now-me]").setAttribute("aria-label", "Chefe do projeto: " + w[1]);
       }
-      paintCrew(p);
+      paintCrew(p); paintTrab(p);
       nowEl.querySelector("[data-now-s]").textContent = dur(Date.now() - nowT0);
+    }
+    /* chat simples com níveis: em que nível e etapa o trabalho está, quem trabalha e quanto já gastou. O Parar é o de sempre (data-stop) */
+    function paintTrab(p) {
+      const box = nowEl.querySelector("[data-tr]"), t = p.trabalho, on = !!(t && comNiveis(p));
+      nowEl.classList.toggle("tem-tr", on); box.hidden = !on; if (!on) return;
+      const por = (s, v) => { const el = box.querySelector(s); if (el.textContent !== v) el.textContent = v; };   // só quando muda: não tira o foco nem a seleção
+      const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length, fechando = simplificados.has(t.id);
+      por("[data-tr-t]", trabalhoTxt(t, n, p.niveis));
+      por("[data-tr-s]", fechando ? "Vou fechar com o que já está feito: sem novas delegações, sem novas correções e sem revisão." : "");
+      box.querySelector("[data-tr-s]").hidden = !fechando;
+      box.querySelector("[data-simples]").hidden = fechando || !!(t.estado && t.estado !== "rodando");
     }
     /* agentes trabalhando agora (bancadas rodando ou esperando você): um blob cada, ao lado do chefe; no hover (ou no foco)
        o balão diz quem é e o que está fazendo; o clique abre a bancada. Quem terminou sai da linha */
@@ -979,6 +1049,7 @@
       else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
       else if (st.ajustePlano) { lvl = "info"; txt = "Escreva no chat o que ajustar no plano…"; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
+      else if (semSaldo() && g.UsoMes) { lvl = "warn"; txt = g.UsoMes.aviso(AD.usoMes); act = '<a href="#/settings/modelos">Mudar o limite</a>'; }
       else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
       const key = lvl + "|" + txt + "|" + act;
       if (key === noteKey) return; noteKey = key;
@@ -1134,9 +1205,11 @@
       if (LIVE()) {   // modo real: POST /messages; a mensagem aparece na hora e a resposta chega pelo SSE (com o núcleo ocupado, ela entra na fila)
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
-        input.value = ""; c.draft = ""; st.stick = true;
+        input.value = ""; c.draft = ""; st.stick = true; fecharArroba();
         if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); paintNote(); }
-        AD.core.send(p.id, body, tierNow(), ax.map((a) => a.caminho), escolhaModelo()).catch(() => {});
+        const nv = escolhaNivel(p);   // com níveis, o modelo é decidido em Configurações, e não por mensagem
+        AD.core.send(p.id, body, nv ? null : tierNow(), ax.map((a) => a.caminho), escolhaModelo(), nv).catch(() => {});
+        if (nv) nmenu.enviada();
         meus.forEach((a) => URL.revokeObjectURL(a.url)); tirar();
         fit(); return;
       }
@@ -1150,6 +1223,49 @@
       reply(c, p, mockAI(text, p, ctx, ids.length), (p.benches.find((b) => b.id === ctx.benchId) || p.benches[0] || {}).id);
       fit();
     }
+
+    /* ── @especialista (chat simples com níveis): a lista abre ao escrever @ e ajuda a acertar o nome ── */
+    const arrEl = $("[data-arr]"), arr = { l: [], at: -1 };
+    function desenharArroba() {
+      arrEl.innerHTML = arrobaHtml(arr.l, arr.at, arrEl.id);
+      if (arr.at < 0) { input.removeAttribute("aria-activedescendant"); return; }
+      input.setAttribute("aria-activedescendant", arrEl.id + "-" + arr.at);
+      arrEl.children[arr.at].scrollIntoView({ block: "nearest" });
+    }
+    function fecharArroba() {
+      if (arrEl.hidden) return;
+      arrEl.hidden = true; arr.l = []; arr.at = -1;
+      ["aria-activedescendant", "aria-controls", "aria-autocomplete"].forEach((a) => input.removeAttribute(a));
+    }
+    function abrirArroba() {
+      const p = proj(), t = comNiveis(p) && input.selectionStart === input.selectionEnd ? termoArroba(input.value, input.selectionStart) : null;
+      const l = t ? acharEspecialistas(p.especialistas, t.q) : [];
+      if (!l.length) { fecharArroba(); return; }
+      arr.l = l; arr.at = l.findIndex((e) => e.disponivel !== false); arrEl.hidden = false;
+      input.setAttribute("aria-controls", arrEl.id); input.setAttribute("aria-autocomplete", "list");
+      desenharArroba();
+    }
+    function escolherArroba(i) {
+      const e = arr.l[i], pos = input.selectionStart, t = termoArroba(input.value, pos);
+      if (!e || e.disponivel === false) return;
+      fecharArroba(); if (!t) return;
+      const antes = input.value.slice(0, t.ini) + "@" + e.id + " ";
+      input.value = antes + input.value.slice(pos).replace(/^ /, ""); input.setSelectionRange(antes.length, antes.length);
+      if (st.conv) st.conv.draft = input.value;
+      fit(); input.focus({ preventScroll: true });
+    }
+    arrEl.addEventListener("mousedown", (e) => e.preventDefault());   // o clique não tira o cursor da caixa de texto
+    arrEl.addEventListener("click", (e) => { const li = e.target.closest("[data-esp]"); if (li) escolherArroba([...arrEl.children].indexOf(li)); });
+    input.addEventListener("input", abrirArroba);
+    input.addEventListener("click", abrirArroba);
+    input.addEventListener("blur", fecharArroba);
+    input.addEventListener("keydown", (e) => {
+      if (arrEl.hidden || e.isComposing) return;
+      const n = arr.l.length, tomar = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if (e.key === "Escape") { tomar(); fecharArroba(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { tomar(); arr.at = e.key === "ArrowDown" ? (arr.at + 1) % n : (arr.at <= 0 ? n : arr.at) - 1; desenharArroba(); }
+      else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && arr.at >= 0) { tomar(); escolherArroba(arr.at); }
+    });
 
     /* ── eventos da interface ── */
     /* arquivo, bancada ou agentes citados no chat abrem a aba no painel (quem hospeda escuta 'open-tab') */
@@ -1183,7 +1299,28 @@
       if (t.closest("[data-tier]")) { tierOpen(tierMenu.hidden); return; }
       if (tierMenu && !tierMenu.hidden && !t.closest("[data-tiermenu]")) tierOpen(false);
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
-      if ((x = t.closest("[data-retry]")) && LIVE()) { const m = msgOf(x); if (p && m) { x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); } return; }
+      if ((x = t.closest("[data-retry]")) && LIVE()) {
+        const m = msgOf(x); if (!p || !m) return;
+        if (m.codigo === "nivel-bloqueado") { delete m.nivel; delete m.soNesta; }   // o nível pedido não abre: vai com o do projeto
+        x.disabled = true; AD.core.resend(p.id, m).catch(() => {}); return;
+      }
+      if ((x = t.closest("[data-tr-acao]")) && LIVE()) {
+        const m = msgOf(x), tid = m && (m.trabalho || (m.recibo && m.recibo.trabalho)); if (!p || !tid) return;
+        const card = x.closest(".rc"), bs = [...card.querySelectorAll("[data-tr-acao]")];
+        const religar = () => { bs.forEach((b) => { b.removeAttribute("aria-busy"); b.disabled = false; }); g.Recibo.saldo(card, semSaldo()); };
+        bs.forEach((b) => { b.setAttribute("aria-busy", "true"); b.disabled = true; }); st.stick = true; liveErr(null);
+        AD.core.acaoTrabalho(p.id, tid, x.dataset.trAcao).then(() => { religar(); input.focus({ preventScroll: true }); }, (err) => { religar(); liveErr(err.message || "Não consegui fazer isso agora."); });
+        return;
+      }
+      if ((x = t.closest("[data-simples]")) && LIVE()) {
+        const tid = p && p.trabalho && p.trabalho.id; if (!tid) return;
+        x.disabled = true; liveErr(null);
+        AD.core.acaoTrabalho(p.id, tid, "simplificar").then(() => {
+          x.disabled = false; simplificados.add(tid); const q = proj(); if (st.dead || !q) return;
+          paintTrab(q); input.focus({ preventScroll: true });
+        }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui terminar mais simples."); });
+        return;
+      }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
         if (!p) return; x.disabled = true;
         AD.core.stop(p.id).then((r) => { x.disabled = false; st.ajustePlano = false; syncPlaceholder(); liveErr(null); say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
@@ -1314,7 +1451,9 @@
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
-      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
+      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("versao", () => paintTier()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
+      offLive.push(AD.on("trabalho", (d) => { if (mine(d) && nowEl.isConnected) paintTrab(proj()); }));
+      offLive.push(AD.on("uso-mes", () => { paintUsage(); paintNote(); if (g.Recibo) g.Recibo.saldo(log, semSaldo()); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
       let actRaf = 0;
       offLive.push(AD.on("act", (d) => {
@@ -1366,7 +1505,7 @@
       setProject(id) {
         const pid = pickProject(id);
         if (st.conv && pid === st.pid) { head(); fit(); return; }
-        askNew(false); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false; st.ajustePlano = false;
+        askNew(false); fecharArroba(); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false; st.ajustePlano = false;
         const p = proj();
         if (p) { ensurePending(p); st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
         else input.value = "";
@@ -1383,6 +1522,7 @@
         if (ro) ro.disconnect();
         offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
         if (mmenu) { mmenu.destroy(); mmenu = null; }
+        if (nmenu) { nmenu.destroy(); nmenu = null; }
         if (blob) try { blob.destroy(); } catch (e) {}
         root.remove();
       }
@@ -1392,5 +1532,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount };
+  g.GlobalChat = { mount, trabalhoTxt, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml };
 })(window);

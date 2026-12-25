@@ -58,6 +58,8 @@
   function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
   /* tela de onde a pessoa veio (o endereço da tela montada antes desta): "Cancelar" e Esc em #/new voltam para lá */
   let rotaAtual = null, rotaAnterior = null;
+  /* núcleo com os cinco níveis do chat simples ("niveis" em /api/versao) */
+  const comNiveis = () => !!(D.core && D.core.temNiveis && D.core.temNiveis());
   /* modo real (core-link.js): até a primeira carga do núcleo, nenhuma tela de dados abre; mostra só o estado da ligação */
   let gated = false;
   function gateScreen() {
@@ -182,7 +184,7 @@
       <form class="ini__box" id="ini-f" novalidate><textarea id="ini-q" rows="3" maxlength="4000" placeholder="Descreva o projeto ou a primeira tarefa. O chefe começa por ela." aria-label="Primeira mensagem do projeto"></textarea>
         <div class="ini__row"><span class="ini__hint">Enter envia, Shift+Enter quebra linha</span><button class="ini__send" type="submit" id="ini-go" aria-label="Começar o projeto" disabled>${ico("send", 18)}</button></div></form>
       <p class="ini__err" id="ini-err" role="alert" hidden></p>
-      <p class="ini__alt"><a href="#/new">Mais opções: plataformas e nível de verificação</a>${D.live ? ` · <button type="button" id="open-folder" aria-expanded="false" aria-controls="open-folder-box">Abrir uma pasta que já tem código</button>` : ""}</p>
+      <p class="ini__alt"><a href="#/new">${comNiveis() ? "Mais opções: nome, plataformas e modo de trabalho" : "Mais opções: plataformas e nível de verificação"}</a>${D.live ? ` · <button type="button" id="open-folder" aria-expanded="false" aria-controls="open-folder-box">Abrir uma pasta que já tem código</button>` : ""}</p>
       <form class="of-card" id="open-folder-box" hidden novalidate><div class="of-card__h"><strong>Abrir uma pasta que já tem código</strong><button type="button" class="ico-btn" id="of-close" aria-label="Fechar">${ico("close", 16)}</button></div><p class="of-card__sub">Abre em modo somente leitura: o Armes não muda seu código nem o .git. Ele só cria a pasta .armes/ (com uma cópia de segurança dos arquivos) e põe .armes/ e .scratch/ no .gitignore. Você confirma a confiança antes de liberar edições ou comandos.</p><div class="of-card__row"><label class="of-card__f"><span>Caminho da pasta</span><input class="field mono" id="of-dir" placeholder="Ex.: C:\\Users\\voce\\Projects\\meu-app" autocomplete="off" required></label><label class="of-card__f of-card__f--sm"><span>Nome (opcional)</span><input class="field" id="of-name" maxlength="60" placeholder="Usa o nome da pasta" autocomplete="off"></label></div><p class="of-card__err" id="of-err" role="alert" hidden></p><div class="of-card__acts"><button class="btn btn--primary" type="submit" id="of-go">Abrir em modo somente leitura</button><button class="btn btn--ghost" type="button" id="of-cancel">Cancelar</button></div></form>
       <p class="demo-note" id="demo-note" hidden></p></div></main>`;
     const q = $("#ini-q"), goBtn = $("#ini-go"), err = $("#ini-err");
@@ -206,7 +208,7 @@
       const texto = q.value.trim(); if (!texto || goBtn.disabled) return;
       goBtn.disabled = true; q.readOnly = true; goBtn.setAttribute("aria-busy", "true"); goBtn.innerHTML = '<span class="spin"></span>';
       try {
-        const p = await D.create({ name: nomeDoPedido(texto), kind: "web", plataformas: [], verificacao: "equilibrada", incluirProduto: true, modo: "conversa" });
+        const p = await D.create({ name: nomeDoPedido(texto), kind: "web", plataformas: [], verificacao: "equilibrada", incluirProduto: true, modo: "conversa", nivel: "medio" });
         if (dead) return;
         D.core.send(p.id, texto).catch(() => {});   // a mensagem aparece na hora e a resposta chega pelo chat
         firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat");
@@ -289,7 +291,7 @@
             <div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
             <div class="sum__row"><span class="sum__k">Plataformas</span><div id="sum-plats" class="sum-plats"></div></div>
             <div class="ds-banner" id="sum-ds" hidden>${ico("sparkle", 15)}<span>Design System único compartilhado entre as plataformas visuais.</span></div>
-            <fieldset class="verset"><legend class="sum__k">Nível de verificação inicial</legend>
+            <fieldset class="verset" id="verset"><legend class="sum__k">Nível de verificação inicial</legend>
               <div class="vopts" id="vopts">${verOpts.map(([id, nm, ds]) => `<label class="vopt"><input type="radio" name="pver" value="${id}"${id === "equilibrada" ? " checked" : ""}><span><b>${nm}</b><small>${ds}</small></span></label>`).join("")}</div>
             </fieldset>
           </div>
@@ -300,7 +302,7 @@
             </div>
           </fieldset>
           <div class="sum__row" id="bk-row" hidden><span class="sum__k" id="bk">Bancadas iniciais</span><div class="bpick-wrap"><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul><div class="bpick" id="bpick" hidden></div></div></div></div>
-          <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat. Você pode adicionar plataformas ou trocar o nível de verificação a qualquer momento.</p></div></div>
+          <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat. Você pode adicionar plataformas ou trocar o nível${comNiveis() ? "" : " de verificação"} a qualquer momento.</p></div></div>
           <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
           <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div>
         </section>
@@ -380,7 +382,10 @@
     }
     const pickedBenches = () => (libOK ? [...$$("#bpick input:checked")].map((i) => i.value) : undefined);
     const modoEscolhido = () => ($('#mopts input:checked') && $('#mopts input:checked').value) || "conversa";
-    $$('#mopts input').forEach((i) => i.addEventListener("change", () => { $("#bk-row").hidden = modoEscolhido() !== "bancadas"; }));
+    /* no chat simples com níveis, quem diz quanto conferir é o nível do trabalho (começa no Médio e troca na caixa de texto) */
+    const porNivel = () => comNiveis() && modoEscolhido() === "conversa";
+    const pintarModo = () => { $("#bk-row").hidden = modoEscolhido() !== "bancadas"; $("#verset").hidden = porNivel(); };
+    $$('#mopts input').forEach((i) => i.addEventListener("change", pintarModo)); pintarModo();
     function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
     $("#create").onclick = async () => {
       const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
@@ -394,7 +399,8 @@
           kind: st.type,
           plataformas: st.plataformas,
           designSystemCompartilhado: ds,
-          verificacao: ver,
+          verificacao: porNivel() ? "equilibrada" : ver,
+          ...(porNivel() ? { nivel: "medio" } : {}),
           incluirProduto: true,
           summary: $("#psum").value.trim(),
           modo: modoEscolhido(),
@@ -485,7 +491,7 @@
     panel.innerHTML = `<section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div></section>
       ${keySection()}${updSection()}
       <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Recolhe e fixa a barra lateral; recolhida, ela aparece ao parar o mouse no canto esquerdo</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o Armes (o chat fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
-      <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p>
+      <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p><div id="us-mes"></div>
         <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
       <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Projetos arquivados</h2><p class="sub">Eles saem da lista de projetos, mas nada se perde. Restaure para voltar a abrir, ou exclua de vez (apaga a pasta e o histórico).</p><ul class="rows" id="arch-l"></ul></section>`;
     const paintUse = () => {
@@ -497,7 +503,8 @@
       $("#arch").hidden = !l.length;
       $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${TYPES[p.kind] || ""} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar o projeto ${esc(p.name)}">Restaurar</button><button type="button" data-del="${esc(p.id)}" aria-label="Excluir o projeto ${esc(p.name)}">Excluir…</button></div></li>`).join("");
     };
-    paintUse(); paintArch();
+    const paintMes = () => { const m = $("#us-mes"); if (m) m.innerHTML = window.UsoMes ? UsoMes.html(D.usoMes) : ""; };
+    paintUse(); paintArch(); paintMes(); clean.push(D.on("uso-mes", paintMes));
     $("#arch-l").addEventListener("input", (e) => {
       const inp = e.target.closest("[data-dname]"); if (!inp) return;
       const y = $("[data-dyes]", inp.closest(".acts")), yp = y && D.get(y.dataset.dyes);
@@ -696,10 +703,11 @@
       <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false">${ico("layout", 16)}Whiteboard</button></div>
       <div class="top__r"><button class="pj-panel" type="button" id="panel-btn" aria-expanded="false" aria-label="Mostrar o painel" title="Mostrar o painel (arquivos, Git e o que estiver aberto)" hidden><span class="pj-panel__i">${ico("sidebar", 18)}</span><span class="pj-panel__n" id="panel-n" aria-hidden="true"></span></button><div class="usage" id="usage" hidden><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
           <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
-            <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div></div></div></div>
+            <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div><div id="u-mes" hidden></div></div></div></div>
     </div><div id="slot"></div>`;
     fillInfo(); wirePops(); renderUsage();
     cleanup.push(D.on("usage", (id) => { if (proj && proj.id === id) renderUsage(); }));   // mensagens, decisões e diagramas do projeto somam contexto e custo
+    cleanup.push(D.on("uso-mes", () => { if (proj) renderUsage(); }));
     cleanup.push(D.on("projects", () => sumiuProjeto(p.id)));   // arquivado ou excluído fora desta janela: avisa em vez de seguir no chat
     const ro = new ResizeObserver(() => placeInd(false)); ro.observe($(".pj-mode")); cleanup.push(() => ro.disconnect());
     const roTop = new ResizeObserver(() => fitTop()); roTop.observe($(".top")); roTop.observe($(".pj-mode")); cleanup.push(() => roTop.disconnect());
@@ -857,6 +865,7 @@
       $("#usage-btn").setAttribute("aria-label", `Contexto ${small}, custo ${usd(p.cost.total)}. Ver detalhes`);
       $("#compact").hidden = true;
     }
+    const mes = window.UsoMes ? UsoMes.html(D.usoMes) : ""; $("#u-mes").hidden = !mes; $("#u-mes").innerHTML = mes;
     $("#compact").disabled = u[1] <= 3; $("#compact").title = u[1] <= 3 ? "A conversa ainda é curta para compactar" : "";
     $$("#usage-pop .bar, #u-mini").forEach((x) => x.setAttribute("aria-hidden", "true"));
     if (keep) { const li = $(`#usage-pop li[data-k="${keep}"]`); if (li) li.focus({ preventScroll: true }); }

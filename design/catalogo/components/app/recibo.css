@@ -1,0 +1,34 @@
+/* Armes · recibo do trabalho (recibo.js). Só tokens de shared/tokens.css. */
+.rc { display: grid; gap: var(--s-3); min-width: 0; font-size: var(--fs-14); }
+.rc :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rc__d { border-radius: var(--r-control); background: var(--surface-2); }
+.rc__d > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-height: 40px; padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3); border-radius: var(--r-control); color: var(--ink-2); cursor: pointer; list-style: none; }
+.rc__d > summary::-webkit-details-marker { display: none; }
+.rc__e { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.rc__e[data-g="ok"] svg, .rc__i li[data-g="ok"] .rc__ii { color: var(--st-done-fg); }
+.rc__e[data-g="erro"] svg, .rc__i li[data-g="erro"] .rc__ii { color: var(--st-error-fg); }
+.rc__e[data-g="neutro"] svg, .rc__ii { color: var(--ink-3); }
+.rc__l { flex: 1 1 200px; min-width: 0; font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
+.rc__v { flex: none; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+.rc__d[open] .rc__v { transform: rotate(180deg); }
+.rc__b { display: grid; gap: var(--s-3); padding: var(--s-1) var(--s-4) var(--s-4) var(--s-3); }
+.rc__b h4 { margin: 0; font-size: var(--fs-12); font-weight: 600; color: var(--ink-3); }
+.rc__b ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.rc__i li { display: flex; align-items: flex-start; gap: var(--s-2); }
+.rc__i li > div { min-width: 0; overflow-wrap: anywhere; }
+.rc__ii { flex: none; margin-top: 3px; }
+.rc__s, .rc__dt { display: block; font-size: var(--fs-12); color: var(--ink-3); }
+.rc__dt { color: var(--ink-2); white-space: pre-wrap; }
+.rc__ag li { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); font-size: var(--fs-12); color: var(--ink-2); }
+.rc__ag b { font-weight: 500; color: var(--ink); }
+.rc__ag .num { margin-left: auto; font-family: var(--font-mono); }
+.rc__b .rc__pe { margin: 0; font-size: var(--fs-12); color: var(--ink-3); }
+.rc__m { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.rc__a { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.gchat .rc__a button { min-height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
+.gchat .rc__a button:hover:not(:disabled) { background: var(--surface-3); }
+.gchat .rc__a button:disabled { opacity: .5; cursor: not-allowed; }
+.rc__sem { margin: 0; font-size: var(--fs-12); color: var(--ink-2); }
+.rc__sem[hidden] { display: none; }
+.rc__sem a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .rc__v, .gchat .rc__a button { transition: none; } }

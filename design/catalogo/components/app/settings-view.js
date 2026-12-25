@@ -76,6 +76,32 @@
   const modelOpts = (cat, sel, first) => first + cat.map((m) => `<option value="${esc(m.id)}"${m.id === sel ? " selected" : ""}>${esc(m.nome)} · ${esc(price(m))}</option>`).join("");
   const nomeModelo = (cat, id) => { const m = cat.find((x) => x.id === id); return m ? m.nome : id || "—"; };
 
+  /* ───────── modelos e limites dos níveis do chat simples (só em núcleo com "niveis" em /api/versao) ───────── */
+  const ESFORCO = [["minimal", "Mínimo"], ["low", "Baixo"], ["medium", "Médio"], ["high", "Alto"]];
+  const nomeEsforco = (e) => (ESFORCO.find((x) => x[0] === e) || ["", "Médio"])[1];
+  /* modelo do Chefe; data-papel é o que faz o model-picker.js trocar o select pelo menu com pesquisa */
+  function chefeHtml(M, ro) {
+    const c = M.conversa && M.conversa.chefe, cat = M.catalogo || []; if (!c) return "";
+    const cur = c.atual && cat.find((m) => m.id === c.atual.modelo), escolhido = c.escolhido && c.escolhido.modelo, esf = (c.atual || c.escolhido || c.padrao || {}).esforco || "medium";
+    const vazio = c.padrao ? `Padrão: ${nomeModelo(cat, c.padrao.modelo)}` : "Escolha um modelo";
+    return `<section class="sec" aria-labelledby="sv-h-chf"><h2 id="sv-h-chf">Modelo do Chefe</h2><p class="sub">O Chefe conversa com você e faz o trabalho no chat simples, em todos os níveis. Mais esforço quer dizer pensar mais antes de agir: demora mais e custa mais.</p>
+      ${c.falta ? `<div class="sv-warn" role="alert">${ico("warning", 16)}<span>${esc(c.falta)}</span></div>` : ""}
+      <div class="sv-grid"><label class="sv-field"><span class="sv-field__l">Modelo</span><select class="field" data-k="chefe-modelo" data-papel="chefe" aria-label="Modelo do Chefe"${ro}>${modelOpts(cat, escolhido, `<option value=""${escolhido ? "" : " selected"}>${esc(vazio)}</option>`)}</select><small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Sem modelo, o chat simples não começa."}</small></label>
+        <label class="sv-field"><span class="sv-field__l">Esforço</span><select class="field" data-k="chefe-esforco" data-esforco="chefe"${c.atual ? ro : " disabled"}>${ESFORCO.map((e) => `<option value="${e[0]}"${e[0] === esf ? " selected" : ""}>${e[1]}</option>`).join("")}</select></label></div></section>`;
+  }
+  /* o: { ro, niveis }. Sem níveis (núcleo antigo), os dois tetos de sempre */
+  function limitesHtml(L, o) {
+    const { ro = "", niveis = false } = o || {}, val = (v) => (v == null ? "" : String(v).replace(".", niveis ? "," : "."));
+    const campo = (nome, k, rotulo, v, vazio, dica) => `<label class="sv-field"><span class="sv-field__l">${rotulo}${dica ? ` <small>${dica}</small>` : ""}</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="${nome}" data-k="${k}" value="${esc(val(v))}" placeholder="${esc(vazio)}"${ro}></label>`;
+    const padrao = val(L.execucaoPadrao);
+    return `<section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Teto de gasto</h2><p class="sub">${niveis
+      ? `O limite do mês vale para tudo: quando ele acaba, nada novo começa até o mês virar ou você aumentar o valor. Os outros dois são opcionais, e vazio quer dizer sem teto. O de execução só vale nas bancadas; sem ele, usa ${money(L.execucaoPadrao)}.`
+      : `Vazio = sem teto. Atingido o teto do projeto, nada novo começa nele (o que já rodou fica guardado). O teto por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.`}</p>${niveis ? '<div data-uso></div>' : ""}
+          <form class="sv-lim" data-form="limites" novalidate>${niveis ? campo("mensalUsd", "lim-m", "Limite do mês (US$)", L.mensalUsd, "30", "de 1 a 10.000") : ""}${campo("projetoUsd", "lim-p", "Por projeto (US$)", L.projetoUsd, "sem teto")}
+            ${campo("execucaoUsd", "lim-e", niveis ? "Por execução das bancadas (US$)" : "Por execução (US$)", L.execucaoUsd, padrao)}
+            <div class="acts"><button type="submit" class="is-primary" data-k="lim-s"${ro}>Salvar tetos</button></div></form><p class="sv-err" id="sv-lim-err" role="alert" hidden></p></section>`;
+  }
+
   function mount(el, opts) {
     if (opts && opts.tab === "bancadas" && g.BenchConfig) return g.BenchConfig.library(el);   // biblioteca e editor de bancadas (bench-config.js)
     const AD = g.AppData || {};
@@ -85,6 +111,9 @@
     let licoes = null, stocktake = null;
     const open = { where: null, rm: null, met: null };   // editor aberto (skill), confirmação de remoção, métricas abertas
     const metCache = {};
+    const comNiveis = () => !!(live && AD.core.temNiveis && AD.core.temNiveis() && data && data.limites && data.limites.mensalUsd !== undefined);
+    const pintarUso = () => { const u = el.querySelector("[data-uso]"); if (u) u.innerHTML = g.UsoMes ? g.UsoMes.html(AD.usoMes) : ""; };
+    const offUso = live && AD.on ? AD.on("uso-mes", pintarUso) : null;
     el.classList.add("sv");
     el.innerHTML = `<div class="sv-body" aria-busy="true"><p class="sv-load">Carregando a configuração…</p></div>`;
 
@@ -113,6 +142,7 @@
       const note = live ? "" : `<p class="demo-note">${ico("info", 16)}<span>Exemplo somente leitura. No app de desktop, com o núcleo do Armes ligado, esta página mostra e muda a configuração de verdade.</span></p>`;
       const avisos = (data.avisos || []).length ? `<div class="sv-warn" role="status">${ico("warning", 16)}<ul>${data.avisos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
       el.innerHTML = `<div class="sv-body">${note}${avisos}${VIEWS[tab]()}</div>`;
+      pintarUso();
       if (k) { const f = el.querySelector(`[data-k="${CSS.escape(k)}"]`); if (f && !f.disabled) f.focus({ preventScroll: true }); }
       if (g.ModelPicker) { g.ModelPicker.enhance(el); if (k) { const f = el.querySelector(`[data-k="${CSS.escape(k)}"]`); const b = f && f.hidden && f.nextElementSibling && f.nextElementSibling.querySelector(".mp__btn"); if (b) b.focus({ preventScroll: true }); } }
     }
@@ -134,13 +164,9 @@
           <select class="field" data-k="papel-${p}" data-papel="${p}"${ro}>${modelOpts(cat, x.escolhido, `<option value=""${x.escolhido ? "" : " selected"}>${esc(seg)}</option>`)}</select>
           <small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Conforme o nível de cada pedido"}</small></label>`;
       }).join("");
-      const val = (v) => (v == null ? "" : String(v));
-      return `<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
+      return `${comNiveis() ? chefeHtml(M, ro) : ""}<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
         <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o planejador, o implementador e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
-        <section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Teto de gasto</h2><p class="sub">Vazio = sem teto. Atingido o teto do projeto, nada novo começa nele (o que já rodou fica guardado). O teto por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.</p>
-          <form class="sv-lim" data-form="limites" novalidate><label class="sv-field"><span class="sv-field__l">Por projeto (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="projetoUsd" data-k="lim-p" value="${esc(val(L.projetoUsd))}" placeholder="sem teto"${ro}></label>
-            <label class="sv-field"><span class="sv-field__l">Por execução (US$)</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="execucaoUsd" data-k="lim-e" value="${esc(val(L.execucaoUsd))}" placeholder="${esc(String(L.execucaoPadrao ?? ""))}"${ro}></label>
-            <div class="acts"><button type="submit" class="is-primary" data-k="lim-s"${ro}>Salvar tetos</button></div></form><p class="sv-err" id="sv-lim-err" role="alert" hidden></p></section>
+        ${limitesHtml(L, { ro, niveis: comNiveis() })}
         <section class="sec" aria-labelledby="sv-h-cat"><h2 id="sv-h-cat">Catálogo</h2><table class="tbl"><thead><tr><th scope="col">Modelo</th><th scope="col">Nível sugerido</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Saída</th></tr></thead><tbody>${cat.map((m) => `<tr><td>${esc(m.nome)}<br><small class="mono sv-mute">${esc(m.id)}</small></td><td>${NIVEL[m.nivelSugerido][0]}</td><td class="num">${money(m.entrada)}</td><td class="num">${money(m.saida)}</td></tr>`).join("")}</tbody></table></section>`;
     }
 
@@ -238,6 +264,12 @@
         const t = s.dataset.nivel, v = s.value || null;
         const r = await act(() => call("PUT", "/api/settings/models", { niveis: { [t]: v } }), () => `Nível ${NIVEL[t][0]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
         if (r) data = r; paint();
+      } else if (s.matches('select[data-papel="chefe"], select[data-esforco="chefe"]')) {
+        /* modelo e esforço vão juntos, como estão na tela; "Padrão" devolve os dois ao padrão */
+        const c = data.modelos.conversa.chefe, soEsforco = s.dataset.esforco === "chefe";
+        const modelo = soEsforco ? c.atual.modelo : s.value, esforco = el.querySelector('[data-esforco="chefe"]').value, cat = data.modelos.catalogo;
+        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { chefe: modelo ? { modelo, esforco } : null } }), () => (modelo ? `Chefe: ${nomeModelo(cat, modelo)}, esforço ${nomeEsforco(esforco).toLowerCase()}.` : "Chefe: modelo padrão."), s);
+        if (r) data = r; paint();
       } else if (s.matches("select[data-papel]")) {
         const p = s.dataset.papel, v = s.value || null;
         const r = await act(() => call("PUT", "/api/settings/models", { papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
@@ -262,12 +294,16 @@
       e.preventDefault();
       const f = e.target;
       if (f.dataset.form === "limites") {
-        const err = el.querySelector("#sv-lim-err"); err.hidden = true;
+        const err = el.querySelector("#sv-lim-err"); err.hidden = true; f.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
         const num = (v) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
         const body = { projetoUsd: num(f.projetoUsd.value), execucaoUsd: num(f.execucaoUsd.value) };
+        if (f.mensalUsd) {
+          body.mensalUsd = num(f.mensalUsd.value);   // vazio volta ao padrão: o limite do mês não se desliga
+          if (body.mensalUsd !== null && !(body.mensalUsd >= 1 && body.mensalUsd <= 10000)) { err.textContent = "O limite do mês vai de US$ 1 a US$ 10.000. Vazio volta para US$ 30."; err.hidden = false; f.mensalUsd.setAttribute("aria-invalid", "true"); f.mensalUsd.focus(); return; }
+        }
         for (const [k, v] of Object.entries(body)) if (v !== null && !(v > 0)) { err.textContent = "Use um valor em US$ maior que zero, ou deixe vazio para não ter teto."; err.hidden = false; f[k].setAttribute("aria-invalid", "true"); f[k].focus(); return; }
         const r = await act(() => call("PUT", "/api/settings/models", { limites: body }), "Tetos de gasto salvos.", f.querySelector("[type=submit]"));
-        if (r) { data = r; paint(); }
+        if (r) { data = r; paint(); if (body.mensalUsd !== undefined) AD.core.usoMes(); }
       } else if (f.dataset.form === "skill") {
         const err = el.querySelector("#sv-sk-err"); err.hidden = true;
         const bad = (t, field) => { err.textContent = t; err.hidden = false; if (field) { field.setAttribute("aria-invalid", "true"); field.focus(); } };
@@ -361,9 +397,9 @@
     return {
       el,
       setTab(t) { if (!VIEWS[t]) return; tab = t; open.where = open.rm = open.met = null; paint(); if (t === "tecnicas" && live && licoes === null) loadTecnicasExtras(); },
-      destroy() { dead = true; el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
+      destroy() { dead = true; if (offUso) offUso(); el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
     };
   }
 
-  g.SettingsView = { TABS, mount, SAMPLE };
+  g.SettingsView = { TABS, mount, SAMPLE, chefeHtml, limitesHtml };
 })(window);

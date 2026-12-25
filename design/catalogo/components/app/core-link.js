@@ -9,7 +9,8 @@
    Todos os pedidos levam o token do app (cabeçalho x-armes-token; no SSE, ?token=, porque EventSource não manda cabeçalho).
    Os objetos do AppData são atualizados NO LUGAR (as telas guardam referências a eles) e o barramento avisa:
      'projects' (lista ou nome/estado), 'usage' (id), 'bench' ({projectId, benchId}), 'messages' ({projectId, kind, msg}),
-     'tree' ({projectId}), 'diagram' ({projectId, benchId, diagram}), 'notice' ({projectId}), 'conn' (estado), 'health'.
+     'tree' ({projectId}), 'diagram' ({projectId, benchId, diagram}), 'notice' ({projectId}), 'conn' (estado), 'health',
+     'trabalho' e 'mcp' ({projectId}), 'uso-mes' (UsoDoMes).
    API extra em AppData.core (ver o fim do arquivo). docs/API.md tem as rotas. */
 (function (g) {
   "use strict";
@@ -38,7 +39,7 @@
 
   /* ───────── pedidos ───────── */
   class CoreError extends Error {
-    constructor(status, message, offline) { super(message); this.status = status; this.offline = !!offline; }
+    constructor(status, message, offline, codigo) { super(message); this.status = status; this.offline = !!offline; if (codigo) this.codigo = codigo; }
   }
   const OFFLINE_TXT = "Não consegui falar com o núcleo do Armes. Ele pode estar fechado ou reiniciando.";
   const cap = (t) => { t = String(t || "").trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : ""; };
@@ -58,7 +59,7 @@
     let data = null;
     try { data = await r.json(); } catch (e) { data = null; }
     if (r.status >= 502 && r.status <= 504) throw new CoreError(r.status, OFFLINE_TXT, true);   // proxy ou porta sem o núcleo
-    if (!r.ok) throw new CoreError(r.status, errText(r.status, data && data.error));
+    if (!r.ok) throw new CoreError(r.status, errText(r.status, data && data.error), false, data && data.codigo);
     return data;
   }
   const pathOf = (pid, rest) => "/api/projects/" + encodeURIComponent(pid) + (rest || "");
@@ -148,6 +149,14 @@
       tarefas: (c.tarefas || []).map((t) => ({ t: t.texto || t.t, done: t.estado === "feito" || !!t.done, now: t.estado === "andamento" || !!t.now })),
     };
   }
+  /* trabalho em curso (etapa, gasto, estado): vem no GET do projeto e nos eventos 'equipe' e 'trabalho'; os campos que não vieram ficam */
+  function juntarTrabalho(p, t) { p.trabalho = t && t.id ? Object.assign(p.trabalho && p.trabalho.id === t.id ? p.trabalho : {}, t) : null; }
+  /* gasto do mês: um valor só para o app inteiro. O SSE repassa o histórico ao abrir um projeto, e um aviso antigo não pode apagar o de agora */
+  let usoEm = 0;
+  function setUsoMes(u, ts) {
+    if (!u || typeof u.limiteUsd !== "number" || ts < usoEm) return;
+    usoEm = ts; AD.usoMes = u; AD.emit("uso-mes", u);
+  }
   /* chat simples parado: bolha de texto ao vivo que ficou para trás (a ligação caiu no meio) sai; a resposta vem do núcleo */
   function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming && !p.messages[i].bench) p.messages.splice(i, 1); }
   function adopt(raw) {
@@ -175,7 +184,12 @@
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
     p.modo = raw.modo || "bancadas";
-    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); }
+    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); juntarTrabalho(p, raw.conversa.trabalho); }
+    if (raw.nivel && !p._nivelIndo) p.nivel = raw.nivel;   // com uma troca a caminho, vale a da tela
+    if (Array.isArray(raw.niveis)) p.niveis = raw.niveis;
+    if (Array.isArray(raw.especialistas)) p.especialistas = raw.especialistas;
+    if (typeof raw.podeCapturar === "boolean") p.podeCapturar = raw.podeCapturar;
+    if (raw.usoMes) setUsoMes(raw.usoMes, Date.now());
     p.decisions = Array.isArray(raw.decisions) ? raw.decisions : p.decisions || [];
     (raw.benches || []).forEach((b) => mergeBench(p, b, !isNew));
     p.benches.splice(0, p.benches.length, ...(raw.benches || []).map((b) => p.benches.find((x) => x.id === b.id)));
@@ -256,6 +270,7 @@
         AD.emit("projects", null);
         vigiarLogo();
         core.saldo();
+        if (core.temNiveis()) core.usoMes();
         if (AD.current) openProject(AD.current);
       } catch (e) {
         setConn("down", e.message || OFFLINE_TXT);
@@ -419,7 +434,7 @@
         const was = !!(o && o.streaming);
         if (o) replaceIn(o, m, (k) => k.charAt(0) === "_");
         else { o = m; p.messages.push(o); isNew = true; }
-        delete o.streaming; delete o.local; delete o.failed; delete o.error;
+        delete o.streaming; delete o.local; delete o.failed; delete o.error; delete o.codigo;
         if (o.from === "ai" && !o.bench && (isNew || was)) think(p, null);
         if (o.diagram) addDiagram(p, o.diagram.benchId || o.bench, o.diagram, true);
         if (o.from === "ai" && p._notice && p._notice.level !== "err") p._notice = null;
@@ -481,11 +496,26 @@
         /* chat simples: especialistas e lista de tarefas do principal; vira um "retrato" de bancada virtual no chat */
         p.equipe = equipeDe(e);
         if (!p.equipe.ocupada) soltarVivas(p);
+        if (e.trabalho || !p.equipe.ocupada) juntarTrabalho(p, e.trabalho);
         actBench(p, { id: "conversa", name: "Equipe", icon: "sparkle", state: e.ocupada ? "running" : "done", agents: p.equipe.agentes, steps: p.equipe.tarefas }, e.ts || Date.now());
         think(p, e.ocupada ? "Trabalhando no pedido" : null);
         AD.emit("equipe", { projectId: pid });
         return;
       }
+      case "trabalho": {
+        const { type, seq, ts, project, ...t } = e;
+        juntarTrabalho(p, t);
+        AD.emit("trabalho", { projectId: pid });
+        return;
+      }
+      case "uso-mes": {
+        const { type, seq, ts, project, ...u } = e;
+        setUsoMes(u, ts || Date.now());
+        return;
+      }
+      case "mcp":
+        if (Array.isArray(e.servidores)) { p.mcp = e.servidores; AD.emit("mcp", { projectId: pid }); }
+        return;
       case "narration":   // a frase do agente antes das ferramentas: o chat a põe entre as linhas de ação
         if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, text: String(e.text) });
         return;
@@ -620,27 +650,32 @@
   const core = {
     base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
-    async send(pid, text, tier, anexos, escolha) {
+    async send(pid, text, tier, anexos, escolha, extra) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
       const m = { from: "me", t: text, local: true, ts: Date.now() };
       if (anexos && anexos.length) m.anexos = anexos;   // imagens coladas (já em referencias/): o chefe as vê junto do texto
       if (tier) m.tier = tier;   // nível do modelo com que o chefe responde (seletor da caixa de texto)
       if (escolha && escolha.modelo) m.escolha = { modelo: escolha.modelo, esforco: escolha.esforco };   // chat simples: modelo e esforço escolhidos (model-menu.js)
+      if (extra && extra.nivel) m.nivel = extra.nivel;   // nível do trabalho (nivel-menu.js); com soNesta o do projeto não muda
+      if (extra && extra.soNesta) m.soNesta = true;
+      if (extra && extra.ultracode) m.ultracode = true;
       p.messages.push(m);
       AD.emit("messages", { projectId: pid, kind: "new", msg: m });
       return core.resend(pid, m);
     },
     async resend(pid, m) {
       const p = AD.get(pid); if (!p) return null;
-      delete m.failed; delete m.error;
+      delete m.failed; delete m.error; delete m.codigo;
       think(p, "Pensando");
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}, m.escolha ? { modelo: m.escolha.modelo, ...(m.escolha.esforco ? { esforco: m.escolha.esforco } : {}) } : {}));
+        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}, m.escolha ? { modelo: m.escolha.modelo, ...(m.escolha.esforco ? { esforco: m.escolha.esforco } : {}) } : {},
+          m.nivel ? { nivel: m.nivel } : {}, m.soNesta ? { soNesta: true } : {}, m.ultracode ? { ultracode: true } : {}));
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
       } catch (e) {
-        m.failed = true; m.error = e.message; think(p, null);
+        m.failed = true; m.error = e.message; if (e.codigo) m.codigo = e.codigo; think(p, null);
+        if (e.codigo === "limite-mensal") core.usoMes();
         AD.emit("messages", { projectId: pid, kind: "update", msg: m });
         if (e.offline) setConn("down", e.message);
         throw e;
@@ -701,6 +736,35 @@
     pararAgente(pid, aid) { return call("POST", pathOf(pid, "/agentes/" + encodeURIComponent(aid) + "/parar"), {}); },
     /* chat simples: árvore das delegações (quem chamou quem, entregas, gasto) */
     delegacoes(pid, limite) { return call("GET", pathOf(pid, "/delegacoes" + (limite ? "?limite=" + limite : ""))); },
+    /* ── níveis do chat simples (só em núcleo com "niveis" em /api/versao) ── */
+    temNiveis() { return !!(AD.versao && Array.isArray(AD.versao.recursos) && AD.versao.recursos.includes("niveis")); },
+    /** nível do projeto (PATCH /nivel); vale da próxima mensagem. A tela muda na hora e volta atrás se o núcleo recusar */
+    async setNivel(pid, nivel) {
+      const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
+      const antes = p.nivel, avisar = () => { AD.emit("bench", { projectId: pid }); AD.emit("projects", p); };
+      p.nivel = nivel; p._nivelIndo = (p._nivelIndo || 0) + 1; avisar();
+      try {
+        const v = await call("PATCH", pathOf(pid, "/nivel"), { nivel });
+        p._nivelIndo--;
+        if (v && v.id) adopt(v);
+        avisar(); return p;
+      } catch (e) {
+        p._nivelIndo--;
+        if (!p._nivelIndo) p.nivel = antes;
+        avisar(); if (e.offline) setConn("down", e.message);
+        throw e;
+      }
+    },
+    /** botões do recibo e da execução: continuar, entregar, parar, simplificar, subir-nivel, revisar-diff, mudar-contrato */
+    async acaoTrabalho(pid, tid, acao, texto) {
+      try { return await call("POST", pathOf(pid, "/trabalhos/" + encodeURIComponent(tid) + "/acao"), Object.assign({ acao }, texto ? { texto } : {})); }
+      catch (e) { if (e.codigo === "limite-mensal") core.usoMes(); if (e.offline) setConn("down", e.message); throw e; }
+    },
+    /** gasto do mês (GET /api/usage/mes); depois ele chega sozinho pelo evento 'uso-mes' */
+    usoMes() { return call("GET", "/api/usage/mes").then((u) => { setUsoMes(u, Date.now()); return AD.usoMes; }, () => AD.usoMes); },
+    async mcp(pid) { const r = await call("GET", pathOf(pid, "/mcp")), p = AD.get(pid); if (p && r && Array.isArray(r.servidores)) { p.mcp = r.servidores; AD.emit("mcp", { projectId: pid }); } return r; },
+    /** acao "pedir" abre o cartão de aprovação no chat (nunca liga direto); "desligar" desliga */
+    mcpAcao(pid, servidor, acao) { return call("POST", pathOf(pid, "/mcp/" + encodeURIComponent(servidor)), { acao }); },
     /** catálogo de modelos do provedor (GET /api/settings → modelos.catalogo), lido uma vez por sessão do app */
     modelos() {
       if (!core._modelos) core._modelos = call("GET", "/api/settings").then((r) => (r && r.modelos && r.modelos.catalogo) || [], (e) => { core._modelos = null; throw e; });
@@ -878,6 +942,7 @@
       return saldoP;
     },
   };
+  AD.usoMes = null;
   AD.saldo = null;
   let saldoEm = 0, saldoP = null;
   AD.core = core;
@@ -954,9 +1019,10 @@
   };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
-  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches, modo }) {
+  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches, modo, nivel }) {
     const body = { name, summary: summary || "" };
     if (modo === "conversa" || modo === "bancadas") body.modo = modo;
+    if (nivel && core.temNiveis()) body.nivel = nivel;
     if (kind) body.kind = kind;
     if (Array.isArray(plataformas)) body.plataformas = plataformas;
     if (typeof designSystemCompartilhado === "boolean") body.designSystemCompartilhado = designSystemCompartilhado;

@@ -1,0 +1,65 @@
+/* Armes · nível no chat simples: o menu de nível (nivel-menu.js), a linha do trabalho em andamento e a lista do @ (global-chat.js).
+   Só tokens de shared/tokens.css. O botão e a caixa do menu são os do menu de modelo (.mm-btn e .mm-pop, em global-chat.css). */
+.nm-pop { padding: var(--s-2); overflow: auto; scrollbar-width: thin; }
+.nm-pop button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.nm-pop svg.armes-icon { flex: none; }
+.nm-ops { display: grid; gap: 1px; }
+.nm-pop .nm-op { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 36px; padding: 0 var(--s-3); border-radius: 10px; color: var(--ink-2); text-align: left; }
+.nm-pop .nm-op.is-at { background: var(--surface-2); color: var(--ink); }
+.nm-pop .nm-op:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.nm-pop .nm-op.is-off { color: var(--ink-3); cursor: default; }
+.nm-pop .nm-op[aria-checked="true"] { color: var(--ink); font-weight: 600; }
+.nm-op__n { flex: 1; min-width: 0; }
+.nm-op__b { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-12); font-weight: 400; }
+.nm-op__c { width: 14px; visibility: hidden; }
+.nm-op[aria-checked="true"] .nm-op__c { visibility: visible; }
+.nm-op.is-at .mm-bars i.on { background: var(--a-blue); }
+/* os cinco detalhes ocupam o mesmo lugar: andar pelas paradas não muda a altura do menu */
+.nm-dets { display: grid; padding: var(--s-3) var(--s-3) var(--s-2); margin-top: var(--s-2); border-top: 1px solid var(--line); }
+.nm-det { grid-area: 1 / 1; visibility: hidden; display: grid; gap: var(--s-2); align-content: start; font-size: var(--fs-12); line-height: 1.45; }
+.nm-det.is-on { visibility: visible; }
+.nm-det p { margin: 0; }
+.nm-det__p { font-size: var(--fs-14); color: var(--ink); }
+.nm-det__b { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: 10px; background: var(--st-paused-bg); color: var(--ink-2); }
+.nm-det__b svg { margin-top: 2px; }
+.nm-det dl { margin: 0; display: grid; gap: var(--s-1); }
+.nm-det dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s-2); }
+.nm-det dt { color: var(--ink-3); }
+.nm-det dd { margin: 0; color: var(--ink); }
+.nm-so { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: 10px; cursor: pointer; }
+.nm-so:hover { background: var(--surface-2); }
+.nm-so input { margin: 3px 0 0; accent-color: var(--ink); }
+.nm-so b { display: block; font-weight: 500; }
+.nm-so small { display: block; color: var(--ink-3); font-size: var(--fs-12); }
+.nm-pe { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 0 var(--s-1) 0 var(--s-3); color: var(--ink-3); font-size: var(--fs-12); }
+.nm-pop .nm-aj { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
+.nm-pop .nm-aj:hover { background: var(--surface-3); }
+.mm-btn__e[hidden] { display: none; }
+.gm__st a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* trabalho em andamento, embaixo do "agora" do chefe: nível, etapa, quem trabalha, gasto e o botão de fechar mais simples */
+.gc-now.tem-tr { flex-wrap: wrap; row-gap: var(--s-2); }
+.gc-tr { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; font-size: var(--fs-12); color: var(--ink-3); }
+.gc-tr[hidden], .gc-tr [hidden] { display: none; }
+.gc-tr__t { min-width: 0; font-variant-numeric: tabular-nums; }
+.gchat .gc-tr__b { display: inline-flex; align-items: center; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--gc-box); color: var(--ink); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
+.gchat .gc-tr__b:hover { background: var(--surface-3); }
+.gchat .gc-tr__b:disabled { opacity: .5; cursor: progress; }
+.gc-tr__s { flex: 1 0 100%; color: var(--ink-2); }
+
+/* @especialista: a lista abre por cima da caixa de texto */
+.gc-comp { position: relative; }
+.gc-arr { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(100% + var(--s-2)); max-height: min(300px, 40vh); overflow: auto; scrollbar-width: thin; margin: 0; padding: var(--s-2); list-style: none; border-radius: 18px; background: var(--surface); box-shadow: var(--e3), 0 0 0 1px var(--line); }
+.gc-arr[hidden] { display: none; }
+.gc-arr li { display: grid; gap: 1px; padding: var(--s-2) var(--s-3); border-radius: 10px; color: var(--ink-2); font-size: var(--fs-12); line-height: 1.45; cursor: pointer; }
+.gc-arr li.is-at { background: var(--surface-2); }
+.gc-arr li b { font-size: var(--fs-14); font-weight: 500; color: var(--ink); }
+.gc-arr li b span { font-weight: 400; color: var(--ink-3); font-size: var(--fs-12); }
+.gc-arr li[aria-disabled="true"] { cursor: default; color: var(--ink-3); }
+.gc-arr li[aria-disabled="true"] b { color: var(--ink-3); }
+
+/* resumo do projeto e projeto novo: os níveis no lugar da verificação */
+.cv-ov__fora { margin: 0; font-size: var(--fs-12); color: var(--ink-3); }
+.cv-vbtn[data-nv]:disabled { color: var(--ink-3); cursor: not-allowed; }
+.verset[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .gchat .gc-tr__b { transition: none; } }
