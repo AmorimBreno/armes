@@ -34,6 +34,25 @@ Seções 5.6 e 5.10 (web e tela). `NIVEIS_PRONTOS` ganha `alto`.
 12. Sem `ctx.regras`, delegacao.ts ainda usa os tetos de antes dos níveis (8 delegações, US$ 3). Se nada mais chama sem nível, tire.
 13. Desempenho percebido (página lenta para abrir) não é de nenhum revisor. Fica fora, e o recibo não promete.
 
+14. Como ligar a revisão (relato da T3.1): trocar `revisarMudanca` por `rodar`/`rodarDupla` mais `textoDaRevisao(revisoes)`, que devolve null
+    sem achado. `Revisao` já põe o resultado em `trabalho.revisoes` e acerta `ctx.revisado`, `houveRevisao`, `revisaoParcial` e
+    `semRevisao`. Quem chama decide se deve revisar (`pedeRevisao`, `soTextoEstiloDocs`, testes verdes) e se já houve passada 2 antes de
+    `rodar("correcao")`, em que `patch` é só o diff do conserto. `ferramentaResponderRevisao({ revisoes, registrar })` entra no conjunto do
+    Chefe, e `faltaResponder` devolve uma vez. Demo: o roteiro dos revisores encerra com `relatar_revisao`. Depois, apagar `revisarMudanca`.
+15. delegacao.ts: se um comando do revisor muda a pasta, `oQueOLeitorMudou` põe `ctx.revisado = false`, mas `executar` e `Revisao.guardar`
+    voltam para true. O que ele gravou não pode contar como revisado. E, com `encerrarCom`, o aviso de que um leitor mudou a pasta não
+    chega ao Chefe, porque `ResultadoDelegacao` não tem campo para ele.
+16. `bashSoLe` (conferencia.ts) trata como leitura comandos que gravam (lista no item 2 da T6.1a). Conserte já aqui: por eles o Chefe
+    grava sem passar pela vez de escrever.
+17. conversa.ts, por volta da linha 726: o texto do Chefe decide se fala de skills olhando o índice de todos, e não `skills("chefe")`.
+18. Tela: as ações `revisar-diff` e `mudar-contrato` (com texto) chegam por `/trabalhos/:id/acao` e hoje são recusadas em conversa.ts, por
+    volta da linha 267. O pedido de mudança do contrato aparece na conversa por conta do núcleo: a tela não cria a mensagem. A mensagem
+    leva `m.contrato` junto de `m.trabalho`. No recibo, o botão se chama "Mudar o contrato".
+19. O custo de `web_buscar` entra na conta do mês e não no custo do trabalho nem no teto do projeto: some nos três.
+20. `podarHistorico` não corta conversa com uma só fala da pessoa: se o resumo falhar nesse caso, o histórico segue acima do limite.
+21. Estado novo que o Chefe precise saber (contrato, etapa): uma chave em `LINHAS`, em prompt.ts, e o valor em `estadoDoArmes`, em conversa.ts.
+    Para ler mensagens do histórico sem o bloco, `semEstado`.
+
 ## T4.1b: Extra de pé
 
 Seções 5.7 e 5.10 (MCP). `NIVEIS_PRONTOS` ganha `extra`.
@@ -47,6 +66,12 @@ Seções 5.7 e 5.10 (MCP). `NIVEIS_PRONTOS` ganha `extra`.
 4. O MCP de cada especialista vem de duas listas, o campo `mcp` do cabeçalho e o `para` do catálogo. Vale a interseção, e o teste
    confere que nenhuma das duas cita o que a outra não tem.
 5. Todo id em `especialistas` do manifesto de skills externas existe em `agentes/` ou é `chefe`.
+
+6. `h.mcpChat`, `h.web` e `h.segundoRevisor` já chegam preenchidos (T4.2). Faltam `ferramentaPedirMcp`, o cartão `mcp` com opções
+   ['Ligar', 'Não ligar'] (a primeira é a que liga) e repassar `marcados` em `responder`.
+7. `McpProjeto` guarda um só "cartão visto" por servidor: com o cartão do Chefe e o da lista abertos para o mesmo servidor, responder um
+   invalida o outro. Um cartão por servidor de cada vez.
+8. Trocar o projeto de "conversa" para "bancadas" não fecha a conversa: servidores MCP e processos seguem abertos. Feche.
 
 ## T6.1a: Máximo até construir
 
@@ -67,6 +92,21 @@ Seção 5.8, etapas `entender` a `construir`, com marcos. Entrega do condutor: `
 
 Etapas `conferir`, `corrigir` e `entregar`; dois revisores de fabricantes diferentes; conferente; ultracode de leitura (5.9), do Alto para
 cima. `CartaoUltracode.projecaoUsd` é o custo do que falta.
+
+A reserva de modelo do segundo revisor é a do arquivo dele. Se o modelo do outro fabricante cair, os dois podem acabar no mesmo
+fabricante sem aviso: a reserva dele precisa ser de outro fabricante também, ou ele sai como falhou, com o motivo.
+
+## T6.3: tela
+
+- Defeitos que já existiam e agora entram: em 380 px, `.gm-act` e `.ce-files` passam da largura do chat quando o nome do arquivo é
+  comprido; em settings-view.js, a função `act` descarta sem aviso a mudança feita enquanto a anterior ainda salva; com o painel lateral
+  aberto em 1280 px, "simulado" sai cortado no rodapé.
+
+## T7.1: cenários
+
+- `scripts/demo-navegador.ts` deixa a pasta temporária para trás quando é parado: há mais de 200 `armes-demo-navegador-*` na pasta
+  temporária do Windows. Apague a própria ao sair, também por sinal.
+- `desktop/scripts/pack.mjs`: acrescente `desktop/.env*` à lista do que não vai no pacote.
 
 ## T7.2: documentação
 
