@@ -5,7 +5,8 @@
      botões [data-mcp-acao="pedir" | "desligar"][data-mcp="id do servidor"] (POST /api/projects/:id/mcp/:servidor)
    McpView.cartao(cartao, { respondido, acoes })     → o pedido de aprovação, com o comando e todas as ferramentas.
      botões [data-act="rótulo"], como os outros cartões; acoes: os rótulos que o app mandou (ask.opts), o primeiro é o principal
-   McpView.marcados(el)                              → nomes das ferramentas marcadas no cartão; vão em `marcados` na decisão */
+   McpView.marcados(el)                              → nomes das ferramentas marcadas no cartão; vão em `marcados` na decisão
+   McpView.falta(el, recusar)                        → por que ainda não dá para ligar ("" = dá); recusar: o rótulo do botão que não liga */
 (function (g) {
   "use strict";
   const ACOES = ["Ligar", "Não ligar"];
@@ -64,6 +65,8 @@
     if (!cartao) return "";
     o = o || {};
     const feito = !!o.respondido, fs = lista(cartao.ferramentas), novas = fs.filter((f) => f.nova), acoes = lista(o.acoes).length ? lista(o.acoes) : ACOES, nome = esc(cartao.nome || cartao.servidor);
+    /* respondido, a lista recolhe: a conversa segue e ela pode ser comprida */
+    const dobrar = (h) => (feito ? '<details class="gask__rev mcpc__det"><summary>' + ico("chevron-down", 12) + "<span>Ver as ferramentas (" + fs.length + ")</span></summary>" + h + "</details>" : h);
     const linha = (f) => {
       const h = '<span class="mcpc__f"><span class="mcpc__n"><code>' + esc(f.nome) + "</code>" + selo(f) + (f.nova ? '<span class="gask__stag is-hi">' + ico("plus", 12) + "Nova ou mudou</span>" : "") + '</span><span class="mcpc__d">' + (esc(f.descricao) || "Sem descrição.") + "</span></span>";
       return '<li class="mcpc__i' + (f.nova ? " is-nova" : "") + '">' + (feito ? h : '<label><input type="checkbox" data-ferramenta value="' + attr(f.nome) + '" checked>' + h + "</label>") + "</li>";
@@ -72,7 +75,7 @@
       '<h4 class="mcpc__q">Ligar o servidor ' + nome + "?</h4>" + (cartao.motivo ? "<p>" + esc(cartao.motivo) + "</p>" : "") +
       '<dl class="mcpc__box"><div><dt>Vai rodar no seu computador</dt><dd><pre>' + esc(cartao.comando) + "</pre></dd></div><div><dt>De quem é</dt><dd>" + esc(cartao.origem) + "</dd></div></dl>" +
       (novas.length && !feito ? '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>" + plural(novas.length, "ferramenta é nova ou mudou", "ferramentas são novas ou mudaram") + " em relação ao que você tinha visto. Leia antes de ligar.</span></p>" : "") +
-      (fs.length ? '<div role="group" aria-label="Ferramentas"><p class="mcpc__h"><b>Ferramentas (' + fs.length + ")</b>" + (feito ? "" : " Desmarque o que você não quer liberar.") + '</p><ul class="mcpc__l">' + novas.concat(fs.filter((f) => !f.nova)).map(linha).join("") + "</ul></div>" : '<p class="mcpc__h">O catálogo não diz que ferramentas ele tem.</p>') +
+      (fs.length ? dobrar('<div role="group" aria-label="Ferramentas">' + (feito ? "" : '<p class="mcpc__h"><b>Ferramentas (' + fs.length + ")</b> Desmarque o que você não quer liberar.</p>") + '<ul class="mcpc__l">' + novas.concat(fs.filter((f) => !f.nova)).map(linha).join("") + "</ul></div>") : '<p class="mcpc__h">O catálogo não diz que ferramentas ele tem.</p>') +
       (feito ? respondidoHtml(o.respondido)
         : (fs.some((f) => !f.soLeitura) ? '<p class="gask__hint">As que podem alterar pedem permissão a cada uso, menos no modo Autônomo.</p>' : "") +
           '<div class="gask__opts" role="group" aria-label="Resposta">' + acoes.map((a, i) => '<button type="button" data-act="' + attr(a) + '"' + (i ? "" : ' class="is-pri"') + ">" + esc(a) + "</button>").join("") + "</div>") + "</section>";
@@ -80,5 +83,10 @@
   const respondidoHtml = (r) => '<p class="gm__done">' + (r === "—" ? "Pedido encerrado sem resposta." : r === true ? "Já respondido." : "Você escolheu: <strong>" + esc(r) + "</strong>") + "</p>";
   const marcados = (el) => (el ? [...el.querySelectorAll("input[data-ferramenta]:checked")].map((i) => i.value) : []);
 
-  g.McpView = { lista: listaHtml, cartao: cartaoHtml, marcados, ACOES };
+  function falta(el, recusar) {
+    if (marcados(el).length) return "";
+    return el && el.querySelector("input[data-ferramenta]") ? "Marque ao menos uma ferramenta para ligar" + (recusar ? ", ou escolha “" + recusar + "”" : "") + "." : "O catálogo não diz que ferramentas este servidor tem, então não há o que ligar.";
+  }
+
+  g.McpView = { lista: listaHtml, cartao: cartaoHtml, marcados, falta, ACOES };
 })(window);

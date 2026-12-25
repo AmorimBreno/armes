@@ -16,7 +16,7 @@
 .sv-mute { color: var(--ink-3); font-size: var(--fs-12); }
 
 /* campos */
-.sv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s-5); }
+.sv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--s-5); }
 .sv-field { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
 .sv-field__l { font-size: var(--fs-14); font-weight: 500; }
 .sv-field__l small { color: var(--ink-3); font-weight: 400; font-size: var(--fs-12); }

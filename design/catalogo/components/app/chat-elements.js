@@ -351,7 +351,9 @@
     tarefas: ["plan", "atualizou a lista de tarefas"], definir_tarefas: ["plan", "montou a lista de tarefas"], abrir_tarefa: ["plan", "abriu uma tarefa"], concluir_tarefa: ["done", "concluiu uma tarefa"],
     delegar: ["plan", "passou parte do trabalho a um especialista"], acionar_bancada: ["plan", "acionou uma bancada"],
     perguntar: ["ask", "fez uma pergunta"], perguntar_usuario: ["ask", "fez uma pergunta"], usar_skill: ["read", "leu uma skill"],
-    ver_imagem: ["read", "olhou uma imagem"], capturar_tela: ["read", "capturou a tela"], mapa: ["search", "consultou o mapa do projeto"], memoria: ["read", "consultou a memória do projeto"],
+    ver_imagem: ["read", "olhou uma imagem"], capturar_tela: ["read", "capturou a tela"], analisar_imagem: ["read", "mediu a imagem"], analisar_site: ["read", "analisou um site"], grep: ["search", "procurou nos arquivos"], glob: ["search", "procurou arquivos"],
+    web_buscar: ["search", "pesquisou na web"], web_ler: ["read", "leu uma página da web"], processo: ["run", "olhou um comando em segundo plano"], pedir_mcp: ["ask", "pediu para ligar um servidor"],
+    contrato: ["plan", "registrou o contrato"], propor_plano: ["plan", "propôs o plano"], lista_de_itens: ["plan", "dividiu o trabalho em itens"], relatar_revisao: ["done", "entregou a revisão"], responder_revisao: ["done", "respondeu à revisão"], decidir_achado: ["done", "decidiu um achado"], mapa: ["search", "consultou o mapa do projeto"], memoria: ["read", "consultou a memória do projeto"],
     entregar: ["done", "entregou o trabalho"], concluir_fase: ["done", "concluiu a fase"], ler_entrega: ["read", "leu uma entrega"], apresentar_artefato: ["write", "apresentou um artefato"],
     registrar_suposicao: ["plan", "anotou uma suposição"], relatar_parecer: ["done", "deu o parecer"], responder_parecer: ["done", "respondeu ao parecer"], listar_duvidas: ["read", "conferiu as dúvidas"],
     definir_plataformas: ["plan", "definiu as plataformas"], definir_infraestrutura: ["plan", "definiu a infraestrutura"] };
@@ -360,7 +362,8 @@
   /* evento "tool" do núcleo ({ name, status, path, cmd, out, ms }) → linha de ação; who = { name, role } de quem fez;
      ctx.soLeitura: a pasta do projeto está em modo só leitura (o motivo provável de um bloqueio) */
   function toolLine(e, who, ctx) {
-    const v = TOOL[e.name] || ["run", "usou a ferramenta " + String(e.name || "").replace(/_/g, " ")], role = who && who.role, c = role && ROLE[role] ? ROLE[role][1] : null;
+    const mcp = /^mcp__([^_].*?)__(.+)$/.exec(e.name || "");   // ferramenta de um servidor MCP: diz de qual
+    const v = TOOL[e.name] || (mcp ? ["run", "usou " + mcp[2] + " do servidor " + mcp[1]] : null) || ["run", "usou a ferramenta " + String(e.name || "").replace(/_/g, " ")], role = who && who.role, c = role && ROLE[role] ? ROLE[role][1] : null;
     const o = { k: v[0], verb: v[1], who: who ? who.name : "", color: c && c !== "ink" ? c : null };
     if (e.name === "bash") o.code = e.cmd || "um comando";
     else if (e.name === "list_dir" && /^\.?\/?$/.test(String(e.path || "").trim())) o.obj = "a pasta do projeto";   // "", "." e "./" são a raiz

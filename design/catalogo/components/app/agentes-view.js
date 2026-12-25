@@ -1,8 +1,9 @@
 /* Armes · AgentesView: o que cada agente fez em cada mensagem do chat simples (docs/PLANO-VERSAO-SIMPLES.md, 3.10).
    Uma linha por mensagem sua, a mais nova em cima; aberta, mostra o chefe e, embaixo dele, os especialistas que ele chamou:
-   pedido, entrega, ações, conferências que dispararam, modelo, tempo e custo.
-   Requer: harness/harness.js (Hz), app-data.js (AppData), chat-elements.js (ChatEls). Dados: GET /api/projects/:id/delegacoes.
-   API: AgentesView.mount(el, { projectId }) -> { refresh(), destroy() }. Só pergunta ao núcleo com a aba à vista. */
+   pedido, entrega, ações, conferências que dispararam, nível, modelo, esforço, tempo, cache e custo. Em cima, os servidores MCP do
+   projeto (mcp-view.js), com pedir e desligar: pedir só abre o cartão no chat.
+   Requer: harness/harness.js (Hz), app-data.js (AppData), chat-elements.js (ChatEls). Dados: GET /api/projects/:id/delegacoes e /mcp.
+   API: AgentesView.mount(el, { projectId }) -> { refresh(), destroy() }; AgentesView.acaoHtml e metaDoNo, para os testes. Só pergunta ao núcleo com a aba à vista. */
 (function (g) {
   "use strict";
   const { ico, esc, pill } = g.Hz;
@@ -12,7 +13,13 @@
   const ESPERA = 700;      // junta os eventos de um turno numa leitura só
 
   const ESTADO = { rodando: ["running", "Trabalhando"], ok: ["done", "Concluído"], parcial: ["waiting", "Parcial"], falhou: ["error", "Falhou"], parado: ["paused", "Parado"] };
-  const VERBO = { read_file: "leu", write_file: "gravou", edit_file: "editou", list_dir: "olhou a pasta", bash: "rodou", delegar: "chamou", perguntar: "perguntou", tarefas: "atualizou a lista de tarefas", usar_skill: "carregou o guia", entregar: "entregou" };
+  const VERBO = { read_file: "leu", write_file: "gravou", edit_file: "editou", list_dir: "olhou a pasta", bash: "rodou", delegar: "chamou", perguntar: "perguntou", tarefas: "atualizou a lista de tarefas", usar_skill: "carregou o guia", entregar: "entregou",
+    grep: "procurou", glob: "procurou arquivos", processo: "olhou o comando em segundo plano", capturar_tela: "capturou a tela", analisar_imagem: "mediu a imagem", analisar_site: "analisou o site",
+    web_buscar: "pesquisou na web", web_ler: "leu a página", pedir_mcp: "pediu para ligar um servidor", contrato: "registrou o contrato", responder_revisao: "respondeu à revisão", relatar_revisao: "entregou a revisão",
+    decidir_achado: "decidiu o achado", propor_plano: "propôs o plano", lista_de_itens: "dividiu o trabalho em itens" };
+  /* o que mostrar ao lado do verbo: as ferramentas sem caminho nem comando guardam os parâmetros em JSON, que pode vir cortado */
+  const CAMPO = { grep: "pattern", glob: "pattern", processo: "id", capturar_tela: "url", analisar_site: "url", web_ler: "url", web_buscar: "consulta", usar_skill: "(?:nome|name|skill)", pedir_mcp: "servidor", perguntar: "pergunta" };
+  const ESFORCO = { minimal: "mínimo", low: "baixo", medium: "médio", high: "alto" };
 
   const plural = (n, um, muitos) => n + " " + (n === 1 ? um : muitos);
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -20,6 +27,24 @@
   const mil = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(".", ",") + " mil" : String(n || 0));
   const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 1 ? "menos de 1 s" : s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
   const hora = (ts) => { const d = new Date(ts), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + h; };
+  function alvoDe(f) {
+    const r = String(f.resumo || "");
+    if (r[0] !== "{") return r;
+    const m = CAMPO[f.nome] && new RegExp('"' + CAMPO[f.nome] + '":"((?:[^"\\\\]|\\\\.)*)').exec(r); if (!m) return "";   // JSON cru não diz nada a quem lê
+    try { return JSON.parse('"' + m[1] + '"'); } catch (e) { return m[1]; }
+  }
+  /* mcp__servidor__ferramenta: diz de qual servidor é */
+  const verboDe = (nome) => { const m = /^mcp__([^_].*?)__(.+)$/.exec(nome); return m ? "usou " + m[2] + " do servidor " + m[1] : VERBO[nome] || String(nome).replace(/_/g, " "); };
+  function acaoHtml(f) {
+    const st = f.status === "denied" ? '<span class="av-bad">bloqueada</span>' : f.status === "error" ? '<span class="av-bad">falhou</span>' : "", alvo = f.nome === "tarefas" || f.nome === "entregar" ? "" : alvoDe(f);
+    return `<li><span>${esc(verboDe(f.nome))}</span>${alvo ? ` <code title="${esc(alvo)}">${esc(clip(alvo, 140))}</code>` : ""}${st}${f.ms >= 1000 ? `<span class="av-ms">${dur(f.ms)}</span>` : ""}</li>`;
+  }
+  /* a linha de dados de um agente. O cache é lido à parte do `input`: "lidos" soma os dois; sem registro de cache, não inventa zero */
+  function metaDoNo(no) {
+    const lidos = (no.input || 0) + (no.cacheRead || 0) + (no.cacheWrite || 0), nomeModelo = g.ModelMenu && g.ModelMenu.nome ? g.ModelMenu.nome : (x) => x;
+    return [no.nivel && !no.pai ? "Nível " + (g.NivelMenu ? g.NivelMenu.nome(no.nivel) : no.nivel) : "", no.reserva ? nomeModelo(no.reserva) + " (reserva)" : no.modelo ? nomeModelo(no.modelo) : "", no.esforco ? "esforço " + (ESFORCO[no.esforco] || no.esforco) : "", plural(no.turnos || 0, "turno", "turnos"),
+      lidos || no.output ? mil(lidos) + " lidos" + (no.cacheRead == null ? "" : " (" + mil(no.cacheRead) + " do cache)") + ", " + mil(no.output) + " escritos" : "", dur((no.fim || Date.now()) - no.inicio), usd(no.custoUsd)].filter(Boolean);
+  }
   const lista = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
   const soma = (no) => (no.custoUsd || 0) + lista(no.filhos).reduce((s, f) => s + soma(f), 0);
 
@@ -29,7 +54,8 @@
     const abertos = new Set();   // chaves abertas: mensagem, "pedido:<id>", "acoes:<id>"
     let ultima = "";
 
-    el.classList.add("av-panel");
+    el.classList.add("av-panel"); el.innerHTML = '<div class="av-mcp" data-mcp-box hidden></div><div data-av-box></div>';
+    const caixa = el.querySelector("[data-av-box]"), mcpEl = el.querySelector("[data-mcp-box]");
 
     const nomeDe = (no) => (no.agente === "principal" ? "Chefe" : no.agente === "medicao" ? "Medição" : (dados.agentes && dados.agentes[no.agente] && dados.agentes[no.agente].nome) || no.agente);
     const papelDe = (no) => (dados.agentes && dados.agentes[no.agente] && dados.agentes[no.agente].papel) || "chefe";
@@ -68,19 +94,12 @@
         itens("Ficou pendente", lista(e.pendente).map((x) => esc(x))) +
         itens("Perguntas para você", lista(e.perguntas).map((x) => esc(x)));
     }
-    function acaoHtml(f) {
-      const st = f.status === "denied" ? '<span class="av-bad">bloqueada</span>' : f.status === "error" ? '<span class="av-bad">falhou</span>' : "";
-      const alvo = f.nome === "tarefas" || f.nome === "entregar" ? "" : f.resumo;
-      return `<li><span>${esc(VERBO[f.nome] || String(f.nome).replace(/_/g, " "))}</span>${alvo ? ` <code title="${esc(alvo)}">${esc(clip(alvo, 140))}</code>` : ""}${st}${f.ms >= 1000 ? `<span class="av-ms">${dur(f.ms)}</span>` : ""}</li>`;
-    }
     function noHtml(no) {
       const acoes = lista(no.ferramentas), disparos = lista(no.disparos).filter((d) => !/^snapshot antes/.test(d)), filhos = lista(no.filhos);
-      const meta = [no.reserva ? no.reserva + " (reserva)" : no.modelo, plural(no.turnos || 0, "turno", "turnos"), dur((no.fim || Date.now()) - no.inicio), usd(no.custoUsd)];
-      if (no.input || no.output) meta.splice(2, 0, mil(no.input) + " lidos, " + mil(no.output) + " escritos");
       const especialista = !!no.pai;
       return `<li class="av-no"><div class="av-no__top"><span class="av-face" aria-hidden="true">${rosto(no, 26)}</span><b>${esc(nomeDe(no))}</b>${estado(no)}` +
         (especialista && no.estado === "rodando" ? `<button type="button" class="cv-mini av-stop" data-stop="${esc(no.id)}" aria-label="Parar ${esc(nomeDe(no))}">Parar</button>` : "") + "</div>" +
-        `<p class="av-meta">${meta.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</p>` +
+        `<p class="av-meta">${metaDoNo(no).map((x) => `<span>${esc(x)}</span>`).join("")}</p>` +
         entregaHtml(no) +
         (especialista ? dobra("pedido:" + no.id, "Pedido do chefe", () => pedidoHtml(no)) : "") +
         (acoes.length ? dobra("acoes:" + no.id, plural(acoes.length, "ação", "ações"), () => `<ol class="av-acts">${acoes.map(acaoHtml).join("")}</ol>`) : "") +
@@ -108,9 +127,37 @@
       if (h === html) return;
       /* redesenha sem perder o foco nem a rolagem */
       const f = document.activeElement, chave = f && el.contains(f) ? f.getAttribute("data-av") : null, top = el.scrollTop;
-      html = h; el.innerHTML = h; el.scrollTop = top;
+      html = h; caixa.innerHTML = h; el.scrollTop = top;
       if (chave) { const b = [...el.querySelectorAll("[data-av]")].find((x) => x.getAttribute("data-av") === chave); if (b) b.focus({ preventScroll: true }); }
     }
+
+    /* ── servidores MCP: a situação vem do GET ao montar e depois pelo evento 'mcp'. Núcleo sem a rota: a parte some ── */
+    let mcpAviso = null, mcpAberto = false, mcpIndo = "";
+    function drawMcp() {
+      const p = AD.get(pid), ss = lista(p && p.mcp); if (dead || !g.McpView) return;
+      mcpEl.hidden = !ss.length; if (!ss.length) return;
+      const n = (f) => ss.filter((s) => f(s.estado)).length, ligados = n((e) => e === "ligado"), seus = n((e) => e !== "ligado" && e !== "ligando" && e !== "desligado");
+      const f = document.activeElement, foco = f && mcpEl.contains(f) ? f.getAttribute("data-mcp") || (f.tagName === "SUMMARY" ? "resumo" : f.closest("details") && "resumo") : "";
+      const abertas = new Set([...mcpEl.querySelectorAll(".mcpv__it")].filter((li) => li.querySelector("details[open]")).map((li) => li.dataset.mcpId));
+      mcpEl.innerHTML = '<details class="av-mcp__d"' + (mcpAberto ? " open" : "") + '><summary><span class="av-chev" aria-hidden="true">' + ico("chevron-right", 14) + "</span><span><b>Servidores MCP</b> " + [ligados ? plural(ligados, "ligado", "ligados") : "nenhum ligado", seus && plural(seus, "precisa de você", "precisam de você")].filter(Boolean).join(" · ") + "</span></summary>" +
+        (mcpAviso ? '<p class="av-mcp__av' + (mcpAviso[0] ? " is-err" : "") + '" role="' + (mcpAviso[0] ? "alert" : "status") + '">' + esc(mcpAviso[1]) + "</p>" : "") + g.McpView.lista(ss, { especialistas: p.especialistas }) + "</details>";
+      mcpEl.querySelectorAll(".mcpv__it").forEach((li) => {
+        const b = li.querySelector("[data-mcp]"), id = b ? b.dataset.mcp : ""; li.dataset.mcpId = id;
+        if (id && abertas.has(id)) li.querySelector("details").open = true;
+        if (b && id === mcpIndo) { b.disabled = true; b.setAttribute("aria-busy", "true"); }
+      });
+      if (foco) { const b = [...mcpEl.querySelectorAll("[data-mcp]")].find((x) => x.dataset.mcp === foco && !x.disabled) || mcpEl.querySelector("summary"); if (b) b.focus({ preventScroll: true }); }
+    }
+    async function agirMcp(id, acao) {
+      if (mcpIndo) return;
+      mcpIndo = id; mcpAviso = null; drawMcp();
+      try { await AD.core.mcpAcao(pid, id, acao); mcpAviso = [false, acao === "pedir" ? "O pedido está no chat, esperando o seu ok. Nada roda antes dele." : "Servidor desligado.", acao === "pedir" ? id : ""]; }
+      catch (e) { mcpAviso = [true, (e && e.message) || "Não consegui fazer isso agora."]; }
+      mcpIndo = ""; drawMcp();
+      const b = [...mcpEl.querySelectorAll("[data-mcp]")].find((x) => x.dataset.mcp === id); if (b && !dead && (document.activeElement === document.body || mcpEl.contains(document.activeElement))) b.focus({ preventScroll: true });
+    }
+    mcpEl.addEventListener("toggle", (e) => { if (e.target.classList.contains("av-mcp__d")) mcpAberto = e.target.open; }, true);
+    mcpEl.addEventListener("click", (e) => { const b = e.target.closest("[data-mcp-acao]"); if (b) agirMcp(b.dataset.mcp, b.dataset.mcpAcao); });
 
     const visivel = () => !el.hidden && el.offsetParent !== null;
     async function ler() {
@@ -135,11 +182,15 @@
       const f = e.target.closest("[data-file]"); if (f) { AD.emit("open-tab", { projectId: pid, id: "f:" + f.dataset.file }); return; }
       const s = e.target.closest("[data-stop]"); if (s) { s.disabled = true; AD.core.pararAgente(pid, s.dataset.stop).then(agendar, () => { s.disabled = false; }); }
     });
+    const offMcp = AD.on("mcp", (ev) => { if (ev && ev.projectId === pid) drawMcp(); });
+    /* respondido o cartão, o aviso de que ele espera já não vale */
+    const offMsg = AD.on("messages", (ev) => { const a = ev && ev.projectId === pid && ev.msg && ev.msg.ask; if (mcpAviso && mcpAviso[2] && a && a.picked && a.mcp && a.mcp.servidor === mcpAviso[2]) { mcpAviso = null; drawMcp(); } });
+    if (g.McpView && AD.core && AD.core.temNiveis && AD.core.temNiveis()) AD.core.mcp(pid).catch(() => {});
     const offs = ["equipe", "act", "usage"].map((k) => AD.on(k, (ev) => { if ((typeof ev === "string" ? ev : ev && ev.projectId) === pid) agendar(); }));
 
     draw(); ler();
-    return { refresh: ler, destroy() { if (dead) return; dead = true; clearTimeout(timer); offs.forEach((f) => f && f()); } };
+    return { refresh: ler, destroy() { if (dead) return; dead = true; clearTimeout(timer); offs.concat(offMcp, offMsg).forEach((f) => f && f()); } };
   }
 
-  g.AgentesView = { mount };
+  g.AgentesView = { mount, acaoHtml, metaDoNo };
 })(window);

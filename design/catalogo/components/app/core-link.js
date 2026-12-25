@@ -694,6 +694,7 @@
         const body = m.id ? Object.assign({ messageId: m.id, answer }, bench ? { bench } : {}) : bench ? { bench, answer, q: a.q } : { answer };
         if (texto) body.texto = texto;
         if (anexos.length) body.anexos = anexos;
+        if (extra && Array.isArray(extra.marcados)) body.marcados = extra.marcados;   // o que ficou marcado no cartão (ferramentas do MCP)
         const r = await call("POST", pathOf(pid, "/decision"), body);
         if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !bench)) think(p, "Pensando");
         AD.emit("decision", { projectId: pid, benchId: bench });
@@ -764,7 +765,11 @@
     usoMes() { return call("GET", "/api/usage/mes").then((u) => { setUsoMes(u, Date.now()); return AD.usoMes; }, () => AD.usoMes); },
     async mcp(pid) { const r = await call("GET", pathOf(pid, "/mcp")), p = AD.get(pid); if (p && r && Array.isArray(r.servidores)) { p.mcp = r.servidores; AD.emit("mcp", { projectId: pid }); } return r; },
     /** acao "pedir" abre o cartão de aprovação no chat (nunca liga direto); "desligar" desliga */
-    mcpAcao(pid, servidor, acao) { return call("POST", pathOf(pid, "/mcp/" + encodeURIComponent(servidor)), { acao }); },
+    async mcpAcao(pid, servidor, acao) {
+      const r = await call("POST", pathOf(pid, "/mcp/" + encodeURIComponent(servidor)), { acao }), p = AD.get(pid);
+      if (p && r && Array.isArray(r.servidores)) { p.mcp = r.servidores; AD.emit("mcp", { projectId: pid }); }
+      return r;
+    },
     /** catálogo de modelos do provedor (GET /api/settings → modelos.catalogo), lido uma vez por sessão do app */
     modelos() {
       if (!core._modelos) core._modelos = call("GET", "/api/settings").then((r) => (r && r.modelos && r.modelos.catalogo) || [], (e) => { core._modelos = null; throw e; });

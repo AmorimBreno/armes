@@ -37,3 +37,16 @@
 .av-ms { margin-left: 6px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .av-more { justify-self: start; }
 @media (prefers-reduced-motion: reduce) { .av-chev { transition: none; } }
+
+/* servidores MCP do projeto, recolhidos em cima da lista de mensagens (a lista de dentro é a do mcp-view.css) */
+.av-mcp { margin-bottom: var(--s-4); }
+.av-mcp[hidden] { display: none; }
+.av-mcp__d { border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); }
+.av-mcp__d > summary { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); border-radius: inherit; font-size: var(--fs-12); color: var(--ink-3); cursor: pointer; list-style: none; }
+.av-mcp__d > summary::-webkit-details-marker { display: none; }
+.av-mcp__d > summary:hover { background: var(--surface-2); }
+.av-mcp__d > summary b { margin-right: 6px; font-size: var(--fs-14); font-weight: 600; color: var(--ink); }
+.av-mcp__d[open] > summary > .av-chev { transform: rotate(90deg); }
+.av-mcp__d > .mcpv { padding: 0 var(--s-3) var(--s-3); }
+.av-mcp__av { margin: 0 var(--s-3) var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--st-review-bg); color: var(--st-review-fg); font-size: var(--fs-12); line-height: 1.5; }
+.av-mcp__av.is-err { background: var(--st-error-bg); color: var(--st-error-fg); }

@@ -89,6 +89,17 @@
       <div class="sv-grid"><label class="sv-field"><span class="sv-field__l">Modelo</span><select class="field" data-k="chefe-modelo" data-papel="chefe" aria-label="Modelo do Chefe"${ro}>${modelOpts(cat, escolhido, `<option value=""${escolhido ? "" : " selected"}>${esc(vazio)}</option>`)}</select><small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Sem modelo, o chat simples não começa."}</small></label>
         <label class="sv-field"><span class="sv-field__l">Esforço</span><select class="field" data-k="chefe-esforco" data-esforco="chefe"${c.atual ? ro : " disabled"}>${ESFORCO.map((e) => `<option value="${e[0]}"${e[0] === esf ? " selected" : ""}>${e[1]}</option>`).join("")}</select></label></div></section>`;
   }
+  /* segundo revisor do nível Máximo: liga e desliga, modelo e esforço. Some em núcleo que não o manda */
+  function segundoRevisorHtml(M, ro) {
+    const c = M.conversa && M.conversa.segundoRevisor, cat = M.catalogo || []; if (!c) return "";
+    const cur = c.atual && cat.find((m) => m.id === c.atual.modelo), escolhido = c.escolhido && c.escolhido.modelo, esf = (c.atual || c.escolhido || c.padrao || {}).esforco || "medium", off = ro || (c.ligado ? "" : " disabled");
+    const vazio = c.padrao ? `Padrão: ${nomeModelo(cat, c.padrao.modelo)}` : "Escolha um modelo";
+    return `<section class="sec" aria-labelledby="sv-h-rev2"><h2 id="sv-h-rev2">Segundo revisor</h2><p class="sub">No nível Máximo, dois revisores leem a mudança sem ver o que o outro disse. Este é o segundo. Um modelo de outro fabricante costuma achar o que o primeiro deixou passar. Desligado, o recibo diz que só um revisor leu.</p>
+      <div>${sw(c.ligado, "Segundo revisor", 'data-act="rev2-on" data-k="rev2-on"', ro).replace(/Ligada<|Desligada</, c.ligado ? "Ligado<" : "Desligado<")}</div>
+      ${c.falta && c.ligado ? `<div class="sv-warn" role="alert">${ico("warning", 16)}<span>${esc(c.falta)}</span></div>` : ""}
+      <div class="sv-grid"><label class="sv-field"><span class="sv-field__l">Modelo</span><select class="field" data-k="rev2-modelo" data-papel="segundo-revisor" aria-label="Modelo do segundo revisor"${off}>${modelOpts(cat, escolhido, `<option value=""${escolhido ? "" : " selected"}>${esc(vazio)}</option>`)}</select><small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Sem modelo, só o primeiro revisor lê a mudança."}</small></label>
+        <label class="sv-field"><span class="sv-field__l">Esforço</span><select class="field" data-k="rev2-esforco" data-esforco="segundo-revisor" aria-label="Esforço do segundo revisor"${c.atual ? off : " disabled"}>${ESFORCO.map((e) => `<option value="${e[0]}"${e[0] === esf ? " selected" : ""}>${e[1]}</option>`).join("")}</select></label></div></section>`;
+  }
   /* o: { ro, niveis }. Sem níveis (núcleo antigo), os dois tetos de sempre */
   function limitesHtml(L, o) {
     const { ro = "", niveis = false } = o || {}, val = (v) => (v == null ? "" : String(v).replace(".", niveis ? "," : "."));
@@ -164,7 +175,7 @@
           <select class="field" data-k="papel-${p}" data-papel="${p}"${ro}>${modelOpts(cat, x.escolhido, `<option value=""${x.escolhido ? "" : " selected"}>${esc(seg)}</option>`)}</select>
           <small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Conforme o nível de cada pedido"}</small></label>`;
       }).join("");
-      return `${comNiveis() ? chefeHtml(M, ro) : ""}<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
+      return `${comNiveis() ? chefeHtml(M, ro) + segundoRevisorHtml(M, ro) : ""}<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
         <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o planejador, o implementador e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
         ${limitesHtml(L, { ro, niveis: comNiveis() })}
         <section class="sec" aria-labelledby="sv-h-cat"><h2 id="sv-h-cat">Catálogo</h2><table class="tbl"><thead><tr><th scope="col">Modelo</th><th scope="col">Nível sugerido</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Saída</th></tr></thead><tbody>${cat.map((m) => `<tr><td>${esc(m.nome)}<br><small class="mono sv-mute">${esc(m.id)}</small></td><td>${NIVEL[m.nivelSugerido][0]}</td><td class="num">${money(m.entrada)}</td><td class="num">${money(m.saida)}</td></tr>`).join("")}</tbody></table></section>`;
@@ -270,6 +281,12 @@
         const modelo = soEsforco ? c.atual.modelo : s.value, esforco = el.querySelector('[data-esforco="chefe"]').value, cat = data.modelos.catalogo;
         const r = await act(() => call("PUT", "/api/settings/models", { conversa: { chefe: modelo ? { modelo, esforco } : null } }), () => (modelo ? `Chefe: ${nomeModelo(cat, modelo)}, esforço ${nomeEsforco(esforco).toLowerCase()}.` : "Chefe: modelo padrão."), s);
         if (r) data = r; paint();
+      } else if (s.matches('select[data-papel="segundo-revisor"], select[data-esforco="segundo-revisor"]')) {
+        /* aqui só o esforço pode mudar sozinho, com o modelo no padrão. "Padrão" devolve os dois, e ligado continua como está */
+        const c = data.modelos.conversa.segundoRevisor, soEsforco = s.dataset.esforco === "segundo-revisor", cat = data.modelos.catalogo;
+        const esforco = el.querySelector('[data-esforco="segundo-revisor"]').value, corpo = soEsforco ? { esforco } : s.value ? { modelo: s.value, esforco } : null;
+        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { segundoRevisor: corpo } }), () => (soEsforco ? `Segundo revisor: esforço ${nomeEsforco(esforco).toLowerCase()}.` : corpo ? `Segundo revisor: ${nomeModelo(cat, s.value)}.` : "Segundo revisor: modelo padrão."), s);
+        if (r) data = r; paint();
       } else if (s.matches("select[data-papel]")) {
         const p = s.dataset.papel, v = s.value || null;
         const r = await act(() => call("PUT", "/api/settings/models", { papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
@@ -354,6 +371,10 @@
         const s = data.skills.find((x) => x.id === id);
         const r = await act(() => call("DELETE", "/api/settings/skills/" + encodeURIComponent(id)), `Skill ${s ? s.nome : id} removida.`, b);
         if (r) { open.rm = null; await reread(); paint(); const f = el.querySelector(".sv-list [data-act]") || el.querySelector('[data-k="sk-nome"]'); if (f) f.focus({ preventScroll: true }); }
+      } else if (a === "rev2-on") {
+        const on = !data.modelos.conversa.segundoRevisor.ligado;
+        const r = await act(() => call("PUT", "/api/settings/models", { conversa: { segundoRevisor: { ligado: on } } }), `Segundo revisor ${on ? "ligado" : "desligado"}.`, b);
+        if (r) { data = r; paint(); }
       } else if (a === "tool-on") {
         const t = data.tools.find((x) => x.name === b.dataset.tool), on = !t.ativa;
         const r = await act(() => call("PATCH", "/api/settings/tools/" + encodeURIComponent(t.name), { ativa: on }), `${t.name} ${on ? "ligada" : "desligada"} para os agentes.`, b);
@@ -401,5 +422,5 @@
     };
   }
 
-  g.SettingsView = { TABS, mount, SAMPLE, chefeHtml, limitesHtml };
+  g.SettingsView = { TABS, mount, SAMPLE, chefeHtml, segundoRevisorHtml, limitesHtml };
 })(window);

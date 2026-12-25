@@ -404,3 +404,14 @@
 
 /* notas informativas no cartão (o que o Armes fez): neutras, sem cor de alerta */
 .gask__warns--info li { background: var(--surface-2); color: var(--ink-2); }
+
+/* pedido para rodar os comandos da conferência: um bloco por comando e, embaixo, o que cada um roda */
+.gperm__cmds { display: grid; gap: var(--s-2); min-width: 0; }
+.gperm .gperm__cmds pre { margin: 0; padding: var(--s-2) var(--s-3); }
+.gperm__sc { display: grid; gap: var(--s-1); min-width: 0; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
+.gperm__sc dl { display: grid; gap: var(--s-1); margin: 0; }
+.gperm__sc dl > div { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); min-width: 0; }
+.gperm__sc dt { font-weight: 600; color: var(--ink); }
+.gperm__sc dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.gperm__sc code { font-size: var(--fs-12); }
+.ce.gperm .ce-btn { height: auto; min-height: 36px; max-width: 100%; padding-block: 6px; overflow-wrap: anywhere; }   /* resposta comprida quebra a linha em vez de sair do botão */
