@@ -1,18 +1,41 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ImageContent, Message } from "@earendil-works/pi-ai";
 import { runAgentLoop, type ToolOutput, type TurnUsage } from "../agent/loop.js";
+import { matchWritePath } from "../agent/permissions.js";
 import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../core/conta-mes.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { toolOutcome } from "../core/tool-events.js";
-import { Cartoes, OPCOES_MCP, type Nucleo } from "./cartoes.js";
+import { Cartoes, OPCOES_MCP, OPCOES_PLANO, type Nucleo, type RespostaAoPlano } from "./cartoes.js";
+import {
+  andamentoDe,
+  antesDoOk,
+  aplicarAprovacao,
+  areasDasPartes,
+  esperaCritico,
+  instrucaoDaEtapa,
+  mudouForaDoPlano,
+  ondasDePartes,
+  partesQueFaltam,
+  pedidoDeParte,
+  podeDelegar,
+  podeGravar,
+  podeRodar,
+  proporPlano,
+  proximaEtapa,
+  quemFaz,
+  type CustoDoAgente,
+  type EspecialistaInstalado,
+  type EventoDoPlano,
+} from "./condutor.js";
 import { bashSoLe, Conferencia, emAberto, pedeRevisao, type Conferido } from "./conferencia.js";
-import { aplicarUsoReal, ferramentaContrato, semConferir } from "./contrato.js";
+import { aplicarUsoReal, ferramentaContrato, jaVale, marcoQueVale, semConferir } from "./contrato.js";
 import { Delegacao, ehLocal } from "./delegacao.js";
 import { roteiroPrincipal } from "./demo.js";
 import { TOOL_DELEGAR } from "./entrega.js";
 import { citadosComArroba, Equipe } from "./equipe.js";
-import { aPartirDePadrao, grupoPadrao, type Especialista } from "./especialistas.js";
+import { aPartirDePadrao, grupoPadrao, modeloExplicito, type Especialista } from "./especialistas.js";
 import { eventoFerramenta, fraseDeAndamento, resumoDoTrabalho, resumoFerramenta, textoAoVivo, traduzirParada } from "./eventos.js";
+import { TOOL_PROPOR_PLANO } from "./ferramentas/descricoes.js";
 import { dominioDe, gastoDaBusca } from "./ferramentas/web.js";
 import { CaixaDeFerramentas, especialistaIndisponivel, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
 import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocarImagensAntigas } from "./historico.js";
@@ -20,10 +43,10 @@ import { ferramentaPedirMcp } from "./mcp.js";
 import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { comRevisao, montarRecibo, textoDoRecibo } from "./recibo.js";
-import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, Revisao, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, textoDaRevisao } from "./revisao.js";
+import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, gravesAbertos, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, SO_O_APP_CHAMA, textoDaRevisao } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
-import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type BotaoTrabalho, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FerramentaDaConversa, type FocoRevisao, type HostConversa, type LimiteBatido, type Mensagem, type MensagemConversa, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type ResultadoRevisao, type TrabalhoSalvo } from "./tipos.js";
+import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type BotaoTrabalho, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FeitoPeloAgente, type FerramentaDaConversa, type FocoRevisao, type HostConversa, type LimiteBatido, type Mensagem, type MensagemConversa, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type ResultadoRevisao, type TrabalhoSalvo } from "./tipos.js";
 
 // quem está fora da pasta importa daqui; dentro dela, cada módulo importa do dono
 export { diffNasAreas, portoesDoDiff } from "./conferencia.js";
@@ -53,6 +76,8 @@ interface NaFila extends Mensagem {
   interna?: boolean;
   /** o Chefe recebe o diff junto (subiu de nível) */
   comDiff?: boolean;
+  /** o usuário acabou de aprovar o plano deste trabalho */
+  aprovou?: boolean;
   /** o trabalho já nasceu com este texto como pedido: ele não entra lá de novo */
   noPedido?: boolean;
   /** o que o Chefe lê junto no primeiro turno do trabalho que ela começa */
@@ -74,7 +99,7 @@ interface Execucao {
   gravou: boolean;
   /** cálculo do `diffHash` em curso */
   hash: Promise<void>;
-  /** a pergunta que ele deixou para o usuário */
+  /** a pergunta, ou o plano, que ele deixou para o usuário */
   pergunta?: CartaoConversa;
   /** os testes de antes da primeira gravação: quem for gravar espera por eles */
   testesDeAntes?: Promise<void>;
@@ -92,8 +117,18 @@ interface Execucao {
   telaEm?: string;
   /** o contrato como está no chat: só vai de novo quando muda */
   contratoVisto: string | undefined;
-  /** quantas vezes o app mandou usar as telas nesta execução */
+  /** quantas vezes o app mandou usar as telas neste marco */
   usos: number;
+  /** o que o app viu o Chefe fazer nesta execução */
+  feito?: FeitoPeloAgente;
+  /** o trabalho veio de outro nível com a pasta já mudada: isso não é gravação antes do ok */
+  subiu?: boolean;
+  /** Máximo: partes que um especialista está fazendo agora */
+  partes: Set<string>;
+  /** Máximo: a última cobrança para terminar uma etapa. A mesma, de novo, não adianta */
+  cobrou?: string;
+  /** entre dois marcos: o que impede de começar o próximo */
+  parada?: { parou: "mes" | "outro"; motivo: string };
   /** já tentou guardar no mês o dinheiro da revisão */
   guardouRevisao?: boolean;
   /** o Chefe já recebeu o estado desta execução, com o que mudou na pasta por fora */
@@ -143,6 +178,9 @@ const MUDAR_CONTRATO = "[Armes, mudar o contrato]";
 /** em `ctx.devolucoes`: o Chefe recebeu o pedido do usuário e ainda não mandou a versão nova */
 const CONTRATO_A_PEDIDO = "contrato a pedido";
 const NAO_PRECISA = "erro: neste nível isso não é preciso";
+/** começo dos avisos de `instrucaoDaEtapa` */
+const ETAPA = "[Armes, etapa:";
+const CHEFE = "chefe";
 
 const SEM_VERBA_PARA_REVISAR = "o limite do mês não cobre a revisão";
 const FECHOU_NO_MEIO = "o app fechou no meio";
@@ -153,6 +191,9 @@ const tudoConferido = (r: Recibo) => r.estado === "concluido" && r.itens.every((
 
 /** Pedido longo por inteiro nas duas pontas: a resposta dada a uma pergunta entra no fim dele. */
 const comecoEFim = (s: string, comeco: number, fim: number) => (s.length > comeco + fim ? `${s.slice(0, comeco)}\n[...]\n${s.slice(-fim)}` : s);
+
+/** O estado de quem espera a resposta de um cartão com a execução já encerrada. */
+const estadoDaEspera = (c: CartaoConversa) => (c.kind === "plano" ? "esperando_plano" : "esperando_resposta");
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
@@ -216,7 +257,7 @@ export class Conversa {
     h.registro.fecharAbertos(h.projeto);
     this.trabalhos = h.trabalhos ?? new RepositorioMemoria(() => this.agora());
     this.equipe = new Equipe(h, () => this.ocupado, () => ({ ...(this.atual ? { trabalho: this.retrato(this.atual) } : {}), processos: this.caixa.processos() }));
-    this.cartoes = new Cartoes(h, this.equipe, (texto, extra) => this.receber(texto, extra), (id, escolha) => this.escolherNoLimite(id, escolha));
+    this.cartoes = new Cartoes(h, this.equipe, (texto, extra) => this.receber(texto, extra), (id, escolha) => this.escolherNoLimite(id, escolha), (id, r) => this.responderPlano(id, r));
     this.caixa = new CaixaDeFerramentas(h);
     const n: Nucleo = {
       h,
@@ -354,6 +395,8 @@ export class Conversa {
     if (!botao) return nao(t.estado === "rodando" ? "este trabalho já está em andamento" : t.estado === "concluido" || t.estado === "nao_concluido" ? "este trabalho já terminou" : "isso não cabe no estado atual deste trabalho");
     switch (acao) {
       case "simplificar":
+        // antes do ok não há nada construído para fechar
+        if (TABELA_NIVEIS[t.nivel].plano && antesDoOk(t)) return this.agir(id, "parar");
         t.simplificar = true;
         // na fila, o contexto salvo é o que a execução vai ler; rodando, é o da memória
         (this.atual?.t === t ? (this.atual.ctx.avisos ??= []) : t.ctx.avisos).push(AVISO_SIMPLIFICAR);
@@ -503,11 +546,12 @@ export class Conversa {
     if (this.ocupado) return;
     this.devolverFila(this.h.registro.fila<NaFila>(this.h.projeto));
     for (const t of this.trabalhos.recuperar(this.h.projeto)) {
-      if (t.cartao?.kind === "question" || t.cartao?.kind === "limite") {
+      if (t.cartao?.kind === "question" || t.cartao?.kind === "limite" || t.cartao?.kind === "plano") {
         if (t.estado === "parado") {
           // o app fechou entre a pergunta e o fim da conferência: a pergunta vale mais que o botão Continuar
-          t.estado = "esperando_resposta";
+          t.estado = t.cartao.kind === "plano" ? "esperando_plano" : "esperando_resposta";
           delete t.motivo;
+          delete t.interrompido;
           this.salvar(t);
         }
         this.cartoes.abrirDoTrabalho(t.cartao, t.id);
@@ -822,7 +866,7 @@ export class Conversa {
 
   private execucao(t: TrabalhoSalvo, ctx: MsgCtx, signal: AbortSignal): Execucao {
     this.delegacao.telas = [];
-    return { t, ctx, signal, custoAntes: t.contadores.custoUsd, custo: 0, gravou: false, hash: Promise.resolve(), revisou: new Set(), usos: 0, contratoVisto: JSON.stringify(t.contrato) };
+    return { t, ctx, signal, custoAntes: t.contadores.custoUsd, custo: 0, gravou: false, hash: Promise.resolve(), revisou: new Set(), partes: new Set(), usos: 0, contratoVisto: JSON.stringify(t.contrato) };
   }
 
   /** Cria o trabalho, ou traz de volta o que esperava, com o contexto desta execução. */
@@ -833,7 +877,7 @@ export class Conversa {
     if (salvo && !m.interna && !m.noPedido) ctx.pedido += `\n${m.texto}`;
     ctx.regras = TABELA_NIVEIS[t.nivel];
     // só a palavra da pessoa libera especialista e endereço; no texto de uma resposta, a pergunta e as opções são do modelo
-    const escrito = m.interna ? "" : (m.escrito ?? (/^Resposta à pergunta “/.test(m.texto) ? "" : m.texto));
+    const escrito = m.escrito ?? (m.interna || /^Resposta à pergunta “/.test(m.texto) ? "" : m.texto);
     const chamados = (ctx.chamadosComArroba ??= new Map());
     for (const id of citadosComArroba(escrito, this.h.especialistas().map((e) => e.id))) if (!chamados.has(id) && chamados.size < TETOS.especialistasPorArroba) chamados.set(id, 0);
     ctx.dominios = this.dominios.get(t.id) ?? ctx.dominios ?? new Set();
@@ -842,11 +886,19 @@ export class Conversa {
     t.mensagens.push(m.id);
     t.raiz = raiz;
     t.estado = "rodando";
-    t.etapa = "fazer";
+    const subiu = !!salvo && t.etapa === "fazer";
+    t.etapa = this.etapaDeAgora(t);
+    if (salvo && !m.interna && t.andamento) {
+      // o Chefe perguntou das mudanças de fora do plano, e a pessoa respondeu: elas não seguram mais o cartão, que as lista
+      const { criados, mudados } = t.andamento.desfazer;
+      if (criados.length + mudados.length) t.andamento.aceitos = [...new Set([...t.andamento.aceitos, ...criados, ...mudados])];
+    }
+    // até aqui só as pastas de plano mudaram: os testes de antes ainda podem rodar
+    if (m.aprovou && t.foto) ctx.escreveu = false;
     for (const k of ["limite", "cartao", "motivo", "recibo"] as const) delete t[k];
     // o porquê é desta execução: com saldo novo, por exemplo, o de antes não vale mais
     delete ctx.semRevisao;
-    return this.execucao(t, ctx, signal);
+    return { ...this.execucao(t, ctx, signal), ...(subiu ? { subiu } : {}) };
   }
 
   /**
@@ -869,7 +921,8 @@ export class Conversa {
       }
     }
     const mudou = t.foto ? t.diffHash !== undefined && t.diffHash !== SEM_MUDANCA : ctx.escreveu;
-    const tinhaFoto = !!t.foto;
+    const velha = t.foto;
+    const tinhaFoto = !!velha;
     const intacta = t.diffHash === SEM_MUDANCA;
     const foto = await this.serializarSnapshot(() => this.h.snapshot(`antes: ${clip(ctx.pedido.replace(/\s+/g, " "), 60)}`));
     if (foto) {
@@ -880,7 +933,14 @@ export class Conversa {
       delete t.diffHash;
     }
     // sem foto antes nem agora, a conferência não perdeu nada: ela continua valendo para a pasta inteira
-    if (mudou && !ctx.revisado && (tinhaFoto || foto)) ctx.ficouSemRevisao = true;
+    const soOPlano = !!ctx.regras?.plano && (antesDoOk(t) || !ctx.escreveu);
+    if (mudou && !soOPlano && !ctx.revisado && (tinhaFoto || foto)) ctx.ficouSemRevisao = true;
+    if (velha && foto && ctx.regras?.plano) {
+      // o plano se mede desde o começo dele, ou do marco. O que mudou por fora enquanto esperava é da pessoa
+      const a = andamentoDe(t);
+      const dela = antesDoOk(t) ? await this.mexidosPorFora(lerPrefixo(this.h.registro.prefixo(this.h.projeto))?.pasta) : [];
+      t.andamento = { ...a, foto: a.foto ?? velha, aceitos: [...new Set([...a.aceitos, ...dela])] };
+    }
     if (tinhaFoto) this.esquecerTestesDeAntes(ctx, intacta);
   }
 
@@ -989,6 +1049,21 @@ export class Conversa {
     this.h.registro.abrir({ id: ctx.raiz, projeto: this.h.projeto, mensagem: m.id, pai: "", agente: "principal", pedido: { texto: m.texto }, modelo: driver.model, nivel: t.nivel, ...(modelo.esforco ? { esforco: modelo.esforco } : {}), inicio: Date.now() });
     await this.fotografar(x);
     this.anotar(x);
+    if (ctx.regras?.plano) {
+      if (x.subiu && t.foto && (await this.h.diff(t.foto).catch(() => undefined))?.trim()) {
+        const foto = await this.serializarSnapshot(() => this.h.snapshot("antes do plano"));
+        if (foto) t.andamento = { ...andamentoDe(t), foto };
+      }
+      if (esperaCritico(t) || t.etapa === "aprovar") {
+        await this.levarPlano(x);
+        if (x.pergunta) return { resposta: "", motivo: "plano" };
+      }
+      if (m.aprovou) {
+        x.contratoVisto = undefined;
+        this.mostrarContrato(x);
+      }
+      this.avisarEtapa(x);
+    }
     const diff = m.comDiff && t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
     const texto = diff?.trim() ? `${m.texto}\n\nO que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : m.texto;
     const ws = workspace(this.h, this.cartoes, signal, { nome: "Chefe" }, { rede: "perguntar" });
@@ -1013,10 +1088,11 @@ export class Conversa {
     const proprias: FerramentaDaConversa[] = [
       { tool: TOOL_PERGUNTAR, run: async (a) => this.perguntar(x, a) },
       { tool: TOOL_TAREFAS, run: async (a) => this.equipe.atualizarTarefas(a) },
-      ...(especialistas.length ? [{ tool: TOOL_DELEGAR(especialistas), run: async (a, c) => (await this.delegacao.executar(a, ctx, c.signal)).texto } satisfies FerramentaDaConversa] : []),
+      ...(especialistas.length ? [{ tool: TOOL_DELEGAR(especialistas), run: async (a, c) => this.delegar(x, a, c.signal) } satisfies FerramentaDaConversa] : []),
       ...(pedirMcp ? [pedirMcp] : []),
       this.contrato(x),
       this.responderRevisao(x),
+      this.proporPlano(x),
     ];
     const uso = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turnos: 0 };
     const anotarUso = () => this.h.registro.uso(ctx.raiz, { ...uso, custoUsd: x.custo, modelo: driver.model });
@@ -1030,6 +1106,7 @@ export class Conversa {
       },
     });
     ferramentas.push(...conjunto.tools.map((f) => f.name));
+    x.feito = conjunto.feito;
     const contar = (u: TurnUsage) => {
       x.custo += u.costUsd;
       uso.turnos++;
@@ -1100,8 +1177,13 @@ export class Conversa {
             const bash = c.name === "bash";
             const grava = c.name === "write_file" || c.name === "edit_file" || (bash && !bashSoLe(String(a.command ?? "")));
             const passaAQuemGrava = c.name === "delegar" && especialistas.some((e) => e.id === String(a.agente ?? "").trim() && e.escrita.length > 0);
-            if (grava || passaAQuemGrava) {
-              if (ctx.regras?.contrato && !t.contrato) return "erro: registre o contrato antes de gravar";
+            // no Máximo, quem diz o que cabe agora é a etapa; o contrato vem com o plano aprovado
+            if (ctx.regras?.plano) {
+              const pode = c.name === "write_file" || c.name === "edit_file" ? podeGravar(t, this.delegacao.relativo(String(a.path ?? ""))) : bash ? podeRodar(t, String(a.command ?? "")) : undefined;
+              if (pode && !pode.ok) return `erro: ${pode.motivo}`;
+            }
+            if ((grava || passaAQuemGrava) && !(ctx.regras?.plano && antesDoOk(t))) {
+              if (ctx.regras?.contrato && !ctx.regras.plano && !t.contrato) return "erro: registre o contrato antes de gravar";
               this.guardarRevisao(x);
               await this.testarAntes(x);
               if (signal.aborted) return "erro: interrompido";
@@ -1161,8 +1243,8 @@ export class Conversa {
         },
       );
       if (r.messages) this.h.registro.salvarHistorico(this.h.projeto, r.messages);
-      const parou: Fim["parou"] = r.status === "aborted" ? "usuario" : r.status === "done" ? undefined : r.stopReason === "maxTurns" ? "turnos" : r.stopReason === PAROU_TEMPO ? "tempo" : r.stopReason === PAROU_MES ? "mes" : "outro";
-      return { resposta: r.text.trim(), motivo: r.stopReason, ...(parou ? { parou } : {}) };
+      const parou: Fim["parou"] = r.status === "aborted" ? "usuario" : r.status === "done" ? x.parada?.parou : r.stopReason === "maxTurns" ? "turnos" : r.stopReason === PAROU_TEMPO ? "tempo" : r.stopReason === PAROU_MES ? "mes" : "outro";
+      return { resposta: r.text.trim(), motivo: (r.status === "done" && x.parada?.motivo) || r.stopReason, ...(parou ? { parou } : {}) };
     } catch (err) {
       // a resposta que uma conferência recusou e a devolução já estavam pagas: quem continuar precisa vê-las
       try {
@@ -1235,7 +1317,7 @@ export class Conversa {
     return {
       data: dia(this.agora()),
       nivel: textoDoNivel(this.h.textosDoChefe, t.nivel),
-      chamar: [ids(livres.filter((e) => doNivel(e) && !citado(e))), comArroba && `${comArroba} (citado pelo usuário com @, fora da conta do nível)`].filter(Boolean).join(", ") || "ninguém",
+      chamar: [ids(livres.filter((e) => doNivel(e) && !citado(e) && !SO_O_APP_CHAMA.includes(e.id))), comArroba && `${comArroba} (citado pelo usuário com @, fora da conta do nível)`].filter(Boolean).join(", ") || "ninguém",
       indisponiveis: ausentes.join("; "),
       desligados: ids(especialistas.filter((e) => desligados.has(e.id))),
       modo: this.h.modoPermissao(),
@@ -1298,7 +1380,15 @@ export class Conversa {
       },
       aPedido: () => ctx.devolucoes.has(CONTRATO_A_PEDIDO),
     });
-    return { ...f, run: async (a, c) => (ctx.regras?.contrato ? f.run(a, c) : NAO_PRECISA) };
+    return {
+      ...f,
+      run: async (a, c) => {
+        if (!ctx.regras?.contrato) return NAO_PRECISA;
+        // registrado por fora, ele valeria sem o ok do usuário
+        if (ctx.regras.plano && !t.plano?.aprovacao) return "erro: neste nível o contrato vai dentro de `propor_plano`, e só vale depois do ok do usuário";
+        return f.run(a, c);
+      },
+    };
   }
 
   /** Uma mensagem por versão: quando a situação dos itens muda, é a mesma que se atualiza. */
@@ -1308,7 +1398,7 @@ export class Conversa {
     const agora = JSON.stringify(c);
     if (!c || agora === x.contratoVisto) return;
     x.contratoVisto = agora;
-    const texto = c.versao > 1 ? "Mudei o combinado. Vale esta versão:" : "Isto é o que vou entregar, e como cada item vai ser conferido. Já comecei: se algo não for o que você quer, use Mudar.";
+    const texto = t.plano?.aprovacao && c.versao === t.plano.contrato.versao ? "Este é o combinado do plano que você aprovou, e como cada item vai ser conferido." : c.versao > 1 ? "Mudei o combinado. Vale esta versão:" : "Isto é o que vou entregar, e como cada item vai ser conferido. Já comecei: se algo não for o que você quer, use Mudar.";
     this.h.mensagem({ id: `contrato-${t.id}-${c.versao}`, from: "ai", t: texto, trabalho: t.id, contrato: c });
   }
 
@@ -1320,8 +1410,10 @@ export class Conversa {
     const { t, ctx, signal } = x;
     const agora = (patch === undefined ? undefined : hashDoDiff(ctx.conferido)) ?? SEM_FOTO;
     // entrou, ou mudou de texto, numa versão do contrato de depois da visita: ela não vale para ele
-    const semVer = t.contrato?.itens.some((i) => i.prova.tipo === "tela" && !i.situacao);
-    if (!ctx.regras?.usoReal || !this.h.desktop || !t.contrato?.itens.some((i) => i.prova.tipo === "tela") || (x.telaEm === agora && !semVer)) return {};
+    const marco = marcoQueVale(t);
+    const daTela = (t.contrato?.itens ?? []).filter((i) => i.prova.tipo === "tela" && jaVale(i, marco));
+    const semVer = daTela.some((i) => !i.situacao);
+    if (!ctx.regras?.usoReal || !this.h.desktop || !t.contrato || !daTela.length || (x.telaEm === agora && !semVer)) return {};
     // cada volta é paga: uma por correção que o nível permite, e a primeira
     if (x.usos > ctx.regras.correcoes || this.h.mes?.motivoParaNaoComecar()) return {};
     x.usos++;
@@ -1329,7 +1421,7 @@ export class Conversa {
     const { relato, capturas } = await this.revisao.usarDeVerdade(ctx, { ...(patch !== undefined ? { patch } : {}), ...(testes ? { testes } : {}), capturas: [...this.delegacao.telas], signal });
     this.h.registro.disparo(ctx.raiz, `uso real (${relato.revisor}): ${relato.motivo ?? plural(relato.achados.length, "achado", "achados")}`);
     if (signal.aborted) return {};
-    t.contrato = aplicarUsoReal(t.contrato, relato, { capturas });
+    t.contrato = aplicarUsoReal(t.contrato, relato, { capturas }, marco);
     // o comando dele pode ter mudado a pasta: vale como ela ficou
     x.telaEm = (t.foto ? hashDoDiff(await this.h.diff(t.foto).catch(() => undefined)) : undefined) ?? SEM_FOTO;
     this.anotar(x);
@@ -1348,7 +1440,7 @@ export class Conversa {
     if (!t.contrato) return;
     const vale = x.telaEm === (hashDoDiff(patch) ?? SEM_FOTO);
     const motivo = !this.h.desktop ? "Este app não consegue abrir a tela: abra e veja se ficou como você queria." : t.simplificar ? "Você pediu para terminar mais simples." : x.signal.aborted ? "Você parou antes de alguém abrir a tela." : this.h.mes?.motivoParaNaoComecar() ? "O limite do mês não cobre quem ia usar a tela." : "Ninguém abriu a tela para conferir.";
-    t.contrato = semConferir(t.contrato, "tela", (i) => (i.situacao ? (vale ? undefined : "Algo mudou depois que a tela foi vista, e ninguém olhou de novo.") : x.pergunta ? undefined : motivo));
+    t.contrato = semConferir(t.contrato, "tela", (i) => (!jaVale(i, marcoQueVale(t)) ? undefined : i.situacao ? (vale ? undefined : "Algo mudou depois que a tela foi vista, e ninguém olhou de novo.") : x.pergunta ? undefined : motivo));
   }
 
   // ---------------------------------------------------------------- revisão
@@ -1371,19 +1463,38 @@ export class Conversa {
 
   /** Alguém já leu a mudança inteira neste trabalho? Depois disso, só o conserto de um defeito grave paga outra leitura. */
   private jaLida(t: TrabalhoSalvo): boolean {
-    return t.revisoes.some((r) => r.passada === 1 && r.foco !== "tela" && r.revisor !== REVISOR_DE_SEGURANCA && r.estado !== "falhou");
+    return this.revisoesDoMarco(t).some((r) => r.passada === 1 && r.foco !== "tela" && r.revisor !== REVISOR_DE_SEGURANCA && r.estado !== "falhou");
+  }
+
+  /** No Máximo cada marco é revisado; nos outros níveis, são todas. */
+  private revisoesDoMarco(t: TrabalhoSalvo): ResultadoRevisao[] {
+    return t.plano?.aprovacao ? t.revisoes.slice(andamentoDe(t).revisoes) : t.revisoes;
   }
 
   /** A mesma ferramenta em todos os níveis, para o começo do pedido (e o cache) não mudar; fora de hora, ela diz que não cabe. */
-  private responderRevisao({ t, ctx }: Execucao): FerramentaDaConversa {
+  private responderRevisao(x: Execucao): FerramentaDaConversa {
+    const { t, ctx } = x;
+    const doCritico = (): ResultadoRevisao | undefined => {
+      const c = t.etapa === "criticar" ? t.plano?.critica : undefined;
+      return c?.achados.length ? { passada: 1, foco: "tudo", revisor: CRITICO, modelo: "", estado: "ok", achados: c.achados, naoConferido: [], respostas: c.respostas, conferente: [] } : undefined;
+    };
     const f = ferramentaResponderRevisao({
-      revisoes: () => t.revisoes,
+      revisoes: () => {
+        const c = doCritico();
+        return c ? [c] : t.revisoes;
+      },
       registrar: (r) => {
+        if (doCritico()) return void this.passo(x, { tipo: "respostas", respostas: r[0].respostas });
         t.revisoes = r;
         if (this.atual?.t === t) this.anotar(this.atual);
       },
     });
-    return { ...f, run: async (a, c) => (pedeRevisao(ctx) || t.revisoes.length ? f.run(a, c) : NAO_PRECISA) };
+    return { ...f, run: async (a, c) => {
+      if (!pedeRevisao(ctx) && !t.revisoes.length) return NAO_PRECISA;
+      const critica = !!doCritico();
+      const r = await f.run(a, c);
+      return critica && typeof r === "string" && r.startsWith("ok") ? `${r}\n${instrucaoDaEtapa(t)}` : r;
+    } };
   }
 
   /** O Chefe encerrou sem responder um achado grave ou importante: cada um volta uma vez. */
@@ -1403,8 +1514,9 @@ export class Conversa {
     if (!pedeRevisao(ctx) || (patch === undefined ? !ctx.escreveu : !patch.trim())) return null;
     const lida = this.jaLida(t);
     const focos: FocoRevisao[] = [];
-    if (lida ? faltaReler(t.revisoes) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
-    if (tocaTela(patch ?? "") && this.delegacao.telas.length && !t.revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
+    const revisoes = this.revisoesDoMarco(t);
+    if (lida ? faltaReler(revisoes) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
+    if (tocaTela(patch ?? "") && this.delegacao.telas.length && !revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
     const agora = focos.filter((f) => !x.revisou.has(f));
     if (!agora.length) return null;
     if (mes && !ctx.reservaRevisao && (ctx.semRevisao === SEM_VERBA_PARA_REVISAR || mes.motivoParaNaoComecar())) {
@@ -1445,6 +1557,10 @@ export class Conversa {
     if (mudar.length) ctx.devolucoes.set(CONTRATO_A_PEDIDO, 1);
     const antes = [...mudar, ...(t.simplificar ? [] : [this.cobrarRespostas(x)])].filter(Boolean).join("\n\n");
     if (antes) return antes;
+    if (ctx.regras?.plano) {
+      const volta = await this.fimDaEtapa(x);
+      if (volta !== undefined || signal.aborted) return volta ?? null;
+    }
     this.etapa(x, "conferir");
     const c = await this.conferencia.conferir(t.foto, ctx, signal);
     // parado no meio: nada volta ao agente nem ao histórico
@@ -1458,7 +1574,7 @@ export class Conversa {
       if (n <= TETOS.devolucoesDePortao) return `[Armes] ${c.portao}`;
     }
     // subiu para o Extra no meio, com a pasta já mudada: a porta da gravação não chegou a pedir
-    if (ctx.regras?.contrato && !t.contrato && !t.simplificar && (c.patch === undefined ? ctx.escreveu : c.patch.trim()) && !ctx.devolucoes.has("sem contrato")) {
+    if (ctx.regras?.contrato && !ctx.regras.plano && !t.contrato && !t.simplificar && (c.patch === undefined ? ctx.escreveu : c.patch.trim()) && !ctx.devolucoes.has("sem contrato")) {
       ctx.devolucoes.set("sem contrato", 1);
       return "[Armes, contrato] Falta o contrato do que você já fez: registre o que ficou pronto e como cada item é provado. O app confere em seguida.";
     }
@@ -1487,11 +1603,273 @@ export class Conversa {
     }
     // com o portão aberto o trabalho não conclui, e o diff pode levar um segredo para outro modelo
     if (c.portao) return null;
-    const uso = await this.usarDeVerdade(x, c.patch, c.testes);
+    // do segundo marco em diante, quem revisa lê só o que ele mudou
+    const doMarco = t.andamento?.foto ? ((await this.h.diff(t.andamento.foto).catch(() => undefined)) ?? c.patch) : c.patch;
+    const uso = await this.usarDeVerdade(x, doMarco, c.testes);
     if (signal.aborted) return null;
     if (uso.falhou && !cabeCorrecao()) return null;
     if (uso.volta) return uso.texto!;
-    return [uso.texto, await this.revisar(x, c.patch, c.testes)].filter(Boolean).join("\n\n") || null;
+    const volta = [uso.texto, await this.revisar(x, doMarco, c.testes)].filter(Boolean).join("\n\n");
+    if (volta || !ctx.regras?.plano || signal.aborted) return volta || null;
+    return this.proximoMarco(x);
+  }
+
+  // ---------------------------------------------------------------- Máximo: do plano ao fim de um marco
+
+  /** Em que etapa o trabalho começa, ou continua. Conferência interrompida volta ao Chefe, que a chama de novo ao encerrar. */
+  private etapaDeAgora(t: TrabalhoSalvo): EtapaTrabalho {
+    if (!TABELA_NIVEIS[t.nivel].plano) return "fazer";
+    if (!t.plano?.aprovacao) return antesDoOk(t) ? t.etapa : "entender";
+    return t.etapa === "conferir" || t.etapa === "entregar" ? "corrigir" : t.etapa;
+  }
+
+  /** Aplica um evento do plano no trabalho vivo e salva. Devolve por que ele não cabe, se for o caso. */
+  private passo(x: Execucao, ev: EventoDoPlano): string | undefined {
+    const p = proximaEtapa(x.t, ev);
+    if (!p.ok) return p.erro;
+    // o objeto é o mesmo que a execução e o contexto seguram
+    Object.assign(x.t, p.trabalho);
+    this.anotar(x);
+    return undefined;
+  }
+
+  /** O que cabe agora vai ao Chefe no próximo turno, uma vez só: o aviso novo toma o lugar do que ele ainda não leu. */
+  private avisarEtapa({ t, ctx }: Execucao) {
+    tirarAvisos(ctx, ETAPA);
+    const texto = instrucaoDaEtapa(t);
+    if (texto) (ctx.avisos ??= []).push(texto);
+  }
+
+  /** Os especialistas como o condutor os vê. Quem só o app chama não entra no plano. */
+  private instalados(): EspecialistaInstalado[] {
+    return this.h.especialistas().filter((e) => !SO_O_APP_CHAMA.includes(e.id)).map((e) => {
+      const falta = this.equipe.desligados.has(e.id) ? "foi desligado nesta conversa porque falhou" : especialistaIndisponivel(this.h, e);
+      return { id: e.id, nome: e.nome, grupo: grupoPadrao(e), escrita: e.escrita, ...(falta ? { indisponivel: falta } : {}) };
+    });
+  }
+
+  private custoDoAgente(nivel: Nivel): CustoDoAgente {
+    const doChefe = this.h.modeloDoChefe?.();
+    const modeloDoChefe = this.escolha.modelo ?? (doChefe && "modelo" in doChefe ? doChefe.modelo : undefined);
+    return (id) => {
+      const e = this.h.especialistas().find((y) => y.id === id);
+      const modelo = id === CHEFE ? modeloDoChefe : e && modeloExplicito(e.modelo);
+      const turnos = id === CHEFE ? TABELA_NIVEIS[nivel].turnos : e?.maxTurnos;
+      const preco = modelo ? this.h.preco?.(modelo) : undefined;
+      return turnos === undefined ? undefined : { turnos, ...(preco ? { preco } : {}) };
+    };
+  }
+
+  /** A mesma ferramenta em todos os níveis, como `contrato`. */
+  private proporPlano(x: Execucao): FerramentaDaConversa {
+    return {
+      tool: TOOL_PROPOR_PLANO,
+      run: async (a) => {
+        const { t, ctx, signal } = x;
+        if (!ctx.regras?.plano) return NAO_PRECISA;
+        if (x.pergunta) return "erro: já há uma pergunta esperando resposta";
+        if (signal.aborted) return "erro: interrompido";
+        const r = proporPlano(t, a, { especialistas: this.instalados(), custo: this.custoDoAgente(t.nivel) });
+        // também na recusa: ela fica lembrada
+        Object.assign(t, r.trabalho);
+        this.anotar(x);
+        if (!r.ok) return r.texto;
+        const volta = await this.levarPlano(x);
+        return volta === undefined ? { text: "ok: o plano está com o usuário. Encerre agora; nada anda até ele responder.", encerrar: true } : volta;
+      },
+    };
+  }
+
+  /** O plano aceito vai ao crítico e depois ao usuário. Um texto = ele volta ao Chefe antes; `undefined` = o cartão abriu. */
+  private async levarPlano(x: Execucao): Promise<string | undefined> {
+    const { t, ctx, signal } = x;
+    if (esperaCritico(t)) {
+      this.h.evento({ type: "narration", text: "Alguém que não viu a conversa lê o plano antes de você." });
+      const c = await this.revisao.criticarPlano(ctx, signal);
+      if (signal.aborted) return "erro: interrompido";
+      this.h.registro.disparo(ctx.raiz, `crítica do plano: ${c.motivo ?? plural(c.achados.length, "achado", "achados")}`);
+      const erro = this.passo(x, c.motivo === undefined ? { tipo: "critica", achados: c.achados } : { tipo: "critico-falhou", motivo: c.motivo });
+      if (erro) return `erro: ${erro}`;
+    }
+    if (t.etapa !== "aprovar" || !t.plano) return instrucaoDaEtapa(t);
+    // a última porta: o que um comando mal lido gravou aparece no diff
+    const foto = t.andamento?.foto ?? t.foto;
+    const patch = foto ? await this.h.diff(foto).catch(() => undefined) : undefined;
+    if (signal.aborted) return "erro: interrompido";
+    const mudou = patch === undefined ? undefined : mudouForaDoPlano(patch, andamentoDe(t).aceitos);
+    if (mudou) {
+      this.h.registro.disparo(ctx.raiz, `mudou antes do ok: ${[...mudou.criados, ...mudou.mudados].slice(0, 10).join(", ")}`);
+      const erro = this.passo(x, { tipo: "mudou-fora", mudou });
+      return erro ? `erro: ${erro}` : instrucaoDaEtapa(t);
+    }
+    const sabidos = patch === undefined ? undefined : mudouForaDoPlano(patch);
+    const segundo = this.h.segundoRevisor?.();
+    x.pergunta = t.cartao = this.cartoes.cartaoDoPlano(t.plano, [
+      ...(patch === undefined ? ["Não deu para conferir se algum arquivo do projeto já mudou, porque faltou a cópia de antes."] : []),
+      ...(sabidos ? [`Já mudaram antes do seu ok: ${[...sabidos.criados, ...sabidos.mudados].slice(0, 10).join(", ")}.`] : []),
+      ...(segundo?.ligado && segundo.modelo ? [] : [`Só um revisor vai ler a mudança: ${segundo?.ligado ? (segundo.falta?.motivo ?? "o segundo não tem modelo escolhido").replace(/\.$/, "") : "o segundo está desligado"}.`]),
+    ]);
+    this.anotar(x);
+    this.cartoes.abrirDoTrabalho(x.pergunta, t.id);
+    return undefined;
+  }
+
+  /** O que a pessoa respondeu no cartão do plano. Com `erro`, ele continua aberto. */
+  private responderPlano(id: string, r: RespostaAoPlano): { erro: string } | { plano?: TrabalhoSalvo["plano"] } {
+    const t = this.ler(id);
+    if (!t?.plano || t.etapa !== "aprovar") return { erro: "este plano não espera mais resposta" };
+    if (r.escolha === OPCOES_PLANO.parar) {
+      const p = this.agir(id, "parar");
+      return p.ok ? {} : { erro: p.motivo };
+    }
+    if (r.escolha !== OPCOES_PLANO.aprovar && r.escolha !== OPCOES_PLANO.mudar) return { erro: `escolha ${Object.values(OPCOES_PLANO).join(", ")}` };
+    const mudar = r.escolha === OPCOES_PLANO.mudar;
+    const texto = r.texto.trim();
+    if (mudar && !texto) return { erro: "escreva o que mudar no plano" };
+    const falta = this.semVerba();
+    if (falta) return { erro: falta.motivo };
+    const p = mudar
+      ? proximaEtapa(t, { tipo: "pedir-mudanca" })
+      : aplicarAprovacao(t, r.marcados ?? t.plano.equipe.filter((e) => e.marcado).map((e) => e.id), texto, { especialistas: this.instalados(), agora: this.agora() });
+    if (!p.ok) return { erro: p.erro };
+    const cartao = t.cartao?.id ?? "";
+    Object.assign(t, p.trabalho);
+    delete t.cartao;
+    // já aqui, e não quando começar: o segundo clique encontra o trabalho andando e é recusado
+    t.estado = "rodando";
+    this.guardar(t);
+    if (mudar) {
+      this.receber(`Mudança pedida no plano: ${texto}`, { continua: cartao, trabalho: t.id, escrito: texto });
+      return {};
+    }
+    const sairam = t.plano!.equipe.filter((e) => e.serve && !e.marcado).map((e) => e.id);
+    this.enfileirar({
+      id: randomUUID(),
+      texto: `[Armes, plano aprovado] O usuário aprovou o plano, versão ${t.plano!.versao}.${sairam.length ? ` Ele tirou ${sairam.join(", ")}: o que era deles é seu, e eles não podem ser chamados.` : ""}\n\nPedido do usuário:\n${comecoEFim(t.ctx.pedido, 3000, 1000)}`,
+      trabalho: t.id,
+      escrito: texto,
+      interna: true,
+      aprovou: true,
+    });
+    return { plano: t.plano };
+  }
+
+  /** A ferramenta `delegar` do Chefe. No Máximo, a etapa diz quem pode ser chamado, e o plano, onde ele grava. */
+  private async delegar(x: Execucao, a: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const { t, ctx } = x;
+    const e = ctx.regras?.plano ? this.instalados().find((y) => y.id === String(a.agente ?? "").trim()) : undefined;
+    if (ctx.regras?.plano && SO_O_APP_CHAMA.includes(String(a.agente ?? "").trim())) return "erro: quem chama este é o Armes, na hora certa";
+    // fora do Máximo, ou nome que não existe: a delegação responde
+    if (!e) return (await this.delegacao.executar(a, ctx, signal)).texto;
+    const pode = podeDelegar(t, e);
+    if (!pode.ok) return `erro: ${pode.motivo}`;
+    const { etapa } = t;
+    if (etapa === "construir") await this.partesDoChefe(x);
+    const depoisDoOk = etapa === "construir" || etapa === "corrigir";
+    const p = depoisDoOk ? pedidoDeParte(t, e, String(a.tarefa ?? "")) : { partes: [], reforco: false };
+    if ("erro" in p) return `erro: ${p.erro}`;
+    const ids = p.partes.map((y) => y.id);
+    const andando = ids.filter((id) => x.partes.has(id));
+    if (andando.length) return `erro: ${andando.join(" e ")} já está com um especialista`;
+    // antes de esperar: quatro leitores pedidos no mesmo turno contam um por um
+    const leitor = etapa === "entender" && e.grupo === "ler";
+    if (leitor) this.passo(x, { tipo: "leitor" });
+    for (const id of ids) x.partes.add(id);
+    try {
+      const r = await this.delegacao.executar({ ...a, ...("gravaEm" in p && p.gravaEm ? { grava_em: p.gravaEm } : {}) }, ctx, signal, {
+        ...(ids.length ? { doPlano: true } : {}),
+        ...(p.reforco ? { modelo: { modelo: "pesado", esforco: "high" } } : {}),
+      });
+      if (!r.id && leitor && t.andamento) t.andamento.leitores--;
+      // recusado, parado ou sem saldo não é tentativa dele
+      if (!r.id || r.parou === "usuario" || r.parou === "mes" || r.parou === "tempo") return r.texto;
+      if (etapa === "desenhar" && !this.passo(x, { tipo: "desenho", agente: e.id, entregou: r.estado !== "falhou" })) this.avisarEtapa(x);
+      if (!ids.length) return r.texto;
+      const passou = r.estado === "ok";
+      for (const id of ids) this.passouParte(x, id, passou);
+      const doChefe = p.partes.filter((y) => quemFaz(t, y).tentativa === "chefe-assume");
+      if (!passou && doChefe.length) {
+        // as três tentativas valem uma falha dele na conversa
+        const esp = this.h.especialistas().find((y) => y.id === e.id);
+        if (esp) this.equipe.contarFalha(esp);
+      }
+      this.avisarEtapa(x);
+      const quais = ids.join(" e ");
+      return `${r.texto}\n\nParte ${quais}: ${passou ? "pronta" : `ainda não está pronta, porque a entrega foi "${r.estado}"`}.`;
+    } finally {
+      for (const id of ids) x.partes.delete(id);
+    }
+  }
+
+  /** Com a última parte pronta, a etapa continua: o Chefe junta tudo, e só quando ele encerra o app confere. */
+  private passouParte(x: Execucao, id: string, passou: boolean) {
+    const erro = this.passo(x, { tipo: "parte", id, passou });
+    if (!erro && x.t.etapa === "conferir") this.etapa(x, "construir");
+  }
+
+  /** As partes do Chefe ficam prontas quando ele gravou nelas e o último comando de conferência, depois disso, deu certo. */
+  private async partesDoChefe(x: Execucao) {
+    const { t, ctx } = x;
+    const minhas = partesQueFaltam(t).filter((p) => quemFaz(t, p).agente === CHEFE);
+    if (!minhas.length || !x.feito) return;
+    const depois = x.feito.rodados.slice(x.feito.rodadosAntesDaUltimaGravacao);
+    const conferem = depois.filter((r) => !bashSoLe(r.comando));
+    if (!/\[exit 0\]\s*$/.test((conferem.at(-1) ?? depois.at(-1))?.saida ?? "")) return;
+    const foto = t.andamento?.foto ?? t.foto;
+    const patch = foto ? await this.h.diff(foto).catch(() => undefined) : undefined;
+    const mudados = patch === undefined ? undefined : arquivosDoDiff(patch);
+    // na ordem das ondas: a que depende de outra vem depois dela
+    for (const p of ondasDePartes({ partes: minhas }, andamentoDe(t).marco).flat()) {
+      const areas = areasDasPartes([p]);
+      if (mudados ? !mudados.some((a) => matchWritePath(a, areas)) : !ctx.escreveu) continue;
+      if (p.depende.every((d) => andamentoDe(t).prontas.includes(d))) this.passouParte(x, p.id, true);
+    }
+  }
+
+  /**
+   * O Chefe quer encerrar no meio do plano. Um texto o traz de volta, `null` deixa parar como está, e `undefined` = tudo do marco
+   * foi entregue, e o app confere.
+   */
+  private async fimDaEtapa(x: Execucao): Promise<string | null | undefined> {
+    const { t } = x;
+    if (t.etapa === "entender" || x.pergunta) return null;   // pergunta simples: sem gravar, não há plano
+    const cobrar = (texto: string) => {
+      if (x.cobrou === texto) return null;
+      x.cobrou = texto;
+      return texto;
+    };
+    if (antesDoOk(t)) return cobrar(`${instrucaoDaEtapa(t)}\nO plano ainda não foi para o usuário, e sem ele nada é construído.`);
+    if (t.etapa === "construir") await this.partesDoChefe(x);
+    if (t.etapa !== "desenhar" && t.etapa !== "construir") return undefined;
+    const falta = this.passo(x, { tipo: "encerrou" });
+    if (!falta) return undefined;
+    return cobrar(`${instrucaoDaEtapa(t)}\nAinda não acabou: ${falta}.${t.etapa === "construir" ? " Das suas, rode o teste depois da última gravação." : ""}`);
+  }
+
+  /** O marco passou em tudo. Se há outro, e saldo, ele começa na mesma execução. */
+  private async proximoMarco(x: Execucao): Promise<string | null> {
+    const { t, ctx } = x;
+    const marco = marcoQueVale(t);
+    if (gravesAbertos(this.revisoesDoMarco(t)).length || t.contrato?.itens.some((i) => jaVale(i, marco) && i.situacao === "não concluído")) return null;
+    this.etapa(x, "entregar");
+    const feito = t.plano?.marcos.find((m) => m.n === marco);
+    if (this.passo(x, { tipo: "marco-entregue" }) || !feito) return null;
+    const foto = await this.serializarSnapshot(() => this.h.snapshot(`antes do marco ${marco + 1}`));
+    if (foto) t.andamento = { ...andamentoDe(t), foto };
+    x.revisou.clear();
+    delete x.fotoDaRevisao;
+    delete x.ultimaFalha;
+    delete x.cobrou;
+    x.usos = 0;
+    this.anotar(x);
+    const falta = this.semVerba();
+    this.h.mensagem({ id: randomUUID(), from: "ai", system: true, trabalho: t.id, t: `Etapa ${marco} de ${t.plano!.marcos.length} pronta: ${feito.titulo}. Já funciona: ${feito.funciona.replace(/\.$/, "")}. ${falta ? "A próxima ainda não começou." : "Sigo para a próxima."}` });
+    if (falta) {
+      x.parada = falta.mes ? { parou: "mes", motivo: PAROU_MES } : { parou: "outro", motivo: falta.motivo };
+      return null;
+    }
+    tirarAvisos(ctx, ETAPA);
+    return instrucaoDaEtapa(t);
   }
 
   // ---------------------------------------------------------------- fim de uma execução
@@ -1500,7 +1878,7 @@ export class Conversa {
   private async interromper(x: Execucao, vivo: ReturnType<typeof textoAoVivo>) {
     const { t, ctx } = x;
     vivo.guardar();
-    if (x.pergunta) t.estado = "esperando_resposta";
+    if (x.pergunta) t.estado = estadoDaEspera(x.pergunta);
     else {
       t.estado = "parado";
       t.interrompido = true;
@@ -1520,8 +1898,10 @@ export class Conversa {
   private async encerrar(x: Execucao, fim: Fim, vivo: ReturnType<typeof textoAoVivo>) {
     const { t, ctx, signal } = x;
     if (fim.parou === "usuario" || fim.erro) vivo.guardar();
-    this.etapa(x, "entregar");
-    const { notas, ...conferido } = await this.conferencia
+    // no Máximo a etapa diz onde continuar
+    if (!ctx.regras?.plano) this.etapa(x, "entregar");
+    const semOk = !!ctx.regras?.plano && !t.plano?.aprovacao;
+    const { notas, ...conferido }: Conferido & { notas: string[] } = semOk ? { notas: [] } : await this.conferencia
       .fecharConferencias(t.foto, ctx, signal, { parado: fim.parou === "usuario", perguntou: !!x.pergunta, antesDoFim: !!fim.parou })
       .catch((): Conferido & { notas: string[] } => ({ notas: ["Não conferido: a conferência também falhou."] }));
     await x.hash;
@@ -1552,7 +1932,7 @@ export class Conversa {
     // depois de uma pergunta sem texto, o que sobra são os avisos do app, não uma fala do chefe
     const system = !!semResposta || (!!x.pergunta && !fim.resposta);
     // o recibo é do fim do trabalho: numa pergunta ele ainda não acabou. Com cartão, quem tem os botões é o cartão
-    const acoes = t.estado === "esperando_resposta" ? [] : this.acoes(t);
+    const acoes = t.estado === "esperando_resposta" || t.estado === "esperando_plano" ? [] : this.acoes(t);
     if (texto || t.recibo)
       this.h.mensagem({ id: (semResposta ? undefined : vivo.fechar()) ?? randomUUID(), from: "ai", ...(system ? { system: true } : {}), t: texto, trabalho: t.id, ...(t.recibo ? { recibo: t.recibo } : {}), ...(acoes.length ? { acoes } : {}) });
     this.mostrarContrato(x);
@@ -1563,7 +1943,7 @@ export class Conversa {
   private decidirEstado(x: Execucao, parou: Fim["parou"], patch: string | undefined, conferido: Conferido): CartaoConversa | undefined {
     const { t } = x;
     if (parou !== "usuario" && x.pergunta) {
-      t.estado = "esperando_resposta";
+      t.estado = estadoDaEspera(x.pergunta);
       return undefined;
     }
     delete t.cartao;
@@ -1581,7 +1961,16 @@ export class Conversa {
     const daConta = limitesBatidos(t, base);
     // a mesma falha repetida encerra as correções antes de a cota acabar
     const batidos = LIMITES_DO_CARTAO.filter((l) => (l === "correcoes" ? falhando && (x.mesmaFalha || daConta.includes(l)) : daConta.includes(l)));
-    if (!batidos.length) return undefined;
+    if (!batidos.length) {
+      const { marco } = andamentoDe(t);
+      if (!parou && t.plano?.aprovacao && (partesQueFaltam(t).length || t.plano.marcos.some((m) => m.n > marco))) {
+        // parado, e não encerrado: falta parte do que a pessoa aprovou, e ela pode mandar continuar
+        t.estado = "parado";
+        t.motivo = "o Chefe encerrou antes de terminar o plano";
+        t.recibo = this.recibo(x, patch, conferido);
+      }
+      return undefined;
+    }
     t.limite = batidos[0];
     // de novo, agora que se sabe o limite: é ele o motivo que o recibo dá
     t.recibo = this.recibo(x, patch, conferido);

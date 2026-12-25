@@ -115,6 +115,8 @@ export interface OpcoesDelegacao {
   encerrarCom?: Tool;
   /** reserva do mês já feita para ele (a do revisor, seção 5.6): usa esta em vez de abrir outra */
   reservaMes?: string;
+  /** é uma parte do plano do Máximo: quem conta as tentativas e as falhas dela é o condutor */
+  doPlano?: boolean;
 }
 
 export interface ResultadoDelegacao {
@@ -233,6 +235,8 @@ export interface TrabalhoSalvo {
   simplificar?: boolean;
   contrato?: Contrato;
   plano?: PlanoMaximo;
+  /** só no Máximo: onde o plano está, para reabrir o app no segundo marco não voltar ao primeiro */
+  andamento?: AndamentoDoPlano;
   revisoes: ResultadoRevisao[];
   ultracode?: EstadoUltracode;
   recibo?: Recibo;
@@ -314,6 +318,8 @@ export interface ItemContrato {
   id: string;                    // "C1"
   comportamento: string;
   prova: ProvaContrato;
+  /** no Máximo, o marco em que ele já funciona; ausente = desde o primeiro */
+  marco?: number;
   situacao?: SituacaoItem;
   detalhe?: string;
 }
@@ -359,6 +365,36 @@ export interface PlanoMaximo {
   estimativa: { usdDe: number; usdAte: number };               // calculada pelo app, não pelo modelo
   critica?: { achados: AchadoRevisao[]; respostas: RespostaAoAchado[]; semCritico?: string };
   aprovacao?: { em: number; marcados: string[]; nota?: string };
+}
+
+export interface MudouFora {
+  /** não existiam antes do trabalho: dá para apagar */
+  criados: string[];
+  mudados: string[];
+}
+
+export interface AndamentoDoPlano {
+  /** leitores já chamados em `entender` */
+  leitores: number;
+  /** uma recusa já pediu o motivo de cada especialista: da próxima vez o app completa */
+  pediuMotivos: boolean;
+  marco: number;
+  /** partes entregues com o teste delas passando */
+  prontas: string[];
+  /** quem já entregou em `desenhar` */
+  desenhos: string[];
+  /** uma linha por falha: id da parte, ou do especialista em `desenhar` */
+  falhas: string[];
+  /** mudou fora das pastas de plano antes do ok: o Chefe pode mexer nisto, para desfazer */
+  desfazer: MudouFora;
+  /** mudou fora antes do ok, e o usuário respondeu sobre isso: não segura mais o cartão */
+  aceitos: string[];
+  /** a pasta quando o plano começou, se já havia trabalho nela, ou quando o marco atual começou; ausente = `TrabalhoSalvo.foto` */
+  foto?: string;
+  /** quantas revisões vieram antes do marco atual */
+  revisoes: number;
+  /** o contrato do último cartão que o usuário viu e pediu para mudar */
+  contratoVisto?: Contrato;
 }
 
 // ---------------------------------------------------------------- capacidades de fora do núcleo
@@ -472,7 +508,17 @@ export interface McpDoChat {
   fechar(): Promise<void>;
 }
 
-export interface ItemUltracode { id: string; alvo: string; instrucao: string; estado: "falta" | "feito" | "falhou"; resultado?: string; motivo?: string; custoUsd?: number }
+export interface ItemUltracode {
+  id: string;
+  alvo: string;
+  instrucao: string;
+  estado: "falta" | "feito" | "falhou";
+  resultado?: string;
+  motivo?: string;
+  custoUsd?: number;
+  /** agentes já gastos com ele: é o que se compara com os 25 de cada ok, também depois de reabrir o app */
+  tentativas?: number;
+}
 
 export interface EstadoUltracode {
   criterio: string;              // o que é um item pronto

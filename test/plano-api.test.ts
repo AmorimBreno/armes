@@ -1,7 +1,7 @@
 /**
  * O cartão de plano do Máximo pela porta do app (T6.2 de docs/PLANO-IMPLEMENTACAO-NIVEIS.md): `marcados` e recado até
  * `Conversa.responder`, plano velho ou já respondido, e plano e ultracode em `GET /trabalhos/:tid`. O trabalho e o cartão são
- * postos à mão: quem os cria durante a execução é a T6.1.
+ * postos à mão, menos no último caso, que vai do pedido ao recibo no modo demo.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -53,14 +53,14 @@ const plano = (versao: number): PlanoMaximo => ({
   contrato: { versao, itens: [], fora: [], equipe: [] },
   marcos: [{ n: 1, titulo: "Vitrine", funciona: "a lista aparece" }],
   partes: [],
-  equipe: [pessoa("front-end", true), pessoa("banco", false)],
+  equipe: [pessoa("front-end", true), pessoa("banco-de-dados", false)],
   estimativa: { usdDe: 1, usdAte: 2 },
 });
 
 const trabalho = (pid: string, o: Partial<TrabalhoSalvo> = {}): TrabalhoSalvo => ({
   id: "t1", projeto: pid, versao: 1, mensagens: ["m1"], raiz: "n1", nivel: "maximo", soNesta: false, estado: "esperando_plano", etapa: "aprovar",
   contadores: { turnos: 1, delegacoes: 0, correcoes: 0, tempoAtivoMs: 0, custoUsd: 0.1, cotas: 1 },
-  ctx: { pedido: "uma loja", gravou: false, tocados: [], avisos: [] } as unknown as TrabalhoSalvo["ctx"],
+  ctx: { pedido: "uma loja", porTarefa: [], devolucoes: [], recusados: [], chamadosComArroba: [], escreveu: false, revisado: false, houveRevisao: false, dominios: [], avisos: [] },
   revisoes: [], plano: plano(1), criado: 1, atualizado: 1, ...o,
 });
 
@@ -78,12 +78,12 @@ function esperando(s: Awaited<ReturnType<typeof servidor>>, versao = 1, o: Parti
 test("aprovar leva marcados e recado à conversa; aprovar de novo dá 409", async (t) => {
   const s = await servidor(t);
   const { id, chegou } = esperando(s);
-  assert.equal((await s.responder(id, "Aprovar", { marcados: ["banco"], texto: "sem login" })).status, 200);
-  assert.deepEqual(chegou, [[id, ["Aprovar"], "sem login", { marcados: ["banco"] }]]);
+  assert.equal((await s.responder(id, "Aprovar", { marcados: ["banco-de-dados"], texto: "sem login" })).status, 200);
+  assert.deepEqual(chegou, [[id, ["Aprovar"], "sem login", { marcados: ["banco-de-dados"] }]]);
   const fechado = s.cartao(id);
   assert.equal(fechado.picked, "Aprovar");
   assert.equal(fechado.texto, "sem login");
-  assert.equal((await s.responder(id, "Aprovar", { marcados: ["banco"] })).status, 409);
+  assert.equal((await s.responder(id, "Aprovar", { marcados: ["banco-de-dados"] })).status, 409);
   assert.equal(chegou.length, 1);
 });
 
@@ -98,6 +98,7 @@ test("marcados com id que não está no plano, ou que não é lista, dá 400 e o
   assert.equal((s.cartao(id)).picked, null);
   // ninguém marcado vale: o Chefe faz tudo
   assert.equal((await s.responder(id, "Aprovar", { marcados: [] })).status, 200);
+  assert.equal(s.cartao(id).picked, "Aprovar");
 });
 
 test("aprovar versão antiga do plano dá 409, fecha o cartão velho e não chega à conversa", async (t) => {
@@ -153,4 +154,27 @@ test("GET do trabalho traz o plano e o ultracode, sem o contexto do laço", asyn
   assert.deepEqual(r.body.plano, plano(1));
   assert.deepEqual(r.body.ultracode, ultracode);
   assert.equal("ctx" in r.body, false);
+});
+
+test("fluxo de verdade: o Máximo propõe, o cartão chega ao chat, pedir mudança sem texto não o fecha, e aprovar leva ao recibo", async (t) => {
+  const s = await servidor(t);
+  const pronto = async () => {
+    for (const t0 = Date.now(); s.conv.estaOcupada; await new Promise((ok) => setTimeout(ok, 20))) if (Date.now() - t0 > 60_000) assert.fail("a conversa não terminou");
+  };
+  // pela conversa, e não por POST /messages: o nível ainda não pode ser escolhido
+  s.conv.enviar("crie a soma", { nivel: "maximo" });
+  await pronto();
+  const [esperando] = s.repo.listar(s.pid);
+  assert.equal(esperando.estado, "esperando_plano");
+  const id = esperando.cartao!.id;
+  assert.equal(s.cartao(id).plano?.versao, esperando.plano!.versao);
+  assert.equal((await s.responder(id, "Pedir mudança")).status, 200);
+  assert.equal(s.cartao(id).picked, null, "sem texto, o cartão continua aberto");
+  assert.equal((await s.responder(id, "Aprovar", { marcados: ["implementador"], texto: "sem firula" })).status, 200);
+  await pronto();
+  const ask = s.cartao(id);
+  assert.deepEqual([ask.picked, ask.texto, ask.plano?.aprovacao?.marcados, ask.plano?.aprovacao?.nota], ["Aprovar", "sem firula", ["implementador"], "sem firula"]);
+  const r = await s.call("GET", `/api/projects/${s.pid}/trabalhos/${esperando.id}`);
+  assert.deepEqual([r.body.estado, r.body.andamento?.prontas?.length], ["concluido", 2], JSON.stringify(r.body.recibo));
+  assert.equal((await s.responder(id, "Aprovar", { marcados: [] })).status, 409);
 });

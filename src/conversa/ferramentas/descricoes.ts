@@ -64,7 +64,7 @@ export const TOOL_GLOB = ferramenta("glob", "Acha arquivos pelo nome, como `src/
 export const TOOL_BASH = ferramenta(
   "bash",
   "Roda um comando na pasta do projeto (Git Bash no Windows). Para testes, build, git e o que as outras ferramentas não fazem; para ler, procurar e editar, " +
-    "prefira as ferramentas próprias, que o usuário acompanha melhor. O que não termina sozinho (servidor, watch) vai com `segundo_plano: true`, e você acompanha com `processo`. " +
+    "prefira as ferramentas próprias, que o usuário acompanha melhor. O que não termina sozinho (servidor, watch) vai com `segundo_plano: true` e devolve um id. Se `processo` está na sua lista, use-o para ver a saída e parar. " +
     "Rede, instalação de pacotes e comandos que apagam pedem permissão ao usuário.",
   { command: texto(), timeout_ms: inteiro("padrão 120000, máximo 600000"), segundo_plano: simNao("devolve um id na hora e deixa o comando rodando") },
   ["command"],
@@ -81,8 +81,8 @@ export const TOOL_PROCESSO = ferramenta(
 
 export const TOOL_CAPTURAR_TELA = ferramenta(
   "capturar_tela",
-  "Abre um endereço e devolve a imagem da tela e os erros do console. Use para ver o app rodando nesta máquina (suba o servidor antes, com `bash` em segundo plano) " +
-    "ou uma página pública. `passos` usa a tela antes da foto e só vale em endereço local; se um passo não achar o alvo, os seguintes não rodam.",
+  "Abre um endereço e devolve a imagem da tela e os erros do console. Use para ver o app rodando nesta máquina, com o servidor já no ar, " +
+    "ou uma página pública; site que não veio da pessoa nem de uma busca pede permissão a ela. `passos` usa a tela antes da foto e só vale em endereço local; se um passo não achar o alvo, os seguintes não rodam.",
   {
     url: texto("http://localhost:porta/... ou https://..."),
     tamanho: umDe(["desktop", "tablet", "celular"], "padrão: desktop"),
@@ -188,7 +188,7 @@ export const TOOL_ENTREGAR = ferramenta(
   "entregar",
   "Encerra o seu trabalho e devolve o resultado a quem pediu, que não viu o que você fez. Chame uma vez, no fim. O Armes descarta evidência que não bate com o que você fez.",
   {
-    estado: umDe(["ok", "parcial", "falhou"], "ok: tudo o que foi pedido está feito e conferido; parcial: falta parte; falhou: não deu"),
+    estado: umDe(["ok", "parcial", "falhou"], "ok: cada item do pronto quando está feito e conferido, mesmo com pergunta em aberto; parcial: falta fazer ou conferir algum, ou ele espera uma resposta; falhou: nada aproveitável"),
     resumo: texto("a resposta ou o que mudou, com caminhos, começando pelo que mais importa"),
     evidencias: lista(
       objeto({
@@ -219,8 +219,8 @@ export const TOOL_PEDIR_MCP = (servidores: { id: string; nome: string; descricao
 
 // ---------------------------------------------------------------- contrato, revisão e plano
 
-/** Item de `Contrato` (tipos.ts). `prova` é uma união lá; aqui, os campos dos três tipos juntos, e `lerContrato` confere. */
-const ITENS_DO_CONTRATO = lista(
+/** Item de `Contrato` (tipos.ts). `prova` é uma união lá; aqui, os campos dos três tipos juntos, e `lerContrato` confere. Marco só existe no plano. */
+const itensDoContrato = (o: { marco: boolean }) => lista(
   objeto(
     {
       id: texto("ao mudar o contrato, o id do item que continua, como C1; item novo vai sem id"),
@@ -235,6 +235,7 @@ const ITENS_DO_CONTRATO = lista(
         },
         ["tipo"],
       ),
+      ...(o.marco ? { marco: inteiro("o número do marco em que ele já funciona; o Armes prova o item no fim desse marco. Obrigatório com mais de um marco") } : {}),
     },
     ["comportamento", "prova"],
   ),
@@ -246,7 +247,7 @@ export const TOOL_CONTRATO = ferramenta(
   "Registra o que vai ficar pronto neste trabalho e como cada item será provado. O usuário vê, e o trabalho segue sem esperar. Quando o estado do Armes pedir contrato, registre antes da primeira gravação; " +
     "se o pedido mudar, mande a versão nova inteira. Para responder uma pergunta, não precisa.",
   {
-    itens: ITENS_DO_CONTRATO,
+    itens: itensDoContrato({ marco: false }),
     fora: lista(texto(), "o que fica de fora e o usuário poderia esperar"),
     equipe: lista(objeto({ agente: texto("id do especialista"), motivo: texto() }, ["agente", "motivo"]), "quem você pretende chamar; vazio se vai fazer sozinho"),
   },
@@ -277,7 +278,7 @@ export const TOOL_PROPOR_PLANO = ferramenta(
     "Se voltar com o que falta ou com achados, corrija e mande de novo inteiro. Custo e prazo, o Armes calcula.",
   {
     resumo: texto("o que será feito e o caminho escolhido, para quem não programa"),
-    contrato: objeto({ itens: ITENS_DO_CONTRATO, fora: lista(texto(), "o que fica de fora e o usuário poderia esperar") }, ["itens"]),
+    contrato: objeto({ itens: itensDoContrato({ marco: true }), fora: lista(texto(), "o que fica de fora e o usuário poderia esperar") }, ["itens"]),
     marcos: lista(objeto({ n: inteiro("1, 2 ou 3"), titulo: texto(), funciona: texto("o que já dá para usar quando ele termina") }, ["n", "titulo", "funciona"]), "de 1 a 3"),
     partes: lista(
       objeto(
@@ -319,15 +320,15 @@ export const TOOL_LISTA_DE_ITENS = ferramenta(
 /** Encerra o revisor chamado pelo app, no lugar de `entregar`. Os achados são `AchadoRevisao` sem `id` e `revisor`, que o app põe. */
 export const TOOL_RELATAR_REVISAO = ferramenta(
   "relatar_revisao",
-  "Encerra a revisão e entrega os achados, do mais grave ao menos grave. Chame uma vez, no fim. Só defeito que muda o resultado e que dá para reproduzir; estilo e gosto ficam fora. " +
+  "Encerra a revisão e entrega os achados, do mais grave ao menos grave. Chame uma vez, no fim. Todo defeito que ficou, também o menor e o incerto, com como reproduzir; estilo e gosto ficam fora. " +
     "Lista vazia é uma resposta válida.",
   {
     estado: umDe(["ok", "parcial", "falhou"], "ok: olhou tudo o que foi pedido, com ou sem achado; parcial: faltou parte; falhou: não deu para revisar"),
     achados: lista(
       objeto(
         {
-          gravidade: umDe(["grave", "importante", "menor"], "grave: perde dado, abre brecha, quebra o que foi pedido ou o que já funcionava; importante: falha num caso real; menor: o resto"),
-          confianca: umDe(["alta", "media", "baixa"], "alta: rodou ou seguiu o caminho inteiro; baixa: suspeita"),
+          gravidade: umDe(["grave", "importante", "menor"], "a escala das suas regras; na dúvida, a menor"),
+          confianca: umDe(["alta", "media", "baixa"], "alta: rodou ou seguiu o caminho inteiro; media: leu a causa e não rodou; baixa: suspeita"),
           arquivo: texto(),
           linha: inteiro(),
           problema: texto("o que está errado e o efeito para quem usa"),

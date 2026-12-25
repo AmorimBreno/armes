@@ -2,7 +2,8 @@ import { emDolares } from "../core/dinheiro.js";
 import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
-import { itensDoRecibo } from "./contrato.js";
+import { andamentoDe, antesDoOk, foraDoPlano, mudouForaDoPlano, partesQueFaltam } from "./condutor.js";
+import { itensDoRecibo, marcoQueVale } from "./contrato.js";
 import { TABELA_NIVEIS } from "./niveis.js";
 import { faltaResponder, gravesAbertos, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, nomesDosTestes, SEM_TESTES, soTextoEstiloDocs, tocaTela, type AreaSensivel, type FalhaDeTeste } from "./sinais.js";
@@ -188,11 +189,44 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   return itens;
 }
 
+/** Parou antes do ok do plano: nada foi construído, e nada foi conferido. Pergunta simples sai sem itens. */
+function itensSemOk(e: EntradaDoRecibo): ItemRecibo[] {
+  const t = e.trabalho;
+  const mudou = mudouForaDoPlano(e.patch ?? "", andamentoDe(t).aceitos);
+  return [
+    ...itensDoPortao(e),
+    ...(mudou ? [{ texto: "Arquivos do projeto mudaram antes do seu ok", situacao: "não concluído", detalhe: `Nada disso foi conferido: ${algunsDe([...mudou.criados, ...mudou.mudados], 5)}.` } satisfies ItemRecibo] : []),
+    ...(t.etapa !== "entender" ? [{ texto: "O plano não chegou ao seu ok", situacao: "não concluído", detalhe: "Nada foi construído." } satisfies ItemRecibo] : []),
+  ];
+}
+
+/** O que o plano aprovado prometia e não ficou pronto, e o que mudou sem estar nele. */
+function itensDoPlano(e: EntradaDoRecibo): ItemRecibo[] {
+  const t = e.trabalho;
+  if (!t.plano?.aprovacao) return [];
+  const { marco } = andamentoDe(t);
+  const faltam = partesQueFaltam(t);
+  // quem pediu para terminar mais simples já sabe que ficou parte de fora
+  const situacao = t.simplificar ? "não conferido" : "não concluído";
+  const fora = foraDoPlano(t, arquivosDoDiff(e.patch ?? ""));
+  return [
+    ...t.plano.marcos.flatMap((m): ItemRecibo[] =>
+      m.n > marco
+        ? [{ texto: `A etapa ${m.n} do plano não começou: ${umaLinha(m.titulo, 160)}`, situacao }]
+        : m.n === marco && faltam.length
+          ? [{ texto: `A etapa ${m.n} do plano não ficou pronta: ${umaLinha(m.titulo, 160)}`, situacao, detalhe: `Falta entregar: ${algunsDe(faltam.map((p) => umaLinha(p.titulo, 80)), 4)}.` }]
+          : [],
+    ),
+    ...(fora.length ? [{ texto: `${fora.length === 1 ? "Mudou um arquivo que não estava" : `Mudaram ${fora.length} arquivos que não estavam`} no plano`, situacao: "não conferido", detalhe: `Passou pelas mesmas conferências, mas você não tinha visto: ${algunsDe(fora, 5)}.` } satisfies ItemRecibo] : []),
+  ];
+}
+
 /** Só o que mudou na pasta e o que foi combinado têm o que conferir: resposta a uma pergunta sai com o recibo sem itens. */
 function itensDaMudanca(e: EntradaDoRecibo): ItemRecibo[] {
   const t = e.trabalho;
   const patch = e.patch;
-  const combinado = t.contrato ? itensDoRecibo(t.contrato) : [];
+  if (TABELA_NIVEIS[t.nivel].plano && antesDoOk(t) && !t.contrato) return itensSemOk(e);
+  const combinado = [...(t.contrato ? itensDoRecibo(t.contrato, marcoQueVale(t)) : []), ...itensDoPlano(e)];
   if (patch === undefined ? !t.ctx.escreveu : !patch.trim()) return combinado.length ? [{ texto: "Nenhum arquivo mudou neste trabalho", situacao: "não conferido" }, ...combinado] : [];
   const soTexto = soTextoEstiloDocs(patch ?? "");
   const semContrato: ItemRecibo[] = TABELA_NIVEIS[t.nivel].contrato && !t.contrato ? [{ texto: "O que foi combinado não ficou escrito", situacao: "não conferido", detalhe: "O Chefe não registrou o contrato, então não dá para dizer, item por item, o que ficou pronto." }] : [];

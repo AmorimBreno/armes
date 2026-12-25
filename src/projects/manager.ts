@@ -850,7 +850,7 @@ export class ProjectManager {
     if (!existsSync(join(dir, "AGENTS.md")) && !existsSync(join(dir, "CLAUDE.md"))) {
       writeFileSync(
         join(dir, "AGENTS.md"),
-        `# ${name}\n\n- Planos e especificações do projeto vivem em \`plano/\`.\n- Decisões e suposições ativas estão registradas no painel Decisões do Armes.\n${designSystemCompartilhado ? "- Este projeto é multiplataforma e compartilha um único Design System.\n" : ""}`,
+        `# ${name}\n\n${modo === "conversa" ? "- Planos e especificações, quando existem, ficam em \`plano/\`.\n" : "- Planos e especificações do projeto vivem em \`plano/\`.\n- Decisões e suposições ativas estão registradas no painel Decisões do Armes.\n"}${designSystemCompartilhado ? "- Este projeto é multiplataforma e compartilha um único Design System.\n" : ""}`,
         "utf8",
       );
     }

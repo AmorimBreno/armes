@@ -302,7 +302,7 @@ test("a lista de ferramentas do Chefe é a mesma do Baixo ao Extra, com o contra
   const { nomes, c } = await lista("alto");
   for (const n of ["capturar_tela", "web_buscar", "web_ler", "delegar", "contrato", "responder_revisao"]) assert.ok(nomes.includes(n), n);
   // sem catálogo de servidores não há `pedir_mcp` entre elas
-  assert.deepEqual(nomes.slice(nomes.indexOf("delegar")), ["delegar", "contrato", "responder_revisao"]);
+  assert.deepEqual(nomes.slice(nomes.indexOf("delegar")), ["delegar", "contrato", "responder_revisao", "propor_plano"]);
   for (const n of ["baixo", "medio", "extra"] as const) assert.deepEqual((await lista(n)).nomes, nomes, n);
   assert.deepEqual(c.t().ctx.dominios, ["exemplo.com.br"], "o endereço que a pessoa escreveu já está liberado");
 });

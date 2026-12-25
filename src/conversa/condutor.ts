@@ -2,7 +2,7 @@ import { matchWritePath } from "../agent/permissions.js";
 import { estimarAgente, type PrecoPorMilhao } from "../core/conta-mes.js";
 import { parseDiffUnificado } from "../core/loop/escopo.js";
 import { bashSoLe } from "./conferencia.js";
-import { lerContrato } from "./contrato.js";
+import { jaVale, lerContrato } from "./contrato.js";
 import { areasSeCruzam } from "./delegacao.js";
 import { dentroDasAreas, saiDaPasta } from "./especialistas.js";
 import { TABELA_NIVEIS, TETOS } from "./niveis.js";
@@ -10,10 +10,12 @@ import {
   clip,
   GRUPOS,
   type AchadoRevisao,
+  type AndamentoDoPlano,
   type Contrato,
   type EspecialistaNoPlano,
   type EtapaTrabalho,
   type GrupoEspecialista,
+  type MudouFora,
   type PartePlano,
   type PlanoMaximo,
   type RespostaAoAchado,
@@ -47,46 +49,14 @@ export interface EspecialistaInstalado {
   indisponivel?: string;
 }
 
-/**
- * Onde o plano está. Falta em `TrabalhoSalvo` (contrato fechado): vai no mesmo JSON, como campo a mais. Sem ele, reabrir o app
- * no segundo marco voltaria ao primeiro.
- */
-export interface AndamentoDoPlano {
-  /** leitores já chamados em `entender` */
-  leitores: number;
-  /** uma recusa já pediu o motivo de cada especialista: da próxima vez o app completa */
-  pediuMotivos: boolean;
-  marco: number;
-  /** partes entregues com o teste delas passando */
-  prontas: string[];
-  /** quem já entregou em `desenhar` */
-  desenhos: string[];
-  /** uma linha por falha: id da parte, ou do especialista em `desenhar` */
-  falhas: string[];
-  /** mudou fora das pastas de plano antes do ok: o Chefe pode mexer nisto, para desfazer */
-  desfazer: MudouFora;
-  /** o contrato do último cartão que o usuário viu e pediu para mudar */
-  contratoVisto?: Contrato;
-}
-
-export interface MudouFora {
-  /** não existiam antes do trabalho: dá para apagar */
-  criados: string[];
-  mudados: string[];
-}
-
-export interface TrabalhoMaximo extends TrabalhoSalvo {
-  andamento?: AndamentoDoPlano;
-}
-
 export type Permissao = { ok: true } | { ok: false; motivo: string };
-export type Passo = { ok: true; trabalho: TrabalhoMaximo } | { ok: false; erro: string };
+export type Passo = { ok: true; trabalho: TrabalhoSalvo } | { ok: false; erro: string };
 
 const PODE: Permissao = { ok: true };
 const nao = (motivo: string): Permissao => ({ ok: false, motivo });
 
-export function andamentoDe(t: TrabalhoMaximo): AndamentoDoPlano {
-  return { leitores: 0, pediuMotivos: false, marco: 1, prontas: [], desenhos: [], falhas: [], desfazer: { criados: [], mudados: [] }, ...t.andamento };
+export function andamentoDe(t: TrabalhoSalvo): AndamentoDoPlano {
+  return { leitores: 0, pediuMotivos: false, marco: 1, prontas: [], desenhos: [], falhas: [], desfazer: { criados: [], mudados: [] }, aceitos: [], revisoes: 0, ...t.andamento };
 }
 
 /** O usuário ainda não aprovou o plano? Aqui nenhum código é gravado, e "Terminar mais simples" equivale a Parar. */
@@ -168,6 +138,13 @@ export function validarPlano(plano: PlanoLido, especialistas: readonly Especiali
   const instalado = (id: string) => especialistas.find((e) => e.id === id);
   if (!plano.resumo) faltou.push("resumo");
   if ("faltou" in plano.contrato) faltou.push(...plano.contrato.faltou.map((f) => `contrato: ${f}`));
+  else {
+    const { itens } = plano.contrato;
+    // o que já vinha de antes do plano, com situação ou nota, vale desde o primeiro marco
+    const semMarco = marcos.length > 1 ? itens.filter((i) => !i.marco && !i.situacao && !i.detalhe) : [];
+    if (semMarco.length) faltou.push(`contrato: diga em que marco funciona cada item (falta em ${semMarco.map((i) => `“${clip(i.comportamento, 60)}”`).join(", ")})`);
+    for (const i of itens) if (i.marco && !marcos.some((m) => m.n === i.marco)) faltou.push(`contrato: “${clip(i.comportamento, 60)}” é do marco ${i.marco}, que não existe`);
+  }
 
   if (!marcos.length || marcos.length > MAX_MARCOS) faltou.push(`marcos: de 1 a ${MAX_MARCOS} (${marcos.length === 1 ? "veio 1" : `vieram ${marcos.length}`})`);
   if (marcos.some((m, i) => m.n !== i + 1)) faltou.push(`marcos: numere em ordem a partir de 1 (vieram ${marcos.map((m) => m.n).join(", ")})`);
@@ -278,7 +255,7 @@ export function estimarPlano(plano: Pick<PlanoMaximo, "contrato" | "marcos" | "p
  * A chamada `propor_plano` inteira: lê, confere, completa a equipe se for a segunda vez, estima e avança a etapa. `texto` é a
  * resposta ao Chefe. O trabalho volta sempre, também na recusa, porque ela precisa ser lembrada: salve-o.
  */
-export function proporPlano(t: TrabalhoMaximo, args: Record<string, unknown>, o: { especialistas: readonly EspecialistaInstalado[]; custo: CustoDoAgente }): { ok: boolean; trabalho: TrabalhoMaximo; texto: string } {
+export function proporPlano(t: TrabalhoSalvo, args: Record<string, unknown>, o: { especialistas: readonly EspecialistaInstalado[]; custo: CustoDoAgente }): { ok: boolean; trabalho: TrabalhoSalvo; texto: string } {
   const { contratoVisto } = andamentoDe(t);
   const lido = lerPlano(args, contratoJaVisto(t), { aPedido: !!contratoVisto });
   const { faltou, semMotivo } = validarPlano(lido, o.especialistas);
@@ -303,7 +280,7 @@ export function proporPlano(t: TrabalhoMaximo, args: Record<string, unknown>, o:
  * O contrato contra o qual um plano novo é comparado: o do cartão que o usuário pediu para mudar ou, se o trabalho subiu do
  * Extra, o que já valia, com o que falhou nele. Rascunho que o usuário não viu não conta: tirar um item dali não é voltar atrás.
  */
-const contratoJaVisto = (t: TrabalhoMaximo): Contrato | undefined => andamentoDe(t).contratoVisto ?? t.contrato;
+const contratoJaVisto = (t: TrabalhoSalvo): Contrato | undefined => andamentoDe(t).contratoVisto ?? t.contrato;
 
 const emContrato = (equipe: readonly EspecialistaNoPlano[]): Contrato["equipe"] => equipe.filter((e) => e.marcado).map((e) => ({ agente: e.id, motivo: e.motivo }));
 
@@ -367,14 +344,15 @@ const temParte = (t: TrabalhoSalvo, id: string) => !!t.plano?.partes.some((p) =>
 const desenhistas = (t: TrabalhoSalvo) => (t.plano?.equipe ?? []).filter((e) => e.marcado && e.grupo === "planejar" && !temParte(t, e.id));
 const falhasDe = (a: AndamentoDoPlano, id: string) => a.falhas.filter((x) => x === id).length;
 /** depois de duas falhas o especialista está desligado na conversa: esperar por ele prenderia o trabalho */
-const desenhosQueFaltam = (t: TrabalhoSalvo, a: AndamentoDoPlano) => desenhistas(t).filter((e) => !a.desenhos.includes(e.id) && falhasDe(a, e.id) < TETOS.falhasParaDesligar);
-const partesQueFaltam = (t: TrabalhoSalvo, a: AndamentoDoPlano) => (t.plano?.partes ?? []).filter((p) => p.marco === a.marco && !a.prontas.includes(p.id));
+export const desenhosQueFaltam = (t: TrabalhoSalvo, a = andamentoDe(t)): EspecialistaNoPlano[] => desenhistas(t).filter((e) => !a.desenhos.includes(e.id) && falhasDe(a, e.id) < TETOS.falhasParaDesligar);
+/** as do marco atual */
+export const partesQueFaltam = (t: TrabalhoSalvo, a = andamentoDe(t)): PartePlano[] => (t.plano?.partes ?? []).filter((p) => p.marco === a.marco && !a.prontas.includes(p.id));
 
 /**
  * O trabalho depois do evento, já na etapa seguinte, ou por que o evento não cabe agora. A aprovação é `aplicarAprovacao`.
  * Entrar em `aprovar` ainda não é abrir o cartão: antes, passe o diff por `mudouForaDoPlano`.
  */
-export function proximaEtapa(t: TrabalhoMaximo, ev: EventoDoPlano): Passo {
+export function proximaEtapa(t: TrabalhoSalvo, ev: EventoDoPlano): Passo {
   const cabe = CABE[ev.tipo];
   const erro = (e: string): Passo => ({ ok: false, erro: e });
   if (!cabe.em.includes(t.etapa)) return erro(`${cabe.nome} não cabe na etapa ${t.etapa}`);
@@ -437,11 +415,14 @@ export function proximaEtapa(t: TrabalhoMaximo, ev: EventoDoPlano): Passo {
     case "marco-entregue":
       if (t.simplificar) return erro("o usuário pediu para terminar mais simples: nenhum marco novo");
       if (!t.plano?.marcos.some((m) => m.n === a.marco + 1)) return erro("este era o último marco");
-      return vai("construir", { marco: a.marco + 1 });
+      return vai("construir", { marco: a.marco + 1, revisoes: t.revisoes.length });
     case "encerrou": {
       if (t.simplificar) return vai(t.etapa === "corrigir" ? "entregar" : "conferir");
       if (t.etapa === "desenhar") return erro(`falta a entrega de ${desenhosQueFaltam(t, a).map((e) => e.id).join(", ")}`);
-      if (t.etapa === "construir") return erro(`falta entregar ${partesQueFaltam(t, a).map((p) => p.id).join(", ")}, com o teste de cada uma passando`);
+      if (t.etapa === "construir") {
+        const faltam = partesQueFaltam(t, a).map((p) => p.id);
+        return faltam.length ? erro(`falta entregar ${faltam.join(", ")}, com o teste de cada uma passando`) : vai("conferir");
+      }
       return erro("a correção ainda não foi conferida");
     }
   }
@@ -451,7 +432,7 @@ export function proximaEtapa(t: TrabalhoMaximo, ev: EventoDoPlano): Passo {
  * O usuário aprovou o plano com estes especialistas marcados. Quem é autor e foi desmarcado passa a parte ao Chefe. Só vale uma
  * vez: depois dela a etapa é outra, e a segunda chamada é recusada. `agora` vai na aprovação.
  */
-export function aplicarAprovacao(t: TrabalhoMaximo, marcados: readonly string[], nota: string | undefined, o: { especialistas: readonly EspecialistaInstalado[]; agora: number }): Passo {
+export function aplicarAprovacao(t: TrabalhoSalvo, marcados: readonly string[], nota: string | undefined, o: { especialistas: readonly EspecialistaInstalado[]; agora: number }): Passo {
   if (t.etapa !== "aprovar" || !t.plano) return { ok: false, erro: "não há plano esperando aprovação" };
   const ids = [...new Set(marcados)];
   const estranhos = ids.filter((id) => !t.plano!.equipe.some((e) => e.id === id));
@@ -471,7 +452,8 @@ export function aplicarAprovacao(t: TrabalhoMaximo, marcados: readonly string[],
     partes: t.plano.partes.map((p) => (ids.includes(p.autor) ? p : { ...p, autor: CHEFE })),
     aprovacao: { em: o.agora, marcados: ids, ...(nota?.trim() ? { nota: nota.trim() } : {}) },
   };
-  const novo: TrabalhoMaximo = { ...t, plano, contrato, andamento: { ...andamentoDe(t), marco: 1, prontas: [], desenhos: [], falhas: [] } };
+  const { foto: _, ...a } = andamentoDe(t);
+  const novo: TrabalhoSalvo = { ...t, plano, contrato, andamento: { ...a, marco: 1, prontas: [], desenhos: [], falhas: [], revisoes: t.revisoes.length } };
   return { ok: true, trabalho: { ...novo, etapa: desenhistas(novo).length ? "desenhar" : "construir" } };
 }
 
@@ -479,11 +461,11 @@ export function aplicarAprovacao(t: TrabalhoMaximo, marcados: readonly string[],
 
 /**
  * O que o diff mostra fora das pastas de plano, ou `undefined` se nada. É a última porta antes do cartão: o que passou por um
- * `bash` mal lido aparece aqui.
+ * `bash` mal lido aparece aqui. `aceitos`: mudanças de que o usuário já sabe.
  */
-export function mudouForaDoPlano(patch: string): MudouFora | undefined {
+export function mudouForaDoPlano(patch: string, aceitos: readonly string[] = []): MudouFora | undefined {
   const r: MudouFora = { criados: [], mudados: [] };
-  const fora = (c: string | undefined): c is string => c !== undefined && !matchWritePath(c, PASTAS_DE_PLANO);
+  const fora = (c: string | undefined): c is string => c !== undefined && !matchWritePath(c, PASTAS_DE_PLANO) && !aceitos.includes(c);
   for (const f of parseDiffUnificado(patch)) {
     const renomeado = !!f.caminhoAntigo && !!f.caminhoNovo && f.caminhoAntigo !== f.caminhoNovo;
     if (fora(f.caminho)) (f.adicionado || renomeado ? r.criados : r.mudados).push(f.caminho || "(arquivo que não deu para identificar)");
@@ -492,11 +474,21 @@ export function mudouForaDoPlano(patch: string): MudouFora | undefined {
   return r.criados.length + r.mudados.length ? r : undefined;
 }
 
+/** `src/api` pode ser um arquivo ou a pasta: vale para os dois. */
+export const areasDasPartes = (partes: readonly PartePlano[]) => [...new Set(partes.flatMap((p) => p.arquivos))].flatMap((x) => (x.endsWith("*") ? [x] : [x, `${x}/**`]));
+
+/** Destes arquivos, os que o plano aprovado não citava. Antes do ok, nenhum. */
+export function foraDoPlano(t: Pick<TrabalhoSalvo, "plano">, arquivos: readonly string[]): string[] {
+  if (!t.plano?.aprovacao) return [];
+  const areas = [...areasDasPartes(t.plano.partes), ...PASTAS_DE_PLANO];
+  return arquivos.filter((a) => !matchWritePath(a, areas));
+}
+
 /**
  * Onde `quem` ("chefe" ou id do especialista) pode gravar agora. `["**"]` = sem corte do plano, valem as áreas dele. Serve de
  * `grava_em` de quem é chamado.
  */
-export function areasPara(t: TrabalhoMaximo, quem: string = CHEFE): readonly string[] {
+export function areasPara(t: TrabalhoSalvo, quem: string = CHEFE): readonly string[] {
   const a = andamentoDe(t);
   const desfazer = [...a.desfazer.criados, ...a.desfazer.mudados];
   switch (t.etapa) {
@@ -515,9 +507,7 @@ export function areasPara(t: TrabalhoMaximo, quem: string = CHEFE): readonly str
       const partes = (t.plano?.partes ?? []).filter((p) => p.marco <= a.marco);
       const dele = partes.filter((p) => p.autor === quem && (p.marco === a.marco || t.etapa === "corrigir"));
       // o Chefe junta as partes, e quem foi marcado sem parte ajuda nelas
-      const areas = [...new Set((quem === CHEFE || !dele.length ? partes : dele).flatMap((p) => p.arquivos))];
-      // `src/api` pode ser um arquivo ou a pasta: vale para os dois
-      const comPastas = areas.flatMap((x) => (x.endsWith("*") ? [x] : [x, `${x}/**`]));
+      const comPastas = areasDasPartes(quem === CHEFE || !dele.length ? partes : dele);
       return quem === CHEFE ? [...comPastas, ...PASTAS_DE_PLANO] : comPastas;
     }
     default:
@@ -533,18 +523,22 @@ const POR_QUE_NAO_GRAVA: Partial<Record<EtapaTrabalho, string>> = {
 };
 
 /** `caminho` é relativo à pasta do projeto. */
-export function podeGravar(t: TrabalhoMaximo, caminhoDoArquivo: string, quem: string = CHEFE): Permissao {
+export function podeGravar(t: TrabalhoSalvo, caminhoDoArquivo: string, quem: string = CHEFE): Permissao {
   const areas = areasPara(t, quem);
   if (!saiDaPasta(caminhoDoArquivo) && matchWritePath(caminhoDoArquivo, areas)) return PODE;
   const porque = POR_QUE_NAO_GRAVA[t.etapa];
   if (porque && !(t.etapa === "entender" && quem !== CHEFE)) return nao(porque);
   if (antesDoOk(t)) return nao(`antes do ok do usuário, só se grava em ${PASTAS_DE_PLANO.join(", ")}`);
   if (t.etapa === "desenhar") return nao(`nesta etapa quem desenha trabalha, e você só grava em ${PASTAS_DE_PLANO.join(", ")}`);
-  return nao(`\`${caminhoDoArquivo}\` não está no plano aprovado, que grava em ${areas.join(", ")}. Se ele fizer falta, termine o que cabe no plano e conte ao usuário o que ficou`);
+  const depois = t.plano?.partes.find((p) => p.marco > andamentoDe(t).marco && matchWritePath(caminhoDoArquivo, areasDasPartes([p])));
+  if (depois) return nao(`\`${caminhoDoArquivo}\` é da parte ${depois.id}, do marco ${depois.marco}, que ainda não abriu`);
+  // o plano esquece arquivos, e quem junta as partes precisa deles: o recibo conta quais foram
+  if (quem === CHEFE && !saiDaPasta(caminhoDoArquivo)) return PODE;
+  return nao(`\`${caminhoDoArquivo}\` não está no plano aprovado, que grava em ${areas.join(", ")}. Se ele fizer falta, termine o que cabe no plano e conte em \`pendente\` o que ficou`);
 }
 
 /** Comando de `bash`, de qualquer agente. Antes do ok, só o que reconhecidamente lê. */
-export function podeRodar(t: TrabalhoMaximo, comando: string): Permissao {
+export function podeRodar(t: TrabalhoSalvo, comando: string): Permissao {
   if (!antesDoOk(t) || bashSoLe(comando) || apagaCriado(comando, andamentoDe(t).desfazer.criados)) return PODE;
   return nao("antes do ok do usuário, o bash só roda comando que lê (ls, cat, grep, git log e parecidos)");
 }
@@ -558,7 +552,7 @@ function apagaCriado(comando: string, criados: readonly string[]): boolean {
 }
 
 /** O Chefe (ou um `@` do usuário) pode chamar este especialista nesta etapa? O nível e as cotas são conferidos à parte. */
-export function podeDelegar(t: TrabalhoMaximo, e: EspecialistaInstalado): Permissao {
+export function podeDelegar(t: TrabalhoSalvo, e: EspecialistaInstalado): Permissao {
   if (t.etapa === "fazer") return PODE;
   if (e.indisponivel) return nao(`${e.nome} está indisponível: ${e.indisponivel}`);
   if (t.simplificar) return nao("o usuário pediu para terminar mais simples: nenhuma delegação nova");
@@ -582,6 +576,40 @@ export function podeDelegar(t: TrabalhoMaximo, e: EspecialistaInstalado): Permis
       return nao(POR_QUE_NAO_GRAVA[t.etapa] ?? "não cabe nesta etapa");
   }
   return marcado ? PODE : nao(`o usuário não marcou ${e.nome} no plano; faça você mesmo`);
+}
+
+/** O que estas áreas e as do especialista têm em comum. Nada em comum = `undefined`, e valem as dele. */
+function emComum(areas: readonly string[], escrita: readonly string[]): string[] | undefined {
+  const r = [...new Set([...areas.filter((a) => dentroDasAreas(a, escrita)), ...escrita.filter((e) => dentroDasAreas(e, areas))])];
+  return r.length ? r : undefined;
+}
+
+/**
+ * O que um pedido a este especialista é, depois do ok: as partes que ele vai entregar (nenhuma = ajuda), onde ele grava e se é a
+ * vez do modelo pesado. O Chefe diz a parte pelo id; com uma só dele faltando, não precisa.
+ */
+export function pedidoDeParte(t: TrabalhoSalvo, e: EspecialistaInstalado, tarefa: string): { partes: PartePlano[]; gravaEm?: string[]; reforco: boolean } | { erro: string } {
+  const a = andamentoDe(t);
+  const ajuda = () => {
+    const gravaEm = e.escrita.length ? emComum(areasPara(t, e.id), e.escrita) : undefined;
+    return { partes: [], ...(gravaEm ? { gravaEm } : {}), reforco: false };
+  };
+  if (t.etapa !== "construir") return ajuda();
+  const citadas = [...new Set([...tarefa.matchAll(/\bP\d{1,3}\b/gi)].map((m) => m[0].toUpperCase()))];
+  const depois = t.plano?.partes.find((p) => p.autor === e.id && p.marco > a.marco && citadas.includes(p.id));
+  if (depois) return { erro: `${depois.id} é do marco ${depois.marco}, e este é o marco ${a.marco}` };
+  const dele = partesQueFaltam(t, a).filter((p) => p.autor === e.id);
+  if (!dele.length) return ajuda();
+  const ditas = dele.filter((p) => citadas.includes(p.id));
+  const partes = ditas.length ? ditas : dele.length === 1 ? dele : [];
+  if (!partes.length) return { erro: `diga em \`tarefa\` o id da parte: ${dele.map((p) => p.id).join(" ou ")}` };
+  for (const p of partes) {
+    if (quemFaz(t, p).tentativa === "chefe-assume") return { erro: `${p.id} já falhou três vezes: agora faça você mesmo` };
+    const falta = p.depende.filter((d) => !a.prontas.includes(d) && !partes.some((x) => x.id === d));
+    if (falta.length) return { erro: `${p.id} depende de ${falta.join(" e ")}, que ainda não ${falta.length > 1 ? "estão prontas" : "está pronta"}. Se for sua, grave, rode o teste dela e peça de novo` };
+  }
+  const gravaEm = emComum(areasDasPartes(partes), e.escrita);
+  return { partes, ...(gravaEm ? { gravaEm } : {}), reforco: partes.some((p) => quemFaz(t, p).tentativa === "reforco") };
 }
 
 // ---------------------------------------------------------------- partes
@@ -613,7 +641,7 @@ export function ondasDePartes(plano: Pick<PlanoMaximo, "partes">, marco: number,
  * Quem faz a parte agora, pelo que já falhou: o autor, o autor de novo com o que falhou, o autor uma vez no nível `pesado`, e
  * por fim o Chefe.
  */
-export function quemFaz(t: TrabalhoMaximo, p: PartePlano): { agente: string; tentativa: "primeira" | "correcao" | "reforco" | "chefe-assume" } {
+export function quemFaz(t: TrabalhoSalvo, p: PartePlano): { agente: string; tentativa: "primeira" | "correcao" | "reforco" | "chefe-assume" } {
   const n = falhasDe(andamentoDe(t), p.id);
   if (p.autor === CHEFE || n < 3) return { agente: p.autor, tentativa: n === 0 ? "primeira" : n === 1 || p.autor === CHEFE ? "correcao" : "reforco" };
   return { agente: CHEFE, tentativa: "chefe-assume" };
@@ -623,19 +651,19 @@ export function quemFaz(t: TrabalhoMaximo, p: PartePlano): { agente: string; ten
 
 const TENTATIVA = { primeira: "", correcao: "já falhou uma vez: corrija com o que a falha mostrou", reforco: "falhou duas vezes: mesmo pedido, agora no modelo pesado", "chefe-assume": "falhou três vezes: agora é sua" };
 
-function linhaDaParte(t: TrabalhoMaximo, p: PartePlano): string {
+function linhaDaParte(t: TrabalhoSalvo, p: PartePlano): string {
   const { agente, tentativa } = quemFaz(t, p);
   return [`${p.id} ${p.titulo}`, `quem: ${agente === CHEFE ? "você" : agente}`, `grava em: ${p.arquivos.join(", ")}`, `teste: ${p.teste}`, p.interface ? `interface: ${p.interface}` : "", TENTATIVA[tentativa]].filter(Boolean).join(" | ");
 }
 
 /** O texto do app ao Chefe na entrada de uma etapa e ao retomar nela: sai só do trabalho salvo. Vazio na etapa `fazer`. */
-export function instrucaoDaEtapa(t: TrabalhoMaximo): string {
+export function instrucaoDaEtapa(t: TrabalhoSalvo): string {
   const a = andamentoDe(t);
   const linhas = dizer(t, a);
   return linhas.length ? `[Armes, etapa: ${t.etapa}]\n${linhas.join("\n")}` : "";
 }
 
-function dizer(t: TrabalhoMaximo, a: AndamentoDoPlano): string[] {
+function dizer(t: TrabalhoSalvo, a: AndamentoDoPlano): string[] {
   const p = t.plano;
   const pastas = PASTAS_DE_PLANO.join(", ");
   if (t.simplificar && (t.etapa === "desenhar" || t.etapa === "corrigir")) return ["O usuário pediu para terminar mais simples. Não chame mais ninguém nem comece nada: encerre com o que está pronto."];
@@ -685,15 +713,18 @@ function dizer(t: TrabalhoMaximo, a: AndamentoDoPlano): string[] {
       ];
     case "construir": {
       const m = p?.marcos.find((x) => x.n === a.marco);
+      const itens = t.contrato?.itens.filter((i) => jaVale(i, a.marco)).map((i) => i.id) ?? [];
+      const abre = [`Marco ${a.marco} de ${p?.marcos.length ?? 1}: ${m?.titulo ?? ""}. No fim dele, funciona: ${m?.funciona ?? ""}`, ...(itens.length ? [`Itens do contrato que já têm de valer no fim dele: ${itens.join(", ")}`] : [])];
+      if (!partesQueFaltam(t, a).length) return [...abre, "Todas as partes foram entregues. Junte o que falta juntar, rode o conjunto e encerre: o Armes confere em seguida."];
       return [
-        `Marco ${a.marco} de ${p?.marcos.length ?? 1}: ${m?.titulo ?? ""}. No fim dele, funciona: ${m?.funciona ?? ""}`,
+        ...abre,
         ...(t.simplificar
           ? ["O usuário pediu para terminar mais simples: feche o que está no meio, sozinho, e não comece parte nova. Faltam:"]
           : ["Partes que faltam, na ordem. As da mesma onda podem ir juntas; a seguinte espera."]),
         ...ondasDePartes({ partes: p?.partes ?? [] }, a.marco, a.prontas).flatMap((o, i) => [`Onda ${i + 1}:`, ...o.map((x) => `- ${linhaDaParte(t, x)}`)]),
         ...ajudantes(t),
         ...notaDoUsuario(p),
-        "Uma parte só está pronta com o teste dela passando. Grave só nas áreas das partes e chame só quem o usuário marcou.",
+        "Ao delegar, diga em `tarefa` o id da parte. Ela só está pronta com o teste dela passando. As suas, faça e confira você. Arquivo que o plano não citou você pode gravar se fizer falta, e o recibo conta ao usuário. Chame só quem ele marcou.",
       ];
     }
     case "conferir":
@@ -711,7 +742,7 @@ function dizer(t: TrabalhoMaximo, a: AndamentoDoPlano): string[] {
 const notaDoUsuario = (p: PlanoMaximo | undefined) => (p?.aprovacao?.nota ? [`Recado do usuário ao aprovar: ${p.aprovacao.nota}`] : []);
 
 /** Marcados que não têm parte nem desenham: o Chefe decide o momento e detalha o pedido. */
-function ajudantes(t: TrabalhoMaximo): string[] {
+function ajudantes(t: TrabalhoSalvo): string[] {
   const l = (t.plano?.equipe ?? []).filter((e) => e.marcado && e.grupo !== "planejar" && !temParte(t, e.id));
   return l.length && !t.simplificar ? ["Também entram, quando você achar a hora. Detalhe o pedido:", ...l.map((e) => `- ${e.id}: ${e.tarefa ?? AJUDE}`)] : [];
 }

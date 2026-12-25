@@ -5,6 +5,7 @@ import { AgentLoopError, runAgentLoop, type AgentLoopResult, type ToolOutput, ty
 import { estimarAgente, estimarTurno, LimiteMensalError } from "../core/conta-mes.js";
 import { toolOutcome } from "../core/tool-events.js";
 import type { Nucleo } from "./cartoes.js";
+import { podeRodar } from "./condutor.js";
 import { bashSoLe, diffNasAreas, portoesDoDiff } from "./conferencia.js";
 import { roteiroEspecialista } from "./demo.js";
 import {
@@ -181,7 +182,7 @@ export class Delegacao {
 
     let desfazer = () => {};
     if (!o.automatico) {
-      const r = this.contar(esp, pedido, ctx);
+      const r = this.contar(esp, pedido, ctx, o.doPlano);
       if ("recusa" in r) return recusa(r.recusa, r.disparo);
       desfazer = r.desfazer;
     }
@@ -238,7 +239,7 @@ export class Delegacao {
    * Quem o Chefe pode chamar, e quantas vezes (seções 5.2 e 5.3 do plano). Conta a chamada; `desfazer` devolve a conta quando
    * ela não chega a começar.
    */
-  private contar(esp: Especialista, pedido: PedidoDelegacao, ctx: MsgCtx): { desfazer: () => void } | { recusa: string; disparo: string } {
+  private contar(esp: Especialista, pedido: PedidoDelegacao, ctx: MsgCtx, doPlano = false): { desfazer: () => void } | { recusa: string; disparo: string } {
     const { regras } = ctx;
     const citado = ctx.chamadosComArroba?.get(esp.id);
     const comArroba = citado !== undefined && citado < TETOS.chamadasPorArroba;
@@ -250,9 +251,10 @@ export class Delegacao {
         disparo: `nível ${regras.id}: ${esp.id} recusado`,
       };
     }
+    // uma parte do plano tem as tentativas contadas pelo condutor, e o pedido pode ser o mesmo
     const chave = `${esp.id}|${pedido.tarefa.toLowerCase().replace(/\s+/g, " ").replace(/\(parte \d+\)/, "").trim()}`;
     const vezes = ctx.porTarefa.get(chave) ?? 0;
-    if (vezes >= TETOS.mesmaTarefaMesmoEspecialista)
+    if (!doPlano && vezes >= TETOS.mesmaTarefaMesmoEspecialista)
       return { recusa: `esta tarefa já foi a ${esp.id} ${TETOS.mesmaTarefaMesmoEspecialista} vezes neste trabalho. Mude o pedido, faça você mesmo ou responda ao usuário com o que travou.`, disparo: `teto: mesma tarefa para ${esp.id}` };
     if (!comArroba) {
       const cota = regras ? regras.delegacoes * (ctx.trabalho?.contadores.cotas ?? 1) : Infinity;
@@ -285,7 +287,7 @@ export class Delegacao {
   }
 
   /** Caminho a partir da pasta do projeto, como as áreas. Fora dela a gravação é recusada adiante; aqui vale como qualquer lugar. */
-  private relativo(caminho: string): string {
+  relativo(caminho: string): string {
     const raiz = this.h.dir();
     const r = relative(raiz, resolve(raiz, caminho)).replace(/\\/g, "/");
     return !r || r.startsWith("..") || /^([a-z]:|\/)/i.test(r) ? "**" : r;
@@ -377,7 +379,7 @@ export class Delegacao {
         principal = this.h.driver(spec(o.modelo?.modelo ?? esp.modelo, esforco, demoFalha && !o.reserva));
         reserva = esp.modeloReserva ? this.h.driver(spec(esp.modeloReserva, esp.esforco, demoFalhaTudo)) : undefined;
       } catch (e) {
-        return this.falhaDeEspecialista(id, esp, `não consegui preparar o modelo: ${(e as Error).message}`);
+        return this.falhaDeEspecialista(id, esp, `não consegui preparar o modelo: ${(e as Error).message}`, o);
       }
       if (o.reserva && reserva) [principal, reserva] = [reserva, undefined];
       if (mes && reservaPropria && !mes.garantir(reservaPropria, estimarAgente(this.h.preco?.(principal.model), esp.maxTurnos)))
@@ -486,7 +488,9 @@ export class Delegacao {
             const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown };
             if (c.name === "bash" && !bashSoLe(String(a.command ?? ""))) {
               // a mesma porta do Chefe: sem ela, quem só lê gravaria por comando antes do combinado
-              if (!o.automatico && ctx.regras?.contrato && !ctx.trabalho?.contrato) return "erro: antes de o Chefe registrar o contrato só rodam comandos de leitura. Siga lendo, e diga em nao_conferido o que precisava deste comando.";
+              const pode = ctx.regras?.plano && ctx.trabalho ? podeRodar(ctx.trabalho, String(a.command ?? "")) : undefined;
+              if (pode && !pode.ok) return `erro: ${pode.motivo}. Siga lendo, e diga em nao_conferido o que precisava deste comando.`;
+              if (!pode && !o.automatico && ctx.regras?.contrato && !ctx.trabalho?.contrato) return "erro: antes de o Chefe registrar o contrato só rodam comandos de leitura. Siga lendo, e diga em nao_conferido o que precisava deste comando.";
               if (grava) podeTerGravado = true;
               else vigia ??= await this.vigiar(esp);
             }
@@ -558,7 +562,7 @@ export class Delegacao {
         this.h.registro.disparo(id, mexeu);
         final = { ...final, pendente: [...final.pendente, mexeu] };
       }
-      if (final.estado === "falhou") this.n.equipe.contarFalha(esp);
+      if (final.estado === "falhou" && !o.doPlano) this.n.equipe.contarFalha(esp);
       this.h.registro.fechar(id, {
         estado: r.status === "aborted" ? "parado" : final.estado,
         entrega: { ...final, arquivos: [...arquivos], evidenciasValidas: conf.validas, evidenciasAntigas: conf.antigas, evidenciasDescartadas: conf.descartadas, ...(relato ? { relato } : {}) },
@@ -581,7 +585,7 @@ export class Delegacao {
       if (mexeu) this.h.registro.disparo(id, mexeu);
       this.h.registro.fechar(id, { estado: signal.aborted ? "parado" : "falhou", entrega: { erro: msg, ...(arquivos.size ? { arquivos: [...arquivos] } : {}) } });
       if (signal.aborted) return { ...medido(), texto: `Entrega de ${esp.nome}: parcial (parado pelo usuário).`, estado: "parcial", parou: "usuario" };
-      const falha = this.falhaDeEspecialista(id, esp, msg);
+      const falha = this.falhaDeEspecialista(id, esp, msg, o);
       const ficou = mexeu ?? (arquivos.size ? `Antes de falhar ele mudou: ${[...arquivos].join(", ")}. Confira como ficou.` : "");
       return { ...falha, ...medido(), texto: [falha.texto, ficou].filter(Boolean).join(" ") };
     } finally {
@@ -622,8 +626,8 @@ export class Delegacao {
     return `${esp.nome} só lê, mas um comando dele mudou a pasta: ${mudados.slice(0, 10).join(", ")}${mudados.length > 10 ? ` e mais ${mudados.length - 10}` : ""}. Confira se isso devia ficar.`;
   }
 
-  private falhaDeEspecialista(id: string, esp: Especialista, erro: string): ResultadoDelegacao {
-    this.n.equipe.contarFalha(esp);
-    return { id, agente: esp.id, modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito(), estado: "falhou", texto: `Entrega de ${esp.nome}: falhou. Motivo: ${clip(erro, 400)}. Não mande o mesmo pedido de novo: faça você mesmo ou explique ao usuário.` };
+  private falhaDeEspecialista(id: string, esp: Especialista, erro: string, o: OpcoesDelegacao): ResultadoDelegacao {
+    if (!o.doPlano) this.n.equipe.contarFalha(esp);
+    return { id, agente: esp.id, modelo: "", custoUsd: 0, turnos: 0, arquivos: [], feito: nadaFeito(), estado: "falhou", texto: `Entrega de ${esp.nome}: falhou. Motivo: ${clip(erro, 400)}.${o.doPlano ? "" : " Não mande o mesmo pedido de novo: faça você mesmo ou explique ao usuário."}` };
   }
 }

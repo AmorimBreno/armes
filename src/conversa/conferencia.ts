@@ -7,7 +7,7 @@ import { verificarIntegridadeDiff } from "../core/loop/integridade.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import type { Nucleo } from "./cartoes.js";
-import { rodarProvas, semConferir } from "./contrato.js";
+import { jaVale, marcoQueVale, rodarProvas, semConferir } from "./contrato.js";
 import { assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, type FalhaDeTeste } from "./sinais.js";
 import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste, type TrabalhoSalvo } from "./tipos.js";
 
@@ -118,7 +118,7 @@ interface Rodado extends ResultadoDeTeste {
   saida: string;
 }
 
-const chaveDoContrato = (t: TrabalhoSalvo) => `${t.id} v${t.contrato?.versao}`;
+const chaveDoContrato = (t: TrabalhoSalvo) => `${t.id} v${t.contrato?.versao} m${marcoQueVale(t)}`;
 
 const citar = (f: FalhaDeTeste) => {
   const n = nomesDosTestes(f);
@@ -199,12 +199,13 @@ export class Conferencia {
     const t = ctx.trabalho;
     if (!t?.contrato || signal.aborted) return undefined;
     const { contrato } = t;
+    const marco = marcoQueVale(t);
     const jaRodados = this.ultima.testes ?? [];
-    const comandos = [...new Set(contrato.itens.flatMap((i) => (i.prova.tipo === "comando" ? [i.prova.comando] : [])))].filter((c) => !jaRodados.some((r) => r.comando === c && r.situacao !== "nao-rodou"));
+    const comandos = [...new Set(contrato.itens.flatMap((i) => (i.prova.tipo === "comando" && jaVale(i, marco) ? [i.prova.comando] : [])))].filter((c) => !jaRodados.some((r) => r.comando === c && r.situacao !== "nao-rodou"));
     if (comandos.some((c) => !ctx.recusados.has(c))) this.h.evento({ type: "narration", text: "Rodo os comandos que provam o que foi combinado." });
     const liberados = await this.liberar(comandos, ctx, signal, { provas: true });
     const ws = this.n.workspace(signal, { nome: "Armes (conferência)" }, { liberados });
-    const r = await rodarProvas(contrato, ws, signal, { recusados: ctx.recusados, jaRodados, limiteMs: PRAZO_MS, ...(t.ctx.testesDeAntes ? { antes: t.ctx.testesDeAntes } : {}) });
+    const r = await rodarProvas(contrato, ws, signal, { recusados: ctx.recusados, jaRodados, marco, limiteMs: PRAZO_MS, ...(t.ctx.testesDeAntes ? { antes: t.ctx.testesDeAntes } : {}) });
     // parado no meio: o que já estava conferido fica por conta de `fecharConferencias`
     if (signal.aborted) return undefined;
     t.contrato = r.contrato;
@@ -233,7 +234,7 @@ export class Conferencia {
     // com uma pergunta aberta o trabalho ainda vai mudar: as provas ficam para o fim dele
     if (t?.contrato && !o.perguntou && this.provado !== chaveDoContrato(t)) {
       if (!o.parado) await this.provas(snapshot, ctx, signal);
-      if (this.provado !== chaveDoContrato(t)) t.contrato = semConferir(t.contrato, "comando", (i) => (i.situacao ? "Algo mudou depois da conferência, e o comando não rodou de novo." : "Você parou antes de o comando rodar."));
+      if (this.provado !== chaveDoContrato(t)) t.contrato = semConferir(t.contrato, "comando", (i) => (!jaVale(i, marcoQueVale(t)) ? undefined : i.situacao ? "Algo mudou depois da conferência, e o comando não rodou de novo." : "Você parou antes de o comando rodar."));
     }
     const mudou = atual === undefined ? ctx.escreveu : !!atual.trim();
     return { ...this.ultima, notas: [...ctx.pendencias, ...(pedeRevisao(ctx) ? this.notasDaRevisao(ctx, signal, mudou, o) : [])] };

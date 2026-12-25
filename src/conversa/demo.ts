@@ -26,6 +26,12 @@ import { semEstado } from "./prompt.js";
  * - `[demo:sem-contrato]` faz o Chefe do Extra tentar gravar antes de registrar o contrato;
  * - `[demo:mente-tela]` faz o revisor de fluxo dizer que viu tudo sem capturar nenhuma tela;
  * - `[demo:mcp:id]` faz o Chefe pedir o servidor MCP com aquele id.
+ *
+ * No Máximo, o Chefe do demo segue as etapas que o app diz: propõe um plano com duas partes e um marco, explica todos os
+ * especialistas, responde ao crítico e, depois do ok, delega uma parte e faz a outra:
+ * - `[demo:plano-ruim]` manda a primeira versão com dependência em círculo;
+ * - `[demo:fura-plano]` tenta gravar código antes do ok, e segue com o plano;
+ * - `[demo:critico-falha]` faz o crítico encerrar sem relatar.
  */
 
 type Reply = string | FauxContentBlock | FauxContentBlock[];
@@ -200,6 +206,66 @@ function responderRevisao({ pedido, chamadas, ultimoLembrete }: Passado): Reply 
   return [fauxText("Conserto o que o revisor apontou."), fauxToolCall("write_file", { path: arquivo, content: `${antes ?? ""}${conserto}` })];
 }
 
+/** O plano do demo: o Implementador faz uma parte, e o Chefe junta. `semMotivo`: quem o app disse que falta explicar. */
+function planoDoDemo(ctx: Context, pedido: string, semMotivo: readonly string[], circulo: boolean) {
+  const arq = arquivoDoPedido(ctx, pedido);
+  const item = (comportamento: string, prova: Record<string, string>) => ({ comportamento, prova, marco: 1 });
+  return {
+    resumo: `Fazer o que você pediu em duas partes: ${pedido.replace(/\[[^\]]*\]/g, "").trim().slice(0, 200)}`,
+    contrato: {
+      itens: [
+        item("A base do que você pediu está na pasta do projeto", { tipo: "comando", comando: "test -d src/demo" }),
+        item("O que foi gravado abre sem erro", { tipo: "comando", comando: arq.endsWith(".mjs") ? `node --check ${arq}` : `test -f ${arq}` }),
+        item("Quem abre a página vê o que foi pedido", { tipo: "tela", passos: "Abrir a página e ler o texto" }),
+      ],
+      fora: ["Publicar o projeto"],
+    },
+    marcos: [{ n: 1, titulo: "O pedido funcionando", funciona: "o que você pediu, do começo ao fim" }],
+    partes: [
+      { id: "P1", titulo: "A base", autor: "implementador", arquivos: ["src/demo/**"], interface: "um arquivo de texto em src/demo", teste: "o arquivo existe", depende: circulo ? ["P2"] : [], marco: 1 },
+      { id: "P2", titulo: "Juntar tudo", autor: "chefe", arquivos: [arq], ...(circulo ? { interface: "nenhuma" } : {}), teste: "o arquivo abre sem erro", depende: ["P1"], marco: 1 },
+    ],
+    equipe: semMotivo.map((id) => ({ id, serve: id === "implementador", motivo: id === "implementador" ? "é ele quem escreve o código" : "este pedido não tem trabalho da área dele" })),
+  };
+}
+
+/** No Máximo, o Chefe do demo faz o que a última instrução de etapa diz. */
+function conduzir(ctx: Context, { pedido, chamadas }: Passado): Reply | undefined {
+  if (nivelDoChefe(ctx) !== "Máximo" || !ctx.tools?.some((t) => t.name === "propor_plano")) return undefined;
+  const dita = ctx.messages.findLast((m) => m.role !== "assistant" && /\[Armes, etapa: \w+\]/.test(textOf(m)));
+  const texto = dita ? textOf(dita).slice(textOf(dita).lastIndexOf("[Armes, etapa: ")) : "";
+  const etapa = /^\[Armes, etapa: (\w+)\]/.exec(texto)?.[1];
+  const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+  if (etapa === "entender" || etapa === "planejar" || etapa === "criticar") {
+    if (!ACAO.test(pedido) && !/^Mudança pedida no plano/.test(pedido) && !/\[(?:delegar|demo):/.test(pedido)) return undefined;
+    if (/\[demo:(?:pergunta|sem-fim)\]/.test(pedido)) return undefined;
+    if (/\[demo:fura-plano\]/.test(pedido) && !feitas("write_file").length) return [fauxText("Adianto o código."), fauxToolCall("write_file", { path: arquivoDoPedido(ctx, pedido), content: "export const cedo = true;\n" })];
+    const responder = etapa === "criticar" ? /^Responda ([A-Z0-9, ]+) com/m.exec(texto)?.[1].split(", ") : undefined;
+    if (responder && !feitas("responder_revisao").length)
+      return [fauxText("Respondo ao crítico."), fauxToolCall("responder_revisao", { respostas: responder.map((id) => ({ id, decisao: "aceito", motivo: "O plano passa a dizer isso." })) })];
+    const falta = feitas("propor_plano").flatMap((c) => /falta o motivo de ([^(\n]+) \(/.exec(c.resultado)?.[1].split(", ") ?? []);
+    // versão nova do mesmo plano, em outra mensagem: os motivos já foram ditos lá atrás
+    const ditos = ctx.messages.flatMap((m) => (m.role === "assistant" ? m.content : [])).flatMap((c) => (c.type === "toolCall" && c.name === "propor_plano" ? ((c.arguments as { equipe?: { id: string }[] }).equipe ?? []).map((e) => e.id) : []));
+    const circulo = /\[demo:plano-ruim\]/.test(pedido) && !feitas("propor_plano").length;
+    return [fauxText("Mando o plano."), fauxToolCall("propor_plano", planoDoDemo(ctx, pedido, [...new Set([...falta, ...ditos])], circulo))];
+  }
+  const pede = (agente: string, tarefa: string) => fauxToolCall("delegar", { agente, tarefa: `${tarefa}. ${pedido}`, contexto: "Parte do plano aprovado.", pronto_quando: "o teste da parte passa" });
+  if (etapa === "desenhar") return [fauxText("Chamo quem desenha."), ...[...texto.matchAll(/^- ([a-z0-9-]+): (.+)$/gm)].map((m) => pede(m[1], m[2]))];
+  if (etapa !== "construir") return undefined;
+  const ondas = texto.split(/^Onda \d+:$/m).slice(1).map((o) => [...o.matchAll(/^- (P\d+) (.+?) \| quem: (\S+) \| grava em: ([^,|\s]+)/gm)].map((m) => ({ id: m[1], titulo: m[2], quem: m[3], arquivo: m[4] })));
+  const minha = (arquivo: string) => (arquivo.endsWith("*") ? `${pastaDe(arquivo)}/demo-chefe.mjs` : arquivo);
+  const gravei = (arquivo: string) => feitas("write_file").some((c) => c.args.path === minha(arquivo) && /^ok/.test(c.resultado));
+  const onda = ondas.map((o) => o.filter((x) => x.quem !== "você" || !gravei(x.arquivo))).find((o) => o.length);
+  if (!onda) {
+    const ultima = chamadas.at(-1);
+    if (ultima?.name === "write_file") return [fauxText("Confiro o que gravei."), fauxToolCall("bash", { command: `cat ${String(ultima.args.path)}` })];
+    return "Feito: as partes do plano estão prontas.";
+  }
+  const deles = onda.filter((x) => x.quem !== "você");
+  if (deles.length) return [fauxText("Passo a parte a quem faz."), ...deles.map((x) => pede(x.quem, `${x.id}: ${x.titulo}`))];
+  return [fauxText("Faço a minha parte."), ...onda.map((x) => fauxToolCall("write_file", { path: minha(x.arquivo), content: "// feito no modo demo\nexport const feito = true;\n" }))];
+}
+
 /** Roteiro do agente principal. */
 export function roteiroPrincipal(ctx: Context): Reply {
   const p = passado(ctx);
@@ -212,6 +278,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
 
   const revisao = responderRevisao(p);
   if (revisao) return revisao;
+
+  const plano = conduzir(ctx, p);
+  if (plano) return plano;
 
   const contrato = combinar(ctx, p);
   if (contrato) return contrato;
@@ -311,7 +380,11 @@ function roteiroDoFluxo(pedido: string, p: Passado): Reply {
 /** Quem revisa a pedido do app: lê a pasta e encerra com `relatar_revisao`. */
 function roteiroDoRevisor(agente: string, pedido: string, p: Passado, ferramentas: ReadonlySet<string>): Reply {
   if (!p.chamadas.length && ferramentas.has("list_dir")) return [fauxText("Leio a mudança."), fauxToolCall("list_dir", { path: "." })];
-  if (/\[demo:revisor-mudo\]/.test(pedido)) return "Li tudo e parei por aqui.";
+  if (/\[demo:revisor-mudo\]/.test(pedido) || (agente === "critico-plano" && /\[demo:critico-falha\]/.test(pedido))) return "Li tudo e parei por aqui.";
+  if (agente === "critico-plano") {
+    const achado = { gravidade: "importante", confianca: "alta", arquivo: "plano", problema: "O plano não diz o que a segunda parte faz se a primeira falhar (defeito do modo demo).", como_reproduzir: "Pule a primeira parte e siga o plano: a segunda não tem de onde partir." };
+    return [fauxText("Relato o que faria refazer trabalho."), fauxToolCall("relatar_revisao", { estado: "ok", achados: [achado], nao_conferido: [] })];
+  }
   const gravidade = /\[demo:achado:(grave|importante|menor)\]/.exec(pedido)?.[1];
   const arquivo = /^Arquivos relevantes: ([^,\n]+)/m.exec(pedido)?.[1];
   // o conserto resolve, e o revisor da tela não repete o defeito do código

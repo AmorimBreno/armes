@@ -2,7 +2,7 @@ import type { Workspace } from "../agent/tools.js";
 import { classificarComando } from "../core/loop/comando.js";
 import { TOOL_CONTRATO } from "./ferramentas/descricoes.js";
 import { assinaturaDaFalha, compararTestes } from "./sinais.js";
-import { clip, type Contrato, type FeitoPeloAgente, type FerramentaDaConversa, type ItemContrato, type ItemRecibo, type ProvaContrato, type ResultadoDeTeste, type ResultadoRevisao, type SituacaoItem } from "./tipos.js";
+import { clip, type Contrato, type FeitoPeloAgente, type FerramentaDaConversa, type ItemContrato, type ItemRecibo, type ProvaContrato, type ResultadoDeTeste, type ResultadoRevisao, type SituacaoItem, type TrabalhoSalvo } from "./tipos.js";
 
 /**
  * O contrato do Extra e do Máximo (docs/PLANO-IMPLEMENTACAO-NIVEIS.md, seção 5.7): o que vai ficar pronto e a prova de cada
@@ -76,7 +76,7 @@ const SAIU = "Saiu do combinado: ";
 
 function comporVersao(args: Record<string, unknown>, anterior: Contrato | undefined, aPedido: boolean): { contrato: Contrato; avisos: string[] } | { faltou: string[] } {
   const faltou: string[] = [];
-  const lidos: { id: string; comportamento: string; prova: ProvaContrato }[] = [];
+  const lidos: { id: string; comportamento: string; prova: ProvaContrato; marco?: number }[] = [];
   const brutos = lista(args.itens);
   brutos.forEach((b, n) => {
     const i = campos(b);
@@ -86,7 +86,8 @@ function comporVersao(args: Record<string, unknown>, anterior: Contrato | undefi
     if ("falta" in prova) faltou.push(`item ${n + 1}: ${prova.falta}`);
     const igual = comportamento ? lidos.findIndex((x) => mesmoTexto(x.comportamento, comportamento)) : -1;
     if (igual >= 0) faltou.push(`item ${n + 1}: repete o item ${igual + 1}`);
-    lidos.push({ id: linha(i.id, 10).toUpperCase(), comportamento, prova: "falta" in prova ? { tipo: "manual", como: "" } : prova });
+    const marco = Number(i.marco);
+    lidos.push({ id: linha(i.id, 10).toUpperCase(), comportamento, prova: "falta" in prova ? { tipo: "manual", como: "" } : prova, ...(Number.isInteger(marco) && marco > 0 ? { marco } : {}) });
   });
   const { min } = ITENS_DO_CONTRATO;
   // o item que falhou e não pôde sair pode ter passado o contrato do limite
@@ -108,15 +109,18 @@ function comporVersao(args: Record<string, unknown>, anterior: Contrato | undefi
   });
   const itens = lidos.map((l, n): ItemContrato => {
     const velho = antigos.get(donos[n]);
-    if (!velho) return { id: `C${++ultimo}`, comportamento: l.comportamento, prova: l.prova };
+    // quem muda o contrato fora do plano não diz o marco: o item continua no dele
+    const quando = l.marco ?? velho?.marco;
+    const marco = quando ? { marco: quando } : {};
+    if (!velho) return { id: `C${++ultimo}`, comportamento: l.comportamento, prova: l.prova, ...marco };
     const outroTexto = !mesmoTexto(velho.comportamento, l.comportamento);
-    if (!outroTexto && mesmaProva(velho.prova, l.prova)) return velho;
+    if (!outroTexto && mesmaProva(velho.prova, l.prova)) return { ...velho, ...marco };
     let nota = notaDe(velho);
     if (emDivida(velho) && !aPedido) {
       nota ||= `Na versão ${versao}, ${outroTexto ? `este item deixou de ser “${clip(velho.comportamento, 160)}”` : `a prova deste item deixou de ser “${linha(textoDaProva(velho.prova), 160)}”`} depois da falha.`;
       avisos.push(`${velho.id} tinha falhado e mudou: o recibo vai dizer isso ao usuário.`);
     }
-    return { id: velho.id, comportamento: l.comportamento, prova: l.prova, ...(nota ? { detalhe: nota } : {}) };
+    return { id: velho.id, comportamento: l.comportamento, prova: l.prova, ...marco, ...(nota ? { detalhe: nota } : {}) };
   });
 
   const fora = lista(args.fora).map((x) => linha(x, 300)).filter(Boolean).slice(0, 10);
@@ -162,6 +166,16 @@ export function ferramentaContrato(o: { atual(): Contrato | undefined; registrar
   };
 }
 
+// ---------------------------------------------------------------- marcos
+
+/** Até que marco o contrato já tem de valer: enquanto um marco é construído, só os de antes dele. Sem plano, tudo. */
+export function marcoQueVale(t: Pick<TrabalhoSalvo, "etapa" | "andamento" | "plano">): number {
+  if (!t.plano?.aprovacao || !t.andamento) return Infinity;
+  return t.etapa === "desenhar" || t.etapa === "construir" ? t.andamento.marco - 1 : t.andamento.marco;
+}
+
+export const jaVale = (i: ItemContrato, marco: number) => (i.marco ?? 1) <= marco;
+
 // ---------------------------------------------------------------- provas por comando
 
 export interface ProvaQueFalhou {
@@ -180,6 +194,8 @@ export interface OpcoesDasProvas {
   /** testes de antes da primeira gravação: prova que já falhava igual não volta ao Chefe */
   antes?: readonly ResultadoDeTeste[];
   limiteMs?: number;
+  /** itens de um marco depois deste ainda não têm o que provar */
+  marco?: number;
 }
 
 /**
@@ -225,7 +241,7 @@ export async function rodarProvas(contrato: Contrato, ws: Pick<Workspace, "execA
 
   const itens: ItemContrato[] = [];
   for (const i of contrato.itens) {
-    if (i.prova.tipo !== "comando") {
+    if (i.prova.tipo !== "comando" || !jaVale(i, o.marco ?? Infinity)) {
       itens.push(i);
       continue;
     }
@@ -263,9 +279,9 @@ function ehDaPagina(captura: string, esperada: string): boolean {
  * no item, daquela página. O defeito é do item quando `problema` começa pelo id dele, e o que ele citou em `naoConferido`
  * não conta. Quem gravar depois disto precisa conferir de novo.
  */
-export function aplicarUsoReal(contrato: Contrato, relato: Pick<ResultadoRevisao, "estado" | "achados" | "naoConferido" | "motivo">, feito: Pick<FeitoPeloAgente, "capturas">): Contrato {
+export function aplicarUsoReal(contrato: Contrato, relato: Pick<ResultadoRevisao, "estado" | "achados" | "naoConferido" | "motivo">, feito: Pick<FeitoPeloAgente, "capturas">, marco = Infinity): Contrato {
   const itens = contrato.itens.map((i) => {
-    if (i.prova.tipo !== "tela") return i;
+    if (i.prova.tipo !== "tela" || !jaVale(i, marco)) return i;
     const { url } = i.prova;
     const comeca = new RegExp(`^\\W*(?:item\\s+)?${i.id}\\b`, "i");
     const cita = new RegExp(`\\b${i.id}\\b`, "i");
@@ -296,9 +312,10 @@ export function semConferir(contrato: Contrato, tipo: ProvaContrato["tipo"], por
 
 // ---------------------------------------------------------------- recibo
 
-/** Um item de recibo por item do contrato. Sem situação, ninguém conferiu, e o detalhe diz por quê. */
-export function itensDoRecibo(contrato: Contrato): ItemRecibo[] {
+/** Um item de recibo por item do contrato. Sem situação, ninguém conferiu, e o detalhe diz por quê. `marco`: o último que ficou pronto. */
+export function itensDoRecibo(contrato: Contrato, marco = Infinity): ItemRecibo[] {
   return contrato.itens.map((i) => {
+    if (!jaVale(i, marco)) return { texto: i.comportamento, situacao: "não conferido", detalhe: `É do marco ${i.marco ?? 1}, que não ficou pronto.` };
     const falta = i.prova.tipo === "comando" ? "O comando que confere este item não chegou a rodar." : i.prova.tipo === "tela" ? "Ninguém abriu a tela para conferir." : `Só dá para conferir à mão: ${i.prova.como}`;
     const detalhe = i.situacao ? i.detalhe : [notaDe(i), falta].filter(Boolean).join(" ");
     return { texto: i.comportamento, situacao: i.situacao ?? "não conferido", ...(detalhe ? { detalhe } : {}) };

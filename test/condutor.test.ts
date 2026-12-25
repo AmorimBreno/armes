@@ -11,8 +11,10 @@ import {
   estimarPlano,
   instrucaoDaEtapa,
   lerPlano,
+  foraDoPlano,
   mudouForaDoPlano,
   ondasDePartes,
+  pedidoDeParte,
   podeDelegar,
   podeGravar,
   podeRodar,
@@ -23,10 +25,9 @@ import {
   type EspecialistaInstalado,
   type EventoDoPlano,
   type Passo,
-  type TrabalhoMaximo,
 } from "../src/conversa/condutor.js";
 import { TOOL_PROPOR_PLANO } from "../src/conversa/ferramentas/descricoes.js";
-import type { AchadoRevisao, EtapaTrabalho } from "../src/conversa/tipos.js";
+import type { AchadoRevisao, EtapaTrabalho, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 
 // ---------------------------------------------------------------- peças
@@ -51,7 +52,7 @@ const nota = (id: string, serve = false) => ({ id, serve, motivo: serve ? "preci
 function args(o: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     resumo: "um cadastro com tela e API",
-    contrato: { itens: [1, 2, 3].map((n) => ({ comportamento: `faz ${n}`, prova: { tipo: "comando", comando: `npm test -- ${n}` } })), fora: ["pagamento"] },
+    contrato: { itens: [1, 2, 3].map((n) => ({ comportamento: `faz ${n}`, prova: { tipo: "comando", comando: `npm test -- ${n}` }, marco: n === 3 ? 2 : 1 })), fora: ["pagamento"] },
     marcos: [{ n: 1, titulo: "cadastro", funciona: "cadastrar" }, { n: 2, titulo: "busca", funciona: "buscar" }],
     partes: [
       parte("P1", { autor: "implementador", interface: "salvar(x): Promise<id>" }),
@@ -66,7 +67,7 @@ function args(o: Record<string, unknown> = {}): Record<string, unknown> {
 const custo = () => ({ preco: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1 }, turnos: 25 });
 const o = { especialistas: TIME, custo };
 
-function trabalho(muda: Partial<TrabalhoMaximo> = {}): TrabalhoMaximo {
+function trabalho(muda: Partial<TrabalhoSalvo> = {}): TrabalhoSalvo {
   return {
     id: "t1", projeto: "p", versao: 1, mensagens: ["m1"], raiz: "r", nivel: "maximo", soNesta: false, estado: "rodando", etapa: "entender",
     contadores: { turnos: 0, delegacoes: 0, correcoes: 0, tempoAtivoMs: 0, custoUsd: 0, cotas: 1 },
@@ -76,11 +77,11 @@ function trabalho(muda: Partial<TrabalhoMaximo> = {}): TrabalhoMaximo {
 }
 const achado = (id: string, gravidade: AchadoRevisao["gravidade"] = "grave"): AchadoRevisao => ({ id, revisor: "critico-plano", gravidade, confianca: "alta", arquivo: "plano", problema: `problema ${id}`, como_reproduzir: "leia" });
 
-function segue(p: Passo): TrabalhoMaximo {
+function segue(p: Passo): TrabalhoSalvo {
   assert.ok(p.ok, p.ok ? "" : p.erro);
   return p.trabalho;
 }
-function anda(t: TrabalhoMaximo, ...evs: EventoDoPlano[]): TrabalhoMaximo {
+function anda(t: TrabalhoSalvo, ...evs: EventoDoPlano[]): TrabalhoSalvo {
   return evs.reduce((x, ev) => segue(proximaEtapa(x, ev)), t);
 }
 const recusa = (p: Passo) => (p.ok ? assert.fail(`aceitou e foi para ${p.trabalho.etapa}`) : p.erro);
@@ -91,10 +92,10 @@ const plano = (a = args()) => {
   return p;
 };
 const ev = { plano: (a = args()): EventoDoPlano => ({ tipo: "plano", plano: plano(a) }), critica: (...ids: string[]): EventoDoPlano => ({ tipo: "critica", achados: ids.map((i) => achado(i)) }) };
-const aprova = (t: TrabalhoMaximo, marcados = ["implementador", "api"], texto?: string) => segue(aplicarAprovacao(t, marcados, texto, { especialistas: TIME, agora: 99 }));
+const aprova = (t: TrabalhoSalvo, marcados = ["implementador", "api"], texto?: string) => segue(aplicarAprovacao(t, marcados, texto, { especialistas: TIME, agora: 99 }));
 
 /** O mesmo trabalho em cada etapa, chegando pelo caminho de verdade. */
-const EM: Record<Exclude<EtapaTrabalho, "fazer">, () => TrabalhoMaximo> = {
+const EM: Record<Exclude<EtapaTrabalho, "fazer">, () => TrabalhoSalvo> = {
   entender: () => trabalho(),
   planejar: () => anda(trabalho(), { tipo: "plano-recusado" }),
   criticar: () => anda(trabalho(), ev.plano()),
@@ -196,7 +197,7 @@ test("reabrir o app em cada etapa cai na mesma etapa, com a mesma instrução e 
   for (const [i, t] of casos.entries()) {
     const salvo = { ...t, id: `t${i}` };
     repo.salvar(salvo);
-    const lido = repo.recuperar("p").find((x) => x.id === salvo.id) as TrabalhoMaximo;
+    const lido = repo.recuperar("p").find((x) => x.id === salvo.id) as TrabalhoSalvo;
     assert.equal(lido.etapa, t.etapa);
     assert.deepEqual(andamentoDe(lido), andamentoDe(t));
     assert.deepEqual(lido.plano, t.plano);
@@ -256,13 +257,13 @@ test("pedir mudança volta a planejar, e o plano novo passa por outro crítico",
 });
 
 /** Um contrato com estes comportamentos, sem ids: é como o Chefe costuma mandar. */
-const combina = (...faz: string[]) => args({ contrato: { itens: faz.map((comportamento) => ({ comportamento, prova: { tipo: "comando", comando: `npm test -- ${comportamento}` } })), fora: [] } });
-const propoe = (t: TrabalhoMaximo, a: Record<string, unknown>) => {
+const combina = (...faz: string[]) => args({ contrato: { itens: faz.map((comportamento) => ({ comportamento, prova: { tipo: "comando", comando: `npm test -- ${comportamento}` }, marco: 1 })), fora: [] } });
+const propoe = (t: TrabalhoSalvo, a: Record<string, unknown>) => {
   const r = proporPlano(t, a, o);
   assert.ok(r.ok, r.texto);
   return r.trabalho;
 };
-const itens = (t: TrabalhoMaximo) => t.plano!.contrato.itens.map((i) => `${i.id} ${i.comportamento}`);
+const itens = (t: TrabalhoSalvo) => t.plano!.contrato.itens.map((i) => `${i.id} ${i.comportamento}`);
 
 test("contrato do plano: rascunho que o usuário não viu some sem alarde; item do cartão que ele viu não some calado", () => {
   let t = anda(propoe(trabalho(), combina("entra", "sai", "lista", "exporta")), ev.critica("A1"), { tipo: "respostas", respostas: [{ id: "A1", decisao: "aceito", motivo: "menos" }] });
@@ -272,7 +273,7 @@ test("contrato do plano: rascunho que o usuário não viu some sem alarde; item 
 
   t = anda(t, { tipo: "pedir-mudanca" });
   assert.match(instrucaoDaEtapa(t), /C1 entra; C2 sai; C3 lista/);
-  t = JSON.parse(JSON.stringify(t)) as TrabalhoMaximo;
+  t = JSON.parse(JSON.stringify(t)) as TrabalhoSalvo;
   t = propoe(t, combina("lista", "entra", "busca"));
   assert.deepEqual(itens(t), ["C3 lista", "C1 entra", "C4 busca"], "o id acompanha o item");
   assert.equal(t.plano?.contrato.versao, 2);
@@ -313,7 +314,7 @@ test("encerrar com coisa faltando é recusado, com o nome do que falta", () => {
 });
 
 test("terminar mais simples: fecha o marco atual, não corrige, não abre outro e ninguém novo é chamado", () => {
-  const simples = (t: TrabalhoMaximo) => ({ ...t, simplificar: true });
+  const simples = (t: TrabalhoSalvo) => ({ ...t, simplificar: true });
   assert.equal(anda(simples(EM.desenhar()), { tipo: "encerrou" }).etapa, "conferir");
   const meio = simples(anda(EM.construir(), { tipo: "parte", id: "P1", passou: true }));
   assert.equal(anda(meio, { tipo: "encerrou" }).etapa, "conferir", "mesmo com parte faltando");
@@ -388,9 +389,41 @@ test("lista tudo o que falta de uma vez, com os nomes", () => {
 });
 
 test("contrato do plano: 2 e 11 itens são recusados, 3 e 10 valem", () => {
-  const itens = (n: number) => Array.from({ length: n }, (_, i) => ({ comportamento: `faz ${i}`, prova: { tipo: "manual", como: "olhe" } }));
+  const itens = (n: number) => Array.from({ length: n }, (_, i) => ({ comportamento: `faz ${i}`, prova: { tipo: "manual", como: "olhe" }, marco: 1 }));
   for (const n of [2, 11]) assert.match(erros(args({ contrato: { itens: itens(n) } })), new RegExp(`contrato: .*${n}`));
   for (const n of [3, 10]) assert.equal(erros(args({ contrato: { itens: itens(n) } })), "", String(n));
+});
+
+test("contrato do plano: com dois marcos, cada item diz o dele; com um só, não precisa", () => {
+  const itens = (...marcos: unknown[]) => marcos.map((marco, i) => ({ comportamento: `faz ${i}`, prova: { tipo: "manual", como: "olhe" }, ...(marco ? { marco } : {}) }));
+  assert.match(erros(args({ contrato: { itens: itens(1, undefined, 2) } })), /em que marco funciona cada item \(falta em “faz 1”\)/);
+  assert.match(erros(args({ contrato: { itens: itens(1, 2, 3) } })), /“faz 2” é do marco 3, que não existe/);
+  assert.equal(erros(args({ contrato: { itens: itens(undefined, undefined, undefined) }, marcos: [{ n: 1, titulo: "t", funciona: "f" }], partes: [parte("P1")], equipe: TIME.map((e) => nota(e.id)) })), "");
+});
+
+test("pedido a um especialista: a parte pelo id, a única que falta, dependência, marco seguinte e quem só ajuda", () => {
+  const t = EM.construir();
+  const pede = (x: TrabalhoSalvo, id: string, tarefa: string) => pedidoDeParte(x, esp(id), tarefa);
+  const erro = (x: TrabalhoSalvo, id: string, tarefa: string) => {
+    const r = pede(x, id, tarefa);
+    return "erro" in r ? r.erro : assert.fail(`aceitou ${tarefa}`);
+  };
+  const p1 = pede(t, "implementador", "faça o cadastro");
+  assert.ok(!("erro" in p1));
+  assert.deepEqual([p1.partes.map((p) => p.id), p1.gravaEm, p1.reforco], [["P1"], ["src/p1/**"], false]);
+  assert.match(erro(t, "api", "P2: a rota"), /P2 depende de P1/);
+  // duas partes do mesmo autor: sem o id não dá para saber qual
+  const dobro = aprova(anda(trabalho(), ev.plano(args({ partes: [parte("P1", { autor: "implementador" }), parte("P2", { autor: "implementador" }), parte("P3", { autor: "api" }), parte("P4", { marco: 2, autor: "implementador" })] })), ev.critica()));
+  assert.match(erro(dobro, "implementador", "faça"), /id da parte: P1 ou P2/);
+  assert.match(erro(dobro, "implementador", "P4: a busca"), /P4 é do marco 2/);
+  const falhou = (n: number) => anda(t, ...Array.from({ length: n }, (): EventoDoPlano => ({ tipo: "parte", id: "P1", passou: false })));
+  const reforco = pede(falhou(2), "implementador", "P1");
+  assert.ok(!("erro" in reforco) && reforco.reforco);
+  assert.match(erro(falhou(3), "implementador", "P1"), /faça você mesmo/);
+  // já entregou o dele: ajuda, sem sair das áreas do plano
+  const ajuda = pede(anda(t, { tipo: "parte", id: "P1", passou: true }), "implementador", "ajuste");
+  assert.ok(!("erro" in ajuda));
+  assert.deepEqual([ajuda.partes, ajuda.gravaEm], [[], ["src/p1/**"]]);
 });
 
 test("marcos: nenhum e quatro são recusados", () => {
@@ -442,7 +475,7 @@ test("motivo que falta: pede uma vez, com os nomes; na segunda o app completa e 
   assert.equal(r1.ok, false);
   assert.match(r1.texto, /falta o motivo de revisor-codigo, designer, explorador, hardware/);
   assert.equal(r1.trabalho.etapa, "planejar");
-  const reaberto = JSON.parse(JSON.stringify(r1.trabalho)) as TrabalhoMaximo;
+  const reaberto = JSON.parse(JSON.stringify(r1.trabalho)) as TrabalhoSalvo;
   const comOutroErro = proporPlano(reaberto, args({ equipe, resumo: "" }), o);
   assert.equal(comOutroErro.ok, false);
   assert.doesNotMatch(comOutroErro.texto, /motivo de/, "não pede de novo o que o app vai completar");
@@ -571,7 +604,15 @@ test("depois do ok: só marcados, e cada um nas áreas das partes dele", () => {
   assert.equal(podeGravar(t, "plano/notas.md").ok, true);
   const fora = podeGravar(t, "src/p4/a.ts");
   assert.ok(!fora.ok, "o marco 2 ainda não abriu");
-  assert.match(fora.motivo, /não está no plano aprovado/);
+  assert.match(fora.motivo, /P4, do marco 2, que ainda não abriu/);
+  // arquivo que o plano esqueceu: só quem junta as partes grava, e o recibo conta
+  assert.equal(podeGravar(t, "package.json").ok, true);
+  const deOutro = podeGravar(t, "package.json", "implementador");
+  assert.ok(!deOutro.ok);
+  assert.match(deOutro.motivo, /não está no plano aprovado/);
+  assert.equal(podeGravar(t, "../fora.ts").ok, false);
+  assert.deepEqual(foraDoPlano(t, ["src/p1/a.ts", "plano/x.md", "package.json"]), ["package.json"]);
+  assert.deepEqual(foraDoPlano(EM.aprovar(), ["package.json"]), [], "sem ok não há plano para sair dele");
   assert.equal(podeGravar(anda(EM.entregar(), { tipo: "marco-entregue" }), "src/p4/a.ts").ok, true);
   assert.equal(podeDelegar(t, esp("explorador")).ok, false, "nem leitor, se o usuário não marcou");
   for (const e of ["conferir", "entregar"] as const) {
@@ -588,7 +629,7 @@ test("indisponível não é chamado, mesmo marcado antes", () => {
 test("pasta escrita sem barra vale para o que está dentro dela", () => {
   const t = aprova(anda(trabalho(), ev.plano(args({ partes: [parte("P1", { arquivos: ["src/api", "Dockerfile"] }), parte("P2", { autor: "implementador" }), parte("P3", { autor: "api" }), parte("P4", { marco: 2 })] })), ev.critica()), []);
   for (const c of ["src/api/a.ts", "src/api", "Dockerfile"]) assert.equal(podeGravar(t, c).ok, true, c);
-  assert.equal(podeGravar(t, "src/apis.ts").ok, false);
+  assert.equal(podeGravar(t, "src/apis.ts", "api").ok, false);
 });
 
 test("etapa fazer (outros níveis): nada é barrado aqui", () => {

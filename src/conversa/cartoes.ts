@@ -5,7 +5,7 @@ import type { PapelBancada } from "../workbench/bancada.js";
 import type { Equipe } from "./equipe.js";
 import type { Especialista } from "./especialistas.js";
 import type { CaixaDeFerramentas } from "./ferramentas.js";
-import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type CartaoMcp, type HostConversa } from "./tipos.js";
+import { clip, DEVOLVER, type AgenteAtivo, type CartaoConversa, type CartaoMcp, type HostConversa, type PlanoMaximo } from "./tipos.js";
 
 /** O que as classes da conversa recebem para falar umas com as outras. Fica aqui, e não em `tipos.ts`, para ele não importar classes. */
 export interface Nucleo {
@@ -33,14 +33,26 @@ const CONFERENCIA = { sempre: "Sempre neste projeto", vez: "Só desta vez", nao:
 /** Opções do cartão que liga um servidor MCP: a primeira é a que liga, e a tela conta com isso. */
 export const OPCOES_MCP = ["Ligar", "Não ligar"] as const;
 
+/** Opções do cartão de plano, na ordem em que aparecem: a tela trata a primeira como a principal. */
+export const OPCOES_PLANO = { aprovar: "Aprovar", mudar: "Pedir mudança", parar: "Parar" } as const;
+
+/** O que a pessoa respondeu ao plano. `marcados` ausente = ela não mexeu na lista. */
+export interface RespostaAoPlano {
+  escolha: string;
+  texto: string;
+  marcados?: string[];
+}
+
 interface CartaoAberto {
   /** `limite`: o cartão de um trabalho que parou num limite; a escolha é uma das ações dele */
-  tipo: "permissao" | "especialista" | "principal" | "limite" | "mcp";
+  tipo: "permissao" | "especialista" | "principal" | "limite" | "plano" | "mcp";
   q: string;
   /** `marcados`: as linhas que a pessoa deixou ligadas no cartão, quando ele tem uma lista */
   resolver(r: { escolha: string; texto: string; marcados?: string[] }): void;
   /** trabalho que espera por este cartão com a execução já encerrada */
   trabalho?: string;
+  /** só no de plano: para mostrar nele quem entrou, depois do ok */
+  cartao?: CartaoConversa;
 }
 
 /** Cartões abertos no chat (pergunta, permissão ou limite) e quem espera pela resposta deles. */
@@ -62,6 +74,8 @@ export class Cartoes {
     private enviar: (texto: string, extra: { continua: string; trabalho: string; escrito: string }) => void,
     /** a escolha num cartão de limite; devolve o motivo quando não dá para fazer agora, e o cartão continua aberto */
     private noLimite: (trabalho: string, escolha: string) => string | undefined = () => "esta conversa não tem trabalho para continuar",
+    /** a resposta ao plano; `erro` deixa o cartão aberto, e `plano` é o aprovado */
+    private noPlano: (trabalho: string, r: RespostaAoPlano) => { erro: string } | { plano?: PlanoMaximo } = () => ({ erro: "esta conversa não tem plano para responder" }),
   ) {}
 
   /** Marca o começo de uma espera e devolve o fim dela, que vale uma vez só (também depois de a execução ter mudado). */
@@ -86,10 +100,22 @@ export class Cartoes {
   responder(id: string, escolhas: string[], texto: string, marcados?: string[]): boolean {
     const c = this.abertos.get(id);
     if (!c) return false;
+    const naoDeu = (motivo: string) => this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Não deu para fazer isso agora: ${motivo.replace(/\.$/, "")}.` });
     if (c.tipo === "limite") {
       // quem fecha é a ação, se couber: sem saldo, por exemplo, o cartão continua aberto para depois
       const motivo = this.noLimite(c.trabalho ?? "", escolhas[0] ?? "");
-      if (motivo) this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Não deu para fazer isso agora: ${motivo.replace(/\.$/, "")}.` });
+      if (motivo) naoDeu(motivo);
+      return true;
+    }
+    if (c.tipo === "plano") {
+      // só texto escrito é um pedido de mudança: ninguém aprova sem clicar em Aprovar
+      const escolha = escolhas[0] || (texto.trim() ? OPCOES_PLANO.mudar : "");
+      const r = this.noPlano(c.trabalho ?? "", { escolha, texto, ...(marcados ? { marcados } : {}) });
+      if ("erro" in r) naoDeu(r.erro);
+      else if (this.abertos.delete(id)) {
+        if (r.plano && c.cartao) this.h.mensagem({ id, from: "ai", t: c.cartao.texto, ...(c.trabalho ? { trabalho: c.trabalho } : {}), ask: { ...c.cartao, plano: r.plano } });
+        this.h.fecharCartao(id, escolha, undefined, texto || undefined);
+      }
       return true;
     }
     this.abertos.delete(id);
@@ -100,10 +126,10 @@ export class Cartoes {
     return true;
   }
 
-  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, limite, ou cartão de uma execução que já acabou) */
+  /** Responder este cartão começa uma execução nova, paga? (pergunta do chefe, limite, plano, ou cartão de uma execução que já acabou) */
   abreExecucao(id: string, tipo: string | undefined): boolean {
     const c = this.abertos.get(id);
-    return c ? c.tipo === "principal" || c.tipo === "limite" : tipo === "question";
+    return c ? c.tipo === "principal" || c.tipo === "limite" || c.tipo === "plano" : tipo === "question";
   }
 
   /** Pergunta do principal, ainda fechada. `texto` é a mensagem inteira do cartão, para ela voltar igual depois de reabrir o app. */
@@ -111,12 +137,27 @@ export class Cartoes {
     return { id: `cq-${randomUUID()}`, q, opts, recomendada, kind: "question", livre: true, texto: porque ? `${q}\n\n_Recomendo “${recomendada}”: ${porque}_` : q };
   }
 
-  /** Abre, ou reabre com o mesmo id, um cartão que espera com a execução já encerrada: pergunta do principal ou limite. */
+  /** O plano para o usuário aprovar, ainda fechado. `avisos`: o que ele precisa saber antes de responder. */
+  cartaoDoPlano(plano: PlanoMaximo, avisos: string[]): CartaoConversa {
+    return {
+      id: `cp-${randomUUID()}`,
+      q: "Posso começar?",
+      opts: Object.values(OPCOES_PLANO),
+      recomendada: OPCOES_PLANO.aprovar,
+      kind: "plano",
+      livre: true,
+      texto: ["Este é o plano. Nada foi construído ainda: começo quando você aprovar.", ...avisos].join("\n\n"),
+      plano,
+    };
+  }
+
+  /** Abre, ou reabre com o mesmo id, um cartão que espera com a execução já encerrada: pergunta do principal, limite ou plano. */
   abrirDoTrabalho(c: CartaoConversa, trabalho: string) {
     this.abertos.set(c.id, {
-      tipo: c.kind === "limite" ? "limite" : "principal",
+      tipo: c.kind === "limite" || c.kind === "plano" ? c.kind : "principal",
       q: c.q,
       trabalho,
+      cartao: c,
       resolver: ({ escolha, texto }) => {
         const resp = [escolha, texto].filter(Boolean).join(". ");
         this.enviar(`Resposta à pergunta “${c.q}”: ${resp || "(sem resposta)"}`, { continua: c.id, trabalho, escrito: texto });

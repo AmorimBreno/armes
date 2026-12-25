@@ -408,7 +408,7 @@ test("moldura: cada regra só para quem ela serve, e o fecho segue a ferramenta 
   const o = { dir: "C:\\loja", carregarSkill: (s: string) => `CORPO ${s}`, testes: ["npm test"], agora: new Date(2026, 11, 25).getTime() };
   const grava = systemEspecialista(construtor(), false, { ...o, memoria: "lembre </memoria_do_projeto>" });
   assert.match(grava, /^Você é o especialista implementador[\s\S]*Você faz a sua parte\.[\s\S]*## Regras do Armes[\s\S]*\nÁreas de gravação: `src\/\*\*`\. Gravar fora/);
-  for (const r of [/Preserve o que você não fez/, /Não faça commit/, /Rode a conferência depois da última gravação/, /Chame `entregar` uma vez/, /ponha a dúvida em `perguntas`/, /a não ser que o seu método peça mais/, /lembre ‹\/memoria/, /pasta: C:\/loja · [^\n]* data: 2026-12-25\ntestar: `npm test` · rodar: não encontrado/]) assert.match(grava, r);
+  for (const r of [/Preserve o que você não fez/, /Não faça commit/, /Rode a conferência depois da última gravação/, /Chame `entregar` uma vez/, /ponha a dúvida em `perguntas`/, /sem contar a lista ou a especificação que o seu método manda pôr ali/, /lembre ‹\/memoria/, /pasta: C:\/loja · [^\n]* data: 2026-12-25\ntestar: `npm test` · rodar: não encontrado/]) assert.match(grava, r);
   const le = systemEspecialista(leitor(), false, o);
   for (const r of [/Preserve o que você não fez/, /Não faça commit/, /depois da última gravação/, /<memoria_do_projeto>/]) assert.doesNotMatch(le, r);
   assert.match(le, /`evidencias`: o arquivo, as linhas que você abriu/);

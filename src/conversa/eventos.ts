@@ -79,6 +79,8 @@ export const resumoDoTrabalho = (t: TrabalhoSalvo) => ({
   turnos: t.contadores.turnos,
   tempoAtivoMs: t.contadores.tempoAtivoMs,
   ...(t.contrato ? { contrato: t.contrato } : {}),
+  // o resto do andamento é do condutor; a tela conta as partes prontas do marco
+  ...(t.andamento ? { andamento: { marco: t.andamento.marco, prontas: t.andamento.prontas } } : {}),
   // sem isto o botão "Terminar mais simples" reaparece ao recarregar a tela
   ...(t.simplificar ? { simplificar: true } : {}),
 });

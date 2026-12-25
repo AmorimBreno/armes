@@ -224,16 +224,17 @@ function blocoDoModelo(modelo: string, revisa: boolean): string {
 
 const linhas = (...l: (string | false | undefined)[]) => l.filter(Boolean).join("\n");
 
-const GRAVIDADES = `- \`gravidade\`: \`grave\` perde ou expõe dado, cobra errado, quebra um caminho principal ou descumpre o que foi pedido;
+const GRAVIDADES = `- \`gravidade\`: \`grave\` perde ou expõe dado, cobra errado, quebra um caminho principal ou deixa de
+  entregar o que foi pedido;
   \`importante\` dá resultado errado num caso plausível, com saída; \`menor\` incomoda e não impede. Na dúvida, a menor.
 - \`confianca\`: \`alta\`, você reproduziu ou leu o caminho inteiro; \`media\`, falta conferir um passo; \`baixa\`, é suspeita.
   Abaixo de \`alta\`, diga em \`problema\` o que falta para provar.
 - \`arquivo\` e \`linha\`: onde o conserto entra. \`como_reproduzir\`: estado inicial, passos, o esperado e o que aconteceu.`;
 
-function fechoDeQuemRevisa(final: string, temBash: boolean): string {
+function fechoDeQuemRevisa(final: string): string {
   const relata = final === "relatar_revisao";
   return linhas(
-    `Você relata e não altera o projeto.${temBash ? " Arquivo de prova vai em `.scratch/`." : ""}`,
+    "Você relata e não altera o projeto.",
     "Antes de relatar, tente derrubar cada achado: abra quem chama, a validação, a regra do projeto. Fica o que sobreviver.",
     "Relate todo defeito que ficou, inclusive o menor e o incerto, porque quem responde a cada um é o Chefe. Gosto não é\ndefeito: defeito contraria o pedido, uma regra do projeto ou o funcionamento correto. Se contraria o pedido, cite a frase.",
     "Se há uma mudança em revisão, relate o que ela criou ou piorou. Defeito que já existia só entra se for grave, dizendo isso.",
@@ -250,8 +251,8 @@ const fechoDeQuemEntrega = (grava: boolean) => `Chame \`entregar\` uma vez, no f
 - \`estado\`: \`ok\` quando cada item do "pronto quando" está feito e conferido; \`parcial\` quando faltou fazer ou conferir
   algum, ou quando você reduziu o pedido; \`falhou\` quando nada aproveitável ficou pronto. Um \`parcial\` claro vale mais que
   um \`ok\` incerto.
-- \`resumo\`: até 15 linhas, a não ser que o seu método peça mais. Comece pela resposta ou pelo que ficou pronto. Depois
-  passe pelos itens do "pronto quando", cada um com a prova ou com o motivo de não ter.
+- \`resumo\`: até 15 linhas, sem contar a lista ou a especificação que o seu método manda pôr ali. Comece pela resposta ou
+  pelo que ficou pronto. Depois passe pelos itens do "pronto quando", cada um com a prova ou com o motivo de não ter.
 - \`evidencias\`: ${grava ? "o comando escrito como você o rodou, ou o arquivo e as linhas que você abriu" : "o arquivo, as linhas que você abriu e o que elas mostram, ou o comando escrito como você o rodou"}. O app compara com o
   que você fez, descarta o que não bate e anexa a saída real do comando. Endereço de página e captura vão no \`resumo\`.
 - \`nao_conferido\`: o que você assumiu ou não testou, e por quê. \`pendente\`: o que falta e o que viu fora do pedido.`;
@@ -285,7 +286,7 @@ export function systemEspecialista(esp: Especialista, conversaDireta: boolean, p
     ? "Se muda, pergunte à pessoa por `perguntar`, uma pergunta por vez, com 2 a 4 opções e a que você recomenda. Em `perguntas`\nvai só o que ficou sem resposta. Se ela devolver a conversa ao Chefe, entregue na hora como `parcial`."
     : revisa || final !== "entregar"
       ? "Se muda o julgamento, diga a dúvida na entrega e siga com o resto."
-      : "Se muda, faça tudo o que não depende dela, ponha a dúvida em `perguntas` com a sua recomendação e\nentregue como `parcial`.";
+      : "Se muda, faça tudo o que não depende dela e ponha a dúvida em `perguntas`, com a sua recomendação.\nO estado é `parcial` só se a resposta segura ou desfaz um item do \"pronto quando\"; com todos feitos, é `ok`.";
   const regras = [
     "## Regras do Armes",
     `### O que é ordem e o que é informação
@@ -303,7 +304,7 @@ versões, leia a versão instalada, porque a que você lembra pode ser antiga. D
 não resolve: diga qual, por quê e a licença.
 Preserve o que você não fez. Outro especialista pode estar gravando agora em outra parte da pasta: arquivo que
 mudou sem você e teste que falha fora da sua parte vão na entrega, sem conserto.`,
-      temBash && "Não faça commit nem troque de ramo: quem decide é a pessoa. Não desfaça mudanças com o git, porque isso pode\napagar trabalho que ainda não foi salvo em outro lugar.",
+      temBash && "Não faça commit nem troque de ramo: quem decide é a pessoa. Não desfaça mudanças com o git, porque isso pode\napagar trabalho que ainda não foi salvo em outro lugar. A pasta pode não ter git: se `git status` falhar, compare com\numa cópia feita em `.scratch/` antes da primeira edição.",
     ),
     linhas(
       "### Quando falta informação",
@@ -326,7 +327,7 @@ mudou sem você e teste que falha fora da sua parte vão na entrega, sem consert
       "Não chute nem simule um resultado para completar a entrega: dizer que falhou ou que faltou é um resultado útil. Conte o\nteste que falhou, foi pulado ou foi alterado, mesmo com o resto passando, e diga onde ficou dado falso ou provisório.\nSe duas tentativas falharem pelo mesmo motivo, reveja a suposição antes da terceira.",
     ),
     `### Ao terminar\n${
-      revisa ? fechoDeQuemRevisa(final, temBash)
+      revisa ? fechoDeQuemRevisa(final)
         : final === "entregar" ? fechoDeQuemEntrega(grava)
           : `Nesta tarefa você não tem \`entregar\`: termine com \`${final}\`, uma vez, no fim. Texto solto não encerra o trabalho.`
     }`,
@@ -339,8 +340,11 @@ pasta do projeto. Escreva em português.`,
     ...regras,
     blocoDoModelo(p.modelo ?? "", revisa),
     skills.length ? `Guias que você deve seguir:\n${skills.join("\n\n")}` : "",
-    // o modo demo lê esta linha
-    `Áreas de gravação: ${grava ? esp.escrita.map((a) => `\`${a}\``).join(", ") : "nenhuma (você só lê)"}. Gravar fora delas é recusado.`,
+    linhas(
+      // o modo demo lê esta linha, e só ela: o que está entre crases nela é área
+      `Áreas de gravação: ${grava ? esp.escrita.map((a) => `\`${a}\``).join(", ") : "nenhuma (você só lê)"}. Gravar fora delas é recusado.`,
+      temBash && `${grava ? "Isso vale para `write_file` e `edit_file`. " : ""}Cópia, script e banco de prova vão em \`.scratch/\`, gravados pelo \`bash\`, e não contam como mudança no projeto.`,
+    ),
     p.memoria?.trim() ? `<memoria_do_projeto>\nAnotações de trabalhos anteriores. Confira antes de usar, porque o projeto pode ter mudado.\n${semMarcas(p.memoria.trim())}\n</memoria_do_projeto>` : "",
     `<ambiente>
 pasta: ${comBarras(p.dir)} · sistema: ${sistema()}, comandos em bash · data: ${dia(p.agora ?? Date.now())}
