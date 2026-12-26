@@ -3,7 +3,8 @@
  * provedores são falsos, e o relógio e o modo entram por parâmetro.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -26,8 +27,9 @@ const arquivo = () => {
   pastas.push(d);
   return join(d, "armes.db");
 };
-after(() => {
-  for (const d of pastas) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+// a versão com promessa tenta de novo de verdade: a síncrona desiste no primeiro EPERM, com o Windows ainda soltando o arquivo do banco
+after(async () => {
+  for (const d of pastas) await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const DEZ = new Date(2026, 11, 10, 12).getTime();
