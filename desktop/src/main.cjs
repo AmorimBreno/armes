@@ -172,15 +172,15 @@ function createWindow() {
 }
 
 function buildMenu() {
-  const hash = (h) => () => {
+  const hash = (h, js) => () => {
     if (!win || win.isDestroyed()) return;
     if (!win.webContents.getURL().includes("/components/app/app.html")) win.loadURL(APP_URL.replace(/#.*$/, "") + "#" + h);
-    else win.webContents.executeJavaScript(`location.hash=${JSON.stringify("#" + h)}`).catch(() => {});
+    else win.webContents.executeJavaScript(js || `location.hash=${JSON.stringify("#" + h)}`).catch(() => {});
   };
   const tpl = [
     { label: "Arquivo", submenu: [
       { label: "Todos os projetos", accelerator: "CmdOrCtrl+Shift+H", click: hash("/") },
-      { label: "Novo projeto", accelerator: "CmdOrCtrl+N", click: hash("/new") },
+      { label: "Novo projeto", accelerator: "CmdOrCtrl+N", click: hash("/inicio/novo", "ArmesInicio.novo()") },
       { label: "Rascunho", click: hash("/rascunho") },
       { label: "Configurações", accelerator: "CmdOrCtrl+,", click: hash("/settings") },
       { type: "separator" },

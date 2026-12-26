@@ -1,4 +1,4 @@
-// Casca do app: Projetos (busca, atalhos, passar o mouse, abrir), Novo projeto (4 passos, validações, Voltar, Esc, criação),
+// Casca do app: Projetos (busca, atalhos, passar o mouse, abrir),
 // Configurações (tema por setas, confirmações de limpar e restaurar), barra do projeto (nome, uso/custo, Chat ⇄ Whiteboard, tecla C)
 // e saltos entre rotas (inclusive inválida e inexistente). Termina repetindo os ciclos para medir vazamento (heap e nós do DOM).
 import { sleep } from "../harness.mjs";
@@ -29,28 +29,6 @@ async function home(app) {
   await p.focus("#cfg"); await sleep(120);
   await click(app, "#cfg"); await until(app, () => location.hash === "#/settings"); await sleep(500);
   await click(app, "#back"); await until(app, () => location.hash === "#/"); await sleep(500);
-  await click(app, "#new"); await until(app, () => location.hash === "#/new"); await sleep(600);
-  await press(app, "Escape"); await until(app, () => location.hash === "#/"); await sleep(400);
-}
-
-/** Novo projeto: tipo por clique, Voltar, validações (vazio e duplicado), contadores, Esc, criação e chat aberto sozinho */
-async function newProject(app) {
-  const p = app.page;
-  await app.go("#/new"); await sleep(600);
-  await click(app, ".ptype--mobile"); await sleep(700);
-  await click(app, "#b1"); await sleep(500);                       // Voltar ao tipo
-  await p.focus(".ptype--web input"); await press(app, "Enter"); await sleep(700);   // tipo por teclado
-  await press(app, "Enter"); await sleep(350);                     // nome vazio: erro
-  await p.keyboard.type("Armes", { delay: 18 }); await press(app, "Enter"); await sleep(400);   // duplicado
-  await p.evaluate(() => { const i = document.querySelector("#pname"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); });
-  await p.keyboard.type("Projeto do cenário", { delay: 18 }); await sleep(150);
-  await press(app, "Enter"); await sleep(700);                     // resumo
-  await click(app, "#psum"); await p.keyboard.type("Um projeto de teste para medir a casca do app.", { delay: 8 }); await sleep(250);
-  await click(app, "#b2"); await sleep(500);                       // Voltar ao nome
-  await click(app, "#nameform .btn--primary"); await sleep(700);
-  await click(app, "#create");                                     // "Criando" e o nascimento da pasta
-  await until(app, () => /\/chat$/.test(location.hash), null, 6000); await sleep(1200);
-  await press(app, "Escape"); await sleep(200);
 }
 
 /** Configurações: tema por setas (claro → escuro → automático → claro), confirmações abertas e canceladas */
@@ -96,31 +74,20 @@ async function projectModes(app) {
 
 /** Saltos entre todas as rotas, inclusive inválida e de projeto inexistente */
 async function hops(app) {
-  for (const h of ["#/new", "#/settings", "#/", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/nada/aqui", "#/p/nao-existe/chat", "#/p/p-armes", "#/"]) { await app.go(h); await sleep(380); }
+  for (const h of ["#/inicio/novo", "#/settings", "#/", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/nada/aqui", "#/p/nao-existe/chat", "#/p/p-armes", "#/"]) { await app.go(h); await sleep(380); }
 }
 
 export async function run(app) {
   const segments = [], growth = [];
   segments.push(await app.measure("Projetos: busca, mouse, Tab, abrir telas", () => home(app)));
-  segments.push(await app.measure("Novo projeto: 4 passos, validações e criação", () => newProject(app)));
   segments.push(await app.measure("Configurações: tema, confirmações", () => settings(app)));
   segments.push(await app.measure("Barra do projeto: popovers do nome e do custo", () => projectPops(app)));
   segments.push(await app.measure("Barra do projeto: Chat ⇄ Whiteboard, C, voltar", () => projectModes(app)));
   segments.push(await app.measure("Saltos entre rotas", () => hops(app)));
 
-  // vazamento 1: o fluxo de Novo projeto sem criar (tipo, Voltar, Esc), repetido
-  await app.go("#/"); await sleep(500);
-  let heapBefore = await app.heapMB(), nodesBefore = await app.nodeCount();
-  for (let i = 0; i < 12; i++) {
-    await app.go("#/new"); await hardClick(app, ".ptype--web");
-    await sleep(520); await hardClick(app, "#b1"); await sleep(320); await press(app, "Escape"); await sleep(100);
-  }
-  await sleep(500);
-  growth.push({ name: "12 ciclos de Novo projeto (tipo, Voltar, Esc)", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });
-
-  // vazamento 2: popovers e Chat ⇄ Whiteboard dentro do projeto, repetidos
+  // vazamento 1: popovers e Chat ⇄ Whiteboard dentro do projeto, repetidos
   await app.go("#/p/p-armes/chat"); await sleep(700);
-  heapBefore = await app.heapMB(); nodesBefore = await app.nodeCount();
+  let heapBefore = await app.heapMB(), nodesBefore = await app.nodeCount();
   for (let i = 0; i < 10; i++) {
     await hardClick(app, "#p-btn"); await sleep(140); await press(app, "Escape"); await sleep(120);
     await hardClick(app, "#usage-btn"); await sleep(140); await press(app, "Escape"); await sleep(120);
@@ -130,10 +97,10 @@ export async function run(app) {
   await sleep(500);
   growth.push({ name: "10 ciclos de popovers e Chat ⇄ Whiteboard", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });
 
-  // vazamento 3: volta por todas as telas, repetida
+  // vazamento 2: volta por todas as telas, repetida
   await app.go("#/"); await sleep(400);
   heapBefore = await app.heapMB(); nodesBefore = await app.nodeCount();
-  for (let i = 0; i < 12; i++) for (const h of ["#/new", "#/settings", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/p/nao-existe", "#/"]) { await app.go(h); await sleep(110); }
+  for (let i = 0; i < 12; i++) for (const h of ["#/inicio/novo", "#/settings", "#/p/p-armes/chat", "#/p/p-armes/board", "#/p/p-armes/chat", "#/p/nao-existe", "#/"]) { await app.go(h); await sleep(110); }
   await sleep(500);
   growth.push({ name: "12 voltas por todas as telas", heapBefore, heapAfter: await app.heapMB(), nodesBefore, nodesAfter: await app.nodeCount() });
   return { segments, growth };

@@ -1,6 +1,7 @@
 /* Armes · inicio.js: a tela de boas-vindas (#/inicio). Global: ArmesInicio.
    Uma caixa de texto, a fila de agentes em cima dela e a escolha de onde a conversa acontece (ver `destino` em conversas.js).
-   ArmesInicio.mount(host, { alvo, nome, extra, aoAbrir }) -> { destroy(), usar(destino) }
+   ArmesInicio.mount(host, { alvo, endereco, nome, extra, aoAbrir }) -> { destroy(), usar(destino) }
+   ArmesInicio.novo() = começar um projeto novo de qualquer tela (Ctrl+N, main.cjs); nas boas-vindas, o que já foi escrito fica
      alvo    = o fim do endereço: "" (o último destino), "chat", "novo", "pasta" ou o id de um projeto
      nome(t) = nome tirado do pedido (app.js, nomeDoPedido) · extra = HTML abaixo da caixa · aoAbrir(p) = a conversa nasceu
    A fila: o da frente trabalha, comemora e volta para o fim; os outros esperam a vez. Quem escreve chama a atenção deles e, ao
@@ -146,9 +147,15 @@
     });
     offs.push(AD.on("projects", () => { if (!valido(destino)) destino = { t: "novo" }; pinta(); }));
     pinta(); q.focus({ preventScroll: true });
-    const api = { usar, destroy() { morto = true; offs.forEach((f) => f()); F.destroy(); if (atual === api) atual = null; } };
+    const api = { usar, alvo, endereco: o.endereco, enviando: () => q.readOnly, destroy() { morto = true; offs.forEach((f) => f()); F.destroy(); if (atual === api) atual = null; } };
     atual = api; return api;
   }
   let atual = null;
-  g.ArmesInicio = { mount, usar: (d) => { if (atual) atual.usar(d); } };
+  function novo() {
+    const troca = () => { if (atual && !atual.enviando()) atual.usar({ t: "novo" }); };
+    if (!atual || atual.alvo === "chat") { location.hash = "#/inicio/novo"; return; }
+    if (!atual.endereco || location.hash === atual.endereco) return troca();
+    g.addEventListener("hashchange", troca, { once: true }); location.hash = atual.endereco;   // as configurações estão por cima: fecha e troca
+  }
+  g.ArmesInicio = { mount, novo, usar: (d) => { if (atual) atual.usar(d); } };
 })(window);

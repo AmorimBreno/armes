@@ -58,19 +58,10 @@
     { id: "hardware", rotulo: "Hardware", curto: "Hardware", icone: "code", visual: false, desc: "Esquemático, placa (PCB) e firmware." },
   ];
   const PLAT_MAP = Object.fromEntries(PLATAFORMAS.map((x) => [x.id, x]));
-  function temDesignSystemCompartilhado(list) {
-    return (list || []).filter((id) => PLAT_MAP[id] && PLAT_MAP[id].visual).length >= 2;
-  }
-  function tipoPrimarioDasPlataformas(list) {
-    const u = (list || []).filter((id) => PLAT_MAP[id]);
-    if (u.length && u.every((x) => x === "hardware")) return "hardware";
-    if (u.length && u.every((x) => x === "mobile")) return "mobile";
-    return "web";
-  }
 
   const store = {
     artefatosNaFila, artefatoVisto,
-    PLATAFORMAS, PLAT_MAP, temDesignSystemCompartilhado, tipoPrimarioDasPlataformas,
+    PLATAFORMAS, PLAT_MAP,
     projects, on, off, emit, uid, account, usageOf, draft,
     current: null,
     get(id) { return projects.find((p) => p.id === id) || null; },

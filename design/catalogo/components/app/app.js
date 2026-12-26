@@ -1,5 +1,5 @@
 /* Armes · casca do app (protótipo). Rotas por hash:
-   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
+   #/ · #/inicio · #/p/<id>/chat · #/p/<id>/board · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
    #/settings/<página> não é uma tela: abre o modal das configurações por cima da tela de agora, que segue montada
    Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
 (function () {
@@ -50,7 +50,6 @@
     let m;
     if (h === "/") return { name: "home" };
     if ((m = h.match(/^\/inicio(?:\/([^/]+))?$/))) return { name: "inicio", alvo: m[1] || "" };
-    if (h === "/new") return { name: "new" };
     if (h === "/settings") return { name: "settings", tab: "" };
     if ((m = h.match(/^\/settings\/([a-z]+)$/))) return { name: "settings", tab: m[1] };
     if (h === "/rascunho") return { name: "draft" };
@@ -59,8 +58,7 @@
     return { name: "error", kind: "route" };
   }
   function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
-  /* tela de onde a pessoa veio (o endereço da tela montada antes desta): "Cancelar" e Esc em #/new voltam para lá */
-  let rotaAtual = null, rotaAnterior = null;
+  let rotaAtual = null;        // endereço da última tela montada, mesmo depois que a ligação cai
   let montada = null;          // endereço da tela montada agora; null: nenhuma (o app acabou de abrir ou a ligação caiu)
   /* núcleo com os cinco níveis do chat simples ("niveis" em /api/versao) */
   /* modo real (core-link.js): até a primeira carga do núcleo, nenhuma tela de dados abre; mostra só o estado da ligação */
@@ -128,10 +126,10 @@
   }
   function tela(r, hash) {
     closePops(); teardown(); proj = null; montada = hash;
-    if (hash !== rotaAtual) { rotaAnterior = rotaAtual; rotaAtual = hash; }
+    rotaAtual = hash;
     $("#app").dataset.route = r.name;
     screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
-    try { ({ inicio: startScreen, new: newScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
+    try { ({ inicio: startScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
     catch (e) { // uma tela que quebra não pode deixar a janela em branco: limpa o que ela montou e mostra o aviso
       console.error(e); try { teardown(); } catch (e2) { console.error(e2); } proj = null; screen.innerHTML = ""; errorScreen({ kind: "crash" });
     }
@@ -140,10 +138,10 @@
 
   /* ───────── tela de erro ───────── */
   function errorScreen(r) {
-    const k = r.kind, proj404 = k === "project", crash = k === "crash", gone = false;
+    const k = r.kind, proj404 = k === "project", crash = k === "crash";
     setTitle(proj404 ? "Projeto não encontrado" : crash ? "Algo deu errado" : "Página não encontrada");
     $("#app").dataset.route = "error";
-    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : crash ? "Não consegui abrir esta tela" : "Essa página não existe"}</h1><p>${gone ? "Esse projeto foi criado na demonstração e ela não guarda nada: projetos criados aqui somem quando a janela é recarregada ou fechada. Crie o projeto de novo ou volte ao chat." : proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : crash ? "Aconteceu um erro ao montar a tela. Volte ao chat e tente de novo." : "O endereço não corresponde a nenhuma tela do app."}</p><div class="errscr__acts"><a class="fpill fpill--ink" href="#/">${ico("chevron-left", 18)} Voltar ao chat</a>${gone ? `<a class="fpill" href="#/new">${ico("plus", 18)} Novo projeto</a>` : ""}</div></main>`;
+    screen.innerHTML = `<main class="errscr" id="main" tabindex="-1"><span class="ico">${ico("warning", 28)}</span><h1>${proj404 ? "Não encontrei esse projeto" : crash ? "Não consegui abrir esta tela" : "Essa página não existe"}</h1><p>${proj404 ? "Ele pode ter sido arquivado ou o endereço está incompleto." : crash ? "Aconteceu um erro ao montar a tela. Volte ao chat e tente de novo." : "O endereço não corresponde a nenhuma tela do app."}</p><div class="errscr__acts"><a class="fpill fpill--ink" href="#/">${ico("chevron-left", 18)} Voltar ao chat</a></div></main>`;
     $("#main").focus({ preventScroll: true });
   }
 
@@ -190,12 +188,10 @@
     let n = s, i = 2; while (usado(n)) n = s + " " + i++;
     return n;
   }
-  /* a mensagem do núcleo às vezes já termina em "Tente de novo.": a tela acrescenta a sua frase sem repetir */
-  const semTenteDeNovo = (m) => String(m || "").replace(/\s*Tente de novo\.?\s*$/i, "").trim();
   function startScreen(r) {
     setTitle("Boas-vindas");
     const extra = `<p class="demo-note" id="demo-note" hidden></p>`;
-    const ini = ArmesInicio.mount(screen, { alvo: r.alvo, nome: nomeDoPedido, extra, aoAbrir: (p) => { firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat"); } });
+    const ini = ArmesInicio.mount(screen, { alvo: r.alvo, endereco: montada, nome: nomeDoPedido, extra, aoAbrir: (p) => { firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat"); } });
     cleanup.push(() => ini.destroy());
     if (D.live) {   // sem chave ou sem núcleo: o aviso fica embaixo da caixa
       const note = $("#demo-note");
@@ -208,123 +204,6 @@
       };
       paintNote(); cleanup.push(D.on("health", paintNote), D.on("conn", paintNote));
     }
-  }
-
-  /* ───────── novo projeto (ideia primeiro + chips opcionais de plataforma) ───────── */
-  function newScreen() {
-    setTitle("Novo projeto");
-    const plats = D.PLATAFORMAS || [];
-    const platChip = (pl) => `<label class="pchip" title="${esc(pl.desc)}"><input type="checkbox" name="pplat" value="${esc(pl.id)}"><span class="pchip__ic">${ico(pl.icone, 16)}</span><span class="pchip__tx"><b>${esc(pl.rotulo)}</b><small>${esc(pl.desc)}</small></span></label>`;
-    /* Cancelar e Esc voltam para a tela de onde a pessoa veio (em geral #/inicio); aberta direto, vão para #/inicio */
-    const volta = rotaAnterior && !/^#\/new\b/.test(rotaAnterior) ? rotaAnterior : "#/inicio";
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="${esc(volta)}">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${gBtn()}${themeBtn()}</div></div>
-      <main class="nw" id="main" tabindex="-1" aria-label="Novo projeto"><div class="flowcard" id="flow">
-        <section class="nstep is-on" data-step="1" aria-labelledby="s1"><div class="nstep__body"><div class="dots" aria-hidden="true"><span class="is-done"></span><span></span><span></span></div>
-          <h2 id="s1">Comece pela ideia do projeto</h2>
-          <p class="nstep__sub">Dê um nome, conte a ideia se quiser e marque as plataformas — ou deixe em branco para descobrir com o Armes.</p>
-          <form class="formcol formcol--wide" id="nameform" novalidate>
-            <label for="pname">Nome do projeto</label>
-            <input class="field" id="pname" maxlength="60" autocomplete="off" placeholder="Ex.: Diário de viagem" aria-describedby="nhelp">
-            <div id="nhelp"><p class="count" id="ncount">0 de 60</p></div>
-            <label for="psum">O que você quer criar? <span class="tag">opcional</span></label>
-            <textarea class="field sumtxt" id="psum" maxlength="600" placeholder="Em poucas linhas: o que é, para quem, e o que não pode faltar." aria-describedby="scount"></textarea>
-            <p class="count" id="scount">0 de 600</p>
-            <fieldset class="platset"><legend>Onde o produto vai rodar? <span class="tag">opcional · pode marcar mais de uma</span></legend>
-              <div class="pchips" id="pplats">${plats.map(platChip).join("")}</div>
-              <p class="plat-hint" id="plat-hint">Não sabe ainda? Deixe sem marcar: o chefe do projeto ajuda você a decidir na conversa.</p>
-              <div class="ds-banner" id="pds-note" hidden>${ico("sparkle", 15)}<span><b>Design System compartilhado:</b> as plataformas visuais selecionadas vão compartilhar a mesma identidade, tokens e componentes.</span></div>
-            </fieldset>
-          </form></div>
-          <div class="actions"><button class="btn btn--primary" type="submit" form="nameform">Continuar</button></div>
-        </section>
-        <section class="nstep" data-step="2" aria-labelledby="s2"><div class="nstep__body"><div class="dots" aria-hidden="true"><span class="is-done"></span><span class="is-done"></span><span></span></div>
-          <h2 id="s2">Tudo certo para criar?</h2>
-          <div class="sum"><div class="sum__col">
-            <div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
-            <div class="sum__row"><span class="sum__k">Plataformas</span><div id="sum-plats" class="sum-plats"></div></div>
-            <div class="ds-banner" id="sum-ds" hidden>${ico("sparkle", 15)}<span>Design System único compartilhado entre as plataformas visuais.</span></div>
-          </div></div>
-          <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat. Você pode adicionar plataformas ou trocar o nível a qualquer momento.</p></div>
-          <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
-          <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div>
-        </section>
-        <section class="nstep" data-step="3" aria-labelledby="s3"><div class="born"><div class="born__stage" id="born-stage"></div><h2 id="s3">Projeto criado</h2><p id="born-p">Abrindo o chat do projeto.</p><button class="btn btn--primary" id="born-go" type="button">Abrir agora</button></div></section>
-      </div></main>`;
-    const st = { plataformas: [], type: "web", name: "", step: 1 };
-    let timer = 0, swapT = 0, dead = false;
-    cleanup.push(() => { dead = true; clearTimeout(timer); clearTimeout(swapT); });
-    function step(n) {
-      const next = $(`.nstep[data-step="${n}"]`); if (!next || n === st.step) return;
-      clearTimeout(swapT);
-      const cur = $(`.nstep[data-step="${st.step}"]`);
-      $$(".nstep").forEach((s) => { if (s !== cur) s.classList.remove("is-on", "is-out"); });
-      if (cur) { const shown = cur.classList.contains("is-on"); cur.classList.remove("is-on"); if (shown && !reduce()) cur.classList.add("is-out"); }
-      st.step = n;
-      { const nw = $("#main"); if (nw) nw.scrollTop = 0; $$(".nstep__body").forEach((b) => { b.scrollTop = 0; }); }
-      const cb = $("#cancel"); if (cb) cb.hidden = n === 3;   // criado: o projeto abre sozinho (ou por "Abrir agora")
-      swapT = setTimeout(() => {
-        $$(".nstep.is-out").forEach((s) => s.classList.remove("is-out"));
-        next.classList.add("is-on");
-        const f = n === 3 ? $("#born-go") : next.querySelector("input.field, .btn--primary:not([disabled])");
-        if (f) f.focus({ preventScroll: true });
-      }, reduce() ? 0 : 200);
-    }
-    function syncPlats() {
-      st.plataformas = [...$$("#pplats input:checked")].map((i) => i.value);
-      st.type = D.tipoPrimarioDasPlataformas ? D.tipoPrimarioDasPlataformas(st.plataformas) : "web";
-      const ds = D.temDesignSystemCompartilhado ? D.temDesignSystemCompartilhado(st.plataformas) : false;
-      $("#pds-note").hidden = !ds;
-      $("#plat-hint").hidden = st.plataformas.length > 0;
-    }
-    $("#pplats").addEventListener("change", syncPlats);
-    $("#b2").onclick = () => step(1);
-    const clearErr = () => { $("#pname").removeAttribute("aria-invalid"); const m = $("#nhelp .msg-err"); if (m) m.remove(); };
-    const nameErr = (t) => { clearErr(); $("#pname").setAttribute("aria-invalid", "true"); $("#nhelp").insertAdjacentHTML("afterbegin", `<p class="msg-err" role="alert">${ico("warning", 16)}${t}</p>`); $("#pname").focus(); };
-    $("#pname").addEventListener("input", (e) => { $("#ncount").textContent = e.target.value.length + " de 60"; clearErr(); });
-    $("#psum").addEventListener("input", (e) => { $("#scount").textContent = e.target.value.length + " de 600"; });
-    $("#nameform").addEventListener("submit", (e) => {
-      e.preventDefault(); const v = $("#pname").value.replace(/\s+/g, " ").trim();
-      if (!v) return nameErr("Dê um nome ao projeto.");
-      if (D.projects.some((p) => ArmesConversas.ehProjeto(p) && p.name.toLowerCase() === v.toLowerCase())) return nameErr("Já existe um projeto com esse nome.");
-      syncPlats();
-      st.name = v;
-      $("#sum-name").textContent = v;
-      const pm = D.PLAT_MAP || {};
-      $("#sum-plats").innerHTML = st.plataformas.length
-        ? st.plataformas.map((id) => `<span class="chip">${ico((pm[id] && pm[id].icone) || "monitor", 14)}${esc((pm[id] && pm[id].curto) || id)}</span>`).join("")
-        : '<span class="sum-plats__none">Definir na conversa</span>';
-      $("#sum-ds").hidden = !(D.temDesignSystemCompartilhado && D.temDesignSystemCompartilhado(st.plataformas));
-      step(2);
-    });
-    function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
-    $("#create").onclick = async () => {
-      const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
-      if (dead) return;
-      const ds = D.temDesignSystemCompartilhado ? D.temDesignSystemCompartilhado(st.plataformas) : false;
-      let p;
-      try {
-        p = await D.create({
-          name: st.name,
-          kind: st.type,
-          plataformas: st.plataformas,
-          designSystemCompartilhado: ds,
-          nivel: "medio",
-          summary: $("#psum").value.trim(),
-        });
-      } catch (e) {
-        console.error(e); if (dead) return;
-        btn.disabled = false; back.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "Criar projeto";
-        $("#err-t").textContent = (e && e.message ? semTenteDeNovo(e.message) + " " : "Não foi possível criar o projeto. ") + "Seus dados continuam aqui; tente de novo."; $("#err").hidden = false; btn.focus({ preventScroll: true }); return;
-      }
-      if (dead) return;
-      $("#born-stage").innerHTML = `<div class="folder pa-host" style="width:100%">${Hz.artHTML({ type: p.kind, agents: [], noOpen: true })}</div>`;
-      $("#born-go").onclick = () => { clearTimeout(timer); open(p.id); };
-      setTitle("Projeto criado"); step(3);
-      timer = setTimeout(() => open(p.id), reduce() ? 300 : 1500);
-    };
-    const onKey = (e) => { if (e.key === "Escape" && st.step !== 3 && !e.defaultPrevented) go(volta); };
-    document.addEventListener("keydown", onKey); cleanup.push(() => document.removeEventListener("keydown", onKey));
-    $("#main").focus({ preventScroll: true }); $("#pname").focus({ preventScroll: true });
   }
 
   /* ───────── configurações ───────── */

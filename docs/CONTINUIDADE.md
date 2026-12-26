@@ -55,7 +55,9 @@ em `desktop/`.
 o chefe não tem outro blob, e `onMood` anima o de fora. Saiu das boas-vindas o formulário de caminho de pasta: pasta se escolhe em
 "Escolher uma pasta…", e o app pergunta se ela vira conversa ou projeto (`destinoDaPasta` em `conversas.js`; projeto usa
 `POST /api/projects/open-folder`, e só ao enviar a primeira mensagem). Pasta que já é de um projeto não vira outro: a conversa nova entra
-nele. Conferência: `node tools/config-check.mjs` e `node tools/pasta-check.mjs`, em `desktop/`.
+nele. A tela antiga de novo projeto (`#/new`, com nome e plataformas) foi apagada: Ctrl+N chama `ArmesInicio.novo()`, que abre as
+boas-vindas em "Projeto novo"; nome e plataformas mudam depois, no menu do nome do projeto. Conferência: `node tools/config-check.mjs`,
+`pasta-check.mjs`, `novo-check.mjs` e `barra-check.mjs`, em `desktop/`.
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 

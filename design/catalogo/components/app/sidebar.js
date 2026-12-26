@@ -100,7 +100,7 @@
       '<button type="button" data-sb="codigo" aria-pressed="' + codigo + '" title="Projetos de código">' + ico("code") + '<span class="hz-sr">Código</span></button></div>' +
       '<button type="button" class="sb-ib" data-sb="recolher" aria-label="' + (st.recolhida && !estreita.matches ? "Fixar a barra lateral" : "Recolher a barra lateral") + '" title="' + (st.recolhida && !estreita.matches ? "Fixar a barra lateral" : "Recolher a barra lateral") + ' (Ctrl+B)">' + ico("sidebar") + "</button></div>" +
       '<nav class="sb-acts" aria-label="Atalhos">' +
-      (codigo ? item("#/inicio", "plus", "Nova conversa", !sem && (r.name === "inicio" || r.name === "new")) : item("#/inicio/chat", "plus", "Novo chat", !sem && r.name === "inicio")) +
+      (codigo ? item("#/inicio", "plus", "Nova conversa", !sem && r.name === "inicio") : item("#/inicio/chat", "plus", "Novo chat", !sem && r.name === "inicio")) +
       item("#/rascunho", "pencil", "Rascunho", r.name === "rascunho") + "</nav>" +
       (codigo
         ? '<div class="sb-sec" data-aba="codigo">' + (soltas.length ? '<section><h2 class="sb-sec__t">Conversas</h2><ul class="sb-pjs">' + soltas.map((p) => conversa(p, r, "folder", p.pastaNome)).join("") + "</ul></section>" : "") + '<section><h2 class="sb-sec__t">Projetos</h2>' + (lista.length ? '<ul class="sb-pjs">' + lista.map((p) => projeto(p, r)).join("") + "</ul>" : '<p class="sb-empty"' + (caiu ? ' role="status"' : "") + ">" + vazio + "</p>") + "</section></div>"

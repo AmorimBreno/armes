@@ -1,7 +1,7 @@
 # Armes desktop · guia de trabalho e de teste
 
 O app de desktop (Electron) mostra o design de `design/catalogo/` **exatamente como o artefato**: a mesma tela, o mesmo comportamento, as mesmas animações.
-O app inteiro é `armes://app/components/app/app.html#/` (rotas por hash: `#/`, `#/new`, `#/p/<id>/chat`, `#/p/<id>/board`, `#/settings`).
+O app inteiro é `armes://app/components/app/app.html#/` (rotas por hash: `#/`, `#/inicio/novo`, `#/p/<id>/chat`, `#/p/<id>/board`, `#/settings`).
 **Escopo: só o app final (o harness).** O catálogo de componentes, as páginas de estudo e os fundamentos NÃO fazem parte do app de desktop: não os teste, não os corrija, não os empacote. O que importa é o que `app.html` carrega e mostra: telas Projetos, Novo projeto, Configurações, projeto em Chat e em Whiteboard, chat global, diagramas, agentes (blobs), itens do quadro e editor de documentos.
 
 ## Onde está o quê

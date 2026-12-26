@@ -23,7 +23,7 @@ const ROOT = join(REF, "design", "catalogo");
 
 export const ROUTES = [
   ["home", "components/app/app.html#/"],
-  ["novo", "components/app/app.html#/new"],
+  ["novo", "components/app/app.html#/inicio/novo"],
   ["config", "components/app/app.html#/settings"],
   ["rota-invalida", "components/app/app.html#/xyz"],
 ];

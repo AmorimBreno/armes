@@ -129,77 +129,9 @@ html, body { height: 100%; overflow: hidden; }
 .nores { grid-column: 1 / -1; display: grid; gap: var(--s-2); justify-items: center; text-align: center; padding: var(--s-8) 0; color: var(--ink-3); }
 .nores p:first-child { color: var(--ink-2); font-size: var(--fs-16); }
 
-/* ── novo projeto ── */
-.nw { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 88px var(--s-8) var(--s-8); }
-.flowcard { position: relative; width: min(1180px, 100%); padding: var(--s-7) var(--s-6); background: var(--surface); border-radius: var(--r-sheet); box-shadow: var(--e3); display: grid; min-height: 560px; flex: none; margin: auto 0; }
-/* Todos os passos ficam empilhados na mesma célula e só um aparece: o cartão tem a altura do maior e não pula entre os passos. */
-.nstep { grid-area: 1 / 1; display: grid; visibility: hidden; opacity: 0; align-content: center; justify-items: center; gap: var(--s-6); padding: var(--s-5) 0; }
-.nstep[data-step="1"] { align-content: start; }
-.nstep.is-on { visibility: visible; opacity: 1; animation: ap-in var(--dur-3) var(--ease-out) both; }
-.nstep.is-out { visibility: visible; animation: ap-out var(--dur-2) var(--ease-in-out) both; pointer-events: none; }
-@keyframes ap-out { from { opacity: 1; } to { opacity: 0; transform: translateY(-6px); } }
-.nstep h2 { font-size: var(--fs-40); text-align: center; max-width: 20ch; text-wrap: balance; }
-.nstep__sub { color: var(--ink-2); text-align: center; margin: calc(var(--s-3) * -1) auto 0; }
-.dots { display: flex; gap: var(--s-2); }
-.dots span { width: 28px; height: 4px; border-radius: var(--r-chip); background: var(--surface-3); transition: background var(--dur-2) var(--ease-out); }
-.dots span.is-done { background: var(--ink); }
-.presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-7); width: 100%; border: 0; padding: 0; margin: 0; align-items: start; }
-.ptype { position: relative; cursor: pointer; display: grid; justify-items: center; align-content: start; gap: var(--s-4); text-align: center; padding: var(--s-5) var(--s-3); border-radius: var(--r-sheet); }
-.ptype input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.ptype:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; }
-.ptype__art { height: 262px; display: grid; place-items: end center; }
-.ptype__name { font-family: var(--font-display); font-size: var(--fs-20); font-weight: 600; letter-spacing: var(--track-display); margin-top: var(--s-3); }
-.ptype__els { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: var(--s-2); min-height: 72px; }
-.ptype__act { display: inline-flex; align-items: center; gap: var(--s-3); font-size: var(--fs-14); font-weight: 500; color: var(--ink-2); margin-top: var(--s-3); }
-.ptype__go { width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
-.ptype:hover .ptype__go { transform: translate(1px, -1px); }
-.ptype:has(input:checked) .ptype__act { color: var(--ink); }
-.ptype:has(input:checked) .ptype__go { background: var(--pa-accent); color: var(--pa-on, var(--ink-inverse)); }   /* claro: branco; escuro: quase preto (o acento é o mesmo nos dois temas). Contraste do ícone >= 3:1 em todos */
-.ptype .ptype__sel, .ptype:has(input:checked) .ptype__idle { display: none; }
-.ptype:has(input:checked) .ptype__sel { display: inline; }
-.ptype--web { --pa-accent: var(--a-blue); } .ptype--mobile { --pa-accent: var(--a-violet); } .ptype--hardware { --pa-accent: var(--a-green); }
-/* o verde é claro demais para ícone branco (2,6:1): no tema claro o ícone fica escuro (--ink é quase preto ali); no escuro --ink-inverse já é quase preto */
-.ptype--hardware { --pa-on: var(--ink); }
-:root[data-theme="dark"] .ptype--hardware { --pa-on: var(--ink-inverse); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ptype--hardware { --pa-on: var(--ink-inverse); } }
-.formcol { width: min(460px, 100%); display: grid; gap: var(--s-4); }
-.formcol label { font-size: var(--fs-14); font-weight: 500; }
-.sumtxt { min-height: 96px; resize: vertical; }
-.sum__area { display: grid; gap: var(--s-2); }
-.sum__area label { color: var(--ink-3); font-weight: 400; }
-.count { color: var(--ink-3); font-size: var(--fs-12); text-align: right; margin: 0; }
-.actions { display: flex; gap: var(--s-3); flex-wrap: wrap; justify-content: center; }
-.sum { width: min(520px, 100%); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-5); display: grid; gap: var(--s-4); }
-.sum__row { display: flex; justify-content: space-between; gap: var(--s-4); align-items: center; flex-wrap: wrap; }
-.sum__k { color: var(--ink-3); font-size: var(--fs-14); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; list-style: none; margin: 0; padding: 0; }
 .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ap-spin .8s linear infinite; display: inline-block; }
 @keyframes ap-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; } }
-.banner { width: min(520px, 100%); display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-control); background: var(--surface); box-shadow: var(--e1); font-size: var(--fs-14); }
-.born { display: grid; justify-items: center; gap: var(--s-5); padding-top: var(--s-5); text-align: center; }
-.born__stage { display: grid; place-items: end center; min-height: 240px; margin-bottom: var(--s-4); width: min(360px, 100%); animation: ap-in var(--dur-3) var(--ease-out) both; }
-.born p { color: var(--ink-2); }
-.cancel { position: absolute; z-index: 5; }
-
-/* janelas baixas (< 940 px): o cartão de "Novo projeto" fica mais compacto para caber sem cortar; o que sobrar rola dentro da tela */
-@media (max-height: 940px) {
-  .nw { padding-top: 76px; padding-bottom: var(--s-4); }
-  .flowcard { min-height: 0; padding: var(--s-5) var(--s-6); }
-  .nstep { gap: var(--s-4); padding: var(--s-3) 0; }
-  .nstep h2 { font-size: var(--fs-28); }
-  .nstep__sub { margin-top: calc(var(--s-2) * -1); }
-  .presets { gap: var(--s-6); }
-  .ptype { gap: var(--s-3); padding: var(--s-2) var(--s-3); }
-  .ptype__art { height: 168px; }
-  .ptype__art > * { zoom: .64; }
-  .ptype__name { margin-top: 0; }
-  .ptype__els { min-height: 0; }
-  .ptype__act { margin-top: 0; }
-  .sumtxt { min-height: 64px; }
-  .sum { padding: var(--s-4); gap: var(--s-3); }
-  .born__stage { min-height: 180px; }
-}
 
 /* ── configurações ── */
 .sec { display: grid; gap: var(--s-4); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-6); }
@@ -290,28 +222,9 @@ html, body { height: 100%; overflow: hidden; }
 }
 .top :is(.fpill, .pj-cbtn, .gp-btn, .usage__btn) { white-space: nowrap; flex: none; }
 
-.sum__col { display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
-
-/* criação evolutiva multiplataforma + verificação inicial + editor de plataformas no popover */
-.formcol--wide { width: min(760px, 100%); }
-.platset, .info-plats { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
-.platset legend, .info-plats legend { font-size: var(--fs-12); font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: var(--s-2); padding: 0; margin-bottom: 2px; }
-.pchips { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s-2); }
-.pchip { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
-.pchip:hover { background: var(--surface-3); }
-.pchip:has(input:checked) { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
-.pchip input { margin-top: 3px; accent-color: var(--ink); }
-.pchip__ic { flex: none; display: grid; place-items: center; height: 20px; color: var(--ink-2); }
-.pchip__tx { display: grid; gap: 2px; min-width: 0; }
-.pchip__tx b { font-size: var(--fs-14); font-weight: 600; color: var(--ink); }
-.pchip__tx small { font-size: var(--fs-12); color: var(--ink-3); line-height: 1.35; }
-.plat-hint { margin: 0; font-size: var(--fs-12); color: var(--ink-3); line-height: 1.45; }
-.ds-banner { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--st-review-bg); color: var(--st-review-fg); font-size: var(--fs-12); line-height: 1.45; }
-.ds-banner[hidden] { display: none; }
-.ds-banner svg { flex: none; margin-top: 2px; }
-.sum-plats { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.sum-plats__none { font-size: var(--fs-14); color: var(--ink-2); }
-
+/* editor de plataformas no balão do projeto */
+.info-plats { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.info-plats legend { font-size: var(--fs-12); font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: var(--s-2); padding: 0; margin-bottom: 2px; }
 .info-plats__list { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .info-plat { display: inline-flex; flex-direction: row !important; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink) !important; font-size: var(--fs-12) !important; cursor: pointer; }
 .info-plat:has(input:checked) { background: var(--ink); color: var(--ink-inverse) !important; }
@@ -335,30 +248,14 @@ html, body { height: 100%; overflow: hidden; }
 /* as mensagens do chat do projeto somem num esmaecido logo abaixo da barra de cima, em vez de aparecer cortadas entre os botões */
 .app .pbody--chat .cv-col--chat::after { content: ""; position: absolute; z-index: 3; top: 0; left: 0; right: var(--s-3); height: var(--s-5); background: linear-gradient(var(--surface), color-mix(in srgb, var(--surface) 0%, transparent)); pointer-events: none; }
 
-/* ───────── #/new (rodada 2) ─────────
-   A barra de cima (Cancelar) fica fora da área que rola: nada passa por baixo dela. Só o passo de agora ocupa o cartão
-   (antes o passo 2 herdava a altura do passo 1 e ficava com um vazio em cima). */
-.app[data-route="new"] .nw { top: 76px; padding-top: var(--s-2); }
-.nstep:not(.is-on):not(.is-out) { display: none; }
-#cancel[hidden] { display: none; }
-
 /* balão do projeto: as caixas de plataforma em linha (vence `.info label`, que é grade); a área de arquivar/excluir some vazia */
 .info .info-plat { display: inline-flex; }
 #i-danger:not(:has(> :not([hidden]))) { display: none; }
 
+
 /* configurações: aviso de conexão e respiro menor nas laterais quando o cartão é estreito (as abas cabem numa linha) */
 .st-conn { margin: 0; }
 @media (max-width: 1100px) { .app .scroller { padding-inline: var(--s-6); } }
-/* #/new, passos 1 e 2 (rodada 6): o cartão nunca passa da tela. Ele vai no máximo até a altura disponível; dentro dele só o miolo
-   do passo (.nstep__body) rola, e o rodapé (Continuar / Voltar e Criar projeto) fica fora dessa rolagem, embaixo, sem cobrir nada. Uma rolagem só. */
-.app[data-route="new"] .nw { overflow: hidden; padding-bottom: var(--s-5); }
-.flowcard { max-height: 100%; grid-template-rows: minmax(0, 1fr); container: nwcard / inline-size; }
-.nstep[data-step="1"], .nstep[data-step="2"] { min-height: 0; grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; gap: 0; padding: 0; }
-.nstep__body { min-height: 0; width: 100%; overflow: auto; overscroll-behavior: contain; display: grid; justify-items: center; align-content: start; gap: var(--s-6); padding: var(--s-5) var(--s-4) var(--s-4); }
-.nstep[data-step="2"] > .nstep__body { align-content: safe center; }
-.nstep > .actions { justify-self: stretch; padding-top: var(--s-4); box-shadow: 0 -1px 0 var(--line); }
-.nstep > .banner { margin-top: var(--s-3); }
-@media (max-height: 940px) { .nstep__body { gap: var(--s-4); padding: var(--s-3) var(--s-4); } }
 /* pasta aberta: enquanto o cartão "Confiar nesta pasta?" espera resposta no chat, ele é o único caminho; a faixa de cima
    (chat-view.js) só aparece depois, se você escolheu "Manter só leitura", para confiar mais tarde */
 .cv-col--chat:has(.gask [data-act="Confiar nesta pasta"]) > .cv-trust { display: none; }

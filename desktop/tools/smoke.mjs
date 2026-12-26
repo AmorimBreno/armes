@@ -94,7 +94,7 @@ try {
   await app.shot("home"); await check("home");
   const first = await app.page.evaluate(() => document.querySelector(".folder__select")?.getAttribute("href"));
   console.log("  primeiro projeto:", first);
-  for (const [name, hash] of soArtefatos ? [] : [["novo", "#/new"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["chat", first || `#/p/${ARMES_ID}/chat`], ["whiteboard", (first || `#/p/${ARMES_ID}/chat`).replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
+  for (const [name, hash] of soArtefatos ? [] : [["novo", "#/inicio/novo"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["chat", first || `#/p/${ARMES_ID}/chat`], ["whiteboard", (first || `#/p/${ARMES_ID}/chat`).replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
     await app.go(hash); await sleep(400); await app.settle(400);
     await app.shot(name); await check(name);
     if (name !== "rota-invalida") await globalBtn(name);

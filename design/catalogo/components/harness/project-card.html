@@ -46,7 +46,7 @@
     </div>
     <div class="scene" id="scene">
       <div class="scene__top">
-        <a class="fpill" style="background:var(--ink);color:var(--ink-inverse)" href="../app/app.html#/new" data-fire="create"><span id="ico-plus"></span> Criar novo projeto</a>
+        <a class="fpill" style="background:var(--ink);color:var(--ink-inverse)" href="../app/app.html#/inicio/novo" data-fire="create"><span id="ico-plus"></span> Criar novo projeto</a>
         <div class="pillbar"><span class="is-on"><strong>Projetos</strong></span><span id="count">3 projetos</span><span class="tag tag--mock">mock</span></div>
         <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="ico-sun"></button>
       </div>
@@ -89,7 +89,7 @@
       <dt>Alternar tema (botão circular) <span class="tag tag--mock">mock</span></dt>
       <dd>Preferência local <code>armes-theme</code>; não toca o núcleo.</dd>
       <dt>Criar novo projeto <span class="tag tag--prop">proposto</span></dt>
-      <dd>Abre o fluxo em <code>app/app.html#/new</code>, que envia <code>POST /api/projects</code>.</dd>
+      <dd>Abre o fluxo em <code>app/app.html#/inicio/novo</code>, que envia <code>POST /api/projects</code>.</dd>
       <dt>Tentar de novo <span class="tag tag--prop">proposto</span></dt>
       <dd><code>GET /api/projects</code> outra vez.</dd>
       <dt>Controles "Com projetos / Carregando / Vazio" <span class="tag tag--mock">mock</span></dt>
@@ -113,7 +113,7 @@
     return `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((t) => A.svg(t, { height: 150 })).join("")}</div>
       <h3>Seu primeiro projeto começa aqui</h3>
       <p>Um projeto reúne a conversa, o quadro e os agentes de um mesmo trabalho. Escolha um tipo e o chat global faz as perguntas.</p>
-      <a class="btn btn--primary" href="../app/app.html#/new">${ico("plus", 18)} Criar novo projeto</a></div>`;
+      <a class="btn btn--primary" href="../app/app.html#/inicio/novo">${ico("plus", 18)} Criar novo projeto</a></div>`;
   }
   function render() {
     const g = $("#grid");
