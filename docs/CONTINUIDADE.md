@@ -26,31 +26,27 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 17h50, commit `94817fe`)
+## Onde parou (25/12/2026, 22h10, commit `8ca5c64`)
 
-**Funciona no app, em modo demo:** Baixo, Médio e Alto (revisão automática, resposta do Chefe a cada achado, segunda leitura dos consertos
-graves); trabalho salvo, limites e recibo; fechar o app sem perder o trabalho; limite do mês, catálogo de MCP, busca na web.
-**Tela pronta, à espera do núcleo:** contrato do Extra, plano e marcos do Máximo, ultracode.
+**Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
+marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
+catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 
-**Em commit:** ondas 0 a 3 e 5 inteiras, com os textos dos 27 especialistas e os 51 guias em `agentes/`; T4.1a, T4.2, T4.3; T6.2, T6.3; T7.3; a
-prova prática dos prompts em `bench/prompts/` (14 casos com defeito plantado).
+**Em commit:** ondas 0 a 6 inteiras, T7.1 (21 cenários de ponta a ponta em `test/niveis-cenarios.test.ts`), T7.3 e a prova prática dos prompts.
 
-**Rodando:** `docs/estudos/especialistas-2026-12/roteiros/retomada-4b-a-7.js` (execução `wf_10d4f5d8-81e`, sessão da primeira conta):
+**Rodando agora, sem commit até a entrega:**
 
-| Fila | O que faz |
+| Tarefa | Onde mexe |
 |---|---|
-| Conversa, um por vez | T4.1b (Extra) → conferência → T6.1a (Máximo até construir) → T6.1b (conferir, entregar e ultracode) → conferência → T7.1 (cenários) |
-| Ao lado | páginas HTML do `designer` abertas pelo chat; tela conferida com o Alto e o Extra de verdade (T6.3b) |
-| Prova dos prompts | dois juízes dão nota e consertam os textos; até cinco casos fracos se repetem |
+| Fechar o vazamento por WebRTC nos artefatos; `capturar_tela` com `tema`, `voltar` e `recarregar` | `desktop/`, `src/conversa/ferramentas/{tela,descricoes}.ts`, `src/conversa/tipos.ts`, `agentes/`, `docs/ARTEFATOS.md` |
+| MCP cadastrado em Configurações passa a pedir ok no chat | `src/projects/bancada-config.ts`, `src/conversa/{ferramentas,mcp}.ts`, `src/projects/conversa-projeto.ts` |
+| T7.2, documentação | `docs/API.md`, `README.md`, `docs/NAO-CONFERIDO.md`, notas no topo dos planos |
+| Revisão final em três partes (núcleo do chat, segurança, uso da tela) | nada: só relatam |
 
-O que cada agente lê está em `roteiros/segunda-conta/rodada-2/notas/` (um arquivo por tarefa) e em `roteiros/notas-ondas-4-a-7.md`. Os pedidos e as
-entregas da rodada na outra conta estão em `roteiros/segunda-conta/rodada-2/`.
+O pedido da revisão e os relatos de cada tarefa das ondas 4 a 7 estão em `roteiros/segunda-conta/rodada-3/` (`revisar.md`, `resultados.md`).
 
-Cada tarefa tem commit próprio, com o número no título. Para retomar noutra conta: veja no `git log` qual é a última tarefa da fila em
-commit, leia o que está sem commit (`git status`), tire do roteiro as tarefas já feitas e lance o que sobra.
-
-**Falta depois disso:** T7.2 (documentação), suíte inteira, revisão final das mudanças e uma conferência da tela nos cinco níveis.
-H (paralelo com cópia isolada) fica fora: só se a medição mandar.
+**Falta depois disso:** consertar o que a revisão final provar, rodar a suíte inteira e atualizar este documento.
+H (paralelo com cópia isolada) fica fora: só se a medição mandar. Esperam o ok do dono: push, medição com modelo real e a E7.
 
 **Limite de uso:** quando a janela de 5 horas acaba, os agentes de um roteiro esperam e continuam sozinhos se o app ficar aberto; os
 abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo.
