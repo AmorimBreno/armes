@@ -33,6 +33,8 @@ try {
   ok(t.criados && t.criados.length > 1 && t.pasta && !t.pasta.includes(".gitignore"), "os arquivos que o chat gravou entram embaixo do artefato, e a pasta continua à parte", t);
   const n = t.criados.length; await page.reload(); await sleep(2500); await ev((id) => AppData.emit("open-tab", { projectId: id, id: "tree" }), ARMES_ID); await sleep(900);
   ok((await aba()).criados?.length === n, "ao reabrir, a lista é a mesma");
+  ok(await ev(() => { const s = getComputedStyle(document.querySelector(".cv-files")); return s.backgroundColor === "rgba(0, 0, 0, 0)" && s.boxShadow === "none"; }), "a lista fica direto no fundo do painel, sem cartão");
+  await ev(() => { document.documentElement.dataset.theme = "light"; }); await page.hover(".cv-criados button.cv-trow"); await sleep(400); await app.shot("claro");
   const erros = app.takeErrors(); ok(!erros.length, "sem erro no console", erros.length ? erros : undefined);
 } catch (e) { bad++; console.log("  !! " + (e.stack || e)); await app.shot("falha").catch(() => {}); } finally { await app.close(); }
 console.log(bad ? `\n${bad} falha(s)` : "\ntudo certo"); process.exit(bad ? 1 : 0);
