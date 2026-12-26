@@ -255,7 +255,7 @@ export class Conferencia {
     // com uma pergunta aberta o trabalho ainda vai mudar: as provas ficam para o fim dele
     if (t?.contrato && !o.perguntou && this.provado !== chaveDoContrato(t)) {
       if (!o.parado) await this.provas(snapshot, ctx, signal);
-      if (this.provado !== chaveDoContrato(t)) t.contrato = semConferir(t.contrato, "comando", (i) => (!jaVale(i, marcoQueVale(t)) ? undefined : i.situacao ? "Algo mudou depois da conferência, e o comando não rodou de novo." : "Você parou antes de o comando rodar."));
+      if (this.provado !== chaveDoContrato(t)) t.contrato = semConferir(t.contrato, "comando", (i) => (jaVale(i, marcoQueVale(t)) && i.situacao ? "Algo mudou depois da conferência, e o comando não rodou de novo." : undefined));
     }
     const mudou = atual === undefined ? ctx.escreveu : !!atual.trim();
     return { ...this.ultima, notas: [...ctx.pendencias, ...(pedeRevisao(ctx) ? this.notasDaRevisao(ctx, signal, mudou, o) : [])] };

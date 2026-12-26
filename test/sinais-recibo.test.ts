@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { montarRecibo, textoDoRecibo, type EntradaDoRecibo } from "../src/conversa/recibo.js";
-import { areaSensivel, arquivosDoDiff, assinaturaDaFalha, compararTestes, nomesDosTestes, soTextoEstiloDocs, tocaTela } from "../src/conversa/sinais.js";
+import { comRevisao, montarRecibo, textoDoRecibo, type EntradaDoRecibo } from "../src/conversa/recibo.js";
+import { areaSensivel, arquivosDoDiff, assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, soTextoEstiloDocs, tocaTela } from "../src/conversa/sinais.js";
 import type { AchadoRevisao, ResultadoDeTeste, ResultadoRevisao, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
 
@@ -173,6 +173,8 @@ test("compararTestes: passava antes, ou não havia teste antes, é novo; sem res
     const r = compararTestes(antes, [falhou("t", "teste: a")]);
     assert.deepEqual([r.novas.length, r.antigas.length, r.semSaber.length], [0, 0, 1]);
   }
+  // terminou sem erro e sem rodar teste nenhum: nada falhava, e a falha é daqui
+  assert.equal(compararTestes([{ ...outra("t", "nao-rodou"), assinatura: [SEM_TESTES] }], [falhou("t", "teste: a")]).novas.length, 1);
   assert.deepEqual(compararTestes(undefined, [outra("t", "passou"), outra("u", "nao-rodou")]), { novas: [], antigas: [], semSaber: [] });
 });
 
@@ -243,7 +245,8 @@ test("recibo: teste que não rodou diz por quê", () => {
   const naoRodou = [outra("npm test", "nao-rodou")];
   assert.match(item(recibo(trabalho({ ctx: { recusados: ["npm test"] } }), { testes: naoRodou }), /não rodaram/)!.detalhe!, /não foi liberado: npm test/);
   assert.match(item(recibo(trabalho(), { testes: naoRodou }), /não rodaram/)!.detalhe!, /não chegou ao fim/);
-  assert.match(item(recibo(trabalho({ estado: "parado" }), { testes: undefined }), /não rodaram/)!.detalhe!, /Você parou/);
+  assert.equal(item(recibo(trabalho({ estado: "parado" }), { testes: undefined }), /não rodaram/)!.detalhe, undefined, "que parou, o estado já diz");
+  assert.match(item(recibo(trabalho({ estado: "esperando_limite" }), { testes: undefined }), /não rodaram/)!.detalhe!, /parou antes dessa conferência/);
   assert.equal(item(recibo(trabalho(), { testes: [] }), /não tem testes automáticos/)?.situacao, "não conferido");
   assert.equal(recibo(trabalho(), { testes: [], patch: diff("README.md", "+oi") }).itens.length, 0, "texto não tem o que testar");
 });
@@ -268,7 +271,7 @@ test("recibo: do Alto para cima, sem revisão é dito com o motivo e nunca conta
   assert.match(motivo({ ctx: { semRevisao: "limite do mês" } }), /^Limite do mês\.$/);
   assert.match(motivo({ simplificar: true }), /Você pediu para terminar mais simples/);
   assert.match(motivo({ revisoes: [revisao({ estado: "falhou", motivo: "o modelo caiu" })] }), /O modelo caiu/);
-  assert.match(motivo({ estado: "parado" }), /Você parou/);
+  for (const parado of [{}, { motivo: "o app fechou no meio" }]) assert.equal(item(recibo(trabalho({ nivel: "alto", estado: "parado", ...parado })), /Ninguém revisou/)!.detalhe, undefined, "que parou, o recibo já diz");
   assert.match(motivo({}, { testes: [falhou("npm test", "teste: a")] }), /só começa quando o resto passa/);
   assert.match(motivo({}, { patch: diff("app.css", "+a{}") }), /só de texto, estilo ou documentação/);
 });
@@ -293,6 +296,68 @@ test("recibo: achado grave sem resposta, recusado sem desempate ou aceito sem re
     assert.equal(r.estado, "concluido");
     assert.equal(item(r, /revisor/)?.situacao, "revisado");
   }
+});
+
+test("recibo: defeito consertado e relido sai em uma linha, com o que era; com outro em aberto no mesmo arquivo, não", () => {
+  const aceita = (...ids: string[]) => ids.map((id) => ({ id, decisao: "aceito" as const, motivo: "ok" }));
+  const relida = (o: Partial<ResultadoRevisao> = {}) => revisao({ passada: 2, foco: "correcao", ...o });
+  const linhas = (...revisoes: ResultadoRevisao[]) => recibo(trabalho({ nivel: "alto", revisoes, ctx: REVISADO })).itens.filter((i) => /onsertado/.test(i.texto));
+  const primeira = revisao({ achados: [achado("A1"), achado("A2", "importante"), achado("A3", "menor")], respostas: aceita("A1", "A2", "A3") });
+  assert.deepEqual(linhas(primeira, relida()), [{ texto: "Consertado e relido: perde o pedido A1", situacao: "revisado" }, { texto: "Consertado e relido: perde o pedido A2", situacao: "revisado" }], "detalhe não entra");
+  assert.deepEqual(linhas(primeira), [], "ninguém releu");
+  assert.deepEqual(linhas(primeira, relida({ estado: "falhou" })), []);
+  // a releitura apontou de novo no mesmo arquivo: pode ser o mesmo defeito, e o recibo não se contradiz
+  assert.deepEqual(linhas(primeira, relida({ achados: [achado("B1")] })), []);
+  assert.deepEqual(linhas(primeira, relida({ achados: [achado("B1")], respostas: aceita("B1") })), []);
+  assert.equal(linhas(primeira, relida({ achados: [{ ...achado("B1"), arquivo: "src/b.ts" }] })).length, 2);
+  // recusado e desempatado: vale se o defeito existia
+  const desempate = (vale: boolean) => linhas(revisao({ achados: [achado("A1")], respostas: [{ id: "A1", decisao: "recusado", motivo: "não" }], conferente: [{ id: "A1", vale, motivo: "vi" }] }), relida()).length;
+  assert.deepEqual([desempate(true), desempate(false)], [1, 0]);
+  const muitos = ["A1", "A2", "A3", "A4", "A5"];
+  assert.deepEqual(linhas(revisao({ achados: muitos.map((id) => achado(id)), respostas: aceita(...muitos) }), relida()).map((i) => i.texto).slice(3), ["Mais 2 problemas consertados e relidos"]);
+});
+
+test("recibo: terminou sem fazer uma parte do pedido sai em parte, e não verde", () => {
+  const lista = (...estados: ("pronto" | "falhou" | "falta")[]) => ({ criterio: "x", fase: "tudo", aprovados: 1, itens: estados.map((estado, i) => ({ id: `${i}`, alvo: `a${i}.ts`, estado, ...(estado === "falhou" ? { motivo: "sem saída" } : {}) })) }) as unknown as TrabalhoSalvo["ultracode"];
+  const negado = recibo(trabalho({ ctx: { negados: ["npm install"] } }), { patch: "", testes: undefined });
+  assert.deepEqual([negado.estado, negado.emParte], ["concluido", true]);
+  assert.equal(negado.itens[0].texto, "Não foi liberado, e ficou sem fazer: “npm install”");
+  assert.match(textoDoRecibo(negado), /^\*\*Pronto, com partes sem conferir\.\*\* Uma parte do pedido não foi feita\./);
+  const dois = recibo(trabalho({ ultracode: lista("pronto", "falhou", "falhou", "falta") }));
+  assert.equal(dois.emParte, true);
+  assert.ok(item(dois, /^2 itens da lista de 4 não deram certo/));
+  assert.ok(item(dois, /^Um item da lista de 4 não foi lido/));
+  assert.ok(item(recibo(trabalho({ ultracode: lista("pronto", "falhou") })), /^Um item da lista de 2 não deu certo/));
+  assert.equal(recibo(trabalho({ ultracode: lista("pronto") })).emParte, undefined);
+  assert.equal(recibo(trabalho()).emParte, undefined);
+  // só existe em trabalho concluído
+  for (const o of [{ estado: "parado" as const }, { estado: "nao_concluido" as const }]) assert.equal(recibo(trabalho({ ...o, ctx: { negados: ["x"] } })).emParte, undefined);
+});
+
+test("recibo: sem nada a conferir, diz por quê; e uma revisão pedida depois tira a frase", () => {
+  const texto = recibo(trabalho({ nivel: "baixo" }), { patch: diff("README.md", "+oi"), testes: [] });
+  assert.deepEqual([texto.itens.length, texto.semItens], [0, "Só mudou texto ou estilo: não há teste para isso."]);
+  assert.equal(recibo(trabalho(), { patch: "", testes: undefined }).semItens, undefined, "a tela já diz que nenhum arquivo mudou");
+  assert.equal(recibo(trabalho()).semItens, undefined);
+  const depois = comRevisao({ ...texto, emParte: true }, { trabalho: trabalho({ nivel: "baixo", revisoes: [revisao({ achados: [achado("A1")] })], ctx: REVISADO }), agentes: [CHEFE], patch: diff("README.md", "+oi") });
+  assert.deepEqual([depois.estado, depois.emParte, depois.semItens], ["nao_concluido", undefined, undefined]);
+});
+
+test("recibo: parou pelo mês com saldo: diz se o resto é de outro trabalho ou se só não cobre o próximo passo", () => {
+  const com = (mes: EntradaDoRecibo["mes"], nivel: TrabalhoSalvo["nivel"] = "medio") => recibo(trabalho({ nivel, estado: "esperando_limite", limite: "mes" }), { mes });
+  assert.equal(com({ atingido: true, reservadoUsd: 0 }).motivo, "O limite de gasto do mês foi atingido.");
+  assert.equal(com({ atingido: false, reservadoUsd: 9.2 }).motivo, "O que resta do limite do mês está reservado para outro trabalho em andamento.");
+  assert.equal(com({ atingido: false, reservadoUsd: 0 }).motivo, "O que resta do limite do mês não cobre o próximo passo.");
+  assert.match(item(com({ atingido: false, reservadoUsd: 9.2 }, "alto"), /Ninguém revisou/)!.detalhe!, /reservado para outro trabalho/);
+});
+
+test("recibo: um teste só, ou um ponto só, no singular", () => {
+  const velho = (...n: string[]) => { const t = [falhou("npm test", ...n.map((x) => `teste: ${x}`))]; return recibo(trabalho({ ctx: { testesDeAntes: t } }), { testes: t }).itens[0].texto; };
+  assert.equal(velho("a"), "Um teste do projeto já falhava antes deste trabalho");
+  assert.equal(velho("a", "b"), "Alguns testes do projeto já falhavam antes deste trabalho");
+  const olhar = (n: number) => recibo(trabalho({ nivel: "alto", revisoes: [revisao({ naoConferido: Array.from({ length: n }, (_, i) => `ponto ${i}`) })], ctx: REVISADO }));
+  assert.ok(item(olhar(6), /^Mais um ponto que a revisão não olhou/));
+  assert.ok(item(olhar(7), /^Mais 2 pontos que a revisão não olhou/));
 });
 
 test("recibo: revisão pela metade, conserto não relido e o que o revisor não olhou aparecem", () => {

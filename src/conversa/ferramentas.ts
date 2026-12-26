@@ -5,6 +5,7 @@ import type { Tool, ToolCall } from "@earendil-works/pi-ai";
 import type { ToolOutput } from "../agent/loop.js";
 import { policyForMode, resolveInside } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
+import { comandoDeVerificacao } from "../core/loop/comando.js";
 import type { ExtraTool } from "../core/session.js";
 import type { PapelBancada } from "../workbench/bancada.js";
 import type { Cartoes, OpcoesWorkspace } from "./cartoes.js";
@@ -117,12 +118,15 @@ function faltaCombinar({ regras, trabalho }: MsgCtx): string | undefined {
   return regras?.contrato && !trabalho?.contrato ? "do contrato" : undefined;
 }
 
+/** Só confere, sem instalar nem mudar: o recibo tem a linha dos testes para dizer que não rodou. */
+const soConfere = (comando: string) => comando.split(/&&|;|\n/).every((p) => !p.trim() || /^\s*cd\s/.test(p) || comandoDeVerificacao("bash", { command: p }));
+
 /** O que a pessoa não liberou fica no trabalho até rodar: o recibo não pode dizer que ficou tudo pronto. Recusa da política não é resposta dela. */
 function anotarNegado(ctx: MsgCtx, c: ToolCall, saida: string) {
-  const a = (c.arguments ?? {}) as { command?: unknown; path?: unknown; url?: unknown };
-  const oque = typeof a.command === "string" ? a.command.replace(/\s+/g, " ").trim() : typeof a.path === "string" ? `gravar ${a.path}` : typeof a.url === "string" ? `abrir ${a.url}` : c.name.startsWith("mcp__") ? `usar o servidor ${c.name.split("__")[1]}` : "";
-  if (!oque) return;
-  if (/^erro: requer aprovação/.test(saida)) (ctx.negados ??= new Set()).add(oque);
+  const a = (c.arguments ?? {}) as { command?: unknown; path?: unknown; url?: unknown; servidor?: unknown };
+  const oque = typeof a.command === "string" ? a.command.replace(/\s+/g, " ").trim() : typeof a.path === "string" ? `gravar ${a.path}` : typeof a.url === "string" ? `abrir ${a.url}` : c.name === "pedir_mcp" ? `ligar o servidor ${String(a.servidor)}` : c.name.startsWith("mcp__") ? `usar o servidor ${c.name.split("__")[1]}` : "";
+  if (!oque || (c.name === "bash" && typeof a.command === "string" && soConfere(a.command))) return;
+  if (/^erro: requer aprovação|^O usuário não quis ligar/.test(saida)) (ctx.negados ??= new Set()).add(oque);
   else if (!/^erro/.test(saida)) ctx.negados?.delete(oque);
 }
 
@@ -182,7 +186,8 @@ export class CaixaDeFerramentas {
     const exec: ConjuntoDeFerramentas["exec"] = async (c, sig) => {
       const out = await rodar(c, sig);
       if (out === undefined) return undefined;
-      anotarNegado(o.ctx, c, typeof out === "string" ? out : out.text);
+      // cartão fechado pelo Parar não é um não a este pedido
+      if (!o.signal.aborted && !sig?.aborted) anotarNegado(o.ctx, c, typeof out === "string" ? out : out.text);
       return typeof out === "string" ? cortarResultado(this.h.dir(), c.name, out) : { ...out, text: cortarResultado(this.h.dir(), c.name, out.text) };
     };
     return { tools, exec, feito };

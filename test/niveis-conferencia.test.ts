@@ -443,7 +443,7 @@ test("pergunta no meio: sem recibo ainda, e o que ficou em aberto é dito; parad
   await p.falar("faça o x");
   assert.match(p.ultima().t, /^O que já foi gravado continua na pasta\./);
   assert.equal(p.ultima().recibo!.estado, "parado");
-  assert.match(item(p, "não conferido")[0].detalhe!, /Você parou antes/);
+  assert.deepEqual(item(p, "não conferido")[0], { texto: "Os testes do projeto não rodaram", situacao: "não conferido" }, "que parou, o estado já diz");
 });
 
 test("tela: só conta a captura do próprio projeto feita depois da última gravação", async () => {

@@ -410,6 +410,16 @@ export function gravesAbertos(revisoes: readonly ResultadoRevisao[]): { achado: 
   );
 }
 
+/**
+ * Defeitos que valiam, foram corrigidos e alguém leu o conserto. Arquivo que ainda tem um defeito pendente não entra: pode ser o mesmo,
+ * apontado de novo pela releitura com outras palavras.
+ */
+export function consertados(revisoes: readonly ResultadoRevisao[]): AchadoRevisao[] {
+  const serios = revisoes.flatMap((r, i) => r.achados.filter((a) => a.gravidade !== "menor").map((a) => ({ a, r, relido: relidaDepois(revisoes, i) })));
+  const pendente = new Set(serios.filter(({ a, r, relido }) => (vale(r, a.id) ? !relido : !respostaDe(r, a.id) || (a.gravidade === "grave" && !conferenteDe(r, a.id)))).map(({ a }) => a.arquivo));
+  return serios.filter(({ a, r, relido }) => relido && vale(r, a.id) && !pendente.has(a.arquivo)).map(({ a }) => a);
+}
+
 /** Lê os argumentos de `responder_revisao`. O que está certo vale, mesmo que outra resposta da mesma chamada volte com erro. */
 export function lerRespostas(args: Record<string, unknown>, revisoes: readonly ResultadoRevisao[]): { respostas: RespostaAoAchado[]; erros: string[] } {
   const brutas = Array.isArray(args.respostas) ? args.respostas : args.respostas && typeof args.respostas === "object" ? [args.respostas] : [];

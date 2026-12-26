@@ -345,6 +345,77 @@ test("parar é dito uma vez, e o painel Git só aparece quando algo foi gravado"
   }
 });
 
+test("parar no meio da conferência ou com revisão por vir: quem diz que parou é o estado, e nenhuma linha repete", async () => {
+  for (const quando of ["laço", "conferência"] as const) {
+    const c: Chat = chat({ nivel: "extra", roteiro: (a, x, n, s) => (quando === "laço" && n === 3 && c.conv.parar(), chefe([[COMBINADO], [A], "Pronto."], semDefeito)(a, x, n, s)) });
+    if (quando === "conferência") c.poe("teste.mjs", "setTimeout(() => {}, 20000);\n");
+    c.conv.enviar("faça a soma");
+    if (quando === "conferência") {
+      await ate(() => c.vezes("principal") === 3, "o Chefe terminou");
+      await new Promise((ok) => setTimeout(ok, 300));
+      c.conv.parar();
+    }
+    await c.fim();
+    assert.equal(c.t().recibo!.estado, "parado", quando);
+    assert.doesNotMatch(dito(c), /[Pp]arou/, quando);
+    assert.doesNotMatch(c.ultima().t, /_Parado/, quando);
+    assert.ok((c.ultima().t.match(/Parado/g) ?? []).length <= 1, c.ultima().t);
+  }
+});
+
+test("o que a pessoa não liberou: concluído em parte, com o que faltou; liberado depois, some; comando de teste é da linha dos testes", async () => {
+  const com = async (comando: string, respostas: string[]) => {
+    const c: Chat = chat({ nivel: "medio", pergunta: true, roteiro: chefe(respostas.map(() => [bash(comando)])) });
+    c.conv.enviar("instale");
+    for (const r of respostas) {
+      const p = await ate(() => c.mensagens.find((m) => m.ask?.kind === "permission" && !c.fechados.some((f) => f.id === m.ask!.id) && c.conv.esperaCartao(m.ask!.id))?.ask, "o cartão");
+      c.conv.responder(p.id, [r], "");
+      await ate(() => !c.conv.esperaCartao(p.id), "o cartão fechado");
+    }
+    await c.fim();
+    return c;
+  };
+  // --version não instala nada, e o filtro pergunta do mesmo jeito
+  const nao = await com("npm install --version", ["Negar"]);
+  assert.deepEqual([nao.t().estado, nao.t().recibo!.emParte], ["concluido", true]);
+  assert.match(dito(nao), /ficou sem fazer: “npm install --version”/);
+  const depois = await com("npm install --version", ["Negar", "Permitir"]);
+  assert.deepEqual([depois.t().recibo!.emParte, dito(depois)], [undefined, "[]"]);
+  const teste = await com("npm test", ["Negar"]);
+  assert.equal(teste.t().recibo!.emParte, undefined);
+});
+
+test("Entregar como está, com algo que a pessoa não liberou: em parte, e não verde", async () => {
+  const c: Chat = chat({ nivel: "baixo", pergunta: true, roteiro: chefe([[bash("npm install --version")], ...Array.from({ length: 100 }, () => [abre("package.json")])]) });
+  c.conv.enviar("instale");
+  c.conv.responder((await ate(() => c.mensagens.find((m) => m.ask?.kind === "permission")?.ask, "o cartão")).id, ["Negar"], "");
+  await c.fim();
+  assert.equal(c.t().cartao?.kind, "limite", c.textos());
+  assert.ok(c.conv.agir(c.t().id, "entregar").ok);
+  assert.deepEqual([c.t().recibo!.estado, c.t().recibo!.emParte], ["concluido", true]);
+});
+
+test("plano aprovado na fila, e o app fecha antes de ele começar: Continuar constrói o que foi aprovado, sem outro plano", async () => {
+  let soltar!: () => void;
+  const preso = new Promise<void>((ok) => (soltar = ok));
+  const c: Chat = chat({ roteiro: (a, x, n, s) => (a === "principal" && /OUTRO/.test(JSON.stringify(x.messages)) ? preso.then(() => turno("ok")) : chefe([[UM]], semDefeito)(a, x, n, s)) });
+  await c.falar("faça a soma");
+  const { id } = c.t();
+  const { id: aberto } = cartao(c);
+  c.conv.enviar("OUTRO", { ultracode: true });
+  await ate(() => c.vezes("principal") === 2, "o outro trabalho rodando");
+  assert.ok(c.conv.responder(aberto, ["Aprovar"], ""));
+  const fechou = c.conv.suspender();
+  soltar();
+  await fechou;
+  const d = chat({ antes: c.antes(), roteiro: chefe([minha("src/p1.mjs")], semDefeito) });
+  d.conv.retomar();
+  assert.ok(d.conv.agir(id, "continuar").ok);
+  await d.fim();
+  const t = d.repo.ler("p", id)!;
+  assert.deepEqual([t.estado, t.plano!.versao, !!t.plano!.aprovacao], ["concluido", 1, true], d.textos());
+});
+
 test("Continuar sem saldo é recusado no clique, sem mensagem nova; e quem não começou é citado pelo pedido", async () => {
   const mes = conta(1);
   const c: Chat = chat({ nivel: "medio", mes, roteiro: (a, x, n, s) => (n === 2 && c.conv.parar(), chefe([[A]])(a, x, n, s)) });

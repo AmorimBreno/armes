@@ -193,7 +193,8 @@ test("[demo:achado:grave]: o app chama o revisor sozinho, o Chefe aceita e conse
   assert.deepEqual(t.revisoes[0].respostas.map((r) => [r.id, r.decisao]), [["A1", "aceito"]]);
   assert.equal(t.contadores.delegacoes, 0, "a revisão do app não gasta o que é do Chefe");
   assert.equal(t.estado, "concluido");
-  assert.equal(itens(c, "revisado").length, 1);
+  assert.equal(itens(c, "revisado").length, 2, "quem leu, e o defeito consertado");
+  assert.match(itens(c, "revisado")[1].texto, /^Consertado e relido: /);
   assert.equal(itens(c, "não concluído").length, 0);
   // o revisor começa do zero: pedido, testes e diff, e nada do que o Chefe pensou
   const primeira = c.leu("revisor-codigo", 1);

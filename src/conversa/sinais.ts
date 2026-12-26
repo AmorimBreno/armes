@@ -268,7 +268,8 @@ export function compararTestes(antes: readonly ResultadoDeTeste[] | undefined, d
     // havendo nome de teste, a mensagem não conta: teste antigo que falha com outro texto continua antigo
     const nomesDeTeste = d.assinatura.filter((l) => l.startsWith(TESTE));
     const linhas = nomesDeTeste.length ? nomesDeTeste : d.assinatura;
-    if (antes && !antes.length) {
+    // antes, ou não havia comando de teste, ou ele terminou sem erro e sem teste nenhum: nada falhava
+    if ((antes && !antes.length) || (a?.situacao === "nao-rodou" && a.assinatura.includes(SEM_TESTES))) {
       r.novas.push({ comando: d.comando, linhas });
       continue;
     }

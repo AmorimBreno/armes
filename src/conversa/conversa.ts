@@ -43,7 +43,7 @@ import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocar
 import { ferramentaPedirMcp } from "./mcp.js";
 import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
-import { comRevisao, montarRecibo, textoDoRecibo } from "./recibo.js";
+import { comRevisao, faltouParte, montarRecibo, textoDoRecibo } from "./recibo.js";
 import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, foiPorSaldo, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
 import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
@@ -484,7 +484,7 @@ export class Conversa {
         if (t.recibo) {
           // parou num limite, mas nada ficou quebrado: entregue pelo usuário, está concluído
           const { motivo, ...resto } = t.recibo;
-          t.recibo = { ...resto, estado: t.estado, ...(aberto && motivo ? { motivo } : {}) };
+          t.recibo = { ...resto, estado: t.estado, ...(aberto && motivo ? { motivo } : {}), ...(!aberto && faltouParte(t) ? { emParte: true } : {}) };
         }
         const mudar = t.ctx.avisos.some((a) => a.startsWith(MUDAR_CONTRATO));
         this.fecharSemModelo(t, `Entregue como está.${aberto ? " O recibo acima diz o que ficou sem resolver." : ""}${mudar ? " O seu pedido de mudar o contrato chegou no fim e não foi feito: se ainda quiser, peça de novo." : ""}`, { semRecibo: true });
@@ -1098,7 +1098,7 @@ export class Conversa {
       delete salvo.testesDeAntes;
       // um comando que podia gravar rodou, e a foto mostra que não gravou
       ctx.escreveu = false;
-    } else salvo.testesDeAntes = salvo.testesDeAntes.map((r) => (r.situacao === "passou" ? { ...r, situacao: "nao-rodou" } : r));
+    } else salvo.testesDeAntes = salvo.testesDeAntes.map((r) => (r.situacao === "falhou" ? r : { ...r, situacao: "nao-rodou", assinatura: [] }));
   }
 
   // ---------------------------------------------------------------- principal
@@ -1619,7 +1619,7 @@ export class Conversa {
     const { t } = x;
     if (!t.contrato) return;
     const vale = x.telaEm === (hashDoDiff(patch) ?? SEM_FOTO);
-    const motivo = !this.h.desktop ? "Este app não consegue abrir a tela: abra e veja se ficou como você queria." : t.simplificar ? "Você pediu para terminar mais simples." : x.signal.aborted ? "Você parou antes de alguém abrir a tela." : this.h.mes?.motivoParaNaoComecar() ? "O limite do mês não cobre quem ia usar a tela." : "Ninguém abriu a tela para conferir.";
+    const motivo = !this.h.desktop ? "Este app não consegue abrir a tela: abra e veja se ficou como você queria." : t.simplificar ? "Você pediu para terminar mais simples." : !x.signal.aborted && this.h.mes?.motivoParaNaoComecar() ? "O limite do mês não cobre quem ia usar a tela." : "Ninguém abriu a tela para conferir.";
     t.contrato = semConferir(t.contrato, "tela", (i) => (!jaVale(i, marcoQueVale(t)) ? undefined : i.situacao ? (vale ? undefined : "Algo mudou depois que a tela foi vista, e ninguém olhou de novo.") : x.pergunta ? undefined : motivo));
   }
 
@@ -2297,7 +2297,8 @@ export class Conversa {
       entrega: { ...(fim.erro ? { erro: fim.erro } : { resposta: clip(fim.resposta, 4000), motivo: fim.motivo }), ...(notas.length ? { emAberto: notas } : {}) },
     });
     const semResposta = fim.parou === "usuario" ? oQueFicou(this.deixouGravado(t)) : fim.erro ? `Não consegui terminar: ${clip(fim.erro, 300)}` : "";
-    const aviso = semResposta ? "" : signal.aborted ? "_Parado durante a conferência._" : parou ? `_Parei antes do fim: ${traduzirParada(fim.motivo)}._` : "";
+    // que parou, o recibo diz
+    const aviso = semResposta || (signal.aborted && this.h.trabalhos && t.recibo) ? "" : signal.aborted ? "_Parado durante a conferência._" : parou ? `_Parei antes do fim: ${traduzirParada(fim.motivo)}._` : "";
     // com o trabalho salvo, quem diz o que ficou em aberto é o recibo; numa pergunta ele ainda não existe. Sem nada em aberto, ou
     // em mensagem do app, que a tela não lê como markdown, ele vai só no campo dele
     const fechamento = !this.h.trabalhos || !t.recibo ? emAberto(notas) : semResposta || tudoConferido(t.recibo) ? "" : textoDoRecibo(t.recibo);
