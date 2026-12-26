@@ -36,8 +36,11 @@
   host.appendChild(edge);
   host.classList.add("has-sb");
 
+  /* as configurações são um modal: com elas abertas, a barra segue marcando a tela de baixo */
+  let deBaixo = "";
   const route = () => {
-    let h = ""; try { h = decodeURIComponent(location.hash.replace(/^#/, "") || "/"); } catch (e) {}
+    if (!/^#\/settings\b/.test(location.hash)) deBaixo = location.hash;
+    let h = ""; try { h = decodeURIComponent((deBaixo || "#/inicio").replace(/^#/, "") || "/"); } catch (e) {}
     h = h.replace(/\?.*$/, "").replace(/\/+$/, "") || "/";
     const m = h.match(/^\/p\/([^/]+)(?:\/(chat|board))?$/), ini = h.match(/^\/inicio(?:\/(.+))?$/);
     if (ini) return { name: "inicio", sub: ini[1] || "" };
@@ -103,7 +106,7 @@
         ? '<div class="sb-sec" data-aba="codigo">' + (soltas.length ? '<section><h2 class="sb-sec__t">Conversas</h2><ul class="sb-pjs">' + soltas.map((p) => conversa(p, r, "folder", p.pastaNome)).join("") + "</ul></section>" : "") + '<section><h2 class="sb-sec__t">Projetos</h2>' + (lista.length ? '<ul class="sb-pjs">' + lista.map((p) => projeto(p, r)).join("") + "</ul>" : '<p class="sb-empty"' + (caiu ? ' role="status"' : "") + ">" + vazio + "</p>") + "</section></div>"
         /* o item do Armes é um [data-global-btn]: global-panel.js abre e fecha o painel e mantém o aria-expanded (o destaque vem dele) */
         : '<div class="sb-sec" data-aba="chat"><h2 class="sb-sec__t">Chat</h2><ul class="sb-pjs"><li><button type="button" class="sb-it" data-sb="armes" data-global-btn aria-controls="gp" aria-expanded="' + gOn + '" aria-keyshortcuts="G" title="Pergunte sobre todos os projetos de uma vez (G)">' + ico("sparkle") + '<span class="sb-it__t">Conversa com o Armes</span></button></li></ul>' + (chats.length ? '<section><h2 class="sb-sec__t">Seus chats</h2><ul class="sb-pjs">' + chats.map((p) => conversa(p, r, "chat")).join("") + "</ul></section>" : '<p class="sb-empty">Um chat não mexe nas suas pastas: serve para pesquisar, tirar dúvida ou criar um artefato.</p>') + "</div>") +
-      '<div class="sb-foot">' + item("#/settings", "settings", "Configurações", !sem && r.name === "settings") +
+      '<div class="sb-foot">' + item("#/settings", "settings", "Configurações", false) +
       '<button class="sb-ib" type="button" data-theme-toggle aria-label="' + temaRotulo() + '" title="' + temaRotulo() + '">' + ico(escuro() ? "moon" : "sun") + "</button></div>";
     if (foco) { const b = el.querySelector(foco); if (b) b.focus({ preventScroll: true }); }
     /* a lista mantém a rolagem; quando a rota muda, rola só o necessário para o projeto aberto ficar à vista */

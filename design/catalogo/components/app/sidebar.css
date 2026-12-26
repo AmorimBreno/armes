@@ -95,14 +95,13 @@
 .app .ini__box textarea:focus-visible { outline: none; }
 .ini__box textarea::placeholder { color: var(--ink-3); }
 .ini__row { display: flex; align-items: center; gap: var(--s-2); }
-.ini__hint { color: var(--ink-3); font-size: var(--fs-12); }
 .ini__send { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ink-inverse); cursor: pointer; transition: opacity var(--dur-2) var(--ease-out); }
 .ini__send[disabled] { opacity: .35; cursor: default; }
 .ini__err { margin: 0; color: var(--ink); font-size: var(--fs-14); }
 .ini__err[hidden] { display: none; }
 .ini__alt { margin: 0; text-align: center; color: var(--ink-3); font-size: var(--fs-14); }
-.ini__alt a, .ini__alt button { color: var(--ink-2); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.ini__alt a:hover, .ini__alt button:hover { color: var(--ink); }
+.ini__alt a { color: var(--ink-2); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ini__alt a:hover { color: var(--ink); }
 .ini .demo-note { margin: 0 auto; }
 /* a fila de agentes em pé na borda de cima da caixa (inicio.js): o da frente, junto do canto, trabalha; os outros esperam a vez */
 .ini__oi { color: var(--ink-3); }
@@ -115,7 +114,6 @@
 .ini__onde:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .ini__onde svg { flex: none; color: var(--ink-2); }
 .ini__onde span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-@media (max-width: 620px) { .ini__hint { display: none; } }
 @media (max-height: 560px) { .ini__c { margin-top: 0; } }
 
 /* barra lateral: conversas */

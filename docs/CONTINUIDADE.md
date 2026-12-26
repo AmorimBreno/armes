@@ -47,8 +47,14 @@ em `desktop/`.
 
 **Cursor blob (26/12/2026):** o dono aprovou a galeria inteira. O desenho está em `components/cursor/cursor-kit.js` e a ligação com o app em
 `components/app/cursor.js`: cada `cursor: X` do CSS ganha um `--cur: X` na partida, e uma regra pode pedir outra forma com `--cur: pencil`.
-Desliga em Configurações > Geral. No whiteboard, Alt ao soltar duplica e soltar fora do quadro desiste. Conferência: `node tools/cursor-check.mjs`,
+Desliga em Configurações > Aparência. No whiteboard, Alt ao soltar duplica e soltar fora do quadro desiste. Conferência: `node tools/cursor-check.mjs`,
 em `desktop/`.
+
+**Configurações e chat do quadro (26/12/2026):** as configurações são um modal por cima da tela aberta, com o menu das páginas à esquerda
+(`abreCfg` e `PAGINAS` em `app.js`); a tela de baixo não é remontada. No whiteboard, o chat é o balão de fala do blob do chefe: lá dentro
+o chefe não tem outro blob, e `onMood` anima o de fora. Saiu das boas-vindas o formulário de caminho de pasta: pasta se escolhe em
+"Escolher uma pasta…", que abre uma conversa na pasta. A rota `POST /api/projects/open-folder`, que abre a pasta como projeto, continua no
+núcleo, sem botão na tela. Conferência: `node tools/config-check.mjs`, em `desktop/`.
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 

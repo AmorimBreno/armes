@@ -269,7 +269,7 @@
   document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-global-btn]"); if (b) { e.preventDefault(); toggle(b); } });
   /* Esc também fecha com o foco fora do painel (ex.: a tela de baixo trocou e o foco foi para ela), se nada mais tratou a tecla */
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !st.open || e.defaultPrevented) return;
+    if (e.key !== "Escape" || !st.open || e.defaultPrevented || root.inert) return;
     const a = document.activeElement;
     if (a && a !== document.body && a.closest && a.closest("[role=dialog], [aria-modal=true], .pop, [data-sc]") && !root.contains(a)) return;
     close(true);

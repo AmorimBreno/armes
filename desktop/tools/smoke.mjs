@@ -82,6 +82,7 @@ const check = async (name) => {
 /* o chat global abre pela aba Chat da barra lateral, em qualquer tela (menos a de rota inválida) */
 const abaDaBarra = async (aba) => { await app.page.click(`[data-sb="${aba}"]`); await sleep(150); };
 const globalBtn = async (name) => {
+  if (await app.page.evaluate(() => !!document.querySelector(".cfg"))) return;   // o modal das configurações bloqueia a barra lateral
   await abaDaBarra("chat");
   const n = await app.page.evaluate(() => document.querySelectorAll("[data-global-btn]").length);
   await abaDaBarra("codigo");
@@ -114,8 +115,10 @@ try {
     ok(await app.page.evaluate(() => document.querySelectorAll("#gp .gp-m--ai .gp-m__from").length > 0), "resposta rotulada Chat global");
     await app.shot("global-projeto"); await check("global-projeto");
     await app.go("#/settings"); await sleep(450);
-    ok(await app.page.evaluate(() => document.getElementById("gp")?.classList.contains("is-open") && document.querySelectorAll("#gp .gp-m").length >= 2), "conversa continua nas Configurações");
+    ok(await app.page.evaluate(() => document.getElementById("gp")?.classList.contains("is-open") && document.querySelectorAll("#gp .gp-m").length >= 2), "conversa continua atrás das Configurações");
     await app.page.keyboard.press("Escape"); await sleep(400);
+    ok(await app.page.evaluate(() => !document.querySelector(".cfg") && document.getElementById("gp").classList.contains("is-open")), "Esc fecha só as Configurações");
+    await app.page.focus("#gp-in"); await app.page.keyboard.press("Escape"); await sleep(400);
     ok(await app.page.evaluate(() => !document.getElementById("gp").classList.contains("is-open") && document.activeElement?.matches("[data-global-btn]")), "Esc fecha e devolve o foco ao botão");
     await app.page.evaluate(() => document.activeElement?.blur()); await app.page.keyboard.press("g"); await sleep(400);
     ok(await app.page.evaluate(() => document.getElementById("gp").classList.contains("is-open")), "atalho G abre");

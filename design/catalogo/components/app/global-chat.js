@@ -7,7 +7,9 @@
    mount(..., { noBlob }): sem o blob no cabeçalho (a tela de chat do projeto mostra o chefe nas mensagens).
    Eventos: emite 'open-tab' ({ projectId, id: 'f:'|'a:'|'tree'|'agents' }) quando se clica num arquivo ou artefato no chat.
 
-   GlobalChat.mount(el, { mode: 'docked'|'floating', getContext, onClose, trigger })
+   GlobalChat.mount(el, { mode: 'docked'|'floating', getContext, onClose, trigger, onMood })
+   floating: balão de fala do blob do chefe que fica fora dele (o botão `trigger`). Aqui dentro o chefe não tem blob nenhum; onMood(estado)
+   diz ao de fora o que ele está fazendo, com o balão aberto ou fechado. Os especialistas seguem com o blob deles.
      -> { el, open, close, toggle, focus, isOpen, setProject, destroy }
    getContext: () => ({ projectId, selection: [ids ou {id,title}] })
    trigger: elemento (botão) que recebe o foco ao fechar; sem ele volta ao elemento que tinha o foco ao abrir.
@@ -327,6 +329,7 @@
     o = o || {};
     if (!AD) throw new Error("GlobalChat precisa de AppData");
     const floating = o.mode === "floating", uid = ++seq;
+    if (floating) o.noBlob = true;
     const root = document.createElement("section");
     root.className = "gchat " + (floating ? "gchat--floating is-boot" : "gchat--docked") + (o.noHead ? " gchat--nohead" : "");
     root.setAttribute("aria-label", "Chat com o chefe do projeto");
@@ -344,7 +347,7 @@
       '<div class="gc-atts" data-atts role="list" aria-label="Imagens coladas"></div>' +
       '<ul class="gc-arr" id="gca-' + uid + '" role="listbox" aria-label="Especialistas" data-arr hidden></ul>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
-      '<div class="gc-row">' + (LIVE() ? '<span class="gc-modelw" data-modelw hidden></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
+      '<div class="gc-row">' + (LIVE() ? '<span class="gc-modelw" data-modelw hidden></span>' : "") +
       (o.noHead ? '<button class="gc-stop gc-stop--comp" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar">' + ico("stop", 16) + "<span>Parar</span></button>" : "") +
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form>" +
       (LIVE() ? '<div class="gc-usage" data-usage></div>' : "") + "</div>";
@@ -487,7 +490,7 @@
       const cmds = target ? null : pedidoDeComandos(a.q, m.t);
       const nao = naoTxt(cmds ? "conferir" : tool === "bash" ? "comando" : /write|edit/.test(tool) ? "gravar" : tool === "read_file" ? "ler" : "", a);
       return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' +
-        '<div class="ce-ask__in"><div class="ce-perm__h"><span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span><span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
+        '<div class="ce-ask__in"><div class="ce-perm__h">' + (floating && role === "chefe" ? "" : '<span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span>') + '<span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
         (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(cmds ? cmds.pergunta : a.q) + "</p>" + (cmds ? comandosHtml(cmds) : "")) + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + '<p class="ce-perm__why">' + esc(nao) + "</p></div>" +
         respostasHtml(a.opts) + "</section>";
     }
@@ -559,6 +562,11 @@
       const p = proj(); if (!LIVE() || !p || !m.trabalho || p.messages.findLast((x) => x.contrato) !== m) return false;
       const t = p.trabalho; return !t || t.id !== m.trabalho || !t.estado || !!MUDA[t.estado];
     }
+    /* no balão a fala do chefe não leva nome; volta a levar logo depois da de um especialista, para não parecer dele */
+    function depoisDeEspecialista(m) {
+      const l = ((proj() || {}).messages || []).filter((x) => !x.system); let i = l.indexOf(m); if (i < 0) i = l.length;
+      return !!(l[i - 1] && l[i - 1].from !== "me" && l[i - 1].quem);
+    }
     function msgInner(m, pop) {
       if (m.from === "me") {
         const n = m.ctx ? m.ctx.length : 0;
@@ -575,7 +583,7 @@
         return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
       }
       /* quem fala: o chefe do projeto ou um especialista (o blob dele ao lado do nome) */
-      const from = !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
+      const from = !m.system && floating && !m.quem ? (depoisDeEspecialista(m) ? '<div class="ce gm__chefe"><div class="ce-from"><b>Chefe</b></div></div>' : '<span class="hz-sr">Chefe: </span>') : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
       if (m.streaming) return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // a resposta já sai formatada
       const permDiz = m.ask && m.ask.kind === "permission" && (m.ask.picked ? pedidoTxt(m.ask.q) !== m.ask.q : CE());   // o cartão de permissão já diz o que foi pedido
       if (m.falha) return from + falhaHtml(m.falha) + reciboDe(m);
@@ -711,7 +719,7 @@
     /* pasta aberta em modo só leitura (ainda sem confiança): o motivo provável de uma ação bloqueada */
     const soLeitura = () => { const p = proj(); return !!(p && (p.pastaConfiavel === false || p.permissionMode === "plan")); };
     function whoOf(e, gp) {
-      if (!e.quem && !e.agent) return { name: "Chefe", role: "chefe" };
+      if (!e.quem && !e.agent) return { name: "Chefe", role: floating ? null : "chefe" };
       const E = CE(), a = gp.equipe && gp.equipe.agents.find((x) => x.id === e.agent);
       if (a) { const r = E.roleOf(a); return { name: a.nome || E.ROLE[r][0], role: r }; }
       return { name: e.quem || "Especialista", role: null };   // quem já terminou não está mais na equipe
@@ -785,7 +793,7 @@
       const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length;
       parts.push(n ? plural(n, "especialista está trabalhando", "especialistas estão trabalhando") + " agora." : "Eu faço o trabalho e chamo especialistas quando a tarefa é grande.");
       const cost = p.cost && p.cost.total ? " · US$ " + p.cost.total.toFixed(2).replace(".", ",") : "";
-      return '<div class="ce gc-open"><div class="ce-say__date"><span class="ce-say__who" data-hello></span><b>' + DIAS[now.getDay()] + '</b><span class="ce-say__when">' + now.getDate() + " de " + MESES[now.getMonth()] + "<br>" + now.getFullYear() + "</span></div>" +
+      return '<div class="ce gc-open"><div class="ce-say__date">' + (floating ? "" : '<span class="ce-say__who" data-hello></span>') + '<b>' + DIAS[now.getDay()] + '</b><span class="ce-say__when">' + now.getDate() + " de " + MESES[now.getMonth()] + "<br>" + now.getFullYear() + "</span></div>" +
         E.say(parts) + '<p class="gc-open__hint">Peça um plano, uma explicação ou uma mudança.' + esc(cost) + "</p></div>";
     }
     function paintEmpty(p) {
@@ -795,7 +803,7 @@
       if (html === helloSig && emptyEl.firstChild) return true;
       helloSig = html; if (hello) { hello.destroy(); hello = null; }
       emptyEl.className = "gc-empty gc-empty--open"; emptyEl.innerHTML = html;
-      const m = emptyEl.querySelector("[data-hello]");
+      const m = emptyEl.querySelector("[data-hello]"); if (!m) return true;
       if (g.ArmesAgents) { try { hello = g.ArmesAgents.create("chefe", { mount: m, size: 56, decorative: true }); } catch (e) { hello = null; } }
       else m.innerHTML = E.faceHTML("chefe", 56);
       return true;
@@ -807,6 +815,7 @@
     const nowEl = document.createElement("div"); nowEl.className = "gc-now ce"; nowEl.setAttribute("role", "status");
     nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>' +
       '<div class="gc-tr" aria-live="off" data-tr hidden><span class="gc-tr__t" data-tr-t></span><button type="button" class="gc-tr__b" data-simples>Terminar mais simples</button><span class="gc-tr__s" role="status" data-tr-s></span></div>';
+    if (floating) nowEl.querySelector("[data-now-me]").hidden = true;   // o blob dele é o de fora
     let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
     const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
     function whatNow(p, lt) {
@@ -838,6 +847,14 @@
       if (lt) return ["thinking", lt];
       return ["thinking", "Trabalhando no pedido"];
     }
+    /* o estado do chefe para o blob de fora; vale também com o balão fechado (é assim que ele avisa que espera por você) */
+    let humor = "";
+    function avisaHumor() {
+      const p = proj(); if (!o.onMood || !p || st.dead) return;
+      const lt = liveTyping(), espera = p.messages.some((m) => m.ask && !m.ask.picked && m.ask.pending);
+      const s = lt || espera || (LIVE() && AD.core.busy(p.id)) ? whatNow(p, lt)[0] : "idle";
+      const v = s === "attention" || (LIVE() && AD.core.busy(p.id)) || lt ? s : "idle"; if (v !== humor) { humor = v; o.onMood(v); }
+    }
     let acaoEm = 0;   // hora do último clique num botão do recibo (Continuar, Consertar): também recomeça a conta
     function paintNow(p, lt) {
       if (!p) { stopNow(); return; }
@@ -854,8 +871,8 @@
           if (nowEl.isConnected) paintNow(q, lt2);
         }, 1000);
       }
-      const w = whatNow(p, lt);
-      if (!nowBlob && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
+      const w = whatNow(p, lt); avisaHumor();
+      if (!nowBlob && !floating && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
       if (nowBlob && nowState !== w[0]) { try { nowBlob.setState(w[0]); } catch (e) {} nowState = w[0]; }
       if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
       if (nowTxt !== w[1]) {
@@ -987,10 +1004,10 @@
       let lvl = null, txt = "", act = "";
       if (st.err) { lvl = "err"; txt = st.err; }
       else if (down) { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
-      else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
+      else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings/chave">Abrir configurações</a>'; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
       else if (semSaldo() && g.UsoMes) { lvl = "warn"; txt = g.UsoMes.aviso(AD.usoMes); act = '<a href="#/settings/modelos?limite">Mudar o limite</a>'; }
-      else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
+      else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings/chave">Adicionar chave</a>'; }
       const key = lvl + "|" + txt + "|" + act;
       if (key === noteKey) return; noteKey = key;
       noteEl.hidden = !lvl; noteEl.className = "gc-note" + (lvl ? " is-" + lvl : "");
@@ -1427,6 +1444,10 @@
     const offLive = [];
     if (LIVE()) {
       const mine = (d) => d && d.projectId === st.pid;
+      if (o.onMood) {
+        let t = 0; const logo = (d) => { if (!mine(d) || t) return; t = later(() => { t = 0; avisaHumor(); }, 120); };
+        ["messages", "act", "equipe", "trabalho", "projeto"].forEach((k) => offLive.push(AD.on(k, logo))); later(avisaHumor, 0);
+      }
       offLive.push(AD.on("messages", (d) => { if (mine(d)) liveMsg(d); }));
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));

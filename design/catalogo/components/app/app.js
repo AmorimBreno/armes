@@ -1,5 +1,6 @@
 /* Armes · casca do app (protótipo). Rotas por hash:
-   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
+   #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
+   #/settings/<página> não é uma tela: abre o modal das configurações por cima da tela de agora, que segue montada
    Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
 (function () {
   const { ico, esc, TYPES, toast } = Hz;
@@ -18,7 +19,10 @@
   let chatOpen = true;         // estado do chat flutuante no whiteboard (sobrevive à troca de tela)
 
   /* ───────── utilidades ───────── */
-  const setTitle = (t) => { document.title = t + " · Armes"; live.textContent = t; };
+  let cfg = null;              // configurações abertas (modal): { pagina(id), fecha() }
+  let titulo = "";             // título da tela, guardado enquanto o modal mostra o dele
+  const poeTitulo = (t) => { document.title = t + " · Armes"; live.textContent = t; };
+  const setTitle = (t) => { titulo = t; if (!cfg) poeTitulo(t); };
   function missing(host, nome, tag) {
     host.insertAdjacentHTML("beforeend", `<div class="missing${tag ? " missing--tag" : ""}" role="status"><b>${esc(nome)} ainda não está disponível</b>${tag ? "" : "<p>Não consegui montar esta parte da tela. O resto do app continua funcionando; recarregue a janela (Ctrl+R) para tentar de novo.</p>"}</div>`);
   }
@@ -39,16 +43,16 @@
   }
 
   /* ───────── roteador ───────── */
-  function parse() {
+  function parse(hash) {
     let h;
-    try { h = decodeURIComponent(location.hash.replace(/^#/, "") || "/"); } catch (e) { return { name: "error", kind: "route" }; } // endereço malformado (%E0%A4%A)
+    try { h = decodeURIComponent((hash || location.hash).replace(/^#/, "") || "/"); } catch (e) { return { name: "error", kind: "route" }; } // endereço malformado (%E0%A4%A)
     h = h.replace(/\?.*$/, "").replace(/\/+$/, "") || "/";
     let m;
     if (h === "/") return { name: "home" };
     if ((m = h.match(/^\/inicio(?:\/([^/]+))?$/))) return { name: "inicio", alvo: m[1] || "" };
     if (h === "/new") return { name: "new" };
-    if (h === "/settings") return { name: "settings", tab: "geral" };
-    if ((m = h.match(/^\/settings\/(geral|modelos|skills)$/))) return { name: "settings", tab: m[1] };
+    if (h === "/settings") return { name: "settings", tab: "" };
+    if ((m = h.match(/^\/settings\/([a-z]+)$/))) return { name: "settings", tab: m[1] };
     if (h === "/rascunho") return { name: "draft" };
     if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
     if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
@@ -57,11 +61,12 @@
   function teardown() { cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } }); pops = {}; }
   /* tela de onde a pessoa veio (o endereço da tela montada antes desta): "Cancelar" e Esc em #/new voltam para lá */
   let rotaAtual = null, rotaAnterior = null;
+  let montada = null;          // endereço da tela montada agora; null: nenhuma (o app acabou de abrir ou a ligação caiu)
   /* núcleo com os cinco níveis do chat simples ("niveis" em /api/versao) */
   /* modo real (core-link.js): até a primeira carga do núcleo, nenhuma tela de dados abre; mostra só o estado da ligação */
   let gated = false;
   function gateScreen() {
-    closePops(); teardown(); proj = null; gated = true;
+    fechaCfg(); closePops(); teardown(); proj = null; gated = true; montada = null;
     const down = D.conn && D.conn.state === "down", fatal = down && D.conn.fatal && D.core && D.core.restartCore;
     setTitle(fatal ? "O núcleo parou" : down ? "Sem conexão com o núcleo" : "Conectando");
     $("#app").dataset.route = "error";
@@ -108,16 +113,25 @@
     if (!D.ready && parse().name !== "draft") return gateScreen();   // o Rascunho não depende do núcleo: abre mesmo sem ele
     gated = false;
     const r = parse();
+    if (r.name === "settings") {   // por cima da tela de agora; aberto direto no endereço, por cima das boas-vindas
+      closePops();
+      if (!montada) tela(parse(rotaAtual || "#/inicio"), rotaAtual || "#/inicio");
+      if (cfg) cfg.pagina(r.tab); else abreCfg(r.tab);
+      return;
+    }
+    if (cfg) { fechaCfg(); if (location.hash === montada) return; }   // a tela de baixo nunca saiu: nada a montar
     if (r.name === "redirect") { history.replaceState(null, "", r.to); return render(); }
     if (r.name === "home") { history.replaceState(null, "", "#/inicio"); return render(); }
     if (r.name === "project" && r.view === "board") { const c = D.get(r.id); if (c && c.pai) { history.replaceState(null, "", "#/p/" + encodeURIComponent(c.pai) + "/board"); return render(); } }   // o whiteboard é do projeto, não da conversa
-    if (r.name === "project" && proj && proj.id === r.id && D.get(r.id) && screen.querySelector(".pbody")) { closePops(); return projectView(r.view, true); }
-    if (r.name === "settings" && stTab && screen.querySelector("#st-tabs")) return stTab(r.tab, true);   // troca de aba sem remontar a tela
-    closePops(); teardown(); proj = null;
-    if (location.hash !== rotaAtual) { rotaAnterior = rotaAtual; rotaAtual = location.hash; }
+    if (r.name === "project" && proj && proj.id === r.id && D.get(r.id) && screen.querySelector(".pbody")) { closePops(); montada = rotaAtual = location.hash; return projectView(r.view, true); }
+    tela(r, location.hash);
+  }
+  function tela(r, hash) {
+    closePops(); teardown(); proj = null; montada = hash;
+    if (hash !== rotaAtual) { rotaAnterior = rotaAtual; rotaAtual = hash; }
     $("#app").dataset.route = r.name;
     screen.innerHTML = ""; screen.classList.remove("is-in"); void screen.offsetWidth; screen.classList.add("is-in");
-    try { ({ inicio: startScreen, new: newScreen, settings: settingsScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
+    try { ({ inicio: startScreen, new: newScreen, draft: draftScreen, project: projectScreen, error: errorScreen }[r.name])(r); }
     catch (e) { // uma tela que quebra não pode deixar a janela em branco: limpa o que ela montou e mostra o aviso
       console.error(e); try { teardown(); } catch (e2) { console.error(e2); } proj = null; screen.innerHTML = ""; errorScreen({ kind: "crash" });
     }
@@ -180,8 +194,7 @@
   const semTenteDeNovo = (m) => String(m || "").replace(/\s*Tente de novo\.?\s*$/i, "").trim();
   function startScreen(r) {
     setTitle("Boas-vindas");
-    const extra = `<div data-novo><p class="ini__alt"><a href="#/new">Mais opções: nome e plataformas</a>${D.live ? ` · <button type="button" id="open-folder" aria-expanded="false" aria-controls="open-folder-box">Abrir uma pasta que já tem código</button>` : ""}</p>
-      <form class="of-card" id="open-folder-box" hidden novalidate><div class="of-card__h"><strong>Abrir uma pasta que já tem código</strong><button type="button" class="ico-btn" id="of-close" aria-label="Fechar">${ico("close", 16)}</button></div><p class="of-card__sub">Abre em modo somente leitura: o Armes não muda seu código nem o .git. Ele só cria a pasta .armes/ (com uma cópia de segurança dos arquivos) e põe .armes/ e .scratch/ no .gitignore. Você confirma a confiança antes de liberar edições ou comandos.</p><div class="of-card__row"><label class="of-card__f"><span>Caminho da pasta</span><input class="field mono" id="of-dir" placeholder="Ex.: C:\\Users\\voce\\Projects\\meu-app" autocomplete="off" required></label><label class="of-card__f of-card__f--sm"><span>Nome (opcional)</span><input class="field" id="of-name" maxlength="60" placeholder="Usa o nome da pasta" autocomplete="off"></label></div><p class="of-card__err" id="of-err" role="alert" hidden></p><div class="of-card__acts"><button class="btn btn--primary" type="submit" id="of-go">Abrir em modo somente leitura</button><button class="btn btn--ghost" type="button" id="of-cancel">Cancelar</button></div></form></div>
+    const extra = `<div data-novo><p class="ini__alt"><a href="#/new">Mais opções: nome e plataformas</a></p></div>
       <p class="demo-note" id="demo-note" hidden></p>`;
     const ini = ArmesInicio.mount(screen, { alvo: r.alvo, nome: nomeDoPedido, extra, aoAbrir: (p) => { firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat"); } });
     cleanup.push(() => ini.destroy());
@@ -192,41 +205,9 @@
         note.hidden = !down && !demo;
         note.classList.toggle("demo-note--warn", !!down);
         note.innerHTML = down ? `${ico("warning", 16)}<span>${esc(D.conn.error || "Sem conexão com o núcleo do Armes.")}</span>`
-          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, a IA não responde. <a class="demo-note__go" href="#/settings">Adicionar chave</a></span>` : "";
+          : demo ? `${ico("info", 16)}<span>Sem a chave do OpenRouter, a IA não responde. <a class="demo-note__go" href="#/settings/chave">Adicionar chave</a></span>` : "";
       };
       paintNote(); cleanup.push(D.on("health", paintNote), D.on("conn", paintNote));
-    }
-    const ofBtn = $("#open-folder"), ofBox = $("#open-folder-box");
-    if (ofBtn && ofBox) {
-      const toggleOf = (show) => {
-        ofBox.hidden = !show; ofBtn.setAttribute("aria-expanded", String(show));
-        $("#of-err").hidden = true;
-        if (show) $("#of-dir").focus({ preventScroll: true });
-      };
-      ofBtn.onclick = () => toggleOf(ofBox.hidden);
-      ofBox.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); toggleOf(false); ofBtn.focus({ preventScroll: true }); } });
-      $("#of-close").onclick = () => toggleOf(false);
-      $("#of-cancel").onclick = () => toggleOf(false);
-      ofBox.onsubmit = async (ev) => {
-        ev.preventDefault();
-        const dirVal = ($("#of-dir").value || "").trim(), nameVal = ($("#of-name").value || "").trim(), e2 = $("#of-err"), btn = $("#of-go");
-        if (!dirVal) { e2.textContent = "Informe o caminho completo da pasta do projeto."; e2.hidden = false; $("#of-dir").focus(); return; }
-        e2.hidden = true; btn.disabled = true; btn.setAttribute("aria-busy", "true");
-        try {
-          const r = await D.core.openFolder({ dir: dirVal, ...(nameVal ? { name: nameVal } : {}) });
-          if (r && r.project && r.project.id) { firstChat = r.project.id; go("#/p/" + encodeURIComponent(r.project.id) + "/chat"); }
-        } catch (x) {
-          /* pasta que já é de um projeto (409): o aviso traz o nome; com ele, um botão leva direto ao projeto */
-          const msg = (x && x.message) || "Não foi possível abrir essa pasta.", nm = /“([^”]+)”/.exec(msg), dono = nm && D.projects.find((p) => p.name === nm[1]);
-          if (x && x.status === 409 && dono && !dono.archived) {
-            e2.innerHTML = `Esta pasta já é do projeto “${esc(dono.name)}”. <a href="#/p/${encodeURIComponent(dono.id)}/chat">Abrir ${esc(dono.name)}</a>`;
-          } else if (x && x.status === 409 && dono) {
-            e2.innerHTML = `Esta pasta já é do projeto “${esc(dono.name)}”, que está arquivado. <a href="#/settings">Restaure-o nas Configurações</a>`;
-          } else e2.textContent = msg;
-          e2.hidden = false;
-        }
-        finally { if (btn.isConnected) { btn.disabled = false; btn.removeAttribute("aria-busy"); } }
-      };
     }
   }
 
@@ -368,69 +349,105 @@
   const keyApi = () => (window.armesDesktop && window.armesDesktop.key) || null;
   /* atualizações: só no app instalado (o preload expõe armesDesktop.update; em desenvolvimento o estado é "off") */
   const updApi = () => (window.armesDesktop && window.armesDesktop.update) || null;
-  const updSection = () => (!updApi() ? "" : `<section class="sec" aria-labelledby="h-upd"><h2 id="h-upd">Atualizações</h2><p class="sub">O Armes procura versões novas sozinho, mas só instala quando você mandar. Seus projetos e a chave não são tocados.</p>
+  const updSection = () => (!updApi() ? "" : `<section class="sec" aria-labelledby="cfg-t"><p class="sub">O Armes procura versões novas sozinho, mas só instala quando você mandar. Seus projetos e a chave não são tocados.</p>
         <div class="row"><div><strong id="upd-st" role="status">Verificando…</strong><small id="upd-sm"></small></div><div class="acts"><button type="button" id="upd-ck">Verificar agora</button><button type="button" id="upd-go" hidden>Baixar e instalar</button></div></div></section>`);
-  const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
+  const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="cfg-t"><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
         <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
         <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? A IA deixa de responder até você adicionar outra chave.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
-  /* abas: Geral (tema, chave, atalhos, uso, arquivados) e as do núcleo (settings-view.js: Modelos e Skills).
-     Rota #/settings/<aba>; trocar de aba não remonta a tela (o foco fica na aba). */
-  const ST_TABS = () => [["geral", "Geral", "settings"]].concat(window.SettingsView ? SettingsView.TABS : []);
-  let stTab = null;
-  function settingsScreen(r) {
-    setTitle("Configurações");
-    const tabs = ST_TABS();
-    screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar ao chat">${ico("chevron-left", 20)}</a></div><span></span><div class="top__r">${gBtn()}${themeBtn()}</div></div>
-      <main class="scroller" id="main" tabindex="-1" aria-label="Configurações"><div class="st-wrap"><h1>Configurações</h1><p class="demo-note demo-note--warn st-conn" id="st-conn" role="status" hidden></p>
-      <div class="st-tabs" role="tablist" aria-label="Seções das configurações" id="st-tabs">${tabs.map((t) => `<button type="button" role="tab" id="st-tab-${t[0]}" data-tab="${t[0]}" aria-controls="st-panel" aria-selected="false" tabindex="-1">${ico(t[2], 16)}${t[1]}</button>`).join("")}</div>
-      <div class="st-panel" id="st-panel" role="tabpanel" tabindex="-1"></div></div></main>`;
-    let cur = null;
-    const tabClean = [];
-    const dropTab = () => tabClean.splice(0).forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
-    stTab = (t) => {
-      if (!tabs.some((x) => x[0] === t)) t = "geral";
-      if (t === cur) return;
-      dropTab(); cur = t;
-      $$("#st-tabs [role=tab]").forEach((b) => { const on = b.dataset.tab === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
-      const panel = $("#st-panel"); panel.setAttribute("aria-labelledby", "st-tab-" + t); panel.innerHTML = "";
-      const lab = tabs.find((x) => x[0] === t)[1];
-      setTitle(t === "geral" ? "Configurações" : "Configurações · " + lab);
-      if (t === "geral") geralTab(panel, tabClean);
-      else { const v = safeMount(panel, "A aba " + lab, () => SettingsView.mount(panel, { tab: t })); if (v) tabClean.push(() => v.destroy()); }
-    };
-    cleanup.push(() => { dropTab(); stTab = null; });
-    /* sem o núcleo, as abas Modelos e Skills não gravam: o mesmo aviso discreto do chat e do início */
-    const paintConn = () => { const n = $("#st-conn"); if (!n) return; const down = !!(D.conn && D.conn.state === "down"); n.hidden = !down; n.innerHTML = down ? `${ico("warning", 16)}<span>A conexão com o núcleo do Armes caiu. Reconectando… O que você mudar aqui só é salvo quando ela voltar.</span>` : ""; };
-    paintConn(); cleanup.push(D.on("conn", paintConn));
-    const tl = $("#st-tabs");
-    tl.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b && b.dataset.tab !== cur) go("#/settings/" + b.dataset.tab); });
-    tl.addEventListener("keydown", (e) => {
-      const l = $$("#st-tabs [role=tab]"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key];
+  /* ───────── configurações: um modal por cima da tela de agora, com o menu das páginas à esquerda ─────────
+     Endereço #/settings/<página>; trocar de página ou fechar não remonta a tela de baixo. As páginas do núcleo (Modelos e Skills)
+     são de settings-view.js; "geral" e o que não existe caem na primeira. */
+  const PAGINAS = () => [["aparencia", "Aparência", "sun", pgAparencia], keyApi() && ["chave", "Chave do OpenRouter", "lock", pgChave]]
+    .concat(window.SettingsView ? SettingsView.TABS : [])
+    .concat([["uso", "Uso", "clock", pgUso], ["atalhos", "Atalhos", "text", pgAtalhos], ["arquivados", "Arquivados", "folder", pgArquivados], updApi() && ["atualizacoes", "Atualizações", "retry", pgAtualizacoes]]).filter(Boolean);
+  function fechaCfg() { if (cfg) cfg.fecha(); }
+  function abreCfg(primeira) {
+    const pags = PAGINAS(), app = $("#app"), veio = document.activeElement, el = document.createElement("div");
+    el.className = "cfg";
+    el.innerHTML = `<div class="cfg__veu" data-cfg-fecha></div><section class="cfg__card" role="dialog" aria-modal="true" aria-labelledby="cfg-h">
+      <nav class="cfg__nav" aria-labelledby="cfg-h"><h1 id="cfg-h">Configurações</h1><div class="cfg__tabs" role="tablist" aria-orientation="vertical" aria-labelledby="cfg-h" id="st-tabs">${pags.map((t) => `<button type="button" role="tab" id="st-tab-${t[0]}" data-tab="${t[0]}" aria-controls="st-panel" aria-selected="false" tabindex="-1">${ico(t[2], 18)}<span>${t[1]}</span></button>`).join("")}</div></nav>
+      <div class="cfg__pg"><header class="cfg__cab"><h2 id="cfg-t"></h2><button type="button" class="cfg__x" data-cfg-fecha aria-label="Fechar as configurações" title="Fechar (Esc)">${ico("close", 20)}</button></header>
+        <p class="demo-note demo-note--warn st-conn" id="st-conn" role="status" hidden></p>
+        <div class="cfg__corpo" id="st-panel" role="tabpanel" tabindex="-1"></div></div></section>`;
+    /* a tela de baixo fica parada: nem clique nem Tab chegam nela */
+    const parados = [...app.children].filter((n) => n.id !== "live" && !n.classList.contains("deadbar")).map((n) => [n, n.inert]);
+    app.appendChild(el); parados.forEach(([n]) => { n.inert = true; });
+    let cur = null; const limpar = [], daPagina = [];
+    const solta = (l) => l.splice(0).forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+    const sair = () => go(montada || "#/inicio");
+    function pagina(id) {
+      if (!pags.some((x) => x[0] === id)) id = pags[0][0];
+      if (id === cur) return;
+      solta(daPagina); cur = id;
+      const pg = pags.find((x) => x[0] === id), panel = $("#st-panel", el);
+      $$("[role=tab]", el).forEach((b) => { const on = b.dataset.tab === id; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; if (on) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+      panel.setAttribute("aria-labelledby", "st-tab-" + id); panel.innerHTML = ""; panel.scrollTop = 0; $("#cfg-t", el).textContent = pg[1];
+      poeTitulo("Configurações · " + pg[1]);
+      if (pg[3]) pg[3](panel, daPagina);
+      else { const v = safeMount(panel, "A página " + pg[1], () => SettingsView.mount(panel, { tab: id })); if (v) daPagina.push(() => v.destroy()); }
+    }
+    /* sem o núcleo, Modelos e Skills não gravam: o mesmo aviso discreto do chat e do início */
+    const paintConn = () => { const n = $("#st-conn", el), down = !!(D.conn && D.conn.state === "down"); n.hidden = !down; n.innerHTML = down ? `${ico("warning", 16)}<span>A conexão com o núcleo do Armes caiu. Reconectando… O que você mudar aqui só é salvo quando ela voltar.</span>` : ""; };
+    paintConn(); limpar.push(D.on("conn", paintConn));
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-cfg-fecha]")) return sair();
+      const b = e.target.closest("#st-tabs [role=tab]"); if (b && b.dataset.tab !== cur) go("#/settings/" + b.dataset.tab);
+    });
+    $("#st-tabs", el).addEventListener("keydown", (e) => {
+      const l = $$("#st-tabs [role=tab]", el), i = l.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key];
       if (to == null || i < 0) return;
       e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); go("#/settings/" + b.dataset.tab);
     });
-    stTab(r && r.tab);
-    $("#main").focus({ preventScroll: true });
+    /* teclas: o Esc das páginas (listas, confirmações) vale antes; o que sobra fecha o modal. Nada daqui chega aos atalhos da
+       tela de baixo, nem quando o foco cai no corpo da página (o botão focado sumiu ao redesenhar) */
+    const tecla = (e) => { if (e.type === "keydown" && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); sair(); } e.stopPropagation(); };
+    const solto = (e) => { if (e.target === document.body || e.target === document.documentElement) tecla(e); };
+    ["keydown", "keyup", "paste", "copy", "cut"].forEach((k) => { el.addEventListener(k, tecla); window.addEventListener(k, solto, true); limpar.push(() => window.removeEventListener(k, solto, true)); });
+    cfg = {
+      pagina,
+      fecha() {
+        solta(daPagina); solta(limpar); cfg = null; el.remove(); parados.forEach(([n, era]) => { n.inert = era; }); poeTitulo(titulo);
+        /* o foco volta para onde estava; a barra lateral pode ter se redesenhado: aí, para o item dela */
+        const f = veio && veio.isConnected && veio !== document.body ? veio : $('.sb a[href="#/settings"]') || $("#main"); if (f) f.focus({ preventScroll: true });
+      },
+    };
+    pagina(primeira); void el.offsetWidth; el.classList.add("is-in");
+    if (!el.contains(document.activeElement)) $("#st-tabs [aria-selected=true]", el).focus({ preventScroll: true });   // "Mudar o limite" já levou o foco para o campo
   }
-  function geralTab(panel, clean) {
-    panel.innerHTML = `<section class="sec" aria-labelledby="h-ap"><h2 id="h-ap">Aparência</h2><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div>${ArmesCursorApp.disponivel ? `<div class="row cur-row"><div><strong>Cursor blob</strong><small>O cursor muda de forma com o que você está fazendo. Desligado, vale o do sistema.</small></div><div class="acts"><button type="button" class="sv-sw" role="switch" id="cur-sw" aria-checked="${ArmesCursorApp.on()}" aria-label="Cursor blob"><span class="sv-sw__track" aria-hidden="true"><span class="sv-sw__knob"></span></span><span class="sv-sw__t">${ArmesCursorApp.on() ? "Ligado" : "Desligado"}</span></button></div></div>` : ""}</section>
-      ${keySection()}${updSection()}
-      <section class="sec" aria-labelledby="h-at"><h2 id="h-at">Atalhos</h2><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões e a tela de novo projeto</dd><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Recolhe e fixa a barra lateral; recolhida, ela aparece ao parar o mouse no canto esquerdo</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o Armes (o chat fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>
-      <section class="sec" aria-labelledby="h-us"><h2 id="h-us">Uso</h2><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p><div id="us-mes"></div>
-        <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>
-      <section class="sec" id="arch" aria-labelledby="h-ar" hidden><h2 id="h-ar">Arquivados</h2><p class="sub">Projetos e conversas arquivados saem da barra lateral, mas nada se perde. Restaure para voltar a abrir, ou exclua de vez.</p><ul class="rows" id="arch-l"></ul></section>`;
-    const tipoDe = (p) => ({ conversa: "Conversa de " + esc(p.projetoNome), pasta: "Conversa em " + esc(p.pastaNome), chat: "Chat" })[p.tipo] || TYPES[p.kind] || "";
+  function pgAparencia(panel, clean) {
+    panel.innerHTML = `<section class="sec" aria-labelledby="cfg-t"><p class="sub">Escolha o tema. Automático segue o modo do seu sistema.</p><div class="seg" role="radiogroup" aria-label="Tema" id="seg">${[["light", "Claro", "sun"], ["dark", "Escuro", "moon"], ["auto", "Automático", "monitor"]].map((o) => `<button type="button" role="radio" data-t="${o[0]}" aria-checked="false">${ico(o[2], 16)}${o[1]}</button>`).join("")}</div>${ArmesCursorApp.disponivel ? `<div class="row cur-row"><div><strong>Cursor blob</strong><small>O cursor muda de forma com o que você está fazendo. Desligado, vale o do sistema.</small></div><div class="acts"><button type="button" class="sv-sw" role="switch" id="cur-sw" aria-checked="${ArmesCursorApp.on()}" aria-label="Cursor blob"><span class="sv-sw__track" aria-hidden="true"><span class="sv-sw__knob"></span></span><span class="sv-sw__t">${ArmesCursorApp.on() ? "Ligado" : "Desligado"}</span></button></div></div>` : ""}</section>`;
+    const paint = () => { const t = getTheme(); $$("#seg button").forEach((b) => { b.setAttribute("aria-checked", b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; }); };   // getTheme() sempre devolve um tema válido: um botão tem tabIndex 0
+    paint();
+    const csw = $("#cur-sw"); if (csw) csw.onclick = () => { const v = !ArmesCursorApp.on(); ArmesCursorApp.set(v); csw.setAttribute("aria-checked", v); $(".sv-sw__t", csw).textContent = v ? "Ligado" : "Desligado"; };
+    $("#seg").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { setTheme(b.dataset.t); paint(); } });
+    $("#seg").addEventListener("keydown", (e) => {
+      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (to == null || i < 0) return;
+      e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
+    });
+    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); clean.push(() => mo.disconnect());
+  }
+  function pgAtalhos(panel) {
+    panel.innerHTML = `<section class="sec" aria-labelledby="cfg-t"><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões, as configurações e a tela de novo projeto</dd><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Recolhe e fixa a barra lateral; recolhida, ela aparece ao parar o mouse no canto esquerdo</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o Armes (o chat fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>`;
+  }
+  const tipoDe = (p) => ({ conversa: "Conversa de " + esc(p.projetoNome), pasta: "Conversa em " + esc(p.pastaNome), chat: "Chat" })[p.tipo] || TYPES[p.kind] || "";
+  function pgUso(panel, clean) {
+    panel.innerHTML = `<section class="sec" aria-labelledby="cfg-t"><p class="sub">Gasto real com os modelos, somado por projeto. O contexto é uma estimativa do quanto a conversa ocupa da janela do modelo.</p><div id="us-mes"></div>
+        <table class="tbl"><thead><tr><th scope="col">Projeto</th><th scope="col">Tipo</th><th scope="col" class="num">Contexto</th><th scope="col" class="num">Custo</th></tr></thead><tbody id="tb"></tbody><tfoot><tr><td colspan="3">Total</td><td class="num" id="tf"></td></tr></tfoot></table></section>`;
     const paintUse = () => {
       $("#tb").innerHTML = D.projects.filter((p) => !p.pai).map((p) => `<tr><td>${esc(p.name)}${p.archived ? ' <span class="tag">arquivado</span>' : ""}</td><td>${tipoDe(p)}</td><td class="num">${Math.round(p.ctx)}%</td><td class="num">${usd(p.cost.total)}</td></tr>`).join("") || '<tr><td colspan="4" class="mute">Sem projetos.</td></tr>';
       $("#tf").textContent = usd(D.projects.reduce((a, p) => a + (p.pai ? 0 : p.cost.total), 0));   // o projeto já soma as conversas dele
     };
+    const paintMes = () => { const m = $("#us-mes"); if (m) m.innerHTML = window.UsoMes ? UsoMes.html(D.usoMes) : ""; };
+    paintUse(); paintMes(); clean.push(D.on("uso-mes", paintMes));
+  }
+  function pgArquivados(panel) {
+    panel.innerHTML = `<section class="sec" id="arch" aria-labelledby="cfg-t"><p class="sub">Projetos e conversas arquivados saem da barra lateral, mas nada se perde. Restaure para voltar a abrir, ou exclua de vez.</p><ul class="rows" id="arch-l"></ul><p class="sv-mute" id="arch-0" hidden>Nada arquivado.</p></section>`;
     const paintArch = () => {
       const l = D.projects.filter((p) => p.archived && !(p.pai && (D.get(p.pai) || {}).archived));   // a conversa de um projeto arquivado volta com ele
-      $("#arch").hidden = !l.length;
+      $("#arch-0").hidden = !!l.length;
       $("#arch-l").innerHTML = l.map((p) => `<li class="row"><div><strong>${esc(p.name)}</strong><small>${tipoDe(p)} · ${esc(p.createdAt || "")}</small></div><div class="acts"><button type="button" data-restore="${esc(p.id)}" aria-label="Restaurar ${esc(p.name)}">Restaurar</button><button type="button" data-del="${esc(p.id)}" aria-label="Excluir ${esc(p.name)}">Excluir…</button></div></li>`).join("");
     };
-    const paintMes = () => { const m = $("#us-mes"); if (m) m.innerHTML = window.UsoMes ? UsoMes.html(D.usoMes) : ""; };
-    paintUse(); paintArch(); paintMes(); clean.push(D.on("uso-mes", paintMes));
+    paintArch();
     $("#arch-l").addEventListener("input", (e) => {
       const inp = e.target.closest("[data-dname]"); if (!inp) return;
       const y = $("[data-dyes]", inp.closest(".acts")), yp = y && D.get(y.dataset.dyes);
@@ -449,7 +466,7 @@
       if (yp) {
         const nome = $("[data-dname]", yes.closest(".acts")).value.trim();
         yes.disabled = true;
-        const done = () => { paintUse(); paintArch(); toast("Projeto excluído."); ($("[data-del]", $("#arch-l")) || $("#main")).focus({ preventScroll: true }); };
+        const done = () => { paintArch(); toast("Projeto excluído."); ($("[data-del]", $("#arch-l")) || $("#st-panel")).focus({ preventScroll: true }); };
         if (!D.live) { const i = D.projects.indexOf(yp); if (i >= 0) D.projects.splice(i, 1); D.emit("projects", null); return done(); }
         D.core.excluir(yp.id, nome).then(done, (err) => { yes.disabled = false; toast(esc(err.message || "Não consegui excluir o projeto.")); });
         return;
@@ -457,70 +474,61 @@
       const b = e.target.closest("[data-restore]"), p = b && D.get(b.dataset.restore); if (!p) return;
       const li = b.closest("li"), near = li.nextElementSibling || li.previousElementSibling;
       b.disabled = true;   // PATCH { archived: false } no núcleo
-      D.core.restore(p.id).then(() => { paintUse(); paintArch(); toast("Restaurado."); const f = near && near.isConnected && $("[data-restore]", near); (f || $("#main")).focus({ preventScroll: true }); },
+      D.core.restore(p.id).then(() => { paintArch(); toast("Restaurado."); const f = near && near.isConnected && $("[data-restore]", near); (f || $("#st-panel")).focus({ preventScroll: true }); },
         (err) => { b.disabled = false; toast(esc(err.message || "Não consegui restaurar.")); });
     });
-    const paint = () => { const t = getTheme(); $$("#seg button").forEach((b) => { b.setAttribute("aria-checked", b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; }); };   // getTheme() sempre devolve um tema válido: um botão tem tabIndex 0
-    paint();
-    const csw = $("#cur-sw"); if (csw) csw.onclick = () => { const v = !ArmesCursorApp.on(); ArmesCursorApp.set(v); csw.setAttribute("aria-checked", v); $(".sv-sw__t", csw).textContent = v ? "Ligado" : "Desligado"; };
-    $("#seg").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { setTheme(b.dataset.t); paint(); } });
-    $("#seg").addEventListener("keydown", (e) => {
-      const l = $$("#seg button"), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (to == null || i < 0) return;
-      e.preventDefault(); const b = l[(to + l.length) % l.length]; b.focus(); setTheme(b.dataset.t); paint();
-    });
-    const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); clean.push(() => mo.disconnect());
+  }
+  function pgAtualizacoes(panel, clean) {
+    panel.innerHTML = updSection();
+    let gone2 = false; clean.push(() => { gone2 = true; });
+    const paintUpd = (s) => {
+      if (gone2 || !$("#upd-st") || !s) return;
+      const T = { off: ["Atualizações desligadas nesta versão.", "Só o app instalado se atualiza."], idle: ["Versão " + s.current, ""], checking: ["Procurando versão nova…", ""], current: ["Você está na versão mais recente (" + s.current + ").", ""], available: ["Nova versão " + s.version + " disponível", "Você está na " + s.current + "."], downloading: ["Baixando a versão " + s.version + "…", s.progress ? Math.round(s.progress * 100) + "%" : ""], ready: ["Abrindo o instalador…", "O Armes fecha e volta já atualizado."], error: ["Não consegui atualizar.", s.error || ""] };
+      const t = T[s.state] || T.idle; $("#upd-st").textContent = t[0]; $("#upd-sm").textContent = t[1];
+      $("#upd-ck").disabled = s.state === "off" || s.state === "checking" || s.state === "downloading" || s.state === "ready";
+      $("#upd-go").hidden = s.state !== "available";
+    };
+    clean.push(updApi().onStatus(paintUpd));
+    updApi().status().then(paintUpd).catch(() => {});
+    $("#upd-ck").onclick = () => { updApi().check().then(paintUpd).catch(() => {}); };
+    $("#upd-go").onclick = () => { $("#upd-go").hidden = true; updApi().install().catch(() => {}); };
+  }
+  function pgChave(panel, clean) {
+    panel.innerHTML = keySection();
     /* confirmações em linha: abrir leva o foco para a ação; cancelar (botão ou Esc) devolve o foco ao gatilho */
     const ask = (open, row, yes, no) => {
       const show = (v, refocus) => { $(row).hidden = !v; if (v) $(yes).focus(); else if (refocus) $(open).focus(); };
       $(open).onclick = () => show(true); $(no).onclick = () => show(false, true);
       return show;
     };
-    /* chave do OpenRouter: estado, trocar (abre o modal da primeira abertura) e remover com confirmação em linha */
-    if (updApi()) {
-      let gone2 = false; clean.push(() => { gone2 = true; });
-      const paintUpd = (s) => {
-        if (gone2 || !$("#upd-st") || !s) return;
-        const T = { off: ["Atualizações desligadas nesta versão.", "Só o app instalado se atualiza."], idle: ["Versão " + s.current, ""], checking: ["Procurando versão nova…", ""], current: ["Você está na versão mais recente (" + s.current + ").", ""], available: ["Nova versão " + s.version + " disponível", "Você está na " + s.current + "."], downloading: ["Baixando a versão " + s.version + "…", s.progress ? Math.round(s.progress * 100) + "%" : ""], ready: ["Abrindo o instalador…", "O Armes fecha e volta já atualizado."], error: ["Não consegui atualizar.", s.error || ""] };
-        const t = T[s.state] || T.idle; $("#upd-st").textContent = t[0]; $("#upd-sm").textContent = t[1];
-        $("#upd-ck").disabled = s.state === "off" || s.state === "checking" || s.state === "downloading" || s.state === "ready";
-        $("#upd-go").hidden = s.state !== "available";
-      };
-      clean.push(updApi().onStatus(paintUpd));
-      updApi().status().then(paintUpd).catch(() => {});
-      $("#upd-ck").onclick = () => { updApi().check().then(paintUpd).catch(() => {}); };
-      $("#upd-go").onclick = () => { $("#upd-go").hidden = true; updApi().install().catch(() => {}); };
-    }
-    let askKey = null;
-    if (keyApi()) {
-      let gone = false, hasKey = false; clean.push(() => { gone = true; });
-      askKey = ask("#key-rm", "#key-c", "#key-y", "#key-n");
-      const paintKey = async () => {
-        let s = null; try { s = await keyApi().status(); } catch (e) { s = null; }
-        if (gone || !$("#key-st")) return;
-        hasKey = !!(s && s.hasKey);
-        $("#key-st").textContent = !s ? "Não consegui ler o estado da chave." : hasKey ? `Chave salva, termina em ${s.last4}` : s.problem === "decifrar" ? "A chave está guardada, mas o Windows não conseguiu abri-la." : s.available === false ? "O Windows não liberou o cofre de senhas." : "Sem chave: a IA não responde";
-        $("#key-sm").textContent = !s ? "" : hasKey ? (s.verified ? "Conferida no OpenRouter." : "Salva sem conferir: não havia internet na hora.") : s.problem === "decifrar" ? "Adicione a chave de novo; o motivo fica registrado em armes-key.log, na pasta de dados do Armes." : s.available === false ? "Sem o cofre, a chave não pode ser guardada com segurança." : "Adicione a chave para o Armes conversar com os modelos.";
-        const ch = $("#key-ch"); ch.disabled = !s || s.available === false; ch.textContent = hasKey ? "Trocar chave…" : "Adicionar chave…";
-        const rm = $("#key-rm"); rm.hidden = !hasKey; if (!hasKey) { $("#key-c").hidden = true; }
-      };
-      paintKey();
-      $("#key-ch").onclick = async () => {
-        const FR = window.ArmesFirstRun; if (!FR) return;
-        const btn = $("#key-ch"); await FR.open({ replace: hasKey }); await paintKey();
-        if (D.live) D.core.health();   // o processo principal repassa a chave ao núcleo: o aviso de chave ausente acompanha
-        if (!gone && document.activeElement === document.body) (btn.isConnected ? btn : $("#main")).focus({ preventScroll: true });
-      };
-      $("#key-y").onclick = async () => {
-        $("#key-y").disabled = true; let r = null; try { r = await keyApi().clear(); } catch (e) { r = null; }
-        if (gone) return; $("#key-y").disabled = false; askKey(false);
-        await paintKey(); toast(r && r.ok ? "Chave removida deste computador." : "Não consegui remover a chave.");
-        if (D.live) D.core.health();
-        if (!gone) { const f = $("#key-ch"); if (f && !f.disabled) f.focus({ preventScroll: true }); }
-      };
-    }
+    let gone = false, hasKey = false; clean.push(() => { gone = true; });
+    const askKey = ask("#key-rm", "#key-c", "#key-y", "#key-n");
+    const paintKey = async () => {
+      let s = null; try { s = await keyApi().status(); } catch (e) { s = null; }
+      if (gone || !$("#key-st")) return;
+      hasKey = !!(s && s.hasKey);
+      $("#key-st").textContent = !s ? "Não consegui ler o estado da chave." : hasKey ? `Chave salva, termina em ${s.last4}` : s.problem === "decifrar" ? "A chave está guardada, mas o Windows não conseguiu abri-la." : s.available === false ? "O Windows não liberou o cofre de senhas." : "Sem chave: a IA não responde";
+      $("#key-sm").textContent = !s ? "" : hasKey ? (s.verified ? "Conferida no OpenRouter." : "Salva sem conferir: não havia internet na hora.") : s.problem === "decifrar" ? "Adicione a chave de novo; o motivo fica registrado em armes-key.log, na pasta de dados do Armes." : s.available === false ? "Sem o cofre, a chave não pode ser guardada com segurança." : "Adicione a chave para o Armes conversar com os modelos.";
+      const ch = $("#key-ch"); ch.disabled = !s || s.available === false; ch.textContent = hasKey ? "Trocar chave…" : "Adicionar chave…";
+      const rm = $("#key-rm"); rm.hidden = !hasKey; if (!hasKey) { $("#key-c").hidden = true; }
+    };
+    paintKey();
+    $("#key-ch").onclick = async () => {
+      const FR = window.ArmesFirstRun; if (!FR) return;
+      const btn = $("#key-ch"); await FR.open({ replace: hasKey }); await paintKey();
+      if (D.live) D.core.health();   // o processo principal repassa a chave ao núcleo: o aviso de chave ausente acompanha
+      if (!gone && document.activeElement === document.body) (btn.isConnected ? btn : $("#st-panel")).focus({ preventScroll: true });
+    };
+    $("#key-y").onclick = async () => {
+      $("#key-y").disabled = true; let r = null; try { r = await keyApi().clear(); } catch (e) { r = null; }
+      if (gone) return; $("#key-y").disabled = false; askKey(false);
+      await paintKey(); toast(r && r.ok ? "Chave removida deste computador." : "Não consegui remover a chave.");
+      if (D.live) D.core.health();
+      if (!gone) { const f = $("#key-ch"); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+    };
     const onEsc = (e) => {
       if (e.key !== "Escape") return;
-      if (askKey && !$("#key-c").hidden) { askKey(false, true); e.stopPropagation(); }
+      if (!$("#key-c").hidden) { askKey(false, true); e.preventDefault(); e.stopPropagation(); }
     };
     panel.addEventListener("keydown", onEsc); clean.push(() => panel.removeEventListener("keydown", onEsc));
   }
@@ -620,8 +628,8 @@
     setTitle("Abrindo o projeto");
     $("#app").dataset.route = "error";
     screen.innerHTML = `<main class="errscr" id="main" tabindex="-1" aria-busy="true"><span class="ico">${ico("server", 28)}</span><h1>Abrindo o projeto</h1><p><span class="spin" aria-hidden="true"></span></p></main>`;
-    const hash = location.hash;
-    const fim = (achou) => { off(); clearTimeout(t); if (location.hash !== hash) return; if (achou) render(); else { teardown(); errorScreen({ kind: "project", id: r.id }); } };
+    const hash = montada;   // com as configurações abertas por cima, o endereço da janela é outro
+    const fim = (achou) => { off(); clearTimeout(t); if (montada !== hash) return; if (achou) tela(parse(hash), hash); else { teardown(); errorScreen({ kind: "project", id: r.id }); } };
     const off = D.on("projects", () => { if (D.get(r.id)) fim(true); });
     const t = setTimeout(() => fim(false), 1500);
     cleanup.push(() => { off(); clearTimeout(t); });
@@ -664,7 +672,8 @@
     $(".pj-mode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b && b.dataset.v !== proj.view) go("#/p/" + encodeURIComponent(proj.id) + "/" + b.dataset.v); });
     $(".pj-mode").addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const l = $$(".pj-mode button"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[(i + (e.key === "ArrowRight" ? 1 : -1) + 2) % 2].focus(); } });
     $("#cbtn").onclick = chatBtn;
-    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art") }); cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
+    /* o blob do chefe no whiteboard: a conversa é o balão de fala dele */
+    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art") }); proj.chefe = h; cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
     cleanup.push(() => { if (proj) projTeardown(); });
     projectView(r.view, false);
   }
@@ -769,7 +778,7 @@
       /* o quadro vem do núcleo (GET /api/projects/:id/board) antes de montar; o chat flutuante monta já (o quadro o acha ao montar) */
       const BS = D.core && D.core.boards, me = proj;
       const fl = document.createElement("div"); fl.className = "fl"; $(".pbody").appendChild(fl);
-      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, selection: [] }), onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
+      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, selection: [] }), onMood: (s) => { if (proj && proj.chefe) try { proj.chefe.setState(s); } catch (e) {} }, onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
       if (proj.chat) { try { (chatOpen ? proj.chat.open : proj.chat.close).call(proj.chat); } catch (e) { console.error(e); } }
       const mountBoard = () => {
         if (proj !== me || proj.view !== "board" || !mount.isConnected || proj.mod) return;
@@ -926,6 +935,7 @@
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
+    if (cfg) return;   // com as configurações abertas, os atalhos das telas esperam
     const r = parse().name;
     if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
     else if ((e.key === "g" || e.key === "G") && window.ArmesGlobal && r !== "error") { e.preventDefault(); ArmesGlobal.toggle(document.querySelector("[data-global-btn]")); }

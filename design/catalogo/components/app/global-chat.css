@@ -9,15 +9,19 @@
 
 /* docado: preenche o contêiner */
 .gchat--docked { width: 100%; height: 100%; }
-/* flutuante: coluna alta à esquerda, sobre o conteúdo. Só desliza (transform) a partir da borda esquerda e é opaca:
-   a transição não vira cross-fade com o texto do quadro. Ao restaurar a tela (is-boot) aparece direto, sem animar. */
+/* flutuante: balão de fala do blob do chefe, que fica logo acima do canto esquerdo (.pj-char em app.css). Nasce dele, crescendo a partir
+   da ponta, e é opaco: a transição não vira cross-fade com o texto do quadro. Ao restaurar a tela (is-boot) aparece direto, sem animar. */
 .gchat--floating {
   position: absolute; z-index: 20; left: var(--gc-left, var(--s-4)); top: var(--gc-top, var(--s-4)); bottom: var(--gc-bottom, var(--s-4));
-  width: var(--gc-width, min(400px, calc(100% - 2 * var(--s-4)))); border-radius: var(--r-card); box-shadow: var(--e3); overflow: hidden;
-  border-top-left-radius: var(--s-3);
-  visibility: hidden; transform: translateX(calc(-100% - var(--gc-left, var(--s-4)) - var(--s-5)));
+  width: var(--gc-width, min(400px, calc(100% - 2 * var(--s-4)))); border-radius: var(--r-card); border-top-left-radius: var(--s-3); box-shadow: var(--e3), 0 0 0 1px var(--line);
+  visibility: hidden; transform: scale(0); transform-origin: 22px -8px;
   transition: transform var(--dur-3) var(--ease-out), visibility 0s linear var(--dur-3);
 }
+/* a ponta do balão, no meio do blob (44 px de largura) */
+.gchat--floating::before { content: ""; position: absolute; left: 12px; top: -8px; width: 20px; height: 20px; border-radius: 5px 0 0 0; background: inherit; box-shadow: -1px -1px 0 var(--line); transform: rotate(45deg); pointer-events: none; }
+.gchat--floating .gc-head { position: relative; padding-top: var(--s-5); }
+.gchat--floating .gc-now__crew:not(:has(.gc-now__ag:not([hidden]))) { display: none; }
+.gchat .gc-now__ag[hidden] { display: none; }
 .gchat--floating.is-open { visibility: visible; transform: none; transition-delay: 0s; }
 .gchat--floating.is-boot { transition: none; }
 @media (prefers-reduced-motion: reduce) { .gchat--floating { transition: none; } }
@@ -140,7 +144,6 @@
 .gc-comp textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; line-height: 1.5; padding: var(--s-1) var(--s-2); min-height: 28px; max-height: 120px; }
 .gc-comp textarea::placeholder { color: var(--ink-3); }
 .gc-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.gc-hint { flex: 1; min-width: 0; font-size: var(--fs-12); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gchat .gc-send { width: 36px; height: 36px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
 .gchat .gc-send:hover { transform: translateY(-1px); }
 .gchat .gc-send:active { transform: scale(.94); }

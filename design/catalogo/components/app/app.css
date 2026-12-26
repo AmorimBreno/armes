@@ -202,8 +202,6 @@ html, body { height: 100%; overflow: hidden; }
 }
 
 /* ── configurações ── */
-.st-wrap { width: min(860px, 100%); margin: 0 auto; display: grid; gap: var(--s-6); }
-.st-wrap h1 { font-size: var(--fs-40); }
 .sec { display: grid; gap: var(--s-4); background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); padding: var(--s-6); }
 .sec h2 { font-size: var(--fs-20); display: flex; gap: var(--s-3); align-items: center; }
 .sec p.sub { color: var(--ink-2); font-size: var(--fs-14); }
@@ -250,7 +248,7 @@ html, body { height: 100%; overflow: hidden; }
 
 @media (min-width: 2200px) { .wrap { width: min(1760px, 100%); } }
 
-.pj-char { position: absolute; left: 0; top: calc(100% + var(--s-2)); width: 44px; padding: 0; border-radius: 50%; overflow: hidden; }
+.pj-char { position: absolute; left: 0; top: calc(100% + var(--s-2)); width: 44px; padding: 0; border-radius: 50%; }   /* o que o chefe segura (teclado, livro, balão) passa da borda */
 .pj-char[hidden] { display: none; }
 .pj-char__art { display: block; width: 36px; height: 36px; pointer-events: none; }
 .pj-char__art > * { width: 100%; height: 100%; }
@@ -319,15 +317,6 @@ html, body { height: 100%; overflow: hidden; }
 .info-plat:has(input:checked) { background: var(--ink); color: var(--ink-inverse) !important; }
 .info-plat input { accent-color: var(--ink); }
 
-.of-card { margin: 0 0 var(--s-5); padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-3); background: var(--surface); display: grid; gap: var(--s-3); }
-.of-card__h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
-.of-card__sub { margin: 0; font-size: var(--t-sm); color: var(--muted); }
-.of-card__row { display: grid; grid-template-columns: 1fr 220px; gap: var(--s-3); }
-@media (max-width: 680px) { .of-card__row { grid-template-columns: 1fr; } }
-.of-card__f { display: grid; gap: 4px; font-size: var(--t-sm); }
-.of-card__f span { color: var(--muted); font-weight: 500; }
-.of-card__err { margin: 0; color: var(--err, #c43); font-size: var(--t-sm); }
-.of-card__acts { display: flex; gap: var(--s-2); align-items: center; }
 
 /* ───────── barra de cima ─────────
    Sobrepõe sidebar.css (`.app.has-sb .top`, colunas iguais; por isso o #app no seletor): a coluna da direita nunca fica menor que os botões dela. */
@@ -356,7 +345,6 @@ html, body { height: 100%; overflow: hidden; }
 /* balão do projeto: as caixas de plataforma em linha (vence `.info label`, que é grade); a área de arquivar/excluir some vazia */
 .info .info-plat { display: inline-flex; }
 #i-danger:not(:has(> :not([hidden]))) { display: none; }
-.of-card__err a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* configurações: aviso de conexão e respiro menor nas laterais quando o cartão é estreito (as abas cabem numa linha) */
 .st-conn { margin: 0; }

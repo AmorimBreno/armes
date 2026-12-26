@@ -1,14 +1,46 @@
 /* Armes · abas de Configurações (settings-view.js). Só tokens de shared/tokens.css; reaproveita .sec, .row, .acts, .tbl, .tag e .field. */
 
-/* abas da tela de configurações */
-.st-tabs { display: inline-flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 2px; padding: var(--s-1); border-radius: var(--r-chip); background: var(--surface-2); justify-self: start; }
-.st-tabs::-webkit-scrollbar { display: none; }
-.st-tabs [role="tab"] { flex: none; white-space: nowrap; height: 40px; padding: 0 var(--s-5); border-radius: var(--r-chip); display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
-.st-tabs [role="tab"]:hover { color: var(--ink); }
-.st-tabs [role="tab"][aria-selected="true"] { background: var(--ink); color: var(--ink-inverse); }
-.st-tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.st-panel { display: grid; gap: var(--s-6); }
-.st-panel:focus { outline: none; }
+/* o modal: por cima da tela de agora, menu das páginas à esquerda e a página à direita. O tamanho não muda de uma página para outra */
+.cfg { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: var(--s-5); }
+.cfg__veu { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(16px) saturate(1.05); -webkit-backdrop-filter: blur(16px) saturate(1.05); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.cfg__card { position: relative; display: grid; grid-template-columns: 240px minmax(0, 1fr); width: min(1000px, 100%); height: min(720px, 100%); min-height: 0; border-radius: var(--r-sheet); overflow: hidden; background: var(--surface); color: var(--ink); box-shadow: var(--e3), 0 0 0 1px var(--line); -webkit-app-region: no-drag; opacity: 0; transform: translateY(8px); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+.cfg.is-in .cfg__veu { opacity: 1; }
+.cfg.is-in .cfg__card { opacity: 1; transform: none; }
+/* o que continua ao alcance por cima do véu: os botões da janela, os avisos e a barra do núcleo parado (z 90) */
+body:has(.cfg) .wc { z-index: 81; }
+body:has(.cfg) .toast { z-index: 91; }
+
+.cfg__nav { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; padding: var(--s-5) var(--s-3); background: var(--surface-2); }
+.cfg__nav h1 { margin: 0; padding: var(--s-2) var(--s-3) 0; font: 600 var(--fs-16)/1.3 var(--font-display); letter-spacing: var(--track-display); }
+.cfg__tabs { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.cfg__tabs [role="tab"] { flex: none; display: flex; align-items: center; gap: var(--s-3); height: 40px; padding: 0 var(--s-3); border-radius: var(--r-control); font-size: var(--fs-14); color: var(--ink-2); text-align: left; white-space: nowrap; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.cfg__tabs [role="tab"] svg { flex: none; }
+.cfg__tabs [role="tab"]:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.cfg__tabs [role="tab"][aria-selected="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font-weight: 500; }
+.cfg__tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.cfg__pg { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.cfg__cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-5) var(--s-5) var(--s-3) var(--s-7); }
+.cfg__cab h2 { margin: 0; font-size: var(--fs-20); }
+.cfg__x { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-control); color: var(--ink-2); transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.cfg__x:hover { background: var(--surface-2); color: var(--ink); }
+.cfg__pg > .st-conn { flex: none; margin: 0 var(--s-7) var(--s-3); }
+.cfg__corpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--s-7); padding: var(--s-2) var(--s-7) var(--s-7); outline: none; }
+/* dentro do modal as seções são trechos da página, sem cartão próprio */
+.cfg .sec { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.cfg .sec > h2 { font-size: var(--fs-16); letter-spacing: normal; }
+.cfg .sv, .cfg .sv-body { gap: var(--s-7); }
+.cfg .sub { margin: 0; }
+@media (max-width: 760px) {
+  .cfg { padding: var(--s-3); }
+  .cfg__card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .cfg__nav { padding: var(--s-4) var(--s-4) var(--s-3); gap: var(--s-3); }
+  .cfg__nav h1 { padding: 0; }
+  .cfg__tabs { flex-direction: row; overflow: auto hidden; scrollbar-width: none; }
+  .cfg__cab, .cfg__corpo { padding-inline: var(--s-5); }
+  .cfg__pg > .st-conn { margin-inline: var(--s-5); }
+}
+@media (prefers-reduced-motion: reduce) { .cfg__veu, .cfg__card { transition: none; transform: none; } }
 
 .sv, .sv-body { display: grid; gap: var(--s-6); }
 .sv-load { color: var(--ink-3); font-size: var(--fs-14); }
@@ -60,7 +92,7 @@
 .acts .sv-sw { padding: 0 var(--s-3) 0 var(--s-2); }
 
 .sv button:focus-visible, .sv input:focus-visible, .sv select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .sv *, .st-tabs * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sv *, .cfg__nav * { transition: none !important; } }
 .sv .demo-note { margin: 0; }
 .sv .acts button { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 
@@ -80,15 +112,6 @@
 .mp__list li[aria-selected="true"] { font-weight: 600; }
 .mp__none { margin: 0; padding: var(--s-2) var(--s-3); color: var(--ink-3); font-size: var(--fs-13, var(--fs-12)); }
 
-/* abas numa linha só no cartão estreito (1024 px com a barra lateral): menos respiro e, mais estreito ainda, sem os ícones */
-.st-wrap { container: st-wrap / inline-size; }
-@container st-wrap (max-width: 760px) { .st-tabs [role="tab"] { padding: 0 var(--s-3); gap: 6px; } }
-@container st-wrap (max-width: 600px) { .st-tabs [role="tab"] > svg { display: none; } }
-/* cartão mais estreito ainda (1280 px com a barra fixa e o Armes aberto): as abas e o seletor de tema seguem numa linha só */
-@container st-wrap (max-width: 520px) { .st-tabs [role="tab"] { padding: 0 var(--s-2); } .st-wrap .seg button { padding: 0 var(--s-3); } }
-@container st-wrap (max-width: 440px) { .st-tabs [role="tab"] { font-size: var(--fs-12); } .st-wrap .seg button { padding: 0 var(--s-2); } .st-wrap .seg button > svg { display: none; } .st-wrap .sec { padding: var(--s-4); } .st-wrap h1 { font-size: var(--fs-28); } }
-.st-wrap .seg { flex-wrap: nowrap; max-width: 100%; }
-.st-wrap .seg button { flex: none; white-space: nowrap; }
-/* nada de dentro (tabela larga das Técnicas) alarga a coluna: a tela não rola para o lado; a tabela rola dentro de .sv-scroll */
-.st-wrap > *, .st-panel > *, .sv > *, .sv-body > *, .sv .sec > * { min-width: 0; }
+/* nada de dentro alarga a página: a tabela larga rola dentro de .sv-scroll */
+.cfg__corpo > *, .sv > *, .sv-body > *, .cfg .sec > * { min-width: 0; }
 .cur-row { margin-top: var(--s-4); }

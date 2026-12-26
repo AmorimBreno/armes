@@ -151,7 +151,7 @@
           ${user ? `<div class="acts"><button type="button" data-act="rm" data-id="${id}" data-k="rm-${id}"${ro}>Remover…</button></div>` : ""}</div>
           ${open.rm === s.id ? `<div class="row row--ask"><span>Remover a skill ${esc(s.nome)}? O arquivo dela sai dos dados do Armes e isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" data-act="rm-yes" data-id="${id}" data-k="rmy-${id}">Remover</button><button type="button" data-act="rm-no" data-id="${id}">Cancelar</button></div></div>` : ""}</li>`;
       }).join("");
-      return `<section class="sec" aria-labelledby="sv-h-sk"><h2 id="sv-h-sk">Skills <span class="tag">${list.length}</span></h2><p class="sub">Guias que o chefe e os especialistas abrem quando a tarefa pede. As do Armes e do ECC vêm com o app; as suas podem ser removidas.</p><ul class="rows sv-list">${items || '<li class="sv-mute">Nenhuma skill.</li>'}</ul></section>` + add;
+      return `<section class="sec" aria-labelledby="sv-h-sk"><h2 id="sv-h-sk">Disponíveis <span class="tag">${list.length}</span></h2><p class="sub">Guias que o chefe e os especialistas abrem quando a tarefa pede. As do Armes e do ECC vêm com o app; as suas podem ser removidas.</p><ul class="rows sv-list">${items || '<li class="sv-mute">Nenhuma skill.</li>'}</ul></section>` + add;
     }
 
     const VIEWS = { modelos: viewModelos, skills: viewSkills };

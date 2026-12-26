@@ -3,7 +3,7 @@
    Aqui se lê o --cur do elemento embaixo do mouse e o kit (../cursor/cursor-kit.js) desenha a forma. Quem quer uma forma que o CSS não tem
    escreve `--cur: pencil` (ou eraser, rotate, prop, lasso...) na própria regra. Outros sinais lidos do elemento ou de quem está em volta:
      data-ang = giro das setas · data-cur-badge = selo ("3", "plus", "down", "no", "15°") · --cur-tint = cor da ponta do lápis e do post-it
-   Desligado (Configurações > Geral), sem mouse fino, ou se alguma folha não puder ser lida, vale o cursor do sistema.
+   Desligado (Configurações > Aparência), sem mouse fino, ou se alguma folha não puder ser lida, vale o cursor do sistema.
    Dentro de um artefato (iframe isolado) também vale o do sistema: a página de lá não é do app. */
 (function (g) {
   "use strict";

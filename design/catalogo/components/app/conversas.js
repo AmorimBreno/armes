@@ -59,7 +59,7 @@
   const sair = (p) => { if (aqui(p)) location.hash = p.pai ? link(AD.get(p.pai) || p) : p.tipo === "chat" ? "#/inicio/chat" : "#/inicio"; };
   async function arquivar(p) {
     const era = aqui(p);
-    try { if (era) sair(p); await AD.core.archive(p.id); if (g.Hz) g.Hz.toast("<span>" + (ehProjeto(p) ? "Projeto arquivado" : "Conversa arquivada") + "</span> <a class=\"toast__a\" href=\"#/settings\">Ver arquivados</a>"); }
+    try { if (era) sair(p); await AD.core.archive(p.id); if (g.Hz) g.Hz.toast("<span>" + (ehProjeto(p) ? "Projeto arquivado" : "Conversa arquivada") + "</span> <a class=\"toast__a\" href=\"#/settings/arquivados\">Ver arquivados</a>"); }
     catch (e) { if (era) location.hash = link(p); diz((e && e.message) || "Não consegui arquivar."); }
   }
   async function excluir(p) {

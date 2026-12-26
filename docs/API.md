@@ -6,7 +6,7 @@ Código: `src/projects/store.ts` (tabelas), `src/projects/manager.ts` (regras), 
 
 ## Configurações (modelos, limites e skills)
 
-Tela: `#/settings/<aba>` do app (`design/catalogo/components/app/settings-view.js`). Código: `src/ajustes/`. Testes: `test/ajustes.test.ts`.
+Tela: um modal por cima da tela aberta, no endereço `#/settings/<página>` (menu e páginas simples em `design/catalogo/components/app/app.js`; Modelos e Skills em `settings-view.js`). Código: `src/ajustes/`. Testes: `test/ajustes.test.ts`.
 
 - **Onde fica**: `<dados>/config.json` e `<dados>/agentes/skills/`, com `<dados>` = `ARMES_DATA_DIR` ou a pasta do `ARMES_DB` (no desktop, `%APPDATA%\Armes`). Gravação atômica (arquivo temporário + rename). Arquivo corrompido ou com valor inválido não derruba o núcleo: o valor ruim é ignorado e vira um texto em `avisos`.
 - **Quando vale**: na próxima mensagem. O que está rodando termina como começou.
