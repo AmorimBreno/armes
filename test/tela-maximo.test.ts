@@ -23,7 +23,7 @@ interface Tela {
     planoDoTrabalho(t: Trabalho, msgs: Mensagem[]): PlanoMaximo | null;
     respostaDoPlano(op: string, marcados: string[], recado: string): { extra?: { marcados?: string[]; texto?: string } | null; falta?: string };
     ultracodeHtml(m: Mensagem, t: Trabalho | null, msgs: Mensagem[]): string;
-    trabalhoTxt(t: Trabalho, n: number, niveis: NivelNaTela[], plano?: PlanoMaximo | null): string;
+    marcoTxt(t: Trabalho, plano?: PlanoMaximo | null): string;
   };
   NivelMenu: { create(o: { niveis: NivelNaTela[]; valor: Nivel; onChange?: (v: { nivel: Nivel; soNesta: boolean }) => void }): { value(): { nivel: Nivel; soNesta: boolean; ultracode: boolean }; paint(p: { niveis?: NivelNaTela[]; nivel?: Nivel }): void; enviada(): void } };
 }
@@ -108,14 +108,14 @@ test("plano: o gasto do mês que muda com o cartão aberto troca só o custo", (
 // ---------------------------------------------------------------- etapa e marco durante a execução
 
 test("andamento: do ok à entrega diz a etapa do plano e quantas partes dela estão prontas", () => {
-  const n = niveisParaTela(), t = (x: Partial<Trabalho>): Trabalho => ({ id: "t1", nivel: "maximo", etapa: "construir", custoUsd: 0.8, ...x });
-  const p = plano(), txt = (x: Partial<Trabalho>, pl: PlanoMaximo | null = p) => GlobalChat.trabalhoTxt(t(x), 2, n, pl);
-  assert.equal(txt({ andamento: { marco: 1, prontas: ["P1"] } }), "Máximo · Construindo, etapa 1 de 2: Reservar (1 de 2 partes prontas) · Chefe e 2 especialistas · US$ 0,80");
-  assert.match(txt({ etapa: "conferir", andamento: { marco: 2, prontas: ["P1", "P2", "P3"] } }), /Conferindo, etapa 2 de 2: Lista do dia \(1 de 1 parte pronta\)/);
-  assert.match(txt({ andamento: { marco: 1, prontas: [] } }, plano({ marcos: [p.marcos[0]!] })), /Construindo, Reservar \(0 de 2/, "um marco só não é \"1 de 1\"");
-  /* antes do ok, sem plano, sem andamento ou com marco que o plano não tem: só a etapa do trabalho */
-  assert.equal(txt({ etapa: "aprovar", andamento: { marco: 1, prontas: [] } }), "Máximo · Esperando o seu ok no plano · Chefe e 2 especialistas · US$ 0,80");
-  for (const s of [txt({}), txt({ andamento: { marco: 9, prontas: [] } }), txt({ andamento: { marco: 1, prontas: [] } }, null)]) assert.equal(s, "Máximo · Construindo · Chefe e 2 especialistas · US$ 0,80");
+  const t = (x: Partial<Trabalho>): Trabalho => ({ id: "t1", nivel: "maximo", etapa: "construir", custoUsd: 0.8, ...x });
+  const p = plano(), txt = (x: Partial<Trabalho>, pl: PlanoMaximo | null = p) => GlobalChat.marcoTxt(t(x), pl);
+  assert.equal(txt({ andamento: { marco: 1, prontas: ["P1"] } }), "etapa 1 de 2: Reservar (1 de 2 partes prontas)");
+  assert.match(txt({ etapa: "conferir", andamento: { marco: 2, prontas: ["P1", "P2", "P3"] } }), /^etapa 2 de 2: Lista do dia \(1 de 1 parte pronta\)$/);
+  assert.match(txt({ andamento: { marco: 1, prontas: [] } }, plano({ marcos: [p.marcos[0]!] })), /^Reservar \(0 de 2/, "um marco só não é \"1 de 1\"");
+  /* antes do ok, sem plano, sem andamento ou com marco que o plano não tem: nada a dizer do marco */
+  assert.equal(txt({ etapa: "aprovar", andamento: { marco: 1, prontas: [] } }), "");
+  for (const s of [txt({}), txt({ andamento: { marco: 9, prontas: [] } }), txt({ andamento: { marco: 1, prontas: [] } }, null)]) assert.equal(s, "");
 });
 
 test("andamento: o plano é o do trabalho ou o do cartão mais novo dele", () => {

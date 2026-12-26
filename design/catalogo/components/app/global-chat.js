@@ -76,10 +76,8 @@
   }
 
   /* ── níveis do chat simples: o que é só texto e HTML (exportado para os testes) ── */
-  const ETAPA = { fazer: "Fazendo", entender: "Entendendo o pedido", planejar: "Planejando", criticar: "Revendo o plano", aprovar: "Esperando o seu ok no plano", desenhar: "Desenhando", construir: "Construindo", conferir: "Conferindo", corrigir: "Corrigindo", entregar: "Entregando" };
   const NO_MARCO = ["construir", "conferir", "corrigir", "entregar"];
   const QUAL = { turnos: "Limite de turnos", tempo: "Limite de tempo", correcoes: "Limite de correções", delegacoes: "Limite de especialistas", mes: "Limite do mês" };
-  const usdTxt = (v) => (g.UsoMes ? g.UsoMes.usd(v) : "US$ " + (+v || 0).toFixed(2).replace(".", ","));
   /* Máximo, do ok do plano até a entrega: "etapa 1 de 2: Reservar (1 de 3 partes prontas)". O número e as partes prontas vêm no andamento do trabalho; os nomes, do plano */
   function marcoTxt(t, plano) {
     const a = t.andamento, ms = (plano && plano.marcos) || [], i = a ? ms.findIndex((m) => m.n === a.marco) : -1;
@@ -87,8 +85,6 @@
     const ps = (plano.partes || []).filter((x) => x.marco === a.marco), ok = ps.filter((x) => (a.prontas || []).includes(x.id)).length;
     return (ms.length > 1 ? "etapa " + (i + 1) + " de " + ms.length + ": " : "") + clip(ms[i].titulo || "", 60) + (ps.length ? " (" + ok + " de " + plural(ps.length, "parte pronta", "partes prontas") + ")" : "");
   }
-  /* "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03"; com plano aprovado, "Máximo · Construindo, etapa 1 de 2: …" */
-  const trabalhoTxt = (t, n, niveis, plano) => [g.NivelMenu ? g.NivelMenu.nome(t.nivel, niveis) : "", [ETAPA[t.etapa] || "Trabalhando", marcoTxt(t, plano)].filter(Boolean).join(", "), n ? "Chefe e " + plural(n, "especialista", "especialistas") : "só o Chefe", usdTxt(t.custoUsd)].filter(Boolean).join(" · ");
   /* mensagem à espera: o que se escreve antes de o plano abrir vira mudança nele */
   const filaTxt = (pos, t) => "Na fila (" + pos + "ª). " + (t && t.estado === "rodando" && ["entender", "planejar", "criticar"].includes(t.etapa) ? "Se abrir um plano, entra nele." : "Roda quando o chefe terminar.");
   /* planos do Máximo na conversa: o trabalho é o mesmo quando os dois dizem qual é e bate */
@@ -810,11 +806,11 @@
     }
     function dropHello() { if (hello) { hello.destroy(); hello = null; } helloSig = ""; }
 
-    /* ── o que o chefe está fazendo agora: embaixo de tudo (abaixo do checklist) enquanto o projeto trabalha.
-       O blob do chefe anima conforme a ação (pensando, escrevendo, lendo, esperando você) e o tempo conta desde o começo do turno. ── */
+    /* ── o chefe trabalhando agora: embaixo de tudo (abaixo do checklist), só o blob dele e os dos especialistas, sem texto ao lado.
+       O blob anima conforme a ação (pensando, escrevendo, lendo, esperando você); o balão, no mouse ou no foco, diz qual é e há quanto
+       tempo o turno corre. Para o leitor de tela, a ação fica escrita fora da vista. ── */
     const nowEl = document.createElement("div"); nowEl.className = "gc-now ce"; nowEl.setAttribute("role", "status");
-    nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="gc-now__t" data-now-t></span><span class="gc-now__s" data-now-s></span>' +
-      '<div class="gc-tr" aria-live="off" data-tr hidden><span class="gc-tr__t" data-tr-t></span><button type="button" class="gc-tr__b" data-simples>Terminar mais simples</button><span class="gc-tr__s" role="status" data-tr-s></span></div>';
+    nowEl.innerHTML = '<span class="gc-now__crew" data-now-crew><span class="gc-now__ag is-chefe" tabindex="0" data-now-me><span class="gc-now__say" aria-hidden="true" data-now-say></span><span class="gc-now__blob" aria-hidden="true" data-now-blob></span></span></span><span class="hz-sr" data-now-t></span>';
     if (floating) nowEl.querySelector("[data-now-me]").hidden = true;   // o blob dele é o de fora
     let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
     const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
@@ -877,22 +873,20 @@
       if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
       if (nowTxt !== w[1]) {
         nowTxt = w[1]; nowEl.querySelector("[data-now-t]").textContent = w[1];
-        nowEl.querySelector("[data-now-say]").textContent = "Chefe: " + w[1];
         nowEl.querySelector("[data-now-me]").setAttribute("aria-label", "Chefe do projeto: " + w[1]);
       }
-      paintCrew(p); paintTrab(p);
-      nowEl.querySelector("[data-now-s]").textContent = dur(Date.now() - nowT0);
+      const t = p.trabalho, marco = t && comNiveis(p) && t.nivel === "maximo" ? marcoTxt(t, planoDoTrabalho(t, p.messages)) : "";
+      nowEl.querySelector("[data-now-say]").textContent = ["Chefe: " + w[1], marco, fechando(p) ? "terminando mais simples" : "", dur(Date.now() - nowT0)].filter(Boolean).join(" · ");
+      paintCrew(p);
     }
-    /* chat simples com níveis: em que nível e etapa o trabalho está, quem trabalha e quanto já gastou. O Parar é o de sempre (data-stop) */
-    function paintTrab(p) {
-      const box = nowEl.querySelector("[data-tr]"), t = p.trabalho, on = !!(t && comNiveis(p));
-      nowEl.classList.toggle("tem-tr", on); box.hidden = !on; if (!on) return;
-      const por = (s, v) => { const el = box.querySelector(s); if (el.textContent !== v) el.textContent = v; };   // só quando muda: não tira o foco nem a seleção
-      const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length, fechando = !!t.simplificar || simplificados.has(t.id);
-      por("[data-tr-t]", trabalhoTxt(t, n, p.niveis, t.nivel === "maximo" ? planoDoTrabalho(t, p.messages) : null));
-      por("[data-tr-s]", fechando ? "Vou fechar com o que já está feito: sem novas delegações, sem novas correções e sem revisão." : "");
-      box.querySelector("[data-tr-s]").hidden = !fechando;
-      box.querySelector("[data-simples]").hidden = fechando || !!(t.estado && t.estado !== "rodando");
+    /* "Terminar mais simples" fica no botão direito do blob do chefe, enquanto o trabalho roda */
+    const fechando = (p) => !!(p.trabalho && comNiveis(p) && (p.trabalho.simplificar || simplificados.has(p.trabalho.id)));
+    function terminarSimples(p) {
+      const tid = p.trabalho.id; liveErr(null);
+      AD.core.acaoTrabalho(p.id, tid, "simplificar").then(() => {
+        simplificados.add(tid); if (st.dead) return;
+        say("Vou fechar com o que já está feito: sem novas delegações, sem novas correções e sem revisão."); input.focus({ preventScroll: true });
+      }, (err) => liveErr(err.message || "Não consegui terminar mais simples."));
     }
     /* especialistas trabalhando agora: um blob cada, ao lado do chefe; no hover (ou no foco) o balão diz quem é e o que está
        fazendo; o clique para só aquele. Quem terminou sai da linha */
@@ -1293,15 +1287,6 @@
         AD.core.acaoTrabalho(p.id, tid, x.dataset.trAcao).then(() => { religar(); input.focus({ preventScroll: true }); }, (err) => { religar(); liveErr(err.message || "Não consegui fazer isso agora."); });
         return;
       }
-      if ((x = t.closest("[data-simples]")) && LIVE()) {
-        const tid = p && p.trabalho && p.trabalho.id; if (!tid) return;
-        x.disabled = true; liveErr(null);
-        AD.core.acaoTrabalho(p.id, tid, "simplificar").then(() => {
-          x.disabled = false; simplificados.add(tid); const q = proj(); if (st.dead || !q) return;
-          paintTrab(q); input.focus({ preventScroll: true });
-        }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui terminar mais simples."); });
-        return;
-      }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
         if (!p) return; x.disabled = true;
         AD.core.stop(p.id).then(() => { x.disabled = false; liveErr(null); head(); input.focus({ preventScroll: true }); },
@@ -1432,6 +1417,10 @@
         !floating && p.tipo !== "chat" && g.ArmesQuadros && AD.core && AD.core.boards && { label: "Levar para o whiteboard", icon: "layout", key: "W", run: () => noQuadro(m) },
       ];
     }) : () => {};
+    const offChefe = g.ArmesMenu ? g.ArmesMenu.on(log, "[data-now-me]", () => {
+      const p = proj(), t = p && p.trabalho; if (!LIVE() || !t || !comNiveis(p) || (t.estado && t.estado !== "rodando")) return null;
+      return [{ label: fechando(p) ? "Já está terminando mais simples" : "Terminar mais simples", icon: "check", off: fechando(p), run: () => terminarSimples(p) }];
+    }) : () => {};
     const offSel = AD.on("board-selection", (d) => {
       d = d || {}; if (d.projectId && st.pid && d.projectId !== st.pid) return;
       st.selection = (d.items || []).map(norm); renderCtx();
@@ -1453,7 +1442,7 @@
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
       offLive.push(AD.on("projeto", (d) => { if (mine(d)) head(); }));
       offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("versao", () => paintNivel()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintNivel(); }));
-      offLive.push(AD.on("trabalho", (d) => { if (!mine(d)) return; if (nowEl.isConnected) paintTrab(proj()); log.querySelectorAll(".ulc").forEach((c) => { const m = msgOf(c); if (m) nodeFor(m); }); }));
+      offLive.push(AD.on("trabalho", (d) => { if (!mine(d)) return; if (nowEl.isConnected && proj()) paintNow(proj(), liveTyping()); log.querySelectorAll(".ulc").forEach((c) => { const m = msgOf(c); if (m) nodeFor(m); }); }));
       offLive.push(AD.on("uso-mes", () => { paintUsage(); paintNote(); if (g.Recibo) g.Recibo.saldo(log, semSaldo()); saldoNoPlano(); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
       let actRaf = 0;
@@ -1521,7 +1510,7 @@
         st.dead = true; st.timers.forEach(clearTimeout); st.timers = [];
         if (st.raf) cancelAnimationFrame(st.raf);
         if (ro) ro.disconnect();
-        offSel(); offMenu(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
+        offSel(); offMenu(); offChefe(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
         if (mmenu) { mmenu.destroy(); mmenu = null; }
         if (nmenu) { nmenu.destroy(); nmenu = null; }
         if (blob) try { blob.destroy(); } catch (e) {}
@@ -1533,5 +1522,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, trabalhoTxt, filaTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
+  g.GlobalChat = { mount, marcoTxt, filaTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
 })(window);

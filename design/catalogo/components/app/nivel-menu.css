@@ -48,16 +48,6 @@
 .nm .mm-btn__e { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm__st a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
-/* trabalho em andamento, embaixo do "agora" do chefe: nível, etapa, quem trabalha, gasto e o botão de fechar mais simples */
-.gc-now.tem-tr { flex-wrap: wrap; row-gap: var(--s-2); }
-.gc-tr { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; font-size: var(--fs-12); color: var(--ink-3); }
-.gc-tr[hidden], .gc-tr [hidden] { display: none; }
-.gc-tr__t { min-width: 0; font-variant-numeric: tabular-nums; }
-.gchat .gc-tr__b { display: inline-flex; align-items: center; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--gc-box); color: var(--ink); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
-.gchat .gc-tr__b:hover { background: var(--surface-3); }
-.gchat .gc-tr__b:disabled { opacity: .5; cursor: progress; }
-.gc-tr__s { flex: 1 0 100%; color: var(--ink-2); }
-
 /* @especialista: a lista abre por cima da caixa de texto */
 .gc-comp { position: relative; }
 .gc-arr { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(100% + var(--s-2)); max-height: min(300px, 40vh); overflow: auto; scrollbar-width: thin; margin: 0; padding: var(--s-2); list-style: none; border-radius: 18px; background: var(--surface); box-shadow: var(--e3), 0 0 0 1px var(--line); }
@@ -73,4 +63,4 @@
 .cv-ov__fora { margin: 0; font-size: var(--fs-12); color: var(--ink-3); }
 .cv-vbtn[data-nv]:disabled { color: var(--ink-3); cursor: not-allowed; }
 
-@media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .gchat .gc-tr__b, .nm-det__m > summary svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .nm-det__m > summary svg { transition: none; } }

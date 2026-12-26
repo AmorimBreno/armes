@@ -59,6 +59,10 @@ nele. A tela antiga de novo projeto (`#/new`, com nome e plataformas) foi apagad
 boas-vindas em "Projeto novo"; nome e plataformas mudam depois, no menu do nome do projeto. Conferência: `node tools/config-check.mjs`,
 `pasta-check.mjs`, `novo-check.mjs` e `barra-check.mjs`, em `desktop/`.
 
+**Chefe trabalhando (26/12/2026):** a pedido do dono, a conversa mostra só o blob do chefe (e os dos especialistas), sem etapa, nível,
+equipe nem valor ao lado (`paintNow` em `global-chat.js`). O mouse no blob diz a ação e o tempo; "Terminar mais simples" está no botão
+direito dele. Conferência: `node tools/agora-check.mjs`, em `desktop/`.
+
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
 **No GitHub:** a `main` foi enviada em 26/12/2026 até `c3f166a`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.

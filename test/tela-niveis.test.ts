@@ -18,7 +18,6 @@ interface Tela {
   Recibo: { html(r: Recibo | undefined, acoes?: BotaoTrabalho[], o?: { semSaldo?: boolean }): string; linha(r: Recibo): string; saldo(raiz: Raiz, semSaldo: boolean): void };
   UsoMes: { html(u: UsoDoMes | null): string; linha(u: UsoDoMes | null): string; aviso(u: UsoDoMes): string };
   GlobalChat: {
-    trabalhoTxt(t: { nivel: Nivel; etapa: string; custoUsd: number }, n: number, niveis: NivelNaTela[]): string;
     limiteHtml(l: CartaoConversa["limite"], niveis: NivelNaTela[]): string;
     termoArroba(t: string, pos: number): { ini: number; q: string } | null;
     acharEspecialistas(l: Especialista[], q: string): Especialista[];
@@ -104,10 +103,8 @@ test("uso do mês: gasto, reserva, aviso de 80% e limite atingido em texto; sem 
   assert.equal(UsoMes.html(null) + UsoMes.linha(null), "");
 });
 
-test("trabalho em curso e cartão de limite: nível, etapa, equipe e gasto; o nível de cima só com ele na lista", () => {
+test("cartão de limite: o nível de cima só com ele na lista", () => {
   const n = niveis();
-  assert.equal(GlobalChat.trabalhoTxt({ nivel: "medio", etapa: "conferir", custoUsd: 0.03 }, 2, n), "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03");
-  assert.equal(GlobalChat.trabalhoTxt({ nivel: "baixo", etapa: "etapa-nova", custoUsd: 0 }, 0, n), "Baixo · Trabalhando · só o Chefe · US$ 0,00");
   assert.match(texto(GlobalChat.limiteHtml({ qual: "turnos", uso: "60 de 60", subirPara: "alto" }, n)), /^Limite de turnos: 60 de 60 Nível Alto\. Quem faz: .+ Quem confere: .+/);
   assert.doesNotMatch(GlobalChat.limiteHtml({ qual: "tempo", uso: "20 min" }, n), /Quem faz/);
   assert.doesNotMatch(GlobalChat.limiteHtml({ qual: "tempo", uso: "20 min", subirPara: "alto" }, []), /Quem faz/);
