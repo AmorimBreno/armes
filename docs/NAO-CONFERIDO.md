@@ -21,11 +21,16 @@ Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190` e abra `http://12
 - **O fluxo antigo ainda escreve dólar com ponto** (`handoff.ts`, `guard.ts`, `graph/engine.ts`, `tecnicas/`).
 - **Comando que a pessoa negou e o Chefe resolveu por outro caminho** ainda deixa o trabalho como "Concluído em parte": o app só sabe que aquele
   comando não rodou.
-- **O app fecha antes do ok do plano:** a mensagem ao reabrir diz "O que já foi gravado continua na pasta" mesmo sem nada gravado.
 - **Arquivo que o projeto ignora (.gitignore), sobrescrito antes do ok do plano,** não aparece no cartão, que diz "Nada foi construído ainda".
 - **"Mudar", no cartão do contrato, e "Mudar o contrato", no recibo,** fazem a mesma coisa. Um basta.
 - **Exportar um artefato salva o arquivo sem proteção de rede e sem aviso.** "Abrir no navegador" leva a proteção, mas WebRTC, link e mudança de
   endereço continuam saindo; o aviso diz isso.
+
+## Segredos na saída dos comandos
+
+- A saída esconde os valores do `.env` e dos outros arquivos de segredo do projeto. Não se sabe como um modelo de verdade reage ao ver
+  `[segredo oculto pelo Armes]`. Gravar essas palavras num arquivo é recusado. Conferir na primeira verba.
+- O que escapa está em [PERMISSOES.md](PERMISSOES.md), no fim.
 
 ## Modelo de verdade
 

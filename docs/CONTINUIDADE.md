@@ -26,7 +26,7 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (26/12/2026, 1h, commit `fe57656`)
+## Onde parou (26/12/2026, 1h15)
 
 **Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
 marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
@@ -36,11 +36,7 @@ catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 conferiram cada um: 27 de 29 itens do núcleo, 22 de 23 da tela e 9 de 10 da segurança. O que eles acharam a mais e consertaram está em `e3ad4f0`.
 Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`).
 
-**Aberto, para quem continuar:**
-
-1. **Um comando ainda pode mostrar o `.env` por um caminho que o filtro não conhece** (`grep -r`, `rg --hidden`, `git show HEAD:.env`). Não remendar o filtro
-   forma por forma: esconder, na saída do comando, os valores que estão nos arquivos de segredo do projeto (`src/agent/segredos.ts`).
-2. Defeitos menores e tudo o que ninguém testou: [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
+**Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
 **Espera o dono:**
 
@@ -86,9 +82,9 @@ abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gr
 
 ## Estado do código
 
-- Suíte inteira em 26/12, 0h48, numa cópia separada no commit `ceda89d`: typecheck passa; 125 arquivos, 1.991 testes, nenhuma falha. Depois de
-  `fe57656`, os 41 arquivos ligados ao que mudou passaram de novo (688 testes). Para rodar sem atrapalhar os agentes: `git clone` da pasta para
-  fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
+- Suíte inteira em 26/12, 1h13, numa cópia separada com tudo o que está em commit até este marco: typecheck passa; 125 arquivos, 1.999 testes,
+  1 pulado. Um falhou por tempo, com a máquina ocupada, e passou sozinho; o prazo dele foi aumentado. Para rodar sem atrapalhar os agentes:
+  `git clone` da pasta para fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
 - O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
 - Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
@@ -165,3 +161,5 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   três conferentes no fim.
 - **26/12/2026, décimo primeiro marco (1h)** Consertos da revisão final em commit e conferidos por três agentes; suíte inteira passando. O que a pessoa
   escreve enquanto o Chefe planeja agora muda o plano, e o `.env` de projeto novo fica fora do git (`fe57656`).
+- **26/12/2026, décimo segundo marco (1h15)** A saída dos comandos esconde as senhas do projeto, por qualquer caminho que o comando use para chegar ao
+  `.env`. A mensagem na fila diz que entra no plano, e o aviso ao reabrir só fala em arquivo gravado quando há algum.
