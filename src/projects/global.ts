@@ -200,11 +200,16 @@ export class GlobalChat {
     return c.length === 1 ? c[0] : undefined;
   }
 
+  /** Só projetos: as conversas soltas e as outras conversas de um projeto não respondem por nome. */
+  private projetos() {
+    return this.p.projects.listProjects().filter((r) => !r.tipo);
+  }
+
   /** Projetos que combinam com a referência: exato (id, pasta, nome) ou por PALAVRA INTEIRA (nunca dentro de outra palavra). */
   candidatos(ref: unknown) {
     const t = norm(typeof ref === "string" ? ref.trim() : "");
     if (!t) return [];
-    const all = this.p.projects.listProjects();
+    const all = this.projetos();
     const exato = all.filter((r) => r.id === ref || r.slug === t || norm(r.name) === t);
     if (exato.length) return exato;
     return all.filter((r) => temPalavra(norm(r.name), t) || temPalavra(t, norm(r.name)));
@@ -220,7 +225,7 @@ export class GlobalChat {
   /** Projetos citados num texto livre (nome ou pasta, por palavra inteira), o de nome mais longo primeiro. */
   private citados(text: string) {
     const t = norm(text);
-    const achados = [...this.p.projects.listProjects()]
+    const achados = this.projetos()
       .sort((a, b) => b.name.length - a.name.length)
       .filter((r) => temPalavra(t, norm(r.name)) || temPalavra(t.replace(/-/g, " "), r.slug.replace(/-/g, " ")));
     // nome curto contido no nome de outro projeto citado ("App" dentro de "App Loja"): fica o mais longo

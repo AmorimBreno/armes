@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
@@ -19,7 +20,8 @@ import { buscarNaWeb } from "../providers/busca-openrouter.js";
 import { STATUS_CONVERSA, type Medicao } from "../tecnicas/metricas.js";
 import { diffSnapshot } from "../workbench/git-snapshot.js";
 import { loadProjectContext } from "../workbench/project-context.js";
-import { nomeDoChefe } from "./chefe.js";
+import { cabeNoSnapshot } from "./abrir-pasta.js";
+import { nomeDeQuemFala, sobreAConversa } from "./chefe.js";
 import { semConteudoDeSegredo } from "../agent/segredos.js";
 import type { SnapshotOps } from "./manager.js";
 import type { Ask, ProjectMessage, ProjectRow, ProjectStore } from "./store.js";
@@ -189,7 +191,7 @@ export class ConversasDoProjeto {
         projeto: pid,
         dir,
         tipo: () => row().kind,
-        nomeChefe: () => nomeDoChefe(row().name),
+        nomeChefe: () => nomeDeQuemFala(row()),
         modoPermissao: () => this.modoDe(row()),
         nivel: () => row().nivel ?? "medio",
         conselho: () => row().chefe?.conselho === true,
@@ -197,7 +199,7 @@ export class ConversasDoProjeto {
           const r = row();
           const mem = loadProjectContext(this.p.pasta(r), { maxChars: 4000 }).block;
           const ins = r.chefe?.instrucoes ? `Instruções do usuário para este projeto:\n${r.chefe.instrucoes}` : "";
-          return [mem, ins].filter(Boolean).join("\n\n") || undefined;
+          return [sobreAConversa(r), mem, ins].filter(Boolean).join("\n\n") || undefined;
         },
         cfg: (alvo) => this.p.ajustes?.cfgPara(this.p.cfg, alvo) ?? this.p.cfg,
         makeLlm: (cfg) => this.p.makeLlm(cfg),
@@ -205,7 +207,12 @@ export class ConversasDoProjeto {
         skillsDirs: [...(this.p.agentesDir ? [join(this.p.agentesDir, "skills")] : []), ...(this.p.eccDir ? [join(this.p.eccDir, "skills")] : []), ...(this.p.userAgentesDir ? [join(this.p.userAgentesDir, "skills")] : [])],
         snapshot: async (label) => {
           try {
-            this.p.garantirGitignore(dir());
+            const r = row();
+            if (r.tipo === "pasta") {
+              // pasta qualquer do computador: grande demais fica sem cópia, e só ganha .gitignore se já usa o git
+              if (!cabeNoSnapshot(dir())) return undefined;
+              if (existsSync(join(dir(), ".git"))) this.p.garantirGitignore(dir());
+            } else this.p.garantirGitignore(dir());
             const s = await this.p.snapshot.create(dir(), label);
             return s.ok ? s.id : undefined;
           } catch {
@@ -235,7 +242,7 @@ export class ConversasDoProjeto {
         compararTestes: true,
         conferenciaLiberada: (impressao) => row().comandosAprovadosHash === impressao,
         liberarConferencia: (impressao) => {
-          const r = row();
+          const r = this.p.projeto(row().pai ?? pid);
           r.comandosAprovadosHash = impressao;
           this.p.projects.updateProject(r);
         },
@@ -346,7 +353,8 @@ export class ConversasDoProjeto {
     if (pronto) return pronto;
     const row = () => this.p.projects.getProject(pid) ?? this.p.projeto(pid);
     const novo: McpProjeto = new McpProjeto({
-      projeto: pid,
+      // a aprovação de um servidor vale para o projeto inteiro, em qualquer conversa dele
+      projeto: row().pai ?? pid,
       dir: () => this.p.pasta(row()),
       aprovacoes: this.aprovacoes,
       catalogo: () => this.catalogoMcp(pid),

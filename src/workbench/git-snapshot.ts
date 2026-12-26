@@ -235,7 +235,18 @@ async function existingShadow(projectDir: string): Promise<GitCtx> {
   return ctx;
 }
 
-export async function createSnapshot(projectDir: string, label: string): Promise<Result<{ id: string; label: string }>> {
+/** Última cópia pedida em cada pasta: duas conversas na mesma pasta usam o mesmo repositório sombra, uma de cada vez. */
+const naFila = new Map<string, Promise<unknown>>();
+
+export function createSnapshot(projectDir: string, label: string): Promise<Result<{ id: string; label: string }>> {
+  const chave = resolve(projectDir);
+  const minha = (naFila.get(chave) ?? Promise.resolve()).then(() => criarSnapshot(projectDir, label));
+  naFila.set(chave, minha);
+  void minha.finally(() => naFila.get(chave) === minha && naFila.delete(chave));
+  return minha;
+}
+
+async function criarSnapshot(projectDir: string, label: string): Promise<Result<{ id: string; label: string }>> {
   try {
     const ctx = await ensureShadow(projectDir);
     await git(ctx, ["add", "-A", "--", "."]);

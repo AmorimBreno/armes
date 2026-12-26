@@ -1,7 +1,7 @@
 /* Armes · context-menu.js: o menu do botão direito, um só para o app inteiro. Global: ArmesMenu.
    ArmesMenu.open({ x, y, items, label, back }) abre no ponto; fecha com Esc, clique fora, rolagem ou perda de foco e devolve o foco a `back`.
    Item: { label, icon, key, run, on, off, danger, sub }   "-" = divisória; valores vazios são ignorados
-     key = atalho mostrado à direita (só texto) · on = true/false mostra a marca · off = desativado · sub = lista (ou função) do submenu · dot = cor
+     key = atalho mostrado à direita; uma letra só também funciona com o menu aberto · on = true/false mostra a marca · off = desativado · sub = lista (ou função) do submenu · dot = cor
    ArmesMenu.on(raiz, seletor, (alvo, evento) => itens) liga o clique direito (e Shift+F10 / tecla Menu) a um pedaço da tela.
    Teclado: setas, Home, End, Enter, seta direita abre o submenu, letra pula para o item. Sem rede, sem dependências (ícones: ArmesIcons, se houver). */
 (function (g) {
@@ -79,7 +79,8 @@
       else if (e.key === "ArrowRight") { e.preventDefault(); if (it && it.sub && !it.off) abreSub(q, b, it, true); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); if (q.pai) { const d = q.pai.dono; fechaSub(q.pai); if (d) d.focus({ preventScroll: true }); } }
       else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault(); const l = itensDe(q), i = l.indexOf(b), n = e.key.toLowerCase(); const alvo = l.slice(i + 1).concat(l.slice(0, i + 1)).find((x) => x._q.label.toLowerCase().startsWith(n)); if (alvo) alvo.focus({ preventScroll: true });
+        e.preventDefault(); const l = itensDe(q), i = l.indexOf(b), n = e.key.toLowerCase(); const at = l.find((x) => (x._q.key || "").toLowerCase() === n); if (at) { at.click(); return; }
+        const alvo = l.slice(i + 1).concat(l.slice(0, i + 1)).find((x) => x._q.label.toLowerCase().startsWith(n)); if (alvo) alvo.focus({ preventScroll: true });
       }
     }, true);
     if (o.teclado) passo(p, 1, true); else p.el.focus({ preventScroll: true });
@@ -88,7 +89,9 @@
   const editavel = (t) => !!(t.closest && t.closest('input, textarea, select, [contenteditable="true"]'));
   function on(raiz, sel, fn) {
     const f = (e) => {
-      if (e.defaultPrevented || editavel(e.target)) return;   // campo de texto fica com o menu de recortar, copiar e colar do sistema
+      const sel0 = g.getSelection && g.getSelection();
+      if (e.defaultPrevented || editavel(e.target) || (sel0 && !sel0.isCollapsed && sel0.containsNode(e.target, true))) return;   // com texto selecionado, vale o copiar do sistema
+        // campo de texto fica com o menu de recortar, copiar e colar do sistema
       const alvo = sel ? e.target.closest && e.target.closest(sel) : raiz; if (!alvo || (sel && !raiz.contains(alvo))) return;
       const itens = fn(alvo, e); if (!itens) return; e.preventDefault(); e.stopPropagation();
       const tecla = !e.clientX && !e.clientY || e.button < 0 || e.detail === 0 && e.pointerType === "", r = alvo.getBoundingClientRect();

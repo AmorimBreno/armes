@@ -401,7 +401,7 @@
       if (!usageEl) return;
       const p = proj(); if (!p) { usageEl.textContent = ""; return; }
       const raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0;
-      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> neste projeto</span></span>" + (AD.usoMes && g.UsoMes ? '<span aria-hidden="true">·</span>' + g.UsoMes.linha(AD.usoMes) : "") + saldoHtml() + '<span class="gc-usage__sp"></span>';
+      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> " + (p.tipo && p.tipo !== "projeto" ? "nesta conversa" : "neste projeto") + "</span></span>" + (AD.usoMes && g.UsoMes ? '<span aria-hidden="true">·</span>' + g.UsoMes.linha(AD.usoMes) : "") + saldoHtml() + '<span class="gc-usage__sp"></span>';
     }
     /* saldo do OpenRouter (GET /api/saldo): o que ainda dá para gastar; os detalhes ficam no título */
     const usd2 = (v) => "US$ " + (+v || 0).toFixed(2).replace(".", ",");
@@ -1028,9 +1028,11 @@
       const p = proj(), busy = !!(st.conv && st.conv.busy);
       if (LIVE()) root.querySelectorAll("[data-stop]").forEach((b) => { b.hidden = !(p && AD.core.busy(p.id)); });
       $("[data-name]").textContent = p ? p.name : "Sem projeto";
+      const solta = p && (p.tipo === "pasta" || p.tipo === "chat"), quem = solta ? "Chefe" : "Chefe do projeto", nomeP = p ? p.projetoNome || p.name : "";
+      if (p) { input.placeholder = solta ? "Escreva sua mensagem" : "Escreva para o chefe do projeto"; input.setAttribute("aria-label", solta ? "Mensagem" : "Mensagem para o chefe do projeto"); }
       /* com quem se fala: rótulo visível e nome acessível (o chat global é outro painel, com o rótulo "Chat global") */
-      $("[data-gc-role]").textContent = p ? "Chefe do projeto · " + p.name : "Chefe do projeto";
-      root.setAttribute("aria-label", p ? "Chat com o chefe do projeto " + p.name : "Chat com o chefe do projeto");
+      $("[data-gc-role]").textContent = p && !solta ? quem + " · " + nomeP : quem;
+      root.setAttribute("aria-label", solta ? "Conversa " + p.name : p ? "Chat com o chefe do projeto " + nomeP : "Chat com o chefe do projeto");
       newBtn.disabled = busy || !(p && p.messages.length);
       if (newBtn.disabled && !confirmEl.hidden) askNew(false);
       sugg();
@@ -1392,6 +1394,27 @@
       if (floating && st.open) { e.stopPropagation(); api.close(); }
     });
 
+    /* botão direito numa mensagem (ArmesMenu). Texto selecionado, link e imagem ficam com o menu do sistema */
+    const naCaixa = (t) => { input.value = t; if (st.conv) st.conv.draft = t; fit(); input.focus(); input.setSelectionRange(t.length, t.length); };
+    async function noQuadro(m) {
+      const p = proj(), para = p.pai || p.id;
+      const limpo = String(m.t || "").replace(/```[\s\S]*?```/g, (b) => b.replace(/^```.*\n?|```$/g, "")).replace(/^#{1,6}\s+/gm, "").replace(/\*\*|__|`/g, "").replace(/^\s*[-*]\s+/gm, "• ");
+      const ps = limpo.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean), nome = (ps[0] || "Mensagem").split("\n")[0].slice(0, 60);
+      try {
+        await g.ArmesQuadros.enviar({ items: [{ kind: "text", spec: { name: nome, paragraphs: ps.length ? ps : [nome] }, w: 320, x: 0, y: 0, rot: 0, packed: false, color: null, fmt: null, corner: null }], folders: [], objs: [] }, para);
+        if (g.Hz) g.Hz.toast('<span>Mensagem no whiteboard</span> <a class="toast__a" href="' + g.ArmesQuadros.link(para) + '">Abrir quadro</a>');
+      } catch (e) { say((e && e.message) || "Não consegui levar para o whiteboard."); }
+    }
+    const offMenu = g.ArmesMenu ? g.ArmesMenu.on(log, ".gm", (el, e) => {
+      const m = owner.get(el), p = proj(); if (!m || !p || !m.t || e.target.closest("a[href], img")) return null;
+      const meu = m.from === "me";
+      return [
+        { label: "Copiar a mensagem", icon: "copy", key: "C", run: () => g.ArmesMenu.copiar(m.t).then((k) => say(k ? "Mensagem copiada." : "Não consegui copiar.")) },
+        meu && { label: "Editar e mandar de novo", icon: "pencil", key: "E", run: () => naCaixa(m.t) },
+        !meu && { label: "Responder citando", icon: "chat", key: "R", run: () => naCaixa(m.t.split("\n").filter((x) => x.trim()).slice(0, 4).map((x) => "> " + x).join("\n") + "\n\n") },
+        !floating && p.tipo !== "chat" && g.ArmesQuadros && AD.core && AD.core.boards && { label: "Levar para o whiteboard", icon: "layout", key: "W", run: () => noQuadro(m) },
+      ];
+    }) : () => {};
     const offSel = AD.on("board-selection", (d) => {
       d = d || {}; if (d.projectId && st.pid && d.projectId !== st.pid) return;
       st.selection = (d.items || []).map(norm); renderCtx();
@@ -1477,7 +1500,7 @@
         st.dead = true; st.timers.forEach(clearTimeout); st.timers = [];
         if (st.raf) cancelAnimationFrame(st.raf);
         if (ro) ro.disconnect();
-        offSel(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
+        offSel(); offMenu(); offCur(); offDec(); offLive.forEach((f) => f()); detach(); clearEmbeds(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow();
         if (mmenu) { mmenu.destroy(); mmenu = null; }
         if (nmenu) { nmenu.destroy(); nmenu = null; }
         if (blob) try { blob.destroy(); } catch (e) {}

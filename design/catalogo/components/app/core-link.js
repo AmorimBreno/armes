@@ -153,11 +153,16 @@
   }
   /* chat simples parado: bolha de texto ao vivo que ficou para trás (a ligação caiu no meio) sai; a resposta vem do núcleo */
   function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming) p.messages.splice(i, 1); }
+  /* projeto ou conversa (conversas.js): de quem ela é e em que pasta está */
+  function deOnde(p, raw) {
+    p.tipo = raw.tipo || "projeto"; p.pai = raw.pai || null; p.projetoNome = raw.projetoNome || ""; p.pasta = raw.pasta || ""; p.pastaNome = raw.pastaNome || "";
+    p.updatedTs = raw.updatedAt || p.updatedTs;
+  }
   function adopt(raw) {
     let p = AD.get(raw.id);
     const isNew = !p;
     if (!p) { p = { id: raw.id, messages: [], tree: [] }; }
-    p.slug = raw.slug; p.name = raw.name; p.kind = raw.kind; p.status = raw.status || "draft"; p.summary = raw.summary || "";
+    p.slug = raw.slug; p.name = raw.name; deOnde(p, raw); p.caminho = raw.caminho || ""; p.kind = raw.kind; p.status = raw.status || "draft"; p.summary = raw.summary || "";
     p.plataformas = Array.isArray(raw.plataformas) ? raw.plataformas.slice() : (p.plataformas || []);
     p.designSystemCompartilhado = !!raw.designSystemCompartilhado;
     if (raw.pastaExterna) p.pastaExterna = raw.pastaExterna;
@@ -189,7 +194,7 @@
   /** resumo da lista (GET /api/projects) → só o que muda no cartão */
   function adoptSummary(s) {
     const p = AD.get(s.id); if (!p) return null;
-    p.name = s.name; p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived || s.status === "archived";
+    p.name = s.name; deOnde(p, s); p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived || s.status === "archived";
     if (Array.isArray(s.plataformas)) p.plataformas = s.plataformas.slice();
     if (typeof s.designSystemCompartilhado === "boolean") p.designSystemCompartilhado = s.designSystemCompartilhado;
     if (s.pastaExterna) p.pastaExterna = s.pastaExterna;
@@ -722,13 +727,22 @@
     async archive(pid) {
       const r = await call("DELETE", pathOf(pid));
       const p = r && r.project ? adopt(r.project) : AD.get(pid); if (p) p.archived = true;
+      AD.projects.forEach((x) => { if (x.pai === pid) x.archived = true; });
       AD.emit("projects", p); return p;
     },
-    restore(pid) { return core.update(pid, { archived: false }); },
+    /** o núcleo tem conversas fora de projeto e várias por projeto? */
+    temConversas() { return !!(AD.versao && Array.isArray(AD.versao.recursos) && AD.versao.recursos.includes("conversas")); },
+    /** { tipo: "conversa", pai } | { tipo: "pasta", dir, confiar } | { tipo: "chat" }, com name */
+    async novaConversa(payload) {
+      const p = adopt(await call("POST", "/api/projects/conversas", payload));
+      AD.projects.splice(AD.projects.indexOf(p), 1); AD.projects.unshift(p);
+      AD.emit("projects", p); return p;
+    },
+    async restore(pid) { const p = await core.update(pid, { archived: false }); await refresh(); return p; },   // as conversas do projeto voltam com ele
     /** excluir de vez (pasta e histórico): o núcleo exige o nome exato do projeto em `confirmar` */
     async excluir(pid, nome) {
       const r = await call("POST", pathOf(pid, "/excluir"), { confirmar: nome });
-      const i = AD.projects.findIndex((p) => p.id === pid); if (i >= 0) AD.projects.splice(i, 1);
+      for (let i = AD.projects.length - 1; i >= 0; i--) if (AD.projects[i].id === pid || AD.projects[i].pai === pid) AD.projects.splice(i, 1);   // as conversas do projeto saem com ele
       AD.emit("projects", null); return r;
     },
     /** abre um arquivo citado no chat. HTML de artefatos/<pasta>/ abre como página (núcleo com "artefato-arquivo" em /api/versao);

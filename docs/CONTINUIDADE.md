@@ -40,6 +40,11 @@ Os projetos de teste e o banco antigo foram apagados de vez, a pedido dele; os g
 conferiram cada um: 27 de 29 itens do núcleo, 22 de 23 da tela e 9 de 10 da segurança. O que eles acharam a mais e consertaram está em `e3ad4f0`.
 Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`).
 
+**Tela nova (26/12/2026, à tarde):** abrir o app mostra as boas-vindas (`inicio.js`), com os agentes em fila na borda da caixa de texto. Uma
+conversa pode ser de um projeto (que agora tem várias), de uma pasta do computador ou sem pasta (`conversas.js`; contrato em `docs/API.md`,
+"Conversas"). Há menu do botão direito na barra lateral, nas mensagens e no whiteboard. Conferência no app de desktop: `node tools/conversas-check.mjs`,
+em `desktop/`. A galeria do cursor blob (`components/cursor/`) está fora do git e do app até o dono escolher os cursores.
+
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
 **No GitHub:** a `main` foi enviada em 26/12/2026 até `c3f166a`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.

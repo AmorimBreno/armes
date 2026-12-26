@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { RegistroConversa } from "../conversa/registro.js";
@@ -25,16 +25,16 @@ import {
   type PlataformaProjeto,
   type TipoProjeto,
 } from "../workbench/plataformas.js";
-import { garantirGitignoreExistente, inspecionarPastaExistente } from "./abrir-pasta.js";
+import { garantirGitignoreExistente, inspecionarPastaExistente, validarDiretorioExistente } from "./abrir-pasta.js";
 import { ARTEFATO_HELP_BLOCO, Artefatos, GLOBAL_ESCOPO } from "./artefatos.js";
 import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
-import { estadoDoChat, MAX_INSTRUCOES, nomeDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
+import { estadoDoChat, MAX_INSTRUCOES, nomeDeQuemFala, nomeDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { ConversasDoProjeto, type BuscaDoChat, type EscolhasDaMensagem } from "./conversa-projeto.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
 import { lerImagem, salvarReferencia } from "./imagens.js";
 import { reconhecerRepositorio, renderizarReconhecimentoMarkdown } from "./reconhecimento.js";
-import { ProjectStore, TIPOS_DE_PERGUNTA, type Ask, type ProjectMessage, type ProjectRow, type ProjectStatus } from "./store.js";
+import { ProjectStore, TIPOS_CONVERSA, TIPOS_DE_PERGUNTA, type Ask, type ProjectMessage, type ProjectRow, type ProjectStatus, type TipoConversa } from "./store.js";
 
 /**
  * Camada de projetos (docs/API.md): projetos com pasta própria e o chat de cada um. O chat é a conversa com o CHEFE DO
@@ -64,6 +64,20 @@ export const MAX_MESSAGE = 20_000;
 const LIMITE_TEXTO_LIVRE = 2000;
 /** imagens coladas numa mensagem do chat (o chefe vê todas junto do texto) */
 export const ANEXOS_POR_MENSAGEM = 6;
+
+/** Dentro da pasta dos projetos: a pasta privada de cada chat sem projeto. */
+const PASTA_DOS_CHATS = ".chats";
+
+/** O caminho de verdade de uma pasta, para comparar (link resolvido; sem diferença de maiúscula onde o disco não faz). */
+function pastaReal(d: string): string {
+  let p = resolve(d);
+  try {
+    p = realpathSync.native(p);
+  } catch {
+    /* pasta ainda não existe: vale o caminho */
+  }
+  return process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p;
+}
 
 /** Mesmo slug do front (app-data.js). */
 const slugify = (t: string) =>
@@ -340,7 +354,13 @@ export class ProjectManager {
   }
 
   dirOf(r: ProjectRow) {
-    return r.pastaExterna ? resolve(r.pastaExterna) : join(this.o.projectsDir, r.slug);
+    if (r.pastaExterna) return resolve(r.pastaExterna);
+    return r.tipo === "chat" ? join(this.o.projectsDir, PASTA_DOS_CHATS, r.slug) : join(this.o.projectsDir, r.projeto?.slug ?? r.slug);
+  }
+
+  /** O projeto de uma conversa, ou a própria linha quando ela não é de nenhum. */
+  private dono(r: ProjectRow): ProjectRow {
+    return r.pai ? this.row(r.pai) : r;
   }
 
   /** Pasta do projeto a partir do id (para rotas de leitura ou escrita explícita como Git). */
@@ -354,25 +374,19 @@ export class ProjectManager {
     return this.row(id).pastaConfiavel === false ? "Confirme primeiro que você confia nesta pasta: o Git dela pode rodar programas configurados por quem a criou." : undefined;
   }
 
-  /** Recusa uma ação que muda a pasta inteira enquanto alguém trabalha nela. */
+  /** Recusa uma ação que muda a pasta inteira enquanto alguém trabalha nela, em qualquer conversa que use a mesma pasta. */
   exigirParado(id: string, acao: string) {
-    if (this.conversas.ocupada(id)) throw new ProjectError(`há trabalho rodando no projeto: pare antes de ${acao}, porque isso muda os arquivos da pasta inteira`, 409);
+    const dir = pastaReal(this.dirOf(this.row(id)));
+    if (this.o.projects.listProjects().some((p) => this.conversas.ocupada(p.id) && pastaReal(this.dirOf(p)) === dir)) throw new ProjectError(`há trabalho rodando nesta pasta: pare antes de ${acao}, porque isso muda os arquivos da pasta inteira`, 409);
   }
 
   /** Projeto que já usa esta pasta, ou a pasta de um projeto criado pelo Armes que a contém (apagar um levaria o outro). */
   private donoDaPasta(dir: string): ProjectRow | undefined {
-    const real = (d: string) => {
-      let p = resolve(d);
-      try {
-        p = realpathSync.native(p);
-      } catch {
-        /* pasta ainda não existe: vale o caminho */
-      }
-      return process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p;
-    };
-    const alvo = real(dir);
+    const alvo = pastaReal(dir);
     return this.o.projects.listProjects().find((p) => {
-      const d = real(this.dirOf(p));
+      // conversa solta não é dona da pasta em que trabalha
+      if (p.tipo) return false;
+      const d = pastaReal(this.dirOf(p));
       return alvo === d || (!p.pastaExterna && alvo.startsWith(d + sep));
     });
   }
@@ -458,9 +472,73 @@ export class ProjectManager {
     return this.view(row.id);
   }
 
+  /**
+   * Cria uma conversa que não é um projeto (ver `TipoConversa`): outra conversa de um projeto (`pai`), uma conversa solta numa
+   * pasta do computador (`dir`) ou um chat sem pasta. A pasta nova só libera edição e comando com `confiar: true`; uma que já
+   * é de confiança em outro lugar do app continua sendo.
+   */
+  criarConversa(input: { tipo?: unknown; pai?: unknown; dir?: unknown; confiar?: unknown; name?: unknown; nivel?: unknown }) {
+    if (!(TIPOS_CONVERSA as readonly unknown[]).includes(input.tipo)) throw new ProjectError(`tipo inválido: use ${TIPOS_CONVERSA.join(", ")}`);
+    const tipo = input.tipo as TipoConversa;
+    if (input.confiar !== undefined && typeof input.confiar !== "boolean") throw new ProjectError("confiar precisa ser true ou false");
+    if (input.name !== undefined && typeof input.name !== "string") throw new ProjectError("o nome precisa ser texto");
+    const name = ((input.name as string | undefined) ?? "").replace(/\s+/g, " ").trim() || "Conversa nova";
+    if (name.length > MAX_NAME) throw new ProjectError(`nome longo demais (máximo ${MAX_NAME} caracteres)`);
+    let pai: ProjectRow | undefined;
+    if (tipo === "conversa") {
+      if (typeof input.pai !== "string" || !input.pai) throw new ProjectError("informe o projeto da conversa (pai)");
+      // pedida a partir de outra conversa do mesmo projeto, vale o projeto
+      pai = this.active(this.dono(this.active(input.pai)).id);
+      if (pai.tipo) throw new ProjectError("só um projeto pode ter várias conversas");
+    }
+    const nivel: Nivel | undefined = input.nivel === undefined || input.nivel === null ? pai?.nivel : this.conversas.nivelPedido(input.nivel, "medio");
+    let pasta: Pick<ProjectRow, "pastaExterna" | "pastaConfiavel"> = {};
+    if (tipo === "pasta") {
+      const dir = typeof input.dir === "string" ? input.dir.trim().replace(/^"(.*)"$/, "$1") : "";
+      if (!dir) throw new ProjectError("informe o caminho da pasta (dir)");
+      let abs: string;
+      try {
+        abs = validarDiretorioExistente(dir).abs;
+      } catch (e) {
+        throw new ProjectError(e instanceof Error ? e.message : "não foi possível abrir a pasta");
+      }
+      if (dirname(abs) === abs) throw new ProjectError("escolha uma pasta dentro do disco, não o disco inteiro");
+      const alvo = pastaReal(abs);
+      const confia = input.confiar === true || this.o.projects.listProjects().some((p) => pastaReal(this.dirOf(p)) === alvo && p.pastaConfiavel !== false);
+      pasta = { pastaExterna: abs, pastaConfiavel: confia };
+    }
+    const t = this.now();
+    const id = `c-${randomUUID().slice(0, 8)}`;
+    const row: ProjectRow = {
+      id,
+      slug: id,
+      name,
+      tipo,
+      ...(pai ? { pai: pai.id } : {}),
+      kind: pai?.kind ?? "web",
+      ...(pai ? {} : { plataformas: [] }),
+      status: "draft",
+      summary: "",
+      createdAt: t,
+      updatedAt: t,
+      archived: false,
+      permissionMode: pai?.permissionMode ?? this.o.defaultPermissionMode ?? "acceptEdits",
+      ...pasta,
+      ...(nivel ? { nivel } : {}),
+    };
+    if (tipo === "chat") mkdirSync(this.dirOf(row), { recursive: true });
+    this.o.projects.insertProject(row);
+    this.touch(id);
+    return this.view(id);
+  }
+
   /** Atualiza plataformas do projeto ao vivo (multiplataforma evolutivo), com o tipo e o Design System juntos. */
   atualizarPlataformas(pid: string, input: { plataformas?: unknown; designSystemCompartilhado?: unknown }) {
     const r = this.active(pid);
+    if (r.pai) {
+      this.atualizarPlataformas(r.pai, input);
+      return this.view(pid);
+    }
     if (!Array.isArray(input.plataformas)) throw new ProjectError(`plataformas precisa ser uma lista (${PLATAFORMAS_PROJETO.join(", ")})`);
     let plataformas: PlataformaProjeto[];
     try {
@@ -551,11 +629,21 @@ export class ProjectManager {
     return { plataformas, designSystemCompartilhado: r.designSystemCompartilhado ?? temDesignSystemCompartilhado(plataformas) };
   }
 
+  /** `tipo`, projeto e pasta de uma conversa, para a tela saber onde ela aparece. Num projeto só diz o tipo. */
+  private deOnde(r: ProjectRow) {
+    return {
+      tipo: r.tipo ?? "projeto",
+      ...(r.pai ? { pai: r.pai, projetoNome: r.projeto?.nome ?? "" } : {}),
+      ...(r.tipo === "pasta" && r.pastaExterna ? { pasta: r.pastaExterna, pastaNome: basename(r.pastaExterna) } : {}),
+    };
+  }
+
   private summary(r: ProjectRow) {
     return {
       id: r.id,
       slug: r.slug,
       name: r.name,
+      ...this.deOnde(r),
       kind: r.kind,
       ...this.plataformas(r),
       ...(r.pastaExterna ? { pastaExterna: true, pastaConfiavel: r.pastaConfiavel !== false } : {}),
@@ -583,10 +671,13 @@ export class ProjectManager {
       id: r.id,
       slug: r.slug,
       name: r.name,
+      ...this.deOnde(r),
       kind: r.kind,
       ...this.plataformas(r),
       ...(r.pastaExterna ? { pastaExterna: r.pastaExterna, pastaConfiavel: r.pastaConfiavel !== false } : {}),
       ...(r.reconhecidoEm ? { reconhecidoEm: r.reconhecidoEm } : {}),
+      // a pasta de um chat é interna do app: a tela não a mostra
+      ...(r.tipo === "chat" ? {} : { caminho: this.dirOf(r) }),
       status: this.status(r),
       summary: r.summary,
       createdAt: r.createdAt,
@@ -596,7 +687,7 @@ export class ProjectManager {
       conversa: this.conversas.estado(r.id) ?? { ocupada: false, tarefas: [], agentes: [], desligados: [], processos: [] },
       ...this.conversas.paraTela(r),
       ...(this.o.mes ? { usoMes: this.o.mes.uso() } : {}),
-      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
+      chefe: { nome: nomeDeQuemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
       cost: this.cost(r),
@@ -609,14 +700,22 @@ export class ProjectManager {
     };
   }
 
-  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown; chefe?: unknown }) {
+  update(id: string, patch: { name?: unknown; summary?: unknown; permissionMode?: unknown; archived?: unknown; chefe?: unknown }): ReturnType<ProjectManager["view"]> {
     const r = this.row(id);
     const known = ["name", "summary", "permissionMode", "archived", "chefe"];
     const extra = Object.keys(patch).filter((k) => !known.includes(k));
     if (extra.length) throw new ProjectError(`campos não aceitos: ${extra.join(", ")} (use ${known.join(", ")})`);
+    if (r.pai && (patch.permissionMode !== undefined || patch.chefe !== undefined)) {
+      // permissões e instruções são do projeto: mudam para todas as conversas dele
+      this.active(id);
+      const { permissionMode, chefe, ...proprio } = patch;
+      this.update(r.pai, { ...(permissionMode !== undefined ? { permissionMode } : {}), ...(chefe !== undefined ? { chefe } : {}) });
+      return this.update(id, proprio);
+    }
     if (patch.archived !== undefined) {
       if (typeof patch.archived !== "boolean") throw new ProjectError("archived precisa ser true ou false");
       if (patch.archived) return this.archive(id);
+      if (r.pai && this.row(r.pai).archived) throw new ProjectError("O projeto desta conversa está arquivado: restaure o projeto.", 409);
       r.archived = false;
     } else if (r.archived) throw new ProjectError("Este projeto está arquivado. Restaure para continuar.", 409);
     if (patch.name !== undefined) {
@@ -653,40 +752,52 @@ export class ProjectManager {
   /** Arquivar: para o que estiver rodando e tira o projeto da lista. Nada é apagado (nem a pasta). */
   archive(id: string) {
     const r = this.row(id);
-    this.stop(id);
-    // sem esperar: a pasta não muda de lugar
-    void this.conversas.fechar(id);
+    // as outras conversas do projeto param junto e saem da lista com ele (a linha delas não muda: voltam na restauração)
+    const filhas = r.tipo ? [] : this.o.projects.conversasDe(id);
+    for (const c of [r, ...filhas]) {
+      this.stop(c.id);
+      // sem esperar: a pasta não muda de lugar
+      void this.conversas.fechar(c.id);
+    }
     r.archived = true;
     r.updatedAt = this.now();
     this.o.projects.updateProject(r);
     this.touch(id, true);
+    for (const c of filhas) this.touch(c.id, true);
     return this.view(id);
   }
 
   /**
    * Excluir de vez: para o que estiver rodando, apaga a pasta do projeto (com os snapshots em .armes/) e tudo o que é
-   * dele no banco (mensagens, eventos, quadro, artefatos, delegações e trabalhos). Não tem volta, então exige
+   * dele no banco (mensagens, eventos, quadro, artefatos, delegações e trabalhos), com as outras conversas dele. Excluir uma
+   * conversa apaga só o histórico dela: a pasta é do projeto, ou da pessoa. Não tem volta, então exige
    * `confirmar` = o nome exato do projeto. A pasta só é apagada se estiver dentro da pasta dos projetos; se não der para
    * apagá-la (arquivo aberto em outro programa), nada sai do banco e o erro diz o motivo.
    */
   async excluir(id: string, confirmar: unknown) {
     const r = this.row(id);
-    if (typeof confirmar !== "string" || confirmar.trim() !== r.name) throw new ProjectError(`para excluir, confirme com o nome exato do projeto (“${r.name}”)`);
-    const ehPastaExterna = !!r.pastaExterna;
+    if (typeof confirmar !== "string" || confirmar.trim() !== r.name) throw new ProjectError(`para excluir, confirme com o nome exato ${r.tipo ? "da conversa" : "do projeto"} (“${r.name}”)`);
+    // a pasta que não sai do lugar: a que a pessoa abriu, e a do projeto quando só uma conversa dele é excluída
+    const ehPastaExterna = !!r.pastaExterna || !!r.pai;
+    const ids = [id, ...(r.tipo ? [] : this.o.projects.conversasDe(id).map((c) => c.id))];
     const base = resolve(this.o.projectsDir);
     const dir = resolve(this.dirOf(r));
     if (!ehPastaExterna && (!dir.startsWith(base + sep) || dir === base)) {
       throw new ProjectError("a pasta do projeto está fora da pasta dos projetos: não apago", 409);
     }
     // dados de antes desta trava: outro projeto aberto na mesma pasta perderia os arquivos
-    const outro = ehPastaExterna ? undefined : this.o.projects.listProjects().find((p) => p.id !== id && p.pastaExterna && (resolve(p.pastaExterna) === dir || resolve(p.pastaExterna).startsWith(dir + sep)));
-    if (outro) throw new ProjectError(`o projeto “${outro.name}” usa esta mesma pasta: exclua ele primeiro (a pasta fica)`, 409);
-    this.stop(id);
-    this.lives.delete(id);
-    for (let i = 0; i < 100 && this.conversas.ocupada(id); i++) await new Promise((ok) => setTimeout(ok, 50));
-    // no Windows, processo com a pasta aberta impede a troca de nome
-    await this.conversas.fechar(id);
-    this.conversas.esquecer(id);
+    const outro = ehPastaExterna ? undefined : this.o.projects.listProjects().find((p) => !ids.includes(p.id) && p.pastaExterna && (resolve(p.pastaExterna) === dir || resolve(p.pastaExterna).startsWith(dir + sep)));
+    if (outro) throw new ProjectError(`${outro.tipo ? "a conversa" : "o projeto"} “${outro.name}” usa esta mesma pasta: exclua primeiro (a pasta fica)`, 409);
+    for (const i of ids) {
+      this.stop(i);
+      this.lives.delete(i);
+    }
+    for (let i = 0; i < 100 && ids.some((x) => this.conversas.ocupada(x)); i++) await new Promise((ok) => setTimeout(ok, 50));
+    for (const i of ids) {
+      // no Windows, processo com a pasta aberta impede a troca de nome
+      await this.conversas.fechar(i);
+      this.conversas.esquecer(i);
+    }
     // CHEF-22: pasta externa aberta pelo usuário NUNCA é renomeada nem apagada ao excluir o projeto do Armes
     let lixo: string | undefined;
     if (!ehPastaExterna && existsSync(dir)) {
@@ -699,12 +810,15 @@ export class ProjectManager {
       }
     }
     try {
-      this.artefatos.removerProjeto(id);
-      this.registroConversa.removerProjeto(id);
-      this.trabalhos.removerProjeto(id);
-      // sessões do fluxo de bancadas, só em bancos antigos
-      this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${id}:`);
-      this.o.projects.deleteProject(id);
+      // o projeto por último: uma falha no meio deixa ele na lista, e dá para excluir de novo
+      for (const i of [...ids].reverse()) {
+        this.artefatos.removerProjeto(i);
+        this.registroConversa.removerProjeto(i);
+        this.trabalhos.removerProjeto(i);
+        // sessões do fluxo de bancadas, só em bancos antigos
+        this.o.store.apagarSessoes(`${PROJECT_SESSION_PREFIX}${i}:`);
+        this.o.projects.deleteProject(i);
+      }
     } catch (e) {
       // o banco recusou: a pasta volta para o lugar e o projeto continua como estava
       if (lixo)
@@ -715,7 +829,8 @@ export class ProjectManager {
         }
       throw e;
     }
-    this.emit(id, { type: "deleted", projectId: id }, false);
+    for (const i of ids) this.emit(i, { type: "deleted", projectId: i }, false);
+    if (r.pai) this.touch(r.pai);
     // a pasta renomeada sai agora; se não sair, a próxima abertura do app tenta de novo (limparExcluidos)
     if (lixo) apagarPasta(lixo);
     return { ok: true, excluido: id, nome: r.name, ...(ehPastaExterna ? { pastaPreservada: true } : {}) };
@@ -744,7 +859,7 @@ export class ProjectManager {
 
   /** Quadro do projeto: `{ board: null }` enquanto ninguém gravou (o front começa vazio). Arquivado também lê. */
   board(id: string): { board: unknown; updatedAt: number | null; rev: number } {
-    const r = this.row(id);
+    const r = this.dono(this.row(id));
     const b = this.o.projects.getBoard(r.id);
     return b ? { board: b.board, updatedAt: b.updatedAt, rev: b.rev } : { board: null, updatedAt: null, rev: 0 };
   }
@@ -754,7 +869,7 @@ export class ProjectManager {
    * tamanho; o conteúdo dos itens é do front. `board: null` apaga. Projeto arquivado recusa (409).
    */
   saveBoard(id: string, body: { board?: unknown }) {
-    const r = this.active(id);
+    const r = this.dono(this.active(id));
     if (!body || !("board" in body)) throw new ProjectError("envie { board: {...} } (ou board: null para limpar)");
     if (body.board === null) {
       this.o.projects.deleteBoard(r.id);
@@ -791,10 +906,13 @@ export class ProjectManager {
     return r.archived ? "archived" : r.status === "draft" ? "draft" : "running";
   }
 
-  /** Custo real do chat do projeto (o chefe e os especialistas). */
+  /** Custo real (o chefe e os especialistas). O de um projeto soma as conversas dele; o de uma conversa é só o dela. */
   cost(r: ProjectRow) {
-    const total = r6(this.registroConversa.custoTotal(r.id));
-    return { total, parts: [["Chat", total]] as [string, number][] };
+    const seu = r6(this.registroConversa.custoTotal(r.id));
+    const filhas = r.tipo ? [] : this.o.projects.conversasDe(r.id);
+    if (!filhas.length) return { total: seu, parts: [["Chat", seu]] as [string, number][] };
+    const outras = r6(filhas.reduce((s, c) => s + this.registroConversa.custoTotal(c.id), 0));
+    return { total: r6(seu + outras), parts: [["Conversa principal", seu], ["Outras conversas", outras]] as [string, number][] };
   }
 
   /** Contexto (0-100) estimado por caracteres (~4 por token, janela de 200 mil): instruções do chefe e conversa recente. */
@@ -822,6 +940,8 @@ export class ProjectManager {
       live.lastTotal = cost.total;
       const ctx = this.ctx(r);
       this.emit(pid, { type: "usage", cost, ctx: ctx.ctx, ctxParts: ctx.parts });
+      // o custo do projeto inclui o desta conversa
+      if (r.pai) this.touch(r.pai);
     }
   }
 
@@ -935,7 +1055,7 @@ export class ProjectManager {
 
   private checarTetoDoProjeto(r: ProjectRow) {
     const cap = this.o.ajustes?.limites().projetoUsd;
-    if (cap !== undefined && this.cost(r).total >= cap)
+    if (cap !== undefined && this.cost(this.dono(r)).total >= cap)
       throw new ProjectError(`o projeto chegou ao teto de gasto (${emDolares(cap)}): aumente ou tire o teto em Configurações > Modelos`, 409);
   }
 
@@ -967,7 +1087,14 @@ export class ProjectManager {
     const ax = this.anexosDaMensagem(pid, anexos);
     if (typeof text !== "string" || !text.trim()) throw new ProjectError("informe o texto da mensagem (text)");
     if (text.length > MAX_MESSAGE) throw new ProjectError(`mensagem longa demais (máximo ${MAX_MESSAGE} caracteres)`, 413);
-    return this.conversas.enviar(pid, text, escolhas, ax);
+    const enviada = this.conversas.enviar(pid, text, escolhas, ax);
+    // as conversas aparecem da mais recente para a mais antiga; os projetos ficam onde estão
+    const r = this.row(pid);
+    if (r.tipo) {
+      r.updatedAt = this.now();
+      this.o.projects.updateProject(r);
+    }
+    return enviada;
   }
 
   /** Imagens coladas na mensagem: caminhos em referencias/ (enviados antes por /asset), lidos para o chefe ver. */
@@ -1018,7 +1145,8 @@ export class ProjectManager {
 
   /** Custo total, por projeto e do chat global. */
   usage() {
-    const projects = this.o.projects.listProjects().map((r) => ({ id: r.id, name: r.name, archived: r.archived, ...this.cost(r) }));
+    // as outras conversas de um projeto já estão na soma dele
+    const projects = this.o.projects.listProjects().filter((r) => !r.pai).map((r) => ({ id: r.id, name: r.name, tipo: r.tipo ?? "projeto", archived: r.archived, ...this.cost(r) }));
     const g = this.o.store.getSession(GLOBAL_SESSION_ID);
     const global = r6(g?.chatUsd ?? 0);
     return { total: r6(projects.reduce((s, p) => s + p.total, 0) + global), global, projects };
@@ -1036,7 +1164,7 @@ export class ProjectManager {
     const c = this.conversas.resumoDaConversa(pid);
     const base: Omit<ResumoEstado, "texto"> = {
       projeto: { id: r.id, nome: r.name, tipo: r.kind, plataformas: this.plataformas(r).plataformas, status: this.status(r), arquivado: r.archived, resumo: r.summary },
-      chefe: { nome: nomeDoChefe(r.name), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
+      chefe: { nome: nomeDeQuemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
       tarefas: { total: c.tarefas, feitas: c.feitas },
       especialistas: c.especialistas,
       pendencias: this.cartoesAbertos(pid).map(({ ask }) => ({ q: ask.q, opts: ask.opts, tipo: ask.kind })),
@@ -1052,13 +1180,13 @@ export class ProjectManager {
     return this.o.projects
       .listProjects()
       .filter((r) => !r.archived)
-      .flatMap((r) => this.cartoesAbertos(r.id).map((m) => ({ projetoId: r.id, projetoNome: r.name, titulo: m.ask.q, detalhe: m.ask.opts.length ? `Opções: ${m.ask.opts.join(" / ")}` : "", ref: m.id, ts: m.ts })))
+      .flatMap((r) => this.cartoesAbertos(r.id).map((m) => ({ projetoId: r.id, projetoNome: r.projeto ? `${r.projeto.nome} · ${r.name}` : r.name, titulo: m.ask.q, detalhe: m.ask.opts.length ? `Opções: ${m.ask.opts.join(" / ")}` : "", ref: m.id, ts: m.ts })))
       .sort((a, b) => b.ts - a.ts);
   }
 
-  /** Cartão curto de cada projeto para o chat global. */
+  /** Cartão curto de cada projeto para o chat global. As conversas fora de projeto não entram. */
   cartao(): CartaoProjeto[] {
-    return this.o.projects.listProjects().map((r) => {
+    return this.o.projects.listProjects().filter((r) => !r.tipo).map((r) => {
       const c = this.conversas.resumoDaConversa(r.id);
       const e = { ocupado: c.ocupada, tarefas: { total: c.tarefas, feitas: c.feitas }, especialistas: c.especialistas, pendencias: this.cartoesAbertos(r.id).length };
       return { id: r.id, nome: r.name, status: this.status(r), arquivado: r.archived, chefe: nomeDoChefe(r.name), custo: this.cost(r).total, ...e, estado: r.archived ? "arquivado" : estadoDoChat(e) };
@@ -1201,8 +1329,9 @@ export class ProjectManager {
   }
 
   /** confirma confiança na pasta externa, libera o permissionMode real e grava plano/projeto.md se ausente. */
-  confiarPasta(pid: string) {
+  confiarPasta(pid: string): { ok: boolean; pastaConfiavel: boolean; planoCriado: boolean; project: ReturnType<ProjectManager["view"]> } {
     const r = this.active(pid);
+    if (r.pai) return { ...this.confiarPasta(r.pai), project: this.view(pid) };
     const dir = this.dirOf(r);
     r.pastaConfiavel = true;
     r.updatedAt = this.now();
@@ -1220,7 +1349,8 @@ export class ProjectManager {
     let planoCriado = false;
     try {
       const planoProj = join(dir, "plano", "projeto.md");
-      if (!existsSync(planoProj)) {
+      // conversa solta não deixa arquivo de projeto na pasta da pessoa
+      if (!r.tipo && !existsSync(planoProj)) {
         const rec = reconhecerRepositorio(dir);
         mkdirSync(join(dir, "plano"), { recursive: true });
         writeFileSync(planoProj, renderizarReconhecimentoMarkdown(rec, r.name), "utf8");

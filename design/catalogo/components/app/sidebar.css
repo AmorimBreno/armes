@@ -104,3 +104,32 @@
 .ini__alt a, .ini__alt button { color: var(--ink-2); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .ini__alt a:hover, .ini__alt button:hover { color: var(--ink); }
 .ini .demo-note { margin: 0 auto; }
+/* a fila de agentes em pé na borda de cima da caixa (inicio.js): o da frente, junto do canto, trabalha; os outros esperam a vez */
+.ini__oi { color: var(--ink-3); }
+.ini__palco { position: relative; margin-top: 58px; }
+.ini-fila { position: absolute; right: 26px; bottom: calc(100% + 1px); display: flex; align-items: flex-end; height: 46px; }
+.ini-fila__b { display: block; width: 46px; height: 46px; margin-left: -4px; cursor: pointer; }
+.ini__box { position: relative; }
+.ini__onde { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 55%; min-height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip); background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); font: 500 var(--fs-14)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-2) var(--ease-out); }
+.ini__onde[hidden] { display: none; }
+.ini__onde:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.ini__onde svg { flex: none; color: var(--ink-2); }
+.ini__onde span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+@media (max-width: 620px) { .ini__hint { display: none; } }
+@media (max-height: 560px) { .ini__c { margin-top: 0; } }
+
+/* barra lateral: conversas */
+.sb-sec__h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.sb-sec__h .sb-sec__t { margin: 0; }
+.sb-sec :is(section, ul) + section { margin-top: var(--s-4); }
+.sb-sec .sb-it { padding-right: var(--s-2); }
+.sb-sec .sb-it__t { flex: 1; }
+.sb-it__p { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-12); }
+.sb-mais { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--ink-3); text-decoration: none; opacity: 0; transition: opacity var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+.sb-pj__r { position: relative; }
+.sb-pj__r .sb-mais { position: absolute; right: 6px; top: 4px; }
+.sb-pj__r:hover .sb-mais, .sb-mais:focus-visible { opacity: 1; }
+.sb-pj__r:hover .sb-pj__h { padding-right: 38px; }
+.sb-mais:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.sb-nome { width: 100%; min-height: 34px; padding: 0 var(--s-3); border: 0; border-radius: 10px; background: var(--surface); color: var(--ink); font: 500 var(--fs-14)/1.4 var(--font-ui); box-shadow: 0 0 0 2px var(--ink); outline: none; }
+.sb-fixo { flex: none; display: inline-flex; color: var(--ink-3); }

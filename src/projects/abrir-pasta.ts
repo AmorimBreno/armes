@@ -98,7 +98,39 @@ function compararTexto(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function validarDiretorioExistente(dir: string): { abs: string; real: string } {
+/**
+ * A pasta cabe na cópia de segurança automática? Para de contar assim que passa do limite: serve para uma pasta qualquer do
+ * computador (Downloads, por exemplo), que pode ter milhares de arquivos.
+ */
+export function cabeNoSnapshot(dir: string, limiteArquivos = LIMITE_ARQUIVOS_SNAPSHOT, limiteBytes = LIMITE_BYTES_SNAPSHOT): boolean {
+  let arquivos = 0;
+  let bytes = 0;
+  const fila = [dir];
+  for (let d = fila.pop(); d !== undefined; d = fila.pop()) {
+    let entradas;
+    try {
+      entradas = readdirSync(d, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entradas) {
+      if (e.isSymbolicLink() || PASTAS_IGNORADAS_INSPECAO.has(e.name.toLowerCase())) continue;
+      const abs = join(d, e.name);
+      if (e.isDirectory()) fila.push(abs);
+      else
+        try {
+          bytes += lstatSync(abs).size;
+        } catch {
+          continue;
+        }
+      // pasta também conta: uma árvore só de pastas não pode prender o app
+      if (++arquivos > limiteArquivos || bytes > limiteBytes) return false;
+    }
+  }
+  return true;
+}
+
+export function validarDiretorioExistente(dir: string): { abs: string; real: string } {
   if (typeof dir !== "string" || !dir.trim()) {
     throw new Error("Informe o caminho de uma pasta existente.");
   }

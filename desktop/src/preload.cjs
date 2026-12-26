@@ -82,6 +82,11 @@ contextBridge.exposeInMainWorld("armesDesktop", {
     quarantine: () => ipcRenderer.invoke("armes:draft:quarantine"),
     flush: (board) => ipcRenderer.sendSync("armes:draft:flush", board),
   },
+  // Pastas do computador: escolher() abre a janela do sistema e devolve { dir } (null = desistiu); abrir(dir) mostra a pasta no Explorador.
+  pasta: {
+    escolher: () => ipcRenderer.invoke("armes:pasta:escolher"),
+    abrir: (dir) => ipcRenderer.invoke("armes:pasta:abrir", String(dir == null ? "" : dir)),
+  },
   // Artefatos HTML (desktop/src/artefatos.cjs): o app mostra em <iframe> pelo protocolo armes-artefato:// (protocol: true).
   // ref = { projeto: id do projeto ou "global", id, versao? }. Abrir no navegador pergunta antes; exportar abre "Salvar como".
   artefato: {

@@ -15,10 +15,25 @@ import type { PlataformaProjeto, TipoProjeto } from "../workbench/plataformas.js
 
 export type ProjectStatus = "draft" | "running" | "waiting" | "done" | "archived";
 
+/**
+ * O que a linha é, quando não é um projeto:
+ * - `conversa`: outra conversa de um projeto (`pai`). Usa a pasta, o quadro, as instruções e as permissões dele.
+ * - `pasta`: conversa solta numa pasta do computador (`pastaExterna`).
+ * - `chat`: conversa sem pasta do computador; o que ela produz fica numa pasta privada do Armes.
+ */
+export const TIPOS_CONVERSA = ["conversa", "pasta", "chat"] as const;
+export type TipoConversa = (typeof TIPOS_CONVERSA)[number];
+
 export interface ProjectRow {
   id: string;
   slug: string;
   name: string;
+  /** ausente = projeto */
+  tipo?: TipoConversa;
+  /** só em `conversa`: o projeto dela */
+  pai?: string;
+  /** só em `conversa`, lido do projeto: nome, pasta e o que mais ela divide com ele (ver `comOProjeto`) */
+  projeto?: { nome: string; slug: string };
   kind: TipoProjeto;
   /** plataformas selecionadas ou descobertas para o produto (multiplataforma evolutivo) */
   plataformas?: PlataformaProjeto[];
@@ -162,6 +177,8 @@ export class ProjectStore {
       "pasta_confiavel",
       "reconhecido_em",
       "nivel",
+      "tipo",
+      "pai",
     ]) {
       try {
         this.db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
@@ -240,6 +257,8 @@ export class ProjectStore {
   /** As colunas de um projeto, fora id, slug e data de criação, que não mudam. */
   private colunas(p: ProjectRow): Record<string, string | number | null> {
     const sim = (v: boolean | undefined) => (v === undefined ? null : v ? "1" : "0");
+    // o que a conversa divide com o projeto só se grava no projeto: uma cópia velha aqui não pode mudar nada
+    if (p.pai) return { name: p.name, kind: p.kind, status: p.status, summary: p.summary, updated_at: p.updatedAt, archived: p.archived ? 1 : 0, nivel: p.nivel ?? null, tipo: p.tipo ?? null, pai: p.pai };
     return {
       name: p.name,
       kind: p.kind,
@@ -256,6 +275,29 @@ export class ProjectStore {
       pasta_confiavel: sim(p.pastaConfiavel),
       reconhecido_em: p.reconhecidoEm !== undefined ? String(p.reconhecidoEm) : null,
       nivel: p.nivel ?? null,
+      tipo: p.tipo ?? null,
+      pai: null,
+    };
+  }
+
+  /** A conversa como o app a usa: a pasta, a confiança, as permissões e as instruções são sempre as do projeto, lidas agora. */
+  private comOProjeto(c: ProjectRow, pai: ProjectRow | undefined): ProjectRow {
+    if (!pai) return c;
+    const { kind, plataformas, designSystemCompartilhado, permissionMode, pastaExterna, pastaConfiavel, chefe, comandosAprovadosHash, reconhecidoEm } = pai;
+    return {
+      ...c,
+      kind,
+      permissionMode,
+      ...(plataformas ? { plataformas } : {}),
+      ...(designSystemCompartilhado !== undefined ? { designSystemCompartilhado } : {}),
+      ...(pastaExterna ? { pastaExterna } : {}),
+      ...(pastaConfiavel !== undefined ? { pastaConfiavel } : {}),
+      ...(chefe ? { chefe } : {}),
+      ...(comandosAprovadosHash ? { comandosAprovadosHash } : {}),
+      ...(reconhecidoEm !== undefined ? { reconhecidoEm } : {}),
+      // projeto arquivado leva as conversas junto, e elas voltam com ele
+      archived: c.archived || pai.archived,
+      projeto: { nome: pai.name, slug: pai.slug },
     };
   }
 
@@ -271,7 +313,15 @@ export class ProjectStore {
 
   getProject(id: string): ProjectRow | undefined {
     const r = this.db.prepare("SELECT * FROM projects WHERE id = ?").get(id) as any;
-    return r && this.toProject(r);
+    if (!r) return undefined;
+    const p = this.toProject(r);
+    return p.pai ? this.comOProjeto(p, this.getProject(p.pai)) : p;
+  }
+
+  /** As outras conversas de um projeto, da mais nova para a mais antiga. */
+  conversasDe(pai: string): ProjectRow[] {
+    const dono = this.getProject(pai);
+    return (this.db.prepare("SELECT * FROM projects WHERE pai = ? ORDER BY updated_at DESC, rowid DESC").all(pai) as any[]).map((r) => this.comOProjeto(this.toProject(r), dono));
   }
 
   slugTaken(slug: string): boolean {
@@ -279,7 +329,9 @@ export class ProjectStore {
   }
 
   listProjects(): ProjectRow[] {
-    return (this.db.prepare("SELECT * FROM projects ORDER BY updated_at DESC, rowid DESC").all() as any[]).map((r) => this.toProject(r));
+    const todos = (this.db.prepare("SELECT * FROM projects ORDER BY updated_at DESC, rowid DESC").all() as any[]).map((r) => this.toProject(r));
+    const porId = new Map(todos.map((p) => [p.id, p]));
+    return todos.map((p) => (p.pai ? this.comOProjeto(p, porId.get(p.pai)) : p));
   }
 
   private toProject(r: any): ProjectRow {
@@ -294,6 +346,8 @@ export class ProjectStore {
       updatedAt: r.updated_at,
       archived: !!r.archived,
       permissionMode: r.permission_mode,
+      ...((TIPOS_CONVERSA as readonly unknown[]).includes(r.tipo) ? { tipo: r.tipo as TipoConversa } : {}),
+      ...(r.pai ? { pai: String(r.pai) } : {}),
       ...(r.chefe ? { chefe: P(r.chefe, {}) } : {}),
       ...(r.plataformas ? { plataformas: P(r.plataformas, undefined) } : {}),
       ...(r.design_system_compartilhado != null ? { designSystemCompartilhado: r.design_system_compartilhado === "1" || r.design_system_compartilhado === 1 } : {}),

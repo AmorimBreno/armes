@@ -49,7 +49,7 @@
     el.classList.add("cv");
     const sideId = uid("side");
     el.innerHTML = `
-      <section class="cv-col cv-col--chat" aria-label="Chat com o chefe do projeto"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-trust" data-trust-bar hidden role="status"><span>Pasta existente em modo somente leitura. Confirme confiança para permitir edições e comandos.</span><button type="button" data-trust-ok>Confirmar confiança</button></div><div class="cv-chat" data-chat></div></section>
+      <section class="cv-col cv-col--chat" aria-label="Conversa"><h1 class="hz-sr cv-sr" data-h1>${esc(P.name)}</h1><div class="cv-trust" data-trust-bar hidden role="status"><span>Esta pasta está em modo somente leitura. Confirme a confiança para permitir edições e comandos.</span><button type="button" data-trust-ok>Confirmar confiança</button></div><div class="cv-chat" data-chat></div></section>
       <div class="cv-veil" data-veil aria-hidden="true"></div>
       <div class="cv-split" role="separator" aria-orientation="vertical" aria-controls="${sideId}" aria-label="Largura do painel" tabindex="0" title="Arraste para mudar a largura do painel" data-split></div>
       <section class="cv-col cv-col--side" id="${sideId}" aria-label="Painel do projeto" data-side>

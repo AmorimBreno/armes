@@ -76,6 +76,7 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | `GET /api/projects` | lista (sem os arquivados; `?archived=1` inclui). Cada item traz `ocupado` (o chat está trabalhando agora), que o ponto de "trabalhando" da barra lateral usa |
 | `POST /api/projects` | `{ name, kind?: "web"\|"mobile"\|"hardware", plataformas?, designSystemCompartilhado?, summary?, permissionMode?, nivel? }` → 201 com o projeto inteiro. `nivel`: ver "Níveis" |
 | `POST /api/projects/open-folder` | `{ dir, name? }`: projeto numa pasta que já existe. Nasce só leitura, com o cartão de confiança no chat |
+| `POST /api/projects/conversas` | conversa nova: `{ tipo: "conversa", pai }` (outra conversa do projeto), `{ tipo: "pasta", dir, confiar? }` (numa pasta do computador) ou `{ tipo: "chat" }` (sem pasta); mais `name` e `nivel?` → 201 com a conversa. Ver "Conversas" |
 | `POST /api/projects/:id/confiar` | libera a gravação na pasta aberta |
 | `GET /api/projects/:id/reconhecimento` | resumo da pasta, sem modelo |
 | `PATCH /api/projects/:id/plataformas` | troca as plataformas do projeto |
@@ -123,6 +124,16 @@ Projeto (`GET /api/projects/:id`):
 ## Excluir projeto
 
 `POST /api/projects/:id/excluir { confirmar }` apaga de vez: para o que estiver rodando, apaga a pasta do projeto e tudo dele no banco (mensagens, eventos, quadro, artefatos, sessões e execuções). `confirmar` precisa ser o nome exato do projeto (400 se não for). A pasta só é apagada se estiver dentro da pasta dos projetos. Primeiro ela é renomeada para `.excluindo-<slug>-<ts>` (tudo ou nada): se algo a segura (arquivo aberto em outro programa), nada é apagado e a resposta é 409 com o motivo. Depois sai o banco e por fim a pasta renomeada, tirando antes o somente leitura dos arquivos (os objetos do git dos snapshots; o `rmSync` do Node do Electron 24.22 falha com EPERM neles no Windows). O que não sair na hora é apagado na próxima abertura do app. `DELETE /api/projects/:id` continua só arquivando. No app: "Excluir projeto…" nas configurações do projeto e "Excluir…" na lista de arquivados (Configurações > Geral), ambos pedindo o nome.
+
+## Conversas
+
+Uma conversa usa as mesmas rotas de um projeto (`/api/projects/:id/...`) com id `c-xxxxxxxx`. O resumo e a visão completa trazem `tipo` (`projeto`, `conversa`, `pasta` ou `chat`), `pai`, `projetoNome`, `pasta` e `pastaNome`; a visão completa traz também `caminho`, a pasta de trabalho (vazio num `chat`). O recurso aparece como `conversas` em `/api/versao`.
+
+- **`conversa`**: mensagens, contexto e custo próprios. Pasta, confiança, permissões, plataformas, design system e quadro são os do projeto. O custo do projeto soma o das conversas dele. Arquivar ou excluir o projeto leva as conversas junto.
+- **`pasta`**: uma conversa solta numa pasta que já existe. Sem `confiar: true`, nasce só leitura, como em `open-folder`.
+- **`chat`**: sem pasta do usuário. O que ela criar fica numa pasta interna, `<projetos>/.chats/<id>`.
+
+Excluir uma conversa (`POST /api/projects/:id/excluir { confirmar }`, com o nome exato dela) apaga o histórico e preserva a pasta do projeto ou do computador. O nome de uma conversa pode repetir; o de um projeto, não.
 
 ## Chefe do projeto e chat global
 

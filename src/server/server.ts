@@ -272,7 +272,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         ok: true,
         protocol: PROTOCOL_VERSION,
         versao: "0.1.0",
-        recursos: ["multiplataforma", "custos", "git", "pendencias", "abrir-pasta", "reconhecimento", "niveis", "artefato-arquivo"],
+        recursos: ["multiplataforma", "custos", "git", "pendencias", "abrir-pasta", "reconhecimento", "niveis", "artefato-arquivo", "conversas"],
       });
       return true;
     }
@@ -373,6 +373,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       // abre pasta existente em modo somente leitura sem criar README nem tocar em .git
       only("POST");
       json(res, 201, await projects.openFolder(await body()));
+      return true;
+    }
+    if (p === "/api/projects/conversas") {
+      // conversa que não é projeto: { tipo: "conversa", pai } | { tipo: "pasta", dir, confiar? } | { tipo: "chat" }, com name? e nivel?
+      only("POST");
+      json(res, 201, projects.criarConversa(await body()));
       return true;
     }
     const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|custos|confiar|reconhecimento))?$/);

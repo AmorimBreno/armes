@@ -313,6 +313,15 @@ if (!TEST && !app.requestSingleInstanceLock()) {
       else if (acao === "maximize") { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
       else if (acao === "close") win.close();
     });
+    // Conversa numa pasta do computador: a janela do sistema escolhe; abrir só aceita pasta (openPath rodaria um arquivo).
+    ipcMain.handle("armes:pasta:escolher", guard(async () => {
+      const r = await dialog.showOpenDialog(win, { title: "Escolher uma pasta", buttonLabel: "Usar esta pasta", properties: ["openDirectory"] });
+      return { ok: true, dir: r.canceled ? null : r.filePaths[0] || null };
+    }));
+    ipcMain.handle("armes:pasta:abrir", guard(async (dir) => {
+      try { if (typeof dir !== "string" || !path.isAbsolute(dir) || !fs.statSync(dir).isDirectory()) return { ok: false }; } catch { return { ok: false }; }
+      return { ok: !(await shell.openPath(dir)) };
+    }));
     ipcMain.handle("armes:win:state", (e) => (fromApp(e) && win && !win.isDestroyed() ? { maximized: win.isMaximized() } : { maximized: false }));
     draft.register(fromApp); // o Rascunho (rascunho.json em userData): só a página armes://app/ fala com ele
     registerProtocol();
