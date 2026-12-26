@@ -95,17 +95,22 @@
         novo: ["O que vamos construir?", "Descreva o projeto ou a primeira tarefa. O chefe começa por ela.", "plus", "Projeto novo"],
         projeto: ["O que vem agora em " + nomeP(d.id) + "?", "Peça uma mudança, um plano ou uma explicação.", "project", nomeP(d.id)],
         pasta: ["O que vamos fazer em " + C.ultimaParte(d.dir) + "?", "Peça uma mudança nos arquivos desta pasta, ou pergunte sobre eles.", "folder", C.ultimaParte(d.dir)],
+        pastaProjeto: ["O que vamos construir em " + C.ultimaParte(d.dir || "") + "?", "Descreva a primeira tarefa. O chefe lê a pasta e começa por ela.", "project", C.ultimaParte(d.dir || "") + " · projeto"],
         chat: ["Sobre o que vamos conversar?", "Pergunte, pesquise ou peça um artefato. Nada aqui mexe nas suas pastas.", "chat", "Sem pasta"],
-      }[d.t];
+      }[d.projeto ? "pastaProjeto" : d.t];
       $("[data-frase]").textContent = T[0]; q.placeholder = T[1];
       onde.innerHTML = ico(T[2], 16) + "<span>" + esc(T[3]) + "</span>" + ico("chevron-down", 14);
       onde.title = d.t === "pasta" ? d.dir : "Onde esta conversa acontece"; onde.setAttribute("aria-label", "Onde: " + T[3] + ". Trocar");
       const x = $("[data-novo]"); if (x) x.hidden = d.t !== "novo";
     }
     function usar(d) { if (!valido(d)) return; destino = d; if (d.t !== "chat") gravar(d); err.hidden = true; pinta(); q.focus({ preventScroll: true }); }
-    async function outraPasta() { const d = await C.escolherPasta(); if (d && !morto) usar({ t: "pasta", dir: d }); }
+    async function outraPasta() {
+      const dir = await C.escolherPasta(); if (!dir || morto) return;
+      try { const d = await C.destinoDaPasta(dir); if (d && !morto) usar(d); }
+      catch (x) { if (!morto) { err.textContent = (x && x.message) || "Não consegui usar esta pasta."; err.hidden = false; } }
+    }
     onde.onclick = () => {
-      const r = onde.getBoundingClientRect(), pj = C.projetos(), ps = C.pastas().slice(0, 5), e = (t, x) => destino.t === t && (x === undefined || destino.id === x || destino.dir === x);
+      const r = onde.getBoundingClientRect(), pj = C.projetos(), ps = C.pastas().slice(0, 5), e = (t, x) => destino.t === t && (x === undefined || destino.id === x || (destino.dir === x && !destino.projeto));
       g.ArmesMenu.open({ x: r.left, y: r.bottom + 6, label: "Onde esta conversa acontece", back: onde, teclado: true, items: [
         { label: "Projeto novo", icon: "plus", on: e("novo"), run: () => usar({ t: "novo" }) },
         { label: "Sem pasta, só conversar", icon: "chat", on: e("chat"), run: () => usar({ t: "chat" }) },
@@ -130,6 +135,7 @@
         const p = destino.t === "novo" ? await AD.create({ name: nome, kind: "web", plataformas: [], nivel: "medio" }) : await C.nova(destino, nome);
         if (morto) return;
         if (!p) { volta(); q.focus(); return; }   // desistiu na pergunta da confiança
+        if (destino.projeto) gravar(destino = { t: "projeto", id: p.id });   // a pasta já virou projeto: da próxima vez, é nele
         foi = F.vai();
         AD.core.send(p.id, texto).catch(() => {});   // a mensagem aparece na hora e a resposta chega pelo chat
         await foi; if (!morto) o.aoAbrir(p);

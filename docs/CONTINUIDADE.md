@@ -53,8 +53,9 @@ em `desktop/`.
 **Configurações e chat do quadro (26/12/2026):** as configurações são um modal por cima da tela aberta, com o menu das páginas à esquerda
 (`abreCfg` e `PAGINAS` em `app.js`); a tela de baixo não é remontada. No whiteboard, o chat é o balão de fala do blob do chefe: lá dentro
 o chefe não tem outro blob, e `onMood` anima o de fora. Saiu das boas-vindas o formulário de caminho de pasta: pasta se escolhe em
-"Escolher uma pasta…", que abre uma conversa na pasta. A rota `POST /api/projects/open-folder`, que abre a pasta como projeto, continua no
-núcleo, sem botão na tela. Conferência: `node tools/config-check.mjs`, em `desktop/`.
+"Escolher uma pasta…", e o app pergunta se ela vira conversa ou projeto (`destinoDaPasta` em `conversas.js`; projeto usa
+`POST /api/projects/open-folder`, e só ao enviar a primeira mensagem). Pasta que já é de um projeto não vira outro: a conversa nova entra
+nele. Conferência: `node tools/config-check.mjs` e `node tools/pasta-check.mjs`, em `desktop/`.
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 

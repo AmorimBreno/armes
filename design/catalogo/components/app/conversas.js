@@ -1,7 +1,7 @@
 /* Armes · conversas.js: tudo o que não é projeto, num lugar só. Global: ArmesConversas.
    Uma conversa é um item de AppData.projects com `tipo`: "conversa" (outra conversa de um projeto, `pai`), "pasta" (solta numa pasta
    do computador, `pasta`) ou "chat" (sem pasta). O núcleo cria em POST /api/projects/conversas (core.novaConversa).
-   destino = { t: "novo" } | { t: "projeto", id } | { t: "pasta", dir } | { t: "chat" }: para onde vai a primeira mensagem do início.
+   destino = { t: "novo" } | { t: "projeto", id } | { t: "pasta", dir, projeto? } | { t: "chat" }: para onde vai a primeira mensagem do início.
    menu(p, { renomear }) dá os itens do botão direito de um projeto ou de uma conversa (barra lateral). */
 (function (g) {
   "use strict";
@@ -32,6 +32,31 @@
     const r = await g.ArmesDialogo.abre({ titulo: "Em qual pasta?", texto: "Cole o caminho completo de uma pasta deste computador.", campo: { rotulo: "Caminho da pasta", dica: "C:\\Users\\voce\\Documents\\notas" }, botoes: [{ acao: "ok", texto: "Usar esta pasta", forte: true }] });
     return r && r.valor ? r.valor.replace(/^"(.*)"$/, "$1") : null;
   }
+  /** a pasta acabou de ser escolhida: ela vira só uma conversa ou um projeto? -> destino, ou null se a pessoa desistiu.
+      Pasta que já é de um projeto não vira outro: a conversa nova entra nele (arquivado, ele volta antes) */
+  async function destinoDaPasta(dir) {
+    const dono = AD.projects.find((p) => ehProjeto(p) && (mesma(p.pastaExterna, dir) || mesma(p.caminho, dir)));
+    const r = await g.ArmesDialogo.abre({
+      titulo: "Como usar “" + ultimaParte(dir) + "”?",
+      texto: "Conversa: um chat que trabalha nos arquivos da pasta.\n" + (dono ? "Projeto: esta pasta já é do projeto “" + dono.name + "”" + (dono.archived ? ", que está arquivado. Ele volta para a barra lateral." : ". A conversa nova entra nele.")
+        : "Projeto: tem também whiteboard e várias conversas. Para isso o Armes cria as pastas .armes/ e plano/ dentro dela e completa o .gitignore."),
+      botoes: [{ acao: "conversa", texto: "Conversa" }, { acao: "projeto", texto: "Projeto", forte: true }],
+    });
+    if (!r) return null;
+    if (r.acao === "conversa") return { t: "pasta", dir };
+    if (!dono) return { t: "pasta", dir, projeto: true };
+    if (dono.archived) await AD.core.restore(dono.id);
+    return { t: "projeto", id: dono.id };
+  }
+  /** a pasta vira projeto, com a resposta da confiança já dada (o cartão do chat não pergunta de novo) */
+  async function projetoNaPasta(dir, confiar) {
+    const p = (await AD.core.openFolder({ dir })).project;
+    try {
+      if (confiar) await AD.core.confiarPasta(p.id);
+      else { const m = p.messages.find((x) => x.ask && x.ask.ref === "confiar-pasta" && !x.ask.picked); if (m) await AD.core.decide(p.id, m, "Manter só leitura"); }
+    } catch (e) {}   // não deu: o projeto existe, e o cartão da confiança segue aberto no chat dele
+    return AD.get(p.id) || p;
+  }
   /** cria a conversa do destino. `null` = a pessoa desistiu na pergunta da confiança */
   async function nova(destino, nome) {
     if (destino.t === "projeto") return AD.core.novaConversa({ tipo: "conversa", pai: destino.id, name: nome });
@@ -44,6 +69,7 @@
       if (!r) return null;
       confiar = r.acao === "confiar";
     }
+    if (destino.projeto) return projetoNaPasta(dir, confiar);
     return AD.core.novaConversa({ tipo: "pasta", dir, confiar, name: nome });
   }
 
@@ -96,6 +122,6 @@
       { label: "Excluir…", icon: "trash", danger: true, run: () => excluir(p) },
     ];
   }
-  const ArmesConversas = { ehProjeto, projetos, doProjeto, soltas, pastas, palavra, link, ultimaParte, escolherPasta, nova, fixo, comFixosAntes, menu, arquivar, excluir, proximo: null };
+  const ArmesConversas = { ehProjeto, projetos, doProjeto, soltas, pastas, palavra, link, ultimaParte, escolherPasta, destinoDaPasta, nova, fixo, comFixosAntes, menu, arquivar, excluir, proximo: null };
   g.ArmesConversas = ArmesConversas;
 })(window);
