@@ -8,7 +8,7 @@ import {
 import type { TurnDriver } from "../agent/loop.js";
 import { fauxDriver, ritmoDoDemo } from "./agent-driver.js";
 import { estimarTurno, LimiteMensalError, type ContaDoMes, type PrecoPorMilhao } from "./conta-mes.js";
-import { demoReply, demoToolTurn, type DemoFacts } from "./demo.js";
+import { demoReply } from "./demo.js";
 import type { ArmesConfig, Role, Tier, Usage } from "./types.js";
 import {
   buildChain,
@@ -36,9 +36,8 @@ export interface LlmCall {
   prompt: string;
   /** imagens que o usuário colou no chat (vão junto do prompt a modelos com visão) */
   images?: { data: string; mimeType: string }[];
-  /** Só o modo demo usa estes dois campos. */
+  /** só o modo demo: o que a resposta simulada cita */
   demoTask?: string;
-  demoFacts?: DemoFacts;
   onDelta?: (text: string) => void;
   signal?: AbortSignal;
   /** chave de afinidade de roteamento/cache (ECON-04) */
@@ -87,9 +86,8 @@ export interface AgentDriverSpec {
   role?: Role;
   /** ferramentas oferecidas ao agente (o roteiro do modo demo depende delas) */
   tools: string[];
-  /** só o modo demo */
+  /** só o modo demo: o que a resposta simulada cita */
   demoTask?: string;
-  demoFacts?: DemoFacts;
   /** chave de afinidade de roteamento/cache (ECON-04) */
   afinidade?: string;
   /** troca o modelo que a cadeia resolveria (escolha do usuário no chat simples); mesmo perfil de provedor */
@@ -232,8 +230,8 @@ export class Llm {
   }
 
   /**
-   * Motorista de turnos para o loop com ferramentas (L1). Demo: provedor falso com o roteiro determinístico de
-   * `demoToolTurn` (custo pelos preços demo do nível, cache simulado pelo pi-ai). Live: o primeiro perfil da
+   * Motorista de turnos para o loop com ferramentas (L1). Demo: provedor falso com a resposta de
+   * `demoReply` (custo pelos preços demo do nível, cache simulado pelo pi-ai). Live: o primeiro perfil da
    * cadeia com modelo para o papel/nível, se ele tiver `turn` (pi-ai: openrouter, anthropic, openai-compatible,
    * ollama); sem novas tentativas nem fallback no meio do loop. claude-cli ainda não roda ferramentas no app.
    */
@@ -242,7 +240,7 @@ export class Llm {
     const dono: DonoDoGasto = { agente: spec.agent, projeto: spec.projeto, reservaMes: spec.reservaMes };
     if (!this.chain) {
       const tier = this.demoTier(spec.tier, role);
-      const demo = fauxDriver((ctx) => demoToolTurn(spec.agent, spec.demoTask ?? "", spec.tools, ctx, spec.demoFacts), {
+      const demo = fauxDriver(() => demoReply(spec.agent, spec.demoTask ?? ""), {
         model: this.cfg.tiers[tier].model,
         price: this.cfg.demoPricing[tier],
       });
@@ -410,7 +408,7 @@ export class Llm {
       systemPrompt: call.system,
       messages: [{ role: "user", content: call.prompt, timestamp: Date.now() }],
     };
-    this.faux!.setResponses([fauxAssistantMessage(demoReply(call.agent, call.demoTask ?? call.prompt, call.demoFacts))]);
+    this.faux!.setResponses([fauxAssistantMessage(demoReply(call.agent, call.demoTask ?? call.prompt))]);
     const reasoning = model.reasoning ? this.cfg.tiers[tier].reasoning : undefined;
     const modelId = this.cfg.tiers[tier].model;
     const aborted = (text: string, u?: { input: number; output: number; cost: { total: number } }) =>

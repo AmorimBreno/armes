@@ -110,7 +110,7 @@ export class Workspace {
   }
 
   /**
-   * Aplica uma decisão da política (de `decideTool` ou de outra regra, como a dos comandos da bancada): `deny` recusa,
+   * Aplica uma decisão da política (de `decideTool` ou de outra regra, como a dos comandos do chat): `deny` recusa,
    * `ask` espera o humano (mesmo caminho, tempo limite e Parar de execAsync), `allow` passa. Sempre registra na auditoria.
    */
   async autorizar(name: string, args: Record<string, unknown>, d: Decision, stop?: AbortSignal): Promise<{ ok: boolean; by: DecidedBy; erro?: string }> {

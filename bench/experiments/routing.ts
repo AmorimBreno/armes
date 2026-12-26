@@ -1,6 +1,6 @@
 // Roteamento (e): acurácia do classificador por regras em dev/test. A avaliação do classificador LLM (Haiku) é lida de bench/runs/routing-llm.json se existir.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { classifyByRules } from "../../src/agent/router.js";
+import { classifyByRules } from "../commander/router-agente.js";
 
 const data = JSON.parse(readFileSync("bench/routing/prompts.json", "utf8"));
 const rank = { light: 0, medium: 1, heavy: 2 } as const;

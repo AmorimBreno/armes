@@ -65,7 +65,7 @@ async function servidor(t: TestContext, o: { raiz?: string; extra?: Partial<Serv
   const raiz = o.raiz ?? pasta();
   const dbPath = join(raiz, "armes.db");
   const srv = await startServer({
-    port: 0, dbPath, project: join(raiz, "projeto"), projectsDir: join(raiz, "projetos"), dataDir: raiz, uiDir: join(raiz, "ui"),
+    port: 0, dbPath, projectsDir: join(raiz, "projetos"), dataDir: raiz,
     ...(o.semModo ? {} : { mode: "demo" as const }),
     ...o.extra,
   });
@@ -83,7 +83,7 @@ async function servidor(t: TestContext, o: { raiz?: string; extra?: Partial<Serv
     return { status: r.status, body: JSON.parse(texto) as any, texto };
   };
   const criar = async (extra: object = {}) => {
-    const r = await call("POST", "/api/projects", { name: "Loja", kind: "web", modo: "conversa", permissionMode: "autonomous", ...extra });
+    const r = await call("POST", "/api/projects", { name: "Loja", kind: "web", permissionMode: "autonomous", ...extra });
     assert.equal(r.status, 201, r.texto);
     return { id: r.body.id as string, dir: join(raiz, "projetos", r.body.slug as string) };
   };
@@ -116,8 +116,6 @@ test("pedir abre o cartão e não executa nada; sem ferramenta marcada ou com \"
   assert.equal((await s.call("POST", `/api/projects/${p.id}/mcp/falso`, { acao: "ligar" })).status, 400, "não há rota que ligue direto");
   assert.equal((await s.call("GET", "/api/projects/nao-existe/mcp")).status, 404);
   assert.equal((await s.call("POST", `/api/projects/${p.id}/mcp`, {})).status, 405);
-  const bancadas = await s.criar({ name: "Outro", modo: "bancadas" });
-  assert.equal((await s.pedir(bancadas.id)).status, 409);
 
   const primeiro = (await s.pedir(p.id)).body.messageId;
   const segundo = (await s.pedir(p.id)).body.messageId;
@@ -159,22 +157,6 @@ test("um cartão por servidor: o do Chefe fecha o da lista, pedir de novo devolv
   const outro = await ate(async () => (await abertos())[0], "o cartão novo");
   assert.equal((await s.responder(p.id, outro.id, "Ligar", ["eco"])).status, 200);
   await s.disse(p.id, "Ferramentas dele na minha lista: 1.");
-});
-
-test("passar o projeto para bancadas encerra o servidor que o chat simples tinha ligado", async (t) => {
-  const s = await servidor(t);
-  const c = catalogo(s.raiz);
-  const p = await s.criar();
-  await s.responder(p.id, (await s.pedir(p.id)).body.messageId, "Ligar", ["eco"]);
-  await ate(async () => (await s.falso(p.id)).estado === "ligado", "ligar");
-  const [pid] = c.pids();
-  assert.ok(vivo(pid));
-  assert.equal((await s.call("PATCH", `/api/projects/${p.id}`, { modo: "bancadas" })).status, 200);
-  await ate(() => !vivo(pid), "o processo encerrar");
-  // de volta, o chat funciona e o que já tinha ok liga de novo
-  assert.equal((await s.call("PATCH", `/api/projects/${p.id}`, { modo: "conversa" })).status, 200);
-  await s.call("POST", `/api/projects/${p.id}/messages`, { text: "oi" });
-  await ate(async () => !(await s.ver(p.id)).conversa.ocupada, "responder");
 });
 
 test("modo planejar recusa o pedido", async (t) => {
@@ -373,7 +355,7 @@ test("o ok não vale se descrição, só-leitura ou bloqueios do catálogo mudar
   assert.equal(s.linhas(p.id), 0);
 });
 
-test("marcados que não são lista de textos, e restauração em andamento, não ligam nada", async (t) => {
+test("marcados que não são lista de textos não ligam nada", async (t) => {
   const s = await servidor(t);
   const c = catalogo(s.raiz);
   const p = await s.criar();
@@ -382,10 +364,6 @@ test("marcados que não são lista de textos, e restauração em andamento, não
   for (const marcados of ["eco", [1], { eco: true }]) {
     assert.equal((await s.call("POST", `/api/projects/${p.id}/decision`, { messageId, answer: "Ligar", marcados })).status, 400, JSON.stringify(marcados));
   }
-  const live = (s.srv.projects as unknown as { live(id: string): { restoring?: boolean } }).live(p.id);
-  live.restoring = true;
-  assert.equal((await s.responder(p.id, messageId, "Ligar", ["eco"])).status, 409);
-  live.restoring = false;
   assert.equal((await s.cartoes(p.id))[0].ask.picked, null, "o cartão continua aberto");
   assert.deepEqual(c.pids(), []);
 });

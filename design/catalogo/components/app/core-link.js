@@ -5,11 +5,11 @@
    O quadro (whiteboard) de cada projeto é carregado e gravado no núcleo (GET/PUT /api/projects/:id/board, AppData.core.boards).
 
    Modo real: AppData.projects passa a vir de GET /api/projects (+ GET /api/projects/:id), o projeto aberto recebe os eventos
-   do SSE (/api/projects/:id/events) e as ações (mensagem, decisão, iniciar bancada, parar, renomear, arquivar) vão para a API.
+   do SSE (/api/projects/:id/events) e as ações (mensagem, decisão, parar, renomear, arquivar) vão para a API.
    Todos os pedidos levam o token do app (cabeçalho x-armes-token; no SSE, ?token=, porque EventSource não manda cabeçalho).
    Os objetos do AppData são atualizados NO LUGAR (as telas guardam referências a eles) e o barramento avisa:
-     'projects' (lista ou nome/estado), 'usage' (id), 'bench' ({projectId, benchId}), 'messages' ({projectId, kind, msg}),
-     'tree' ({projectId}), 'diagram' ({projectId, benchId, diagram}), 'notice' ({projectId}), 'conn' (estado), 'health',
+     'projects' (lista ou nome/estado), 'usage' (id), 'projeto' ({projectId}: o estado do projeto mudou), 'messages' ({projectId, kind, msg}),
+     'tree' ({projectId}), 'equipe' ({projectId}), 'notice' ({projectId}), 'conn' (estado), 'health',
      'trabalho' e 'mcp' ({projectId}), 'uso-mes' (UsoDoMes).
    API extra em AppData.core (ver o fim do arquivo). docs/API.md tem as rotas. */
 (function (g) {
@@ -79,28 +79,11 @@
     if (d < 60) return "há " + Math.floor(d / 7) + " semanas";
     try { return new Date(ts).toLocaleDateString("pt-BR"); } catch (e) { return ""; }
   }
-  const ICON_FIX = { db: "database", design: "layout", compass: "sparkle", cpu: "code" };
-  function normBench(b) {
-    b.agents = Array.isArray(b.agents) ? b.agents : [];
-    b.decisions = Array.isArray(b.decisions) ? b.decisions : [];
-    b.files = Array.isArray(b.files) ? b.files : [];
-    b.diagrams = Array.isArray(b.diagrams) ? b.diagrams : [];
-    b.steps = Array.isArray(b.steps) ? b.steps : [];
-    if (!b.progress) b.progress = { done: b.steps.filter((s) => s.done).length, total: b.steps.length };
-    b.short = b.short || b.name;
-    b.icon = ICON_FIX[b.icon] || b.icon || "bench";
-    if (!b.state) b.state = "idle";
-    return b;
-  }
   function normMsg(pid, m) {
     if (m.ask) {
       m.ask.menu = m.ask.kind === "menu";
       if (m.ask.picked === undefined) m.ask.picked = null;
       if (!Array.isArray(m.ask.opts)) m.ask.opts = [];
-    }
-    if (m.diagram && typeof m.diagram === "object") {
-      if (!m.diagram.projectId) m.diagram.projectId = pid;
-      if (!m.diagram.benchId && m.bench) m.diagram.benchId = m.bench;
     }
     return m;
   }
@@ -111,17 +94,6 @@
   }
   const localKey = (k) => k.charAt(0) === "_" || k === "board" || k === "local" || k === "failed" || k === "error";
 
-  function mergeBench(p, nb, emitDiagrams) {
-    nb = normBench(nb);
-    let b = p.benches.find((x) => x.id === nb.id);
-    const oldDg = b ? b.diagrams : [];
-    const fresh = [];
-    nb.diagrams = nb.diagrams.map((d) => { const o = oldDg.find((x) => x.id === d.id); if (o) return Object.assign(o, d); fresh.push(d); return d; });
-    oldDg.forEach((d) => { if (!nb.diagrams.some((x) => x.id === d.id)) nb.diagrams.push(d); });   // diagrama que chegou por evento próprio e o núcleo ainda não lista
-    if (b) replaceIn(b, nb, localKey); else { b = nb; p.benches.push(b); }
-    if (emitDiagrams) fresh.forEach((d) => AD.emit("diagram", { projectId: p.id, benchId: b.id, diagram: d }));
-    return b;
-  }
   /* saiu: quando a lista foi pedida. A mensagem que o SSE trouxe ou mudou depois disso vale mais que a da lista, mesmo que não esteja nela */
   function mergeMessages(p, list, saiu) {
     const nova = (m) => m._em >= saiu;
@@ -180,32 +152,20 @@
     usoEm = ts; AD.usoMes = u; AD.emit("uso-mes", u);
   }
   /* chat simples parado: bolha de texto ao vivo que ficou para trás (a ligação caiu no meio) sai; a resposta vem do núcleo */
-  function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming && !p.messages[i].bench) p.messages.splice(i, 1); }
+  function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming) p.messages.splice(i, 1); }
   function adopt(raw) {
     let p = AD.get(raw.id);
     const isNew = !p;
-    if (!p) { p = { id: raw.id, benches: [], messages: [], tree: [], steps: [] }; AD.trackSteps(p); }
+    if (!p) { p = { id: raw.id, messages: [], tree: [] }; }
     p.slug = raw.slug; p.name = raw.name; p.kind = raw.kind; p.status = raw.status || "draft"; p.summary = raw.summary || "";
     p.plataformas = Array.isArray(raw.plataformas) ? raw.plataformas.slice() : (p.plataformas || []);
     p.designSystemCompartilhado = !!raw.designSystemCompartilhado;
-    p.verificacao = raw.verificacao || p.verificacao || "equilibrada";
-    p.autonomia = raw.autonomia || p.autonomia || { pausado: false };
-    p.suposicoesNaoRevisadas = typeof raw.suposicoesNaoRevisadas === "number" ? raw.suposicoesNaoRevisadas : (p.suposicoesNaoRevisadas || 0);
-    if (Array.isArray(raw.registrosDecisao)) p.registrosDecisao = raw.registrosDecisao;
-    if (raw.ciclo) p.ciclo = raw.ciclo;
-    if (Array.isArray(raw.contratos)) p.contratos = raw.contratos;
-    p.integracaoOk = !!raw.integracaoOk;
-    p.revisaoFinalOk = !!raw.revisaoFinalOk;
-    if (raw.entregueEm) p.entregueEm = raw.entregueEm;
-    else delete p.entregueEm;
-    p.filaPerguntas = Array.isArray(raw.filaPerguntas) ? raw.filaPerguntas : [];
     if (raw.pastaExterna) p.pastaExterna = raw.pastaExterna;
     else delete p.pastaExterna;
     p.pastaConfiavel = raw.pastaConfiavel !== false;
     if (raw.reconhecidoEm) p.reconhecidoEm = raw.reconhecidoEm;
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
-    p.modo = raw.modo || "bancadas";
     const saiu = pedidoEm.get(raw) || Date.now(), conversa = p._equipeEm >= saiu ? null : raw.conversa;
     if (conversa) { p.equipe = equipeDe(conversa); if (!p.equipe.ocupada) soltarVivas(p); }
     if (raw.nivel && !p._nivelIndo) p.nivel = raw.nivel;   // com uma troca a caminho, vale a da tela
@@ -213,10 +173,6 @@
     if (Array.isArray(raw.especialistas)) p.especialistas = raw.especialistas;
     if (typeof raw.podeCapturar === "boolean") p.podeCapturar = raw.podeCapturar;
     if (raw.usoMes) setUsoMes(raw.usoMes, Date.now());
-    p.decisions = Array.isArray(raw.decisions) ? raw.decisions : p.decisions || [];
-    (raw.benches || []).forEach((b) => mergeBench(p, b, !isNew));
-    p.benches.splice(0, p.benches.length, ...(raw.benches || []).map((b) => p.benches.find((x) => x.id === b.id)));
-    if (Array.isArray(raw.steps)) p.steps = raw.steps;
     if (Array.isArray(raw.tree)) p.tree = raw.tree;
     p.treeTruncated = !!raw.treeTruncated;
     if (Array.isArray(raw.artefatos)) p.artefatos = raw.artefatos;   // artefatos HTML (resumos; artefato-embed.js)
@@ -236,13 +192,11 @@
     p.name = s.name; p.status = s.status || p.status; p.summary = s.summary || ""; p.archived = !!s.archived || s.status === "archived";
     if (Array.isArray(s.plataformas)) p.plataformas = s.plataformas.slice();
     if (typeof s.designSystemCompartilhado === "boolean") p.designSystemCompartilhado = s.designSystemCompartilhado;
-    if (s.verificacao) p.verificacao = s.verificacao;
     if (s.pastaExterna) p.pastaExterna = s.pastaExterna;
     if (typeof s.pastaConfiavel === "boolean") p.pastaConfiavel = s.pastaConfiavel;
     p.createdTs = s.createdAt; p.createdAt = ago(s.createdAt);
     if (typeof s.ctx === "number" && !p._ctx) p.ctx = s.ctx;
     if (s.cost && typeof s.cost.total === "number") p.cost = Object.assign({ parts: [] }, p.cost, { total: s.cost.total });
-    (s.benches || []).forEach((x) => { const b = p.benches.find((k) => k.id === x.id); if (b) { b.state = x.state || b.state; if (x.progress) b.progress = x.progress; } });
     return p;
   }
   const sortProjects = () => AD.projects.sort((a, b) => (b.updatedTs || b.createdTs || 0) - (a.updatedTs || a.createdTs || 0));
@@ -345,7 +299,7 @@
       if (novo && novo.equipe) novo.equipe.ocupada = !!(novo._remoto && novo._remoto.ocupada);
       esPid = pid; openStream(); vigiarLogo();
     }
-    try { const v = await call("GET", pathOf(pid)); const p = adopt(v); AD.emit("projects", p); AD.emit("bench", { projectId: pid }); AD.emit("usage", pid); AD.emit("tree", { projectId: pid }); AD.emit("messages", { projectId: pid, kind: "sync" }); }
+    try { const v = await call("GET", pathOf(pid)); const p = adopt(v); AD.emit("projects", p); AD.emit("projeto", { projectId: pid }); AD.emit("usage", pid); AD.emit("tree", { projectId: pid }); AD.emit("messages", { projectId: pid, kind: "sync" }); }
     catch (e) { if (e.offline) setConn("down", e.message); }
   }
   /* A ligação voltou, e o núcleo pode ser outro (caiu e subiu de novo): o que rodava parou sem mandar evento nenhum. Relê o projeto
@@ -371,8 +325,8 @@
   const VIGIA_MS = 4000;
   let vigiaT = 0, vigiando = false;
   const remoto = (p) => p._remoto || (p._remoto = { ocupada: false });
-  const ocupadoAqui = (p) => !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || benchBusy(p) || (p.equipe && p.equipe.ocupada));
-  function ocupado(p) { return p.id === esPid ? ocupadoAqui(p) : !!remoto(p).ocupada || benchBusy(p); }
+  const ocupadoAqui = (p) => !!(chatOf(p).thinking || p.messages.some((m) => m.streaming) || (p.equipe && p.equipe.ocupada));
+  function ocupado(p) { return p.id === esPid ? ocupadoAqui(p) : !!remoto(p).ocupada; }
   /* o projeto sai do SSE: o estado vivo dele vira o último que se sabe (a vigia confere logo) e o "Pensando" velho sai */
   function soltar(p) { remoto(p).ocupada = ocupadoAqui(p); chatOf(p).thinking = null; }
   function vigiarLogo(ms) { clearTimeout(vigiaT); vigiaT = setTimeout(vigiar, ms == null ? 1200 : ms); }
@@ -420,26 +374,23 @@
 
   /* ───────── eventos do SSE ───────── */
   const chatOf = (p) => p._chat || (p._chat = { thinking: null });
-  /* atividade do projeto, na ordem do SSE (o histórico chega ao abrir): ferramentas e agentes das bancadas, com o horário do núcleo.
-     O chat agrupa entre as mensagens pelo horário (global-chat.js): linhas de ação, cartão dos agentes e arquivos do turno. */
+  /* atividade do projeto, na ordem do SSE (o histórico chega ao abrir): ferramentas, falas e a equipe de especialistas, com o horário do núcleo.
+     O chat agrupa entre as mensagens pelo horário (global-chat.js): linhas de ação e arquivos do turno. */
   const ACT_MAX = 4000;
   function actPush(p, ev) {
     const c = chatOf(p), l = c.ev || (c.ev = []);
     l.push(ev); if (l.length > ACT_MAX) l.splice(0, l.length - ACT_MAX);
     AD.emit("act", { projectId: p.id });
   }
-  /* retrato da bancada só quando os agentes ou o estado mudam (o progresso sozinho não interessa ao chat) */
-  function actBench(p, b, ts) {
-    const c = chatOf(p), last = c._bsig || (c._bsig = {});
-    const agents = (b.agents || []).map((a) => ({ id: a.id, color: a.color, role: a.role, state: a.state, task: a.task, ...(a.nome ? { nome: a.nome } : {}) }));
-    const steps = (b.steps || []).map((s) => ({ t: s.t, done: !!s.done }));   // o checklist do turno
-    const sig = b.state + "|" + JSON.stringify(agents) + "|" + JSON.stringify(steps);
-    if (last[b.id] === sig) return; last[b.id] = sig;
-    if (!agents.length && !(c.ev || []).some((x) => x.kind === "bench" && x.bench.id === b.id)) return;
-    actPush(p, { kind: "bench", ts, bench: { id: b.id, name: b.name, icon: b.icon, state: b.state, fase: b.fase && b.fase.nome, agents, steps } });
+  /* retrato da equipe só quando os especialistas, as tarefas ou o estado mudam */
+  function actEquipe(p, ts) {
+    const c = chatOf(p), agents = p.equipe.agentes.map((a) => ({ id: a.id, role: a.role, state: a.state, task: a.task, nome: a.nome })), steps = p.equipe.tarefas.map((s) => ({ t: s.t, done: !!s.done }));
+    const state = p.equipe.ocupada ? "running" : "done", sig = state + "|" + JSON.stringify(agents) + "|" + JSON.stringify(steps);
+    if (c._esig === sig) return; c._esig = sig;
+    if (!agents.length && !(c.ev || []).some((x) => x.kind === "equipe")) return;
+    actPush(p, { kind: "equipe", ts, equipe: { state, agents, steps } });
   }
   function think(p, text) { const c = chatOf(p); if (c.thinking === text) return; c.thinking = text; AD.emit("messages", { projectId: p.id, kind: "state" }); }
-  const benchBusy = (p) => p.benches.some((b) => b.state === "running");
   const NOTICE = {
     offline: ["warn", "Sem internet: o trabalho ficou pausado e continua sozinho quando a conexão voltar."],
     infra: ["warn", "O provedor de IA falhou. Estou tentando de novo."],
@@ -468,11 +419,10 @@
         else { o = m; p.messages.push(o); isNew = true; }
         delete o.streaming; delete o.local; delete o.failed; delete o.error; delete o.codigo;
         o._em = +e.ts || Date.now();
-        if (o.from === "ai" && !o.bench && (isNew || was)) think(p, null);
-        if (o.diagram) addDiagram(p, o.diagram.benchId || o.bench, o.diagram, true);
+        if (o.from === "ai" && (isNew || was)) think(p, null);
         if (o.from === "ai" && p._notice && p._notice.level !== "err") p._notice = null;
         AD.emit("messages", { projectId: pid, kind: isNew ? "new" : "update", msg: o });
-        if (o.ask && o.ask.picked && (o.ask.bench || o.bench)) AD.emit("decision", { projectId: pid, benchId: o.ask.bench || o.bench });
+        if (o.ask && o.ask.picked) AD.emit("decision", { projectId: pid });
         return;
       }
       case "delta": {
@@ -486,8 +436,8 @@
             return;
           }
           if (e.start || !o) {
-            if (!o) { o = { id: e.id, from: "ai", t: "", streaming: true }; if (e.bench) o.bench = e.bench; p.messages.push(o); }
-            if (!e.bench) think(p, null);
+            if (!o) { o = { id: e.id, from: "ai", t: "", streaming: true }; p.messages.push(o); }
+            think(p, null);
             if (e.text) o.t += e.text;
             AD.emit("messages", { projectId: pid, kind: "new", msg: o });
             return;
@@ -495,24 +445,14 @@
           if (!o.streaming) return;
           o.t += e.text || "";
           AD.emit("messages", { projectId: pid, kind: "tick", msg: o });
-        } else if (e.target === "agent" && !e.bench && !p.messages.some((m) => m.streaming && !m.bench)) think(p, "Trabalhando no pedido");
-        return;
-      }
-      case "bench": {
-        const prev = p.benches.find((b) => b.id === (e.bench && e.bench.id));
-        const files = prev ? prev.files.length : 0;
-        const b = mergeBench(p, e.bench, true);
-        if (b.files.length !== files || b.state === "done") refreshTree(pid);
-        actBench(p, b, e.ts || Date.now());
-        AD.emit("bench", { projectId: pid, benchId: b.id });
-        AD.emit("projects", p);
+        } else if (e.target === "agent" && !p.messages.some((m) => m.streaming)) think(p, "Trabalhando no pedido");
         return;
       }
       case "project": {
         const s = e.info || {};
         adoptSummary(Object.assign({ id: pid }, s));
-        if (s.status && s.status !== "running" && !benchBusy(p)) think(p, null);
-        AD.emit("bench", { projectId: pid });
+        if (s.status && s.status !== "running") think(p, null);
+        AD.emit("projeto", { projectId: pid });
         AD.emit("projects", p);
         return;
       }
@@ -523,14 +463,14 @@
         return;
       case "tool":
         if (e.status === "ok" || e.path) refreshTree(pid);
-        if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, quem: e.quem || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
+        if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), agent: e.agent || null, quem: e.quem || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
         return;
       case "equipe": {
-        /* chat simples: especialistas e lista de tarefas do principal; vira um "retrato" de bancada virtual no chat */
+        /* especialistas e lista de tarefas do chefe */
         p.equipe = equipeDe(e); p._equipeEm = +e.ts || Date.now();
         if (!p.equipe.ocupada) soltarVivas(p);
         if (e.trabalho || !p.equipe.ocupada) juntarTrabalho(p, e.trabalho);
-        actBench(p, { id: "conversa", name: "Equipe", icon: "sparkle", state: e.ocupada ? "running" : "done", agents: p.equipe.agentes, steps: p.equipe.tarefas }, e.ts || Date.now());
+        actEquipe(p, e.ts || Date.now());
         think(p, e.ocupada ? "Trabalhando no pedido" : null);
         AD.emit("equipe", { projectId: pid });
         return;
@@ -550,7 +490,7 @@
         if (Array.isArray(e.servidores)) { p.mcp = e.servidores; AD.emit("mcp", { projectId: pid }); }
         return;
       case "narration":   // a frase do agente antes das ferramentas: o chat a põe entre as linhas de ação
-        if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, quem: e.quem || null, text: String(e.text) });
+        if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), agent: e.agent || null, quem: e.quem || null, text: String(e.text) });
         return;
       case "artefato": {
         /* artefato HTML apresentado ou com versão nova: atualiza a lista do projeto e avisa ('artefato': aba, peça do quadro, modal aberto) */
@@ -558,12 +498,9 @@
         const old = (p.artefatos || []).find((x) => x.id === a.id);
         if (old && (+old.versao || 0) >= (+a.versao || 0)) return;   // histórico do SSE ao abrir: o GET do projeto já trouxe esta versão
         p.artefatos = (p.artefatos || []).filter((x) => x.id !== a.id); p.artefatos.unshift(a);
-        AD.emit("artefato", { projectId: pid, benchId: e.benchId || a.benchId || null, artefato: a });
+        AD.emit("artefato", { projectId: pid, artefato: a });
         return;
       }
-      case "diagram":
-        addDiagram(p, e.benchId || e.bench, e.diagram, true);
-        return;
       case "offline": case "online": case "infra": case "error": case "account": case "notice": case "status":
         notice(p, e);
         return;
@@ -571,18 +508,6 @@
         if (e.class === "infra" || e.class === "fatal_conta") notice(p, e);
     }
   }
-  function addDiagram(p, benchId, d, emit) {
-    if (!d || !d.id) return null;
-    const b = p.benches.find((x) => x.id === benchId) || p.benches[0]; if (!b) return null;
-    let dg = b.diagrams.find((x) => x.id === d.id);
-    if (dg) { if (d.data && !dg.data) { Object.assign(dg, d); } return dg; }
-    if (!d.title && !d.kind && !d.data) return null;       // referência a um diagrama que ainda não chegou
-    dg = Object.assign({ kind: "architecture", title: "Diagrama" }, d, { ai: true });
-    b.diagrams.push(dg);
-    if (emit) AD.emit("diagram", { projectId: p.id, benchId: b.id, diagram: dg });
-    return dg;
-  }
-
   /* ───────── quadro do projeto (GET/PUT /api/projects/:id/board) ─────────
      Abrir o whiteboard: load(pid) traz o quadro do núcleo para p.board antes de o BoardApp montar. O BoardApp grava em p.board a cada ~350 ms de
      mudança e avisa 'board-saved'; aqui o PUT sai depois de uma pausa curta (0,7 s sem mudar, no máximo 4 s seguidos mexendo) e na hora ao sair do
@@ -683,11 +608,10 @@
   const core = {
     base, call, boot, refresh, health, openProject, refreshTree, CoreError, boards, restartCore, quitApp,
     /** mensagem do chat: aparece na hora (local) e vira a do núcleo quando o SSE devolver */
-    async send(pid, text, tier, anexos, escolha, extra) {
+    async send(pid, text, anexos, escolha, extra) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
       const m = { from: "me", t: text, local: true, ts: Date.now() };
       if (anexos && anexos.length) m.anexos = anexos;   // imagens coladas (já em referencias/): o chefe as vê junto do texto
-      if (tier) m.tier = tier;   // nível do modelo com que o chefe responde (seletor da caixa de texto)
       if (escolha && escolha.modelo) m.escolha = { modelo: escolha.modelo, esforco: escolha.esforco };   // chat simples: modelo e esforço escolhidos (model-menu.js)
       if (extra && extra.nivel) m.nivel = extra.nivel;   // nível do trabalho (nivel-menu.js); com soNesta o do projeto não muda
       if (extra && extra.soNesta) m.soNesta = true;
@@ -702,7 +626,7 @@
       think(p, "Pensando");
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.tier ? { tier: m.tier } : {}, m.anexos ? { anexos: m.anexos } : {}, m.escolha ? { modelo: m.escolha.modelo, ...(m.escolha.esforco ? { esforco: m.escolha.esforco } : {}) } : {},
+        const r = await call("POST", pathOf(pid, "/messages"), Object.assign({ text: m.t }, m.anexos ? { anexos: m.anexos } : {}, m.escolha ? { modelo: m.escolha.modelo, ...(m.escolha.esforco ? { esforco: m.escolha.esforco } : {}) } : {},
           m.nivel ? { nivel: m.nivel } : {}, m.soNesta ? { soNesta: true } : {}, m.ultracode ? { ultracode: true } : {}));
         if (r && r.queued) { m.queuedPos = r.position || 0; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); }
         return r;
@@ -714,7 +638,7 @@
         throw e;
       }
     },
-    /** responde uma pergunta (menu, aprovação, permissão ou pergunta da bancada) */
+    /** responde um cartão (pergunta, plano, permissão, limite…) */
     async decide(pid, m, answer, extra) {
       const p = AD.get(pid); const a = m && m.ask; if (!p || !a) return null;
       const before = a.picked, beforeTxt = a.texto;
@@ -723,15 +647,13 @@
       if (texto) a.texto = texto;
       AD.emit("messages", { projectId: pid, kind: "update", msg: m });
       try {
-        const bench = a.bench || m.bench;
-        const body = m.id ? Object.assign({ messageId: m.id, answer }, bench ? { bench } : {}) : bench ? { bench, answer, q: a.q } : { answer };
+        const body = m.id ? { messageId: m.id, answer } : { answer };
         if (texto) body.texto = texto;
         if (anexos.length) body.anexos = anexos;
         if (extra && Array.isArray(extra.marcados)) body.marcados = extra.marcados;   // o que ficou marcado no cartão (ferramentas do MCP)
         const r = await call("POST", pathOf(pid, "/decision"), body);
-        if (a.kind === "menu" || (a.kind === "approval" && answer === "Aprovar") || (a.kind === "permission" && answer === "Permitir" && !bench)) think(p, "Pensando");
-        AD.emit("decision", { projectId: pid, benchId: bench });
-        if (a.kind === "proposal" && r && r.editar) { a.picked = null; AD.emit("messages", { projectId: pid, kind: "update", msg: m }); AD.emit("open-proposal", { projectId: pid, benchId: r.bench, proposalId: r.editar }); }   // Editar: o cartão fica aberto e a aba Configurar abre
+        if (a.kind === "menu" || (a.kind === "permission" && answer === "Permitir")) think(p, "Pensando");
+        AD.emit("decision", { projectId: pid });
         return r;
       } catch (e) {
         /* 409: o núcleo já fechou essa pergunta (respondida em outro lugar, ou encerrada quando o app fechou). O cartão fecha
@@ -746,26 +668,6 @@
     },
     /** imagem anexada a um cartão da descoberta: grava em referencias/ e devolve { caminho } para ir em anexos */
     anexarReferencia(pid, nome, dados) { return call("POST", pathOf(pid, "/asset"), { nome, dados }); },
-    async startBench(pid, bid, task) {
-      const r = await call("POST", pathOf(pid, "/benches/" + encodeURIComponent(bid) + "/start"), task ? { task } : {});
-      const p = AD.get(pid);
-      if (p && r && r.bench) { mergeBench(p, r.bench, true); AD.emit("bench", { projectId: pid, benchId: bid }); AD.emit("projects", p); }
-      return r;
-    },
-    /** biblioteca de bancadas (GET /api/bancadas) */
-    library() { return call("GET", "/api/bancadas"); },
-    /** anexa uma bancada da biblioteca ao projeto (POST /api/projects/:id/benches { id }); o núcleo confere o tipo */
-    async addBench(pid, id) {
-      const r = await call("POST", pathOf(pid, "/benches"), { id });
-      if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid, benchId: id }); AD.emit("projects", p); }
-      return r;
-    },
-    /** tira uma bancada do projeto (DELETE /api/projects/:id/benches/:bid); o núcleo recusa se ela estiver rodando */
-    async removeBench(pid, bid) {
-      const r = await call("DELETE", pathOf(pid, "/benches/" + encodeURIComponent(bid)));
-      if (r && r.project) { const p = adopt(r.project); AD.emit("bench", { projectId: pid }); AD.emit("projects", p); }
-      return r;
-    },
     /* chat simples: para um especialista só (o chefe e os outros seguem) */
     pararAgente(pid, aid) { return call("POST", pathOf(pid, "/agentes/" + encodeURIComponent(aid) + "/parar"), {}); },
     /* chat simples: árvore das delegações (quem chamou quem, entregas, gasto) */
@@ -775,7 +677,7 @@
     /** nível do projeto (PATCH /nivel); vale da próxima mensagem. A tela muda na hora e volta atrás se o núcleo recusar */
     async setNivel(pid, nivel) {
       const p = AD.get(pid); if (!p) throw new CoreError(404, "Projeto não encontrado.");
-      const antes = p.nivel, avisar = () => { AD.emit("bench", { projectId: pid }); AD.emit("projects", p); };
+      const antes = p.nivel, avisar = () => { AD.emit("projeto", { projectId: pid }); AD.emit("projects", p); };
       p.nivel = nivel; p._nivelIndo = (p._nivelIndo || 0) + 1; avisar();
       try {
         const v = await call("PATCH", pathOf(pid, "/nivel"), { nivel });
@@ -845,90 +747,9 @@
     versao,
     async setPlataformas(pid, payload) {
       const v = await call("PATCH", pathOf(pid, "/plataformas"), payload);
-      const p = adopt(v); AD.emit("bench", { projectId: pid }); AD.emit("projects", p); return p;
-    },
-    async setVerificacao(pid, nivel, bench) {
-      const r = await call("PATCH", pathOf(pid, "/verificacao"), bench ? { nivel, bench } : { nivel });
-      const p = AD.get(pid);
-      if (p) {
-        if (bench) { const b = p.benches.find((x) => x.id === bench); if (b) b.verificacao = r.nivel; }
-        else p.verificacao = r.nivel;
-        AD.emit("bench", { projectId: pid, benchId: bench }); AD.emit("projects", p);
-      }
-      return r;
-    },
-    async reativarBancada(pid, bid) {
-      const r = await call("POST", pathOf(pid, "/benches/" + encodeURIComponent(bid) + "/reativar"), {});
-      const p = AD.get(pid);
-      if (p && r && r.bench) { mergeBench(p, r.bench, false); AD.emit("bench", { projectId: pid, benchId: bid }); AD.emit("projects", p); }
-      return r;
-    },
-    async pausarAutonomia(pid, pausado) {
-      const r = await call("POST", pathOf(pid, "/autonomia"), { pausado: !!pausado });
-      const p = AD.get(pid);
-      if (p) { p.autonomia = Object.assign({}, p.autonomia, { pausado: !!r.pausado }); AD.emit("projects", p); AD.emit("bench", { projectId: pid }); }
-      return r;
+      const p = adopt(v); AD.emit("projeto", { projectId: pid }); AD.emit("projects", p); return p;
     },
     custos(pid) { return call("GET", pathOf(pid, "/custos")); },
-    retrabalho(pid) { return call("GET", pathOf(pid, "/retrabalho")); },
-    async decisoes(pid, q) {
-      const sp = new URLSearchParams();
-      if (q && q.status) sp.set("status", q.status);
-      if (q && q.tipo) sp.set("tipo", q.tipo);
-      if (q && q.bancada) sp.set("bancada", q.bancada);
-      if (q && q.naoRevisadas) sp.set("naoRevisadas", "1");
-      const qs = sp.toString();
-      const r = await call("GET", pathOf(pid, "/decisoes" + (qs ? "?" + qs : "")));
-      const p = AD.get(pid);
-      if (p && !qs && r && Array.isArray(r.decisoes)) {
-        p.registrosDecisao = r.decisoes;
-        p.suposicoesNaoRevisadas = r.decisoes.filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada).length;
-      }
-      return r;
-    },
-    async registrarDecisao(pid, body) {
-      const reg = await call("POST", pathOf(pid, "/decisoes"), body);
-      const p = AD.get(pid);
-      if (p) {
-        p.registrosDecisao = (p.registrosDecisao || []).concat([reg]);
-        AD.emit("decision", { projectId: pid }); AD.emit("projects", p);
-      }
-      return reg;
-    },
-    async atualizarDecisao(pid, did, patch) {
-      const reg = await call("PATCH", pathOf(pid, "/decisoes/" + encodeURIComponent(did)), patch);
-      const p = AD.get(pid);
-      if (p && Array.isArray(p.registrosDecisao)) {
-        const i = p.registrosDecisao.findIndex((x) => x.id === did);
-        if (i >= 0) p.registrosDecisao[i] = reg;
-        p.suposicoesNaoRevisadas = p.registrosDecisao.filter((d) => d.tipo === "suposicao" && d.status === "ativa" && !d.revisada).length;
-        AD.emit("decision", { projectId: pid }); AD.emit("projects", p);
-      }
-      return reg;
-    },
-    handoffs(pid) { return call("GET", pathOf(pid, "/handoffs")); },
-    async ciclo(pid) {
-      const r = await call("GET", pathOf(pid, "/ciclo"));
-      const p = AD.get(pid);
-      if (p && r && r.ciclo) { p.ciclo = r.ciclo; AD.emit("projects", p); }
-      return r;
-    },
-    contratos(pid) { return call("GET", pathOf(pid, "/contratos")); },
-    async integracao(pid, opts) {
-      const r = await call("POST", pathOf(pid, "/integracao"), opts || {});
-      await openProject(pid);
-      return r;
-    },
-    async revisaoFinal(pid, opts) {
-      const r = await call("POST", pathOf(pid, "/revisao-final"), opts || {});
-      await openProject(pid);
-      return r;
-    },
-    async entrega(pid, opts) {
-      const r = await call("POST", pathOf(pid, "/entrega"), opts || { abrirCartao: true });
-      await openProject(pid);
-      return r;
-    },
     async openFolder(payload) {
       const r = await call("POST", "/api/projects/open-folder", payload || {});
       const p = r && r.project ? adopt(r.project) : null;
@@ -950,20 +771,6 @@
       return r;
     },
     reconhecimento(pid) { return call("GET", pathOf(pid, "/reconhecimento")); },
-    observacoes(pid) { return call("GET", pathOf(pid, "/observacoes")); },
-    mapa(pid, q) {
-      const sp = new URLSearchParams();
-      if (q && q.acao) sp.set("acao", q.acao);
-      if (q && q.alvo) sp.set("alvo", q.alvo);
-      if (q && q.arquivo) sp.set("arquivo", q.arquivo);
-      if (q && q.profundidade) sp.set("profundidade", String(q.profundidade));
-      const qs = sp.toString();
-      return call("GET", pathOf(pid, "/mapa" + (qs ? "?" + qs : "")));
-    },
-    licoes() { return call("GET", "/api/tecnicas/licoes"); },
-    sincronizarLicoes() { return call("POST", "/api/tecnicas/licoes/sincronizar", {}); },
-    decidirLicao(id, decisao, motivo) { return call("POST", "/api/tecnicas/licoes/" + encodeURIComponent(id) + "/decidir", { decisao, ...(motivo ? { motivo } : {}) }); },
-    stocktake() { return call("GET", "/api/tecnicas/stocktake"); },
     git: {
       status(pid) { return call("GET", pathOf(pid, "/git/status")); },
       diff(pid, path, staged) {
@@ -1069,28 +876,18 @@
   };
 
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
-  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, verificacao, incluirProduto, summary, benches, modo, nivel }) {
+  AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, summary, nivel }) {
     const body = { name, summary: summary || "" };
-    if (modo === "conversa" || modo === "bancadas") body.modo = modo;
     if (nivel && core.temNiveis()) body.nivel = nivel;
     if (kind) body.kind = kind;
     if (Array.isArray(plataformas)) body.plataformas = plataformas;
     if (typeof designSystemCompartilhado === "boolean") body.designSystemCompartilhado = designSystemCompartilhado;
-    if (verificacao) body.verificacao = verificacao;
-    if (typeof incluirProduto === "boolean") body.incluirProduto = incluirProduto;
-    if (Array.isArray(benches)) body.benches = benches;
     const raw = await call("POST", "/api/projects", body);
     const p = adopt(raw);
     AD.projects.splice(AD.projects.indexOf(p), 1); AD.projects.unshift(p);
     AD.emit("projects", p);
     return p;
   };
-  /* diagrama apresentado pela IA (o chat de exemplo chama isto; no modo real eles chegam pelo SSE) */
-  AD.addDiagram = function (projectId, benchId, d) {
-    const p = AD.get(projectId); if (!p) return null;
-    return addDiagram(p, benchId, Object.assign({ id: AD.uid("d") }, d), true);
-  };
-
   AD.on("current", (id) => { if (AD.ready) openProject(id); });
   /* voltar à janela: confere se o núcleo continua de pé e se a chave mudou */
   g.addEventListener("focus", () => { if (AD.ready) health(); });

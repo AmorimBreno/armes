@@ -78,7 +78,7 @@ export function buildScenarios(rootDir: string): Scenario[] {
   {
     const dir = `${SIM}/base-codebase`;
     freshDir(dir);
-    for (const p of ["src", "test", "workflows"]) copyDirInto(`${root}/${p}`, `${dir}/${p}`);
+    for (const p of ["src", "test", "agentes"]) copyDirInto(`${root}/${p}`, `${dir}/${p}`);
     for (const p of ["package.json", "tsconfig.json", "armes.config.yaml"]) copyFile(`${root}/${p}`, `${dir}/${p}`);
     rmSync(`${dir}/src/agent`, { recursive: true, force: true }); copyFile(`${root}/README.md`, `${dir}/README.md`);
     const files = readdirSync(`${dir}/src/core`).filter((f) => f.endsWith(".ts"));
@@ -86,14 +86,14 @@ export function buildScenarios(rootDir: string): Scenario[] {
       { say: "Vejo a estrutura.", tool: { name: "list_dir", args: { path: "." } }, phase: "explore" },
       read("README.md", "Leio o README.", undefined, "explore"),
       ...files.map((f) => read(`src/core/${f}`, `Leio ${f}.`, undefined, "explore")),
-      read("src/cli.ts", "Leio a CLI.", undefined, "explore"),
-      read("workflows/plan-and-implement.yaml", "Leio o workflow.", undefined, "explore"),
+      read("src/server/main.ts", "Leio a entrada do servidor.", undefined, "explore"),
+      read("agentes/revisor-codigo.md", "Leio um especialista.", undefined, "explore"),
       // fase de trabalho: adicionar um campo ao Usage (cacheRead) e usá-lo em usageOf
       { say: "Adiciono cacheRead ao Usage.", tool: { name: "edit_file", args: { path: "src/core/types.ts", old: "  output: number;\n  costUsd: number;", new: "  output: number;\n  /** tokens lidos do cache de prompt */\n  cacheRead?: number;\n  costUsd: number;" } }, needs: ["export interface Usage"], skill: "typescript-tips" },
       { say: "Uso cacheRead em usageOf.", tool: { name: "edit_file", args: { path: "src/core/llm.ts", old: "return { input, output, costUsd, ...(estimated ? { estimated: true } : {}) };", new: "return { input, output, costUsd, cacheRead: (u as { cacheRead?: number }).cacheRead ?? 0, ...(estimated ? { estimated: true } : {}) };" } }, needs: ["return { input, output, costUsd"] },
       bash("grep -rn \"cost\\|usage\\|Usage\" src test | head -150", "Procuro todos os usos de custo e uso.", ["private usageOf"]),
-      bash("cat src/core/session.ts | head -330", "Leio o início de session.ts pelo shell."),
-      bash("npx tsx --test test/session.test.ts 2>&1", "Rodo os testes do núcleo.", ["const p = this.cfg.demoPricing[call.tier]"]),
+      bash("cat src/projects/manager.ts | head -330", "Leio o início de manager.ts pelo shell."),
+      bash("npx tsx --test test/banco.test.ts 2>&1", "Rodo os testes do núcleo.", ["const p = this.cfg.demoPricing[call.tier]"]),
       bash("git diff --stat 2>&1 | head -5; echo fim", "Resumo da mudança."),
     ];
     out.push({ name: "codebase", title: "Feature em base existente: explorar o núcleo do Armes e editar (≈20 passos)", workspace: dir, task: "adicionar contagem de tokens de cache lidos ao Usage do núcleo", steps,

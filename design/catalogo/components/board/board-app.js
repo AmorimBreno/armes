@@ -2452,7 +2452,7 @@
       const ex = findTile(d.id); if (ex) return ex.it;
       dismissed.delete(d.id);
       let snap = null; try { snap = clone({ id: d.id, title: d.title, kind: d.kind, data: d.data }); } catch (err) { snap = { id: d.id, title: d.title, kind: d.kind }; }
-      const it = newItem('diagram', { diagramId: d.id, title: d.title || 'Diagrama', kind: d.kind, benchId: d.benchId, diagram: snap }, { rot: 0 });
+      const it = newItem('diagram', { diagramId: d.id, title: d.title || 'Diagrama', kind: d.kind, diagram: snap }, { rot: 0 });
       R.items.push(it); R.mount(it, { drop: !o.quiet });
       changed(); schedMap();
       if (!o.quiet) say('diagrama na tela: ' + (d.title || d.id), 'mock');
@@ -2463,7 +2463,7 @@
       o = o || {};
       if (dead || !a || !a.id) return null;
       const ex = findTile('art:' + a.id); if (ex) return ex.it;
-      const ref = { id: a.id, projectId: a.projectId || projectId, titulo: a.titulo || 'Artefato', versao: +a.versao || 0, benchId: a.benchId || null };
+      const ref = { id: a.id, projectId: a.projectId || projectId, titulo: a.titulo || 'Artefato', versao: +a.versao || 0 };
       const it = newItem('diagram', { diagramId: 'art:' + a.id, title: ref.titulo, artefato: ref }, { rot: 0 });
       R.items.push(it); R.mount(it, { drop: !o.quiet });
       changed(); schedMap();
@@ -2542,7 +2542,7 @@
       R.setView(b.pan.x, b.pan.y, b.z);
     }
     if (AD && projectId && !isDraft) {
-      offs.push(AD.on('diagram', (e) => { if (e && e.projectId === projectId && e.diagram) { const t = addDiagramTile(Object.assign({ benchId: e.benchId }, e.diagram)); if (t) focusDiagram(e.diagram.id); } }));
+      offs.push(AD.on('diagram', (e) => { if (e && e.projectId === projectId && e.diagram) { const t = addDiagramTile(e.diagram); if (t) focusDiagram(e.diagram.id); } }));
       offs.push(AD.on('open-diagram', (e) => { if (e && e.projectId === projectId) focusDiagram(e.diagramId); }));
       /* artefato HTML novo vira peça (prévia ao vivo); versão nova recarrega a prévia da peça que já existe */
       offs.push(AD.on('artefato', (e) => {

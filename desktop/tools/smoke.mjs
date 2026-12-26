@@ -93,7 +93,7 @@ try {
   await app.shot("home"); await check("home");
   const first = await app.page.evaluate(() => document.querySelector(".folder__select")?.getAttribute("href"));
   console.log("  primeiro projeto:", first);
-  for (const [name, hash] of soArtefatos ? [] : [["novo", "#/new"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["cfg-ferramentas", "#/settings/ferramentas"], ["cfg-tecnicas", "#/settings/tecnicas"], ["chat", first || `#/p/${ARMES_ID}/chat`], ["whiteboard", (first || `#/p/${ARMES_ID}/chat`).replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
+  for (const [name, hash] of soArtefatos ? [] : [["novo", "#/new"], ["configuracoes", "#/settings"], ["cfg-modelos", "#/settings/modelos"], ["cfg-skills", "#/settings/skills"], ["chat", first || `#/p/${ARMES_ID}/chat`], ["whiteboard", (first || `#/p/${ARMES_ID}/chat`).replace("/chat", "/board")], ["rascunho", "#/rascunho"], ["rota-invalida", "#/xyz"]]) {
     await app.go(hash); await sleep(400); await app.settle(400);
     await app.shot(name); await check(name);
     if (name !== "rota-invalida") await globalBtn(name);
@@ -103,7 +103,6 @@ try {
     const ok = (c, msg) => { console.log(`  ${c ? "ok" : "!!"} global: ${msg}`); if (!c) bad++; };
     await app.go(first || `#/p/${ARMES_ID}/chat`); await sleep(400); await app.settle(300);
     await app.page.evaluate(() => document.querySelector('[data-open="summary"]').click()); await sleep(400);
-    ok(await app.page.evaluate(() => !!document.querySelector("[data-addb]")), "botão Adicionar bancada no Resumo");
     ok(await app.page.evaluate(() => /Chefe do projeto/.test(document.querySelector(".gchat [data-gc-role]")?.textContent || "")), "chat do projeto rotulado Chefe do projeto");
     await abaDaBarra("chat"); await app.page.click("[data-global-btn]"); await sleep(450);
     ok(await app.page.evaluate(() => document.getElementById("gp")?.classList.contains("is-open") && document.activeElement?.id === "gp-in"), "painel abre e foca a mensagem");
@@ -122,24 +121,24 @@ try {
     ok(await app.page.evaluate(() => document.getElementById("gp").classList.contains("is-open")), "atalho G abre");
     await app.page.keyboard.press("Escape"); await sleep(350);
   }
-  /* artefato HTML (docs/ARTEFATOS.md): o chefe (demo) apresenta o bloco que mandamos; ele abre numa aba, num iframe do protocolo
+  /* artefato HTML (docs/ARTEFATOS.md): uma página da pasta do projeto abre pelo caminho, numa aba, num iframe do protocolo
      armes-artefato:// com sandbox sem allow-same-origin. Prova de isolamento: o script roda, mas a origem é opaca ("null"), não alcança
      a página do app (parent.document), não tem localStorage e a CSP do protocolo bloqueia a rede (fetch externo + securitypolicyviolation). */
   {
     const ok = (c, msg) => { console.log(`  ${c ? "ok" : "!!"} artefato: ${msg}`); if (!c) bad++; };
     await app.go(first || `#/p/${ARMES_ID}/chat`); await sleep(400); await app.settle(300);
     ok(await app.page.evaluate(() => !!(window.ArtefatoEmbed && window.ArtefatoEmbed.available)), "protocolo armes-artefato disponível na ponte");
-    const probe = "```artefato Teste de isolamento\n<!doctype html><html><body><h1>Isolamento</h1><script>" +
+    const probe = "<!doctype html><html><head><title>Teste de isolamento</title></head><body><h1>Isolamento</h1><script>" +
       "var r={script:true,origin:String(self.origin)};" +
       "try{r.parent=!!parent.document.body}catch(e){r.parent=false}" +
       "try{localStorage.setItem('x','1');r.storage=true}catch(e){r.storage=false}" +
       "r.csp=[];document.addEventListener('securitypolicyviolation',function(e){r.csp.push(e.effectiveDirective||e.violatedDirective)});" +
       "r.fetch='pendente';fetch('https://example.com/').then(function(){r.fetch='passou'},function(){r.fetch='bloqueado'});" +
-      "window.__iso=r;</script></body></html>\n```";
-    await app.page.evaluate((t) => { const i = document.querySelector(".gchat [data-input]"); i.value = t; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); }, probe);
-    await app.page.keyboard.press("Enter");
-    await app.page.waitForFunction(() => document.querySelector(".gchat [data-afe-card]") && document.querySelector('iframe.afe__frame[src^="armes-artefato:"]'), { timeout: 15000 }).catch(() => {});
-    ok(await app.page.evaluate(() => !!document.querySelector(".gchat [data-afe-card]")), "cartão Ver artefato no chat do chefe");
+      "window.__iso=r;</script></body></html>";
+    const pasta = join(app.userData, "projetos", "armes", "artefatos", "isolamento");
+    mkdirSync(pasta, { recursive: true }); writeFileSync(join(pasta, "index.html"), probe);
+    ok((await app.page.evaluate((id) => window.AppData.core.abrirArquivo(id, "artefatos/isolamento/index.html"), ARMES_ID)) === "", "a página abre pelo caminho");
+    await app.page.waitForFunction(() => document.querySelector('iframe.afe__frame[src^="armes-artefato:"]'), { timeout: 15000 }).catch(() => {});
     const attrs = await app.page.evaluate(() => { const f = document.querySelector('iframe.afe__frame[src^="armes-artefato:"]'); return f ? { sandbox: f.getAttribute("sandbox"), src: f.src } : null; });
     ok(attrs && attrs.sandbox === "allow-scripts", `iframe na aba com sandbox="allow-scripts" (${attrs ? attrs.src : "não achei"})`);
     let fr = null;
@@ -164,7 +163,7 @@ try {
      Os cliques são por script: com ARMES_OFFSCREEN=1 o mouse do CDP não chega a quadro de outro processo. */
   {
     const ok = (c, msg) => { console.log(`  ${c ? "ok" : "!!"} páginas: ${msg}`); if (!c) bad++; };
-    const pid = await app.page.evaluate(async () => (await window.AppData.create({ name: "Paginas do designer", kind: "web", benches: [] })).id);
+    const pid = await app.page.evaluate(async () => (await window.AppData.create({ name: "Paginas do designer", kind: "web" })).id);
     const art = join(app.userData, "projetos", "paginas-do-designer", "artefatos");
     for (const d of ["direcoes", "fontes"]) mkdirSync(join(art, d), { recursive: true });
     copyFileSync(join(DESKTOP, "fonts", "files", "instrument-sans-latin-700-normal.woff2"), join(art, "fontes", "prova.woff2"));
@@ -220,7 +219,7 @@ try {
     try {
       await fetch(`http://127.0.0.1:${srv.address().port}/controle`); const c = createSocket("udp4"); c.send("x", udp.address().port, "127.0.0.1"); await once(udp, "message"); c.close();
       ok(chegou.length === 1 && pacotes === 1, "controle: o servidor conta pedido e pacote"); chegou.length = 0; pacotes = 0; ligacoes = 0;
-      const pid = await app.page.evaluate(async () => (await window.AppData.create({ name: "Pagina hostil", kind: "web", benches: [] })).id);
+      const pid = await app.page.evaluate(async () => (await window.AppData.create({ name: "Pagina hostil", kind: "web" })).id);
       const dir = join(app.userData, "projetos", "pagina-hostil", "artefatos", "hostil"); mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "ataque.js"), `addEventListener("load",function(){(${atacar})(${srv.address().port},${udp.address().port},${tcp.address().port})})`);
       writeFileSync(join(dir, "a.html"), '<!doctype html><title>Dentro</title><body><p>dentro</p><script src="ataque.js"></script>');

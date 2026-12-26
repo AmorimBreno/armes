@@ -7,15 +7,13 @@ import { Conversa, ESFORCOS, pedidoDaPessoa, type EscolhaModelo, type Esforco } 
 import { carregarEspecialistas, grupoPadrao } from "../conversa/especialistas.js";
 import { lerPagina } from "../conversa/ferramentas/web.js";
 import { AprovacoesMcp, carregarCatalogoMcp, McpProjeto, type ServidorDoCatalogo } from "../conversa/mcp.js";
-import { lerNivel, NIVEIS_PRONTOS, FALTA_NO_NIVEL, nivelAcima, niveisParaTela, TABELA_NIVEIS } from "../conversa/niveis.js";
+import { NIVEIS_PRONTOS, FALTA_NO_NIVEL, nivelAcima, niveisParaTela, TABELA_NIVEIS } from "../conversa/niveis.js";
 import { hostDoProjeto } from "../conversa/projeto.js";
 import type { RegistroConversa } from "../conversa/registro.js";
 import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type CapacidadesWeb, type CartaoMcp, type EstadoTrabalho, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
 import { acoesPossiveis } from "../conversa/trabalho.js";
-import { limitesDoChat } from "../core/config.js";
 import type { ContaDoMes } from "../core/conta-mes.js";
 import type { Llm } from "../core/llm.js";
-import type { ExtraTool } from "../core/session.js";
 import type { ArmesConfig, PermissionMode } from "../core/types.js";
 import { buscarNaWeb } from "../providers/busca-openrouter.js";
 import { STATUS_CONVERSA, type Medicao } from "../tecnicas/metricas.js";
@@ -34,7 +32,7 @@ export interface BuscaDoChat {
 }
 
 /**
- * O que o ProjectManager faz pelo chat simples (projetos em modo `conversa`, src/conversa): uma `Conversa` por projeto,
+ * O que o ProjectManager faz pelo chat simples (src/conversa): uma `Conversa` por projeto,
  * o envio, a resposta aos cartões, a árvore das delegações e as medições. O gerenciador fica com os métodos públicos, que
  * só repassam para cá, e entrega o que é dele por `PortasConversa` (assim este arquivo não importa a classe dele).
  */
@@ -52,7 +50,8 @@ export interface PortasConversa {
   /** ausente = sem web_buscar */
   busca?: BuscaDoChat;
   snapshot: SnapshotOps;
-  bancadasDir: string;
+  /** skills do ECC (`skills-ecc/` do Armes); ausente = sem elas */
+  eccDir?: string;
   ajustes?: Ajustes;
   audit?: AuditLog;
   askTimeoutMs?: number;
@@ -66,9 +65,6 @@ export interface PortasConversa {
   projeto(pid: string): ProjectRow;
   pasta(r: ProjectRow): string;
   garantirGitignore(dir: string): void;
-  ferramentasMcp(pid: string, dir: string, ids?: string[]): ExtraTool[];
-  /** há uma restauração de snapshot em andamento no projeto? */
-  restaurando(pid: string): boolean;
   salvarMensagem(pid: string, m: ProjectMessage): void;
   fecharPergunta(pid: string, mid: string, escolha: string, nota?: string, texto?: string): void;
   emitir(pid: string, payload: Record<string, unknown> & { type: string }, persistir?: boolean): void;
@@ -180,7 +176,7 @@ export class ConversasDoProjeto {
     if (this.esperaAlgo(pid)) this.conversa(pid);
   }
 
-  /** Chat simples do projeto (modo `conversa`, src/conversa): uma instância por projeto, criada no primeiro uso. */
+  /** Chat simples do projeto (src/conversa): uma instância por projeto, criada no primeiro uso. */
   conversa(pid: string): Conversa {
     const pronta = this.conversas.get(pid);
     if (pronta) return pronta;
@@ -195,11 +191,7 @@ export class ConversasDoProjeto {
         tipo: () => row().kind,
         nomeChefe: () => nomeDoChefe(row().name),
         modoPermissao: () => this.modoDe(row()),
-        nivel: () => {
-          const { nivel, verificacao } = row();
-          // os dois dizem o mesmo (rota antiga grava os dois): vai o nome antigo, que é o que as conferências de hoje comparam
-          return nivel && nivel !== lerNivel(verificacao) ? nivel : (verificacao ?? nivel ?? "medio");
-        },
+        nivel: () => row().nivel ?? "medio",
         conselho: () => row().chefe?.conselho === true,
         memoria: () => {
           const r = row();
@@ -207,14 +199,10 @@ export class ConversasDoProjeto {
           const ins = r.chefe?.instrucoes ? `Instruções do usuário para este projeto:\n${r.chefe.instrucoes}` : "";
           return [mem, ins].filter(Boolean).join("\n\n") || undefined;
         },
-        cfg: (alvo) => {
-          const base = this.p.ajustes?.cfgPara(this.p.cfg, alvo) ?? this.p.cfg;
-          return { ...base, stop: limitesDoChat(base.stop, this.p.ajustes?.limites().execucaoUsd) };
-        },
+        cfg: (alvo) => this.p.ajustes?.cfgPara(this.p.cfg, alvo) ?? this.p.cfg,
         makeLlm: (cfg) => this.p.makeLlm(cfg),
         agentesDirs: this.pastasDosAgentes(),
-        skillsDirs: [...(this.p.agentesDir ? [join(this.p.agentesDir, "skills")] : []), join(this.p.bancadasDir, "ecc", "skills"), ...(this.p.userAgentesDir ? [join(this.p.userAgentesDir, "skills")] : [])],
-        mcp: (ids) => this.p.ferramentasMcp(pid, dir(), ids),
+        skillsDirs: [...(this.p.agentesDir ? [join(this.p.agentesDir, "skills")] : []), ...(this.p.eccDir ? [join(this.p.eccDir, "skills")] : []), ...(this.p.userAgentesDir ? [join(this.p.userAgentesDir, "skills")] : [])],
         snapshot: async (label) => {
           try {
             this.p.garantirGitignore(dir());
@@ -428,7 +416,6 @@ export class ConversasDoProjeto {
       this.p.atualizar(pid);
       return { ok: true };
     }
-    if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     if (this.emFechamento.get(pid)) throw this.p.erro("o projeto está sendo fechado: tente de novo em instantes", 409);
     const mcp = this.mcp(pid);
     // o ok vale para o cartão que `mcp` abriu por último; aberto de novo agora, só segue se disser o mesmo que o usuário leu
@@ -485,7 +472,7 @@ export class ConversasDoProjeto {
             : undefined;
     const segundo = this.p.ajustes?.segundoRevisor();
     return {
-      nivel: lerNivel(r.nivel ?? r.verificacao),
+      nivel: r.nivel ?? "medio",
       niveis: niveisParaTela(segundo ? { segundoRevisor: segundo.ligado && !segundo.falta } : {}),
       especialistas: lista
         .filter((e) => !e.tipos || e.tipos.includes(r.kind))
@@ -500,7 +487,8 @@ export class ConversasDoProjeto {
   // ---------------------------------------------------------------- trabalhos
 
   private trabalhoSalvo(pid: string, tid: string): TrabalhoSalvo {
-    if (this.p.projeto(pid).modo === "conversa") this.esperaAlgo(pid);
+    this.p.projeto(pid);
+    this.esperaAlgo(pid);
     const t = this.p.trabalhos.ler(pid, tid);
     if (!t) throw this.p.erro("trabalho não encontrado", 404);
     return t;
@@ -520,7 +508,6 @@ export class ConversasDoProjeto {
     const texto = body.texto?.trim();
     if (texto && texto.length > MAX_TEXTO_DA_ACAO) throw this.p.erro(`texto longo demais (máximo ${MAX_TEXTO_DA_ACAO} caracteres)`, 413);
     const t = this.trabalhoSalvo(pid, tid);
-    if (!ACOES_SEM_MODELO.includes(acao) && this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
     if (acoesPossiveis(t, { nivelAcima: nivelAcima(t.nivel), areaSensivel: true }).some((b) => b.acao === acao && b.precisaDeSaldo)) this.p.checarGasto(this.p.projeto(pid));
     const comBotoes = this.p.projects.messages(pid).filter((m) => m.trabalho === tid && m.acoes?.length);
     const r = this.conversa(pid).agir(tid, acao, texto ? { texto } : {});
@@ -552,7 +539,7 @@ export class ConversasDoProjeto {
       if (m.ask.ref?.startsWith(PEDIDO_MCP) && m.ask.mcp) return this.responderPedido(pid, m, m.ask.mcp, escolhas[0], (marcados ?? []) as string[]);
     }
     if (m.ask.ref === "confiar-pasta") {
-      // cartão de confiança da pasta aberta: não é da conversa, vale o mesmo que no fluxo de bancadas
+      // cartão de confiança da pasta aberta: quem responde é o gerente, não a conversa
       this.p.fecharPergunta(pid, m.id, escolhas[0] ?? "");
       this.p.responderConfianca(pid, escolhas[0] ?? "");
       this.p.atualizar(pid);
@@ -563,7 +550,6 @@ export class ConversasDoProjeto {
     const doMaximo = m.ask.kind === "plano" || m.ask.kind === "ultracode";
     if ((doMaximo || conv.abreExecucao(m.ask.ref ?? m.id, m.ask.kind)) && (m.ask.kind === "question" || !NAO_GASTAM.has(escolhas[0]))) {
       exigeModelo?.();
-      if (this.p.restaurando(pid)) throw this.p.erro("restaurando um snapshot do projeto: tente de novo em instantes", 409);
       this.p.checarGasto(this.p.projeto(pid));
     }
     if (!conv.responder(m.ask.ref ?? m.id, escolhas, texto, marcados ? { marcados: marcados as string[] } : undefined)) {
@@ -600,18 +586,17 @@ export class ConversasDoProjeto {
 
   /** Árvore das delegações do chat simples (uma raiz por mensagem do usuário, os especialistas embaixo). */
   delegacoes(pid: string, limite?: unknown) {
-    const r = this.p.projeto(pid);
+    this.p.projeto(pid);
     // abrir a conversa fecha os nós que ficaram "rodando" quando o app fechou no meio
-    const conv = r.modo === "conversa" ? this.conversa(pid) : undefined;
+    const conv = this.conversa(pid);
     const n = typeof limite === "string" ? Number(limite) : typeof limite === "number" ? limite : 200;
     return {
-      modo: r.modo ?? "bancadas",
       arvore: this.comTrabalho(pid, this.p.registro.arvore(pid, Number.isFinite(n) && n > 0 ? Math.min(1000, n) : 200)),
       // tamanho do histórico do principal (o que vai em toda mensagem nova): a medição vê se delegar alivia o contexto
       historicoChars: JSON.stringify(this.p.registro.historico(pid)).length,
       // nome e papel de cada especialista, para a tela (o registro guarda só o id)
-      agentes: conv?.nomesDosEspecialistas() ?? {},
-      ...(conv ? { estado: conv.estado() } : {}),
+      agentes: conv.nomesDosEspecialistas(),
+      estado: conv.estado(),
     };
   }
 
@@ -627,9 +612,9 @@ export class ConversasDoProjeto {
     });
   }
 
-  /** Medição de um especialista sozinho (bench/conversa): só em projetos no modo conversa. */
+  /** Medição de um especialista sozinho (bench/conversa). */
   medirEspecialista(pid: string, pedido: Record<string, unknown>) {
-    if (this.p.projeto(pid).modo !== "conversa") throw this.p.erro("a medição de especialistas roda em projetos no modo conversa", 409);
+    this.p.projeto(pid);
     return this.conversa(pid).medirEspecialista(pedido);
   }
 
@@ -653,17 +638,17 @@ export class ConversasDoProjeto {
     // o turno conta o cache à parte; nas medições a entrada inclui o que veio dele
     const tokens = { tokensInput: c.input + cacheRead + cacheWrite, tokensOutput: c.output, cacheRead, cacheWrite };
     const origem = this.p.origemDoCusto(c.custoUsd, c.fonte === "provider" ? c.custoUsd : 0, c.fonte);
-    aj.registrar({ run, origem: "chat", projeto: pid, modelo: c.modelo, custo: c.custoUsd, ...origem, sucesso: true, turnos: c.turnos, status: STATUS_CONVERSA, gatilho: "chefe", tecnicas: [], ts, ...tokens });
+    aj.registrar({ run, origem: "chat", projeto: pid, modelo: c.modelo, custo: c.custoUsd, ...origem, sucesso: true, turnos: c.turnos, status: STATUS_CONVERSA, gatilho: "chefe", ts, ...tokens });
     aj.metricas.registrarAgente({ runId: run, projeto: pid, agente: c.agente, papel: c.papel, modelo: c.modelo, gatilho: "chefe", custo: c.custoUsd, custoTabela: origem.custoTabela ?? 0, turnos: c.turnos, ts, ...tokens });
   }
 
-  /** Mensagem do usuário num projeto em modo `conversa`. Quem chama (ProjectManager.send) já conferiu texto, teto e restauração. */
+  /** Mensagem do usuário num projeto. Quem chama (ProjectManager.send) já conferiu texto, teto e restauração. */
   enviar(pid: string, text: string, e: EscolhasDaMensagem, ax?: { caminhos: string[]; images: { data: string; mimeType: string }[] }) {
     // tudo conferido antes de gravar o nível: recusada, a mensagem não deixa rastro
     const row = this.p.projeto(pid);
     const escolha = this.escolhaDoChat(e.modelo, e.esforco);
     for (const k of ["soNesta", "ultracode"] as const) if (e[k] !== undefined && typeof e[k] !== "boolean") throw this.p.erro(`${k} precisa ser true ou false`);
-    const nivel = e.nivel === undefined || e.nivel === null ? undefined : this.nivelPedido(e.nivel, lerNivel(row.nivel ?? row.verificacao));
+    const nivel = e.nivel === undefined || e.nivel === null ? undefined : this.nivelPedido(e.nivel, row.nivel ?? "medio");
     const chefe = escolha?.modelo ? undefined : this.p.ajustes?.modeloDoChefe();
     if (chefe && "motivo" in chefe) throw this.p.erro(chefe.motivo, 409, "sem-modelo");
     if (nivel && !e.soNesta) {
@@ -674,7 +659,7 @@ export class ConversasDoProjeto {
     const r = this.conversa(pid).enviar(text, {
       ...(escolha ? { escolha } : {}), ...(nivel ? { nivel } : {}), ...(nivel && e.soNesta ? { soNesta: true } : {}), ...(e.ultracode ? { ultracode: true } : {}), ...(ax?.images.length ? { imagens: ax.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) } : {}), ...(ax?.caminhos.length ? { anexos: ax.caminhos } : {}) });
     // a tela não oferece a caixa nesses níveis; se o pedido chega assim mesmo, o usuário não pode achar que a lista rodou
-    if (e.ultracode && !r.resposta && !TABELA_NIVEIS[nivel ?? lerNivel(row.nivel ?? row.verificacao)].ultracode) this.aviso(pid, "“Muitos itens iguais” funciona a partir do Alto. Este pedido segue sem a lista.");
+    if (e.ultracode && !r.resposta && !TABELA_NIVEIS[nivel ?? row.nivel ?? "medio"].ultracode) this.aviso(pid, "“Muitos itens iguais” funciona a partir do Alto. Este pedido segue sem a lista.");
     this.p.atualizar(pid);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}), ...(r.resposta ? { resposta: true } : {}) };
   }
@@ -689,6 +674,11 @@ export class ConversasDoProjeto {
     }
     if (esforco !== undefined && esforco !== null && !(ESFORCOS as readonly unknown[]).includes(esforco)) throw this.p.erro(`esforço precisa ser um destes: ${ESFORCOS.join(", ")}`);
     return { ...(typeof modelo === "string" ? { modelo } : {}), ...(typeof esforco === "string" ? { esforco: esforco as Esforco } : {}) };
+  }
+
+  /** Os especialistas instalados (os do Armes e os do usuário), para o chat global. */
+  especialistas() {
+    return carregarEspecialistas(this.pastasDosAgentes()).lista.map((e) => ({ id: e.id, nome: e.nome, quandoUsar: e.quandoUsar }));
   }
 
   /** Estado do chat simples em números (ocupado, tarefas, especialistas trabalhando), para o chat global e o resumo. */

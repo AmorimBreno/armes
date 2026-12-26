@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 /**
  * Perfil unificado de execução do agente com ferramentas (fonte única da verdade da variante `v17`).
  * Centraliza os esquemas de ferramentas, o bloco `<ambiente>` e o spill de saídas grandes em `.scratch/`
- * para que o bench (`live.ts`) e a bancada do app (`tool-events.ts` / `session.ts`) compartilhem o mesmo prefixo.
+ * para que o bench (`live.ts`) e o app (`tool-events.ts`) compartilhem o mesmo prefixo.
  */
 export interface AgentProfile {
   name: string;

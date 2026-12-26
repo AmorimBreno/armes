@@ -115,7 +115,7 @@ export const NIVEIS_PRONTOS: readonly Nivel[] = NIVEIS;
 /** por que um nível ainda não pode ser escolhido (vai para a tela) */
 export const FALTA_NO_NIVEL: Partial<Record<Nivel, string>> = {};
 
-/** nomes antigos, ainda gravados em `projects.verificacao` */
+/** nomes antigos, ainda gravados em projetos e trabalhos de antes dos cinco níveis */
 const ANTIGOS = new Map<unknown, Nivel>([
   ["economica", "baixo"],
   ["equilibrada", "medio"],

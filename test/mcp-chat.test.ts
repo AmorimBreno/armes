@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { AprovacoesMcp, carregarCatalogoMcp, ferramentaPedirMcp, impressaoMcp, McpProjeto, nomeDaFerramenta, type DepsMcp, type ServidorDoCatalogo } from "../src/conversa/mcp.js";
 import type { CartaoMcp, CtxFerramenta, FerramentaMcp } from "../src/conversa/tipos.js";
-import type { ExtraTool, ExtraToolCtx } from "../src/core/session.js";
+import type { ExtraTool, ExtraToolCtx } from "../src/core/extra-tool.js";
 import type { PermissionMode } from "../src/core/types.js";
 
 /** MCP do chat (src/conversa/mcp.ts) contra o servidor de mentira: nada de rede, nada de pacote de terceiros. */

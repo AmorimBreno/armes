@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASK_TIMEOUT_MS, type AskRequest } from "../agent/permissions.js";
 import type { Workspace } from "../agent/tools.js";
-import type { PapelBancada } from "../workbench/bancada.js";
+import type { PapelAgente } from "../core/types.js";
 import type { Equipe } from "./equipe.js";
 import type { Especialista } from "./especialistas.js";
 import type { CaixaDeFerramentas } from "./ferramentas.js";
@@ -14,7 +14,7 @@ export interface Nucleo {
   equipe: Equipe;
   /** uma foto por vez */
   foto<T>(fn: () => Promise<T>): Promise<T>;
-  workspace(signal: AbortSignal, quem: { nome: string; papel?: PapelBancada }, o?: OpcoesWorkspace): Workspace;
+  workspace(signal: AbortSignal, quem: { nome: string; papel?: PapelAgente }, o?: OpcoesWorkspace): Workspace;
   caixa: CaixaDeFerramentas;
 }
 
@@ -193,7 +193,7 @@ export class Cartoes {
     this.h.mensagem({ id: c.id, from: "ai", t: c.texto, trabalho, ask: c });
   }
 
-  pedirPermissao(r: AskRequest, sig: AbortSignal, quem: { nome: string; papel?: PapelBancada }, execSignal: AbortSignal): Promise<"allow" | "deny"> {
+  pedirPermissao(r: AskRequest, sig: AbortSignal, quem: { nome: string; papel?: PapelAgente }, execSignal: AbortSignal): Promise<"allow" | "deny"> {
     const id = `perm-${r.id}`;
     const a = r.args as { path?: unknown; command?: unknown; url?: unknown };
     // o que a ferramenta usa vai inteiro, e um argumento a mais não o esconde: `path` num comando, ou `command` numa gravação

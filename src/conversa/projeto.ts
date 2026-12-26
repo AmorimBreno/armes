@@ -3,10 +3,9 @@ import type { TurnDriver } from "../agent/loop.js";
 import { isInside, type AuditLog } from "../agent/permissions.js";
 import { fauxDriver } from "../core/agent-driver.js";
 import type { Llm } from "../core/llm.js";
-import type { ExtraTool } from "../core/session.js";
-import type { ArmesConfig, PermissionMode, Role } from "../core/types.js";
-import type { PapelBancada, TipoProjeto } from "../workbench/bancada.js";
-import type { CatalogoSkills, HostConversa, NivelConversa, SpecDriver } from "./tipos.js";
+import type { ArmesConfig, PapelAgente, PermissionMode, Role } from "../core/types.js";
+import type { TipoProjeto } from "../workbench/plataformas.js";
+import type { CatalogoSkills, HostConversa, Nivel, SpecDriver } from "./tipos.js";
 import { carregarEspecialistas, type Especialista } from "./especialistas.js";
 import type { RegistroConversa } from "./registro.js";
 import { catalogoDeSkills, type OpcoesCatalogo } from "./skills.js";
@@ -26,16 +25,15 @@ export interface DepsConversa extends Repassados {
   tipo(): TipoProjeto;
   nomeChefe(): string;
   modoPermissao(): PermissionMode;
-  nivel(): NivelConversa;
+  nivel(): Nivel;
   conselho(): boolean;
   memoria(): string | undefined;
-  cfg(alvo?: { papel: PapelBancada; tier: SpecDriver["tier"]; modelo?: string }): ArmesConfig;
+  cfg(alvo?: { papel: PapelAgente; tier: SpecDriver["tier"]; modelo?: string }): ArmesConfig;
   makeLlm(cfg: ArmesConfig): Llm;
   /** pastas dos especialistas: a do Armes e a do usuário (a do usuário sobrepõe a de mesmo id) */
   agentesDirs: { dir: string; origem: "armes" | "usuario" }[];
   /** pastas de guias; as que ficam dentro de `agentesDirs` têm a origem delas, e as outras são da ECC */
   skillsDirs: string[];
-  mcp(ids?: string[]): ExtraTool[];
   snapshot(label: string): Promise<string | undefined>;
   diff(snapshot: string): Promise<string | undefined>;
   comandosDeTeste(): string[];
@@ -54,7 +52,7 @@ export interface DepsConversa extends Repassados {
   avisarErro?: (erro: string) => void;
 }
 
-const ROLE: Partial<Record<PapelBancada | "chefe", Role>> = { planejador: "planner", implementador: "implementer", revisor: "reviewer", verificador: "verifier" };
+const ROLE: Partial<Record<PapelAgente | "chefe", Role>> = { planejador: "planner", implementador: "implementer", revisor: "reviewer", verificador: "verifier" };
 
 /** Motorista do modo demo: roteiro determinístico; `demoFalha` simula um modelo que recusa o pedido (não é falha de rede). */
 export function driverDemo(spec: SpecDriver, cfg: ArmesConfig): TurnDriver {
@@ -117,7 +115,6 @@ export function hostDoProjeto(d: DepsConversa): HostConversa {
         ...(quem ? { para: quem } : {}),
       });
     },
-    mcp: d.mcp,
     snapshot: d.snapshot,
     diff: d.diff,
     comandosDeTeste: d.comandosDeTeste,

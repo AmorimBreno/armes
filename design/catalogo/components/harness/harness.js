@@ -5,7 +5,7 @@
     arrow: "arrow-up-right", plus: "plus", check: "check", back: "chevron-left", next: "chevron-right", edit: "pencil", alert: "warning",
     close: "close", exit: "close", chevron: "chevron-down", refresh: "retry", send: "send", text: "text", design: "layout", db: "database",
     api: "api", board: "server", firmware: "code", stop: "stop", layers: "layout", lock: "lock", sun: "sun", moon: "moon", web: "monitor",
-    file: "file", code: "code", cloud: "cloud", layout: "layout", database: "database", server: "server", user: "user", project: "project", bench: "bench"
+    file: "file", code: "code", cloud: "cloud", layout: "layout", database: "database", server: "server", user: "user", project: "project"
   };
   /* Ícones que o conjunto compartilhado ainda não tem: preenchidos, mesmo estilo (celular e placa). */
   const EXTRA = {
@@ -19,17 +19,6 @@
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const BENCHES = {
-    design: { id: "design", name: "Design e front-end", short: "Design", icon: "design" },
-    front: { id: "front", name: "Front-end", short: "Front-end", icon: "layout" },
-    ui: { id: "ui", name: "Interface", short: "Interface", icon: "layout" },
-    pub: { id: "pub", name: "Publicação", short: "Publicação", icon: "cloud" },
-    schem: { id: "schem", name: "Esquemático", short: "Esquemático", icon: "file" },
-    db: { id: "db", name: "Banco de dados", short: "Banco de dados", icon: "db" },
-    api: { id: "api", name: "API", short: "API", icon: "api" },
-    board: { id: "board", name: "Placa", short: "Placa", icon: "board" },
-    firmware: { id: "firmware", name: "Firmware", short: "Firmware", icon: "firmware" }
-  };
   const TYPES = { web: "Web", mobile: "Mobile", hardware: "Hardware" };
   const LIGHT_EYES = { blue: 1, ink: 1, brown: 1, violet: 1 };
 
@@ -42,7 +31,6 @@
     if (o.icon) return `<span class="st ${sm ? "st--sm" : ""} st--icon" data-st="${kind}"${live} role="img" aria-label="${esc(label)}" title="${esc(label)}">${ic}</span>`;
     return `<span class="st ${sm ? "st--sm" : ""}" data-st="${kind}"${live}>${ic}<span>${esc(label)}</span></span>`;
   }
-  const chip = (b) => `<li class="chip">${ico(BENCHES[b].icon, 14)}${BENCHES[b].short}</li>`;
 
   function blobHTML(color, o) {
     o = o || {};
@@ -68,20 +56,19 @@
     if (p.loading) return `<article class="folder folder--loading" aria-busy="true" aria-label="Carregando projeto"><div class="folder__art"><span class="sk" style="width:200px;height:170px;border-radius:var(--r-card)"></span></div><div class="folder__meta" style="width:60%;gap:12px"><span class="sk" style="width:80%;height:18px"></span><span class="sk" style="width:40%"></span></div></article>`;
     const st = p.error ? "error" : p.state;
     const pl = st === "running" ? pill("running", `Executando ${p.agents.length} ${p.agents.length === 1 ? "agente" : "agentes"}`) : pill(SK[st][0], SK[st][1]);
-    const chips = (p.benches || []).map(chip).join("");
     const cls = ["folder pa-host", p.error ? "folder--error" : "", o.force || ""].join(" ");
     return `<article class="${cls}" data-id="${p.id}">${artHTML(p, o)}
       <div class="folder__meta"><h3 class="folder__title"><a class="folder__select" href="../app/app.html#/p/${p.id}/chat" data-act="open" aria-label="Abrir projeto ${esc(p.name)}">${esc(p.name)}</a></h3>
       <p class="folder__count">${p.error ? "Contagem indisponível" : count(p.items) + " · " + TYPES[p.type]}</p>
-      ${chips ? `<ul class="folder__benches" aria-label="Bancadas ativas">${chips}</ul>` : ""}${pl}</div></article>`;
+      ${pl}</div></article>`;
   }
   function count(k) { return k === 0 ? "Nenhum item ainda" : k === 1 ? "1 item" : k + " itens"; }
 
   /* Dados de exemplo: MOCK. Aparecem sempre com o selo "mock" na página. */
   const PROJECTS = [
-    { id: "p1", name: "Diário de viagem", type: "web", items: 14, benches: ["front", "db", "api"], state: "running", agents: ["blue", "orange", "green"] },
-    { id: "p2", name: "Loja Aurora", type: "mobile", items: 9, benches: ["ui", "api", "pub"], state: "waiting", agents: [] },
-    { id: "p3", name: "Sensor de estufa", type: "hardware", items: 6, benches: ["schem", "firmware", "board"], state: "planning", agents: [] }
+    { id: "p1", name: "Diário de viagem", type: "web", items: 14, state: "running", agents: ["blue", "orange", "green"] },
+    { id: "p2", name: "Loja Aurora", type: "mobile", items: 9, state: "waiting", agents: [] },
+    { id: "p3", name: "Sensor de estufa", type: "hardware", items: 6, state: "planning", agents: [] }
   ];
 
   let tt = 0;
@@ -139,5 +126,5 @@
     }
     setTimeout(blink, 2500);
   })();
-  g.Hz = { overlay, ico, esc, blobHTML, artHTML, folderHTML, pill, chip, PROJECTS, BENCHES, TYPES, toast, birth };
+  g.Hz = { overlay, ico, esc, blobHTML, artHTML, folderHTML, pill, PROJECTS, TYPES, toast, birth };
 })(window);

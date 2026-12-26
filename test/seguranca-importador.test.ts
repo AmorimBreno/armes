@@ -15,12 +15,6 @@ import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
-  loadTecnica,
-  MAX_SKILL_LINES as REGISTRY_MAX_SKILL_LINES,
-  sanitizarSkill,
-  TecnicaRegistry,
-} from "../src/tecnicas/registry.js";
-import {
   assertNoSymlinkInside,
   MAX_SKILL_LINES,
   sanitizeEccMarkdown,
@@ -211,8 +205,8 @@ describe("SEG-01: varredura de segurança para conteúdo importado", () => {
     );
   });
 
-  it("os 10 cartões reais de bancadas/ecc/skills/ passam limpos na varredura, no limite único e no verifyEccManifest", () => {
-    const eccDir = resolve("bancadas/ecc");
+  it("os 10 cartões reais de skills-ecc/skills/ passam limpos na varredura, no limite único e no verifyEccManifest", () => {
+    const eccDir = resolve("skills-ecc");
     const skillsDir = join(eccDir, "skills");
     const files = readdirSync(skillsDir)
       .filter((f) => f.endsWith(".md"))
@@ -233,94 +227,6 @@ describe("SEG-01: varredura de segurança para conteúdo importado", () => {
     assert.deepEqual(verify.errors, []);
     assert.equal(verify.ok, true);
     assert.equal(verify.items, 10);
-  });
-});
-
-describe("INC-60 + SEG-01: registry.ts aceita architect do usuário e recusa excesso de linhas", () => {
-  it("aceita skill do usuário chamada architect com arquivo architect.md", () => {
-    const userDir = tmp("armes-user-arch-");
-    const archDir = join(userDir, "architect");
-    mkdirSync(archDir, { recursive: true });
-    writeFileSync(
-      join(archDir, "tecnica.yaml"),
-      "id: architect\ntipo: skill\nversao: 1\nnome: Arquiteto do Projeto\ndescricao: Regras próprias de arquitetura.\narquivo: architect.md\n",
-    );
-    writeFileSync(
-      join(archDir, "architect.md"),
-      "# Arquitetura do Usuário\n\n## Faça\n- Prefira monólito modular.\n\n## Evite\n- Acoplamento circular.",
-    );
-
-    const loaded = loadTecnica(archDir, "usuario");
-    assert.deepEqual(loaded.issues, []);
-    assert.equal(loaded.tecnica?.id, "architect");
-    assert.equal(loaded.tecnica?.origem, "usuario");
-    assert.equal(loaded.tecnica?.dados.arquivo, "architect.md");
-
-    const reg = new TecnicaRegistry({
-      fontes: [{ dir: userDir, origem: "usuario" }],
-    });
-    assert.deepEqual(reg.issues(), []);
-    assert.equal(reg.get("architect")?.origem, "usuario");
-
-    // Também funciona via criarTecnica e criarSkill
-    const userDir2 = tmp("armes-user-arch2-");
-    const reg2 = new TecnicaRegistry({
-      fontes: [{ dir: userDir2, origem: "usuario" }],
-    });
-    const createdByHelper = reg2.criarSkill({
-      id: "architect",
-      nome: "Architect",
-      descricao: "Skill architect criada pela UI.",
-      conteudo: "# Architect\nMódulos limpos.",
-    });
-    assert.equal(createdByHelper.id, "architect");
-    const createdWithFile = reg2.criarTecnica(
-      {
-        id: "minha-arq",
-        tipo: "skill",
-        versao: 1,
-        nome: "Minha Arq",
-        descricao: "Usa architect.md",
-        arquivo: "architect.md",
-      },
-      { "architect.md": "# Minha Arquitetura\nRegras locais." },
-    );
-    assert.equal(createdWithFile.id, "minha-arq");
-  });
-
-  it("sanitizarSkill aceita architect.md para usuário, mas bloqueia quando origem é ecc", () => {
-    const ok = sanitizarSkill("architect.md", "# Regras\nMódulos simples.");
-    assert.match(ok.clean, /Regras/);
-    assert.throws(
-      () => sanitizarSkill("architect.md", "# Regras", { origem: "ecc" }),
-      /Artefato ECC bloqueado/,
-    );
-  });
-
-  it("recusa skill do usuário que ultrapassa MAX_SKILL_LINES sem cortar silenciosamente", () => {
-    const big = Array.from(
-      { length: REGISTRY_MAX_SKILL_LINES + 5 },
-      (_, i) => (i === REGISTRY_MAX_SKILL_LINES + 4 ? "## Evite" : `regra ${i + 1}`),
-    ).join("\n");
-
-    assert.throws(
-      () => sanitizarSkill("SKILL.md", big),
-      new RegExp(`Excesso de linhas.*${REGISTRY_MAX_SKILL_LINES + 5}.*${REGISTRY_MAX_SKILL_LINES}`),
-    );
-
-    const userDir = tmp("armes-user-big-");
-    const reg = new TecnicaRegistry({ fontes: [{ dir: userDir, origem: "usuario" }] });
-    assert.throws(
-      () =>
-        reg.criarSkill({
-          id: "muito-grande",
-          nome: "Grande",
-          descricao: "Passa do limite",
-          conteudo: big,
-        }),
-      /Excesso de linhas/,
-    );
-    assert.equal(reg.get("muito-grande"), undefined);
   });
 });
 
@@ -367,7 +273,7 @@ describe("SEG-01: scripts/import-ecc.mjs (--sync-manifest, --import e symlinks)"
     assert.equal(cliClean.status, 0, cliClean.stderr);
   });
 
-  it("--sync-manifest no bancadas/ecc real passa sem gravar nada", () => {
+  it("--sync-manifest no skills-ecc real passa sem gravar nada", () => {
     const cli = runImporter(["--sync-manifest"]);
     assert.equal(cli.status, 0, cli.stderr);
     assert.match(cli.stdout, /OK: manifest\.json e 10 cartões MIT estão sincronizados/);

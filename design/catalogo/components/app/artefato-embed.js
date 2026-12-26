@@ -7,7 +7,7 @@
    API:
      ArtefatoEmbed.available                     -> true no app de desktop (protocolo registrado)
      ArtefatoEmbed.mount(el, ref, { interactive, fit, versao }) -> { el, frame, destroy(), setVersion(v) }
-       ref = { id, projectId ('$global' = chat global), titulo, versao, benchId? }
+       ref = { id, projectId ('$global' = chat global), titulo, versao }
        interactive:false = prévia silenciosa (miniatura em escala, sem ponteiro nem foco, só carrega quando aparece na tela)
        interactive:true  = a página de verdade; fit:true ocupa o contêiner, fit:false cresce com a altura do conteúdo
      ArtefatoEmbed.modal(ref, { onClose })       -> { close(), el }   modal com foco preso, Esc, Exportar, Copiar, Versões, Abrir no navegador
@@ -32,7 +32,7 @@
   const PREVIEW_W = 1024;   /* largura virtual da prévia (a página é desenhada nessa largura e reduzida) */
   const DUR = 300;
 
-  const norm = (r) => (r && typeof r === "object" ? { id: String(r.id || ""), projectId: String(r.projectId || ""), titulo: String(r.titulo || "Artefato"), versao: +r.versao || 0, benchId: r.benchId || null } : { id: "", projectId: "", titulo: "Artefato", versao: 0 });
+  const norm = (r) => (r && typeof r === "object" ? { id: String(r.id || ""), projectId: String(r.projectId || ""), titulo: String(r.titulo || "Artefato"), versao: +r.versao || 0 } : { id: "", projectId: "", titulo: "Artefato", versao: 0 });
   const hostOf = (r) => (r.projectId === GLOBAL ? "global" : r.projectId) + "." + r.id;
   const okRef = (r) => ID.test(r.id) && (r.projectId === GLOBAL || /^[a-z0-9][a-z0-9-]{0,63}$/.test(r.projectId));
   const src = (r, v) => "armes-artefato://" + hostOf(r) + "/" + (v ? "?v=" + v : "");
@@ -227,7 +227,7 @@
     el.querySelector("h2").textContent = r.titulo;
     const vEl = el.querySelector("[data-v]"), bodyEl = el.querySelector(".afe-pbody");
     let shown = 0, dead = false;
-    const paintV = () => { vEl.textContent = "Artefato · versão " + (shown || versionOf(r) || "atual") + (r.benchId && AD && AD.get && AD.get(r.projectId) ? (() => { const b = (AD.get(r.projectId).benches || []).find((x) => x.id === r.benchId); return b ? " · " + b.name : ""; })() : ""); };
+    const paintV = () => { vEl.textContent = "Artefato · versão " + (shown || versionOf(r) || "atual"); };
     const inst = mount(bodyEl, r, { interactive: true, fit: true });
     const setV = (v) => { shown = v; paintV(); inst.setVersion(v); };
     paintV();
@@ -244,7 +244,7 @@
   function cardHtml(ref, o) {
     const r = norm(ref), pv = !!(o && o.preview);
     if (o && o.rich) return richHtml(r);
-    return '<div class="afe-card" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + (r.benchId ? ' data-b="' + esc(r.benchId) + '"' : "") + ">" +
+    return '<div class="afe-card" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + ">" +
       '<button type="button" class="afe-card__open" data-afe-open aria-label="Ver artefato: ' + esc(r.titulo) + '"><span class="afe-card__ico" aria-hidden="true">' + ico("monitor", 20) + '</span><span class="afe-card__t"><strong title="' + esc(r.titulo) + '">' + esc(r.titulo) + "</strong><span>Artefato · versão " + r.versao + '</span></span><span class="afe-card__go">Ver artefato ' + ico("arrow-up-right", 14) + "</span></button>" +
       (pv ? '<button type="button" class="afe-card__pvb" data-afe-pv aria-expanded="false">' + ico("eye", 14) + "<span>Mostrar prévia</span></button><div class=\"afe-card__pv\" hidden></div>" : "") + "</div>";
   }
@@ -252,7 +252,7 @@
   const urlOf = (r) => "armes-artefato://" + hostOf(r) + "/";
   function richHtml(r) {
     const shot = available ? "" : '<span class="afe-card__ph">' + ico("monitor", 28) + "<span>A prévia aparece no app de desktop</span></span>";
-    return '<div class="afe-card afe-card--rich" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + (r.benchId ? ' data-b="' + esc(r.benchId) + '"' : "") + ">" +
+    return '<div class="afe-card afe-card--rich" data-afe-card data-proj="' + esc(r.projectId) + '" data-id="' + esc(r.id) + '" data-v="' + r.versao + '" data-t="' + esc(r.titulo) + '"' + ">" +
       '<button type="button" class="afe-card__shot" data-afe-open tabindex="-1" aria-hidden="true"><span class="afe-card__shotin" data-afe-shot>' + shot + "</span></button>" +
       '<div class="afe-card__bar"><span class="afe-card__t"><strong title="' + esc(r.titulo) + '">' + esc(r.titulo) + '</strong><span class="afe-card__url" title="' + esc(urlOf(r)) + '">' + esc(urlOf(r)) + " · versão " + r.versao + "</span></span>" +
       '<button type="button" class="afe-card__abrir" data-afe-open aria-label="Abrir o artefato ' + esc(r.titulo) + '">Abrir</button></div></div>';   // versões, exportar e copiar ficam no painel que o Abrir mostra
@@ -266,7 +266,7 @@
     box._afe = inst;
     return inst;
   }
-  const refOfCard = (c) => ({ id: c.dataset.id, projectId: c.dataset.proj, titulo: c.dataset.t, versao: +c.dataset.v || 0, benchId: c.dataset.b || null });
+  const refOfCard = (c) => ({ id: c.dataset.id, projectId: c.dataset.proj, titulo: c.dataset.t, versao: +c.dataset.v || 0 });
   /* abrir: a visão do projeto abre a aba (marca handled); sem quem trate (chat global, whiteboard), abre o modal */
   function open(ref) {
     const r = norm(ref);

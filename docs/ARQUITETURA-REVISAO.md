@@ -1,5 +1,7 @@
 # Revisão crítica: arquitetura, resultados e avaliação do Armes
 
+> **Histórico (26/12/2026).** O fluxo de bancadas, o Commander e o grafo de workflows saíram do app (etapa E7). O que este documento diz deles não vale mais; o chat atual está em [API.md](API.md) e [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md).
+
 > **Nota (superado):** registro histórico de 2026-12-07 (na antiga branch `base-harness`; o branch ativo confirmado pelo dono é `main`, decisão D1). Recomendações deste documento medidas como negativas ou sem ganho no bench — como verificador independente genérico no fim (v19 dobrou o custo sem discriminar), juiz só textual (58% de falsos rejeites), poda de histórico (+28% a +45% de custo), mostrar orçamento a cada turno (v10: 2,8× o custo) e classificador prévio de dificuldade (AUC 0,50) — foram superadas pelas medições atuais e por [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](PLANO-FLUXO-DESENVOLVIMENTO.md).
 
 Data: 2026-12-07. Análise somente leitura; este é o único arquivo escrito. Dados até o commit `a2156e7` da `base-harness` e `6b5bd91` da `base-harness-cmp` (essa branch só existe no PC). A bateria da comparação justa que está rodando agora não entrou.

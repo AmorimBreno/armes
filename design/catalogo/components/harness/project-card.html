@@ -31,7 +31,7 @@
 
   <p class="spec__eyebrow">Harness · projeto</p>
   <h1>Cartão de projeto</h1>
-  <p class="spec__lead">Cada projeto aparece como o que ele é: um celular, um site ou uma placa. Embaixo ficam o nome, a contagem, as bancadas e o estado.</p>
+  <p class="spec__lead">Cada projeto aparece como o que ele é: um celular, um site ou uma placa. Embaixo ficam o nome, a contagem e o estado.</p>
 
   <section class="spec__section">
     <h2>Interativo</h2>
@@ -46,7 +46,7 @@
     </div>
     <div class="scene" id="scene">
       <div class="scene__top">
-        <a class="fpill" style="background:var(--ink);color:var(--ink-inverse)" href="new-project.html" data-fire="create"><span id="ico-plus"></span> Criar novo projeto</a>
+        <a class="fpill" style="background:var(--ink);color:var(--ink-inverse)" href="../app/app.html#/new" data-fire="create"><span id="ico-plus"></span> Criar novo projeto</a>
         <div class="pillbar"><span class="is-on"><strong>Projetos</strong></span><span id="count">3 projetos</span><span class="tag tag--mock">mock</span></div>
         <button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="Alternar tema" id="ico-sun"></button>
       </div>
@@ -66,7 +66,7 @@
       <li>Hover e foco (em qualquer parte do cartão): a ilustração sobe 7 px e a sombra de chão encolhe; o acento sobe de 26% para 44%. 300 ms, <code>--ease-out</code>, sem overshoot.</li>
       <li>Celular: o conteúdo da tela rola 78 px (300 ms). Site: cabeçalho, herói e colunas, antes desalinhados, se organizam (300 ms). Placa: as 8 trilhas e os terminais acendem em sequência (55 ms entre cada), uma vez, e permanecem acesas enquanto durar o hover. Nada pulsa em laço.</li>
       <li>Clique: o cartão inteiro é um link para a tela do projeto, sem resumo nem confirmação no meio. No hover o título vira pílula preta (200 ms). Foco por teclado: anel de 2 px ao redor de todo o cartão.</li>
-      <li>Alinhamento: celular, site e placa usam a mesma escala e ficam sobre a mesma linha de base, numa caixa de arte de altura fixa. Os títulos começam na mesma altura em todos os cartões, mesmo com quantidades diferentes de bancadas.</li>
+      <li>Alinhamento: celular, site e placa usam a mesma escala e ficam sobre a mesma linha de base, numa caixa de arte de altura fixa. Os títulos começam na mesma altura em todos os cartões.</li>
       <li>Carregando: o esqueleto pulsa a opacidade (1,4 s) enquanto durar a leitura. Com <code>prefers-reduced-motion</code>, tudo é instantâneo e o esqueleto fica parado.</li>
       <li>Sem mola: este componente não é gesto-assinatura. As ilustrações vêm de <code>project-art.js</code> (veja <a href="project-types.html">project-types.html</a>).</li>
     </ul>
@@ -89,7 +89,7 @@
       <dt>Alternar tema (botão circular) <span class="tag tag--mock">mock</span></dt>
       <dd>Preferência local <code>armes-theme</code>; não toca o núcleo.</dd>
       <dt>Criar novo projeto <span class="tag tag--prop">proposto</span></dt>
-      <dd>Abre o fluxo em <code>new-project.html</code>, que envia <code>POST /api/projects</code>.</dd>
+      <dd>Abre o fluxo em <code>app/app.html#/new</code>, que envia <code>POST /api/projects</code>.</dd>
       <dt>Tentar de novo <span class="tag tag--prop">proposto</span></dt>
       <dd><code>GET /api/projects</code> outra vez.</dd>
       <dt>Controles "Com projetos / Carregando / Vazio" <span class="tag tag--mock">mock</span></dt>
@@ -113,7 +113,7 @@
     return `<div class="invite"><div class="invite__arts">${["mobile", "web", "hardware"].map((t) => A.svg(t, { height: 150 })).join("")}</div>
       <h3>Seu primeiro projeto começa aqui</h3>
       <p>Um projeto reúne a conversa, o quadro e os agentes de um mesmo trabalho. Escolha um tipo e o chat global faz as perguntas.</p>
-      <a class="btn btn--primary" href="new-project.html">${ico("plus", 18)} Criar novo projeto</a></div>`;
+      <a class="btn btn--primary" href="../app/app.html#/new">${ico("plus", 18)} Criar novo projeto</a></div>`;
   }
   function render() {
     const g = $("#grid");
@@ -144,10 +144,10 @@
     ["Foco por teclado (preso)", P[0], { force: "is-focus" }],
     ["Executando 3 agentes", P[0], {}],
     ["Aguardando você", P[1], {}],
-    ["Sem itens", { id: "n1", name: "Painel interno", type: "web", items: 0, benches: [], state: "planning", agents: [] }, {}],
-    ["Mobile com 1 agente", { id: "n2", name: "Agenda de treinos", type: "mobile", items: 3, benches: ["design"], state: "running", agents: ["green"] }, {}],
-    ["Título longo", { id: "n3", name: "Plataforma de reservas para clínicas de bairro", type: "web", items: 21, benches: ["design", "db", "api"], state: "waiting", agents: [] }, {}],
-    ["Erro ao ler", { id: "n4", name: "Loja Aurora", type: "mobile", items: 0, benches: [], state: "planning", agents: [], error: true }, {}],
+    ["Sem itens", { id: "n1", name: "Painel interno", type: "web", items: 0, state: "planning", agents: [] }, {}],
+    ["Mobile com 1 agente", { id: "n2", name: "Agenda de treinos", type: "mobile", items: 3, state: "running", agents: ["green"] }, {}],
+    ["Título longo", { id: "n3", name: "Plataforma de reservas para clínicas de bairro", type: "web", items: 21, state: "waiting", agents: [] }, {}],
+    ["Erro ao ler", { id: "n4", name: "Loja Aurora", type: "mobile", items: 0, state: "planning", agents: [], error: true }, {}],
     ["Carregando", { loading: true }, {}]
   ];
   $("#states").innerHTML = S.map(([l, p, o]) => `<div class="state"><div>${folderHTML(p, o)}</div><span class="state__label">${l}</span></div>`).join("");

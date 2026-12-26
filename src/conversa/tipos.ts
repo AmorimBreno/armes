@@ -4,10 +4,9 @@ import type { ToolOutput, TurnDriver } from "../agent/loop.js";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Workspace } from "../agent/tools.js";
 import type { ContaDoMes, PrecoPorMilhao } from "../core/conta-mes.js";
-import type { ExtraTool } from "../core/session.js";
-import type { PermissionMode, Tier } from "../core/types.js";
+import type { ExtraTool } from "../core/extra-tool.js";
+import type { PapelAgente, PermissionMode, Tier } from "../core/types.js";
 import type { CostSource } from "../providers/types.js";
-import type { PapelBancada } from "../workbench/bancada.js";
 import type { roteiroPrincipal } from "./demo.js";
 import type { ComandoRodado, EstadoEntrega } from "./entrega.js";
 import type { Especialista } from "./especialistas.js";
@@ -23,9 +22,6 @@ import type { RegistroConversa } from "./registro.js";
 
 export const NIVEIS = ["baixo", "medio", "alto", "extra", "maximo"] as const;
 export type Nivel = (typeof NIVEIS)[number];
-/** nomes antigos, ainda gravados em `projects.verificacao` e usados pelas bancadas */
-export type NivelAntigo = "economica" | "equilibrada" | "forte";
-export type NivelConversa = Nivel | NivelAntigo;
 
 /** o que um especialista faz; cada nível libera alguns grupos para o Chefe chamar sozinho */
 export const GRUPOS = ["ler", "construir", "revisar", "planejar"] as const;
@@ -64,7 +60,7 @@ export interface NivelNaTela extends RegrasDoNivel {
 export interface SpecDriver {
   /** nome que aparece no registro (principal ou id do especialista) */
   agente: string;
-  papel: PapelBancada | "chefe";
+  papel: PapelAgente | "chefe";
   tier: Tier;
   /** modelo explícito (`fornecedor/modelo`), quando o especialista fixa um ou o usuário escolhe um no chat */
   modelo?: string;
@@ -575,7 +571,7 @@ export interface CartaoConversa {
 /** O especialista que fala numa mensagem: a tela mostra o nome e o rosto do papel dele. */
 export interface AutorConversa {
   nome: string;
-  papel: PapelBancada;
+  papel: PapelAgente;
 }
 
 /** Botão de uma mensagem. `precisaDeSaldo`: a tela mostra desligado enquanto o mês estiver no limite. */
@@ -615,7 +611,7 @@ export interface HostConversa {
   dir(): string;
   nomeChefe(): string;
   modoPermissao(): PermissionMode;
-  nivel(): NivelConversa;
+  nivel(): Nivel;
   /** revisão em conselho no nível Forte ([MEDIR]) */
   conselho(): boolean;
   memoria(): string | undefined;
@@ -623,7 +619,6 @@ export interface HostConversa {
   especialistas(): Especialista[];
   /** índice de um agente: id do especialista ou "chefe"; ausente = tudo */
   skills(para?: string): CatalogoSkills;
-  mcp(ids?: string[]): ExtraTool[];
   snapshot(label: string): Promise<string | undefined>;
   diff(snapshot: string): Promise<string | undefined>;
   comandosDeTeste(): string[];
@@ -683,7 +678,7 @@ export interface AgenteAtivo {
   id: string;
   agente: string;
   nome: string;
-  papel: PapelBancada;
+  papel: PapelAgente;
   estado: "working" | "waiting" | "done" | "error";
   tarefa: string;
   custoUsd: number;

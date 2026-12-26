@@ -1,6 +1,14 @@
 import { crc32, deflateSync } from "node:zlib";
-import { luminanciaRelativa } from "../../projects/auditoria-tela.js";
 import type { PixelsImagem } from "../tipos.js";
+
+/** Luminância relativa WCAG 2.1 a partir de canais RGB (0..255). */
+function luminanciaRelativa(r: number, g: number, b: number): number {
+  const lin = (c: number) => {
+    const s = Math.max(0, Math.min(255, c)) / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
 
 /**
  * Medidas de uma imagem de interface, sem modelo: tamanho, paleta, contraste, margens e faixas lisas. O modelo erra cor e

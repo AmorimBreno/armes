@@ -194,7 +194,6 @@ export interface ReconhecimentoRepo {
   pastasTeste: string[];
   gerenciadorPacotes?: string;
   dependencias: string[];
-  resumoMapa?: string;
 }
 
 function compararTexto(a: string, b: string): number {
@@ -445,10 +444,7 @@ function extrairEntradasPackageJson(rootAbs: string, pkg?: Record<string, unknow
  * Executa o reconhecimento 100% determinístico do repositório (DESC-15).
  * Funciona com e sem manifesto, nunca executa comandos e nunca segue symlinks.
  */
-export function reconhecerRepositorio(
-  dir: string,
-  extra?: { resumoMapa?: string },
-): ReconhecimentoRepo {
+export function reconhecerRepositorio(dir: string): ReconhecimentoRepo {
   const rootAbs = resolve(dir);
   if (!existsSync(rootAbs) || !statSync(rootAbs).isDirectory()) {
     throw new Error(`Diretório do repositório não encontrado: ${rootAbs}`);
@@ -534,7 +530,6 @@ export function reconhecerRepositorio(
 
   const pontosEntrada = [...pontosEntradaSet].sort(compararTexto).slice(0, 20);
   const pastasTeste = [...pastasTesteSet].sort(compararTexto);
-  const resumoMapa = extra?.resumoMapa?.trim() || undefined;
 
   return {
     temManifesto,
@@ -546,7 +541,6 @@ export function reconhecerRepositorio(
     pastasTeste,
     ...(gerenciadorPacotes ? { gerenciadorPacotes } : {}),
     dependencias,
-    ...(resumoMapa ? { resumoMapa } : {}),
   };
 }
 
@@ -624,21 +618,8 @@ export function renderizarReconhecimentoMarkdown(
     "- Não remover nem afrouxar testes existentes; preservar as convenções do repositório.",
   ];
 
-  const linhasMapa: string[] = [];
-  if (rec.resumoMapa) {
-    const mapaLines = rec.resumoMapa
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map((l) => l.trimEnd())
-      .filter((l) => l.length > 0)
-      .slice(0, 10);
-    if (mapaLines.length > 0) {
-      linhasMapa.push("", "## Mapa do código", "", ...mapaLines);
-    }
-  }
-
   const cabecalhoArvore = ["", "## Estrutura (2 níveis)", ""];
-  const reservadas = linhasTopo.length + cabecalhoArvore.length + linhasMapa.length + linhasRodape.length;
+  const reservadas = linhasTopo.length + cabecalhoArvore.length + linhasRodape.length;
   const espacoArvore = Math.max(0, MAX_LINHAS_RECONHECIMENTO_MD - reservadas - 1);
 
   const linhasArvore: string[] = [...cabecalhoArvore];
@@ -659,158 +640,7 @@ export function renderizarReconhecimentoMarkdown(
     linhasArvore.push(`- _(... e mais ${omitidas} entradas em 2 níveis)_`);
   }
 
-  const todas = [...linhasTopo, ...linhasArvore, ...linhasMapa, ...linhasRodape];
+  const todas = [...linhasTopo, ...linhasArvore, ...linhasRodape];
   const finalLinhas = todas.slice(0, MAX_LINHAS_RECONHECIMENTO_MD);
   return `${finalLinhas.join("\n")}\n`;
-}
-
-// ---------------------------------------------------------------- filtro F1–F3: resposta já está no manifesto
-
-function normalizarTextoPergunta(texto: string): string {
-  return String(texto ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function escaparRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function contemTermoIsolado(textoNorm: string, termo: string): boolean {
-  const re = new RegExp(`(?:^|[^a-z0-9])${escaparRegex(termo)}(?:$|[^a-z0-9])`, "i");
-  return re.test(textoNorm);
-}
-
-const PERGUNTA_LINGUAGEM_RE =
-  /\b(?:qual(?:\s+a|\s+e\s+a)?\s+linguagem|em\s+qual\s+linguagem|que\s+linguagem|linguagem\s+de\s+programacao|(?:usa|esta\s+em|escrito\s+em|feito\s+em)\s+(?:typescript|javascript|python|rust|go|java|dart|c\+\+)|typescript\s+ou\s+javascript|javascript\s+ou\s+typescript|ts\s+ou\s+js|js\s+ou\s+ts)\b/;
-
-const PERGUNTA_GERENCIADOR_RE =
-  /\b(?:gerenciador\s+de\s+pacotes|package\s+manager|npm\s+ou\s+(?:pnpm|yarn|bun)|(?:pnpm|yarn|bun)\s+ou\s+npm|yarn\s+ou\s+pnpm|pnpm\s+ou\s+yarn|pip\s+ou\s+(?:poetry|uv)|poetry\s+ou\s+(?:pip|uv)|usa\s+(?:npm|pnpm|yarn|bun|poetry|uv|pip|cargo))\b/;
-
-const PERGUNTA_CMD_TESTE_RE =
-  /\b(?:comando\s+(?:de|para(?:\s+(?:rodar|executar|correr))?)\s+(?:os?\s+)?testes?|como\s+(?:rodar|executar|correr)\s+(?:os\s+)?testes?|script\s+de\s+testes?|qual\s+(?:o\s+)?(?:comando|script)\s+(?:de|para(?:\s+(?:rodar|executar))?)\s+(?:os?\s+)?testes?)\b/;
-
-const PERGUNTA_CMD_BUILD_RE =
-  /\b(?:comando\s+(?:de|para(?:\s+(?:fazer|rodar|gerar|executar))?)\s+(?:o\s+)?build|como\s+(?:fazer|rodar|gerar)\s+(?:o\s+)?build|como\s+compilar|script\s+de\s+build|qual\s+(?:o\s+)?(?:comando|script)\s+(?:de|para(?:\s+(?:fazer|rodar|gerar))?)\s+(?:o\s+)?build)\b/;
-
-const PERGUNTA_CMD_LINT_RE =
-  /\b(?:comando\s+(?:de|para(?:\s+(?:rodar|executar))?)\s+(?:o\s+)?lint|como\s+(?:rodar|executar)\s+(?:o\s+)?lint|qual\s+(?:o\s+)?(?:linter|comando\s+de\s+lint))\b/;
-
-const PERGUNTA_CMD_TIPOS_RE =
-  /\b(?:comando\s+(?:de|para(?:\s+(?:rodar|executar|checar|verificar))?)\s+(?:os?\s+)?(?:typecheck|tipos|checagem\s+de\s+tipos)|como\s+(?:checar|verificar)\s+(?:os\s+)?tipos)\b/;
-
-const PERGUNTA_FRAMEWORK_GENERICA_RE =
-  /\b(?:qual(?:\s+o|\s+e\s+o)?\s+(?:framework|bundler|orm|biblioteca\s+de\s+(?:ui|testes?)|stack)|quais?\s+(?:frameworks?|bibliotecas?|pacotes?|dependencias?)\s+(?:o\s+projeto\s+)?(?:usa|utiliza|tem))\b/;
-
-const INQUIRICAO_USO_RE =
-  /\b(?:usa|usam|usando|utiliza|utilizam|tem|qual|versao|framework|biblioteca|pacote|dependencia|instalad[oa]|ou)\b/;
-
-/**
- * Detecta se uma pergunta feita nas fases F1–F3 pergunta algo já respondido pelo manifesto
- * (linguagem, framework/pacote listado, gerenciador de pacotes, comando de teste/build/lint/tipos),
- * permitindo recusar perguntas redundantes (DESC-15).
- */
-export function respostaEstaNoManifesto(
-  pergunta: string,
-  rec: ReconhecimentoRepo,
-): { estaNoManifesto: boolean; motivo?: string } {
-  if (!rec.temManifesto) {
-    return { estaNoManifesto: false };
-  }
-
-  const norm = normalizarTextoPergunta(pergunta);
-  if (!norm) {
-    return { estaNoManifesto: false };
-  }
-
-  // 1. Comando de testes
-  if (rec.comandos.comandos.testes && PERGUNTA_CMD_TESTE_RE.test(norm)) {
-    return {
-      estaNoManifesto: true,
-      motivo: `Comando de testes já consta no manifesto: ${rec.comandos.comandos.testes}.`,
-    };
-  }
-
-  // 2. Comando de build
-  if (rec.comandos.comandos.build && PERGUNTA_CMD_BUILD_RE.test(norm)) {
-    return {
-      estaNoManifesto: true,
-      motivo: `Comando de build já consta no manifesto: ${rec.comandos.comandos.build}.`,
-    };
-  }
-
-  // 3. Comando de lint
-  if (rec.comandos.comandos.lint && PERGUNTA_CMD_LINT_RE.test(norm)) {
-    return {
-      estaNoManifesto: true,
-      motivo: `Comando de lint já consta no manifesto: ${rec.comandos.comandos.lint}.`,
-    };
-  }
-
-  // 4. Comando de verificação de tipos
-  if (rec.comandos.comandos.tipos && PERGUNTA_CMD_TIPOS_RE.test(norm)) {
-    return {
-      estaNoManifesto: true,
-      motivo: `Comando de verificação de tipos já consta no manifesto: ${rec.comandos.comandos.tipos}.`,
-    };
-  }
-
-  // 5. Gerenciador de pacotes
-  if (rec.gerenciadorPacotes && PERGUNTA_GERENCIADOR_RE.test(norm)) {
-    return {
-      estaNoManifesto: true,
-      motivo: `Gerenciador de pacotes já definido no repositório: ${rec.gerenciadorPacotes}.`,
-    };
-  }
-
-  // 6. Linguagem principal
-  if (rec.linguagens.length > 0 && PERGUNTA_LINGUAGEM_RE.test(norm)) {
-    const lista = rec.linguagens
-      .slice(0, 3)
-      .map((l) => l.nome)
-      .join(", ");
-    return {
-      estaNoManifesto: true,
-      motivo: `Linguagem já identificada nos manifestos/arquivos do repositório: ${lista}.`,
-    };
-  }
-
-  // 7. Framework ou pacote explicitamente listado nos manifestos
-  const deps = rec.dependencias ?? [];
-  if (deps.length > 0) {
-    if (PERGUNTA_FRAMEWORK_GENERICA_RE.test(norm)) {
-      const frameworks = deps.filter((d) => FRAMEWORKS_CONHECIDOS.has(d));
-      if (frameworks.length > 0) {
-        return {
-          estaNoManifesto: true,
-          motivo: `Framework/pacote já listado no manifesto: ${frameworks.slice(0, 5).join(", ")}.`,
-        };
-      }
-    }
-
-    if (INQUIRICAO_USO_RE.test(norm)) {
-      for (const dep of deps) {
-        if (dep.length < 3) continue;
-        const baseDep = dep.includes("/") ? dep.split("/").pop() ?? dep : dep;
-        const candidatos = new Set<string>([dep]);
-        if (baseDep.length >= 3) candidatos.add(baseDep);
-        if (dep === "tailwindcss") candidatos.add("tailwind");
-        if (dep === "@playwright/test") candidatos.add("playwright");
-
-        for (const termo of candidatos) {
-          if (contemTermoIsolado(norm, termo)) {
-            return {
-              estaNoManifesto: true,
-              motivo: `Pacote "${dep}" já está listado no manifesto (${rec.manifestos.join(", ")}).`,
-            };
-          }
-        }
-      }
-    }
-  }
-
-  return { estaNoManifesto: false };
 }

@@ -3,15 +3,14 @@ import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 /**
- * Medições das execuções (ECON-01, docs/TECNICAS.md): cada execução de bancada ou do chat de um projeto grava quatro
- * grupos de sinais — tokens, custo (provedor e tabela lado a lado), resultado e carga do usuário — além das técnicas
- * ativas (`metricas_tecnicas`) e dos custos por agente/papel (`metricas_agentes`). Fica no mesmo SQLite do núcleo.
- * Nada aqui promove técnica sozinho: os resumos servem para comparar versões e alimentar custos/retrabalho/ledger.
+ * Medições das execuções (ECON-01): cada execução do chat de um projeto grava quatro
+ * grupos de sinais (tokens, custo do provedor e da tabela lado a lado, resultado e carga do usuário) e os custos por agente
+ * e papel (`metricas_agentes`). Fica no mesmo SQLite do núcleo. As colunas `bancada` e `nivel_verificacao` e a tabela
+ * `metricas_tecnicas` são de versões antigas: ficam no banco, sem uso.
  */
 
 export type FonteCusto = "provider" | "table" | "catalog" | "demo";
 export type VereditoMedicao = "aprovado" | "corrigir" | "inconclusivo" | "fail" | "pass";
-export type NivelVerificacao = "economica" | "equilibrada" | "forte";
 /** `status` de uma resposta do chefe na conversa: só custo, nem entrega nem execução perdida */
 export const STATUS_CONVERSA = "conversa";
 export type GatilhoExecucao = "tarefa" | "resposta" | "ajuste" | "retomada" | "verificacao" | "chefe" | "direto";
@@ -19,16 +18,14 @@ export type GatilhoExecucao = "tarefa" | "resposta" | "ajuste" | "retomada" | "v
 export interface Medicao {
   /** id da execução do núcleo (uma medição por execução) */
   run: string;
-  origem: "bancada" | "chat";
+  origem: "chat";
   projeto: string;
-  bancada?: string;
   fase?: string;
   modelo: string;
   custo: number;
   sucesso: boolean;
   turnos: number;
   status: string;
-  tecnicas: { id: string; versao: string }[];
   ts: number;
 
   // Grupo 1 — Tokens (INC-17/19, ECON-01)
@@ -54,7 +51,6 @@ export interface Medicao {
   semAlteracoes?: boolean;
   ajustesPedidos?: number;
   classeFalha?: string;
-  nivelVerificacao?: NivelVerificacao;
   gatilho?: GatilhoExecucao;
 
   // Grupo 4 — Usuário
@@ -65,14 +61,11 @@ export interface Medicao {
   tempoPrimeiroArtefatoMs?: number;
 }
 
-export interface MedicaoRegistro extends Omit<Medicao, "tecnicas"> {
-  tecnicas?: { id: string; versao: string }[];
-}
+export type MedicaoRegistro = Medicao;
 
 export interface MedicaoAgente {
   runId: string;
   projeto: string;
-  bancada?: string;
   fase?: string;
   agente: string;
   papel: string;
@@ -92,7 +85,6 @@ export interface MedicaoAgente {
 
 export interface FiltroExecucoes {
   projeto?: string;
-  bancada?: string;
   desde?: number;
   limite?: number;
 }
@@ -100,7 +92,6 @@ export interface FiltroExecucoes {
 export interface FiltroAgentes {
   runId?: string;
   projeto?: string;
-  bancada?: string;
   fase?: string;
   papel?: string;
   gatilho?: string;
@@ -231,7 +222,7 @@ const EXEC_MIGRATIONS: [string, string][] = [
 function rowToExecucao(e: Record<string, unknown>): MedicaoRegistro {
   const out: MedicaoRegistro = {
     run: String(e.run),
-    origem: (e.origem === "chat" ? "chat" : "bancada") as "bancada" | "chat",
+    origem: "chat",
     projeto: String(e.projeto),
     modelo: String(e.modelo),
     custo: r6(Number(e.custo ?? 0)),
@@ -255,7 +246,6 @@ function rowToExecucao(e: Record<string, unknown>): MedicaoRegistro {
     esperaUsuarioMs: Number(e.espera_usuario_ms ?? 0),
     mensagensUsuario: Number(e.mensagens_usuario ?? 0),
   };
-  if (e.bancada != null && e.bancada !== "") out.bancada = String(e.bancada);
   if (e.fase != null && e.fase !== "") out.fase = String(e.fase);
   if (e.custo_provedor != null) out.custoProvedor = r6(Number(e.custo_provedor));
   if (e.custo_tabela != null) out.custoTabela = r6(Number(e.custo_tabela));
@@ -263,7 +253,6 @@ function rowToExecucao(e: Record<string, unknown>): MedicaoRegistro {
   if (e.veredito != null && e.veredito !== "") out.veredito = String(e.veredito) as VereditoMedicao;
   if (e.stop_kind != null && e.stop_kind !== "") out.stopKind = String(e.stop_kind);
   if (e.classe_falha != null && e.classe_falha !== "") out.classeFalha = String(e.classe_falha);
-  if (e.nivel_verificacao != null && e.nivel_verificacao !== "") out.nivelVerificacao = String(e.nivel_verificacao) as NivelVerificacao;
   if (e.gatilho != null && e.gatilho !== "") out.gatilho = String(e.gatilho) as GatilhoExecucao;
   if (e.tempo_primeiro_artefato_ms != null) out.tempoPrimeiroArtefatoMs = Number(e.tempo_primeiro_artefato_ms);
   return out;
@@ -285,7 +274,6 @@ function rowToAgente(r: Record<string, unknown>): MedicaoAgente {
     cacheWrite: Number(r.cache_write ?? 0),
     ts: Number(r.ts ?? 0),
   };
-  if (r.bancada != null && r.bancada !== "") out.bancada = String(r.bancada);
   if (r.fase != null && r.fase !== "") out.fase = String(r.fase);
   if (r.tier != null && r.tier !== "") out.tier = String(r.tier);
   if (r.gatilho != null && r.gatilho !== "") out.gatilho = String(r.gatilho);
@@ -348,16 +336,16 @@ export class MetricStore {
     const r = this.db
       .prepare(`
         INSERT OR IGNORE INTO metricas_execucoes (
-          run, origem, projeto, bancada, fase, modelo, custo, sucesso, turnos, status, ts,
+          run, origem, projeto, fase, modelo, custo, sucesso, turnos, status, ts,
           tokens_input, tokens_output, cache_read, cache_write, cache_escrita_primeiro_turno, imagens, tokens_estimados,
           custo_provedor, custo_tabela, fonte_custo, custo_verificacao,
-          veredito, stop_kind, rodadas_verificador, sem_alteracoes, ajustes_pedidos, classe_falha, nivel_verificacao, gatilho,
+          veredito, stop_kind, rodadas_verificador, sem_alteracoes, ajustes_pedidos, classe_falha, gatilho,
           cartoes_abertos, cartoes_respondidos, espera_usuario_ms, mensagens_usuario, tempo_primeiro_artefato_ms
         ) VALUES (
-          ?,?,?,?,?,?,?,?,?,?,?,
+          ?,?,?,?,?,?,?,?,?,?,
           ?,?,?,?,?,?,?,
           ?,?,?,?,
-          ?,?,?,?,?,?,?,?,
+          ?,?,?,?,?,?,?,
           ?,?,?,?,?
         )
       `)
@@ -365,7 +353,6 @@ export class MetricStore {
         m.run,
         m.origem,
         m.projeto,
-        m.bancada ?? null,
         m.fase ?? null,
         m.modelo,
         m.custo,
@@ -390,7 +377,6 @@ export class MetricStore {
         m.semAlteracoes ? 1 : 0,
         m.ajustesPedidos ?? 0,
         m.classeFalha ?? null,
-        m.nivelVerificacao ?? null,
         m.gatilho ?? null,
         m.cartoesAbertos ?? 0,
         m.cartoesRespondidos ?? 0,
@@ -398,10 +384,7 @@ export class MetricStore {
         m.mensagensUsuario ?? 0,
         m.tempoPrimeiroArtefatoMs ?? null,
       );
-    if (!Number(r.changes)) return false;
-    const ins = this.db.prepare(`INSERT OR IGNORE INTO metricas_tecnicas (run, tecnica, versao) VALUES (?,?,?)`);
-    for (const t of m.tecnicas) ins.run(m.run, t.id, t.versao);
-    return true;
+    return !!Number(r.changes);
   }
 
   /** Grava uma linha na tabela filha `metricas_agentes` (custo e tokens atribuídos a um agente/papel). */
@@ -409,14 +392,13 @@ export class MetricStore {
     const r = this.db
       .prepare(`
         INSERT INTO metricas_agentes (
-          run_id, projeto, bancada, fase, agente, papel, tier, modelo, rodada, gatilho,
+          run_id, projeto, fase, agente, papel, tier, modelo, rodada, gatilho,
           custo, custo_tabela, turnos, tokens_input, tokens_output, cache_read, cache_write, ts
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `)
       .run(
         a.runId,
         a.projeto,
-        a.bancada ?? null,
         a.fase ?? null,
         a.agente,
         a.papel,
@@ -456,10 +438,6 @@ export class MetricStore {
       where.push("projeto = ?");
       params.push(filtro.projeto);
     }
-    if (filtro?.bancada !== undefined) {
-      where.push("bancada = ?");
-      params.push(filtro.bancada);
-    }
     if (filtro?.fase !== undefined) {
       where.push("fase = ?");
       params.push(filtro.fase);
@@ -496,10 +474,6 @@ export class MetricStore {
       where.push("projeto = ?");
       params.push(filtro.projeto);
     }
-    if (filtro?.bancada !== undefined) {
-      where.push("bancada = ?");
-      params.push(filtro.bancada);
-    }
     if (filtro?.desde !== undefined) {
       where.push("ts >= ?");
       params.push(filtro.desde);
@@ -516,17 +490,13 @@ export class MetricStore {
     return rows.map(rowToExecucao);
   }
 
-  /** Resumo geral (ou filtrado por projeto/bancada/período). */
+  /** Resumo geral (ou filtrado por projeto/período). */
   resumo(filtro?: Omit<FiltroExecucoes, "limite">): ResumoMetricas {
     const where: string[] = [];
     const params: SQLInputValue[] = [];
     if (filtro?.projeto !== undefined) {
       where.push("projeto = ?");
       params.push(filtro.projeto);
-    }
-    if (filtro?.bancada !== undefined) {
-      where.push("bancada = ?");
-      params.push(filtro.bancada);
     }
     if (filtro?.desde !== undefined) {
       where.push("ts >= ?");
@@ -537,80 +507,6 @@ export class MetricStore {
       .prepare(`SELECT ${AGG_COLS()} FROM metricas_execucoes ${clause}`)
       .get(...params) as unknown as Agg | undefined;
     return resumo(row);
-  }
-
-  /** Resumo de uma técnica: total, por versão (para comparar com a anterior), por modelo e as últimas execuções. */
-  daTecnica(id: string) {
-    const base = `FROM metricas_tecnicas t JOIN metricas_execucoes e ON e.run = t.run WHERE t.tecnica = ?`;
-    const tot = this.db.prepare(`SELECT ${AGG_COLS("e")} ${base}`).get(id) as unknown as Agg;
-    const porVersao = (
-      this.db
-        .prepare(`SELECT t.versao v, ${AGG_COLS("e")} ${base} GROUP BY t.versao ORDER BY MIN(e.ts)`)
-        .all(id) as unknown as (Agg & { v: string })[]
-    ).map((a) => ({ versao: a.v, ...resumo(a) }));
-    const porModelo = (
-      this.db
-        .prepare(`SELECT e.modelo m, ${AGG_COLS("e")} ${base} GROUP BY e.modelo ORDER BY n DESC`)
-        .all(id) as unknown as (Agg & { m: string })[]
-    ).map((a) => ({ modelo: a.m, ...resumo(a) }));
-    const ultimas = (
-      this.db.prepare(`SELECT e.*, t.versao versao ${base} ORDER BY e.ts DESC LIMIT 20`).all(id) as Record<string, unknown>[]
-    ).map((e) => ({
-      run: e.run,
-      origem: e.origem,
-      projeto: e.projeto,
-      ...(e.bancada ? { bancada: e.bancada } : {}),
-      ...(e.fase ? { fase: e.fase } : {}),
-      modelo: e.modelo,
-      versao: e.versao,
-      custo: r6(Number(e.custo)),
-      sucesso: !!e.sucesso,
-      turnos: Number(e.turnos),
-      status: e.status,
-      ts: Number(e.ts),
-      ...(Number(e.tokens_input) ? { tokensInput: Number(e.tokens_input) } : {}),
-      ...(Number(e.tokens_output) ? { tokensOutput: Number(e.tokens_output) } : {}),
-      ...(Number(e.cache_read) ? { cacheRead: Number(e.cache_read) } : {}),
-      ...(Number(e.cache_write) ? { cacheWrite: Number(e.cache_write) } : {}),
-      ...(Number(e.cache_escrita_primeiro_turno) ? { cacheEscritaPrimeiroTurno: Number(e.cache_escrita_primeiro_turno) } : {}),
-      ...(Number(e.imagens) ? { imagens: Number(e.imagens) } : {}),
-      ...(e.tokens_estimados ? { tokensEstimados: true } : {}),
-      ...(e.custo_provedor != null ? { custoProvedor: r6(Number(e.custo_provedor)) } : {}),
-      ...(e.custo_tabela != null ? { custoTabela: r6(Number(e.custo_tabela)) } : {}),
-      ...(e.fonte_custo ? { fonteCusto: e.fonte_custo } : {}),
-      ...(Number(e.custo_verificacao) ? { custoVerificacao: r6(Number(e.custo_verificacao)) } : {}),
-      ...(e.veredito ? { veredito: e.veredito } : {}),
-      ...(e.stop_kind ? { stopKind: e.stop_kind } : {}),
-      ...(Number(e.rodadas_verificador) ? { rodadasVerificador: Number(e.rodadas_verificador) } : {}),
-      ...(e.sem_alteracoes ? { semAlteracoes: true } : {}),
-      ...(Number(e.ajustes_pedidos) ? { ajustesPedidos: Number(e.ajustes_pedidos) } : {}),
-      ...(e.classe_falha ? { classeFalha: e.classe_falha } : {}),
-      ...(e.nivel_verificacao ? { nivelVerificacao: e.nivel_verificacao } : {}),
-      ...(e.gatilho ? { gatilho: e.gatilho } : {}),
-      ...(Number(e.cartoes_abertos) ? { cartoesAbertos: Number(e.cartoes_abertos) } : {}),
-      ...(Number(e.cartoes_respondidos) ? { cartoesRespondidos: Number(e.cartoes_respondidos) } : {}),
-      ...(Number(e.espera_usuario_ms) ? { esperaUsuarioMs: Number(e.espera_usuario_ms) } : {}),
-      ...(Number(e.mensagens_usuario) ? { mensagensUsuario: Number(e.mensagens_usuario) } : {}),
-      ...(e.tempo_primeiro_artefato_ms != null ? { tempoPrimeiroArtefatoMs: Number(e.tempo_primeiro_artefato_ms) } : {}),
-    }));
-    return { ...resumo(tot), porVersao, porModelo, ultimas };
-  }
-
-  /** Resumo curto de todas as técnicas com medição (para a lista). */
-  resumoPorTecnica(): Map<string, ResumoMetricas> {
-    const rows = this.db
-      .prepare(`SELECT t.tecnica id, ${AGG_COLS("e")} FROM metricas_tecnicas t JOIN metricas_execucoes e ON e.run = t.run GROUP BY t.tecnica`)
-      .all() as unknown as (Agg & { id: string })[];
-    return new Map(rows.map((r) => [r.id, resumo(r)]));
-  }
-
-  /** Resumo por modelo (todas as execuções). */
-  porModelo() {
-    return (
-      this.db
-        .prepare(`SELECT modelo m, ${AGG_COLS()} FROM metricas_execucoes GROUP BY modelo ORDER BY n DESC`)
-        .all() as unknown as (Agg & { m: string })[]
-    ).map((a) => ({ modelo: a.m, ...resumo(a) }));
   }
 
   close() {

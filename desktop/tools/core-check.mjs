@@ -63,7 +63,9 @@ try {
   const bd = await app.page.evaluate(async (pid) => {
     const { core, coreToken } = window.armesDesktop;
     let board = null; try { board = await (await fetch(core + "/api/projects/" + pid + "/board", { headers: { "x-armes-token": coreToken } })).json(); } catch (e) { board = { error: String(e) }; }
-    const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = core + "/api/projects/" + pid + "/asset?path=referencias%2F01-blob-toolbar.png&token=" + encodeURIComponent(coreToken); });
+    // 1 pixel, enviado pela mesma rota que o chat usa para imagem colada
+    await fetch(core + "/api/projects/" + pid + "/asset", { method: "POST", headers: { "x-armes-token": coreToken, "content-type": "application/json" }, body: JSON.stringify({ nome: "ponto.png", dados: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" }) });
+    const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = core + "/api/projects/" + pid + "/asset?path=referencias%2Fponto.png&token=" + encodeURIComponent(coreToken); });
     return { items: board && board.board ? board.board.items.length : 0, rev: board && board.rev, img };
   }, ARMES_ID);
   ok(bd.items > 0 && bd.rev >= 1, "GET /api/projects/:id/board do projeto importado", bd);

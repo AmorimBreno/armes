@@ -53,7 +53,7 @@ export function eventoFerramenta(h: HostConversa, c: ToolCall, status: "running"
   const falha = o.status === "error" && out ? clip(out.trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? "", 200) : undefined;
   h.evento({
     type: "tool",
-    ...(quem ? { bench: "conversa", agent: quem.id, quem: quem.nome } : {}),
+    ...(quem ? { agent: quem.id, quem: quem.nome } : {}),
     name: c.name,
     status: o.status,
     ...(path ? { path } : {}),

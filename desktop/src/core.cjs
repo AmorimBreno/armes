@@ -93,7 +93,6 @@ function createCore(opts) {
       ARMES_PORT: String(port),
       ARMES_DB: path.join(data, "armes.db"),
       ARMES_PROJECTS_DIR: path.join(data, "projetos"),
-      ARMES_PROJECT: process.env.ARMES_PROJECT || path.join(data, "projeto"), // pasta dos agentes com ferramentas (fora da pasta do app)
       ARMES_CORE_TOKEN: token,
     }, typeof opts.env === "function" ? opts.env() : {});   // ex.: ARMES_CAPTURA_URL e ARMES_CAPTURA_TOKEN (captura.cjs)
     // a chave só segue por POST, nunca por variável herdada do app: "remover a chave" desliga de fato o modo real.

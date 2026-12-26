@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGO = "design/catalogo";
-const PASTAS_DO_NUCLEO = ["agentes", "bancadas", "workflows", "tecnicas"];
+const PASTAS_DO_NUCLEO = ["agentes", "skills-ecc"];
 /** Nomes que nunca vão: teste, relatório, chave, ambiente, banco, log e pasta de dados. */
 const PROIBIDO = /(^|\/)(\.env[^/]*|\.armes|\.git|\.scratch|__pycache__|tests?|relatorios?|[^/]*\.(test|spec)\.[cm]?[jt]sx?|[^/]*\.(db|db-wal|db-shm|sqlite|log|pem|key|p12|pfx)|(config|credentials|secrets)\.json)(\/|$)/i;
 const CHAVE = /sk-ant-[\w-]{20}|sk-or-v1-[a-f0-9]{20}|sk-proj-[\w-]{20}|AIza[\w-]{35}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
@@ -81,7 +81,7 @@ test("as pastas que o núcleo lê vão inteiras, arquivo por arquivo", () => {
     assert.deepEqual(arquivos(join(nucleo, pasta)).sort(), origem, pasta);
     for (const f of origem) assert.equal(statSync(join(nucleo, pasta, f)).size, statSync(join(REPO, pasta, f)).size, `${pasta}/${f}`);
   }
-  for (const rel of ["agentes/_chefe/prompt.md", "agentes/skills", "agentes/skills-externas/manifesto.json", "agentes/mcp/catalogo.yaml", "bancadas/ecc/skills", "armes.config.yaml", "src/providers/pricing.yaml", "dist/src/server/main.js"]) {
+  for (const rel of ["agentes/_chefe/prompt.md", "agentes/skills", "agentes/skills-externas/manifesto.json", "agentes/mcp/catalogo.yaml", "skills-ecc/skills", "armes.config.yaml", "src/providers/pricing.yaml", "dist/src/server/main.js"]) {
     assert.ok(existsSync(join(nucleo, rel)), rel);
   }
 });
@@ -89,9 +89,9 @@ test("as pastas que o núcleo lê vão inteiras, arquivo por arquivo", () => {
 test("todo caminho fixo que src/ resolve a partir da raiz está no pacote", () => {
   const citados = arquivos(join(REPO, "src")).filter((f) => f.endsWith(".ts"))
     .flatMap((f) => [...ler(`src/${f}`).matchAll(/resolve\(ROOT, (?:[^()"]*\?\? )?"([^"]+)"/g)].map((m) => m[1]!))
-    // .armes é dado do usuário (no app vai para %APPDATA%); ui-dist é a tela do navegador, e a do desktop é a renderer/
-    .filter((c) => !c.startsWith(".armes") && c !== "ui-dist");
-  assert.ok(citados.includes("agentes") && citados.includes("bancadas") && citados.includes("tecnicas"), `a busca parou de achar os caminhos: ${citados.join(", ")}`);
+    // .armes é dado do usuário (no app vai para %APPDATA%)
+    .filter((c) => !c.startsWith(".armes"));
+  assert.ok(citados.includes("agentes") && citados.includes("skills-ecc"), `a busca parou de achar os caminhos: ${citados.join(", ")}`);
   for (const c of citados) assert.ok(existsSync(join(nucleo, c)), c);
 });
 
@@ -114,7 +114,7 @@ test("as skills de terceiros chegam com os bytes da origem (ARQUIVOS.sha256)", (
 test("do código só vai o compilado sem mapas nem tipos, e das dependências só as de produção", () => {
   assert.deepEqual(arquivos(join(nucleo, "dist")), ["src/server/main.js"]);
   assert.deepEqual(arquivos(join(nucleo, "node_modules")), ["de-producao/index.js"]);
-  assert.deepEqual(readdirSync(nucleo).sort(), ["agentes", "armes.config.yaml", "bancadas", "dist", "node_modules", "package.json", "src", "tecnicas", "workflows"]);
+  assert.deepEqual(readdirSync(nucleo).sort(), ["agentes", "armes.config.yaml", "dist", "node_modules", "package.json", "skills-ecc", "src"]);
   assert.deepEqual(arquivos(join(nucleo, "src")), ["providers/pricing.yaml"]);
 });
 

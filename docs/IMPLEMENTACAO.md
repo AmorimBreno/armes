@@ -1,5 +1,7 @@
 # Armes: documento de implementação
 
+> **Histórico (26/12/2026).** O fluxo de bancadas, o Commander e o grafo de workflows saíram do app (etapa E7). O que este documento diz deles não vale mais; o chat atual está em [API.md](API.md) e [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md).
+
 Este documento explica como o Armes funciona, do geral ao detalhe. A leitura é em camadas: as seções 1 e 2 dão a visão geral, a 3 detalha as três camadas de engenharia, a 4 a 7 entram nos algoritmos (economia de tokens e contexto, roteamento de modelos, skills, MCP e melhoria de prompt), e a 8 mostra o que já está implementado e o que falta. Os números de desempenho estão no [relatório](RELATORIO-TCC.md); aqui o foco é o desenho e o porquê de cada escolha.
 
 > Convenção de honestidade: afirmações sobre técnicas externas citam a fonte lida em 2026-12-03. Tudo que é número do Armes vem de `bench/resultados.json`, com a marca "real" (modelo de verdade) ou "simulado" (tokens estimados por um modelo roteirizado).

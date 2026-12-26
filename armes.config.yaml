@@ -14,7 +14,7 @@ retry:
   baseMs: 1000
   maxMs: 20000
 
-# Níveis de dificuldade que o Commander usa para escolher o modelo de cada agente.
+# Níveis de dificuldade dos especialistas.
 # Perfis sem `tiers` herdam estes (ids do OpenRouter). Também são os modelos do modo demo.
 tiers:
   heavy:    # raciocínio difícil: planejar, arquitetar
@@ -28,7 +28,7 @@ tiers:
     reasoning: minimal
 
 # Papel -> nível para todos os perfis (planner, implementer, reviewer, verifier, commander, judge).
-# Vazio por padrão: o nível vem da definição do workflow/bancada; fixar o nível de um papel aqui
+# Vazio por padrão: o nível vem da definição do especialista; fixar o nível de um papel aqui
 # sobrescreve para esse papel. Exemplo: { reviewer: medium, judge: heavy }
 roles: {}
 
@@ -94,27 +94,3 @@ demoPricing:
   heavy:  { input: 4,    output: 20 }
   medium: { input: 2,    output: 10 }
   light:  { input: 0.05, output: 0.2 }
-
-# Regras de parada globais (valem para cada execução de workflow).
-stop:
-  maxIterations: 8      # chamadas ao modelo por execução
-  maxUsd: 0.50
-  maxSeconds: 300
-  repeatWindow: 3       # para se as últimas N saídas forem idênticas
-  # Bancadas: cada turno de cada agente (ler, gravar, rodar, conferir, inclusive o verificador) é uma chamada,
-  # então um passo de fase passa fácil de 8. Trava de segurança por tier (ECON-22) evita cortar passo heavy no meio;
-  # o limite configurado pelo usuário em Configurações sempre vence.
-  bancada:
-    maxIterations: 60   # chamadas ao modelo por passo da bancada
-    maxSeconds: 1800    # tempo ativo por passo (sem contar a espera pela sua resposta)
-    maxUsd:
-      light: 0.50
-      medium: 1.50
-      heavy: 3.00
-  # Chat do projeto (workflow TAREFA: Planner 6 + Implementer 12 + folga, INC-13).
-  chat:
-    maxIterations: 24
-    maxSeconds: 600
-    maxUsd: 2.00
-
-workflow: workflows/plan-and-implement.yaml

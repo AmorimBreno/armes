@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyByRules, cascade } from "../src/agent/router.js";
+import { classifyByRules, cascade } from "../bench/commander/router-agente.js";
 import { buildScenarios, assertNeedsExist } from "../src/agent/scenarios.js";
 import { runScenario } from "../src/agent/session.js";
 import { costOf } from "../src/agent/pricing.js";

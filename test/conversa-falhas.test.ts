@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxText, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall, type Context, type FauxContentBlock } from "@earendil-works/pi-ai";
 import { MAX_CONTINUACOES, runAgentLoop, type AgentLoopOptions, type TurnDriver, type TurnResult } from "../src/agent/loop.js";
 import { policyForMode } from "../src/agent/permissions.js";
 import { Workspace } from "../src/agent/tools.js";
@@ -50,7 +50,7 @@ interface Opcoes {
   semFoto?: boolean;
   testes?: string[];
   modo?: "default" | "autonomous";
-  nivel?: "economica" | "equilibrada" | "forte";
+  nivel?: "baixo" | "medio" | "alto";
   limiteUsd?: number;
   especialistas?: Especialista[];
   teto?: () => string | undefined;
@@ -69,7 +69,7 @@ function chat(o: Opcoes) {
     dir: () => dir,
     nomeChefe: () => "Chefe",
     modoPermissao: () => o.modo ?? "autonomous",
-    nivel: () => o.nivel ?? "equilibrada",
+    nivel: () => o.nivel ?? "medio",
     conselho: () => false,
     memoria: () => undefined,
     driver: (spec) => ({
@@ -83,7 +83,6 @@ function chat(o: Opcoes) {
     }),
     especialistas: () => o.especialistas ?? [],
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async () => (o.semFoto ? undefined : "s1"),
     diff: async () => o.patch?.() ?? "",
     comandosDeTeste: () => o.testes ?? [],
@@ -242,7 +241,7 @@ test("6: na Forte, revisão que falhou não conta como feita, e o Revisor deslig
   const c = chat({
     roteiro: (agente) => (agente === "revisor-codigo" ? turno("", { parada: "error", erro: "400 recusado" }) : turno("Feito.")),
     patch: () => MUDANCA,
-    nivel: "forte",
+    nivel: "alto",
     especialistas: [revisor()],
   });
   for (const n of [1, 2]) assert.match(await c.falar(`mudança ${n}`), /Não revisado: o Revisor de código não conseguiu terminar/);
@@ -251,7 +250,7 @@ test("6: na Forte, revisão que falhou não conta como feita, e o Revisor deslig
 });
 
 test("6: na Forte, parar antes da revisão também é dito", async () => {
-  const c = chat({ roteiro: () => turno([fauxToolCall("list_dir", { path: "." })], { custo: 1 }), patch: () => MUDANCA, nivel: "forte", limiteUsd: 0.5, especialistas: [revisor()] });
+  const c = chat({ roteiro: () => turno([fauxToolCall("list_dir", { path: "." })], { custo: 1 }), patch: () => MUDANCA, nivel: "alto", limiteUsd: 0.5, especialistas: [revisor()] });
   assert.match(await c.falar("mude o x"), /Não revisado: parei antes de chamar o Revisor/);
 });
 
@@ -389,7 +388,7 @@ test("revisão: na Forte, um Revisor chamado antes não esconde que a mudança f
       return chefe === 2 ? turno([fauxToolCall("write_file", { path: "a.txt", content: "oi" })]) : turno("Feito.");
     },
     patch: () => MUDANCA,
-    nivel: "forte",
+    nivel: "alto",
     especialistas: [revisor()],
   });
   assert.match(await c.falar("mude o x"), /Não revisado: o Revisor de código não conseguiu terminar/);
@@ -397,7 +396,7 @@ test("revisão: na Forte, um Revisor chamado antes não esconde que a mudança f
 });
 
 test("revisão: na Forte, o que foi gravado antes de uma pergunta é dito como ainda não revisado", async () => {
-  const c = chat({ roteiro: () => turno(PERGUNTA), patch: () => MUDANCA, nivel: "forte", especialistas: [revisor()] });
+  const c = chat({ roteiro: () => turno(PERGUNTA), patch: () => MUDANCA, nivel: "alto", especialistas: [revisor()] });
   assert.match(await c.falar("mude o x"), /Ainda não revisado/);
 });
 
@@ -433,7 +432,7 @@ test("revisão: modelo que não responde também leva à reserva; parado pelo us
 async function comServidor(f: (h: { call: (m: string, u: string, b?: unknown) => Promise<{ status: number; body: any }> }) => Promise<void>) {
   const raiz = mkdtempSync(join(tmpdir(), "armes-falhas-srv-"));
   mkdirSync(join(raiz, "projetos"), { recursive: true });
-  const srv = await startServer({ port: 0, dbPath: join(raiz, "armes.db"), mode: "demo", uiDir: join(raiz, "sem-ui"), projectsDir: join(raiz, "projetos"), dataDir: join(raiz, "dados") });
+  const srv = await startServer({ port: 0, dbPath: join(raiz, "armes.db"), mode: "demo", projectsDir: join(raiz, "projetos"), dataDir: join(raiz, "dados") });
   const call = async (method: string, url: string, body?: unknown) => {
     const r = await fetch(`http://127.0.0.1:${srv.port}${url}`, { method, ...(body !== undefined ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: (await r.json()) as any };
@@ -448,7 +447,7 @@ async function comServidor(f: (h: { call: (m: string, u: string, b?: unknown) =>
 
 test("8: responder um cartão com o projeto no teto dá 409 e o cartão continua aberto", async () => {
   await comServidor(async ({ call }) => {
-    const p = (await call("POST", "/api/projects", { name: "Teto", kind: "web", modo: "conversa", permissionMode: "autonomous" })).body;
+    const p = (await call("POST", "/api/projects", { name: "Teto", kind: "web", permissionMode: "autonomous" })).body;
     await call("POST", `/api/projects/${p.id}/messages`, { text: "[demo:pergunta] por onde começo?" });
     const cartao = await ate(async () => {
       const v = (await call("GET", `/api/projects/${p.id}`)).body;
@@ -463,19 +462,13 @@ test("8: responder um cartão com o projeto no teto dá 409 e o cartão continua
   });
 });
 
-test("9: com o chat novo trabalhando, restaurar uma foto e trocar de branch são recusados", async () => {
+test("9: com o chat novo trabalhando, trocar de branch é recusado", async () => {
   await comServidor(async ({ call }) => {
     const p = (await call("POST", "/api/projects", { name: "Ocupado", kind: "web", permissionMode: "autonomous" })).body;
-    const bancada = await call("POST", `/api/projects/${p.id}/benches/api/start`, {});
-    assert.equal(bancada.status, 202, JSON.stringify(bancada.body));
-    await ate(async () => (await call("GET", `/api/projects/${p.id}`)).body.benches.find((b: any) => b.id === "api").state === "done", "bancada pronta", 90_000); // uma bancada inteira: com a máquina ocupada, passa de 30 s
-    assert.equal((await call("PATCH", `/api/projects/${p.id}`, { modo: "conversa" })).status, 200);
     // o Produto em conversa direta fica esperando a resposta: o chat está ocupado
     await call("POST", `/api/projects/${p.id}/messages`, { text: "@produto faça a descoberta do produto" });
     await ate(async () => (await call("GET", `/api/projects/${p.id}`)).body.messages.some((m: any) => m.ask && !m.ask.picked), "cartão do Produto");
 
-    const restaurar = await call("POST", `/api/projects/${p.id}/benches/api/restore`, { snapshotId: bancada.body.snapshot });
-    assert.equal(restaurar.status, 409, JSON.stringify(restaurar.body));
     const branch = await call("POST", `/api/projects/${p.id}/git/branch`, { name: "outra", create: true });
     assert.equal(branch.status, 409, JSON.stringify(branch.body));
     assert.match(JSON.stringify(branch.body), /trabalho rodando/);

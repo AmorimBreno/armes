@@ -6,8 +6,8 @@ import type { ToolOutput } from "../agent/loop.js";
 import { policyForMode, resolveInside } from "../agent/permissions.js";
 import { Workspace } from "../agent/tools.js";
 import { comandoDeVerificacao } from "../core/loop/comando.js";
-import type { ExtraTool } from "../core/session.js";
-import type { PapelBancada } from "../workbench/bancada.js";
+import type { ExtraTool } from "../core/extra-tool.js";
+import type { PapelAgente } from "../core/types.js";
 import type { Cartoes, OpcoesWorkspace } from "./cartoes.js";
 import { antesDoOk } from "./condutor.js";
 import { bashSoLe } from "./conferencia.js";
@@ -23,7 +23,7 @@ import type { ConjuntoDeFerramentas, CtxFerramenta, FeitoPeloAgente, FerramentaD
 export { TOOL_PERGUNTAR, TOOL_TAREFAS } from "./ferramentas/descricoes.js";
 
 /** Acesso de um agente à pasta do projeto: política do modo de permissão, áreas de gravação e cartão quando precisa perguntar. */
-export function workspace(h: HostConversa, cartoes: Cartoes, signal: AbortSignal, quem: { nome: string; papel?: PapelBancada }, o: OpcoesWorkspace = {}) {
+export function workspace(h: HostConversa, cartoes: Cartoes, signal: AbortSignal, quem: { nome: string; papel?: PapelAgente }, o: OpcoesWorkspace = {}) {
   const politica = policyForMode(h.modoPermissao());
   return new Workspace(h.dir(), {
     policy: { ...politica, ...(o.rede ? { bash: { ...politica.bash, rede: o.rede } } : {}), ...(o.writePaths ? { writePaths: [...o.writePaths] } : {}) },
@@ -236,19 +236,14 @@ export class CaixaDeFerramentas {
     };
   }
 
-  /** Servidores do catálogo e técnicas MCP de Configurações. Id nos dois lugares: vale o do catálogo. */
+  /** Servidores do catálogo que estão ligados. */
   private async deMcp(esp: Especialista | undefined, ctx: MsgCtx): Promise<ExtraTool[]> {
-    const doCatalogo = new Set(this.h.mcpChat?.listar().map((s) => s.servidor.id));
-    const ids = esp?.mcp.filter((id) => !doCatalogo.has(id));
-    let ligadas: ExtraTool[] = [];
     try {
-      ligadas = await this.doCatalogo(esp);
+      return await this.doCatalogo(esp);
     } catch (e) {
       this.h.registro.disparo(ctx.raiz, `MCP: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
     }
-    const nomes = new Set(ligadas.map((x) => x.tool.name));
-    const tecnicas = !ids ? this.h.mcp() : ids.length ? this.h.mcp(ids) : [];
-    return [...ligadas, ...tecnicas.filter((x) => !nomes.has(x.tool.name))];
   }
 
   /** O usuário ligou um servidor com o agente trabalhando: a ferramenta entrou na lista do laço depois da montagem. */

@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": false,
     "types": ["node"]
   },
-  "include": ["src", "electron"]
+  "include": ["src"]
 }

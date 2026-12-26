@@ -24,7 +24,7 @@ interface Tela {
     acharEspecialistas(l: Especialista[], q: string): Especialista[];
     arrobaHtml(l: Especialista[], at: number, id: string): string;
   };
-  SettingsView: { limitesHtml(l: Record<string, number | null>, o: { ro?: string; niveis?: boolean }): string; chefeHtml(m: unknown, ro: string): string };
+  SettingsView: { limitesHtml(l: Record<string, number | null>, ro?: string): string; chefeHtml(m: unknown, ro: string): string };
 }
 const window = {} as Tela;
 for (const f of ["nivel-menu.js", "recibo.js", "uso-mes.js", "global-chat.js", "settings-view.js"]) runInNewContext(ler(f), { window });
@@ -131,16 +131,12 @@ test("@especialista: acha sem acento, ignora e-mail, e o indisponível diz por q
   semInjecao(h);
 });
 
-test("Configurações: com níveis diz \"Por execução das bancadas (US$)\" e tem o limite do mês; núcleo antigo fica como era", () => {
-  const L = { mensalUsd: 30, projetoUsd: null, execucaoUsd: 1.5, execucaoPadrao: 0.5 };
-  const novo = SettingsView.limitesHtml(L, { niveis: true });
-  assert.match(texto(novo), /Limite do mês \(US\$\).*Por projeto \(US\$\).*Por execução das bancadas \(US\$\)/);
-  assert.match(marca(novo, 'name="mensalUsd"'), /value="30"/);
-  assert.match(marca(novo, 'name="execucaoUsd"'), /value="1,5" placeholder="0,5"/);
-  const antigo = SettingsView.limitesHtml(L, { niveis: false });
-  assert.match(texto(antigo), /Por execução \(US\$\)/);
-  assert.match(marca(antigo, 'name="execucaoUsd"'), /value="1\.5" placeholder="0\.5"/);
-  assert.doesNotMatch(antigo, /mensalUsd|data-uso|das bancadas/);
+test("Configurações: limite do mês e limite por projeto", () => {
+  const h = SettingsView.limitesHtml({ mensalUsd: 30, projetoUsd: 1.5 }, "");
+  assert.match(texto(h), /Limite do mês \(US\$\).*Por projeto \(US\$\)/);
+  assert.match(marca(h, 'name="mensalUsd"'), /value="30"/);
+  assert.match(marca(h, 'name="projetoUsd"'), /value="1,5" placeholder="sem limite"/);
+  assert.doesNotMatch(h, /bancada|execucaoUsd/i);
 });
 
 test("Configurações, modelo do Chefe: escapa o catálogo, avisa quando falta modelo, e some em núcleo que não o manda", () => {
@@ -181,7 +177,7 @@ interface Pedido { rota: string; corpo?: Record<string, unknown> }
 const ate = async (ok: () => boolean, oque: string) => {
   for (const fim = Date.now() + 3000; !ok();) { if (Date.now() > fim) assert.fail(`não chegou: ${oque}`); await new Promise((r) => setImmediate(r)); }
 };
-const projeto = (x: Record<string, unknown> = {}) => ({ id: "p1", name: "Agenda", modo: "conversa", status: "draft", benches: [], messages: [], createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, ...x });
+const projeto = (x: Record<string, unknown> = {}) => ({ id: "p1", name: "Agenda", status: "draft", messages: [], createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, ...x });
 
 /** o app ligado a um núcleo falso: `responder` pode trocar a resposta de uma rota; o resto segue o padrão */
 async function ligar(recursos: string[], responder: (p: Pedido) => Resposta | Promise<Resposta> | undefined = () => undefined) {
@@ -244,7 +240,7 @@ test("botão que precisa de saldo desliga e religa com o evento uso-mes, e um ev
 test("mensagem leva nivel e soNesta; recusada por limite do mês, guarda o código e relê o gasto", async () => {
   let cheio = false;
   const { AD, pedidos, ultimo } = await ligar(["niveis"], (p) => (cheio && p.rota.endsWith("/messages") ? { status: 409, corpo: { error: "o limite do mês acabou", codigo: "limite-mensal" } } : undefined));
-  await AD.core.send("p1", "faça", undefined, undefined, undefined, { nivel: "alto", soNesta: true });
+  await AD.core.send("p1", "faça", undefined, undefined, { nivel: "alto", soNesta: true });
   assert.deepEqual(ultimo("POST /api/projects/p1/messages")?.corpo, { text: "faça", nivel: "alto", soNesta: true });
   assert.equal(AD.get("p1").nivel, "medio", "só nesta: o projeto continua onde estava");
   await AD.core.send("p1", "outra");
@@ -309,9 +305,9 @@ test("núcleo antigo: sem \"niveis\" em /api/versao, nenhum pedido novo e nenhum
   const { AD, pedidos, ultimo } = await ligar(["conversa"]);
   assert.equal(AD.core.temNiveis(), false);
   assert.equal(AD.usoMes, null);
-  await AD.core.send("p1", "oi", undefined, undefined, { modelo: "x/y", esforco: "medium" });
+  await AD.core.send("p1", "oi", undefined, { modelo: "x/y", esforco: "medium" });
   assert.deepEqual(ultimo("POST /api/projects/p1/messages")?.corpo, { text: "oi", modelo: "x/y", esforco: "medium" });
-  await AD.create({ name: "Novo", modo: "conversa", nivel: "medio" });
+  await AD.create({ name: "Novo", nivel: "medio" });
   assert.equal("nivel" in (ultimo("POST /api/projects")?.corpo ?? {}), false);
   assert.deepEqual(pedidos.filter((p) => /usage\/mes|\/nivel|\/trabalhos|\/mcp/.test(p.rota)), []);
 });

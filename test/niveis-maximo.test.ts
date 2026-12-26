@@ -18,7 +18,7 @@ import { RegistroConversa } from "../src/conversa/registro.js";
 import type { CapacidadesDesktop, McpDoChat, Nivel, SpecDriver } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
-import type { ExtraToolCtx } from "../src/core/session.js";
+import type { ExtraToolCtx } from "../src/core/extra-tool.js";
 import { LimiteMensal } from "../src/tecnicas/limite-mensal.js";
 
 const pastas: string[] = [];
@@ -136,7 +136,6 @@ function chat(o: Opcoes = {}) {
     },
     especialistas: () => o.especialistas ?? so(...TIME),
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async () => String(fotos.push(fotografar(dir)) - 1),
     diff: async (id) => comparar(fotos[Number(id)], fotografar(dir)),
     comandosDeTeste: () => ["node teste.mjs"],
@@ -173,7 +172,6 @@ function chat(o: Opcoes = {}) {
 }
 type Chat = ReturnType<typeof chat>;
 const itens = (c: Chat, s: string) => c.t().recibo!.itens.filter((i) => i.situacao === s);
-const conta = (limite: number) => new LimiteMensal(":memory:", { limite: () => limite, simulado: () => false });
 /** o Chefe segue estes turnos, e depois só diz “Feito.”; os outros agentes, o que `outros` disser */
 const chefe = (turnos: Blocos[], outros: Opcoes["roteiro"] = () => undefined): NonNullable<Opcoes["roteiro"]> => (a, ctx, n, spec) => (a === "principal" ? turno(turnos[n - 1] ?? "Feito.") : outros(a, ctx, n, spec));
 

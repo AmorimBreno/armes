@@ -24,7 +24,7 @@ import { NIVEIS, novoCtx, type GrupoEspecialista, type HostConversa, type MsgCtx
 import { loadConfig, ROOT } from "../src/core/config.js";
 import { LimiteMensalError } from "../src/core/conta-mes.js";
 import { Llm, type AgentDriverSpec } from "../src/core/llm.js";
-import type { ExtraTool } from "../src/core/session.js";
+import type { ExtraTool } from "../src/core/extra-tool.js";
 import { LimiteMensal } from "../src/tecnicas/limite-mensal.js";
 import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
 
@@ -95,7 +95,6 @@ function montar(t: TestContext, o: Opcoes = {}) {
     },
     especialistas: () => o.especialistas ?? [],
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async (rotulo) => {
       if (!o.git) return undefined;
       const s = await createSnapshot(dir, rotulo);
@@ -557,22 +556,19 @@ test("lista do Chefe: na ordem do plano, sem o que a instalação não tem; o es
   const sem = montar(t);
   assert.deepEqual((await sem.conjunto(undefined)).nomes, pasta);
   const extra = (name: string): ExtraTool => ({ tool: { name, description: "", parameters: {} } as unknown as Tool, run: async () => name });
-  const pedidos: (string[] | undefined)[] = [];
   const com = montar(t, {
     host: {
       desktop: {} as never,
       web: { ler: async () => ({ url: "", titulo: "", texto: "", cortado: false }) },
       skills: (para) => ({ indice: () => (para === "chefe" ? [{ name: "g", description: "" }] : []), carregar: (n, arq) => `${n}:${arq}` }),
-      mcp: (ids) => (pedidos.push(ids), [extra("mcp__a__x"), extra("mcp__velho__y")]),
       mcpChat: { listar: () => [{ servidor: { id: "a" } }, { servidor: { id: "ui" } }], ferramentas: async (quem: string) => [extra("mcp__a__x"), ...(quem === "ui" ? [extra("mcp__ui__z"), extra("mcp__a-mais__w")] : [])], fechar: async () => {} } as never,
     },
   });
   const chefe = await com.conjunto(undefined);
-  assert.deepEqual(chefe.nomes, [...pasta, ...NOVAS.filter((n) => n !== "web_buscar"), "usar_skill", "mcp__a__x", "mcp__velho__y"]);
+  assert.deepEqual(chefe.nomes, [...pasta, ...NOVAS.filter((n) => n !== "web_buscar"), "usar_skill", "mcp__a__x"]);
   assert.equal((await chefe.usar("usar_skill", { nome: "g", arquivo: "ref/a.md#2" }))!.text, "g:ref/a.md#2");
-  const ui = await com.conjunto(esp("ui", { ferramentas: ["read_file", "capturar_tela", "web_buscar"], mcp: ["a", "ui", "velho"] }));
-  assert.deepEqual(ui.nomes, ["read_file", "capturar_tela", "mcp__a__x", "mcp__ui__z", "mcp__velho__y"]);
-  assert.deepEqual(pedidos.at(-1), ["velho"], "id nos dois lugares: vale o do catálogo");
+  const ui = await com.conjunto(esp("ui", { ferramentas: ["read_file", "capturar_tela", "web_buscar"], mcp: ["a", "ui"] }));
+  assert.deepEqual(ui.nomes, ["read_file", "capturar_tela", "mcp__a__x", "mcp__ui__z"]);
   assert.equal(await ui.usar("write_file", { path: "x", content: "" }), undefined);
   // servidor ligado com o agente já trabalhando
   assert.equal((await (await com.conjunto(esp("leitor", { mcp: ["a"] }))).usar("mcp__a__x", {}))!.text, "mcp__a__x");
@@ -610,7 +606,7 @@ test("quem só leu prova com o trecho lido; o que ele não abriu é descartado",
 test("resultado de 200 mil caracteres de MCP volta cortado, e o texto inteiro abre com read_file", async (t) => {
   const grande = `INICIO\n${"linha comum 😀\n".repeat(14_000)}FIM`;
   assert.ok(grande.length > 200_000);
-  const a = montar(t, { host: { mcp: () => [{ tool: { name: "mcp__x__y", description: "", parameters: {} } as unknown as Tool, run: async () => ({ text: grande, images: [{ type: "image" as const, data: "AA", mimeType: "image/png" }] }) }] } });
+  const a = montar(t, { host: { mcpChat: { listar: () => [], fechar: async () => {}, ferramentas: async () => [{ tool: { name: "mcp__x__y", description: "", parameters: {} } as unknown as Tool, run: async () => ({ text: grande, images: [{ type: "image" as const, data: "AA", mimeType: "image/png" }] }) }] } as never } });
   const c = await a.conjunto(undefined);
   const r = (await c.usar("mcp__x__y", {}))!;
   assert.ok(r.text.length <= 50_000, String(r.text.length));
@@ -975,14 +971,13 @@ test("gravação do Chefe pela caixa: conta como escrita e derruba a revisão; l
 
 test("servidor MCP que cai não derruba o agente: nem ao listar as ferramentas, nem ao chamar uma", async (t) => {
   const cai = async () => { throw new Error("servidor caiu"); };
-  const a = montar(t, {
-    host: {
-      mcp: () => [{ tool: { name: "mcp__x__y", description: "", parameters: {} } as unknown as Tool, run: cai }],
-      mcpChat: { listar: () => [], ferramentas: cai, fechar: async () => {} } as never,
-    },
-  });
-  a.ctxDe("medio");
-  const c = await a.conjunto(undefined);
+  const com = (ferramentas: () => Promise<unknown>) => {
+    const a = montar(t, { host: { mcpChat: { listar: () => [], ferramentas, fechar: async () => {} } as never } });
+    a.ctxDe("medio");
+    return a.conjunto(undefined);
+  };
+  assert.ok((await com(cai)).nomes.includes("read_file"), "nem ao listar");
+  const c = await com(async () => [{ tool: { name: "mcp__x__y", description: "", parameters: {} } as unknown as Tool, run: cai }]);
   assert.ok(c.nomes.includes("mcp__x__y") && c.nomes.includes("read_file"));
   assert.equal((await c.usar("mcp__x__y", {}))!.text, "erro: servidor caiu");
   assert.equal(await c.usar("mcp__nao__existe", {}), undefined);

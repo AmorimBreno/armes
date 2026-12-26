@@ -5,7 +5,7 @@
    ChatEls.trail(el, { live })                         -> { add(line), finish(), el }      linhas de ação do turno
    ChatEls.line(o)                                     -> HTML de uma linha: { k, who, color, verb, obj, open, code, time, out, mark }
    ChatEls.thinking(el, { title })                     -> { push(texto), section(título), done() }
-   ChatEls.crew(el, { bench, icon, fase, agents })     -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
+   ChatEls.crew(el, { titulo, icon, agents })          -> { set(id, estado, tarefa), done(), destroy() }   recrutando agentes
    ChatEls.from({ role, name, when })                 -> cabeça da mensagem: blob do papel + nome + quando
    ChatEls.say(partes, { sm })                         -> HTML da frase-resumo (strings e { t, icon, k, role, agents, open })
    ChatEls.files(el, arquivos)                         -> arquivos alterados no turno
@@ -14,11 +14,11 @@
    ChatEls.composer(el, { ctx, cost, tier })           -> caixa de texto com rodapé de uso
    ChatEls.note(text, { role, name }, ctx)         -> narração do agente entre as linhas de ação (com as entidades reconhecidas)
    ChatEls.linkify(root, ctx)                     -> troca no texto já desenhado o que o projeto conhece por entidades:
-                                                    ctx = { files: Set de caminhos, benches: [{ id, name, icon }] }
-                                                    (arquivo existente, bancada, papel de agente); código, links e botões ficam
-   ChatEls.checklist({ title, icon, items: [{ t, st: 'done'|'now'|'todo' }], live }) -> HTML do checklist (passos da bancada)
-   Ponte com o núcleo: ChatEls.toolLine(evento tool, { name, role }) -> linha; ChatEls.roleOf(agente da bancada) -> papel;
-   ChatEls.AST[estado do agente da bancada] -> estado do blob; ChatEls.faceHTML(papel, px); ChatEls.crumbHTML([...]) */
+                                                    ctx = { files: Set de caminhos }
+                                                    (arquivo existente, papel de agente); código, links e botões ficam
+   ChatEls.checklist({ title, icon, items: [{ t, st: 'done'|'now'|'todo' }], live }) -> HTML do checklist (tarefas do chefe)
+   Ponte com o núcleo: ChatEls.toolLine(evento tool, { name, role }) -> linha; ChatEls.roleOf(agente da equipe) -> papel;
+   ChatEls.AST[estado do agente] -> estado do blob; ChatEls.faceHTML(papel, px); ChatEls.crumbHTML([...]) */
 (function (g) {
   const { ico, esc, blobHTML } = g.Hz;
   const reduce = () => g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -106,11 +106,11 @@
     return api;
   }
 
-  /* ── recrutando agentes: um cartão por bancada, um blob por agente (cor do papel, expressão do estado) ── */
+  /* ── recrutando agentes: um cartão por equipe, um blob por agente (cor do papel, expressão do estado) ── */
   function crew(el, o) {
     const agents = o.agents.map((a) => Object.assign({ state: "idle" }, a));
-    const box = node(`<section class="ce-crew" aria-label="Agentes da bancada ${esc(o.bench)}">
-      <div class="ce-crew__h"><span class="ce-bico" aria-hidden="true">${ico(o.icon || "bench", 18)}</span><div class="ce-crew__ttl"><b data-ttl>Recrutando agentes</b><small>Bancada ${esc(o.bench)}${o.fase ? " · fase " + esc(o.fase) : ""}</small></div><span class="ce-crew__n" data-n></span></div>
+    const box = node(`<section class="ce-crew" aria-label="Agentes: ${esc(o.titulo)}">
+      <div class="ce-crew__h"><span class="ce-bico" aria-hidden="true">${ico(o.icon || "agent", 18)}</span><div class="ce-crew__ttl"><b data-ttl>Recrutando agentes</b><small>${esc(o.titulo)}</small></div><span class="ce-crew__n" data-n></span></div>
       <ul class="ce-crew__row"></ul><div class="ce-crew__bar" aria-hidden="true"></div><p class="ce-sr" role="status" aria-live="polite" data-live></p></section>`);
     el.appendChild(enter(box));
     const row = box.querySelector("ul"), bar = box.querySelector(".ce-crew__bar"), live = box.querySelector("[data-live]");
@@ -158,7 +158,7 @@
         const dur = o2.ms === null ? "" : " · " + (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);   // ms: null = tempo desconhecido
         const n = agents.length, fim = o2.label || (n === 1 ? "1 agente terminou" : `${n} agentes terminaram`);
         box.className = "ce-crew ce-crew--done";
-        box.innerHTML = `<span class="ce-stack" aria-hidden="true"></span><span><b>${esc(fim)}</b> <small>· bancada ${esc(o.bench)}${dur}</small></span><button class="ce-link" type="button" data-open="agentes">Ver agentes</button>`;
+        box.innerHTML = `<span class="ce-stack" aria-hidden="true"></span><span><b>${esc(fim)}</b> <small>· ${esc(o.titulo)}${dur}</small></span><button class="ce-link" type="button" data-open="agentes">Ver agentes</button>`;
         /* a forma de verdade de cada papel (retrato parado do motor dos blobs), lado a lado e um pouco sobrepostos */
         const stack = box.querySelector(".ce-stack");
         agents.forEach((a) => {
@@ -213,11 +213,10 @@
   }
 
   /* ── reconhecedor: o que o modelo escreve em markdown ganha as entidades do projeto, sem outra chamada ao modelo ── */
-  /* papéis das bancadas e o especialista do chat simples que não tem o nome do papel (Explorador lê e pesquisa: papel pesquisador) */
+  /* papéis e o especialista que não tem o nome do papel (Explorador lê e pesquisa: papel pesquisador) */
   const PAPEL = { implementador: "implementador", planejador: "planejador", verificador: "verificador", pesquisador: "pesquisador", revisor: "revisor", explorador: "pesquisador" };
   /* "só um revisor", "o segundo revisor": aí é palavra comum, e não o nome de um agente */
   const palavraComum = (antes) => /(?<![\p{L}\p{N}])(?:um|dois|três|cada|nenhum|algum|outros?|primeiro|segundo)\s+$/iu.test(antes);
-  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function textNodes(root) {
     const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest("code,pre,a,button,.ce-ent,kbd") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     while (w.nextNode()) out.push(w.currentNode);
@@ -249,19 +248,7 @@
     });
     /* 2. caminho solto no texto (com pasta ou extensão) que existe no projeto */
     if (files.size) swap(root, /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]+|[\w-]+\.[A-Za-z0-9]{1,6})(?![\w/-])/g, (m) => (files.has(m[1].replace(/\.$/, "")) ? fileEnt(m[1].replace(/\.$/, "")) + (m[1].endsWith(".") ? "." : "") : null));
-    /* 3. bancada pelo nome (nomes curtos, como "API", só depois de "bancada") */
-    const bs = (ctx.benches || []).filter((b) => b.name).sort((a, b) => b.name.length - a.name.length);
-    if (bs.length) {
-      const by = new Map(bs.map((b) => [b.name, b]));
-      const re = new RegExp("(?<![\\p{L}\\p{N}])([Bb]ancada\\s+)?(" + bs.map((b) => reEsc(b.name)).join("|") + ")(?![\\p{L}\\p{N}])", "gu");
-      /* nome curto ("API") também vale dentro de uma lista logo depois de "bancadas": "bancadas Produto, Front-end e API" */
-      const emLista = (txt, i) => /[Bb]ancadas\s+[^.;:!?\n]*$/.test(txt.slice(Math.max(0, i - 160), i));
-      swap(root, re, (m) => {
-        const b = by.get(m[2]); if (!b || (b.name.length < 4 && !m[1] && !emLista(m.input, m.index))) return null;
-        return esc(m[1] || "") + ent({ t: b.name, icon: b.icon || "bench", open: "b:" + b.id }, { inline: true });
-      });
-    }
-    /* 4. papel de agente vira o retrato dele */
+    /* 3. papel de agente vira o retrato dele */
     // o id inteiro do agente vira uma entidade só ("verificador-design", não "verificador" + "-design")
     swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor|explorador)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => (!m[1].includes("-") && palavraComum(m.input.slice(0, m.index))) ? null : ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
     return root;
@@ -295,7 +282,7 @@
 
   /* ── pergunta com origem: caminho no topo, pergunta num painel interno, Confirmar fora dele ── */
   function ask(el, o) {
-    const box = node(`<section class="ce-ask" aria-label="Pergunta da bancada">${crumbHTML(o.crumb)}<div class="ce-ask__in"><p class="ce-ask__q">${esc(o.q)}</p>${o.ctx ? `<p class="ce-ask__ctx">${esc(o.ctx)}</p>` : ""}<div class="ce-opts" role="group" aria-label="Opções">${o.opts.map((x, i) => `<button class="ce-opt" type="button" aria-pressed="false" data-i="${i}">${esc(x.t || x)}${x.rec ? "<small>recomendado</small>" : ""}</button>`).join("")}</div></div><div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-ok disabled>Confirmar</button><button class="ce-btn" type="button" data-later>Responder depois</button></div></section>`);
+    const box = node(`<section class="ce-ask" aria-label="Pergunta">${crumbHTML(o.crumb)}<div class="ce-ask__in"><p class="ce-ask__q">${esc(o.q)}</p>${o.ctx ? `<p class="ce-ask__ctx">${esc(o.ctx)}</p>` : ""}<div class="ce-opts" role="group" aria-label="Opções">${o.opts.map((x, i) => `<button class="ce-opt" type="button" aria-pressed="false" data-i="${i}">${esc(x.t || x)}${x.rec ? "<small>recomendado</small>" : ""}</button>`).join("")}</div></div><div class="ce-acts"><button class="ce-btn ce-btn--pri" type="button" data-ok disabled>Confirmar</button><button class="ce-btn" type="button" data-later>Responder depois</button></div></section>`);
     el.appendChild(enter(box));
     let pick = null;
     box.querySelector(".ce-opts").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; pick = +b.dataset.i; box.querySelectorAll("[data-i]").forEach((x) => x.setAttribute("aria-pressed", x === b)); box.querySelector("[data-ok]").disabled = false; });
@@ -335,7 +322,7 @@
     return { el: box };
   }
 
-  /* ── checklist: os passos da bancada (feito, em andamento, falta). Fica embaixo do turno enquanto ele roda ── */
+  /* ── checklist: as tarefas do chefe (feito, em andamento, falta). Fica embaixo do turno enquanto ele roda ── */
   function checklist(o) {
     const n = o.items.length, d = o.items.filter((x) => x.st === "done").length;
     const SR = { done: ", feito", now: ", em andamento", todo: ", falta" };
@@ -343,22 +330,20 @@
   }
 
   /* ── ponte com o núcleo ── */
-  /* agente da bancada sem papel (núcleo antigo): a cor que o núcleo deu vira o papel mais provável */
+  /* agente sem papel: a cor vira o papel mais provável */
   const COLOR_ROLE = { blue: "planejador", orange: "implementador", green: "verificador", brown: "pesquisador", violet: "revisor", gray: "revisor" };
   const roleOf = (a) => (a && ROLE[a.role] ? a.role : (a && COLOR_ROLE[a.color]) || "implementador");
-  /* estado do agente da bancada (núcleo) → estado do blob */
+  /* estado do agente (núcleo) → estado do blob */
   const AST = { working: "coding", waiting: "attention", done: "done", error: "error", idle: "idle" };
   const TOOL = { read_file: ["read", "leu"], list_dir: ["read", "listou"], write_file: ["write", "escreveu"], edit_file: ["write", "editou"], bash: ["run", "rodou"], rodar_comando: ["run", "rodou"],
     /* ferramentas sem arquivo nem comando: a frase inteira, sem o nome interno */
-    tarefas: ["plan", "atualizou a lista de tarefas"], definir_tarefas: ["plan", "montou a lista de tarefas"], abrir_tarefa: ["plan", "abriu uma tarefa"], concluir_tarefa: ["done", "concluiu uma tarefa"],
-    delegar: ["plan", "passou parte do trabalho a um especialista"], acionar_bancada: ["plan", "acionou uma bancada"],
-    perguntar: ["ask", "fez uma pergunta"], perguntar_usuario: ["ask", "fez uma pergunta"], usar_skill: ["read", "leu uma skill"],
+    tarefas: ["plan", "atualizou a lista de tarefas"],
+    delegar: ["plan", "passou parte do trabalho a um especialista"],
+    perguntar: ["ask", "fez uma pergunta"], usar_skill: ["read", "leu uma skill"],
     ver_imagem: ["read", "olhou uma imagem"], capturar_tela: ["read", "capturou a tela"], analisar_imagem: ["read", "mediu a imagem"], analisar_site: ["read", "analisou um site"], grep: ["search", "procurou nos arquivos"], glob: ["search", "procurou arquivos"],
     web_buscar: ["search", "pesquisou na web"], web_ler: ["read", "leu uma página da web"], processo: ["run", "olhou um comando em segundo plano"], pedir_mcp: ["ask", "pediu para ligar um servidor"],
     contrato: ["plan", "registrou o contrato"], propor_plano: ["plan", "propôs o plano"], lista_de_itens: ["plan", "dividiu o trabalho em itens"], relatar_revisao: ["done", "entregou a revisão"], responder_revisao: ["done", "respondeu à revisão"], decidir_achado: ["done", "decidiu um achado"], mapa: ["search", "consultou o mapa do projeto"], memoria: ["read", "consultou a memória do projeto"],
-    entregar: ["done", "entregou o trabalho"], concluir_fase: ["done", "concluiu a fase"], ler_entrega: ["read", "leu uma entrega"], apresentar_artefato: ["write", "apresentou um artefato"],
-    registrar_suposicao: ["plan", "anotou uma suposição"], relatar_parecer: ["done", "deu o parecer"], responder_parecer: ["done", "respondeu ao parecer"], listar_duvidas: ["read", "conferiu as dúvidas"],
-    definir_plataformas: ["plan", "definiu as plataformas"], definir_infraestrutura: ["plan", "definiu a infraestrutura"] };
+    entregar: ["done", "entregou o trabalho"], apresentar_artefato: ["write", "apresentou um artefato"] };
   /* a mesma ação no infinitivo, para a que foi bloqueada ("tentou escrever", nunca "escreveu … · negado") */
   const TRY = { read_file: "ler", list_dir: "listar", write_file: "escrever", edit_file: "editar", bash: "rodar", rodar_comando: "rodar" };
   /* evento "tool" do núcleo ({ name, status, path, cmd, out, ms }) → linha de ação; who = { name, role } de quem fez;

@@ -45,7 +45,7 @@ test("na abertura do núcleo as senhas saem do ambiente, e o servidor continua e
   guardarSegredosDoApp();
   assert.equal(process.env.ARMES_CORE_TOKEN, undefined);
   assert.equal(ambienteDoApp().ARMES_CORE_TOKEN, "senha-de-teste");
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), project: join(dir, "projeto"), projectsDir: join(dir, "projetos"), dataDir: dir, uiDir: join(dir, "ui"), mode: "demo" });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), projectsDir: join(dir, "projetos"), dataDir: dir, mode: "demo" });
   try {
     const url = `http://127.0.0.1:${srv.port}/api/projects`;
     assert.deepEqual([(await fetch(url)).status, (await fetch(url, { headers: { "x-armes-token": "senha-de-teste" } })).status], [401, 200]);
@@ -57,9 +57,9 @@ test("na abertura do núcleo as senhas saem do ambiente, e o servidor continua e
 
 test("o .env preenchido durante o trabalho não vai no diff que o projeto entrega à conversa", async () => {
   const dir = mkdtempSync(join(tmpdir(), "armes-segredos-"));
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), project: join(dir, "projeto"), projectsDir: join(dir, "projetos"), dataDir: dir, uiDir: join(dir, "ui"), mode: "demo" });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), projectsDir: join(dir, "projetos"), dataDir: dir, mode: "demo" });
   try {
-    const r = await fetch(`http://127.0.0.1:${srv.port}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Loja", kind: "web", modo: "conversa" }) });
+    const r = await fetch(`http://127.0.0.1:${srv.port}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Loja", kind: "web" }) });
     const p = (await r.json()) as { id: string; slug: string };
     const { h } = (srv.projects as unknown as { conversas: { conversa(id: string): { h: HostConversa } } }).conversas.conversa(p.id);
     const pasta = join(dir, "projetos", p.slug);

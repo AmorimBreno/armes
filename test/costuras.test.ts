@@ -14,15 +14,15 @@ import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
 
 type Call = (method: string, url: string, body?: unknown) => Promise<{ status: number; body: any }>;
 
-async function comServidor(f: (h: { call: Call; srv: RunningServer; novo: (modo: "conversa" | "bancadas") => Promise<string> }) => Promise<void>) {
+async function comServidor(f: (h: { call: Call; srv: RunningServer; novo: () => Promise<string> }) => Promise<void>) {
   const raiz = mkdtempSync(join(tmpdir(), "armes-costuras-"));
   const srv = await startServer({ port: 0, dbPath: ":memory:", mode: "demo", projectsDir: join(raiz, "projetos"), dataDir: join(raiz, "dados") });
   const call: Call = async (method, url, body) => {
     const r = await fetch(`http://127.0.0.1:${srv.port}${url}`, { method, ...(body !== undefined ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: await r.json() };
   };
-  const novo = async (modo: "conversa" | "bancadas") => {
-    const r = await call("POST", "/api/projects", { name: `Costura ${modo}`, kind: "web", modo });
+  const novo = async () => {
+    const r = await call("POST", "/api/projects", { name: "Costura", kind: "web" });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body.id as string;
   };
@@ -76,7 +76,7 @@ test("diffSnapshot: dois ao mesmo tempo no mesmo milissegundo não dividem o ín
 
 test("rota de parar um especialista: 404 para o que não existe, 405 para outro método, 400 para id malformado", async () => {
   await comServidor(async ({ call, novo }) => {
-    const id = await novo("conversa");
+    const id = await novo();
     // sem conversa aberta e, depois de abrir (a árvore abre), com ela
     for (const _ of [1, 2]) {
       const r = await call("POST", `/api/projects/${id}/agentes/nao-existe/parar`);
@@ -96,20 +96,14 @@ test("rota de parar um especialista: 404 para o que não existe, 405 para outro 
   });
 });
 
-test("rota das delegações: responde nos dois modos e recusa projeto e método errados", async () => {
+test("rota das delegações: responde com a árvore e recusa projeto e método errados", async () => {
   await comServidor(async ({ call, novo }) => {
-    const conversa = await call("GET", `/api/projects/${await novo("conversa")}/delegacoes?limite=5`);
+    const conversa = await call("GET", `/api/projects/${await novo()}/delegacoes?limite=5`);
     assert.equal(conversa.status, 200);
-    assert.equal(conversa.body.modo, "conversa");
     assert.deepEqual(conversa.body.arvore, []);
     assert.ok(conversa.body.estado, "com o estado do chat");
-    const bancadas = await novo("bancadas");
-    const antigo = await call("GET", `/api/projects/${bancadas}/delegacoes`);
-    assert.equal(antigo.status, 200);
-    assert.equal(antigo.body.modo, "bancadas");
-    assert.equal(antigo.body.estado, undefined, "o fluxo antigo não abre conversa");
     assert.equal((await call("GET", "/api/projects/nao-existe/delegacoes")).status, 404);
-    const metodo = await call("POST", `/api/projects/${bancadas}/delegacoes`, {});
+    const metodo = await call("POST", `/api/projects/${await novo()}/delegacoes`, {});
     assert.equal(metodo.status, 405);
     assert.equal(metodo.body.error, "método não permitido (use GET)");
   });
@@ -118,8 +112,8 @@ test("rota das delegações: responde nos dois modos e recusa projeto e método 
 test("fechar o servidor fecha cada conversa aberta, uma vez", async (t) => {
   const fechar = t.mock.method(Conversa.prototype, "fechar");
   await comServidor(async ({ call, novo }) => {
-    for (const id of [await novo("conversa"), await novo("conversa")]) await call("GET", `/api/projects/${id}/delegacoes`);
-    await novo("conversa"); // nunca aberta: não há o que fechar
+    for (const id of [await novo(), await novo()]) await call("GET", `/api/projects/${id}/delegacoes`);
+    await novo(); // nunca aberta: não há o que fechar
     assert.equal(fechar.mock.callCount(), 0);
   });
   assert.equal(fechar.mock.callCount(), 2);

@@ -1,5 +1,7 @@
 import { AGENT_PROFILE_V17, profileTools } from "../agent/profile.js";
-import { READ_TOOLS, TOOL_NAMES, type ToolName, type ToolStatus } from "./types.js";
+import { READ_TOOLS, TOOL_NAMES, type ToolName } from "./types.js";
+
+export type ToolStatus = "running" | "ok" | "error" | "denied";
 
 /** Limites do que vai para os eventos `tool`/`permission` (o modelo recebe a saída inteira, até o corte do loop). */
 export const ARG_MAX = 300;

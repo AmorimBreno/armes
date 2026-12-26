@@ -23,9 +23,6 @@ O atalho chama `Armes.vbs`, que usa `scripts/launch.mjs`: instala (`npm install`
 ## Para quem só quer usar: instalador
 `npm run installer` gera `desktop/dist-installer/Armes-Setup-<versão>.exe`: um arquivo, dois cliques, sem administrador, com atalho na Área de Trabalho e no Menu Iniciar. Na primeira abertura o app pede a chave do OpenRouter numa janela e guarda tudo sozinho (a chave fica criptografada pelo Windows, só neste computador). Como publicar o instalador para outras pessoas baixarem, o aviso do SmartScreen e onde ficam os dados estão em **[DISTRIBUICAO.md](DISTRIBUICAO.md)**.
 
-## Projeto "Armes" dentro do app
-O app abre vazio (só o que está no banco). O projeto "Armes" (o próprio harness: bancadas, etapas, decisões, diagramas, estudos, referências visuais e o quadro montado) é **opcional** e entra por um importador que não roda na abertura: feche o app e rode, na raiz do repositório, `npm run seed:armes` (banco padrão `%APPDATA%\Armes\armes.db`; `--dry-run` mostra sem gravar, `--force` recria). Dados e imagens ficam em `tools/seed-armes/` (fora de `design/` e de `desktop/`, não entram no executável). Ver `tools/seed-armes/LEIA-ME.md`. Os testes (`tools/`) importam o Armes no perfil temporário de cada execução (`harness.mjs`, `ARMES_ID = "p-armes"`) e sempre rodam com `ARMES_MODE=demo`, sem chave no ambiente.
-
 ## Rascunho
 O botão **Rascunho** na página inicial (ou Arquivo → Rascunho) abre um quadro avulso que **fica salvo neste computador até a pessoa apagar**, em `%APPDATA%\Armes\rascunho.json` (instalar por cima ou atualizar não apaga). Não é um projeto: não aparece na lista nem nas contagens. Detalhes (limite de 40 MB, fotos reduzidas a 1600 px, arquivo ilegível vira `rascunho.bak.json`, como apagar) em **[DISTRIBUICAO.md](DISTRIBUICAO.md#o-rascunho-quadro-avulso)**. O código: `src/draft.cjs` (arquivo e IPC `armes:draft:*`, só aceita a página `armes://app/`) e `design/catalogo/components/app/draft-store.js` (gravação com atraso curto e descarga ao sair; fora do Electron usa o `localStorage` como reserva).
 
@@ -47,7 +44,7 @@ npm install            # instala o Electron e gera desktop/fonts (e npm install 
 npx electron .         # abre lendo design/catalogo ao vivo e sobe o núcleo do repositório (tsx)
 npm run pack           # gera dist/Armes-win32-x64/Armes.exe, com o núcleo em resources/core
 ```
-`npm run pack` compila o núcleo (`npm run build:core` na raiz) e `scripts/stage-core.mjs` copia para `resources/core`: `dist/src`, `package.json` (`"type": "module"`), `armes.config.yaml`, `workflows/`, `bancadas/`, `src/providers/pricing.yaml` e só as dependências de produção (pela `package-lock.json` da raiz, sem rede; ~78 MB, quase tudo do `@earendil-works/pi-ai` e dos SDKs que ele traz). A árvore mantém `dist/src` ao lado dos arquivos de dados porque o `ROOT` do núcleo (`src/core/config.ts`) é `dist/src/core/../../..`. `node scripts\pack.mjs --no-core-build` reaproveita o `dist/` da raiz.
+`npm run pack` compila o núcleo (`npm run build:core` na raiz) e `scripts/stage-core.mjs` copia para `resources/core`: `dist/src`, `package.json` (`"type": "module"`), `armes.config.yaml`, `agentes/`, `skills-ecc/`, `src/providers/pricing.yaml` e só as dependências de produção (pela `package-lock.json` da raiz, sem rede; ~78 MB, quase tudo do `@earendil-works/pi-ai` e dos SDKs que ele traz). A árvore mantém `dist/src` ao lado dos arquivos de dados porque o `ROOT` do núcleo (`src/core/config.ts`) é `dist/src/core/../../..`. `node scripts\pack.mjs --no-core-build` reaproveita o `dist/` da raiz.
 
 ### Testes e medição (rode pelo PowerShell: no Bash do Claude Code a GPU fica desligada)
 ```powershell

@@ -1,6 +1,6 @@
 # Plano da versão simples do Armes
 
-- **Estado:** E0 a E5 implementadas e testadas em modo demo (21/12/2026). E6 tem a régua pronta e só rodou no demo; falta a rodada com modelos reais. E7 não foi feita: espera a aprovação do dono depois da medição. Detalhes na seção 10.
+- **Estado:** E0 a E5 implementadas e testadas em modo demo (21/12/2026). E6 tem a régua pronta e só rodou no demo; falta a rodada com modelos reais. E7 feita em 26/12/2026, com o ok do dono, antes da medição. Detalhes na seção 10.
 - **Data:** 20/12/2026. Base: branch `main`, commit `381e5d9`, mais os consertos dos defeitos críticos e altos que ainda não foram commitados (ver [REVISAO-IMPLEMENTACAO-FLUXO.md](REVISAO-IMPLEMENTACAO-FLUXO.md)).
 - **Relação com o plano anterior:** este plano troca o centro do [PLANO-FLUXO-DESENVOLVIMENTO.md](PLANO-FLUXO-DESENVOLVIMENTO.md). Aquele organiza o trabalho em bancadas com fases, cartões e passagens. Este organiza tudo em volta de um agente principal que trabalha e delega. As regras de qualidade daquele plano continuam valendo. A máquina de fases fica congelada.
 - **Insumos:**
@@ -361,7 +361,7 @@ Tudo abaixo foi feito em modo demo, sem chamada paga. Os testes entram pela API 
 | E4 | feita | `delegar` roda em paralelo (`parallelTools` no laço); quem grava em áreas que se cruzam espera a vez; linha da equipe ao lado do chefe no chat, e um clique num especialista para só ele (`POST /api/projects/:id/agentes/:id/parar`) |
 | E5 | feita | Produto (com conversa direta), Designer e Verificador de design são especialistas; os guias das bancadas Produto e Front-end viraram skills em `agentes/skills/`. As outras bancadas foram decididas uma a uma: **API** e **Banco de dados** viraram especialistas; **Esquemático** e **Placa** viraram um só, o **Hardware**; **Firmware** virou especialista; **Publicação** virou a skill `guia-publicacao-lojas`, que o principal carrega quando precisa. Hardware e Firmware só são oferecidos em projeto de hardware (`tipos` no cabeçalho do especialista). Os revisores próprios das bancadas antigas saíram: o Revisor de código e as listas de conferência dos guias cobrem o papel deles. A qualidade com modelo real ainda não foi medida (E6) |
 | E6 | régua pronta, só demo | `bench/conversa/` (casos e `medir.ts`), `src/conversa/medicao.ts`; relatório do demo em `bench/conversa/resultados/`. No demo os roteiros não escrevem conteúdo real, então só os casos do principal passam: o número mede a régua, não os modelos. **Falta:** a rodada real (`npx tsx bench/conversa/medir.ts --live --teto <US$>`) e a comparação com o fluxo antigo e o `claude -p` |
-| E7 | não feita | espera a aprovação do dono depois da E6 |
+| E7 | feita em 26/12/2026 | saíram do app o fluxo de bancadas, o grafo de workflows, as técnicas, o roteador e a interface antiga. O roteador ficou em `bench/commander/`, porque as medições usam. `src/projects/` continua, só com o que o chat usa (projetos, quadro, artefatos, chat global): o critério "a suíte passa sem `src/projects/`" não vale mais |
 
 **Decisões da seção 8 tomadas com o padrão recomendado** (o dono pode trocar qualquer uma):
 1. o principal se chama "Chefe" (na tela, "Chefe do projeto <nome>");

@@ -740,7 +740,7 @@ function scanBlockedFilesInTree(rootDir: string, currentDir: string, errors: str
 }
 
 /**
- * Verifica a integridade completa do diretório `bancadas/ecc`:
+ * Verifica a integridade completa do diretório `skills-ecc`:
  * - Ausência de links simbólicos na árvore;
  * - Presença e validade da licença MIT (`LICENSE`);
  * - Ausência total de arquivos bloqueados na árvore;
@@ -758,11 +758,11 @@ export function verifyEccManifest(eccDir: string): VerifyEccManifestResult {
 
   const licensePath = join(eccDir, "LICENSE");
   if (!existsSync(licensePath)) {
-    errors.push("Arquivo LICENSE ausente em bancadas/ecc/LICENSE");
+    errors.push("Arquivo LICENSE ausente em skills-ecc/LICENSE");
   } else if (lstatSync(licensePath).isSymbolicLink()) {
     errors.push("Link simbólico proibido em LICENSE");
   } else if (!statSync(licensePath).isFile()) {
-    errors.push("Arquivo LICENSE ausente em bancadas/ecc/LICENSE");
+    errors.push("Arquivo LICENSE ausente em skills-ecc/LICENSE");
   } else {
     const licenseText = readFileSync(licensePath, "utf8");
     if (!/MIT License|Permission is hereby granted/i.test(licenseText)) {
@@ -774,7 +774,7 @@ export function verifyEccManifest(eccDir: string): VerifyEccManifestResult {
 
   const manifestPath = join(eccDir, "manifest.json");
   if (!existsSync(manifestPath)) {
-    errors.push("Arquivo manifest.json ausente em bancadas/ecc/manifest.json");
+    errors.push("Arquivo manifest.json ausente em skills-ecc/manifest.json");
     return { ok: false, errors, items: 0 };
   }
   if (lstatSync(manifestPath).isSymbolicLink()) {
@@ -782,7 +782,7 @@ export function verifyEccManifest(eccDir: string): VerifyEccManifestResult {
     return { ok: false, errors, items: 0 };
   }
   if (!statSync(manifestPath).isFile()) {
-    errors.push("Arquivo manifest.json ausente em bancadas/ecc/manifest.json");
+    errors.push("Arquivo manifest.json ausente em skills-ecc/manifest.json");
     return { ok: false, errors, items: 0 };
   }
 
@@ -822,7 +822,7 @@ export function verifyEccManifest(eccDir: string): VerifyEccManifestResult {
       if (/Link simbólico/i.test(msg)) {
         errors.push(`Link simbólico proibido listado no manifest (${item.path}): ${msg}`);
       } else {
-        errors.push(`Caminho fora de bancadas/ecc no manifest: ${item.path}`);
+        errors.push(`Caminho fora de skills-ecc no manifest: ${item.path}`);
       }
       continue;
     }

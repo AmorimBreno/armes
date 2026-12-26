@@ -66,8 +66,8 @@ Esse conjunto é o harness. O Claude Code, o Pi e o Cursor são harnesses. Dois 
 ## Base
 
 - **Pi como biblioteca de baixo nível.** O Armes usa o pacote `@earendil-works/pi-ai` (versão 1.7.0, fixada). Ele cuida de falar com os provedores de modelo: catálogo de modelos, streaming, contagem de tokens e custo, marcação de cache (`cache_control`) e nível de raciocínio. O agente de código do Pi (`pi-coding-agent`, com laço, ferramentas e compactação de contexto) **não** é usado. O Pi aparece nas comparações como adversário, rodando a CLI dele.
-- **O que é nosso:** o laço do agente (`src/agent/loop.ts`), as ferramentas e a política de permissões (`src/agent/`), o orquestrador **Commander** e o roteador de modelos (`src/commander/`), o motor de grafo de workflows em YAML com checkpoint em SQLite (`src/core/graph/`), as regras de parada (`src/core/guard.ts`), os provedores e a tabela de preços (`src/providers/`) e todo o bench de medição (`bench/`).
-- **Interface:** existe uma tela Electron + React (`electron/`, `ui/`), mas ela está sendo feita em paralelo, em outra frente. Este README trata do núcleo.
+- **O que é nosso:** o laço do agente (`src/agent/loop.ts`), as ferramentas e a política de permissões (`src/agent/`), o chat com o Chefe e os especialistas (`src/conversa/`, `agentes/`), o trabalho salvo em SQLite, os limites de parada, os provedores e a tabela de preços (`src/providers/`) e todo o bench de medição (`bench/`).
+- **Interface:** o app de desktop em Electron (`desktop/`), com as telas em `design/catalogo/components/app/`.
 
 ## Estado atual em uma linha do tempo
 
@@ -83,7 +83,7 @@ Os testes automáticos do núcleo passam (490 testes, `npm test`; em Windows alg
 
 ### O que difere entre o bench e o app
 
-O que foi medido é o agente do bench (`runLive`, em `src/agent/live.ts`) com a configuração v17. O nó de tarefa com ferramentas dentro do app (`toolTask` em `src/core/session.ts`) **já usa** o perfil v17 (`AGENT_PROFILE_V17` em `src/agent/profile.ts`: truncamento de 30.000 caracteres com spill em `.scratch/`, `verifyBeforeStop: 4`, descrições ricas com paridade — com `write_file` adaptada para o app em `tecnicas/ferramentas-app` —, bloco `<ambiente>` e prefixo estável). O que ainda difere do bench: o `defaultReasoning: "medium"` do perfil não é aplicado pelo app (o raciocínio vem do nível configurado em `armes.config.yaml`), `requireWrite` fica `false`, o limite padrão é 30 turnos (80 no bench) e o modelo `light` do app é `deepseek/deepseek-v4.1-flash`, enquanto os números abaixo foram medidos com Haiku 5.5. O roteador "barato primeiro" também não é chamado pelo app: o nível de cada passo vem do papel ou do YAML do workflow. Medir o app com os modelos reais configurados está planejado em [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
+O que foi medido é o agente do bench (`runLive`, em `src/agent/live.ts`) com a configuração v17. O chat do app **usa** o perfil v17 (`AGENT_PROFILE_V17` em `src/agent/profile.ts`: truncamento de 30.000 caracteres com spill em `.scratch/`, `verifyBeforeStop: 4`, descrições ricas com paridade — com `write_file` adaptada para o app em `tecnicas/ferramentas-app` —, bloco `<ambiente>` e prefixo estável). O que ainda difere do bench: o `defaultReasoning: "medium"` do perfil não é aplicado pelo app (o raciocínio vem do nível configurado em `armes.config.yaml`), `requireWrite` fica `false`, o limite padrão é 30 turnos (80 no bench) e o modelo `light` do app é `deepseek/deepseek-v4.1-flash`, enquanto os números abaixo foram medidos com Haiku 5.5. O roteador "barato primeiro" também não é chamado pelo app: o nível de cada passo vem do papel ou do YAML do workflow. Medir o app com os modelos reais configurados está planejado em [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md).
 
 ## As técnicas, o que cada uma faz e o que mediu
 
@@ -119,11 +119,11 @@ Todos os números abaixo são com o Haiku 5.5, salvo quando dito. "Acerto" é a 
 ### Verificador
 **O que é.** Quem decide se a resposta está certa. **O que faz.** Um juiz que lê só o texto aceita 2,1% de soluções erradas mas reprova 58% das certas, e isso encarece a cascata. Um verificador que gera um fuzzer (teste com entradas aleatórias, comparando com uma implementação de referência) aceita 2,1% de erradas e reprova 9,1% das certas. **Resultado.** O fuzz gerado melhora a qualidade, mas o custo de gerá-lo (US$ 0,25 por tarefa com Sonnet) fez a cascata sair mais cara que usar o Opus direto (US$ 0,685 contra US$ 0,589). Política proposta: gerar o fuzz só quando há risco.
 
-### Grafo de workflow
-**O que é.** O fluxo do trabalho descrito em YAML: nós de tarefa, decisão, paralelo, junção, laço, aprovação humana e subfluxo, com validação antes de rodar, estado tipado e retomada após reinício. **O que faz.** A ordem das etapas (planejar, pedir aprovação, implementar) fica na estrutura, não no prompt. Exemplos em `workflows/`; documentação em `docs/GRAFO.md`. **Resultado.** Implementado e testado, **sem medição** de ganho de qualidade ou custo contra um agente único.
+### Grafo de workflow (saiu do app em 26/12/2026)
+**O que é.** O fluxo do trabalho descrito em YAML: nós de tarefa, decisão, paralelo, junção, laço, aprovação humana e subfluxo, com validação antes de rodar, estado tipado e retomada após reinício. **O que faz.** A ordem das etapas (planejar, pedir aprovação, implementar) fica na estrutura, não no prompt. **Resultado.** Implementado e testado, **sem medição** de ganho de qualidade ou custo contra um agente único.
 
 ### Multiagente
-**O que é.** Dividir a tarefa em partes que executores com contexto limpo fazem em paralelo e depois juntar. **O que faz.** Em `src/commander/multi.ts`, o Commander divide, os executores rodam, a junção reúne e um verificador roda os testes. **Resultado.** Implementado, **sem medição de efeito**: as tarefas de teste (6 em `bench/multi`) o agente único já resolve 100%, então não separam as abordagens.
+**O que é.** Dividir a tarefa em partes que executores com contexto limpo fazem em paralelo e depois juntar. **O que faz.** Em `bench/commander/multi.ts`, o Commander divide, os executores rodam, a junção reúne e um verificador roda os testes. **Resultado.** Implementado, **sem medição de efeito**: as tarefas de teste (6 em `bench/multi`) o agente único já resolve 100%, então não separam as abordagens.
 
 ### Resiliência a falhas de API
 **O que é.** Queda de rede e erros 5xx acontecem. **O que faz.** Classifica o erro (infraestrutura, conta, tarefa), repete o turno até 3 vezes com espera crescente, e para o lote inteiro quando acaba o crédito (402) em vez de repetir. O custo do turno que falhou é contado à parte. **Resultado.** Implementada e testada, sem medição de efeito no acerto. Falta: timeout de stream, checkpoint a cada turno e retomada no meio do nó.
@@ -178,26 +178,26 @@ No `run.mjs`, o braço `armesor:haiku` roda a v17; `armesor:haiku:v12` roda a v1
 
 ## Próximos passos
 
-1. Medir o app (`toolTask`, que já usa a v17 em `src/core/session.ts`) com os modelos reais configurados e fechar as divergências bench × app (ver [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md)).
+1. Medir o chat do app com os modelos reais configurados e fechar as divergências bench × app (ver [`docs/PLANO-FLUXO-DESENVOLVIMENTO.md`](docs/PLANO-FLUXO-DESENVOLVIMENTO.md)).
 2. Comparação justa com o Claude Code e o Pi (mesmo modelo, raciocínio, prompt, contexto e máquina), em baterias rápida, média e grande, com agente único e multiagente, e tarefas novas para ver se o ganho generaliza.
 3. Atacar h6 e h9, as duas tarefas que ainda falham.
 4. Rodar o teste automaticamente depois de cada edição.
 5. Resiliência P1: timeout de stream, checkpoint por turno, retomada no meio do nó.
 6. Lacunas de produto em relação ao Claude Code (`docs/PARIDADE.md`): memória do projeto (`CLAUDE.md`), modo plano, hooks, MCP, voltar arquivos a um estado anterior, compactação de contexto no laço real.
-7. Depois, as bancadas por tipo de projeto: web, mobile, hardware, brainstorming e arquitetura.
 
 ## Mapa do repositório
 
 | Pasta | O que tem |
 |---|---|
 | `src/agent/` | laço do agente, ferramentas, permissões |
-| `src/commander/` | roteador, cascata, multiagente |
-| `src/core/` | sessão, grafo de workflow, regras de parada, log SQLite |
+| `src/conversa/` | o chat: Chefe, especialistas, níveis, plano, limites |
+| `src/projects/`, `src/server/` | projetos, quadro, artefatos, chat global e a API local |
+| `agentes/`, `skills-ecc/` | especialistas, guias e skills |
+| `src/core/` | configuração, banco, chamadas de modelo |
 | `src/providers/` | provedores, fallback, preços |
-| `workflows/` | exemplos de workflow em YAML |
 | `bench/` | tarefas, runners e resultados medidos |
 | `docs/` | documentação (índice em `docs/README.md`) |
-| `electron/`, `ui/` | tela do app (em desenvolvimento em paralelo) |
+| `desktop/`, `design/` | app de desktop e telas |
 
 ## Como abrir o app (Windows, um clique)
 
@@ -219,10 +219,10 @@ O atalho aponta para esta pasta. Se você mover a pasta do Armes, rode `Criar-at
 
 ```bash
 npm install
-npm run app          # compila e abre a tela Electron
+node scripts/launch.mjs   # compila e abre o app
 ```
 
-O **modo demonstração** (`ARMES_MODE=demo`) simula as respostas (o provedor `faux` do pi-ai), mas todo o resto é real: Commander, workflow, aprovação, regras de parada, custo e log SQLite. No app de desktop sem chave e sem esse modo, o chat pede a chave.
+O **modo demonstração** (`ARMES_MODE=demo`) simula as respostas (o provedor `faux` do pi-ai), mas todo o resto é real: ferramentas, aprovações, limites de parada, custo e banco SQLite. No app de desktop sem chave e sem esse modo, o chat pede a chave.
 
 ### Windows: Smart App Control e a versão do Electron
 
@@ -234,7 +234,7 @@ Defina a chave **fora do repositório**, de um destes jeitos:
 
 - Variável de ambiente do Windows (vale para o atalho): `setx OPENROUTER_API_KEY "sua-chave"`, depois feche e abra o Armes.
 - Um arquivo `.env` na pasta do Armes com a linha `OPENROUTER_API_KEY=sua-chave` (o `.env` está no `.gitignore`; variáveis do sistema têm prioridade).
-- No terminal: `export OPENROUTER_API_KEY=...` e `npm run app`.
+- No terminal: `export OPENROUTER_API_KEY=...` e `node scripts/launch.mjs`.
 
 Com a chave definida o modo muda sozinho para real (`ARMES_MODE=demo` força a simulação). Os modelos de cada nível ficam em [`armes.config.yaml`](armes.config.yaml); troque por qualquer id do OpenRouter.
 

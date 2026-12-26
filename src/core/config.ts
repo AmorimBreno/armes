@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { loadGraphFile } from "./graph/load.js";
-import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type StopRules, type Tier, type WorkflowDef } from "./types.js";
+import { PROVIDER_TYPES, ROLES, type ArmesConfig, type ProviderProfile, type Tier } from "./types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Raiz do repositório (src/core ou dist/src/core, ambos dois níveis acima de src). */
@@ -70,65 +69,14 @@ export function validateProviders(cfg: ArmesConfig): void {
   }
 }
 
-/** Teto padrão das bancadas: um passo de fase tem vários agentes em turnos de ferramenta (ler, gravar, rodar, conferir). */
-export const BANCADA_PADRAO = {
-  maxIterations: 60,
-  maxSeconds: 1800,
-  maxUsd: { light: 0.5, medium: 1.5, heavy: 3.0 } as Record<Tier, number>,
-} as const;
-
-/** Teto padrão do chat do projeto (workflow TAREFA: Planner 6 + Implementer 12 + folga, INC-13). */
-export const CHAT_PADRAO = { maxIterations: 24, maxSeconds: 600, maxUsd: 2.0 } as const;
-
-/**
- * Regras de parada de uma execução de bancada: chamadas, tempo ativo e trava de segurança por tier (ECON-22).
- * Se o usuário fixou `userMaxUsd` em Configurações, esse limite vence a trava padrão por tier.
- */
-export function limitesDaBancada(stop: StopRules, tier?: Tier, userMaxUsd?: number): StopRules {
-  let maxUsd = stop.maxUsd;
-  if (userMaxUsd !== undefined) {
-    maxUsd = userMaxUsd;
-  } else if (stop.bancada?.maxUsd !== undefined) {
-    if (typeof stop.bancada.maxUsd === "number") maxUsd = stop.bancada.maxUsd;
-    else if (tier && stop.bancada.maxUsd[tier] !== undefined) maxUsd = stop.bancada.maxUsd[tier]!;
-    else if (tier) maxUsd = BANCADA_PADRAO.maxUsd[tier];
-  } else if (tier) {
-    maxUsd = BANCADA_PADRAO.maxUsd[tier];
-  }
-  return {
-    ...stop,
-    maxIterations: stop.bancada?.maxIterations ?? BANCADA_PADRAO.maxIterations,
-    maxSeconds: stop.bancada?.maxSeconds ?? BANCADA_PADRAO.maxSeconds,
-    maxUsd,
-  };
-}
-
-/** Regras de parada do chat do projeto (TAREFA): não herda o teto curto de 8 chamadas (INC-13). */
-export function limitesDoChat(stop: StopRules, userMaxUsd?: number): StopRules {
-  return {
-    ...stop,
-    maxIterations: Math.max(stop.maxIterations, stop.chat?.maxIterations ?? CHAT_PADRAO.maxIterations),
-    maxSeconds: Math.max(stop.maxSeconds, stop.chat?.maxSeconds ?? CHAT_PADRAO.maxSeconds),
-    maxUsd: userMaxUsd !== undefined ? userMaxUsd : (stop.chat?.maxUsd ?? Math.max(stop.maxUsd, CHAT_PADRAO.maxUsd)),
-  };
-}
-
 export function loadConfig(path = resolve(ROOT, process.env.ARMES_CONFIG ?? "armes.config.yaml")): ArmesConfig {
   const cfg = parse(readFileSync(path, "utf8")) as ArmesConfig;
   for (const t of TIERS) {
     if (!cfg.tiers?.[t]?.model) throw new Error(`Config inválida: tiers.${t}.model ausente`);
     if (!cfg.demoPricing?.[t]) throw new Error(`Config inválida: demoPricing.${t} ausente`);
   }
-  if (!cfg.stop) throw new Error("Config inválida: bloco stop ausente");
   if (process.env.ARMES_PROVIDER) cfg.provider = process.env.ARMES_PROVIDER;
   validateProviders(cfg);
   return cfg;
 }
 
-/**
- * Carrega o workflow da config como grafo (T9): aceita o formato `nodes:` e o antigo `steps:`,
- * normaliza e passa pelo validador estático (lança com a lista de problemas). Ver docs/GRAFO.md.
- */
-export function loadWorkflow(cfg: ArmesConfig): WorkflowDef {
-  return loadGraphFile(resolve(ROOT, cfg.workflow));
-}

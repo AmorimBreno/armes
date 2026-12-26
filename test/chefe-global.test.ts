@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { AuditLog } from "../src/agent/permissions.js";
+import { Ajustes } from "../src/ajustes/index.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
-import { loadGraphFile } from "../src/core/graph/load.js";
+import { profilesOf } from "../src/providers/index.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
+import type { ArmesConfig } from "../src/core/types.js";
 import { GLOBAL_ID, GLOBAL_SESSION_ID } from "../src/projects/global.js";
-import { chatSessionId, ProjectManager } from "../src/projects/manager.js";
+import { ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
 import { startServer } from "../src/server/server.js";
 
@@ -24,12 +26,12 @@ function setup(live?: string[]) {
   const store = new Store(":memory:");
   const projects = new ProjectStore(":memory:");
   const dir = tmp();
-  const calls: { agent: string; system: string; prompt: string }[] = [];
-  const fake = live && {
+  const calls: { agent: string; system: string; prompt: string; modelo: string }[] = [];
+  const fake = (c?: ArmesConfig) => live && {
     mode: "live",
     modelFor: () => "falso",
-    run: async (c: any) => {
-      calls.push({ agent: c.agent, system: c.system, prompt: c.prompt });
+    run: async (x: any) => {
+      calls.push({ agent: x.agent, system: x.system, prompt: x.prompt, modelo: profilesOf(c ?? cfg)[(c ?? cfg).provider].roles?.commander?.model ?? "" });
       return { text: live.shift() ?? "ok", model: "falso", usage: { input: 10, output: 5, costUsd: 0.002 } };
     },
   };
@@ -37,12 +39,12 @@ function setup(live?: string[]) {
     cfg,
     store,
     projects,
-    makeLlm: () => (fake ? (fake as unknown as Llm) : new Llm(cfg, "demo")),
+    makeLlm: (c) => (live ? (fake(c) as unknown as Llm) : new Llm(c ?? cfg, "demo")),
     projectsDir: join(dir, "projetos"),
-    bancadasDir: resolve(ROOT, "bancadas"),
-    chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
+    eccDir: resolve(ROOT, "skills-ecc"),
+    agentesDir: resolve(ROOT, "agentes"),
+    ajustes: new Ajustes({ cfg, dataDir: dir, dbPath: ":memory:" }),
     audit: new AuditLog(),
-    propostasFile: join(dir, "propostas.json"),
   });
   return { m, store, projects, dir, calls };
 }
@@ -70,8 +72,8 @@ function snapshot(dir: string): string {
   return out.sort().join("\n");
 }
 
-test("chefe do projeto: cada projeto tem o seu, com nome, instruções e resumo de estado derivado (sem modelo)", async () => {
-  const { m, store } = setup();
+test("chefe do projeto: cada projeto tem o seu, com nome, instruções e resumo de estado (sem modelo)", async () => {
+  const { m } = setup();
   const a = m.create({ name: "Loja da Ana", kind: "web", summary: "Loja com Pix." });
   const b = m.create({ name: "Placa do Beto", kind: "hardware" });
   assert.equal(a.chefe.nome, "Chefe do projeto Loja da Ana");
@@ -79,30 +81,21 @@ test("chefe do projeto: cada projeto tem o seu, com nome, instruções e resumo 
 
   const r = m.resumo(a.id);
   assert.equal(r.projeto.nome, "Loja da Ana");
-  assert.equal(r.chefe.nome, "Chefe do projeto Loja da Ana");
-  assert.deepEqual(r.bancadas.map((x) => x.id), ["front-end", "banco-de-dados", "api"]);
-  assert.ok(r.etapas.some((e) => e.n === "Escopo"));
-  assert.equal(r.pendencias.length, 1, "a primeira pergunta do projeto é uma pendência");
-  assert.equal(r.custo.total, 0);
-  assert.match(r.texto, /Estado do projeto Loja da Ana/);
-  assert.match(r.texto, /Pendências \(esperando o usuário\): \[Front-end\] Por onde você quer começar\?\n/);
+  assert.deepEqual([r.pendencias, r.ocupado, r.especialistas, r.custo.total], [[], false, 0, 0]);
+  assert.match(r.texto, /Estado do projeto Loja da Ana: parado, esperando um pedido\.\nResumo: Loja com Pix\.\nPendências: nenhuma\./);
+  assert.doesNotMatch(r.texto, /bancada/i);
 
-  // decisão registrada aparece no resumo; instruções do chefe ficam guardadas e entram no prompt dele
-  m.decide(a.id, { bench: "api", q: "Banco?", answer: "Postgres" });
-  assert.ok(m.resumo(a.id).decisoes.some((d) => d.q === "Banco?" && d.a === "Postgres" && d.bancada === "api"));
   const v = m.update(a.id, { chefe: { instrucoes: "Prefira soluções simples." } });
   assert.equal(v.chefe.instrucoes, "Prefira soluções simples.");
   assert.equal(m.resumo(a.id).chefe.instrucoes, "Prefira soluções simples.");
   assert.throws(() => m.update(a.id, { chefe: { outra: 1 } }), /instrucoes/);
   assert.throws(() => m.update(a.id, { chefe: { instrucoes: "x".repeat(4001) } }), /longas demais/);
 
-  // o chefe responde com o próprio nome (modo demo), e a conversa custa na parte Chat do projeto dele
   m.send(a.id, "oi");
-  for (let i = 0; i < 300 && !m.view(a.id).messages.some((x) => x.from === "ai" && /Sou o/.test(x.t)); i++) await sleep(10);
-  assert.ok(m.view(a.id).messages.some((x) => /Sou o Chefe do projeto Loja da Ana/.test(x.t)));
+  for (let i = 0; i < 300 && (m.view(a.id).conversa.ocupada || !m.view(a.id).messages.some((x) => x.from === "ai")); i++) await sleep(10);
+  assert.ok(m.view(a.id).messages.some((x) => x.from === "ai"));
   assert.equal(m.view(b.id).messages.filter((x) => x.from === "me").length, 0, "o chefe de B não viu a conversa de A");
-  assert.ok(store.getSession(chatSessionId(a.id)));
-  m.close();
+  await m.close();
 });
 
 test("chat global em demo: lista os projetos, consulta o chefe pelo resumo e responde custos, sem modelo e sem custo", async () => {
@@ -131,7 +124,7 @@ test("chat global em demo: lista os projetos, consulta o chefe pelo resumo e res
 
   // ferramenta direta: consultar_chefe de projeto inexistente
   const tools = new Map(m.global.ferramentas().map((f) => [f.nome, f]));
-  assert.deepEqual([...tools.keys()].slice(0, 4), ["listar_projetos", "consultar_chefe", "consultar_custos", "repassar_ao_chefe"]);
+  assert.deepEqual([...tools.keys()], ["listar_projetos", "listar_especialistas", "consultar_chefe", "consultar_custos", "repassar_ao_chefe", "o_que_espera_por_mim"]);
   assert.match(await tools.get("consultar_chefe")!.run({ projeto: "nada" }), /^erro: projeto não encontrado/);
   assert.match(await tools.get("consultar_chefe")!.run({ projeto: a.id }), /Estado do projeto Loja da Ana/);
 
@@ -139,27 +132,31 @@ test("chat global em demo: lista os projetos, consulta o chefe pelo resumo e res
   assert.equal(m.usage().global, 0);
   assert.equal(store.getSession(GLOBAL_SESSION_ID)?.chatUsd ?? 0, 0);
   assert.throws(() => m.global.send(""), /texto/);
-  m.close();
+  await m.close();
 });
 
-test("chat global: projeto de chat simples é descrito pelo chat (parado, tarefas), não por bancadas", async () => {
+test("chat global: perguntar das bancadas diz que não existem mais e lista os especialistas; nada mais fala delas", async () => {
   const { m } = setup();
-  m.create({ name: "Diário simples", kind: "web", modo: "conversa" });
-  m.create({ name: "Loja da Ana", kind: "web" });
-  const cartao = m.global.view().projetos.find((x) => x.nome === "Diário simples")!;
-  assert.deepEqual(cartao.conversa, { ocupada: false, tarefas: 0, feitas: 0, especialistas: 0 });
-  const tools = new Map(m.global.ferramentas().map((f) => [f.nome, f]));
-  const lista = await tools.get("listar_projetos")!.run({});
-  const linha = lista.split("\n").find((l) => l.includes("Diário simples"))!;
-  assert.match(linha, /parado, esperando um pedido/);
-  assert.doesNotMatch(linha, /bancada|em andamento/);
-  assert.match(lista.split("\n").find((l) => l.includes("Loja da Ana"))!, /\d+ bancadas/);
-  m.global.send("como estão os projetos?");
+  m.create({ name: "Diário", kind: "web" });
+  const cartao = m.global.view().projetos[0]!;
+  assert.deepEqual([cartao.ocupado, cartao.tarefas, cartao.especialistas, cartao.estado], [false, { total: 0, feitas: 0 }, 0, "parado, esperando um pedido"]);
+
+  m.global.send("quantas bancadas você tem?");
   await idle(m);
-  const last = m.global.messages().at(-1)!;
-  assert.doesNotMatch(last.t, /0 bancadas|Chefe: /);
-  assert.match(await tools.get("consultar_chefe")!.run({ projeto: "Diário simples" }), /Chat: parado, esperando um pedido/);
-  m.close();
+  const resposta = m.global.messages().at(-1)!.t;
+  assert.match(resposta, /^O Armes não tem mais bancadas: cada projeto tem um chefe/);
+  assert.match(resposta, /São 27 especialistas, os mesmos em todos os projetos/);
+
+  m.global.send("quais especialistas existem?");
+  await idle(m);
+  assert.match(m.global.messages().at(-1)!.t, /^São 27 especialistas/);
+  assert.doesNotMatch(m.global.messages().at(-1)!.t, /bancada/i);
+
+  for (const f of m.global.ferramentas()) {
+    assert.doesNotMatch(f.descricao, /bancada/i, f.nome);
+    assert.doesNotMatch(await f.run({}), /bancada/i, f.nome);
+  }
+  await m.close();
 });
 
 test("repassar ao chefe exige confirmação: sem ela nada chega ao projeto; Cancelar não repassa; Confirmar vira mensagem do chefe", async () => {
@@ -190,10 +187,10 @@ test("repassar ao chefe exige confirmação: sem ela nada chega ao projeto; Canc
   assert.ok(m.view(a.id).messages.some((x) => x.from === "me" && x.t === "Do chat global: comece pela API"), "o chefe recebeu o texto como pedido do usuário");
   assert.match(m.global.messages().at(-1)!.t, /Repassei ao Chefe do projeto Loja da Ana/);
   m.stop(a.id);
-  m.close();
+  await m.close();
 });
 
-test("isolamento: o global fica fora dos projetos (mensagens, lista, custo) e as propostas dele são só globais e pendentes", async () => {
+test("isolamento: o global fica fora dos projetos (mensagens, lista, custo)", async () => {
   const { m } = setup();
   const a = m.create({ name: "Loja da Ana", kind: "web" });
   m.global.send("oi");
@@ -203,22 +200,7 @@ test("isolamento: o global fica fora dos projetos (mensagens, lista, custo) e as
   assert.ok(!m.list(true).some((p) => p.id === GLOBAL_ID), "o global não é um projeto");
   assert.throws(() => m.view(GLOBAL_ID), (e: any) => e.status === 404);
   assert.ok(!m.view(a.id).cost.parts.some(([k]) => /global/i.test(k)));
-
-  const tools = new Map(m.global.ferramentas().map((f) => [f.nome, f]));
-  assert.ok(!tools.has("propor_agente"), "agente é sempre de bancada: o global não propõe");
-  assert.match(await tools.get("propor_skill")!.run({ nome: "Revisão", descricao: "Revisa", conteudo: "# Revisão\nRevise.", motivo: "ajuda", escopo: "projeto" }), /escopo global/);
-  const ok = await tools.get("propor_skill")!.run({ nome: "Revisão curta", descricao: "Revisa em 3 linhas", conteudo: "# Revisão\nRevise em três linhas.", motivo: "ajuda todos" });
-  assert.match(ok, /^ok: proposta pr-\w+ registrada como pendente \(skill, escopo global\)/);
-  const card = m.global.messages().find((x) => x.ask?.kind === "proposal")!;
-  assert.deepEqual(card.ask!.opts, ["Aprovar", "Recusar"]);
-  const pr = m.config.propostas!.get(card.ask!.ref!)!;
-  assert.equal(pr.status, "pendente");
-  assert.equal(pr.escopo, "global");
-  assert.equal(pr.projeto, GLOBAL_ID);
-  assert.ok(!m.view(a.id).messages.some((x) => x.ask?.kind === "proposal"), "o cartão fica no chat global");
-  m.global.decide({ messageId: card.id, answer: "Recusar" });
-  assert.equal(m.config.propostas!.get(pr.id)!.status, "recusada");
-  m.close();
+  await m.close();
 });
 
 test("global em modo live (Llm falso): laço de ferramentas por texto, repasse só pede confirmação, custo na parte Global, nada gravado na pasta", async () => {
@@ -235,7 +217,9 @@ test("global em modo live (Llm falso): laço de ferramentas por texto, repasse s
   await idle(m);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((c) => c.agent === "Chat global"));
+  assert.ok(calls.every((c) => c.modelo === "google/gemini-4-carbon"), "o chat global usa o modelo do Chefe");
   assert.match(calls[0].system, /listar_projetos/);
+  assert.match(calls[0].system, /Há 27 especialistas/);
   assert.match(calls[1].prompt, /Resultado de consultar_chefe:\nChefe do projeto Loja da Ana responde/);
   const ask = m.global.messages().find((x) => x.ask?.kind === "relay")!;
   assert.deepEqual(ask.ask!.relay, { projeto: a.id, texto: "faça o deploy" });
@@ -244,33 +228,12 @@ test("global em modo live (Llm falso): laço de ferramentas por texto, repasse s
   assert.ok(Math.abs(m.usage().global - 0.006) < 1e-9, "custo real do global (3 chamadas)");
   assert.ok(Math.abs(m.usage().total - 0.006) < 1e-9);
   assert.equal(snapshot(dir), before, "o chat global não gravou nada na pasta do projeto");
-  m.close();
+  await m.close();
 });
 
-test("HTTP: /api/global (mensagens, SSE com Last-Event-ID, decisão, parar), resumo do projeto, uso com a parte Global e anexar bancada", async () => {
+test("HTTP: /api/global (mensagens, SSE com Last-Event-ID, decisão, parar), resumo do projeto e uso com a parte Global", async () => {
   const dir = tmp("armes-chefe-http-");
-  // uma bancada do usuário (biblioteca em <dados>/bancadas) que serve a web, para anexar
-  mkdirSync(join(dir, "bancadas", "extra-web"), { recursive: true });
-  writeFileSync(
-    join(dir, "bancadas", "extra-web", "bancada.yaml"),
-    [
-      "id: extra-web",
-      "nome: Extra",
-      "icone: bench",
-      "versao: 1",
-      "descricao: Bancada de teste.",
-      "tipos: [web]",
-      "etapas: [Fazer, Conferir]",
-      "agentes:",
-      "  - id: implementador",
-      "    papel: implementador",
-      "    principal: true",
-      "    gravarEm: [extra/**]",
-      "    prompt: Faça.",
-      "",
-    ].join("\n"),
-  );
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", uiDir: join(dir, "sem-ui"), project: join(dir, "principal"), projectsDir: join(dir, "projetos") });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", projectsDir: join(dir, "projetos") });
   const base = `http://127.0.0.1:${srv.port}`;
   const call = async (method: string, p: string, body?: unknown) => {
     const r = await fetch(base + p, { method, headers: body !== undefined ? { "content-type": "application/json" } : {}, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -324,29 +287,12 @@ test("HTTP: /api/global (mensagens, SSE com Last-Event-ID, decisão, parar), res
 
     const res = (await call("GET", `/api/projects/${p.id}/resumo`)).body;
     assert.equal(res.chefe.nome, "Chefe do projeto Loja da Ana");
-    assert.ok(typeof res.texto === "string" && res.bancadas.length === 3);
+    assert.ok(typeof res.texto === "string" && res.tarefas.total === 0);
     assert.equal((await call("GET", "/api/projects/nao-existe/resumo")).status, 404);
 
     const u = (await call("GET", "/api/usage")).body;
     assert.equal(u.global, 0);
-    assert.ok("nucleo" in u && Array.isArray(u.projects));
-
-    // anexar bancada da biblioteca: tipo validado, duplicada recusada
-    assert.equal((await call("POST", `/api/projects/${p.id}/benches`, {})).status, 400);
-    assert.equal((await call("POST", `/api/projects/${p.id}/benches`, { id: "nao-tem" })).status, 404);
-    assert.equal((await call("POST", `/api/projects/${p.id}/benches`, { id: "firmware" })).status, 422, "firmware é de hardware");
-    assert.equal((await call("POST", `/api/projects/${p.id}/benches`, { id: "api" })).status, 409, "já tem");
-    const add = await call("POST", `/api/projects/${p.id}/benches`, { id: "extra-web" });
-    assert.equal(add.status, 201);
-    assert.equal(add.body.bench.id, "extra-web");
-    assert.equal(add.body.bench.definida, true);
-    assert.deepEqual(add.body.bench.steps.map((x: any) => x.t), ["Fazer", "Conferir"]);
-    assert.equal(add.body.project.benches.length, 4);
-    assert.equal((await call("POST", `/api/projects/${p.id}/benches`, { id: "extra-web" })).status, 409);
-
-    // a sessão principal (UI antiga) não enxerga a sessão do chat global
-    const sessions = (await call("GET", "/api/sessions")).body;
-    assert.ok(sessions.every((s: any) => s.id !== GLOBAL_SESSION_ID));
+    assert.ok(Array.isArray(u.projects));
   } finally {
     await srv.close();
   }

@@ -3,24 +3,20 @@
    Sem núcleo (protótipo), a IA é mockada por palavras-chave.
    Requer: app/app-data.js. Usa se existirem: shared/icons.js (ArmesIcons), agents/agents-kit.js (ArmesAgents, blob do
    assistente), diagrams/diagram-embed.js (DiagramEmbed, mini prévia), app/chat-elements.js (ChatEls: abertura do projeto,
-   cabeça das mensagens com o blob do chefe, linhas de ação, agentes das bancadas, arquivos do turno, permissão e caminho
-   das perguntas). CSS: global-chat.css (+ chat-elements.css).
+   cabeça das mensagens com o blob do chefe, linhas de ação, arquivos do turno e permissão). CSS: global-chat.css (+ chat-elements.css).
    mount(..., { noBlob }): sem o blob no cabeçalho (a tela de chat do projeto mostra o chefe nas mensagens).
-   Eventos: emite 'open-tab' ({ projectId, id: 'b:'|'f:'|'tree'|... }) quando se clica num arquivo, bancada ou agentes no chat.
+   Eventos: emite 'open-tab' ({ projectId, id: 'f:'|'a:'|'tree'|'agents' }) quando se clica num arquivo ou artefato no chat.
 
    GlobalChat.mount(el, { mode: 'docked'|'floating', getContext, onClose, trigger })
      -> { el, open, close, toggle, focus, isOpen, setProject, destroy }
-   getContext: () => ({ projectId, benchId, selection: [ids ou {id,title}] })
+   getContext: () => ({ projectId, selection: [ids ou {id,title}] })
    trigger: elemento (botão) que recebe o foco ao fechar; sem ele volta ao elemento que tinha o foco ao abrir.
    open() não rouba o foco (o hospedeiro abre ao restaurar a tela); quem abriu por gesto do usuário chama focus().
-   Mensagens persistem em AppData.get(id).messages: { from:'ai'|'me', t, ctx?:[ids], ask?:{q,opts,picked,bench,pending?,menu?,runs?}, diagram?:{id,benchId,projectId} }.
-   ask.pending: pergunta que uma bancada "Aguardando você" espera; responder retoma a bancada. A bancada pode guardar o molde em b.pending = { q, opts, work }
-   (usado quando a pergunta ainda não está em nenhuma mensagem). ask.menu: menu de próximos passos (não é uma decisão do projeto): escolher executa o
-   pedido de ask.runs[i] como se o usuário o tivesse digitado.
+   Mensagens persistem em AppData.get(id).messages: { from:'ai'|'me', t, ctx?:[ids], ask?:{q,opts,picked,pending?,menu?,runs?}, diagram?:{id,projectId} }.
+   ask.menu (catálogo): menu de próximos passos; escolher executa o pedido de ask.runs[i] como se o usuário o tivesse digitado.
    A conversa (resposta em andamento, rascunho) vive FORA da tela, por projeto: trocar Chat ⇄ Whiteboard não perde a resposta;
    ao desmontar a última tela, a resposta pendente é concluída na hora (nenhum timer sobra).
-   Eventos: escuta AppData 'board-selection' e 'current'; emite 'open-diagram' ({projectId,benchId,diagramId}) e 'decision'
-   ({projectId,benchId}); AppData.addDiagram emite 'diagram'.
+   Eventos: escuta AppData 'board-selection' e 'current'; emite 'open-diagram' ({projectId,diagramId}) e 'decision' ({projectId}).
    Níveis (chat simples em núcleo com "niveis" em /api/versao): o seletor é o nivel-menu.js, o recibo da resposta é o recibo.js e o
    gasto do mês é o uso-mes.js. Em núcleo antigo, nada disso aparece e o seletor continua sendo o de modelo. */
 (function (g) {
@@ -53,34 +49,12 @@
   const SOBRE_PX = 72;   // quanto do cartão aberto continua à vista quando a rolagem para acima dele
   let seq = 0;
 
-  /* ── perguntas pendentes das bancadas "Aguardando você" (a aba Decisões manda responder aqui) ──
-     A pergunta vem da própria bancada (b.pending) ou já está numa mensagem do projeto (ask.pending); sem nenhuma das duas, uma pergunta genérica. */
-  const openAsk = (p, bid) => p.messages.some((m) => m.ask && !m.ask.picked && (m.ask.bench || m.bench) === bid);
-  function ensurePending(p) {
-    if (LIVE()) return;   // no modo real a pergunta da bancada já é uma mensagem do núcleo (com id)
-    p.benches.forEach((b) => {
-      if (b.state !== "waiting" || openAsk(p, b.id)) return;
-      const d = b.pending && b.pending.q ? b.pending : { q: "Como seguimos em " + b.name + "?", opts: ["Seguir o plano", "Ajustar o plano"] };
-      p.messages.push({ from: "ai", t: b.name + " está esperando a sua resposta.", ask: { q: d.q, opts: d.opts.slice(), picked: null, bench: b.id, pending: true } });
-    });
-  }
-  /* nova conversa: apaga o histórico, mas a pergunta real que uma bancada espera continua lá (não vira uma pergunta genérica) */
-  function restart(p) {
-    const keep = p.messages.filter((m) => m.ask && m.ask.pending && !m.ask.picked);
-    p.messages.length = 0; keep.forEach((m) => p.messages.push(m));
-    ensurePending(p); AD.account(p, { type: "reset" });
-  }
-  /* respondeu a pergunta pendente: a bancada volta a andar e o projeto deixa de aguardar */
-  function resume(p, b) {
-    b.state = "running";
-    b.agents.forEach((a) => { if (a.state === "waiting") { a.state = "working"; a.task = (b.pending && b.pending.work) || "Retomando o trabalho"; } });
-    if (p.status === "waiting" && !p.benches.some((x) => x.state === "waiting")) { p.status = "running"; AD.emit("projects", p); }
-  }
+  /* nova conversa (protótipo): apaga o histórico */
+  function restart(p) { p.messages.length = 0; AD.account(p, { type: "reset" }); }
 
   /* ── IA mockada ── */
-  function mockAI(text, p, ctx, nSel) {
+  function mockAI(text, p, nSel) {
     const t = text.toLowerCase(), pre = nSel ? "Considerei " + plural(nSel, "item selecionado", "itens selecionados") + " no quadro. " : "";
-    const bench = (p.benches.find((b) => b.id === ctx.benchId) || p.benches[0] || {});
     const dia = (kind, title, msg) => {
       const ex = AD.allDiagrams(p.id).find((d) => d.ai && d.kind === kind);
       return ex ? { text: pre + "Esse diagrama já está pronto, então abri o mesmo de novo em vez de criar outro.", diagram: { kind, title, reuse: ex } } : { text: pre + msg, diagram: { kind, title } };
@@ -88,16 +62,15 @@
     if (/arquitetur|estrutura|camadas/.test(t)) return dia("architecture", "Arquitetura de " + p.name, "Montei a arquitetura do projeto. Ela já aparece como aba e como peça no whiteboard.");
     if (/fluxo|jornada|passo a passo/.test(t)) return dia("flow", "Fluxo de " + p.name, "Desenhei o fluxo principal. Dá para abrir e conferir cada passo.");
     if (/plano|grafo|execu[cç]/.test(t)) return dia("graph", "Plano de execução de " + p.name, "Organizei o plano como um grafo de execução, com o que depende de quê.");
-    if (/vibe|estilo|paleta|visual|tom\b/.test(t)) return { text: pre + "Para seguir com o design, preciso de uma decisão sua.", ask: { q: "Qual a vibe de " + p.name + "?", opts: ["Calma", "Divertida", "Minimalista"], bench: bench.id } };
+    if (/vibe|estilo|paleta|visual|tom\b/.test(t)) return { text: pre + "Para seguir com o design, preciso de uma decisão sua.", ask: { q: "Qual a vibe de " + p.name + "?", opts: ["Calma", "Divertida", "Minimalista"] } };
     if (/resum|andamento|status|falta|pendente|como est/.test(t)) {
-      const parts = p.benches.map((b) => b.name + ": " + b.progress.done + " de " + b.progress.total + " passos").join("\n");
-      const wait = p.benches.filter((b) => b.state === "waiting").map((b) => b.name);
-      return { text: pre + "Andamento de " + p.name + ":\n" + parts + (wait.length ? "\n\nEstou esperando você em " + wait.join(" e ") + "." : "\n\nNão há nada esperando por você agora.") };
+      const n = p.messages.filter((m) => m.from === "me").length;
+      return { text: pre + "Andamento de " + p.name + ": " + plural(n, "pedido seu", "pedidos seus") + " nesta conversa.\n\nNão há nada esperando por você agora." };
     }
     if (/\b(oi|ol[aá]|bom dia|boa tarde|boa noite)\b/.test(t)) return { text: "Oi! Posso resumir o andamento de " + p.name + ", mostrar a arquitetura ou o fluxo, ou tirar uma dúvida." };
     /* pedido livre: cita o que o projeto já diz (o resumo, ou o que o usuário acabou de escrever) e oferece os três caminhos */
     const cite = p.summary ? "Pelo resumo de " + p.name + " (“" + clip(p.summary, 140) + "”)" : "Sobre o que você escreveu (“" + clip(text, 100) + "”)";
-    return { text: pre + cite + ", posso seguir de três jeitos. Escolha um, ou peça um resumo do andamento.", ask: { q: "Por onde começamos?", opts: NEXT.opts.slice(), runs: NEXT.runs.slice(), bench: bench.id, menu: true } };
+    return { text: pre + cite + ", posso seguir de três jeitos. Escolha um, ou peça um resumo do andamento.", ask: { q: "Por onde começamos?", opts: NEXT.opts.slice(), runs: NEXT.runs.slice(), menu: true } };
   }
 
   /* ── níveis do chat simples: o que é só texto e HTML (exportado para os testes) ── */
@@ -153,7 +126,7 @@
   /* com níveis, toda frase entre uma ação e outra chega escrita ao vivo: só é a resposta quando a etapa é a de responder */
   const escrevendo = (etapa) => (!etapa || etapa === "fazer" || etapa === "entregar" ? "Escrevendo a resposta" : "Trabalhando no pedido");
   /* resposta ao vivo ainda sem texto: quem diz o que acontece é a linha de baixo, e não um cabeçalho com um vão */
-  const vazia = (m) => !!m.streaming && !m.bench && !String(m.t || "").trim();
+  const vazia = (m) => !!m.streaming && !String(m.t || "").trim();
   /* as linhas são só acrescentadas; quando uma já desenhada sai da lista (a nota que chegou também como mensagem), o trecho é refeito:
      sem isso ela ficaria na tela, e a próxima ação seria pulada */
   const saiuLinha = (v, itens) => { const a = v.n ? v.ult : null, b = itens[v.n - 1]; return !!a && a !== b && !(b && a.ts === b.ts && a.kind === b.kind && a.text === b.text && a.name === b.name); };
@@ -273,7 +246,7 @@
     const passa = (x) => !(x.from === "me" || x.ask || x.contrato || x.recibo || x.system || x.streaming);
     msgs.forEach((m, i) => {
       const a = m.ask;
-      if (!a || !a.picked || m.bench || a.bench) return;
+      if (!a || !a.picked) return;
       /* pergunta de especialista (ce-<id>, conversa.ts): sem a hora, o que vem depois dela nasceu da resposta */
       const quando = +a.respondidaEm || (a.plano && a.plano.aprovacao && +a.plano.aprovacao.em) || 0, especialista = !!a.quem || /^ce-/.test(String(a.ref || m.id || ""));
       const max = quando ? Infinity : especialista ? 0 : FALA[a.kind] || 0;
@@ -289,28 +262,26 @@
   /* atividade entre as mensagens, agrupada pelo horário: cada grupo fica depois da última mensagem anterior a ele */
   const ABRE = { perguntar: 1, propor_plano: 1, lista_de_itens: 1, pedir_mcp: 1 };   // a ação que abre um cartão é a primeira a terminar depois dele, e é do que veio antes
   function gruposDe(ev, msgs) {
-    const out = new Map(), lastOf = new Map();
+    const out = new Map(); let daEquipe = null;
     let mi = 0, key = "^", antes = "^", cartao = false;
     /* a frase que o Chefe disse ao parar e perguntar sai duas vezes do núcleo, como nota e como mensagem: fica a mensagem */
-    const virouMensagem = (e) => { const tx = String(e.text || "").trim(); if (!tx || e.bench || e.quem) return false; for (const m of msgs) { if (mts(m) < e.ts) continue; if (m.from === "me") return false; if (!m.ask && !m.quem && !m.bench && !m.streaming && String(m.t || "").trim() === tx) return true; } return false; };
+    const virouMensagem = (e) => { const tx = String(e.text || "").trim(); if (!tx || e.quem) return false; for (const m of msgs) { if (mts(m) < e.ts) continue; if (m.from === "me") return false; if (!m.ask && !m.quem && !m.streaming && String(m.t || "").trim() === tx) return true; } return false; };
     (ev || []).forEach((e) => {
       /* aviso do sistema ("Parado.") não abre grupo: a ação que termina logo depois dele é do turno que parou e fica antes do aviso */
-      while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { const m = msgs[mi]; if (!m.system) { antes = key; key = mkey(m, mi); cartao = !!m.ask && !m.bench; } mi++; }
-      const k = cartao && e.kind === "tool" && !e.bench && ABRE[e.name] ? antes : key; cartao = false;
+      while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { const m = msgs[mi]; if (!m.system) { antes = key; key = mkey(m, mi); cartao = !!m.ask; } mi++; }
+      const k = cartao && e.kind === "tool" && !e.quem && ABRE[e.name] ? antes : key; cartao = false;
       let gp = out.get(k);
-      if (!gp) out.set(k, (gp = { key: k, tools: [], items: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
+      if (!gp) out.set(k, (gp = { key: k, tools: [], items: [], equipe: null, files: new Map(), t0: e.ts, t1: e.ts }));
       gp.t1 = e.ts;
       if (e.kind === "say") { if (!virouMensagem(e)) gp.items.push(e); }
       else if (e.kind === "tool") {
         gp.tools.push(e); gp.items.push(e);
         if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
       } else {
-        gp.benches.set(e.bench.id, e.bench); lastOf.set(e.bench.id, k);
-        const bt = gp.btime.get(e.bench.id); if (bt) bt[1] = e.ts; else gp.btime.set(e.bench.id, [e.ts, e.ts]);
+        if (daEquipe && daEquipe !== gp) daEquipe.equipe = null;   // o retrato da equipe fica só no último grupo em que ela aparece
+        gp.equipe = e.equipe; daEquipe = gp;
       }
     });
-    /* o cartão de uma bancada fica só no último grupo em que ela aparece (ela seguiu trabalhando depois da resposta) */
-    out.forEach((gp) => gp.benches.forEach((b, bid) => { if (lastOf.get(bid) !== gp.key) gp.benches.delete(bid); }));
     return out;
   }
   const simplificados = new Set();   // trabalhos que o usuário mandou terminar mais simples (vale até o evento `trabalho` dizer)
@@ -323,23 +294,23 @@
   function wait(c, fn, ms) { const id = setTimeout(() => { c.timers = c.timers.filter((x) => x !== id); fn(); }, ms); c.timers.push(id); }
   function flush(c) { c.timers.forEach(clearTimeout); c.timers = []; const j = c.job; c.job = null; if (j) j(); }
 
-  function finish(c, p, r, bid) {
+  function finish(c, p, r) {
     const m = { from: "ai", t: r.text };
     let reuse = null;
     if (r.diagram) {
       reuse = r.diagram.reuse;
-      if (reuse) m.diagram = { id: reuse.id, benchId: reuse.benchId, projectId: p.id };
-      else { const dg = AD.addDiagram(p.id, bid, { title: r.diagram.title, kind: r.diagram.kind, ai: true }); if (dg) m.diagram = { id: dg.id, benchId: bid, projectId: p.id }; }
+      if (reuse) m.diagram = { id: reuse.id, projectId: p.id };
+      else { const dg = AD.addDiagram(p.id, { title: r.diagram.title, kind: r.diagram.kind, ai: true }); if (dg) m.diagram = { id: dg.id, projectId: p.id }; }
     }
     if (r.ask) m.ask = Object.assign({}, r.ask, { picked: null });
     AD.account(p, { type: "ai", chars: (r.text || "").length });
     p.messages.push(m); c.live = null; c.typing = null; c.busy = false; c.job = null;
     notify(c, "done");
-    if (reuse && m.diagram) AD.emit("open-diagram", { projectId: p.id, benchId: m.diagram.benchId, diagramId: m.diagram.id });
+    if (reuse && m.diagram) AD.emit("open-diagram", { projectId: p.id, diagramId: m.diagram.id });
   }
   /* "Pensando" -> texto aparecendo -> mensagem final. r = { text, diagram?, ask? } */
-  function reply(c, p, r, bid) {
-    c.busy = true; c.typing = "Pensando"; c.live = null; c.job = () => finish(c, p, r, bid);
+  function reply(c, p, r) {
+    c.busy = true; c.typing = "Pensando"; c.live = null; c.job = () => finish(c, p, r);
     notify(c, "typing");
     wait(c, () => {
       c.typing = null; c.live = ""; notify(c, "live");
@@ -347,7 +318,7 @@
       (function tick() {
         c.live = full.slice(0, c.live.length + step);
         notify(c, "tick");
-        if (c.live.length < full.length) wait(c, tick, 22); else finish(c, p, r, bid);
+        if (c.live.length < full.length) wait(c, tick, 22); else finish(c, p, r);
       })();
     }, reduced() ? 200 : 750);
   }
@@ -362,7 +333,7 @@
     root.innerHTML =
       '<div class="gc-head"><span class="gc-blob" data-blob></span>' +
       '<div class="gc-title"><strong data-name></strong><span data-gc-role>Chefe do projeto</span></div>' +
-      '<button class="gc-stop" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar o chat e as bancadas deste projeto">' + ico("stop", 16) + "<span>Parar</span></button>" +
+      '<button class="gc-stop" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar o chefe e os especialistas deste projeto">' + ico("stop", 16) + "<span>Parar</span></button>" +
       '<button class="gc-ib" type="button" data-new aria-label="Nova conversa" title="Nova conversa" aria-expanded="false" aria-controls="gcn-' + uid + '"' + (LIVE() ? " hidden" : "") + ">" + ico("plus") + "</button>" +
       (floating ? '<button class="gc-ib" type="button" data-close aria-label="Fechar o chat do chefe do projeto" title="Fechar (Esc)">' + ico("close") + "</button>" : "") + "</div>" +
       '<div class="gc-confirm" id="gcn-' + uid + '" data-confirm hidden role="group" aria-label="Confirmar nova conversa"><span>Começar uma nova conversa? A conversa atual será apagada.</span><div class="gc-confirm__acts"><button type="button" class="is-primary" data-new-yes>Apagar e começar</button><button type="button" data-new-no>Cancelar</button></div></div>' +
@@ -373,8 +344,7 @@
       '<div class="gc-atts" data-atts role="list" aria-label="Imagens coladas"></div>' +
       '<ul class="gc-arr" id="gca-' + uid + '" role="listbox" aria-label="Especialistas" data-arr hidden></ul>' +
       '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
-      '<div class="gc-row">' + (LIVE() ? '<span class="gc-tierw"><button class="gc-tier" type="button" data-tier aria-haspopup="menu" aria-expanded="false" aria-controls="gct-' + uid + '"></button>' +
-      '<div class="gc-tiermenu" id="gct-' + uid + '" role="menu" aria-label="Nível do modelo do chefe" data-tiermenu hidden></div></span><span class="gc-modelw" data-modelw hidden></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
+      '<div class="gc-row">' + (LIVE() ? '<span class="gc-modelw" data-modelw hidden></span>' : '<span class="gc-hint">Enter envia, Shift+Enter quebra linha</span>') +
       (o.noHead ? '<button class="gc-stop gc-stop--comp" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar">' + ico("stop", 16) + "<span>Parar</span></button>" : "") +
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form>" +
       (LIVE() ? '<div class="gc-usage" data-usage></div>' : "") + "</div>";
@@ -382,27 +352,23 @@
     const $ = (s) => root.querySelector(s);
     const attsEl = $("[data-atts]"), atts = [], IMG_OK = /^image\/(png|jpeg|gif|webp)$/;   // imagens coladas na caixa de mensagem
     let attSeq = 0;
-    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), stopBtn = $("[data-stop]"), noteEl = $("[data-note]"), tierBtn = $("[data-tier]"), tierMenu = $("[data-tiermenu]"), usageEl = $("[data-usage]");
-    /* nível do modelo com que o chefe responde (por projeto, guardado no aparelho) e a linha de contexto, custo e modelo embaixo da caixa */
-    const TIERS = [["light", "Leve", "var(--a-green)", "Mais rápido e barato"], ["medium", "Médio", "var(--a-blue)", "Equilíbrio para o dia a dia"], ["heavy", "Pesado", "var(--a-violet)", "Mais capaz, mais caro"]];
-    const tierKey = () => "armes.chat.tier." + (st.pid || "");
-    const tierNow = () => { try { const t = localStorage.getItem(tierKey()); return TIERS.some((x) => x[0] === t) ? t : "medium"; } catch (e) { return "medium"; } };
-    /* chat simples (projeto em modo conversa): no lugar do nível do modelo, o seletor de nível do trabalho (nivel-menu.js);
+    const log = $("[data-log]"), input = $("[data-input]"), sendBtn = $("[data-send]"), newBtn = $("[data-new]"), ctxEl = $("[data-ctx]"), suggEl = $("[data-sugg]"), confirmEl = $("[data-confirm]"), noteEl = $("[data-note]"), usageEl = $("[data-usage]");
+    /* a linha de contexto e custo embaixo da caixa */
+    /* o seletor de nível do trabalho (nivel-menu.js);
        em núcleo antigo, o de modelo e esforço (model-menu.js) */
     let mmenu = null, mmPid = null, nmenu = null, nmPid = null;
-    const comNiveis = (p) => !!(p && p.modo === "conversa" && g.NivelMenu && AD.core && AD.core.temNiveis && AD.core.temNiveis() && p.niveis && p.niveis.length);
+    const comNiveis = (p) => !!(p && g.NivelMenu && AD.core && AD.core.temNiveis && AD.core.temNiveis() && p.niveis && p.niveis.length);
     const semSaldo = () => !!(AD.usoMes && AD.usoMes.atingido);
     const restante = () => (AD.usoMes ? AD.usoMes.restanteUsd : undefined);
     function paintModel() {
       const w = $("[data-modelw]"); if (!w) return false;
-      const p = proj(), nv = comNiveis(p), on = nv || !!(p && p.modo === "conversa" && g.ModelMenu && AD.core && AD.core.modelos);
-      const tw = root.querySelector(".gc-tierw"); if (tw) tw.hidden = on;
+      const p = proj(), nv = comNiveis(p), on = nv || !!(p && g.ModelMenu && AD.core && AD.core.modelos);
       w.hidden = !on;
       if (mmenu && (!on || nv)) { mmenu.destroy(); mmenu = null; mmPid = null; }
       if (nmenu && (!nv || nmPid !== p.id)) { nmenu.destroy(); nmenu = null; nmPid = null; }
-      if (!on) return false;
+      if (!on) return;
       if (nv) {
-        if (nmenu) { nmenu.paint({ niveis: p.niveis, nivel: p.nivel }); return true; }
+        if (nmenu) { nmenu.paint({ niveis: p.niveis, nivel: p.nivel }); return; }
         nmPid = p.id;
         nmenu = g.NivelMenu.create({
           niveis: p.niveis, valor: p.nivel,
@@ -413,7 +379,7 @@
           onAjustar: () => { location.hash = "#/settings/modelos"; },
         });
         w.appendChild(nmenu.el);
-        return true;
+        return;
       }
       if (!mmenu || mmPid !== p.id) {
         if (mmenu) mmenu.destroy();
@@ -421,7 +387,6 @@
         mmenu = g.ModelMenu.create({ key: "armes.chat.modelo." + p.id, catalog: () => AD.core.modelos(), fallback: () => ((proj() && proj().modelos) || {}).medium, onChange: () => { paintUsage(); input.focus({ preventScroll: true }); } });
         w.appendChild(mmenu.el);
       } else mmenu.paint();
-      return true;
     }
     /* o que vai junto da mensagem: o nível "só desta" ou, com a troca ainda a caminho do núcleo, o novo. Sem escolha, nada: vale o do projeto */
     function escolhaNivel(p) {
@@ -429,41 +394,14 @@
       const v = nmenu.value();
       return Object.assign(v.soNesta ? { nivel: v.nivel, soNesta: true } : p._nivelIndo ? { nivel: v.nivel } : {}, v.ultracode ? { ultracode: true } : {});
     }
-    const escolhaModelo = () => (mmenu && proj() && proj().modo === "conversa" ? mmenu.value() : null);
-    function paintTier() {
-      if (paintModel()) { paintUsage(); return; }
-      if (!tierBtn) return;
-      const t = TIERS.find((x) => x[0] === tierNow()), p = proj(), mods = (p && p.modelos) || {};
-      /* igual ao botão do chat simples (model-menu.js): o nome do modelo e, ao lado, o nível, em texto, sem pílula nem cor (a cor fica no menu) */
-      const nm = mods[t[0]] ? nomeModelo(mods[t[0]]) : "";
-      tierBtn.innerHTML = (nm ? '<span class="gc-tier__m">' + esc(nm) + "</span>" : "") + '<span class="gc-tier__e">' + t[1] + "</span>" + ico("chevron-down", 12);
-      tierBtn.setAttribute("aria-label", "Nível do modelo do chefe: " + t[1] + (nm ? " (" + nm + ")" : "") + ". Trocar");
-      tierBtn.title = nm ? nm + " · " + t[1] : t[1];
-      /* redesenho com o menu aberto (o núcleo mandou algo): o foco continua no mesmo item, não cai no body */
-      const fx = !tierMenu.hidden && tierMenu.contains(document.activeElement) ? document.activeElement.getAttribute("data-tier-set") : null;
-      tierMenu.innerHTML = TIERS.map((x) => '<button type="button" role="menuitemradio" aria-checked="' + (x[0] === t[0]) + '" data-tier-set="' + x[0] + '"><i aria-hidden="true" style="background:' + x[2] + '"></i><span><b>' + x[1] + "</b><small>" + esc(mods[x[0]] ? nomeModelo(mods[x[0]]) : x[3]) + "</small></span>" + (x[0] === t[0] ? ico("check", 14) : "") + "</button>").join("");
-      if (fx) { const k = tierMenu.querySelector('[data-tier-set="' + fx + '"]'); if (k) k.focus({ preventScroll: true }); }
-      paintUsage();
-    }
-    function tierOpen(open, refocus) {
-      if (!tierMenu) return;
-      tierMenu.hidden = !open; tierBtn.setAttribute("aria-expanded", String(open));
-      if (open) { const c = tierMenu.querySelector('[aria-checked="true"]') || tierMenu.querySelector("button"); c && c.focus({ preventScroll: true }); }
-      else if (refocus) tierBtn.focus({ preventScroll: true });
-    }
-    /* nome do modelo como no catálogo ("Claude Sonnet 5.5"), nunca o id cru; o catálogo é lido uma vez e o nome fica guardado (model-menu.js) */
-    let nomesPedidos = false;
-    function nomeModelo(id) {
-      if (!g.ModelMenu || !g.ModelMenu.nome) return String(id).split("/").pop();
-      if (!nomesPedidos && AD.core && AD.core.modelos) { nomesPedidos = true; AD.core.modelos().then((c) => { g.ModelMenu.lembrar(c); if (!st.dead && !escolhaModelo()) paintTier(); }, () => {}); }
-      return g.ModelMenu.nome(id);
-    }
+    const escolhaModelo = () => (mmenu && proj() ? mmenu.value() : null);
+    function paintNivel() { paintModel(); paintUsage(); }
     const pct1 = (v) => (v < 10 && Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") : String(Math.round(v))) + "%";
     function paintUsage() {
       if (!usageEl) return;
       const p = proj(); if (!p) { usageEl.textContent = ""; return; }
-      const esc_ = escolhaModelo(), raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0, model = esc_ || tierBtn ? "" : (p.modelos || {})[tierNow()] || "";   // com o seletor de nível, o modelo já está no botão
-      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> neste projeto</span></span>" + (AD.usoMes && g.UsoMes ? '<span aria-hidden="true">·</span>' + g.UsoMes.linha(AD.usoMes) : "") + saldoHtml() + "<span class=\"gc-usage__sp\"></span>" + (model ? '<span class="gc-usage__m" title="Modelo do chefe no nível escolhido: ' + esc(model) + '">' + esc(nomeModelo(model)) + "</span>" : "");
+      const raw = AD.usageOf ? AD.usageOf(p).reduce((a, b) => a + b, 0) : p.ctx || 0, cost = (p.cost && p.cost.total) || 0;
+      usageEl.innerHTML = '<span class="gc-usage__bar" aria-hidden="true"><i style="width:' + Math.min(100, raw).toFixed(1) + '%"></i></span><span>Contexto <span class="num">' + pct1(raw) + "</span></span><span aria-hidden=\"true\">·</span><span>Custo <span class=\"num\">US$ " + cost.toFixed(2).replace(".", ",") + "</span><span class=\"gc-usage__lg\"> neste projeto</span></span>" + (AD.usoMes && g.UsoMes ? '<span aria-hidden="true">·</span>' + g.UsoMes.linha(AD.usoMes) : "") + saldoHtml() + '<span class="gc-usage__sp"></span>';
     }
     /* saldo do OpenRouter (GET /api/saldo): o que ainda dá para gastar; os detalhes ficam no título */
     const usd2 = (v) => "US$ " + (+v || 0).toFixed(2).replace(".", ",");
@@ -487,7 +425,7 @@
       if (open) $("[data-new-yes]").focus({ preventScroll: true }); else if (refocus) newBtn.focus({ preventScroll: true });
     };
 
-    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), afe: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set(), ajustePlano: false };
+    const st = { pid: null, conv: null, selection: [], open: !floating, opener: null, timers: [], embeds: new Map(), afe: new Map(), stick: true, dirty: false, ready: false, dead: false, settle: 0, raf: 0, pend: new Set() };
     const later = (fn, ms) => { const id = setTimeout(() => { st.timers = st.timers.filter((x) => x !== id); fn(); }, ms); st.timers.push(id); return id; };
     /* elemento de cada mensagem (as já desenhadas não são refeitas: sem animação repetida, sem prévia remontada) */
     const els = new Map(), owner = new WeakMap();
@@ -507,7 +445,7 @@
 
     const proj = () => AD.get(st.pid);
     /* modo real: "Pensando" enquanto o núcleo não começa a escrever a resposta do chat */
-    const liveTyping = () => { if (!LIVE()) return null; const p = proj(); if (!p || !p._chat || !p._chat.thinking) return null; return p.messages.some((m) => m.streaming && !m.bench) ? null : p._chat.thinking; };
+    const liveTyping = () => { if (!LIVE()) return null; const p = proj(); if (!p || !p._chat || !p._chat.thinking) return null; return p.messages.some((m) => m.streaming) ? null : p._chat.thinking; };
     const ctxNow = () => (o.getContext ? o.getContext() || {} : {});
     function pickProject(id) { return id || ctxNow().projectId || AD.current || (AD.projects[0] && AD.projects[0].id) || null; }
 
@@ -524,14 +462,11 @@
     }
 
     /* ── mensagens ── */
-    function findDiagram(d) {
-      const p = AD.get(d.projectId), b = p && p.benches.find((x) => x.id === d.benchId);
-      return b && b.diagrams.find((x) => x.id === d.id) || { id: d.id, title: "Diagrama", kind: "architecture" };
-    }
+    const findDiagram = (d) => AD.allDiagrams(d.projectId).find((x) => x.id === d.id) || { id: d.id, title: "Diagrama", kind: "architecture" };
     const sigItens = (m) => { const p = proj() || {}, u = itensAoVivo(m, p.trabalho, p.messages); return u ? ":" + u.fase + u.itens.map((i) => i.estado).join() : ""; };
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.entendida || "") + (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" + (aoFechar(m) ? "f" : "") : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
+    const sigOf = (m) => (m.entendida || "") + (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" + (aoFechar(m) ? "f" : "") : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
     /* saiu da fila porque o app fechou, e não por Parar: o núcleo manda o aviso "nao-rodou-<id>" dela ao reabrir */
     const aoFechar = (m) => !!(proj() || {}).messages?.some((x) => x.id === "nao-rodou-" + m.id);
     /* mensagem sua esperando a vez (o núcleo estava ocupado): 1, 2, 3... na ordem da fila; 0 = não está na fila */
@@ -542,41 +477,19 @@
       for (const x of p.messages) { if (x.from === "me" && !x.discarded && !x.failed && naFila(x)) n++; if (x === m) return n; }
       return 0;
     }
-    const benchName = (bid) => { const p = proj(), b = p && bid && p.benches.find((x) => x.id === bid); return b ? b.name : ""; };
-    /* de onde vem a pergunta: "API › Pagamento" (bancada e fase), quando é de uma bancada */
-    function crumbOf(m) {
-      const E = CE(), p = proj(), bid = m.bench || (m.ask && m.ask.bench), b = p && bid && p.benches.find((x) => x.id === bid);
-      return E && b ? '<span class="ce gask__crumb">' + E.crumbHTML([b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : [])) + "</span>" : "";
-    }
     /* pedido de permissão ainda sem resposta: quem pede aparece em pessoa (o blob do papel, precisando de você), com o comando exato */
     function permHtml(m, pop) {
-      const a = m.ask, E = CE(), p = proj(), b = p && m.bench && p.benches.find((x) => x.id === m.bench);
-      const ag = b && (b.agents.find((x) => x.state === "waiting") || b.agents.find((x) => x.state === "working") || b.agents[0]);
-      const role = ag ? E.roleOf(ag) : m.quem ? m.quem.papel : "chefe", who = ag ? E.ROLE[role][0] : m.quem ? m.quem.nome : "O chefe";   // m.quem: especialista do chat simples
+      const a = m.ask, E = CE();
+      const role = m.quem ? m.quem.papel : "chefe", who = m.quem ? m.quem.nome : "O chefe";   // m.quem: o especialista
       const { tool, alvo: target } = alvoDaPermissao(a.q);
       const verb = tool === "bash" ? "quer rodar um comando" : /write|edit/.test(tool) ? "quer gravar um arquivo" : tool === "read_file" ? "quer ler um arquivo" : "pede permissão";
       const why = motivoTxt((/\(([^()]+)\)\.?\s*$/.exec(m.t || "") || [])[1], target);
-      const crumb = b ? [b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : []) : ["Chat do projeto"];
       const cmds = target ? null : pedidoDeComandos(a.q, m.t);
       const nao = naoTxt(cmds ? "conferir" : tool === "bash" ? "comando" : /write|edit/.test(tool) ? "gravar" : tool === "read_file" ? "ler" : "", a);
-      return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' + E.crumbHTML(crumb) +
+      return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' +
         '<div class="ce-ask__in"><div class="ce-perm__h"><span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span><span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
         (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(cmds ? cmds.pergunta : a.q) + "</p>" + (cmds ? comandosHtml(cmds) : "")) + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + '<p class="ce-perm__why">' + esc(nao) + "</p></div>" +
         respostasHtml(a.opts) + "</section>";
-    }
-    /* cartões que usam seleção + botão "Confirmar" (perguntas, menus, propostas); os demais (phase, parada, conferencia,
-       approval, portao, verificacao e qualquer tipo futuro) usam botões de ação direta no estilo limpo de fase */
-    const FORM_KINDS = { question: 1, menu: 1, proposal: 1 };
-    function askFilesHtml(list) {
-      if (!Array.isArray(list) || !list.length) return "";
-      const vis = list.slice(0, 8), extra = list.length - vis.length;
-      return '<ul class="gask__chips" aria-label="Arquivos alterados">' +
-        vis.map((f) => {
-          const p = String(f || "").replace(/\\/g, "/"), i = p.lastIndexOf("/"), dir = i >= 0 ? p.slice(0, i + 1) : "", name = p.slice(i + 1) || p;
-          return '<li><button type="button" class="gask__chip" data-open="' + esc(p) + '" title="' + esc(p) + '" aria-label="Abrir ' + esc(p) + '">' + ico("file", 12) + '<span class="gask__chip-t">' + (dir ? "<span>" + esc(dir) + "</span>" : "") + esc(name) + "</span></button></li>";
-        }).join("") +
-        (extra > 0 ? '<li><span class="gask__chip is-more">+' + extra + " mais</span></li>" : "") +
-        "</ul>";
     }
     function askWarnsHtml(list, info) {   // info: notas neutras (o que o Armes fez), sem o triângulo de alerta
       if (!Array.isArray(list) || !list.length) return "";
@@ -586,74 +499,13 @@
         items.map((w) => '<li><span class="gask__warn-i" aria-hidden="true">' + ico(info ? "info" : "warning", 14) + "</span><span>" + esc(w) + "</span></li>").join("") +
         "</ul>";
     }
-    function askDetalheHtml(detalhe, label, always) {
-      const d = String(detalhe || "").trim();
-      if (!d) return "";
-      if (!always && d.length <= 160 && !/\r?\n/.test(d)) return '<p class="gask__dettxt">' + esc(d) + "</p>";
-      return '<details class="gask__rev gask__det"><summary>' + ico("chevron-down", 12) + "<span>" + esc(label || "Ver detalhes") + '</span></summary><pre class="gask__pre">' + esc(d) + "</pre></details>";
-    }
-    function askResumoHtml(resumo, collapseLong) {
+    function askResumoHtml(resumo) {
       const r = String(resumo || "").trim();
       if (!r) return "";
-      if (collapseLong && (r.length > 420 || r.split(/\r?\n/).length > 6)) {
+      if (r.length > 420 || r.split(/\r?\n/).length > 6) {
         return '<details class="gask__rev gask__det"><summary>' + ico("chevron-down", 12) + '<span>Ver resumo</span></summary><div class="md">' + mdOf(r) + "</div></details>";
       }
       return '<div class="gask__sum md">' + mdOf(r) + "</div>";
-    }
-    function askContextoHtml(a) {
-      const parts = [];
-      if (a.muda && String(a.muda).trim()) {
-        parts.push('<p class="gask__ctx"><strong>O que muda:</strong> ' + esc(a.muda) + "</p>");
-      }
-      if (a.porQueRecomendo && String(a.porQueRecomendo).trim()) {
-        parts.push('<p class="gask__ctx"><strong>Por que recomendo:</strong> ' + esc(a.porQueRecomendo) + "</p>");
-      }
-      return parts.length ? '<div class="gask__ctxbox">' + parts.join("") + "</div>" : "";
-    }
-    function askSuposicoesHtml(a) {
-      const list = Array.isArray(a.suposicoes) ? a.suposicoes.filter((s) => s && s.texto) : [];
-      if (!list.length) return "";
-      const vis = list.slice(0, 5);
-      const tot = typeof a.suposicoesTotal === "number" && a.suposicoesTotal > vis.length ? a.suposicoesTotal : list.length;
-      const items = vis.map((s) => {
-        const tags = [];
-        if (s.mudaProduto) tags.push('<span class="gask__stag is-hi">muda o produto</span>');
-        if (s.custoSeErrado === "alto") tags.push('<span class="gask__stag is-warn">custo alto se errado</span>');
-        return "<li><span>" + esc(s.texto) + "</span>" + (tags.length ? '<span class="gask__stags">' + tags.join("") + "</span>" : "") + "</li>";
-      }).join("");
-      return '<div class="gask__sups"><div class="gask__sups-h"><strong>Suposições assumidas</strong><button type="button" class="gask__sups-all" data-open-dec>Ver todas (' + tot + ")</button></div><ul>" + items + "</ul></div>";
-    }
-    function askEvidenciaHtml(ev) {
-      const s = String(ev || "").trim();
-      if (!s) return "";
-      return '<details class="gask__rev gask__det"><summary>' + ico("check", 13) + '<span>Evidência da verificação</span></summary><p class="gask__dettxt" style="padding:0 var(--s-3) var(--s-3)">' + esc(s) + "</p></details>";
-    }
-    function askMudouHtml(a) {
-      if (!a.mudou || typeof a.mudou !== "object") return "";
-      const r = a.mudou.resumo ? '<p class="gask__ctx"><strong>O que mudou:</strong> ' + esc(a.mudou.resumo) + "</p>" : "";
-      const fs = Array.isArray(a.mudou.arquivos) && a.mudou.arquivos.length ? askFilesHtml(a.mudou.arquivos) : "";
-      return (r ? '<div class="gask__ctxbox">' + r + "</div>" : "") + fs;
-    }
-    function askAceitesHtml(a) {
-      const list = Array.isArray(a.aceitesP0) ? a.aceitesP0.filter((x) => typeof x === "string" && x.trim()) : [];
-      if (!list.length) return "";
-      return '<div class="gask__ac"><strong>O que o produto precisa cumprir</strong><ul>' +
-        list.slice(0, 7).map((x) => "<li>" + esc(x) + "</li>").join("") +
-        "</ul></div>";
-    }
-    function askParecerEstruturadoHtml(a) {
-      const pe = a.parecerEstruturado;
-      if (!pe || typeof pe !== "object" || !Array.isArray(pe.achados) || !pe.achados.length) return "";
-      const SEV = { grave: ["is-err", "Crítico"], importante: ["is-warn", "Importante"], menor: ["", "Observação"] };
-      const rows = pe.achados.slice(0, 12).map((x) => {
-        const s = SEV[x.severidade] || SEV.menor;
-        return '<li><span class="gask__stag ' + s[0] + '">' + s[1] + "</span> <strong>" + esc(x.onde || "") + "</strong>: " + esc(x.falha || "") + (x.correcao ? " — " + esc(x.correcao) : "") + "</li>";
-      }).join("");
-      return '<details class="gask__rev gask__det"><summary>' + ico("list", 13) + "<span>Achados da revisão (" + pe.achados.length + ")</span></summary><ul class=\"gask__pe\">" + rows + "</ul></details>";
-    }
-    function askFilaBadgeHtml(a) {
-      if (!a.filaPosicao || typeof a.filaPosicao.total !== "number" || a.filaPosicao.total <= 1) return "";
-      return '<span class="gask__fila">Pergunta ' + esc(a.filaPosicao.atual || 1) + " de " + esc(a.filaPosicao.total) + "</span>";
     }
     function askHtml(m, pop) {
       const fechado = semEscolha(m);
@@ -666,69 +518,20 @@
       if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.kind === "permission" ? pedidoTxt(a.q) : a.q || "") + '</span><span class="gm__done">' + (fechado || "Pergunta encerrada sem resposta.") + "</span></div>";
       const opts = Array.isArray(a.opts) ? a.opts.filter((x) => typeof x === "string" && x.trim()) : [];
       const kind = a.kind || "";
-      const inc = a.veredito === "inconclusivo", corr = a.veredito === "corrigir";
-      const incNote = inc ? '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>O verificador não deu parecer conclusivo.</span></p>" : "";
-      const parecerLbl = inc ? "Parecer do verificador (sem veredito — inconclusivo)" : corr ? "Parecer do verificador de design (aponta correções)" : "Parecer do verificador de design";
-      const parecer = a.parecer ? '<details class="gask__rev' + (inc || corr ? " is-warn" : "") + '"><summary>' + ico(inc || corr ? "warning" : "check", 14) + parecerLbl + '</summary><div class="md">' + mdOf(a.parecer) + "</div></details>" : "";
-      const warns = askWarnsHtml(a.avisos) + askWarnsHtml(a.notas, true);
-      const custoTxt = a.custo != null && a.custo !== "" ? (typeof a.custo === "number" ? usd2(a.custo) : String(a.custo)) : "";
-      const custo = custoTxt ? '<div class="gask__meta">' + ico("clock", 13) + '<span>Gasto até aqui: <strong class="num">' + esc(custoTxt) + "</strong></span></div>" : "";
-      const files = askFilesHtml(a.arquivos);
-      const ctxBox = askContextoHtml(a);
-      const sups = askSuposicoesHtml(a);
-      const evBox = askEvidenciaHtml(a.evidencia);
-      const mudouBox = askMudouHtml(a);
-      const acBox = askAceitesHtml(a);
-      const peBox = askParecerEstruturadoHtml(a);
-      const filaBadge = a.picked ? "" : askFilaBadgeHtml(a);
-      const limite = kind === "limite" ? limiteHtml(a.limite, (proj() || {}).niveis, a.picked || a.explica) : "";
-      const isKnown = kind === "limite" || kind === "phase" || kind === "parada" || kind === "conferencia" || kind === "approval" || kind === "verificacao" || !kind || !!FORM_KINDS[kind];
-      let extra = "";
-      if (kind === "parada") {
-        extra = custo + askResumoHtml(a.resumo, false) + warns + files + evBox + askDetalheHtml(a.detalhe, "Detalhes técnicos", true);
-      } else if (kind === "conferencia") {
-        const cmd = a.comando ? '<div class="gask__cmd"><span class="gask__cmd-i is-err" aria-hidden="true">' + ico("warning", 14) + "</span><code>" + esc(a.comando) + "</code></div>" : "";
-        const rawOut = String(a.detalhe || "");
-        const firstLine = rawOut.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || "";
-        const checkBox = cmd || firstLine ? '<div class="gask__check">' + cmd + (firstLine ? '<p class="gask__first">' + esc(clip(firstLine, 240)) + "</p>" : "") + "</div>" : "";
-        extra = checkBox + askResumoHtml(a.resumo, false) + warns + files + askDetalheHtml(rawOut, "Ver saída da conferência", true);
-      } else if (kind === "verificacao") {
-        extra = ctxBox + askResumoHtml(a.resumo, false) + warns;
-      } else if (!isKnown) {
-        /* portão, entrega, ajuste direto e qualquer tipo futuro: nunca exibe códigos internos */
-        const cmd = a.comando ? '<div class="gask__cmd"><span class="gask__cmd-i" aria-hidden="true">' + ico("code", 14) + "</span><code>" + esc(a.comando) + "</code></div>" : "";
-        extra = custo + ctxBox + mudouBox + acBox + cmd + askResumoHtml(a.resumo, !a.entrega) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
-      } else {
-        /* phase, approval, question, menu, proposal */
-        extra = limite + ctxBox + acBox + askResumoHtml(a.resumo, false) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
-      }
+      const extra = (kind === "limite" ? limiteHtml(a.limite, (proj() || {}).niveis, a.picked || a.explica) : "") + askResumoHtml(a.resumo) + askWarnsHtml(a.avisos) + askWarnsHtml(a.notas, true);
       const cmds = kind === "permission" ? pedidoDeComandos(a.q, m.t) : null;   // já respondido: os comandos estão em lista no texto, logo acima
-      const head = (a.picked ? "" : crumbOf(m)) + filaBadge + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(cmds ? cmds.pergunta : kind === "permission" ? pedidoTxt(a.q) : a.q || "") + "</span>" + extra;
-      const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
-      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">' + escolhaHtml(a) + anexados + "</span></div>";
-      /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat, para o chefe, que entende se é ajuste ou pergunta e repassa à bancada */
-      if (kind === "phase") {
-        const fOpts = opts.filter((x) => x !== "Pular para a implementação");
-        return '<div class="' + cls + ' is-phase">' + head + botoesHtml(fOpts, a.recomendada, "data-fase", id) +
-          (fOpts.length ? '<span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span>' : "") + "</div>";
-      }
-      /* parada, conferência, aprovação de plano (INC-27) e fallback genérico (portao, verificacao, tipos futuros — CHEF-21) */
-      const isDirect = kind === "limite" || kind === "parada" || kind === "conferencia" || kind === "approval" || (!(!kind || !!FORM_KINDS[kind] || !!(a.multipla || a.livre || a.anexos)));
-      if (isDirect) {
-        const rec = a.recomendada || (kind === "approval" ? opts[0] : null);
-        const mod = kind === "parada" ? " is-parada" : kind === "conferencia" ? " is-check" : kind === "approval" ? " is-approval" : " is-generic";
-        return '<div class="' + cls + " is-phase" + mod + '">' + head + botoesHtml(opts, rec, "data-act", id, a.explica) + "</div>";
-      }
-      const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
-      const hasInput = opts.length || a.livre || a.anexos;
-      return '<div class="' + cls + '"' + (a.multipla ? " data-multi" : "") + ">" + head + hint +
+      const head = '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(cmds ? cmds.pergunta : kind === "permission" ? pedidoTxt(a.q) : a.q || "") + "</span>" + extra;
+      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">' + escolhaHtml(a) + "</span></div>";
+      /* pergunta: escolher e confirmar, com texto livre; limite, portão e os outros: botões que agem na hora */
+      if (kind && kind !== "question" && kind !== "menu" && !a.livre) return '<div class="' + cls + ' is-direct">' + head + botoesHtml(opts, a.recomendada, "data-act", id, a.explica) + "</div>";
+      const hasInput = opts.length || a.livre;
+      return '<div class="' + cls + '">' + head +
         (opts.length ? '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
           opts.map((x) => {
             const rec = a.recomendada === x;
             return '<button type="button" aria-pressed="false" data-o="' + esc(x) + '" title="' + esc(x) + '"' + (rec ? ' class="is-rec"' : "") + ">" + (rec ? '<span class="gask__ot">' + esc(x) + '</span><span class="gask__rec">recomendada</span>' : esc(x)) + "</button>";
           }).join("") + "</div>" : "") +
         (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="Outra resposta…" aria-label="Resposta livre"></textarea>' : "") +
-        (a.anexos ? '<div class="gask__att"><label class="gask__attbtn">' + ico("attach", 16) + '<span>Anexar imagens</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple data-att></label><ul class="gask__files" data-files aria-live="polite"></ul></div>' : "") +
         (hasInput ? '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button>' : '<span class="gask__hint">Responda no chat para continuar.</span>') + "</div>";
     }
     /* a execução parou: cartão com o que aconteceu, por quê, o que fazer e o link do provedor; o texto técnico fica fechado */
@@ -771,11 +574,9 @@
         }).join("");
         return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
       }
-      /* quem fala: a bancada (ícone e nome) ou o chefe do projeto (o blob dele ao lado do nome) */
-      const from = m.bench && benchName(m.bench) ? '<span class="gm__from">' + ico("bench", 12) + esc(benchName(m.bench)) + "</span>"
-        : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
-      if (m.streaming && (proj() || {}).modo === "conversa") return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // chat simples: a resposta já sai formatada
-      if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
+      /* quem fala: o chefe do projeto ou um especialista (o blob dele ao lado do nome) */
+      const from = !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
+      if (m.streaming) return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // a resposta já sai formatada
       const permDiz = m.ask && m.ask.kind === "permission" && (m.ask.picked ? pedidoTxt(m.ask.q) !== m.ask.q : CE());   // o cartão de permissão já diz o que foi pedido
       if (m.falha) return from + falhaHtml(m.falha) + reciboDe(m);
       /* o texto que só repete a pergunta do cartão logo abaixo some (fica o resto, como a recomendação) */
@@ -862,21 +663,21 @@
       });
     }
 
-    /* ── atividade entre as mensagens (modo real): o que as ferramentas e os agentes das bancadas fizeram (gruposDe). O último
+    /* ── atividade entre as mensagens (modo real): o que o chefe e os especialistas fizeram (gruposDe). O último
        grupo, com o projeto trabalhando, fica vivo; os outros recolhem num resumo ("12 ações · 3 arquivos · 41 s") e mostram os
        arquivos do turno. ── */
     const acts = new Map();   // chave do grupo (id da mensagem antes dele, ou "^") -> { el, ck, segs, n, done, body }
-    /* o que o reconhecedor de entidades conhece do projeto: arquivos (árvore + os que as ações tocaram) e bancadas */
+    /* o que o reconhecedor de entidades conhece do projeto: arquivos (árvore + os que as ações tocaram) */
     let ctxMemo = null, ctxKey = "";
     function linkCtx() {
       const p = proj(); if (!p) return null;
-      const ev = (p._chat && p._chat.ev) || [], key = p.id + "|" + (p.tree ? p.tree.length : 0) + "|" + ev.length + "|" + p.benches.length;
+      const ev = (p._chat && p._chat.ev) || [], key = p.id + "|" + (p.tree ? p.tree.length : 0) + "|" + ev.length;
       if (ctxMemo && key === ctxKey) return ctxMemo;
       const files = new Set();
       const walk = (ns, pre) => (ns || []).forEach((n) => { const path = pre + n.name; if (n.type === "file") files.add(path); else walk(n.children, path + "/"); });
       walk(p.tree, "");
       ev.forEach((e) => { if (e.kind === "tool" && e.path && e.status !== "denied" && e.status !== "error") files.add(e.path); });   // escrita bloqueada ou que falhou: o arquivo não existe, não vira selo
-      ctxKey = key; ctxMemo = { files, benches: p.benches.map((b) => ({ id: b.id, name: b.name, icon: b.icon })) };
+      ctxKey = key; ctxMemo = { files };
       return ctxMemo;
     }
     function linkMsg(el, m) {
@@ -884,22 +685,15 @@
       el.querySelectorAll(".gm__t.md, .gfail__why").forEach((t) => CE().linkify(t, linkCtx()));
       linkArtefato(el, m);
     }
-    /* artefato citado no texto da bancada: o nome da fase (ou a palavra "artefato") vira link que reabre o artefato no painel.
-       Vale para mensagens antigas também: o artefato é o da mensagem ou o mais recente que a bancada tinha apresentado até ali. */
+    /* artefato citado no texto: a palavra "artefato" vira link que reabre o da mensagem no painel */
     function artefatoDe(m) {
-      const p = proj(); if (!p) return null;
-      const lista = p.artefatos || [];
-      if (m.artefato && m.artefato.id) return lista.find((a) => a.id === m.artefato.id) || m.artefato;
-      if (!m.bench) return null;
-      const ate = (+m.ts || Date.now()) + 2000;
-      return lista.filter((a) => a.benchId === m.bench && (+a.criadoEm || 0) <= ate).sort((a, b) => (+b.criadoEm || 0) - (+a.criadoEm || 0))[0] || null;
+      const p = proj(); if (!p || !m.artefato || !m.artefato.id) return null;
+      return (p.artefatos || []).find((a) => a.id === m.artefato.id) || m.artefato;
     }
     function linkArtefato(el, m) {
       const E = CE(); if (!E || !E.entHTML) return;
       const a = artefatoDe(m); if (!a) return;
-      const fase = m.ask && m.ask.kind === "phase" ? (String(m.ask.q || "").match(/“(.+)”/) || [])[1] : "";
-      const esc2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const re = new RegExp("(" + (fase ? esc2(fase) + "|" : "") + "artefato(?: interativo)?)", "i");
+      const re = /(artefato(?: interativo)?)/i;
       let feito = 0;
       el.querySelectorAll(".gm__t.md, .gask__sum").forEach((box) => {
         if (feito >= 2) return;
@@ -917,28 +711,25 @@
     /* pasta aberta em modo só leitura (ainda sem confiança): o motivo provável de uma ação bloqueada */
     const soLeitura = () => { const p = proj(); return !!(p && (p.pastaConfiavel === false || p.permissionMode === "plan")); };
     function whoOf(e, gp) {
-      const E = CE(); if (!e.bench) return { name: "Chefe", role: "chefe" };
-      const p = proj(), snap = gp.benches.get(e.bench) || (p && p.benches.find((b) => b.id === e.bench));
-      const a = snap && (snap.agents || []).find((x) => x.id === e.agent);
+      if (!e.quem && !e.agent) return { name: "Chefe", role: "chefe" };
+      const E = CE(), a = gp.equipe && gp.equipe.agents.find((x) => x.id === e.agent);
       if (a) { const r = E.roleOf(a); return { name: a.nome || E.ROLE[r][0], role: r }; }
-      /* chat simples: reaberta a tela, quem já terminou não está mais na equipe, e ele é um especialista, não uma bancada */
-      return { name: e.bench === "conversa" ? e.quem || "Especialista" : (snap && snap.name) || "Bancada", role: null };
+      return { name: e.quem || "Especialista", role: null };   // quem já terminou não está mais na equipe
     }
-    /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Front-end · 14 ações · 5 notas · 3 min"),
+    /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Equipe · 14 ações · 5 notas · 3 min"),
        como o Claude Code faz depois que acaba; ficam à vista o cartão dos agentes, os arquivos e as mensagens. Abre de novo com um clique. */
     let recN = 0;
     function recolher(v, gp) {
       const box = v.el.querySelector("[data-trail]"); if (!box || v.body || gp.items.length < 3) return;
       const notas = gp.items.filter((e) => e.kind === "say").length, acoes = gp.items.length - notas, blk = gp.items.filter((e) => e.kind === "tool" && e.status === "denied").length;
       const ms = Math.max(1000, (gp.items[gp.items.length - 1].ts || 0) - (gp.items[0].ts || 0)), s = Math.round(ms / 1000);
-      const p = proj(), ids = [...new Set(gp.items.map((e) => e.bench).filter(Boolean))];
-      const quem = ids.map((id) => { const b = gp.benches.get(id) || (p && p.benches.find((x) => x.id === id)); return (b && b.name) || ""; }).filter(Boolean);
+      const quem = gp.items.some((e) => e.quem || e.agent) ? "Equipe" : "Chefe";
       const body = document.createElement("div"); body.className = "gm-act__body"; body.id = "gm-rec-" + uid + "-" + (++recN); body.hidden = true;
       while (box.firstChild) body.appendChild(box.firstChild);
       const head = document.createElement("button"); head.type = "button"; head.className = "ce-trail__head gm-act__head";
       head.setAttribute("aria-expanded", "false"); head.setAttribute("aria-controls", body.id);
       head.innerHTML = '<span class="ce-chev" aria-hidden="true">' + ico("chevron-right", 14) + '</span><span class="ce-trail__sum">' +
-        "<span>" + esc(quem.length ? quem.join(", ") : "Chefe") + "</span>" +
+        "<span>" + quem + "</span>" +
         (acoes ? "<span><b>" + acoes + "</b> " + (acoes === 1 ? "ação" : "ações") + "</span>" : "") + (CE().blockedHTML ? CE().blockedHTML(blk) : "") +
         (notas ? "<span><b>" + notas + "</b> " + (notas === 1 ? "nota" : "notas") + "</span>" : "") +
         "<span>" + (s >= 60 ? Math.floor(s / 60) + " min" : s + " s") + "</span></span>";
@@ -973,16 +764,9 @@
         }
         v.ult = gp.items[v.n - 1];
       }
-      /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta"), como a lista de tarefas do
-         Claude Code: só enquanto a bancada trabalha. Esperando você, parada ou concluída, ela some */
-      const lists = [];
-      gp.benches.forEach((b) => {
-        if (!b.steps || !b.steps.length) return;
-        const running = live && b.state === "running", next = b.steps.findIndex((s) => !s.done);
-        if (!running) return;
-        lists.push(E.checklist({ title: b.name + (b.fase ? " · " + b.fase : ""), icon: b.icon, live: running, items: b.steps.map((s, i) => ({ t: s.t, st: s.done ? "done" : running && i === next ? "now" : "todo" })) }));
-      });
-      const ckHtml = lists.join("");
+      /* checklist: as tarefas do chefe ("feito", "em andamento", "falta"), só enquanto a equipe trabalha */
+      const q = live && gp.equipe && gp.equipe.state === "running" && gp.equipe.steps.length ? gp.equipe : null, next = q ? q.steps.findIndex((s) => !s.done) : -1;
+      const ckHtml = q ? E.checklist({ title: "Tarefas", icon: "list", live: true, items: q.steps.map((s, i) => ({ t: s.t, st: s.done ? "done" : i === next ? "now" : "todo" })) }) : "";
       if (ckHtml !== v.ckSig) { v.ckSig = ckHtml; v.ck.innerHTML = ckHtml; }
       if (!live && !v.done) {
         v.done = true;
@@ -993,23 +777,13 @@
       return v.el;
     }
 
-    /* ── abertura do projeto (conversa vazia): o chefe ao lado do dia e uma frase com o estado das bancadas ── */
+    /* ── abertura do projeto (conversa vazia): o chefe ao lado do dia e o que ele faz ── */
     let hello = null, helloSig = "";
     function opening(p) {
       const E = CE(), now = new Date(), h = now.getHours();
       const parts = [(h < 12 ? "Bom dia." : h < 18 ? "Boa tarde." : "Boa noite.") + " "];
-      const ent = (b) => ({ t: b.name, icon: b.icon || "bench", open: "b:" + b.id });
-      const wait = p.benches.filter((b) => b.state === "waiting"), run = p.benches.filter((b) => b.state === "running");
-      const join = (arr) => arr.reduce((acc, b, i) => acc.concat(i ? [i === arr.length - 1 ? " e a " : ", a "] : [], [ent(b)]), []);
-      if (wait.length) parts.push("A ", ...join(wait), wait.length === 1 ? " está esperando você. " : " estão esperando você. ");
-      run.slice(0, 2).forEach((b) => {
-        const ag = b.agents.filter((a) => a.state === "working" || a.state === "waiting");
-        parts.push("A ", ent(b), ag.length ? " segue com " : " está trabalhando. ");
-        if (ag.length) parts.push({ t: plural(ag.length, "agente", "agentes"), agents: ag.slice(0, 4).map(E.roleOf) }, ". ");
-      });
-      if (!wait.length && !run.length) parts.push(p.benches.length ? "Nenhuma bancada está rodando agora. " : "O projeto ainda não tem bancadas. ");
-      const nf = p.benches.reduce((n, b) => n + b.files.length, 0);
-      if (nf) parts.push("Até aqui: ", { t: plural(nf, "arquivo", "arquivos"), icon: "file", k: "write", open: "tree" }, " escritos.");
+      const n = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").length;
+      parts.push(n ? plural(n, "especialista está trabalhando", "especialistas estão trabalhando") + " agora." : "Eu faço o trabalho e chamo especialistas quando a tarefa é grande.");
       const cost = p.cost && p.cost.total ? " · US$ " + p.cost.total.toFixed(2).replace(".", ",") : "";
       return '<div class="ce gc-open"><div class="ce-say__date"><span class="ce-say__who" data-hello></span><b>' + DIAS[now.getDay()] + '</b><span class="ce-say__when">' + now.getDate() + " de " + MESES[now.getMonth()] + "<br>" + now.getFullYear() + "</span></div>" +
         E.say(parts) + '<p class="gc-open__hint">Peça um plano, uma explicação ou uma mudança.' + esc(cost) + "</p></div>";
@@ -1035,17 +809,17 @@
       '<div class="gc-tr" aria-live="off" data-tr hidden><span class="gc-tr__t" data-tr-t></span><button type="button" class="gc-tr__b" data-simples>Terminar mais simples</button><span class="gc-tr__s" role="status" data-tr-s></span></div>';
     let nowBlob = null, nowState = "", nowT0 = 0, nowTimer = 0, nowTxt = "";
     const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s"; };
-    function whatNow(p, lt, gs) {
+    function whatNow(p, lt) {
       const ask = p.messages.some((m) => m.ask && !m.ask.picked && m.ask.pending && !String(m.ask.ref || "").startsWith("mcp-rota-"));   // cartão aberto pela lista de servidores: ninguém para por causa dele
-      if (ask || p.benches.some((b) => b.state === "waiting")) return ["attention", "Esperando você"];
+      if (ask) return ["attention", "Esperando você"];
       const etapa = p.trabalho && comNiveis(p) ? p.trabalho.etapa : "";
-      if (p.messages.some((m) => m.streaming && !m.bench)) return ["coding", escrevendo(etapa)];
+      if (p.messages.some((m) => m.streaming)) return ["coding", escrevendo(etapa)];
       /* chat simples: com especialistas trabalhando, o chefe espera por eles (as ações deles não são do chefe) */
       if (p.equipe && (p.equipe.agentes || []).some((a) => a.state === "working")) return ["thinking", "Esperando a equipe"];
-      /* a última ação do próprio chefe (as das bancadas e dos especialistas aparecem com eles) */
+      /* a última ação do próprio chefe (as dos especialistas aparecem com eles) */
       const ev = (p._chat && p._chat.ev) || [];
       let last = null;
-      for (let i = ev.length - 1; i >= 0 && i >= ev.length - 40; i--) { if (ev[i].kind === "tool" && !ev[i].bench) { last = ev[i]; break; } }
+      for (let i = ev.length - 1; i >= 0 && i >= ev.length - 40; i--) { if (ev[i].kind === "tool" && !ev[i].quem) { last = ev[i]; break; } }
       /* só vale ação deste turno: a que veio antes da sua última mensagem (fora da fila) é do turno anterior */
       const me = [...p.messages].reverse().find((m) => m.from === "me" && !naFila(m)), t0 = me ? mts(me) : 0;
       if (last && last.ts < t0) last = null;
@@ -1062,12 +836,10 @@
         if (n === "delegar") return ["thinking", "Distribuindo o trabalho"];
       }
       if (lt) return ["thinking", lt];
-      const run = p.benches.filter((b) => b.state === "running");
-      if (run.length) return ["coding", run.length === 1 ? "A bancada " + run[0].name + " está trabalhando" : run.length + " bancadas trabalhando"];
       return ["thinking", "Trabalhando no pedido"];
     }
     let acaoEm = 0;   // hora do último clique num botão do recibo (Continuar, Consertar): também recomeça a conta
-    function paintNow(p, lt, gs) {
+    function paintNow(p, lt) {
       if (!p) { stopNow(); return; }
       if (nowT0) nowT0 = Math.max(nowT0, respostaEm(p.messages), acaoEm);   // a hora da resposta chega depois da primeira pintura
       else {
@@ -1082,7 +854,7 @@
           if (nowEl.isConnected) paintNow(q, lt2);
         }, 1000);
       }
-      const w = whatNow(p, lt, gs);
+      const w = whatNow(p, lt);
       if (!nowBlob && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
       if (nowBlob && nowState !== w[0]) { try { nowBlob.setState(w[0]); } catch (e) {} nowState = w[0]; }
       if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
@@ -1105,18 +877,15 @@
       box.querySelector("[data-tr-s]").hidden = !fechando;
       box.querySelector("[data-simples]").hidden = fechando || !!(t.estado && t.estado !== "rodando");
     }
-    /* agentes trabalhando agora (bancadas rodando ou esperando você): um blob cada, ao lado do chefe; no hover (ou no foco)
-       o balão diz quem é e o que está fazendo; o clique abre a bancada. Quem terminou sai da linha */
-    const nowCrew = new Map(), AG_NOME = { "verificador-design": "Verificador de design", "infra-front": "Infra do front" };
+    /* especialistas trabalhando agora: um blob cada, ao lado do chefe; no hover (ou no foco) o balão diz quem é e o que está
+       fazendo; o clique para só aquele. Quem terminou sai da linha */
+    const nowCrew = new Map();
     function paintCrew(p) {
       const E = CE(), box = nowEl.querySelector("[data-now-crew]"); if (!E) return;
-      const want = [];
-      p.benches.forEach((b) => { if (b.state === "running" || b.state === "waiting") (b.agents || []).forEach((a) => { if (a.state === "working" || a.state === "waiting") want.push({ k: b.id + "/" + a.id, b, a }); }); });
-      // chat simples: os especialistas chamados pelo chefe (clique para parar só aquele)
-      if (p.equipe) (p.equipe.agentes || []).forEach((a) => { if (a.state === "working" || a.state === "waiting") want.push({ k: "conversa/" + a.id, b: { id: "conversa", name: "Equipe", conversa: true }, a }); });
+      const want = ((p.equipe && p.equipe.agentes) || []).filter((a) => a.state === "working" || a.state === "waiting").map((a) => ({ k: a.id, a }));
       const keys = new Set(want.map((x) => x.k));
       nowCrew.forEach((c, k) => { if (!keys.has(k)) { dropAg(c); nowCrew.delete(k); } });
-      want.forEach(({ k, b, a }) => {
+      want.forEach(({ k, a }) => {
         const role = E.roleOf(a), r = E.ROLE[role] || E.ROLE.chefe, st = E.AST[a.state] || "idle", s = E.ST[st] || E.ST.idle;
         let c = nowCrew.get(k);
         if (!c) {
@@ -1126,17 +895,15 @@
           const mount = el.querySelector(".gc-now__blob"); let blob = null;
           if (g.ArmesAgents) { try { blob = g.ArmesAgents.create(role, { mount, size: 30, state: st, decorative: true }); } catch (e) { blob = null; } }
           if (!blob) mount.innerHTML = E.faceHTML(role, 30);
-          if (b.conversa) el.addEventListener("click", () => { el.disabled = true; AD.core.pararAgente(p.id, a.id).catch(() => { el.disabled = false; }); });
-          else el.addEventListener("click", () => AD.emit("open-tab", { projectId: p.id, id: "b:" + b.id }));
+          el.addEventListener("click", () => { el.disabled = true; AD.core.pararAgente(p.id, a.id).catch(() => { el.disabled = false; }); });
           c = { el, blob, st }; nowCrew.set(k, c);
         }
         if (c.blob && c.st !== st) { try { c.blob.setState(st); } catch (e) {} }
         c.st = st; c.el.dataset.st = st;
-        const nome = a.nome || AG_NOME[a.id] || (a.id && !/^executar/.test(a.id) ? a.id.charAt(0).toUpperCase() + a.id.slice(1).replace(/-/g, " ") : r[0]);   // nó genérico do workflow: o nome do papel
-        const txt = b.conversa ? (a.task || nome + ": " + s[1]) : nome + " · " + b.name + ": " + (a.task || s[1]);
+        const nome = a.nome || r[0], txt = a.task || nome + ": " + s[1];
         const say = c.el.querySelector(".gc-now__say"); if (say.textContent !== txt) say.textContent = txt;
-        c.el.setAttribute("aria-label", txt + (b.conversa ? ". Parar " + nome : ". Abrir a bancada"));
-        if (b.conversa) c.el.title = "Clique para parar " + nome;
+        c.el.setAttribute("aria-label", txt + ". Parar " + nome);
+        c.el.title = "Clique para parar " + nome;
       });
     }
     function dropAg(c) { if (c.blob) { try { c.blob.destroy(); } catch (e) {} } c.el.remove(); }
@@ -1158,7 +925,7 @@
       const keep = new Set();
       if (LIVE()) {
         const gs = p && CE() ? gruposDe(p._chat && p._chat.ev, msgs) : new Map();
-        const viva = (m) => m.streaming && p.modo === "conversa";   // chat simples: a frase ao vivo pode virar narração; as ações seguem abertas até a resposta chegar
+        const viva = (m) => m.streaming;   // a frase ao vivo pode virar narração; as ações seguem abertas até a resposta chegar
         let li = msgs.length - 1; while (li >= 0 && (msgs[li].system || viva(msgs[li]))) li--;   // o aviso do sistema não abre grupo (gruposDe)
         const lastKey = li >= 0 ? mkey(msgs[li], li) : "^", busy = !!(p && AD.core.busy(p.id));
         /* fim da conversa, como no Claude Code: o checklist de quem trabalha, o que o chefe faz agora e, por último, a
@@ -1166,16 +933,16 @@
         let pinned = null;
         const abertas = msgs.filter((m) => m.ask && !m.ask.picked);
         const act = (k) => {
-          const gp = gs.get(k); if (!gp || !(gp.tools.length || gp.benches.size)) return;
-          /* vivo: o último grupo, ou o de uma bancada que segue rodando (o chefe pode ter respondido no meio) */
-          const live = busy && (k === lastKey || [...gp.benches.values()].some((b) => b.state === "running" || b.state === "waiting"));
+          const gp = gs.get(k); if (!gp || !(gp.tools.length || gp.equipe)) return;
+          /* vivo: o último grupo, ou o da equipe que segue rodando (o chefe pode ter respondido no meio) */
+          const live = busy && (k === lastKey || (gp.equipe && gp.equipe.state === "running"));
           const el = actNode(gp, live), v = acts.get(k);
           keep.add(k);
-          if (v.body || el.querySelector("[data-trail]").firstChild || el.querySelector("[data-files]").firstChild) want.push(el);   // sem ações nem arquivos (só a bancada no grupo): nada a mostrar
+          if (v.body || el.querySelector("[data-trail]").firstChild || el.querySelector("[data-files]").firstChild) want.push(el);   // sem ações nem arquivos (só a equipe no grupo): nada a mostrar
           if (v.ckSig && live) pinned = v.ck;
         };
         if (!msgs.length && !lt && !gs.size) {
-          if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele conhece o estado deste projeto e coordena as bancadas. Peça um plano, uma explicação ou uma mudança.</p>";
+          if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele faz o trabalho e chama especialistas quando a tarefa é grande. Peça um plano, uma explicação ou uma mudança.</p>";
           want.push(emptyEl);
         } else {
           const ord = ordemRespondidas(msgs);
@@ -1186,8 +953,8 @@
           });
           if (pinned) want.push(pinned);
           /* só esperando você (nada roda, nada se escreve): a pergunta fala por si, sem o "Esperando você" em cima */
-          const esperando = abertas.length && !lt && !p.benches.some((b) => b.state === "running") && !msgs.some((m) => m.streaming);
-          if ((busy || lt) && !esperando) { paintNow(p, lt, gs); want.push(nowEl); } else if (esperando) stopNow();
+          const esperando = abertas.length && !lt && !(p.equipe && p.equipe.agentes.some((a) => a.state === "working")) && !msgs.some((m) => m.streaming);
+          if ((busy || lt) && !esperando) { paintNow(p, lt); want.push(nowEl); } else if (esperando) stopNow();
           abertas.forEach((m) => want.push(nodeFor(m)));
         }
         if (!busy && !lt) stopNow();
@@ -1221,7 +988,6 @@
       if (st.err) { lvl = "err"; txt = st.err; }
       else if (down) { lvl = "err"; txt = AD.conn.error || "Sem conexão com o núcleo do Armes."; }
       else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
-      else if (st.ajustePlano) { lvl = "info"; txt = "Escreva no chat o que ajustar no plano…"; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
       else if (semSaldo() && g.UsoMes) { lvl = "warn"; txt = g.UsoMes.aviso(AD.usoMes); act = '<a href="#/settings/modelos?limite">Mudar o limite</a>'; }
       else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
@@ -1235,7 +1001,7 @@
     function say(t) { st.flash = t; paintNote(); clearTimeout(st.flashT); st.flashT = later(() => { st.flash = null; paintNote(); }, 5000); }
     function moodLive() {
       const p = proj(); if (!p) return;
-      const streaming = p.messages.some((m) => m.streaming && !m.bench), lt = liveTyping();
+      const streaming = p.messages.some((m) => m.streaming), lt = liveTyping();
       mood(streaming ? "coding" : lt ? "thinking" : "idle");
       if (streaming || lt) log.setAttribute("aria-busy", "true"); else log.removeAttribute("aria-busy");
     }
@@ -1250,9 +1016,8 @@
         }
         if (lv) { lv.textContent = d.msg.t; if (st.stick) toEnd(); return; }
       }
-      if (d.kind === "new" && d.msg && d.msg.from === "me") { st.err = null; st.ajustePlano = false; }
+      if (d.kind === "new" && d.msg && d.msg.from === "me") st.err = null;
       if (d.kind === "new" && d.msg && d.msg.ask) st.sobre = false;   // cartão novo: é ele que você precisa ver
-      if (d.msg && d.msg.ask && d.msg.ask.kind === "approval" && d.msg.ask.picked && d.msg.ask.picked !== "Pedir ajuste") st.ajustePlano = false;
       render(); head(); fit(); syncAsks(); moodLive(); paintNote();
       if (!st.stick || hidden()) return;
       /* o plano novo é mais alto que a tela: quem acompanhava o fim vê o começo dele, e não só os botões */
@@ -1340,38 +1105,8 @@
       if (log.clientWidth !== larg) { larg = log.clientWidth; fit(); }   // outra largura, outra quebra de linha: a caixa de texto muda de altura
       if (st.stick && !hidden()) toEnd();
     }) : null; if (ro) ro.observe(log);
-    /* imagens anexadas a um cartão (descoberta em fases): enviadas na hora para referencias/, os caminhos vão em anexos */
-    const ANEXO_MAX = 8 * 1024 * 1024, ANEXOS_MAX = 6, anexosEl = new WeakMap();
-    const anexosDe = (card) => { let a = anexosEl.get(card); if (!a) { a = { caminhos: [], subindo: 0 }; anexosEl.set(card, a); } return a; };
-    function anexar(card, files) {
-      const p = proj(), a = anexosDe(card), ul = card.querySelector("[data-files]");
-      const item = (nome, st) => { const li = document.createElement("li"); li.className = "gask__file" + (st ? " is-" + st : ""); li.textContent = nome; ul.appendChild(li); return li; };
-      [...files].forEach((f) => {
-        if (a.caminhos.length + a.subindo >= ANEXOS_MAX) { item(f.name + ": no máximo " + ANEXOS_MAX + " imagens", "err"); return; }
-        if (f.size > ANEXO_MAX) { item(f.name + ": maior que 8 MB", "err"); return; }
-        const li = item(f.name + " · enviando…", "up");
-        if (!LIVE() || !p) { a.caminhos.push("referencias/" + f.name); li.textContent = f.name; li.className = "gask__file"; syncAsks(); return; }   // catálogo: só mostra
-        a.subindo++; syncAsks();
-        const rd = new FileReader();
-        rd.onload = () => AD.core.anexarReferencia(p.id, f.name, String(rd.result)).then(
-          (r) => { a.caminhos.push(r.caminho); li.textContent = f.name; li.className = "gask__file"; li.title = r.caminho; },
-          (err) => { li.textContent = f.name + ": " + ((err && err.message) || "não consegui enviar"); li.className = "gask__file is-err"; }
-        ).finally(() => { a.subindo--; syncAsks(); });
-        rd.onerror = () => { a.subindo--; li.textContent = f.name + ": não consegui ler"; li.className = "gask__file is-err"; syncAsks(); };
-        rd.readAsDataURL(f);
-      });
-    }
-    /* aprovação de fase aberta (ou ajuste de plano em andamento): a caixa de mensagem lembra o que escrever */
-    const PH = input.getAttribute("placeholder");
-    function faseAberta() { const p = proj(); return p ? [...(p.messages || [])].reverse().find((m) => m.ask && m.ask.kind === "phase" && !m.ask.picked) : null; }
-    function syncPlaceholder() {
-      if (st.ajustePlano) { input.setAttribute("placeholder", "Escreva no chat o que ajustar no plano…"); return; }
-      const m = LIVE() ? faseAberta() : null, f = m && (String(m.ask.q || "").match(/“(.+)”/) || [])[1];
-      input.setAttribute("placeholder", m ? "Peça ao chefe um ajuste em " + (f ? "“" + f + "”" : "a fase") + " ou pergunte algo" : PH);
-    }
-    function pedirAjuste(m) { syncPlaceholder(); input.focus(); st.stick = true; }
-    function pedirAjustePlano() { st.ajustePlano = true; syncPlaceholder(); paintNote(); input.focus({ preventScroll: true }); st.stick = true; }
-    function syncAsks() { syncPlaceholder(); const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"); const txt = card.querySelector("[data-txt]"), att = anexosDe(card); b.disabled = busy || att.subindo > 0 || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim()) || att.caminhos.length); }); }
+    const ANEXO_MAX = 8 * 1024 * 1024, ANEXOS_MAX = 6;
+    function syncAsks() { const busy = !!(st.conv && st.conv.busy); root.querySelectorAll("[data-ok]").forEach((b) => { const card = b.closest(".gask"), txt = card.querySelector("[data-txt]"); b.disabled = busy || !(card.querySelector('[data-o][aria-pressed="true"]') || (txt && txt.value.trim())); }); }
 
     /* reação ao que a conversa faz (vale para qualquer tela montada) */
     function onConv(kind) {
@@ -1438,21 +1173,19 @@
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
         input.value = ""; c.draft = ""; st.stick = st.sobre = true; fecharArroba();
-        if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); paintNote(); }
         const nv = escolhaNivel(p);   // com níveis, o modelo é decidido em Configurações, e não por mensagem
-        AD.core.send(p.id, body, nv ? null : tierNow(), ax.map((a) => a.caminho), escolhaModelo(), nv).catch(() => {});
+        AD.core.send(p.id, body, ax.map((a) => a.caminho), escolhaModelo(), nv).catch(() => {});
         if (nv) nmenu.enviada();
         meus.forEach((a) => URL.revokeObjectURL(a.url)); tirar();
         fit(); return;
       }
-      if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); }
-      const ctx = ctxNow(), ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
+      const ids = selIds(), m = { from: "me", t: text }; if (ids.length) m.ctx = ids;
       if (ax.length) { m.anexos = ax.map((a) => a.caminho); m._thumbs = ax.map((a) => a.url); }
       tirar();
       p.messages.push(m); input.value = ""; c.draft = ""; st.stick = true;
       if (!confirmEl.hidden) askNew(false);
       AD.account(p, { type: "me", chars: text.length });
-      reply(c, p, mockAI(text, p, ctx, ids.length), (p.benches.find((b) => b.id === ctx.benchId) || p.benches[0] || {}).id);
+      reply(c, p, mockAI(text, p, ids.length));
       fit();
     }
 
@@ -1500,13 +1233,12 @@
     });
 
     /* ── eventos da interface ── */
-    /* arquivo, bancada ou agentes citados no chat abrem a aba no painel (quem hospeda escuta 'open-tab') */
-    function openFrom(v, x) {
+    /* arquivo ou artefato citado no chat abre a aba no painel (quem hospeda escuta 'open-tab') */
+    function openFrom(v) {
       const p = proj(); if (!p || !v) return;
       let id = v;
       if (v === "todos") id = "tree";
-      else if (v === "agentes") { const b = x.closest("[data-bench]"); if (!b) return; id = "b:" + b.dataset.bench; }
-      else if (!/^(b|f|d|a):|^(tree|summary)$/.test(v)) id = "f:" + v;
+      else if (!/^(f|d|a):|^(tree|summary|agents)$/.test(v)) id = "f:" + v;
       if (LIVE() && AD.core.abrirArquivo && id.startsWith("f:")) {
         AD.core.abrirArquivo(p.id, id.slice(2)).then((erro) => { if (erro && !st.dead && st.pid === p.id) liveErr(erro); }); return;
       }
@@ -1518,11 +1250,7 @@
     root.addEventListener("click", (e) => {
       const t = e.target, p = proj(), c = st.conv;
       let x;
-      if ((x = t.closest("[data-open-dec]"))) {
-        if (p) AD.emit("open-tab", { projectId: p.id, id: "decisions" });
-        return;
-      }
-      if ((x = t.closest(".ce [data-open], .ce-ent[data-open], .gask [data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open, x); return; }
+      if ((x = t.closest(".ce [data-open], .ce-ent[data-open], .gask [data-open]"))) { e.stopPropagation(); openFrom(x.dataset.open); return; }
       if ((x = t.closest("[data-perm]"))) {
         const m = msgOf(x); if (!p || !m || !m.ask) return;
         x.closest(".ce-acts").querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -1530,9 +1258,6 @@
         else { m.ask.picked = x.dataset.perm; render(); }
         return;
       }
-      if ((x = t.closest("[data-tier-set]"))) { try { localStorage.setItem(tierKey(), x.dataset.tierSet); } catch (er) {} paintTier(); tierOpen(false, true); return; }
-      if (t.closest("[data-tier]")) { tierOpen(tierMenu.hidden); return; }
-      if (tierMenu && !tierMenu.hidden && !t.closest("[data-tiermenu]")) tierOpen(false);
       if ((x = t.closest("[data-s]"))) { send(x.dataset.s); return; }
       if ((x = t.closest("[data-retry]")) && LIVE()) {
         const m = msgOf(x); if (!p || !m) return;
@@ -1560,41 +1285,23 @@
       }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
         if (!p) return; x.disabled = true;
-        AD.core.stop(p.id).then((r) => { x.disabled = false; st.ajustePlano = false; syncPlaceholder(); liveErr(null); if (p.modo !== "conversa") say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
+        AD.core.stop(p.id).then(() => { x.disabled = false; liveErr(null); head(); input.focus({ preventScroll: true }); },
           (err) => { x.disabled = false; liveErr(err.message || "Não consegui parar."); });
         return;
       }
       if ((x = t.closest("[data-dg]"))) {
         const m = msgOf(x);
-        if (m && m.diagram) AD.emit("open-diagram", { projectId: m.diagram.projectId, benchId: m.diagram.benchId, diagramId: m.diagram.id });
+        if (m && m.diagram) AD.emit("open-diagram", { projectId: m.diagram.projectId, diagramId: m.diagram.id });
         return;
       }
       if ((x = t.closest("[data-o]"))) {
         const card = x.closest(".gask");
-        if (card.hasAttribute("data-multi")) x.setAttribute("aria-pressed", x.getAttribute("aria-pressed") !== "true");   // escolha múltipla: cada opção liga e desliga
-        else card.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", b === x));
+        card.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", b === x));
         syncAsks(); return;
-      }
-      if ((x = t.closest("[data-fase]"))) {
-        const m = msgOf(x), op = x.dataset.fase; if (!p || !m || !m.ask || m.ask.picked) return;
-        if (op === "Pedir ajuste") { pedirAjuste(m); return; }
-        const card = x.closest(".gask"), btns = card ? [...card.querySelectorAll("[data-fase]")] : [x];
-        if (!LIVE()) {
-          m.ask.picked = op;
-          const b = p.benches.find((k) => k.id === (m.ask.bench || m.bench));
-          if (b) { b.decisions.push({ q: m.ask.q, a: op }); if (m.ask.pending && b.state === "waiting" && !openAsk(p, b.id)) resume(p, b); }
-          render(); input.focus({ preventScroll: true });
-          AD.emit("decision", { projectId: p.id, benchId: b && b.id });
-          return;
-        }
-        btns.forEach((b) => { b.disabled = true; }); st.stick = true;
-        AD.core.decide(p.id, m, op, null).then(() => { liveErr(null); input.focus({ preventScroll: true }); }, (err) => { btns.forEach((b) => { b.disabled = false; }); liveErr(err.message || "Não consegui enviar a resposta."); });
-        return;
       }
       if ((x = t.closest("[data-act]"))) {
         const m = msgOf(x), op = x.dataset.act; if (!p || !m || !m.ask || m.ask.picked) return;
         const card = x.closest(".gask"), btns = card ? [...card.querySelectorAll("[data-act]")] : [x];
-        const isPlanAdjust = m.ask.kind === "approval" && op === "Pedir ajuste";
         let extra = null;
         if (m.ask.kind === "mcp" && g.McpView && card) {
           const liga = op === m.ask.opts[0], falta = liga ? g.McpView.falta(card, m.ask.opts[1]) : "";
@@ -1609,53 +1316,38 @@
         }
         if (!LIVE()) {
           m.ask.picked = op;
-          const b = p.benches.find((k) => k.id === (m.ask.bench || m.bench));
-          if (b) { b.decisions.push({ q: m.ask.q, a: op }); if (m.ask.pending && b.state === "waiting" && !openAsk(p, b.id)) resume(p, b); }
-          render();
-          if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true });
-          AD.emit("decision", { projectId: p.id, benchId: b && b.id });
+          render(); input.focus({ preventScroll: true });
+          AD.emit("decision", { projectId: p.id });
           return;
         }
         btns.forEach((b) => { b.disabled = true; }); st.stick = true;
-        AD.core.decide(p.id, m, op, extra).then(() => { liveErr(null);
-          if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true });
-        }, (err) => {
+        AD.core.decide(p.id, m, op, extra).then(() => { liveErr(null); input.focus({ preventScroll: true }); }, (err) => {
           btns.forEach((b) => { b.disabled = false; });
           liveErr(err.message || "Não consegui enviar a resposta.");
         });
         return;
       }
       if ((x = t.closest("[data-ok]"))) {
-        const card = x.closest(".gask"), picks = [...card.querySelectorAll('[data-o][aria-pressed="true"]')].map((b) => b.dataset.o), m = msgOf(card);
+        const card = x.closest(".gask"), pk = card.querySelector('[data-o][aria-pressed="true"]'), pick = pk ? pk.dataset.o : "", m = msgOf(card);
         const txtEl = card.querySelector("[data-txt]"), texto = txtEl ? txtEl.value.trim() : "";
-        const pick = picks.length ? { dataset: { o: picks.join("; ") } } : null;
-        if (!p || !c || !m || (!pick && !texto && !anexosDe(card).caminhos.length) || c.busy) return;
+        if (!p || !c || !m || (!pick && !texto) || c.busy) return;
         if (LIVE()) {   // modo real: POST /decision (menu envia o pedido ao chat; aprovação e permissão destravam o núcleo)
           x.disabled = true; st.stick = true;
-          const att = anexosDe(card), extra = m.ask.multipla || m.ask.livre || m.ask.anexos ? { texto: texto || undefined, anexos: att.caminhos } : null;
-          if (att.subindo) { x.disabled = false; return; }
-          const ans = m.ask.multipla ? picks : (picks[0] || "");
-          const isPlanAdjust = m.ask.kind === "approval" && ans === "Pedir ajuste";
-          AD.core.decide(p.id, m, ans, extra).then(() => { liveErr(null); if (isPlanAdjust) pedirAjustePlano(); else input.focus({ preventScroll: true }); }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui enviar a resposta."); });
+          AD.core.decide(p.id, m, pick, m.ask.livre ? { texto: texto || undefined } : null).then(() => { liveErr(null); input.focus({ preventScroll: true }); }, (err) => { x.disabled = false; liveErr(err.message || "Não consegui enviar a resposta."); });
           return;
         }
-        const a = m.ask; a.picked = pick ? pick.dataset.o : "Outra resposta"; if (texto) a.texto = texto;
-        const b = p.benches.find((k) => k.id === a.bench) || p.benches[0];
+        const a = m.ask; a.picked = pick || "Outra resposta"; if (texto) a.texto = texto;
         if (a.menu) {   // menu de próximos passos: executa o pedido escolhido, sem registrar decisão
           input.focus({ preventScroll: true }); st.stick = true;
           AD.account(p, { type: "me", chars: a.picked.length });
-          reply(c, p, mockAI((a.runs || [])[a.opts.indexOf(a.picked)] || a.picked, p, ctxNow(), 0), b && b.id);
+          reply(c, p, mockAI((a.runs || [])[a.opts.indexOf(a.picked)] || a.picked, p, 0));
           return;
-        }
-        if (b) {
-          b.decisions.push({ q: a.q, a: a.picked });
-          if (a.pending && b.state === "waiting" && !openAsk(p, b.id)) resume(p, b);
         }
         input.focus({ preventScroll: true });
         st.stick = true;
-        reply(c, p, { text: "Anotado: " + (a.pending ? a.picked : a.picked.toLowerCase()) + ". Guardei a decisão em " + (b ? b.name : p.name) + " e passo isso adiante." }, b && b.id);
+        reply(c, p, { text: "Anotado: " + (a.pending ? a.picked : a.picked.toLowerCase()) + ". Vou seguir por aí." });
         AD.account(p, { type: "decision" });
-        AD.emit("decision", { projectId: p.id, benchId: b && b.id });
+        AD.emit("decision", { projectId: p.id });
         return;
       }
       if (t.closest("[data-new]")) {
@@ -1666,7 +1358,7 @@
       if (t.closest("[data-new-yes]")) {
         askNew(false);
         if (!p || !c || c.busy) return;
-        restart(p); st.ajustePlano = false; els.clear(); clearEmbeds(); head(); render(true); syncPlaceholder(); st.stick = true; log.scrollTop = 0; input.focus(); return;
+        restart(p); els.clear(); clearEmbeds(); head(); render(true); st.stick = true; log.scrollTop = 0; input.focus(); return;
       }
       if (t.closest("[data-note-x]")) { liveErr(null); input.focus({ preventScroll: true }); return; }
       if (t.closest("[data-close]")) { api.close(); return; }
@@ -1685,7 +1377,6 @@
       if (m) m._marcados = g.PlanoCard.marcados(card);
       g.PlanoCard.quemFaz(card);   // quem saiu deixa a parte dele com o Chefe, e o plano diz isso na hora
     });
-    root.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
     root.addEventListener("input", (e) => {
       if (!e.target.matches || !e.target.matches("[data-txt]")) return;
       const card = e.target.closest(".plc"), m = card && msgOf(card);
@@ -1697,7 +1388,6 @@
     $("[data-form]").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
     root.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (tierMenu && !tierMenu.hidden) { e.stopPropagation(); tierOpen(false, true); return; }   // Esc fecha o menu de nível primeiro
       if (!confirmEl.hidden) { e.stopPropagation(); askNew(false, true); return; }   // Esc fecha primeiro a confirmação, depois o chat
       if (floating && st.open) { e.stopPropagation(); api.close(); }
     });
@@ -1708,7 +1398,7 @@
     });
     const fixed = !!(o.projectId || ctxNow().projectId);   // o hospedeiro já escolheu o projeto: "current" não troca
     const offCur = AD.on("current", (id) => { if (!fixed && id && id !== st.pid) api.setProject(id); });
-    /* decisão registrada em outra tela montada (ex.: bancada que voltou a andar): atualiza o cabeçalho */
+    /* cartão respondido em outra tela montada: atualiza o cabeçalho */
     const offDec = AD.on("decision", () => head());
     /* modo real: o que o núcleo manda pelo SSE (core-link.js) */
     const offLive = [];
@@ -1717,8 +1407,8 @@
       offLive.push(AD.on("messages", (d) => { if (mine(d)) liveMsg(d); }));
       offLive.push(AD.on("notice", (d) => { if (mine(d)) paintNote(); }));
       offLive.push(AD.on("conn", () => paintNote()), AD.on("health", () => paintNote()));
-      offLive.push(AD.on("bench", (d) => { if (mine(d)) head(); }));
-      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("versao", () => paintTier()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintTier(); }));
+      offLive.push(AD.on("projeto", (d) => { if (mine(d)) head(); }));
+      offLive.push(AD.on("usage", (id) => { if (id === st.pid) paintUsage(); }), AD.on("saldo", () => paintUsage()), AD.on("versao", () => paintNivel()), AD.on("projects", (d) => { if (!d || d.id === st.pid) paintNivel(); }));
       offLive.push(AD.on("trabalho", (d) => { if (!mine(d)) return; if (nowEl.isConnected) paintTrab(proj()); log.querySelectorAll(".ulc").forEach((c) => { const m = msgOf(c); if (m) nodeFor(m); }); }));
       offLive.push(AD.on("uso-mes", () => { paintUsage(); paintNote(); if (g.Recibo) g.Recibo.saldo(log, semSaldo()); saldoNoPlano(); }));
       /* atividade (ferramentas e agentes): o histórico chega em rajada ao abrir, então redesenha uma vez por quadro */
@@ -1772,13 +1462,13 @@
       setProject(id) {
         const pid = pickProject(id);
         if (st.conv && pid === st.pid) { head(); fit(); return; }
-        askNew(false); fecharArroba(); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false; st.ajustePlano = false;
+        askNew(false); fecharArroba(); detach(); clearEmbeds(); els.clear(); acts.forEach(dropAct); acts.clear(); dropHello(); stopNow(); st.pid = pid; st.selection = []; st.stick = true; st.ready = false;
         const p = proj();
-        if (p) { ensurePending(p); st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
+        if (p) { st.conv = convoOf(pid); st.conv.views.push(onConv); input.value = st.conv.draft; }
         else input.value = "";
         log.textContent = ""; liveEl = liveText = null;
         head(); fit(); render(true); renderCtx();
-        if (LIVE()) { st.err = null; noteKey = ""; moodLive(); paintNote(); tierOpen(false); paintTier(); }
+        if (LIVE()) { st.err = null; noteKey = ""; moodLive(); paintNote(); paintNivel(); }
         else if (st.conv && st.conv.busy) { mood(st.conv.live != null ? "coding" : "thinking"); log.setAttribute("aria-busy", "true"); } else { mood("idle"); log.removeAttribute("aria-busy"); }
         st.ready = true; if (!hidden()) toEnd();
       },

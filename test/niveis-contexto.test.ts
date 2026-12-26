@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fauxAssistantMessage, fauxText, fauxToolCall, type AssistantMessage, type Context, type FauxContentBlock, type ImageContent, type Message } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall, type AssistantMessage, type Context, type FauxContentBlock, type ImageContent, type Message } from "@earendil-works/pi-ai";
 import type { TurnResult } from "../src/agent/loop.js";
 import { Conversa, type HostConversa } from "../src/conversa/conversa.js";
 import { roteiroPrincipal } from "../src/conversa/demo.js";
@@ -16,7 +16,7 @@ import { podarHistorico } from "../src/conversa/historico.js";
 import { TABELA_NIVEIS, TETOS } from "../src/conversa/niveis.js";
 import { blocoDeEstado, comandoDeRodar, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, semEstado, systemEspecialista, textoDoNivel } from "../src/conversa/prompt.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import { NIVEIS, textOfMsg, type NivelConversa, type SpecDriver } from "../src/conversa/tipos.js";
+import { NIVEIS, textOfMsg, type Nivel, type SpecDriver } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
 import { LimiteMensal } from "../src/tecnicas/limite-mensal.js";
@@ -65,7 +65,7 @@ function chat(o: Opcoes = {}) {
   const mensagens: Parameters<HostConversa["mensagem"]>[0][] = [];
   const eventos: Parameters<HostConversa["evento"]>[0][] = [];
   const custos: Parameters<HostConversa["custo"]>[0][] = [];
-  const m = { patch: "", nivel: "medio" as NivelConversa, memoria: "" as string | undefined, agora: new Date(2026, 11, 25, 12).getTime(), pedidos: [] as Context[] };
+  const m = { patch: "", nivel: "medio" as Nivel, memoria: "" as string | undefined, agora: new Date(2026, 11, 25, 12).getTime(), pedidos: [] as Context[] };
   const repo = new RepositorioMemoria();
   const host: HostConversa = {
     projeto: "p",
@@ -84,7 +84,6 @@ function chat(o: Opcoes = {}) {
     }),
     especialistas: () => o.especialistas ?? [],
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async () => "s1",
     diff: async () => m.patch,
     comandosDeTeste: () => [],

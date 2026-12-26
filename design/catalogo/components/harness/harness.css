@@ -5,11 +5,6 @@
   --c-folder-back: var(--surface-3);
   --c-eye: var(--agent-ink);
   --c-eye-light: #ffffff;                 /* olhos claros sobre blobs escuros (falta token) */
-  --c-bench-design: var(--a-violet);
-  --c-bench-db: var(--a-blue);
-  --c-bench-api: var(--a-orange);
-  --c-bench-board: var(--agent-brown);
-  --c-bench-firmware: var(--a-green);
   --c-ok: var(--a-green);
   --c-wait: var(--a-orange);
   --c-err: var(--a-red);
@@ -76,7 +71,6 @@
 .folder__select::after { content: ""; position: absolute; inset: 0; cursor: pointer; border-radius: var(--r-sheet); }
 .folder__select:focus-visible { outline: none; }
 .folder__count { margin: 0; color: var(--ink-3); font-size: var(--fs-14); }
-.folder__benches { list-style: none; padding: 0; margin: var(--s-2) 0 var(--s-2); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
 .folder:hover, .folder.is-hover { transform: translateY(-2px); }
 .folder:hover .folder__select, .folder.is-hover .folder__select { background: var(--ink); color: var(--ink-inverse); }
 .folder:has(.folder__select:focus-visible), .folder.is-focus { outline: 2px solid var(--focus); outline-offset: 8px; }

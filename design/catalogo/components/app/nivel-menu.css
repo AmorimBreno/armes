@@ -72,5 +72,5 @@
 /* resumo do projeto e projeto novo: os níveis no lugar da verificação */
 .cv-ov__fora { margin: 0; font-size: var(--fs-12); color: var(--ink-3); }
 .cv-vbtn[data-nv]:disabled { color: var(--ink-3); cursor: not-allowed; }
-.verset[hidden] { display: none; }
+
 @media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .gchat .gc-tr__b, .nm-det__m > summary svg { transition: none; } }

@@ -4,7 +4,7 @@
  *   npx tsx scripts/demo-navegador.ts [porta]     depois abra http://127.0.0.1:<porta>/ (vai para a tela do app)
  *
  * Sobe o núcleo (modo demo, pasta de dados temporária) numa porta interna e serve design/catalogo nesta porta,
- * repassando /api e /events ao núcleo. A página recebe `window.armesDesktop.core` = esta mesma origem.
+ * repassando /api ao núcleo. A página recebe `window.armesDesktop.core` = esta mesma origem.
  *
  * ARMES_DEMO_GASTO_MES=29.9   abre com este gasto simulado no mês, para ver o limite chegar
  * ARMES_DEMO_DADOS=<pasta>    guarda os dados ali e não os apaga: parar e abrir de novo é fechar e reabrir o app
@@ -40,7 +40,7 @@ for (const nome of readdirSync(tmpdir())) {
 const guardados = process.env.ARMES_DEMO_DADOS ? resolve(process.env.ARMES_DEMO_DADOS) : undefined;
 if (guardados) mkdirSync(guardados, { recursive: true });
 const dados = guardados ?? mkdtempSync(join(tmpdir(), `armes-demo-navegador-${process.pid}-`));
-const core = await startServer({ port: 0, dbPath: join(dados, "armes.db"), mode: "demo", projectsDir: join(dados, "projetos"), dataDir: dados, modoPadrao: "conversa" });
+const core = await startServer({ port: 0, dbPath: join(dados, "armes.db"), mode: "demo", projectsDir: join(dados, "projetos"), dataDir: dados });
 const gasto = Number(process.env.ARMES_DEMO_GASTO_MES ?? 0) - core.mes.uso().gastoUsd;
 if (gasto > 0) core.mes.registrar({ usd: gasto, agente: "demo", modelo: "demo" });
 const raiz = resolve(ROOT, "design/catalogo");
@@ -49,7 +49,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js
 http
   .createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname.startsWith("/api/") || url.pathname === "/events") {
+    if (url.pathname.startsWith("/api/")) {
       const p = http.request({ host: "127.0.0.1", port: core.port, path: req.url, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${core.port}`, origin: `http://127.0.0.1:${core.port}` } }, (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);

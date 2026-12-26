@@ -7,7 +7,7 @@
 // é calculado a partir de dist/src/core como "../../.."):
 //   dist/src/**             o núcleo compilado (tsc)
 //   package.json            "type": "module" (os .js de dist são ESM)
-//   armes.config.yaml, workflows/, bancadas/, agentes/, tecnicas/, src/providers/pricing.yaml   lidos em tempo de execução a partir do ROOT
+//   armes.config.yaml, agentes/, skills-ecc/, src/providers/pricing.yaml   lidos em tempo de execução a partir do ROOT
 //   node_modules/           só as dependências de produção, pela package-lock.json da raiz (sem rede)
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -20,6 +20,8 @@ const dest = process.argv[2] && !process.argv[2].startsWith("--") ? resolve(proc
 if (!dest) { console.error("uso: node scripts/stage-core.mjs <destino> [--no-build]"); process.exit(2); }
 
 if (!process.argv.includes("--no-build")) {
+  // o tsc não apaga o que saiu do código: sem isto, módulos removidos iriam dentro do app
+  rmSync(join(repo, "dist", "src"), { recursive: true, force: true });
   console.log("Compilando o núcleo (npm run build:core na raiz)…");
   const r = spawnSync("npm run build:core", { cwd: repo, stdio: "inherit", shell: true });
   if (r.status !== 0) { console.error("Falhou: npm run build:core"); process.exit(r.status || 1); }
@@ -37,10 +39,8 @@ const copy = (rel, opts) => {
 
 copy("dist/src", { filter: (src) => !/\.(map|d\.ts)$/.test(src) });
 copy("armes.config.yaml");
-copy("workflows");
-copy("bancadas");
 copy("agentes");
-copy("tecnicas");
+copy("skills-ecc");
 copy("src/providers/pricing.yaml");
 const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
 writeFileSync(join(dest, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, private: true, type: "module", dependencies: pkg.dependencies }, null, 2) + "\n");

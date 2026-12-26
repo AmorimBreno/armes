@@ -1,4 +1,5 @@
-import type { TipoProjeto } from "./bancada.js";
+export const TIPOS_PROJETO = ["web", "mobile", "hardware"] as const;
+export type TipoProjeto = (typeof TIPOS_PROJETO)[number];
 
 /**
  * Plataformas evolutivas de um projeto (Onda 1 — Projetos Multiplataforma + Design System compartilhado).
@@ -144,51 +145,6 @@ export function normalizarPlataformas(input: unknown, fallbackKind?: TipoProjeto
   return fallbackKind ? plataformasDoTipo(fallbackKind) : [];
 }
 
-/**
- * Bancadas sugeridas `[nome, icone, definicao]` para o conjunto de plataformas escolhido.
- * - Começa com `["Produto", "compass", "produto"]` quando `incluirProduto` é true (padrão).
- * - Plataformas visuais incluem `Front-end` (ou `Interface` se a única plataforma visual for `mobile`, sempre mapeando
- *   para `front-end` com suporte a Design System compartilhado), `Banco de dados` e `API` (mais `Publicação` quando inclui `mobile`).
- * - `hardware` inclui `Esquemático`, `Placa` e `Firmware`.
- * - Lista vazia (criação "ideia primeiro"): sugere só `Produto` (ou `Produto` + `Front-end` se `incluirProduto === false`).
- */
-export function bancadasParaPlataformas(
-  plataformas: readonly PlataformaProjeto[],
-  opts?: { incluirProduto?: boolean },
-): [string, string, string][] {
-  const unicas = normalizarPlataformas(plataformas);
-  const incluirProduto = opts?.incluirProduto ?? true;
-
-  if (unicas.length === 0) {
-    return incluirProduto === false
-      ? [
-          ["Produto", "compass", "produto"],
-          ["Front-end", "layout", "front-end"],
-        ]
-      : [["Produto", "compass", "produto"]];
-  }
-
-  const out: [string, string, string][] = [];
-  if (incluirProduto) out.push(["Produto", "compass", "produto"]);
-
-  const visuais = unicas.filter(ehPlataformaVisual);
-  if (visuais.length > 0) {
-    const soMobile = visuais.length === 1 && visuais[0] === "mobile";
-    out.push([soMobile ? "Interface" : "Front-end", "layout", "front-end"]);
-    out.push(["Banco de dados", "database", "banco-de-dados"]);
-    out.push(["API", "api", "api"]);
-    if (unicas.includes("mobile")) out.push(["Publicação", "cloud", "publicacao"]);
-  }
-
-  if (unicas.includes("hardware")) {
-    out.push(["Esquemático", "file", "esquematico"]);
-    out.push(["Placa", "server", "placa"]);
-    out.push(["Firmware", "code", "firmware"]);
-  }
-
-  return out;
-}
-
 /** Indica se o produto exige adaptação responsiva (por ser `web-responsivo` ou combinar tela grande com `mobile`). */
 export function requerResponsivo(plataformas: readonly PlataformaProjeto[]): boolean {
   const unicas = normalizarPlataformas(plataformas);
@@ -217,65 +173,4 @@ export function viewportsDasPlataformas(plataformas: readonly PlataformaProjeto[
     }
   }
   return out;
-}
-
-/**
- * Texto claro para os prompts das fases visuais (Front-end / Produto): informa quais plataformas o produto tem,
- * quais viewports capturar/validar, se precisa de layout responsivo e se o Design System é compartilhado.
- */
-export function regraPlataformasTexto(plataformas: readonly PlataformaProjeto[]): string {
-  const unicas = normalizarPlataformas(plataformas);
-  if (unicas.length === 0) {
-    return "Plataformas: ainda não definidas. Descubra e confirme com o usuário em quais plataformas o produto vai rodar (Web para computador, Web responsivo, Celular, Desktop instalável ou Hardware) antes de fixar layout e tamanhos de tela.";
-  }
-
-  const nomes = unicas.map((p) => PLATAFORMAS_META[p].rotulo);
-  const visuais = unicas.filter(ehPlataformaVisual);
-  const temHardware = unicas.includes("hardware");
-
-  if (visuais.length === 0 && temHardware) {
-    return "Plataforma: Hardware. O produto não possui interface web ou mobile declarada; não gere telas nem capturas visuais, salvo se o usuário adicionar uma plataforma com interface.";
-  }
-
-  const vps = viewportsDasPlataformas(unicas);
-  const vpTxt = vps.map((v) => `${v.nome} (${v.largura}×${v.altura})`).join(", ");
-  const resp = requerResponsivo(unicas);
-  const dsCompartilhado = temDesignSystemCompartilhado(unicas);
-
-  const partes: string[] = [];
-  partes.push(`Plataformas do produto: ${nomes.join(", ")}.`);
-
-  if (vpTxt) {
-    partes.push(`Viewports de referência para desenho e captura: ${vpTxt}.`);
-  }
-
-  if (dsCompartilhado) {
-    partes.push(
-      "Design System compartilhado: use o mesmo plano de Design System (`plano/design-system.md` e tokens de cor, tipografia, espaçamento, raios e componentes) em todas as plataformas visuais, adaptando apenas navegação, densidade e ergonomia a cada tela.",
-    );
-  }
-
-  if (resp) {
-    partes.push(
-      "Responsividade obrigatória: o layout e os componentes precisam se adaptar bem entre telas grandes e telas de celular, sem quebra nem rolagem horizontal; capture e valide os tamanhos de referência.",
-    );
-  } else if (visuais.length === 1 && visuais[0] === "mobile") {
-    partes.push(
-      "Foco em celular: desenhe os artefatos e capture as telas em tamanho de celular; não crie versão de computador, a menos que o usuário adicione outra plataforma.",
-    );
-  } else if (visuais.length === 1 && visuais[0] === "web-desktop") {
-    partes.push(
-      "Plataforma: WEB, para a tela de computador. Desenhe os artefatos e capture as telas só em desktop. Não faça versão, amostra nem captura de celular, a menos que o usuário peça ou mude para web responsivo/multiplataforma.",
-    );
-  } else if (visuais.length === 1 && visuais[0] === "desktop") {
-    partes.push(
-      "Foco em aplicativo desktop: desenhe os artefatos e capture as telas só em desktop; não crie versão de celular, a menos que o usuário adicione outra plataforma.",
-    );
-  }
-
-  if (temHardware) {
-    partes.push("O produto também inclui componente de hardware; considere estados de conexão, leitura ou controle do dispositivo onde o plano pedir.");
-  }
-
-  return partes.join(" ");
 }

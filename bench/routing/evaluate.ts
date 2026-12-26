@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Router, SimilarityClassifier, CLASSIFY_ROUTER, rulesClassify, TIERS, tierRank, upTier, type Tier, type RouterOptions } from "../../src/commander/index.js";
+import { Router, SimilarityClassifier, CLASSIFY_ROUTER, rulesClassify, TIERS, tierRank, upTier, type Tier, type RouterOptions } from "../commander/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const J = (p: string) => JSON.parse(readFileSync(join(here, p), "utf8"));

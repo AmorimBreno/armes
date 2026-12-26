@@ -1,5 +1,7 @@
 # Provedores e modelo por papel (T12)
 
+> Desde 26/12/2026 o app não usa mais o Commander nem workflows: o chat pede o modelo do Chefe e o de cada especialista. O roteador ficou só no laboratório, em `bench/commander/`.
+
 Estado em 2026-12-03. Código em `src/providers/`, configuração em `armes.config.yaml`, preços em `src/providers/pricing.yaml`.
 
 ## 1. Como funciona

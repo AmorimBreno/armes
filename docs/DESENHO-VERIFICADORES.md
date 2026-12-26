@@ -1,5 +1,7 @@
 # Desenho: contratos, `gate` e verificadores (item 5 do HANDOFF-ANTIGRAVITY)
 
+> **Histórico (26/12/2026).** O fluxo de bancadas, o Commander e o grafo de workflows saíram do app (etapa E7). O que este documento diz deles não vale mais; o chat atual está em [API.md](API.md) e [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md).
+
 Data: 2026-12-08. Estado: **proposta, sem código**. O desenho original do Antigravity está no artifact "Estrutura de bancadas" (`HANDOFF-ANTIGRAVITY.md` §6), que não abriu daqui (a leitura do artifact devolveu "not found" e o link público devolveu HTTP 403). O que segue foi reconstruído a partir do repositório e de fontes lidas.
 
 Marcas: **[L]** li no repositório (arquivo citado), **[W]** veio da web (URL lida), **[P]** é proposta minha.

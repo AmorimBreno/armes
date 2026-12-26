@@ -6,8 +6,8 @@ const PRAZO_FECHAR_MS = 3000;
 
 guardarSegredosDoApp(); // antes de abrir qualquer processo
 const s = await startServer({ port: Number(process.env.ARMES_PORT ?? 4317) });
-console.log(`Armes (${s.session.mode}) em http://127.0.0.1:${s.port}`);
-if (s.session.mode === "demo") console.log("Modo demonstração: respostas simuladas. Defina OPENROUTER_API_KEY para usar modelos reais.");
+console.log(`Armes (${s.mode}) em http://127.0.0.1:${s.port}`);
+if (s.mode === "demo") console.log("Modo demonstração: respostas simuladas. Defina OPENROUTER_API_KEY para usar modelos reais.");
 
 let encerrando = false;
 /** Fecha o servidor (que espera as conversas) e sai. O que sobrar de processo sai no process.on("exit"). */

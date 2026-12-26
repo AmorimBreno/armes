@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
-import { MAX_SKILL_LINES as REGISTRY_MAX_SKILL_LINES } from "../src/tecnicas/registry.js";
 import {
   ECC_BLOCKLIST,
   isBlockedEccArtifact,
@@ -68,7 +67,7 @@ describe("blocklist do ECC", () => {
       /executável bloqueado/,
     );
   });
-  it("blocklist e limite único de scripts/import-ecc.mjs e registry.ts vêm da mesma fonte de verdade", async () => {
+  it("blocklist e limite único de scripts/import-ecc.mjs vêm da mesma fonte de verdade", async () => {
     const mod = (await import(pathToFileURL(resolve("scripts/import-ecc.mjs")).href)) as {
       ECC_BLOCKLIST: typeof ECC_BLOCKLIST;
       MAX_SKILL_LINES: number;
@@ -76,7 +75,6 @@ describe("blocklist do ECC", () => {
     const key = (r: { pattern: string; kind: string }) => `${r.kind}:${r.pattern}`;
     assert.deepEqual(mod.ECC_BLOCKLIST.map(key), ECC_BLOCKLIST.map(key));
     assert.equal(mod.MAX_SKILL_LINES, MAX_SKILL_LINES);
-    assert.equal(REGISTRY_MAX_SKILL_LINES, MAX_SKILL_LINES);
   });
 });
 
@@ -130,7 +128,7 @@ describe("verifyEccManifest", () => {
     writeFileSync(join(dir, "..", "fora.md"), "x");
     const r = verifyEccManifest(dir);
     assert.equal(r.ok, false);
-    assert.match(r.errors.join("\n"), /fora de bancadas\/ecc/);
+    assert.match(r.errors.join("\n"), /fora de skills-ecc/);
   });
   it("recusa item bloqueado no manifesto e arquivo executável na árvore", () => {
     const a = makeEcc("skills/hooks.json");

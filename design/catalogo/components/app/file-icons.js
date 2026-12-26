@@ -1,4 +1,4 @@
-/* Armes · ícones de arquivo e de pasta (árvore, lista de arquivos da bancada, abas).
+/* Armes · ícones de arquivo e de pasta (árvore, abas).
    Usa o Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme, MIT), vendorizado em
    design/catalogo/vendor/material-icons (veja o LEIA-ME de lá). O mapa extensão/nome → ícone é material-map.js, gerado por
    tools/material-icons/gerar.mjs. Mesma ordem de busca do tema: nome exato do arquivo, depois a extensão mais longa

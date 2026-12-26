@@ -1,5 +1,7 @@
 # Resiliência: o que o Pi faz, o que o Armes herda e o que falta
 
+> Desde 26/12/2026 o app não tem mais `Session` nem grafo: quem guarda e retoma o trabalho do chat é `src/conversa/`. Os trechos sobre eles são históricos.
+
 Análise de 2026-12-07, **somente leitura**. Motivo: a internet/PC caiu no meio das medições e a chave do OpenRouter ficou sem créditos (HTTP 402).
 Legenda: **[L]** = li no código (Pi `earendil-works/pi` clonado em 2026-12-07; Armes na `base-harness`); **[I]** = inferi, não testei.
 

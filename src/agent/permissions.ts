@@ -21,7 +21,7 @@ export interface PermissionPolicy {
     /** rede desligada por padrão: bloqueia os comandos de rede acima e /dev/tcp */
     network: boolean;
     /**
-     * O que fazer, com `network: false`, com comando de rede ou de instalação. Ausente ou "negar": recusa (bancadas).
+     * O que fazer, com `network: false`, com comando de rede ou de instalação. Ausente ou "negar": recusa.
      * "perguntar" (agentes do chat): pede aprovação em qualquer modo, e o resto do comando continua sendo analisado.
      */
     rede?: "negar" | "perguntar";
@@ -598,12 +598,12 @@ const deny = (reason: string): Decision => ({ action: "deny", reason });
 
 /** Continuam negados: abrem conexão crua, enviam pasta inteira ou rodam programa local por opção ou roteiro que a análise não vê. */
 const REDE_FECHADA = new Set(["nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "tftp", "rsync", "smbclient", "nmap", "aria2c", "lynx", "w3m", "links", "sendmail", "mail", "mutt", "certutil", "bitsadmin", "wget2", "curlie", "axel", "websocat", "rclone", "s3cmd"]);
-/** Baixam, instalam ou publicam em qualquer uso. As bancadas não os barram; no chat perguntam. */
+/** Baixam, instalam ou publicam em qualquer uso. No chat, perguntam. */
 const OUTROS_DE_REDE = new Set(["corepack", "rustup", "nvm", "fnm", "volta", "asdf", "nuget", "pod", "yt-dlp", "youtube-dl", "ngrok", "cloudflared", "vercel", "netlify", "wrangler", "firebase", "heroku", "fly", "flyctl", "supabase", "stripe", "terraform", "svn", "hg", "tracert", "test-netconnection"]);
 /** O que o npm faz sem registro. O resto pergunta: ele aceita apelido e abreviação (`npm ic`, `npm publ`), e uma lista do proibido sempre deixaria um de fora. */
 const NPM_LOCAL = /^(run(-script)?|rum|urn|t|tst|test|start|stop|restart|ls|list|ll|la|why|explain|pack|prune|rebuild|rb|root|prefix|bin|version|help|query|pkg|shrinkwrap|completion|uninstall|unlink|remove|rm|r|un|fund|sbom|)$/;
 const NPM_COM_VALOR = /^(--(prefix|workspace|loglevel|cache|tag|omit|include)|-C|-w)$/;
-/** Apelidos e subcomandos de rede que faltam em `PKG_NETWORK`, que as bancadas também usam. */
+/** Apelidos e subcomandos de rede que faltam em `PKG_NETWORK`. */
 const SUB_DE_REDE: Record<string, RegExp> = {
   yarn: /^(npm|import|up|upgrade-interactive|policies)$/, pnpm: /^(fetch|import|deploy|env|self-update|setup)$/, bun: /^(a|c|ci|init|outdated|audit|info)$/,
   cargo: /^(login|yank|owner)$/, gem: /^(i|in|ins.*|up.*|fe.*|pu.*|so.*)$/, uv: /^(publish|python|build|remove)$/, deno: /^(cache|outdated|init|x)$/,

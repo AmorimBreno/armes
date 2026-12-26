@@ -4,7 +4,6 @@ import type { Context } from "@earendil-works/pi-ai";
 import { AgentLoopError, runAgentLoop, type AgentLoopResult, type ToolOutput, type TurnDriver } from "../agent/loop.js";
 import { estimarAgente, estimarTurno, LimiteMensalError } from "../core/conta-mes.js";
 import { toolOutcome } from "../core/tool-events.js";
-import { fabricanteDe } from "../projects/fases.js";
 import type { Nucleo } from "./cartoes.js";
 import { podeRodar } from "./condutor.js";
 import { bashSoLe, diffNasAreas, portoesDoDiff } from "./conferencia.js";
@@ -24,7 +23,7 @@ import { aPartirDePadrao, dentroDasAreas, grupoPadrao, modeloExplicito, nivelDoM
 import { eventoFerramenta, resumoFerramenta, traduzirParada } from "./eventos.js";
 import { especialistaIndisponivel, nadaFeito, TOOL_PERGUNTAR } from "./ferramentas.js";
 import { gastoDaBusca } from "./ferramentas/web.js";
-import { driverComReserva } from "./modelos.js";
+import { driverComReserva, fabricanteDe } from "./modelos.js";
 import { podeChamar, TETOS } from "./niveis.js";
 import { systemEspecialista } from "./prompt.js";
 import { PAROU_MES, PAROU_TEMPO } from "./trabalho.js";
@@ -589,7 +588,7 @@ export class Delegacao {
             this.h.custo({ agente: esp.id, papel: esp.papel, modelo: driver.model, input: usage.input, output: usage.output, custoUsd: usage.costUsd, turnos: 1, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, ...(usage.costSource ? { fonte: usage.costSource } : {}) });
             anotarUso();
             const txt = message.content.map((p) => (p.type === "text" ? p.text : "")).join("").replace(/\s+/g, " ").trim();
-            if (message.content.some((p) => p.type === "toolCall") && txt) this.h.evento({ type: "narration", bench: "conversa", agent: id, quem: eu.nome, text: clip(txt, 400) });
+            if (message.content.some((p) => p.type === "toolCall") && txt) this.h.evento({ type: "narration", agent: id, quem: eu.nome, text: clip(txt, 400) });
           },
           review: async () => {
             const p = portao(await patchDele());

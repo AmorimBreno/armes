@@ -3,7 +3,6 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { runInNewContext } from "node:vm";
-import type { ExtraTool } from "../core/session.js";
 import { libDe, ARTEFATO_LIBS } from "./artefatos-libs.js";
 import { ProjectFileError, safeResolve } from "./files.js";
 
@@ -11,14 +10,10 @@ import { ProjectFileError, safeResolve } from "./files.js";
  * Artefatos HTML apresentados pelos agentes (docs/ARTEFATOS.md). Um artefato é uma página HTML (painel, tabela, gráfico,
  * protótipo) que o agente escreve e o app mostra num iframe isolado (protocolo `armes-artefato://` do app de desktop).
  *
- * - Agente de bancada: grava `artefatos/<id>/index.html` (e, se quiser, CSS/JS/imagens na mesma pasta) e chama a
- *   ferramenta `apresentar_artefato({ caminho, titulo })`.
- * - Chefe do projeto e chat global (sem ferramentas de arquivo): escrevem um bloco cercado ```artefato na resposta (HTML
- *   cru, com o título na linha da cerca, ou JSON `{ titulo, html, id? }`). O núcleo grava o arquivo: o chefe em
- *   `artefatos/<id>/index.html` na pasta do projeto; o global em `<dados>/artefatos-globais/<id>/index.html` (o global
- *   nunca escreve em pasta de projeto).
- * - Pessoa que clica no caminho no chat: `registrarPagina` abre qualquer `artefatos/<pasta>/<arquivo>.html` (as páginas do
- *   especialista `designer`), sem ninguém apresentar.
+ * - Agente do projeto: grava `artefatos/<id>/index.html` (e, se quiser, CSS/JS/imagens na mesma pasta); a pessoa abre
+ *   pelo caminho no chat (`registrarPagina`: qualquer `artefatos/<pasta>/<arquivo>.html`).
+ * - Chat global (sem ferramentas de arquivo): escreve um bloco cercado ```artefato na resposta (HTML cru, com o título na
+ *   linha da cerca, ou JSON `{ titulo, html, id? }`). O núcleo grava em `<dados>/artefatos-globais/<id>/index.html`.
  * - Registrar = validar o caminho (só dentro de `artefatos/<id>/`, as mesmas defesas do `safeResolve`), EMPACOTAR num
  *   arquivo único (CSS/JS/imagens relativos da pasta do artefato e as bibliotecas `armes:lib/<nome>` viram conteúdo
  *   embutido, e o `<iframe>` de página da mesma pasta vira `srcdoc`; nada é buscado na rede), conferir os limites e guardar
@@ -32,7 +27,7 @@ import { ProjectFileError, safeResolve } from "./files.js";
 export const ARTEFATO_LIMITES = {
   /** tamanho máximo do HTML depois de empacotado (e do arquivo de entrada) */
   bytes: 2 * 1024 * 1024,
-  /** HTML embutido num bloco ```artefato (chefe e global): o texto inteiro passa pelo modelo */
+  /** HTML embutido num bloco ```artefato (chat global): o texto inteiro passa pelo modelo */
   inline: 256 * 1024,
   porProjeto: 50,
   versoes: 30,
@@ -75,8 +70,7 @@ export interface Artefato {
   titulo: string;
   /** id do projeto ou `$global` */
   projectId: string;
-  benchId?: string;
-  /** quem apresentou: "chefe", "global", o id do agente da bancada ou "arquivo" (a pessoa abriu o arquivo) */
+  /** quem apresentou: "global" ou "arquivo" (a pessoa abriu o arquivo) */
   origem: string;
   versao: number;
   tamanho: number;
@@ -91,7 +85,6 @@ export interface ArtefatoRef {
   projectId: string;
   titulo: string;
   versao: number;
-  benchId?: string;
   chars?: number;
 }
 
@@ -452,7 +445,7 @@ export function empacotar(dirArtefato: string, html: string, o: { arquivo?: stri
   return { html: out, avisos: [...avisos] };
 }
 
-// ---------------------------------------------------------------- bloco ```artefato (chefe e global)
+// ---------------------------------------------------------------- bloco ```artefato (chat global)
 
 const FENCE = "```artefato";
 const BLOCK = /```artefato([^\n]*)\n([\s\S]*?)\n?```(?!\w)/g;
@@ -511,20 +504,6 @@ export function extrairArtefatos(text: string): { text: string; blocos: Artefato
   return { text: out.replace(/\n{3,}/g, "\n\n").trim(), blocos, erros };
 }
 
-/** Parte visível de um texto que ainda está chegando: sem blocos ```artefato (completos ou abertos) e sem começo de cerca no fim. */
-export function semArtefatoAoVivo(acc: string): string {
-  let out = acc.includes(FENCE) ? acc.replace(BLOCK, "") : acc;
-  const open = out.indexOf(FENCE);
-  if (open >= 0) out = out.slice(0, open);
-  for (let k = Math.min(FENCE.length - 1, out.length); k > 0; k--) {
-    if (FENCE.startsWith(out.slice(-k))) {
-      out = out.slice(0, -k);
-      break;
-    }
-  }
-  return out;
-}
-
 const LIBS_TXT = Object.values(ARTEFATO_LIBS)
   .map((l) => `armes:lib/${l.nome} (${l.descricao})`)
   .join("; ");
@@ -535,9 +514,6 @@ export const ARTEFATO_HELP_BLOCO = `Para APRESENTAR uma página visual (painel, 
 <!doctype html><html><head><link rel="stylesheet" href="armes:lib/estilo.css"></head><body>...</body></html>
 \`\`\`
 O app mostra a página isolada, SEM rede (nada de CDN, fetch ou imagens da internet). Bibliotecas embutidas: ${LIBS_TXT}. Até ${ARTEFATO_LIMITES.inline / 1024} KB. Para mudar um artefato, apresente de novo com o MESMO título (vira uma versão nova).`;
-
-/** Instrução para os agentes das bancadas (ferramenta). */
-export const ARTEFATO_HELP_FERRAMENTA = `Para APRESENTAR uma página visual ao usuário (painel, tabela, gráfico, protótipo), grave artefatos/<id>/index.html (id em minúsculas com hífen; CSS, JS e imagens podem ficar na mesma pasta, referenciados por caminho relativo) e chame apresentar_artefato com o caminho e um título. Sem rede: nada de CDN, fetch ou imagens da internet. Bibliotecas embutidas por nome: ${LIBS_TXT}. Para mudar, edite o arquivo e chame de novo (versão nova). Até ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB depois de embutir tudo.`;
 
 // ---------------------------------------------------------------- registro
 
@@ -621,19 +597,8 @@ export class Artefatos {
   // ------------------------------------------------ escrita
 
   /**
-   * Registra (ou versiona) um artefato a partir de um arquivo da pasta do projeto: `caminho` = artefatos/<id>/...html.
-   * Usado pela ferramenta `apresentar_artefato` dos agentes das bancadas.
-   */
-  registrarArquivo(pid: string, o: { caminho: unknown; titulo: unknown; benchId?: string; origem: string }): Artefato {
-    const root = this.p.pastaDoProjeto(pid, true);
-    const titulo = this.titulo(o.titulo);
-    const c = validarCaminho(root, o.caminho);
-    return this.gravar(pid, c.id, titulo, c.dir, c.abs, c.rel, o.origem, o.benchId);
-  }
-
-  /**
    * Abre como artefato uma página que já está na pasta do projeto (POST .../artefatos): a pessoa clicou no caminho no chat.
-   * `index.html` usa o id da pasta, o mesmo de `apresentar_artefato`; outro arquivo tem id próprio, para `a.html` e
+   * `index.html` usa o id da pasta, o mesmo do bloco ```artefato; outro arquivo tem id próprio, para `a.html` e
    * `b.html` não virarem versões um do outro. Conteúdo igual ao da versão atual devolve o que já existe.
    */
   registrarPagina(pid: string, caminho: unknown): Artefato {
@@ -683,10 +648,10 @@ export class Artefatos {
 
   /**
    * Registra um artefato vindo de um bloco ```artefato: o núcleo grava o HTML (`artefatos/<id>/index.html` na pasta do
-   * projeto; no escopo global, `<dados>/artefatos-globais/<id>/index.html`) e registra como se fosse da ferramenta.
+   * projeto; no escopo global, `<dados>/artefatos-globais/<id>/index.html`) e registra.
    * Mesmo título (ou mesmo `id`) de um artefato que já existe = versão nova.
    */
-  registrarBloco(escopo: string, b: ArtefatoBloco, o: { origem: string; benchId?: string }): Artefato {
+  registrarBloco(escopo: string, b: ArtefatoBloco, o: { origem: string }): Artefato {
     const global = escopo === GLOBAL_ESCOPO;
     const root = global ? this.p.pastaGlobal : this.p.pastaDoProjeto(escopo, true);
     const titulo = this.titulo(b.titulo);
@@ -699,7 +664,7 @@ export class Artefatos {
     const dir = global ? garantirPasta(root, [id]) : garantirPasta(root, ["artefatos", id]);
     const abs = gravarHtml(dir, b.html);
     const rel = global ? `${id}/index.html` : `artefatos/${id}/index.html`;
-    return this.gravar(escopo, id, titulo, dir, abs, rel, o.origem, o.benchId);
+    return this.gravar(escopo, id, titulo, dir, abs, rel, o.origem);
   }
 
   /** Restaurar = versão nova com o conteúdo da versão escolhida (nada se perde). 409 se já é a atual. */
@@ -728,7 +693,7 @@ export class Artefatos {
   }
 
   /** Sem `titulo` é a página aberta pelo arquivo: o título sai dela, e conteúdo igual ao atual não vira versão. */
-  private gravar(escopo: string, id: string, titulo: string | undefined, dir: string, abs: string, rel: string, origem: string, benchId?: string): Artefato {
+  private gravar(escopo: string, id: string, titulo: string | undefined, dir: string, abs: string, rel: string, origem: string): Artefato {
     this.checarLimite(escopo, id);
     const st = statSync(abs);
     if (st.size > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais (${kb(st.size)}; máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
@@ -748,8 +713,8 @@ export class Artefatos {
     }
     const t = this.p.now();
     const base: Artefato = prev
-      ? { ...prev, titulo, origem, ...(benchId ? { benchId } : {}) }
-      : { id, titulo, projectId: escopo, origem, versao: 0, tamanho: 0, criadoEm: t, atualizadoEm: t, ...(benchId ? { benchId } : {}) };
+      ? { ...prev, titulo, origem }
+      : { id, titulo, projectId: escopo, origem, versao: 0, tamanho: 0, criadoEm: t, atualizadoEm: t };
     return this.salvarVersao(escopo, base, pac.html, { origem, fonte: rel, avisos: pac.avisos });
   }
 
@@ -773,22 +738,22 @@ export class Artefatos {
       db.exec("ROLLBACK");
       throw e;
     }
-    this.p.emitir(escopo, { type: "artefato", projectId: escopo, ...(novo.benchId ? { benchId: novo.benchId } : {}), artefato: novo });
+    this.p.emitir(escopo, { type: "artefato", projectId: escopo, artefato: novo });
     return novo;
   }
 
-  // ------------------------------------------------ integração com o chat e as bancadas
+  // ------------------------------------------------ integração com o chat
 
   /** Referência para a mensagem do chat. */
   static ref(a: Artefato, chars?: number): ArtefatoRef {
-    return { id: a.id, projectId: a.projectId, titulo: a.titulo, versao: a.versao, ...(a.benchId ? { benchId: a.benchId } : {}), ...(chars ? { chars } : {}) };
+    return { id: a.id, projectId: a.projectId, titulo: a.titulo, versao: a.versao, ...(chars ? { chars } : {}) };
   }
 
   /**
    * Resposta do chefe (ou do global): tira os blocos ```artefato, registra os válidos e liga a mensagem ao primeiro
    * (`artefato`, o cartão "Ver artefato"). Bloco inválido vira nota na mensagem. Devolve a mensagem alterada.
    */
-  anexarDoTexto<M extends { t: string; artefato?: ArtefatoRef }>(escopo: string, msg: M, o: { origem: string; benchId?: string }): M {
+  anexarDoTexto<M extends { t: string; artefato?: ArtefatoRef }>(escopo: string, msg: M, o: { origem: string }): M {
     const ex = extrairArtefatos(msg.t);
     if (!ex.blocos.length && !ex.erros.length) return msg;
     const erros = [...ex.erros];
@@ -806,35 +771,5 @@ export class Artefatos {
     msg.t = t;
     if (refs.length) msg.artefato = refs.length > 1 ? { ...refs[0], chars: refs.reduce((s, r) => s + (r.chars ?? 0), 0) } : refs[0];
     return msg;
-  }
-
-  /**
-   * Ferramenta `apresentar_artefato` de um agente de bancada. Registra e avisa no chat (mensagem da bancada com o
-   * cartão). Devolve ok/erro em texto para o agente.
-   */
-  ferramenta(pid: string, bid: string, o: { nomeBancada: () => string; salvarMensagem: (m: { id: string; from: "ai"; t: string; ts: number; bench: string; artefato: ArtefatoRef }) => void; id: () => string }): ExtraTool {
-    return {
-      tool: {
-        name: "apresentar_artefato",
-        description: `Apresenta ao usuário uma página HTML (painel, tabela, gráfico, protótipo) que você gravou em artefatos/<id>/index.html. O Armes embute CSS/JS/imagens da pasta e as bibliotecas armes:lib/<nome> num arquivo só e mostra isolado, sem rede. Chamar de novo com o mesmo caminho = versão nova.`,
-        parameters: {
-          type: "object",
-          properties: {
-            caminho: { type: "string", description: "artefatos/<id>/index.html (id: minúsculas, números e hífen)" },
-            titulo: { type: "string", description: "título curto do artefato" },
-          },
-          required: ["caminho", "titulo"],
-        } as never,
-      },
-      run: async (args, ctx) => {
-        try {
-          const a = this.registrarArquivo(pid, { caminho: args.caminho, titulo: args.titulo, benchId: bid, origem: ctx.agent });
-          o.salvarMensagem({ id: o.id(), from: "ai", bench: bid, t: `${o.nomeBancada()} apresentou o artefato “${a.titulo}” (versão ${a.versao}).`, ts: this.p.now(), artefato: Artefatos.ref(a) });
-          return `ok: artefato “${a.titulo}” registrado (id ${a.id}, versão ${a.versao}, ${kb(a.tamanho)}).${a.avisos?.length ? ` Avisos: ${a.avisos.join("; ")}.` : ""}`;
-        } catch (e) {
-          return `erro: ${e instanceof Error ? e.message : String(e)}`;
-        }
-      },
-    };
   }
 }

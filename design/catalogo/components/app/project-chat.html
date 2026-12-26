@@ -52,15 +52,15 @@
 
   <p class="spec__eyebrow">App · projeto</p>
   <h1>Visão de chat do projeto</h1>
-  <p class="spec__lead">Um chat normal no meio da tela, como o Claude Code: o chefe do projeto em largura de leitura. Tudo o que se abre (Resumo, bancada, arquivo, diagrama, artefato) vira uma aba num painel à direita, que só aparece enquanto há algo aberto. Substitui as três colunas.</p>
+  <p class="spec__lead">Um chat normal no meio da tela, como o Claude Code: o chefe do projeto em largura de leitura. Tudo o que se abre (Resumo, Agentes, arquivo, diagrama, artefato) vira uma aba num painel à direita, que só aparece enquanto há algo aberto. Substitui as três colunas.</p>
 
   <section class="spec__section">
     <h2>Interativo</h2>
-    <p>Use <strong>Resumo</strong> e <strong>Arquivos</strong> no cabeçalho do chat para abrir o painel; dentro dele, clique numa etapa, numa bancada, num diagrama ou num arquivo da árvore. Arraste o divisor para mudar a largura do painel. Use as setas, <kbd>Home</kbd>, <kbd>End</kbd> e <kbd>Delete</kbd> nas abas e as setas e <kbd>Enter</kbd> na árvore. Dados de exemplo <span class="tag tag--mock">mock</span>. O topo e, se faltarem, o chat e os diagramas são simulados só nesta página; os módulos reais entram na integração.</p>
+    <p>Use <strong>Resumo</strong> e <strong>Arquivos</strong> no cabeçalho do chat para abrir o painel; dentro dele, clique num diagrama ou num arquivo da árvore. Arraste o divisor para mudar a largura do painel. Use as setas, <kbd>Home</kbd>, <kbd>End</kbd> e <kbd>Delete</kbd> nas abas e as setas e <kbd>Enter</kbd> na árvore. Dados de exemplo <span class="tag tag--mock">mock</span>. O topo e, se faltarem, o chat e os diagramas são simulados só nesta página; os módulos reais entram na integração.</p>
     <div class="ctl">
       <span class="demo-bar__label">Controle do catálogo</span>
       <button class="btn" type="button" id="sim-dg">IA apresenta um diagrama</button>
-      <button class="btn" type="button" id="sim-open">Abrir bancada API</button>
+      <button class="btn" type="button" id="sim-open">Abrir a aba Agentes</button>
     </div>
     <div class="pcv-stage" id="pcv-stage">
       <div class="fake-top"><span class="ico-b" id="f-back" aria-hidden="true"></span><b id="f-name"></b><span class="sp"></span><label class="hz-sr" for="f-sel">Projeto</label><select id="f-sel"></select></div>
@@ -74,7 +74,6 @@
       <li><strong>Aba ativa</strong>: preenchida em tinta. As outras ficam neutras, com fundo ao passar o mouse.</li>
       <li><strong>Aba nova</strong>: entra com fade e deslocamento curto (200 ms) e já fica ativa quando a IA apresenta um diagrama.</li>
       <li><strong>Muitas abas</strong>: a faixa rola na horizontal e as bordas ganham fade.</li>
-      <li><strong>Bancada sem arquivos, decisões, agentes ou diagramas</strong>: mensagem vazia em cada sub-aba. Bancada que espera por você mostra a pergunta pendente em Decisões.</li>
       <li><strong>Pasta</strong>: recolhida ou expandida, com a altura animada em 200 ms. <strong>Item selecionado</strong>: preenchido em tinta.</li>
       <li><strong>Sem chat ou sem diagramas disponíveis</strong>: aviso no lugar do conteúdo.</li>
       <li><strong>Painel fechado</strong>: só o chat; o botão do painel no cabeçalho mostra quantas abas continuam abertas. <strong>Nenhuma aba</strong>: o botão some e o painel também.</li>
@@ -88,9 +87,9 @@
       <li>O chat ocupa a tela; mensagens e caixa de texto ficam numa coluna de até 760 px, centrada. Com o painel aberto, o chat fica à esquerda (mínimo de 420 px) e o painel cinza, com cartões brancos, à direita.</li>
       <li>Abrir qualquer coisa (aba nova ou existente) mostra o painel. × no painel esconde sem perder as abas; fechar a última aba fecha o painel. Abas, painel aberto e largura voltam como estavam ao sair e voltar do whiteboard.</li>
       <li>Abas (<code>role="tablist"</code>): setas movem e ativam, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Delete</kbd> ou o × fecham. Fechar ativa a vizinha. O Resumo fica sempre na primeira posição.</li>
-      <li>Resumo: etapas e bancadas, como na tela anterior. O clique numa etapa abre o cartão de status com as subetapas feitas e as que faltam; Esc ou clicar fora fecha. Cada bancada tem progresso em traços e os agentes ao lado da contagem, dormindo, programando ou pesquisando.</li>
+      <li>Resumo: plataformas, gasto, nível do trabalho e os cartões que esperam por você.</li>
       <li>Uma aba por diagrama do projeto, interativa e ajustada ao espaço. Quando a IA apresenta um diagrama (evento <code>diagram</code>) ou o chat pede para abri-lo (<code>open-diagram</code>), a aba é criada e ativada, ou só ativada se já existir.</li>
-      <li>Aba de bancada, com sub-abas: <strong>Plano</strong> (passos feitos e que faltam), <strong>Arquivos</strong> (abrem na aba Arquivo), <strong>Decisões</strong>, <strong>Agentes</strong> (blob, estado, tarefa, tokens e custo) e <strong>Diagramas</strong>.</li>
+      <li>Aba <strong>Agentes</strong>: o que cada especialista fez em cada mensagem do chat (<code>agentes-view.js</code>).</li>
       <li>Árvore (<code>role="tree"</code>): <kbd>↑</kbd> <kbd>↓</kbd> movem, <kbd>→</kbd> expande ou entra, <kbd>←</kbd> recolhe ou sobe, <kbd>Home</kbd> e <kbd>End</kbd> vão às pontas, <kbd>Enter</kbd> ou <kbd>Espaço</kbd> abrem o arquivo ou alternam a pasta.</li>
       <li>Movimento até 300 ms, sem overshoot nem loops; <code>prefers-reduced-motion</code> desliga as animações. Tema claro e escuro pelos tokens.</li>
     </ul>
@@ -103,13 +102,13 @@
       <dd><code>ChatView.mount(el, { projectId, chat })</code> lê o projeto de <code>AppData.get(id)</code>. Real: <code>GET /api/projects/:id</code>.</dd>
       <dt>IA apresenta um diagrama <span class="tag tag--prop">proposto</span></dt>
       <dd>Evento <code>AppData.on('diagram')</code> cria e ativa a aba; <code>open-diagram</code> ativa a existente.</dd>
-      <dt>Abrir bancada <span class="tag tag--prop">proposto</span></dt>
-      <dd>Só abre a aba; carrega <code>GET /api/projects/:id/benches/:benchId</code> (plano, arquivos, decisões, agentes).</dd>
+      <dt>Abrir a aba Agentes <span class="tag tag--real">real</span></dt>
+      <dd><code>GET /api/projects/:id/delegacoes</code>.</dd>
       <dt>Abrir arquivo da árvore <span class="tag tag--prop">proposto</span></dt>
       <dd><code>GET /api/projects/:id/files?path=…</code> traz o conteúdo; aqui o texto é de exemplo <span class="tag tag--mock">mock</span>.</dd>
       <dt>Tokens e custo dos agentes <span class="tag tag--real">real</span> <span class="tag tag--prop">proposto</span></dt>
-      <dd>Eventos <code>usage</code> do núcleo (real), por <code>benchId</code> e agente (proposto).</dd>
-      <dt>Abas, árvore, etapas <span class="tag tag--mock">mock</span></dt>
+      <dd>Eventos <code>usage</code> do núcleo (real), por agente (proposto).</dd>
+      <dt>Abas e árvore <span class="tag tag--mock">mock</span></dt>
       <dd>Estado local da interface.</dd>
     </dl>
   </section>
@@ -138,7 +137,7 @@
       (AppData.get(pid) || { messages: [] }).messages.forEach((m) => add(m.t));
       el.querySelector("form").onsubmit = (e) => { e.preventDefault(); const i = el.querySelector("input"), v = i.value.trim(); if (!v) return; i.value = ""; add(v, true);
         const k = /arquitet/i.test(v) ? "architecture" : /fluxo/i.test(v) ? "flow" : /plano|grafo/i.test(v) ? "graph" : null;
-        if (k) { const c = o.getContext ? o.getContext() : {}; const d = AppData.addDiagram(pid, c.benchId, { title: "Diagrama de " + k, kind: k }); add("Montei um diagrama."); AppData.emit("open-diagram", { projectId: pid, benchId: c.benchId, diagramId: d.id }); } else add("Entendi."); };
+        if (k) { const d = AppData.addDiagram(pid, { title: "Diagrama de " + k, kind: k }); add("Montei um diagrama."); AppData.emit("open-diagram", { projectId: pid, diagramId: d.id }); } else add("Entendi."); };
       return { el, setProject(id) { pid = id; }, destroy() { el.innerHTML = ""; } };
     }
   };
@@ -158,8 +157,8 @@
     window.cv = view;
   }
   sel.onchange = () => load(sel.value);
-  $("#sim-dg").onclick = () => { const k = ["architecture", "flow", "graph"][Math.floor(Math.random() * 3)], p = AppData.get(sel.value); const d = AppData.addDiagram(sel.value, p.benches[0].id, { title: "Novo diagrama " + (AppData.allDiagrams(sel.value).length + 1), kind: k }); AppData.emit("open-diagram", { projectId: sel.value, benchId: p.benches[0].id, diagramId: d.id }); };
-  $("#sim-open").onclick = () => view.openTab("b:api");
+  $("#sim-dg").onclick = () => { const k = ["architecture", "flow", "graph"][Math.floor(Math.random() * 3)]; const d = AppData.addDiagram(sel.value, { title: "Novo diagrama " + (AppData.allDiagrams(sel.value).length + 1), kind: k }); AppData.emit("open-diagram", { projectId: sel.value, diagramId: d.id }); };
+  $("#sim-open").onclick = () => view.openTab("agents");
   load(new URLSearchParams(location.search).get("id") || "loja");
 })();
 </script>

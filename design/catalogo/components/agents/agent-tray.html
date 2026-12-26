@@ -213,8 +213,8 @@
       <dd>Simula <code>agent</code> com <code>status: "error"</code> e <code>error</code>.</dd>
       <dt>Clicar num personagem <span class="tag tag--prop">proposto</span></dt>
       <dd>Abre o resumo: nome e papel (<code>name</code>, <code>role</code>), nível e modelo (<code>tier</code>, <code>model</code>), tokens e custo (<code>usage</code>, <code>~</code> quando <code>estimated</code>), "fazendo agora" (último <code>tool</code>/<code>delta</code>, proposto) e tempo (<code>startedAt</code>).</dd>
-      <dt>Ver na bancada <span class="tag tag--prop">proposto</span></dt>
-      <dd>Navega para a bancada do agente: rota de tela <code>/projects/:id/bench/:benchId?agent=:agentId</code> (a UI usa <code>branchId</code> para achar a bancada). Aqui só registra o destino.</dd>
+      <dt>Ver no projeto <span class="tag tag--prop">proposto</span></dt>
+      <dd>Abre a aba Agentes do projeto. Aqui só registra o destino.</dd>
       <dt>Abrir pergunta <span class="tag tag--real">real</span></dt>
       <dd>Mostra o <code>approval</code> pendente; Aprovar/Revisar/Rejeitar chamam <code>POST /api/decision</code>. Aqui o mock apenas devolve o agente ao trabalho.</dd>
       <dt>Dispensar (erro) <span class="tag tag--mock">mock</span></dt>
@@ -406,8 +406,8 @@
     row("Custo", money(cost, a.estimated), "mono");
     row("Tempo", mmss(Date.now() - a.start), "mono");
     const foot = document.createElement("div"); foot.className = "pop__foot";
-    const lk = document.createElement("button"); lk.type = "button"; lk.className = "btn btn--sm"; lk.innerHTML = '<span>Ver na bancada</span>' + SVG.arrow;
-    lk.onclick = () => { emit(a, "→ navegar: /projects/p1/bench/b" + (1 + (a.n % 3)) + "?agent=" + a.id); say("Mock: abriria a bancada de " + a.name + "."); };
+    const lk = document.createElement("button"); lk.type = "button"; lk.className = "btn btn--sm"; lk.innerHTML = '<span>Ver no projeto</span>' + SVG.arrow;
+    lk.onclick = () => { emit(a, "→ navegar: /projects/p1/agentes?agent=" + a.id); say("Mock: abriria a aba Agentes em " + a.name + "."); };
     foot.appendChild(lk);
     if (a.status === "waiting") {
       const b = document.createElement("button"); b.type = "button"; b.className = "btn btn--primary btn--sm"; b.innerHTML = SVG.bell + "<span>Abrir pergunta</span>";

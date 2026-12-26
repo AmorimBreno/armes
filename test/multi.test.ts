@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parallelFraction, runMulti, type MultiDeps, type Plan } from "../src/commander/multi.js";
+import { parallelFraction, runMulti, type MultiDeps, type Plan } from "../bench/commander/multi.js";
 
 const U = (c = 0.01) => ({ costUsd: c, inTok: 100, outTok: 50 });
 const plan: Plan = { contract: "c", subtasks: [

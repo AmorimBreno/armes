@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import type { Tier } from "../core/types.js";
-import type { PapelBancada, TipoProjeto } from "../workbench/bancada.js";
+import type { PapelAgente, Tier } from "../core/types.js";
+import type { TipoProjeto } from "../workbench/plataformas.js";
 import { ESFORCOS, GRUPOS, NIVEIS, type Esforco, type GrupoEspecialista, type Nivel } from "./tipos.js";
 
 /**
@@ -48,7 +48,7 @@ export interface Especialista {
   /** só é oferecido nestes tipos de projeto (web, mobile, hardware); ausente = em todos */
   tipos?: TipoProjeto[];
   /** papel na tela (o blob do agente) */
-  papel: PapelBancada;
+  papel: PapelAgente;
   instrucao: string;
   origem: "armes" | "usuario";
   arquivo: string;
@@ -62,7 +62,7 @@ export interface CargaEspecialistas {
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const TIERS: Record<string, Tier> = { leve: "light", medio: "medium", médio: "medium", pesado: "heavy", light: "light", medium: "medium", heavy: "heavy" };
 const TIPOS: readonly string[] = ["web", "mobile", "hardware"];
-const PAPEIS: PapelBancada[] = ["planejador", "implementador", "verificador", "pesquisador", "revisor"];
+const PAPEIS: PapelAgente[] = ["planejador", "implementador", "verificador", "pesquisador", "revisor"];
 /** campos que só aceitam estes valores; outro recusa o arquivo */
 const FECHADOS: [campo: string, valores: readonly string[]][] = [["grupo", GRUPOS], ["a_partir_de", NIVEIS], ["esforco", ESFORCOS]];
 /** quem planeja pode gravar aqui e continua sendo do grupo `planejar` */
@@ -163,7 +163,7 @@ export function lerEspecialista(arquivo: string, origem: Especialista["origem"])
   if (escrita.some(saiDaPasta)) return "área de escrita precisa ser relativa à pasta do projeto";
   const tipos = lista(cab.tipos);
   if (tipos.some((t) => !TIPOS.includes(t))) return `tipos desconhecidos: ${tipos.filter((t) => !TIPOS.includes(t)).join(", ")}`;
-  const papel = (PAPEIS as string[]).includes(String(cab.papel)) ? (cab.papel as PapelBancada) : grava ? "implementador" : "pesquisador";
+  const papel = (PAPEIS as string[]).includes(String(cab.papel)) ? (cab.papel as PapelAgente) : grava ? "implementador" : "pesquisador";
   const grupo = grupoPadrao({ ferramentas: ferramentas as FerramentaEspecialista[], escrita, papel, ...(cab.grupo ? { grupo: cab.grupo as GrupoEspecialista } : {}) });
   return {
     id,

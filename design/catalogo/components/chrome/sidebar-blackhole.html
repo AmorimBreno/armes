@@ -148,7 +148,7 @@
 
   <section class="spec__section">
     <h2>Interativo</h2>
-    <p>Clique no ícone (ou Ctrl+B). Clique de novo no meio do movimento para inverter sem salto. Com a câmera lenta ligada dá para ver a barra virar uma tira esticada em direção ao ícone. Troque de projeto, de bancada, e recolha a lista de bancadas para ver as transições internas.</p>
+    <p>Clique no ícone (ou Ctrl+B). Clique de novo no meio do movimento para inverter sem salto. Com a câmera lenta ligada dá para ver a barra virar uma tira esticada em direção ao ícone. Troque de projeto, de seção, e recolha a lista de seções para ver as transições internas.</p>
     <div class="stage stage--bg sb-stage" id="sb-stage">
       <div class="sb-canvas" aria-hidden="true">
         <div class="c" style="left:30%;top:22%;width:24%;height:28%">Referências</div>
@@ -173,8 +173,8 @@
             <div id="sb-projects" style="display:contents"></div>
           </div>
           <button class="sb-row sb-row--new" data-sb-item data-go="new" type="button"><svg class="i ln"><use href="#i-plus"/></svg><span class="sb-row__t">Novo projeto</span></button>
-          <button class="sb-label sb-label--btn" data-sb-item id="sb-bench-toggle" type="button" aria-expanded="true" aria-controls="sb-bwrap"><span id="sb-bench-label">Bancadas</span><svg class="i ln"><use href="#i-chev"/></svg></button>
-          <div class="sb-bwrap" id="sb-bwrap"><div class="sb-bwrap__in" id="sb-bin"><div class="sb-group" id="g-bench"><span class="sb-ind" aria-hidden="true"></span><div id="sb-benches" style="display:contents"></div></div></div></div>
+          <button class="sb-label sb-label--btn" data-sb-item id="sb-sec-toggle" type="button" aria-expanded="true" aria-controls="sb-bwrap"><span id="sb-sec-label">Seções</span><svg class="i ln"><use href="#i-chev"/></svg></button>
+          <div class="sb-bwrap" id="sb-bwrap"><div class="sb-bwrap__in" id="sb-bin"><div class="sb-group" id="g-sec"><span class="sb-ind" aria-hidden="true"></span><div id="sb-secoes" style="display:contents"></div></div></div></div>
         </div>
         <div class="sb-foot" data-sb-item>
           <button class="sb-row" data-go="settings" type="button"><svg class="i"><use href="#i-gear"/></svg><span class="sb-row__t">Configurações</span></button>
@@ -208,7 +208,7 @@
       <div class="state"><span class="state__label">Linha: atual (com indicador) e indisponível</span>
         <div class="demo">
           <div class="sb-group"><span class="sb-ind" style="top:0;height:40px"></span><button class="sb-row" aria-current="true" tabindex="-1"><svg class="stt stt--ask"><use href="#i-ask"/></svg><span class="sb-row__t">Sensor de estufa</span><span class="sb-row__m">Hardware</span></button></div>
-          <button class="sb-row" aria-disabled="true" tabindex="-1" title="Bancada ainda não criada"><svg class="i"><use href="#i-api"/></svg><span class="sb-row__t">API</span><span class="sb-row__m">em breve</span></button>
+          <button class="sb-row" aria-disabled="true" tabindex="-1" title="Seção ainda não criada"><svg class="i"><use href="#i-api"/></svg><span class="sb-row__t">API</span><span class="sb-row__m">em breve</span></button>
         </div></div>
       <div class="state"><span class="state__label">Lista carregando</span>
         <div class="demo"><div class="sb-skel"></div><div class="sb-skel"></div><div class="sb-skel"></div></div></div>
@@ -230,7 +230,7 @@
       <li>Itens: cada linha tem a sua mola (260 e 34), entrando em cascata a cada 25 ms, com deslocamento de poucos pixels e escala de 92% a 100%.</li>
       <li>Fechar é a abertura ao contrário, com as mesmas molas (220 e 31 na barra, 260 e 34 nos itens): os itens saem em cascata inversa, a cada 25 ms, e 70 ms depois a barra encolhe até o ícone.</li>
       <li>Interrupção: as molas guardam posição e velocidade; clicar durante o movimento só troca o alvo, sem salto. Temporizadores pendentes da cascata são cancelados.</li>
-      <li>Dentro da barra: o indicador do item atual desliza com mola contida (rigidez 380, amortecimento 34, sem overshoot); a lista de bancadas troca com fade e deslocamento curto (140 e 200 ms) e a altura anima em 300 ms; recolher bancadas anima a altura e gira o chevron em 300 ms.</li>
+      <li>Dentro da barra: o indicador do item atual desliza com mola contida (rigidez 380, amortecimento 34, sem overshoot); a lista de seções troca com fade e deslocamento curto (140 e 200 ms) e a altura anima em 300 ms; recolher seções anima a altura e gira o chevron em 300 ms.</li>
       <li>Itens de projeto: marcador preenchido de 28 px que distingue o tipo (celular, janela de site, placa de circuito), nome e pill de estado <code>.st</code> (<code>shared/status.css</code>).</li>
       <li>Câmera lenta e controles de rigidez e amortecimento são só desta página. Esc dentro da barra fecha e devolve o foco ao ícone; fechada, fica <code>inert</code>.</li>
       <li><code>prefers-reduced-motion</code>: sem mola nem deformação; fade de 150 ms.</li>
@@ -243,11 +243,11 @@
       <dt>Ícone / Ctrl+B <span class="tag tag--prop">proposto</span></dt><dd>Estado local da UI <code>sidebarOpen</code>. Nenhuma rota.</dd>
       <dt>Chat global <span class="tag tag--prop">proposto</span></dt><dd>Abre o painel do chat global (<code>global-chat.html</code>); a conversa usa <code>GET /events</code> e <code>POST /api/message</code>.</dd>
       <dt>Projeto da lista <span class="tag tag--prop">proposto</span></dt><dd>Troca o projeto atual. Lista de <code>GET /api/projects</code> (ainda não existe no núcleo, por isso mock).</dd>
-      <dt>Bancada <span class="tag tag--prop">proposto</span></dt><dd>Troca a bancada ativa do projeto atual (estado local; dados em <code>GET /api/projects/:id</code>).</dd>
-      <dt>Recolher/expandir bancadas <span class="tag tag--prop">proposto</span></dt><dd>Estado local da UI.</dd>
+      <dt>Seção <span class="tag tag--prop">proposto</span></dt><dd>Troca a seção ativa do projeto atual (estado local; dados em <code>GET /api/projects/:id</code>).</dd>
+      <dt>Recolher/expandir seções <span class="tag tag--prop">proposto</span></dt><dd>Estado local da UI.</dd>
       <dt>Novo projeto <span class="tag tag--prop">proposto</span></dt><dd>Abre o chat global com o pedido de criação; quem cria é o chat via <code>POST /api/projects</code>.</dd>
       <dt>Configurações <span class="tag tag--prop">proposto</span></dt><dd>Abre a tela de configuração (<code>GET /api/config</code>, divisão de contas 4.6).</dd>
-      <dt>Projetos, bancadas e status <span class="tag tag--mock">mock</span></dt><dd>Dados inventados para o desenho.</dd>
+      <dt>Projetos, seções e status <span class="tag tag--mock">mock</span></dt><dd>Dados inventados para o desenho.</dd>
     </dl>
   </section>
 </main>
@@ -264,15 +264,15 @@
     { id: "diario", name: "Diário de treino", kind: "Mobile", status: "done" },
     { id: "blog", name: "Blog do clube", kind: "Web", status: "idle" },
   ];
-  const BENCHES = {
-    web: [["Design e front-end", "pen", "run"], ["Banco de dados", "db", "done"], ["API", "api", "idle"]],
-    hw: [["Esquemático", "pen", "ask"], ["Firmware", "api", "idle"]],
-    mob: [["Design e front-end", "pen", "done"], ["API", "api", "done"]],
+  const SECOES = {
+    web: [["Chat", "pen", "run"], ["Arquivos", "db", "done"], ["Whiteboard", "api", "idle"]],
+    hw: [["Chat", "pen", "ask"], ["Whiteboard", "api", "idle"]],
+    mob: [["Chat", "pen", "done"], ["Whiteboard", "api", "done"]],
   };
   const KIND = { Web: "k-web", Hardware: "k-hw", Mobile: "k-mobile" };
   const ST = { run: ["running", "Executando"], ask: ["waiting", "Aguardando você"], done: ["done", "Concluído"], idle: ["paused", "Parado"] };
   const bk = { Web: "web", Hardware: "hw", Mobile: "mob" };
-  let cur = "global", curProject = PROJECTS[0], curBench = 0, benchOpen = true, isOpen = true;
+  let cur = "global", curProject = PROJECTS[0], curSec = 0, secOpen = true, isOpen = true;
 
   const panel = $("#sb-panel"), icon = $("#sb-icon"), log = $("#sb-log"), attn = $("#sb-attn"), tel = $("#tel");
   const fire = (t) => { log.textContent = t; };
@@ -293,10 +293,10 @@
       },
     };
   }
-  const indMain = Ind($("#g-main")), indBench = Ind($("#g-bench"));
+  const indMain = Ind($("#g-main")), indSec = Ind($("#g-sec"));
   const place = (anim) => {
     indMain.to($('#g-main [aria-current="true"]'), anim);
-    indBench.to($('#g-bench [aria-current="true"]'), anim);
+    indSec.to($('#g-sec [aria-current="true"]'), anim);
   };
 
   function renderProjects() {
@@ -311,13 +311,13 @@
     $('#g-main [data-go="global"]').setAttribute("aria-current", cur === "global");
     attn.hidden = !(PROJECTS.some((p) => p.status === "ask") && !isOpen);
   }
-  function renderBenches() {
-    $("#sb-bench-label").textContent = "Bancadas de " + curProject.name;
-    const bl = $("#sb-benches"); bl.textContent = "";
-    BENCHES[bk[curProject.kind]].forEach((x, i) => {
-      const b = mkRow('<svg class="i"><use href="#i-' + x[1] + '"/></svg><span class="sb-row__t"></span>' + stIcon(x[2]), { "data-bench": i });
+  function renderSecoes() {
+    $("#sb-sec-label").textContent = "Seções de " + curProject.name;
+    const bl = $("#sb-secoes"); bl.textContent = "";
+    SECOES[bk[curProject.kind]].forEach((x, i) => {
+      const b = mkRow('<svg class="i"><use href="#i-' + x[1] + '"/></svg><span class="sb-row__t"></span>' + stIcon(x[2]), { "data-sec": i });
       b.querySelector(".sb-row__t").textContent = x[0];
-      if (i === curBench) b.setAttribute("aria-current", "true");
+      if (i === curSec) b.setAttribute("aria-current", "true");
       bl.appendChild(b);
     });
   }
@@ -333,10 +333,10 @@
     s.classList.add("is-out");
     setTimeout(() => { s.textContent = text; s.classList.remove("is-out"); s.classList.add("is-pre"); void s.offsetWidth; s.classList.remove("is-pre"); }, 140);
   }
-  const viewText = () => (cur === "global" ? "Chat global" : curProject.name + " · " + BENCHES[bk[curProject.kind]][curBench][0]);
+  const viewText = () => (cur === "global" ? "Chat global" : curProject.name + " · " + SECOES[bk[curProject.kind]][curSec][0]);
 
   function switchProject(p) {
-    cur = p.id; curProject = p; curBench = 0;
+    cur = p.id; curProject = p; curSec = 0;
     $$all("#sb-projects [data-project]").forEach((b) => b.toggleAttribute("aria-current", b.dataset.project === p.id));
     $$all("#sb-projects [data-project]").forEach((b) => b.setAttribute("aria-current", b.dataset.project === p.id));
     $('#g-main [data-go="global"]').setAttribute("aria-current", "false");
@@ -344,20 +344,20 @@
     const wrap = $("#sb-bwrap"), inn = $("#sb-bin");
     const oldH = wrap.offsetHeight; inn.classList.add("is-out");
     setTimeout(() => {
-      renderBenches(); collectItems(); wrap.style.height = oldH + "px";
+      renderSecoes(); collectItems(); wrap.style.height = oldH + "px";
       inn.classList.remove("is-out"); inn.classList.add("is-pre"); void inn.offsetWidth; inn.classList.remove("is-pre");
-      if (benchOpen) animH(wrap, inn.offsetHeight);
+      if (secOpen) animH(wrap, inn.offsetHeight);
       requestAnimationFrame(() => place(false));
     }, 150);
   }
   const $$all = (s) => [...document.querySelectorAll(s)];
 
-  $("#sb-bench-toggle").addEventListener("click", function () {
-    benchOpen = !benchOpen; this.setAttribute("aria-expanded", benchOpen);
+  $("#sb-sec-toggle").addEventListener("click", function () {
+    secOpen = !secOpen; this.setAttribute("aria-expanded", secOpen);
     const wrap = $("#sb-bwrap"), inn = $("#sb-bin");
-    wrap.classList.toggle("is-collapsed", !benchOpen);
-    animH(wrap, benchOpen ? inn.offsetHeight : 0);
-    fire("bancadas " + (benchOpen ? "expandidas" : "recolhidas"));
+    wrap.classList.toggle("is-collapsed", !secOpen);
+    animH(wrap, secOpen ? inn.offsetHeight : 0);
+    fire("seções " + (secOpen ? "expandidas" : "recolhidas"));
   });
 
   // ── molas: altura, largura e itens (sem rotação, sem skew) ──
@@ -433,16 +433,16 @@
     panel.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.project) { switchProject(PROJECTS.find((p) => p.id === b.dataset.project)); fire("projeto atual = " + b.dataset.project); }
-    else if (b.dataset.bench != null) {
-      curBench = +b.dataset.bench; $$all("#sb-benches [data-bench]").forEach((x) => x.setAttribute("aria-current", +x.dataset.bench === curBench));
-      place(true); setView(viewText()); fire("bancada = " + BENCHES[bk[curProject.kind]][curBench][0]);
+    else if (b.dataset.sec != null) {
+      curSec = +b.dataset.sec; $$all("#sb-secoes [data-sec]").forEach((x) => x.setAttribute("aria-current", +x.dataset.sec === curSec));
+      place(true); setView(viewText()); fire("seção = " + SECOES[bk[curProject.kind]][curSec][0]);
     } else if (b.dataset.go === "global") {
       cur = "global"; $$all("#sb-projects [data-project]").forEach((x) => x.setAttribute("aria-current", "false")); b.setAttribute("aria-current", "true"); place(true); setView(viewText()); fire("abrir chat global");
     } else if (b.dataset.go === "new") fire("chat global: pedir novo projeto (POST /api/projects)");
     else if (b.dataset.go === "settings") fire("abrir configurações (GET /api/config)");
   });
 
-  renderProjects(); renderBenches(); collectItems();
+  renderProjects(); renderSecoes(); collectItems();
   panel.style.transform = "scale(1,1)"; panel.style.opacity = 1; panel.style.visibility = "visible"; render();
   requestAnimationFrame(() => { place(false); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => place(false)); });
 })();

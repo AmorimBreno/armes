@@ -302,7 +302,7 @@ export function importFromSource(sourceDir, eccDir, opts = {}) {
 
 function parseCliArgs(argv) {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const defaultEccDir = resolve(scriptDir, "..", "bancadas", "ecc");
+  const defaultEccDir = resolve(scriptDir, "..", "skills-ecc");
   let mode = null;
   let sourceDir = null;
   let eccDir = defaultEccDir;

@@ -3,7 +3,7 @@ import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, posix, relative } from "node:path";
 import { resolveInside } from "../agent/permissions.js";
 import { estimarAgente } from "../core/conta-mes.js";
-import { fabricanteDe } from "../projects/fases.js";
+import { fabricanteDe } from "./modelos.js";
 import type { Nucleo } from "./cartoes.js";
 import { ehLocal, type Delegacao, type Delegado } from "./delegacao.js";
 import { modeloExplicito } from "./especialistas.js";

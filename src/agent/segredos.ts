@@ -144,3 +144,85 @@ export function esconderSegredos(raiz: string): (saida: string) => string {
     return saida;
   };
 }
+
+// ---------------------------------------------------------------- segredos no meio de um texto
+
+const MARCADOR_REDIGIDO = "[REDIGIDO]";
+
+const PEM_BLOCK_RE =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+const PEM_HEADER_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\r\n]*/g;
+
+const PREFIXED_SECRET_PATTERNS: readonly RegExp[] = [
+  /\bsk-ant-[A-Za-z0-9_-]{6,}\b/g,
+  /\bsk_(?:live|test)_[A-Za-z0-9_-]{6,}\b/g,
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{10,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{16,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bxox[abpr]-[A-Za-z0-9-]{10,}\b/g,
+];
+
+const BEARER_RE = /\b(Bearer)\s+(?!\[REDIGIDO\])[A-Za-z0-9._~+/=-]{6,}/gi;
+const URL_CRED_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi;
+
+const ENV_KV_EQ_RE =
+  /\b([A-Za-z0-9_]*(?:API_?KEY|SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE_?KEY))\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|`([^`\r\n]*)`|([^\s,;'"`)\]}]+))/gi;
+
+const KV_COLON_RE =
+  /("?[A-Za-z0-9_]*(?:API_?KEY|SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE_?KEY)"?)\s*:\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s,;'"`)\]}]+))/gi;
+
+function ehReferenciaEnvOuRedigido(valor: string): boolean {
+  const v = valor.trim();
+  if (!v) return true;
+  if (v === MARCADOR_REDIGIDO) return true;
+  if (/^(?:process\.env|import\.meta\.env|os\.environ)\b/i.test(v)) return true;
+  if (/^\$\{?[A-Z_][A-Z0-9_]*\}?$/.test(v)) return true;
+  return false;
+}
+
+/**
+ * Redige chaves, tokens, credenciais e blocos privados PEM de um texto antes de ele ir para o modelo ou o banco,
+ * substituindo valores sensíveis por `[REDIGIDO]`.
+ */
+export function redigirSegredos(texto: string): string {
+  if (!texto) return "";
+  let out = String(texto);
+
+  // 1. Blocos de chave privada PEM (multilinha e cabeçalho solto)
+  out = out.replace(PEM_BLOCK_RE, MARCADOR_REDIGIDO);
+  out = out.replace(PEM_HEADER_RE, MARCADOR_REDIGIDO);
+
+  // 2. Credenciais embutidas em URLs (`https://user:pass@host`)
+  out = out.replace(URL_CRED_RE, `$1${MARCADOR_REDIGIDO}@`);
+
+  // 3. Prefixos conhecidos de chaves/tokens
+  for (const re of PREFIXED_SECRET_PATTERNS) {
+    out = out.replace(re, MARCADOR_REDIGIDO);
+  }
+
+  // 4. Cabeçalhos Bearer
+  out = out.replace(BEARER_RE, `$1 ${MARCADOR_REDIGIDO}`);
+
+  // 5. Atribuições `API_KEY=...`, `SECRET=...`, `PASSWORD=...`, `TOKEN=...`
+  out = out.replace(ENV_KV_EQ_RE, (full, chave: string, q1?: string, q2?: string, q3?: string, bare?: string) => {
+    const val = q1 ?? q2 ?? q3 ?? bare ?? "";
+    if (ehReferenciaEnvOuRedigido(val)) return full;
+    return `${chave}=${MARCADOR_REDIGIDO}`;
+  });
+
+  // 6. Pares com dois-pontos (`API_KEY: ...`, `"password": "..."`, `TOKEN: ...`)
+  out = out.replace(KV_COLON_RE, (full, chave: string, q1?: string, q2?: string, bare?: string) => {
+    const quoted = q1 !== undefined || q2 !== undefined;
+    const val = q1 ?? q2 ?? bare ?? "";
+    if (ehReferenciaEnvOuRedigido(val)) return full;
+    const chaveIdentificador =
+      chave.startsWith('"') || /[A-Z_]/.test(chave);
+    const valorPareceSegredo =
+      quoted || val.length >= 10 || /[0-9_\-/+=]/.test(val);
+    if (!chaveIdentificador && !valorPareceSegredo) return full;
+    return `${chave}: ${MARCADOR_REDIGIDO}`;
+  });
+
+  return out;
+}

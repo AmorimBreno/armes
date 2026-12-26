@@ -2,7 +2,7 @@ import type { Tool } from "@earendil-works/pi-ai";
 
 /**
  * Texto e esquema de cada ferramenta do chat, num lugar só (docs/PLANO-AMBIENTE-AGENTICO-PROMPTS.md, seções 3 a 5). Quem lê
- * é o modelo: cada descrição diz quando usar e quando não. As bancadas usam `src/agent/profile.ts`, que não muda.
+ * é o modelo: cada descrição diz quando usar e quando não.
  *
  * Esquema sem `$ref` e sem `anyOf`: o Gemini recusa ou ignora. O que o esquema não consegue exigir (evidência de dois
  * formatos, prova de três), a leitura dos argumentos confere. Este arquivo não importa nada em execução, para que qualquer

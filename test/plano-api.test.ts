@@ -21,7 +21,7 @@ after(() => {
 async function servidor(t: TestContext, extra: Partial<ServerOptions> = { mode: "demo" }) {
   const raiz = mkdtempSync(join(tmpdir(), "armes-plano-api-"));
   pastas.push(raiz);
-  const srv = await startServer({ port: 0, dbPath: join(raiz, "armes.db"), project: join(raiz, "projeto"), projectsDir: join(raiz, "projetos"), dataDir: raiz, uiDir: join(raiz, "ui"), ...extra });
+  const srv = await startServer({ port: 0, dbPath: join(raiz, "armes.db"), projectsDir: join(raiz, "projetos"), dataDir: raiz, ...extra });
   // aprovar solta uma execução simulada: o banco só fecha depois dela
   let parada = () => true;
   t.after(async () => {
@@ -32,7 +32,7 @@ async function servidor(t: TestContext, extra: Partial<ServerOptions> = { mode: 
     const r = await fetch(`http://127.0.0.1:${srv.port}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
     return { status: r.status, body: (await r.json()) as any };
   };
-  const criado = await call("POST", "/api/projects", { name: "Loja", kind: "web", modo: "conversa" });
+  const criado = await call("POST", "/api/projects", { name: "Loja", kind: "web" });
   assert.equal(criado.status, 201, JSON.stringify(criado.body));
   const pid = criado.body.id as string;
   const conversas = (srv.projects as unknown as { conversas: ConversasDoProjeto }).conversas;

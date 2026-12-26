@@ -1,12 +1,11 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { lstatSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ToolOutput } from "../agent/loop.js";
-import { cortarSaida, pastaDoComando } from "./comandos.js";
 
 /**
- * Cliente MCP mínimo (docs/TECNICAS.md, "MCP"). O Armes fala com servidores MCP locais por stdio (JSON-RPC 2.0, uma
+ * Cliente MCP mínimo. O Armes fala com servidores MCP locais por stdio (JSON-RPC 2.0, uma
  * mensagem por linha): `initialize`, `notifications/initialized`, `tools/list` e `tools/call`. Fica atrás da interface
  * `McpRunner` para dar para trocar por um cliente completo (SSE/HTTP, recursos, prompts, amostragem) sem mexer no resto.
  *
@@ -55,6 +54,93 @@ const TIPOS_DE_IMAGEM = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 /** Páginas de `tools/list`: um servidor que devolve sempre um cursor novo não prende o app. */
 const MAX_PAGINAS = 50;
 const PRAZO_FECHAR_MS = 10_000;
+
+// ---------------------------------------------------------------- o que pode ser configurado
+
+/** Saída máxima devolvida (caracteres): começo e fim, com um aviso no meio. */
+const MAX_SAIDA = 16_000;
+
+/** Corta no meio: começo e fim ficam (é onde costumam estar o comando e o erro). */
+function cortarSaida(s: string, max = MAX_SAIDA): { texto: string; truncada: boolean } {
+  if (s.length <= max) return { texto: s, truncada: false };
+  const metade = Math.floor((max - 60) / 2);
+  return { texto: `${s.slice(0, metade)}\n[… ${s.length - 2 * metade} caracteres cortados …]\n${s.slice(-metade)}`, truncada: true };
+}
+
+/** Shells e interpretadores de comando: um servidor MCP nunca passa por eles (lista de argumentos, sem shell). */
+const SHELLS = /^(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh|wsl|bash\.exe|sh\.exe|cmd\.exe|powershell\.exe|pwsh\.exe|wsl\.exe)$/i;
+
+/** Padrões de VALOR de segredo (em qualquer posição do texto). */
+const PADROES_SEGREDO: [RegExp, string][] = [
+  [/[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i, "usuário e senha na URL"],
+  [/\bBearer\s+\S{6,}/i, "cabeçalho Bearer"],
+  [/(^|[^A-Za-z0-9])(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{10,}/, "token do GitHub"],
+  [/(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{10,}/, "chave sk-"],
+  [/(^|[^A-Za-z0-9])xox[abpr]-[A-Za-z0-9-]{10,}/, "token do Slack"],
+  [/(^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/, "chave da AWS"],
+  [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, "JWT"],
+];
+/** Opção que carrega segredo (`--token=x`, `--api-key x`, `--password=x`). */
+const OPCAO_SEGREDO = /^--?(api[-_]?key|access[-_]?token|auth[-_]?token|token|password|passwd|secret|client[-_]?secret)(=(.+))?$/i;
+
+/** Motivo se o texto (argumento ou valor de env) parece um segredo; `antes` é o argumento anterior. */
+function pareceSegredo(s: string, antes?: string): string | undefined {
+  for (const [re, nome] of PADROES_SEGREDO) if (re.test(s)) return nome;
+  const o = OPCAO_SEGREDO.exec(s);
+  if (o?.[3]) return `opção ${o[1]}`;
+  if (antes && OPCAO_SEGREDO.exec(antes) && !OPCAO_SEGREDO.exec(antes)?.[3] && s && !s.startsWith("-")) return `valor de ${antes}`;
+  return undefined;
+}
+
+/** `[executável, ...argumentos]` sem shell: executável por nome (PATH) ou caminho relativo ao projeto. */
+function validarArgv(v: unknown, campo: string, bad: (m: string) => void): string[] | undefined {
+  if (!Array.isArray(v) || !v.length || v.length > 40 || !v.every((x) => typeof x === "string" && x.length <= 300 && !x.includes("\0") && !/[\r\n]/.test(x))) {
+    bad(`${campo} precisa ser uma lista [executável, ...argumentos] (até 40 itens de até 300 caracteres, sem quebra de linha)`);
+    return undefined;
+  }
+  // segredo em argumento (`--token=ghp_...`, `https://user:senha@host`, `Bearer ...`): vai para o registro e o prompt
+  for (let i = 0; i < v.length; i++) {
+    const s = pareceSegredo(v[i] as string, i > 0 ? (v[i - 1] as string) : undefined);
+    if (s) bad(`${campo}[${i}] parece conter um segredo (${s}): segredos não vão para comandos nem MCP (o cofre do app ainda não guarda essas chaves); tire o valor e use uma variável de ambiente fora do Armes`);
+  }
+  const exe = (v[0] as string).trim();
+  const base = exe.split(/[\\/]/).pop() ?? "";
+  if (!exe) bad(`${campo}: o executável está vazio`);
+  else if (SHELLS.test(base)) bad(`${campo}: shell não é aceito (${base}); informe o programa e os argumentos direto, em lista`);
+  else if (/^([a-zA-Z]:|[\\/~])/.test(exe) || exe.includes("..")) bad(`${campo}: use o nome do programa (procurado no PATH) ou um caminho relativo ao projeto, sem ..`);
+  return v as string[];
+}
+
+/** Nome de variável que parece segredo: não vai para o registro (nem para o prompt). */
+const ENV_SEGREDO = /(KEY|TOKEN|SECRET|SENHA|PASS|AUTH|CRED|COOKIE|SESSION|PRIVATE)/i;
+const VALOR_SEGREDO = /^(sk-|ghp_|gho_|xox[abp]-|AKIA|eyJ)|^[A-Za-z0-9_\-+/=]{32,}$/;
+
+/** Confere comando, ambiente e lista de ferramentas de um servidor: sem shell e sem segredo escrito. Devolve os problemas. */
+export function validarMcp(raw: { comando?: unknown; env?: unknown; ferramentas?: unknown; timeoutMs?: unknown }): { dados: Required<Pick<McpConfig, "comando" | "env" | "ferramentas" | "timeoutMs">>; problemas: string[] } {
+  const problemas: string[] = [];
+  const bad = (m: string) => void problemas.push(m);
+  const comando = validarArgv(raw.comando, "comando", bad);
+  const env: Record<string, string> = {};
+  if (raw.env !== undefined && raw.env !== null) {
+    if (!raw.env || typeof raw.env !== "object" || Array.isArray(raw.env)) bad("env precisa ser um mapa NOME → valor");
+    else
+      for (const [k, v] of Object.entries(raw.env as Record<string, unknown>)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k)) bad(`env: nome inválido: ${k}`);
+        else if (typeof v !== "string" || v.length > 500) bad(`env.${k} precisa ser texto de até 500 caracteres`);
+        else if (ENV_SEGREDO.test(k) || VALOR_SEGREDO.test(v) || pareceSegredo(v)) bad(`env.${k} parece um segredo: chaves de MCP não vão para o registro nem para o prompt (o cofre do app ainda não guarda segredos de MCP)`);
+        else env[k] = v;
+      }
+  }
+  const ferramentas = raw.ferramentas;
+  if (!Array.isArray(ferramentas) || !ferramentas.length || ferramentas.length > 50 || !ferramentas.every((x) => typeof x === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(x)))
+    bad("ferramentas precisa ser a lista das ferramentas do servidor liberadas para o agente (nomes de até 64 caracteres)");
+  let timeoutMs = 30_000;
+  if (raw.timeoutMs !== undefined) {
+    if (!Number.isInteger(raw.timeoutMs) || (raw.timeoutMs as number) < 100 || (raw.timeoutMs as number) > 300_000) bad("timeoutMs precisa ser um inteiro de 100 a 300000");
+    else timeoutMs = raw.timeoutMs as number;
+  }
+  return { dados: { comando: comando ?? [], env, ferramentas: ferramentas as string[], timeoutMs }, problemas };
+}
 
 // ---------------------------------------------------------------- programa
 
@@ -192,7 +278,8 @@ export class StdioMcpRunner implements McpRunner {
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     this.ready = (async () => {
-      const cwd = pastaDoComando(this.projeto, ".");
+      const cwd = this.projeto;
+      if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error("a pasta do projeto não existe");
       const [programa, ...args] = resolverPrograma(this.cfg.comando);
       const env: Record<string, string> = {};
       for (const k of ENV_BASE) if (process.env[k]) env[k] = process.env[k]!;

@@ -35,7 +35,7 @@ async function comServidor(f: (h: { call: Call; raiz: string; novo: (nome?: stri
     return { status: r.status, body: await r.json() };
   };
   const novo = async (nome = "Clínica", kind = "web") => {
-    const r = await call("POST", "/api/projects", { name: nome, kind, modo: "conversa", permissionMode: "autonomous" });
+    const r = await call("POST", "/api/projects", { name: nome, kind, permissionMode: "autonomous" });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return { id: r.body.id as string, dir: join(raiz, "projetos", r.body.slug as string) };
   };
@@ -62,12 +62,10 @@ async function falar(call: Call, id: string, texto: string) {
 
 const arvore = async (call: Call, id: string) => (await call("GET", `/api/projects/${id}/delegacoes`)).body.arvore as any[];
 
-test("projeto em modo conversa: sem bancadas, o principal grava e confere sozinho, e o registro guarda a árvore", async () => {
+test("o principal grava e confere sozinho, e o registro guarda a árvore", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id, dir } = await novo();
     const v0 = (await call("GET", `/api/projects/${id}`)).body;
-    assert.equal(v0.modo, "conversa");
-    assert.equal(v0.benches.length, 0);
     assert.ok(!v0.messages[0].ask, "sem menu inicial");
     const { novas, view } = await falar(call, id, "crie um arquivo de notas");
     const resp = novas.filter((m) => m.from === "ai").pop();
@@ -78,7 +76,7 @@ test("projeto em modo conversa: sem bancadas, o principal grava e confere sozinh
     assert.equal(raiz.estado, "ok");
     assert.deepEqual(raiz.filhos, []);
     assert.ok(raiz.ferramentas.some((f: any) => f.nome === "write_file"));
-    assert.ok(view.cost.parts.some((p: any) => p[0] === "Conversa" && p[1] > 0), "o gasto da conversa entra no custo do projeto");
+    assert.ok(view.cost.parts.some((p: any) => p[0] === "Chat" && p[1] > 0), "o gasto da conversa entra no custo do projeto");
     // a segunda mensagem tem o histórico da primeira
     const { novas: n2 } = await falar(call, id, "o que você fez?");
     assert.match(n2.filter((m: any) => m.from === "ai").pop().t, /Você disse/);
@@ -227,8 +225,6 @@ test("abrir pasta: nasce no chat simples, com um aviso só do que foi gravado, e
     const r = await call("POST", "/api/projects/open-folder", { dir: pasta });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const p = r.body.project;
-    assert.equal(p.modo, "conversa");
-    assert.deepEqual(p.benches, []);
     const confianca = p.messages.find((m: any) => m.ask?.ref === "confiar-pasta");
     const avisos: string[] = [...(confianca.ask.avisos ?? []), ...(confianca.ask.notas ?? [])];
     assert.ok(!(confianca.ask.avisos ?? []).some((a: string) => /\.gitignore/.test(a)), "o que o Armes gravou vai em notas, não em avisos");
@@ -239,14 +235,12 @@ test("abrir pasta: nasce no chat simples, com um aviso só do que foi gravado, e
     assert.equal(existsSync(join(pasta, ".gitignore")), true);
     // a cópia de segurança inicial (snapshot) fica em .armes/: o aviso diz isso quando ela foi criada
     if (existsSync(join(pasta, ".armes"))) assert.match(doGitignore[0], /e a pasta \.armes\/, com uma cópia de segurança inicial/);
-    // pedir bancadas continua possível
+    // pasta que já tem .gitignore: só acrescenta
     const outra = join(raiz, "outra");
     mkdirSync(outra);
     writeFileSync(join(outra, ".gitignore"), "node_modules/\n");
-    const rb = await call("POST", "/api/projects/open-folder", { dir: outra, modo: "bancadas" });
+    const rb = await call("POST", "/api/projects/open-folder", { dir: outra });
     assert.equal(rb.status, 201, JSON.stringify(rb.body));
-    assert.equal(rb.body.project.modo, "bancadas");
-    assert.ok(rb.body.project.benches.length > 0);
     assert.ok(rb.body.project.messages.find((m: any) => m.ask?.ref === "confiar-pasta").ask.notas.some((a: string) => /^Acrescentei \.armes\/ e \.scratch\/ ao seu \.gitignore/.test(a)));
     // só leitura: a gravação é negada e o demo diz que não gravou (não "Feito: gravei")
     const { novas } = await falar(call, p.id, "crie um arquivo de notas");
@@ -315,10 +309,10 @@ test("portões no diff: um teste com .only volta ao principal, que corrige antes
   });
 });
 
-test("nível Forte: o Revisor roda sozinho depois da mudança; com conselho, dois revisores de modelos diferentes", async () => {
+test("nível Alto: o Revisor roda sozinho depois da mudança; com conselho, dois revisores de modelos diferentes", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id } = await novo();
-    assert.equal((await call("PATCH", `/api/projects/${id}/verificacao`, { nivel: "forte" })).status, 200);
+    assert.equal((await call("PATCH", `/api/projects/${id}/nivel`, { nivel: "alto" })).status, 200);
     await falar(call, id, "crie o arquivo de configuração");
     let [raiz] = await arvore(call, id);
     assert.deepEqual(raiz.filhos.map((f: any) => f.agente), ["revisor-codigo"]);
@@ -349,15 +343,12 @@ test("parar um especialista no meio: ele entrega parcial e o principal segue", a
   });
 });
 
-test("parar: tudo para; parar um agente que não roda dá 404; trocar de modo com o projeto livre", async () => {
+test("parar: tudo para; parar um agente que não roda dá 404; campo do fluxo antigo é recusado", async () => {
   await comServidor(async ({ call, novo }) => {
     const { id } = await novo();
     assert.equal((await call("POST", `/api/projects/${id}/agentes/d-nada/parar`)).status, 404);
     assert.equal((await call("POST", `/api/projects/${id}/stop`)).status, 200);
-    const p = await call("PATCH", `/api/projects/${id}`, { modo: "bancadas" });
-    assert.equal(p.status, 200);
-    assert.equal(p.body.modo, "bancadas");
-    assert.equal((await call("PATCH", `/api/projects/${id}`, { modo: "outro" })).status, 400);
+    assert.equal((await call("PATCH", `/api/projects/${id}`, { modo: "bancadas" })).status, 400);
   });
 });
 
@@ -379,7 +370,7 @@ test("especialistas do usuário sobrepõem os do Armes; arquivo inválido é ign
     assert.ok(!ids.includes("verificador-design"), "virou revisor-ui");
     assert.deepEqual(r.lista.filter((e) => e.tipos).map((e) => [e.id, e.tipos]), [["firmware", ["hardware"]], ["hardware", ["hardware"]]]);
     // toda skill citada por um especialista do Armes existe (uma skill que falta sumiria calada do prompt)
-    const skills = new Set(["agentes/skills", "bancadas/ecc/skills"].flatMap((d) => createSkillLoader({ dir: join(ROOT, d), maxChars: 200_000 }).index().map((s) => s.name)));
+    const skills = new Set(["agentes/skills", "skills-ecc/skills"].flatMap((d) => createSkillLoader({ dir: join(ROOT, d), maxChars: 200_000 }).index().map((s) => s.name)));
     for (const e of r.lista) for (const s of e.skills) assert.ok(skills.has(s), `${e.id} cita a skill ${s}, que não existe`);
     writeFileSync(join(pasta, "tipo.md"), "---\nnome: X\nquando_usar: teste\nferramentas: [read_file]\ntipos: [foguete]\n---\nx\n");
     assert.match(String(lerEspecialista(join(pasta, "tipo.md"), "usuario")), /tipos desconhecidos: foguete/);

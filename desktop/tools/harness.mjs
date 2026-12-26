@@ -69,17 +69,14 @@ const AUDIT = `(() => {
   return { overlaps: out.slice(0, 40), clipped: clipped.slice(0, 20), offscreen: off, textCount: items.length };
 })()`;
 
-/** id do projeto "Armes" que o importador (tools/seed-armes/importar.ts) grava no perfil de teste */
+/** id do projeto que tools/projeto-de-teste.mts grava no perfil de teste */
 export const ARMES_ID = "p-armes";
 const ROOT = resolve(DESKTOP, "..");
-/** Roda o importador do Armes contra <userData>/armes.db (idempotente). Usa o tsx da raiz, como o núcleo em desenvolvimento. */
-export function seedArmes(userData) {
+/** Grava o projeto de teste em <userData>/armes.db (não repete se já existe). Usa o tsx da raiz, como o núcleo em desenvolvimento. */
+export function criarProjetoDeTeste(userData) {
   const loader = join(ROOT, "node_modules", "tsx", "dist", "loader.mjs");
-  const script = join(ROOT, "tools", "seed-armes", "importar.ts");
-  const r = spawnSync(process.execPath, ["--no-warnings", "--import", pathToFileURL(loader).href, script, "--db", join(userData, "armes.db"), "--json"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, ARMES_MODE: "demo" } });
-  if (r.status !== 0) throw new Error("O importador do Armes falhou no perfil de teste:\n" + (r.stderr || r.stdout || "").slice(-2000));
-  const line = String(r.stdout).trim().split(/\r?\n/).pop();
-  return JSON.parse(line);
+  const r = spawnSync(process.execPath, ["--no-warnings", "--import", pathToFileURL(loader).href, join(here, "projeto-de-teste.mts"), userData], { cwd: ROOT, encoding: "utf8" });
+  if (r.status !== 0) throw new Error("Não consegui criar o projeto de teste:\n" + (r.stderr || r.stdout || "").slice(-2000));
 }
 
 export async function launch(opts = {}) {
@@ -89,8 +86,8 @@ export async function launch(opts = {}) {
   const ownData = !opts.userData;
   const userData = opts.userData ? resolve(opts.userData) : mkdtempSync(join(tmpdir(), "armes-test-"));
   mkdirSync(userData, { recursive: true });
-  // O app não tem projetos de exemplo: o perfil de teste recebe o projeto "Armes" pelo importador opcional (id ARMES_ID). opts.seed === false pula.
-  if (opts.seed !== false) seedArmes(userData);
+  // O app não tem projetos de exemplo: o perfil de teste ganha um (id ARMES_ID). opts.seed === false pula.
+  if (opts.seed !== false) criarProjetoDeTeste(userData);
   const exe = opts.exe || process.env.ARMES_EXE; // ARMES_EXE aponta para o Armes.exe empacotado: testa o executável de verdade
   const electron = exe || require("electron"); // caminho do binário
   const env = { ...process.env, ARMES_TEST: "1", ARMES_USER_DATA: userData, ARMES_WINDOW_SIZE: `${size[0]}x${size[1]}`, ARMES_ROUTE: route, ARMES_DSF: String(dsf) };

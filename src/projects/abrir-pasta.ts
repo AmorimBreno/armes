@@ -10,8 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isInside } from "../agent/permissions.js";
-import type { TipoProjeto } from "../workbench/bancada.js";
-import { tipoPrimarioDasPlataformas, type PlataformaProjeto } from "../workbench/plataformas.js";
+import { tipoPrimarioDasPlataformas, type PlataformaProjeto, type TipoProjeto } from "../workbench/plataformas.js";
 
 /**
  * Abertura segura de uma pasta existente com código (CHEF-22).

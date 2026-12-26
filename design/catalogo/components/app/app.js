@@ -2,7 +2,7 @@
    #/ · #/new · #/p/<id>/chat · #/p/<id>/board · #/settings · #/rascunho (o whiteboard solto, guardado até apagar: draft-store.js)
    Consome ChatView, BoardApp, GlobalChat, DiagramEmbed pelo contrato (components/app/CONTRATO.md); se faltar, mostra aviso. */
 (function () {
-  const { ico, esc, pill, blobHTML, TYPES, toast } = Hz;
+  const { ico, esc, TYPES, toast } = Hz;
   const D = window.AppData;
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -27,7 +27,6 @@
     missing(host, nome, tag); return null;
   }
   function closePops(except, refocus) { Object.keys(pops).forEach((k) => { if (k !== except) pops[k].close(refocus); }); }
-  const iconBtn = (id, name, label, extra) => `<button class="ico-btn ico-btn--lg" type="button" id="${id}" aria-label="${label}" ${extra || ""}>${ico(name, 22)}</button>`;
   /* tema efetivo (claro/escuro) e botão do topo: o ícone e o rótulo dizem o tema de agora e o que o clique faz */
   const effTheme = () => { const t = document.documentElement.dataset.theme; return t === "dark" || t === "light" ? t : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); };
   const themeLabel = () => (effTheme() === "dark" ? "Tema escuro. Alternar para o claro" : "Tema claro. Alternar para o escuro");
@@ -49,7 +48,7 @@
     if (h === "/inicio") return { name: "inicio" };
     if (h === "/new") return { name: "new" };
     if (h === "/settings") return { name: "settings", tab: "geral" };
-    if ((m = h.match(/^\/settings\/(geral|modelos|skills|ferramentas|tecnicas|bancadas)$/))) return { name: "settings", tab: m[1] };
+    if ((m = h.match(/^\/settings\/(geral|modelos|skills)$/))) return { name: "settings", tab: m[1] };
     if (h === "/rascunho") return { name: "draft" };
     if ((m = h.match(/^\/p\/([^/]+)\/(chat|board)$/))) return { name: "project", id: m[1], view: m[2] };
     if ((m = h.match(/^\/p\/([^/]+)$/))) return { name: "redirect", to: "#/p/" + encodeURIComponent(m[1]) + "/chat" };
@@ -59,7 +58,6 @@
   /* tela de onde a pessoa veio (o endereço da tela montada antes desta): "Cancelar" e Esc em #/new voltam para lá */
   let rotaAtual = null, rotaAnterior = null;
   /* núcleo com os cinco níveis do chat simples ("niveis" em /api/versao) */
-  const comNiveis = () => !!(D.core && D.core.temNiveis && D.core.temNiveis());
   /* modo real (core-link.js): até a primeira carga do núcleo, nenhuma tela de dados abre; mostra só o estado da ligação */
   let gated = false;
   function gateScreen() {
@@ -184,7 +182,7 @@
       <form class="ini__box" id="ini-f" novalidate><textarea id="ini-q" rows="3" maxlength="4000" placeholder="Descreva o projeto ou a primeira tarefa. O chefe começa por ela." aria-label="Primeira mensagem do projeto"></textarea>
         <div class="ini__row"><span class="ini__hint">Enter envia, Shift+Enter quebra linha</span><button class="ini__send" type="submit" id="ini-go" aria-label="Começar o projeto" disabled>${ico("send", 18)}</button></div></form>
       <p class="ini__err" id="ini-err" role="alert" hidden></p>
-      <p class="ini__alt"><a href="#/new">${comNiveis() ? "Mais opções: nome, plataformas e modo de trabalho" : "Mais opções: plataformas e nível de verificação"}</a>${D.live ? ` · <button type="button" id="open-folder" aria-expanded="false" aria-controls="open-folder-box">Abrir uma pasta que já tem código</button>` : ""}</p>
+      <p class="ini__alt"><a href="#/new">Mais opções: nome e plataformas</a>${D.live ? ` · <button type="button" id="open-folder" aria-expanded="false" aria-controls="open-folder-box">Abrir uma pasta que já tem código</button>` : ""}</p>
       <form class="of-card" id="open-folder-box" hidden novalidate><div class="of-card__h"><strong>Abrir uma pasta que já tem código</strong><button type="button" class="ico-btn" id="of-close" aria-label="Fechar">${ico("close", 16)}</button></div><p class="of-card__sub">Abre em modo somente leitura: o Armes não muda seu código nem o .git. Ele só cria a pasta .armes/ (com uma cópia de segurança dos arquivos) e põe .armes/ e .scratch/ no .gitignore. Você confirma a confiança antes de liberar edições ou comandos.</p><div class="of-card__row"><label class="of-card__f"><span>Caminho da pasta</span><input class="field mono" id="of-dir" placeholder="Ex.: C:\\Users\\voce\\Projects\\meu-app" autocomplete="off" required></label><label class="of-card__f of-card__f--sm"><span>Nome (opcional)</span><input class="field" id="of-name" maxlength="60" placeholder="Usa o nome da pasta" autocomplete="off"></label></div><p class="of-card__err" id="of-err" role="alert" hidden></p><div class="of-card__acts"><button class="btn btn--primary" type="submit" id="of-go">Abrir em modo somente leitura</button><button class="btn btn--ghost" type="button" id="of-cancel">Cancelar</button></div></form>
       <p class="demo-note" id="demo-note" hidden></p></div></main>`;
     const q = $("#ini-q"), goBtn = $("#ini-go"), err = $("#ini-err");
@@ -208,7 +206,7 @@
       const texto = q.value.trim(); if (!texto || goBtn.disabled) return;
       goBtn.disabled = true; q.readOnly = true; goBtn.setAttribute("aria-busy", "true"); goBtn.innerHTML = '<span class="spin"></span>';
       try {
-        const p = await D.create({ name: nomeDoPedido(texto), kind: "web", plataformas: [], verificacao: "equilibrada", incluirProduto: true, modo: "conversa", nivel: "medio" });
+        const p = await D.create({ name: nomeDoPedido(texto), kind: "web", plataformas: [], nivel: "medio" });
         if (dead) return;
         D.core.send(p.id, texto).catch(() => {});   // a mensagem aparece na hora e a resposta chega pelo chat
         firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat");
@@ -258,11 +256,6 @@
     setTitle("Novo projeto");
     const plats = D.PLATAFORMAS || [];
     const platChip = (pl) => `<label class="pchip" title="${esc(pl.desc)}"><input type="checkbox" name="pplat" value="${esc(pl.id)}"><span class="pchip__ic">${ico(pl.icone, 16)}</span><span class="pchip__tx"><b>${esc(pl.rotulo)}</b><small>${esc(pl.desc)}</small></span></label>`;
-    const verOpts = [
-      ["equilibrada", "Equilibrada", "Checagens automáticas e revisão independente por etapa. (Recomendada)"],
-      ["forte", "Forte", "Conferência independente a cada tarefa e confirmação ao fim de cada etapa."],
-      ["economica", "Econômica", "Checagens automáticas essenciais e menor gasto, sem revisão extra."],
-    ];
     /* Cancelar e Esc voltam para a tela de onde a pessoa veio (em geral #/inicio); aberta direto, vão para #/inicio */
     const volta = rotaAnterior && !/^#\/new\b/.test(rotaAnterior) ? rotaAnterior : "#/inicio";
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-cbtn" id="cancel" href="${esc(volta)}">${ico("close", 16)} Cancelar</a></div><span></span><div class="top__r">${gBtn()}${themeBtn()}</div></div>
@@ -291,24 +284,14 @@
             <div class="sum__row"><span class="sum__k">Nome</span><strong id="sum-name"></strong></div>
             <div class="sum__row"><span class="sum__k">Plataformas</span><div id="sum-plats" class="sum-plats"></div></div>
             <div class="ds-banner" id="sum-ds" hidden>${ico("sparkle", 15)}<span>Design System único compartilhado entre as plataformas visuais.</span></div>
-            <fieldset class="verset" id="verset"><legend class="sum__k">Nível de verificação inicial</legend>
-              <div class="vopts" id="vopts">${verOpts.map(([id, nm, ds]) => `<label class="vopt"><input type="radio" name="pver" value="${id}"${id === "equilibrada" ? " checked" : ""}><span><b>${nm}</b><small>${ds}</small></span></label>`).join("")}</div>
-            </fieldset>
-          </div>
-          <div class="sum__col"><fieldset class="verset"><legend class="sum__k">Como o chat trabalha</legend>
-            <div class="vopts" id="mopts">
-              <label class="vopt"><input type="radio" name="pmodo" value="conversa" checked><span><b>Chat simples</b><small>O chefe faz o trabalho e chama especialistas quando a tarefa é grande.</small></span></label>
-              <label class="vopt"><input type="radio" name="pmodo" value="bancadas"><span><b>Bancadas</b><small>O fluxo antigo, com bancadas e fases.</small></span></label>
-            </div>
-          </fieldset>
-          <div class="sum__row" id="bk-row" hidden><span class="sum__k" id="bk">Bancadas iniciais</span><div class="bpick-wrap"><ul class="chips" id="sum-benches" aria-labelledby="bk"></ul><div class="bpick" id="bpick" hidden></div></div></div></div>
-          <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat. Você pode adicionar plataformas ou trocar o nível${comNiveis() ? "" : " de verificação"} a qualquer momento.</p></div></div>
+          </div></div>
+          <p class="sum__k" style="margin:0;max-width:none">Ao criar, o projeto abre no chat. Você pode adicionar plataformas ou trocar o nível a qualquer momento.</p></div>
           <div class="banner" id="err" hidden role="alert">${ico("warning", 16)}<div id="err-t"></div></div>
           <div class="actions"><button class="btn btn--ghost" id="b2" type="button">${ico("chevron-left", 18)} Voltar</button><button class="btn btn--primary" id="create" type="button">Criar projeto</button></div>
         </section>
         <section class="nstep" data-step="3" aria-labelledby="s3"><div class="born"><div class="born__stage" id="born-stage"></div><h2 id="s3">Projeto criado</h2><p id="born-p">Abrindo o chat do projeto.</p><button class="btn btn--primary" id="born-go" type="button">Abrir agora</button></div></section>
       </div></main>`;
-    const st = { plataformas: [], type: "web", name: "", verificacao: "equilibrada", step: 1 };
+    const st = { plataformas: [], type: "web", name: "", step: 1 };
     let timer = 0, swapT = 0, dead = false;
     cleanup.push(() => { dead = true; clearTimeout(timer); clearTimeout(swapT); });
     function step(n) {
@@ -352,45 +335,12 @@
         ? st.plataformas.map((id) => `<span class="chip">${ico((pm[id] && pm[id].icone) || "monitor", 14)}${esc((pm[id] && pm[id].curto) || id)}</span>`).join("")
         : '<span class="sum-plats__none">Definir na conversa</span>';
       $("#sum-ds").hidden = !(D.temDesignSystemCompartilhado && D.temDesignSystemCompartilhado(st.plataformas));
-      const derived = D.bancadasParaPlataformas ? D.bancadasParaPlataformas(st.plataformas, true) : D.benchSet(st.type);
-      $("#sum-benches").innerHTML = derived.map((b) => `<li class="chip">${ico(b.icon, 14)}${esc(b.name)}</li>`).join("");
-      benchPick(derived);
       step(2);
     });
-    let libOK = false;
-    async function benchPick(derived) {
-      const box = $("#bpick"); if (!(D.live && D.core && D.core.library)) return;
-      libOK = false; box.hidden = false; box.innerHTML = '<p class="bpick__msg">Lendo a biblioteca de bancadas…</p>';
-      try {
-        const all = (await D.core.library()).bancadas || [];
-        const pre = new Set(derived.map((b) => b.def || b.id));
-        const hasHw = st.plataformas.includes("hardware");
-        const hasMob = st.plataformas.includes("mobile");
-        const hasVis = st.plataformas.some((x) => x !== "hardware");
-        const list = all.filter((b) => {
-          if (pre.has(b.id) || b.id === "produto") return true;
-          if (!st.plataformas.length) return true;
-          if (!b.tipos || !b.tipos.length) return true;
-          return (hasVis && b.tipos.includes("web")) || (hasMob && b.tipos.includes("mobile")) || (hasHw && b.tipos.includes("hardware"));
-        });
-        if (dead || st.step === 3) return;
-        box.innerHTML = list.map((b) => `<label class="bpick__it"><input type="checkbox" value="${esc(b.id)}"${pre.has(b.id) ? " checked" : ""}><span class="bpick__ic">${ico(b.icone === "compass" ? "sparkle" : b.icone || "bench", 16)}</span><span class="bpick__tx"><b>${esc(b.nome)}</b>${b.descricao ? `<small>${esc(b.descricao)}</small>` : ""}</span></label>`).join("") +
-          '<button type="button" class="bpick__new" id="bpick-new">' + ico("plus", 16) + " Criar uma bancada nova com o Armes</button>";
-        $("#sum-benches").hidden = true; libOK = true;
-        const nb = $("#bpick-new"); if (nb) nb.onclick = () => { if (window.ArmesGlobal) window.ArmesGlobal.open(nb, "vamos criar uma bancada que é responsável por: "); };
-      } catch (e) { box.hidden = true; $("#sum-benches").hidden = false; }
-    }
-    const pickedBenches = () => (libOK ? [...$$("#bpick input:checked")].map((i) => i.value) : undefined);
-    const modoEscolhido = () => ($('#mopts input:checked') && $('#mopts input:checked').value) || "conversa";
-    /* no chat simples com níveis, quem diz quanto conferir é o nível do trabalho (começa no Médio e troca na caixa de texto) */
-    const porNivel = () => comNiveis() && modoEscolhido() === "conversa";
-    const pintarModo = () => { $("#bk-row").hidden = modoEscolhido() !== "bancadas"; $("#verset").hidden = porNivel(); };
-    $$('#mopts input').forEach((i) => i.addEventListener("change", pintarModo)); pintarModo();
     function open(id) { firstChat = id; go("#/p/" + encodeURIComponent(id) + "/chat"); }
     $("#create").onclick = async () => {
       const btn = $("#create"), back = $("#b2"); $("#err").hidden = true; btn.disabled = true; back.disabled = true; btn.setAttribute("aria-busy", "true"); btn.innerHTML = '<span class="spin"></span> Criando';
       if (dead) return;
-      const ver = ($('#vopts input:checked') && $('#vopts input:checked').value) || "equilibrada";
       const ds = D.temDesignSystemCompartilhado ? D.temDesignSystemCompartilhado(st.plataformas) : false;
       let p;
       try {
@@ -399,12 +349,8 @@
           kind: st.type,
           plataformas: st.plataformas,
           designSystemCompartilhado: ds,
-          verificacao: porNivel() ? "equilibrada" : ver,
-          ...(porNivel() ? { nivel: "medio" } : {}),
-          incluirProduto: true,
+          nivel: "medio",
           summary: $("#psum").value.trim(),
-          modo: modoEscolhido(),
-          ...(modoEscolhido() === "bancadas" ? { benches: pickedBenches() } : {}),
         });
       } catch (e) {
         console.error(e); if (dead) return;
@@ -448,7 +394,7 @@
   const keySection = () => (!keyApi() ? "" : `<section class="sec" aria-labelledby="h-key"><h2 id="h-key">Chave do OpenRouter</h2><p class="sub">O Armes usa essa chave para conversar com os modelos de IA pelo OpenRouter. Ela fica guardada só neste computador, criptografada pelo Windows, e nunca aparece na tela.</p>
         <div class="row"><div><strong id="key-st" role="status">Verificando a chave…</strong><small id="key-sm"></small></div><div class="acts"><button type="button" id="key-ch" disabled>Trocar chave…</button><button type="button" id="key-rm" hidden>Remover…</button></div></div>
         <div class="row row--ask" id="key-c" hidden><span>Remover a chave do OpenRouter deste computador? A IA deixa de responder até você adicionar outra chave.</span><div class="acts"><button type="button" class="is-primary" id="key-y">Remover</button><button type="button" id="key-n">Cancelar</button></div></div></section>`);
-  /* abas: Geral (tema, chave, atalhos, uso, arquivados) e as do núcleo (settings-view.js: Modelos, Skills, Ferramentas, Técnicas).
+  /* abas: Geral (tema, chave, atalhos, uso, arquivados) e as do núcleo (settings-view.js: Modelos e Skills).
      Rota #/settings/<aba>; trocar de aba não remonta a tela (o foco fica na aba). */
   const ST_TABS = () => [["geral", "Geral", "settings"]].concat(window.SettingsView ? SettingsView.TABS : []);
   let stTab = null;
@@ -474,7 +420,7 @@
       else { const v = safeMount(panel, "A aba " + lab, () => SettingsView.mount(panel, { tab: t })); if (v) tabClean.push(() => v.destroy()); }
     };
     cleanup.push(() => { dropTab(); stTab = null; });
-    /* sem o núcleo, as abas Modelos, Skills e Ferramentas não gravam: o mesmo aviso discreto do chat e do início */
+    /* sem o núcleo, as abas Modelos e Skills não gravam: o mesmo aviso discreto do chat e do início */
     const paintConn = () => { const n = $("#st-conn"); if (!n) return; const down = !!(D.conn && D.conn.state === "down"); n.hidden = !down; n.innerHTML = down ? `${ico("warning", 16)}<span>A conexão com o núcleo do Armes caiu. Reconectando… O que você mudar aqui só é salvo quando ela voltar.</span>` : ""; };
     paintConn(); cleanup.push(D.on("conn", paintConn));
     const tl = $("#st-tabs");
@@ -693,7 +639,7 @@
         <button class="pj-cbtn pj-char" type="button" id="cbtn" aria-keyshortcuts="C"><span class="pj-char__art" id="cbtn-art" aria-hidden="true"></span></button>
         <button class="pj-name" type="button" id="p-btn" aria-expanded="false" aria-controls="info"><span id="p-name"></span><span class="chip" id="p-type"></span><span class="chev">${ico("chevron-down", 14)}</span></button>
         <div class="pop info" id="info" role="group" aria-label="Informações e configurações do projeto">
-          <div data-pane="read"><h4>Sobre o projeto</h4><p id="p-sum"></p><dl><dt>Plataformas</dt><dd id="i-type"></dd><dt>Design System</dt><dd id="i-ds"></dd><dt id="i-ben-k">Bancadas</dt><dd id="i-ben"></dd><dt>Criado</dt><dd id="i-cr"></dd></dl><div class="acts"><button type="button" id="i-edit">Editar</button><button type="button" id="i-arch">Arquivar…</button><button type="button" id="i-del">Excluir…</button></div>
+          <div data-pane="read"><h4>Sobre o projeto</h4><p id="p-sum"></p><dl><dt>Plataformas</dt><dd id="i-type"></dd><dt>Design System</dt><dd id="i-ds"></dd><dt>Criado</dt><dd id="i-cr"></dd></dl><div class="acts"><button type="button" id="i-edit">Editar</button><button type="button" id="i-arch">Arquivar…</button><button type="button" id="i-del">Excluir…</button></div>
             <div class="danger" id="i-danger"><p class="err" id="i-aerr" role="alert" hidden></p><div id="i-conf" hidden><span>Arquivar este projeto? Dá para restaurar depois, nas Configurações.</span><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-yes">Arquivar</button><button type="button" id="i-no">Cancelar</button></div></div>
               <div id="i-dconf" hidden><span>Excluir apaga a pasta do projeto, os arquivos e todo o histórico. Não dá para desfazer. Digite o nome do projeto para confirmar.</span><input class="field" id="i-dname" type="text" autocomplete="off" spellcheck="false" aria-label="Nome do projeto, para confirmar a exclusão" aria-describedby="i-derr" style="margin-top:var(--s-2)"><p class="err" id="i-derr" role="alert" hidden></p><div class="acts" style="margin-top:var(--s-2)"><button type="button" class="is-primary" id="i-dyes" disabled>Excluir de vez</button><button type="button" id="i-dno">Cancelar</button></div></div></div></div>
           <div data-pane="edit" hidden><h4>Configurações</h4><label>Nome do projeto<input class="field" id="i-name" type="text" maxlength="60" aria-describedby="i-err"></label><p class="err" id="i-err" role="alert" hidden></p><label>Resumo<textarea class="field" id="i-sum" maxlength="600" rows="3"></textarea></label>
@@ -703,7 +649,7 @@
       <div class="pj-mode" role="group" aria-label="Visão do projeto"><span class="pj-mode__ind" id="ind" aria-hidden="true"></span><button type="button" id="m-chat" data-v="chat" aria-pressed="false" title="Chat">${ico("chat", 16)}Chat</button><button type="button" id="m-board" data-v="board" aria-pressed="false" title="Whiteboard">${ico("layout", 16)}Whiteboard</button></div>
       <div class="top__r"><button class="pj-panel" type="button" id="panel-btn" aria-expanded="false" aria-label="Mostrar o painel" title="Mostrar o painel (arquivos, Git e o que estiver aberto)" hidden><span class="pj-panel__i">${ico("sidebar", 18)}</span><span class="pj-panel__n" id="panel-n" aria-hidden="true"></span></button><div class="usage" id="usage" hidden><button class="usage__btn" type="button" id="usage-btn" aria-expanded="false" aria-controls="usage-pop"><span>Contexto <span class="num" id="u-pct"></span></span><span class="bar mini" id="u-mini"></span><span class="num" id="u-cost"></span></button>
           <div class="pop usage__pop" id="usage-pop" role="group" aria-label="Contexto e custo"><div><div class="big" id="c-big"></div><p class="lbl" id="c-sub"></p><div class="bar bar--lim" id="b-ctx"></div><p class="lbl lbl--lim">Marca em 80%: acima disso, compacte a conversa</p><ul class="legend" id="l-ctx"></ul><button class="soft" type="button" id="compact">Compactar conversa</button></div>
-            <div><h4>Custo por bancada <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div><div id="u-mes" hidden></div></div></div></div>
+            <div><h4>Custo do projeto <span class="num" id="u-cost2"></span></h4><div class="bar" id="b-cost"></div><ul class="legend" id="l-cost"></ul></div><div id="u-mes" hidden></div></div></div></div>
     </div><div id="slot"></div>`;
     fillInfo(); wirePops(); renderUsage();
     cleanup.push(D.on("usage", (id) => { if (proj && proj.id === id) renderUsage(); }));   // mensagens, decisões e diagramas do projeto somam contexto e custo
@@ -782,16 +728,7 @@
     try { proj.chat && proj.chat.destroy && proj.chat.destroy(); } catch (e) { console.error(e); }
     try { proj.mod && proj.mod.destroy && proj.mod.destroy(); } catch (e) { console.error(e); }
     if (D.core && D.core.boards) D.core.boards.flush(proj.id);   // sair do quadro grava na hora (o destroy() acabou de salvar em p.board)
-    if (proj.stepObs) { proj.stepObs.disconnect(); proj.stepObs = null; }
     proj.chat = proj.mod = null;
-  }
-  /* aria-current="step" marca uma única etapa (a primeira em andamento). Com bancadas rodando em paralelo várias etapas ficam
-     "em andamento" e o chat-view marca todas; aqui o atributo sobra só na primeira, sem mexer no que se vê nem no rótulo de cada etapa */
-  function watchCurrentStep(mount) {
-    const fix = () => { const cur = mount.querySelectorAll('.cv-step[aria-current="step"]'); for (let i = 1; i < cur.length; i++) cur[i].removeAttribute("aria-current"); };
-    fix();
-    const o = new MutationObserver(fix); o.observe(mount, { childList: true, subtree: true });
-    return o;
   }
   const composer = () => $("#slot textarea");
   function chatBtn() {
@@ -822,7 +759,6 @@
       const onPanel = (s) => { requestAnimationFrame(fitTop); if (!pb) return; pb.setAttribute("aria-expanded", String(s.open)); const l = (s.open ? "Fechar o painel" : "Mostrar o painel") + (s.n ? ` (${s.n} ${s.n === 1 ? "aba" : "abas"})` : ""); pb.setAttribute("aria-label", l); pb.title = l; $("#panel-n").textContent = s.n ? String(s.n) : ""; };
       proj.mod = safeMount(mount, "A visão de chat", () => window.ChatView && ChatView.mount(mount, { projectId: p.id, enxuto: !!window.ArmesSidebar, onPanel }));
       if (pb) { pb.hidden = !(proj.mod && proj.mod.togglePanel); pb.onclick = () => { if (proj && proj.mod && proj.mod.togglePanel) proj.mod.togglePanel(); }; }
-      proj.stepObs = watchCurrentStep(mount);
       { const sc = $("#slot .cv-col--side"); if (sc && proj.roTop) proj.roTop.observe(sc); }   // arrastar a divisória muda a largura do painel
       if (firstChat === p.id) { firstChat = null; setTimeout(() => { const c = composer(); if (c) c.focus({ preventScroll: true }); }, 60); }
       else if (!swap) $("#main").focus({ preventScroll: true });
@@ -831,7 +767,7 @@
       /* o quadro vem do núcleo (GET /api/projects/:id/board) antes de montar; o chat flutuante monta já (o quadro o acha ao montar) */
       const BS = D.core && D.core.boards, me = proj;
       const fl = document.createElement("div"); fl.className = "fl"; $(".pbody").appendChild(fl);
-      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, benchId: null, selection: [] }), onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
+      proj.chat = safeMount(fl, "O chat", () => window.GlobalChat && GlobalChat.mount(fl, { mode: "floating", trigger: $("#cbtn"), getContext: () => ({ projectId: p.id, selection: [] }), onClose: () => { chatOpen = false; syncChatBtn(); } }), true);
       if (proj.chat) { try { (chatOpen ? proj.chat.open : proj.chat.close).call(proj.chat); } catch (e) { console.error(e); } }
       const mountBoard = () => {
         if (proj !== me || proj.view !== "board" || !mount.isConnected || proj.mod) return;
@@ -882,8 +818,7 @@
     $("#p-sum").textContent = p.summary || "Sem resumo ainda.";
     $("#i-type").textContent = platNames.length ? platNames.join(", ") : "Definir na conversa";
     const dsEl = $("#i-ds"); if (dsEl) dsEl.textContent = p.designSystemCompartilhado ? "Compartilhado entre plataformas" : "Individual";
-    $("#i-ben").textContent = p.benches.map((b) => b.name).join(", ") || "Nenhuma ainda"; $("#i-cr").textContent = p.createdAt || "";
-    const semBancadas = p.modo === "conversa"; $("#i-ben-k").hidden = semBancadas; $("#i-ben").hidden = semBancadas;
+    $("#i-cr").textContent = p.createdAt || "";
   }
   function wirePops() {
     const p = proj.p, ub = $("#usage-btn"), pb = $("#p-btn"), us = $("#usage"), info = $("#info"), pid = $("#pid");

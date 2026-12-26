@@ -40,7 +40,7 @@ async function ate<T>(f: () => Promise<T | undefined | null | false> | T | undef
 /** O app aberto. `raiz` repetida = o mesmo app, reaberto. `fechar` é o que o app faz ao sair: ninguém para nada antes. */
 async function app(t: TestContext, raiz = pasta()) {
   const dbPath = join(raiz, "armes.db");
-  const srv = await startServer({ port: 0, mode: "demo", dbPath, project: join(raiz, "projeto"), projectsDir: join(raiz, "projetos"), dataDir: raiz, uiDir: join(raiz, "ui") });
+  const srv = await startServer({ port: 0, mode: "demo", dbPath, projectsDir: join(raiz, "projetos"), dataDir: raiz });
   let fechado: Promise<void> | undefined;
   const fechar = () => (fechado ??= srv.close());
   t.after(fechar);
@@ -78,7 +78,7 @@ async function app(t: TestContext, raiz = pasta()) {
       quem: async (): Promise<string[]> => (await certo("GET", `${url}/delegacoes`)).arvore.flatMap((n: any) => (n.filhos ?? []).map((f: any) => f.agente)),
     };
   };
-  const criar = async (extra: object = {}) => projeto((await certo("POST", "/api/projects", { name: "Loja", kind: "web", modo: "conversa", permissionMode: "autonomous", ...extra })).id);
+  const criar = async (extra: object = {}) => projeto((await certo("POST", "/api/projects", { name: "Loja", kind: "web", permissionMode: "autonomous", ...extra })).id);
   return { srv, mes: srv.mes, raiz, dbPath, call, certo, criar, projeto, fechar };
 }
 type Projeto = Awaited<ReturnType<Awaited<ReturnType<typeof app>>["criar"]>>;
@@ -114,7 +114,7 @@ test("Médio: chama quem lê, não quem constrói, e a tela sabe o nome de quem 
   await p.livre();
   assert.deepEqual(await p.quem(), ["explorador"]);
   assert.deepEqual((await p.recibo()).agentes.map((x) => x.agente), ["principal", "explorador"]);
-  const dele = eventos.filter((e) => (e.type === "tool" || e.type === "narration") && e.bench === "conversa");
+  const dele = eventos.filter((e) => (e.type === "tool" || e.type === "narration") && e.quem);
   assert.ok(dele.length >= 2 && dele.every((e) => e.quem === "Explorador"), JSON.stringify(dele));
   await p.enviar("[delegar:implementador] crie a página de contato");
   await p.livre();
@@ -287,23 +287,24 @@ test("sobra menos que um passo no mês: é limite atingido também para a tela, 
   assert.ok(!existsSync(join(p.dir, "demo")));
 });
 
-test("bancada e chat dividem o mesmo limite: um gasta, a conta é uma só, e no fim os dois param", async (t) => {
+test("dois projetos dividem o mesmo limite: um gasta, a conta é uma só, e no fim os dois param", async (t) => {
   const a = await app(t);
-  const [chat, bancada] = [await a.criar(), await a.criar({ modo: "bancadas", benches: ["api"], permissionMode: "default" })];
-  await Promise.all([chat.enviar("crie a página de contato", { nivel: "medio" }), bancada.enviar("Implemente a página inicial do projeto")]);
+  const [chat, outro] = [await a.criar(), await a.criar()];
+  await Promise.all([chat.enviar("crie a página de contato", { nivel: "medio" }), outro.enviar("crie a página de ajuda", { nivel: "medio" })]);
   await chat.livre();
-  const plano = await ate(async () => (await bancada.mensagens()).find((m) => m.ask?.kind === "approval" && !m.ask.picked), "o plano da bancada");
+  await outro.livre();
   const db = new DatabaseSync(a.dbPath);
   t.after(() => db.close());
   const por = Object.fromEntries((db.prepare("SELECT projeto, SUM(usd) AS usd FROM gastos_mes GROUP BY projeto").all() as { projeto: string; usd: number }[]).map((r) => [r.projeto, r.usd]));
-  assert.ok(por[chat.id] > 0 && por[bancada.id] > 0, JSON.stringify(por));
+  assert.ok(por[chat.id] > 0 && por[outro.id] > 0, JSON.stringify(por));
   const uso = await a.certo("GET", "/api/usage/mes");
-  assert.ok(Math.abs(uso.gastoUsd - por[chat.id] - por[bancada.id]) < 1e-9);
-  // o resto do mês vai embora pelo chat, e a bancada também não segue
+  assert.ok(Math.abs(uso.gastoUsd - por[chat.id] - por[outro.id]) < 1e-9);
+  // o resto do mês vai embora pelo chat, e o outro também não segue
   a.mes.registrar({ usd: uso.restanteUsd, agente: "chefe", modelo: "x", projeto: chat.id });
-  for (const r of [await chat.tentar("mais uma"), await bancada.responder(plano.id, "Aprovar")]) assert.deepEqual([r.status, r.body.codigo], [409, "limite-mensal"]);
+  for (const r of [await chat.tentar("mais uma"), await outro.tentar("mais uma")]) assert.deepEqual([r.status, r.body.codigo], [409, "limite-mensal"]);
   await a.certo("PUT", "/api/settings/models", { limites: { mensalUsd: 500 } });
-  assert.equal((await bancada.responder(plano.id, "Aprovar")).status, 200);
+  assert.equal((await outro.tentar("mais uma")).status, 202);
+  await outro.livre();
   await chat.enviar("mais uma");
   await chat.livre();
 });
@@ -501,7 +502,7 @@ test("banco de antes dos níveis: o projeto antigo abre com a conversa, no níve
 
 // ---------------------------------------------------------------- fechar com outra coisa trabalhando
 
-test("fechar com o chat global e a sessão principal respondendo: os dois param antes de o banco fechar", async (t) => {
+test("fechar com o chat global e um projeto respondendo: os dois param antes de o banco fechar", async (t) => {
   const erros = t.mock.method(console, "error", () => {});
   const soltos: unknown[] = [];
   const anotar = (e: unknown) => void soltos.push(e);
@@ -514,10 +515,12 @@ test("fechar com o chat global e a sessão principal respondendo: os dois param 
   const global = a.srv.projects.global as unknown as { abort: AbortController; responder(): Promise<void> };
   global.responder = () => new Promise((_, falha) => global.abort.signal.addEventListener("abort", () => setTimeout(() => falha(new LlmAbortError(undefined!)), 50)));
   await a.certo("POST", "/api/global/messages", { text: "como estão os projetos?" });
-  await a.certo("POST", "/api/message", { text: "crie a soma" });
-  assert.deepEqual([a.srv.projects.global.isBusy, a.srv.session.isBusy], [true, true]);
+  const p = await a.criar();
+  await p.enviar("crie a soma");
+  const conversas = (a.srv.projects as unknown as { conversas: { ocupada(id: string): boolean } }).conversas;   // depois de fechar não dá para perguntar ao banco
+  assert.deepEqual([a.srv.projects.global.isBusy, conversas.ocupada(p.id)], [true, true]);
   await a.fechar();
-  assert.deepEqual([a.srv.projects.global.isBusy, a.srv.session.isBusy], [false, false]);
+  assert.deepEqual([a.srv.projects.global.isBusy, conversas.ocupada(p.id)], [false, false]);
   await new Promise((ok) => setTimeout(ok, 100));
   assert.deepEqual([soltos, erros.mock.calls.map((c) => String(c.arguments[0])).filter((x) => !/ExperimentalWarning/.test(x))], [[], []]);
   const b = await app(t, a.raiz);

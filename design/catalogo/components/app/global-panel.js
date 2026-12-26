@@ -16,18 +16,17 @@
   /* o Armes é o blob preto (o orquestrador): decorativo, o nome vem do texto ao lado */
   const armesBlob = (size) => (g.Hz && g.Hz.blobHTML ? '<span class="gp-blob" aria-hidden="true">' + g.Hz.blobHTML("ink", { size, chief: true, label: "Armes" }) + "</span>" : ico("chat", 20));
   const usd = (n) => "US$ " + (+n || 0).toFixed(n > 0 && n < 0.01 ? 4 : 2).replace(".", ",");
-  /* selo do cartão. Bancadas: o status do projeto, como antes. Chat simples (o cartão traz "conversa"): o status fica "running"
-     mesmo com o chat parado, então o selo diz só "Trabalhando" ou "Parado", nunca "Em andamento". Trabalhando vem do "ocupado"
-     de GET /api/projects que a vigia do core-link guarda (o mesmo ponto da barra lateral, mais novo que o cartão); sem ele,
-     do próprio cartão (conversa.ocupada). */
-  const STATUS = { draft: ["draft", "Rascunho"], running: ["running", "Em andamento"], waiting: ["waiting", "Aguardando você"], done: ["done", "Concluído"], archived: ["skipped", "Arquivado"] };
+  /* selo do cartão: "Trabalhando", "Aguardando você" ou "Parado". Trabalhando vem do "ocupado" de GET /api/projects que a vigia do
+     core-link guarda (o mesmo ponto da barra lateral, mais novo que o cartão); sem ele, do próprio cartão. */
+  const STATUS = { draft: ["draft", "Rascunho"], waiting: ["waiting", "Aguardando você"], archived: ["skipped", "Arquivado"] };
   /* custo do projeto: o vivo (core-link atualiza a cada turno) quando a tela conhece o projeto; senão o do cartão */
   function custoVivo(p) { const v = AD.get && AD.get(p.id); return v && v.cost && typeof v.cost.total === "number" ? Math.max(v.cost.total, +p.custo || 0) : p.custo; }
   function estado(p) {
     if (p.arquivado) return STATUS.archived;
-    if (!p.conversa) return STATUS[p.status] || STATUS.draft;
+    if (p.pendencias) return STATUS.waiting;
+    if (p.status === "draft") return STATUS.draft;
     const vivo = AD.core && AD.core.busy && AD.get && AD.get(p.id);
-    return (vivo ? AD.core.busy(p.id) : p.conversa.ocupada) ? ["running", "Trabalhando"] : ["paused", "Parado"];
+    return (vivo ? AD.core.busy(p.id) : p.ocupado) ? ["running", "Trabalhando"] : ["paused", "Parado"];
   }
   const pill = (p) => { const x = estado(p); return g.Hz && g.Hz.pill ? g.Hz.pill(x[0], x[1]) : "<span>" + x[1] + "</span>"; };
   const SUGG = ["Como estão os projetos?", "O que está esperando por mim?", "Quanto já gastei?"];
@@ -83,7 +82,7 @@
     AD.on("projects", () => { if (st.open) render(); });   // 1ª carga terminou: o cartão deixa de dizer "Carregando…"
     /* um projeto começou ou parou de trabalhar: o selo do cartão acompanha (os mesmos avisos do ponto da barra lateral;
        render() só troca o cartão se o HTML mudou) */
-    ["equipe", "messages", "bench", "usage"].forEach((k) => AD.on(k, () => { if (st.open) render(); }));
+    ["equipe", "messages", "projeto", "usage"].forEach((k) => AD.on(k, () => { if (st.open) render(); }));
     g.addEventListener("hashchange", () => { if (st.open) where(); });
     return root;
   }
@@ -234,7 +233,7 @@
       b.title = (st.open ? "Fechar o Armes" : "Armes: pergunte sobre todos os projetos") + " (G)";
     });
   }
-  /* texto pronto no campo (ex.: "vamos criar uma bancada que é responsável por: "); o cursor fica no fim para o usuário continuar */
+  /* texto pronto no campo; o cursor fica no fim para o usuário continuar */
   function prefill(t) {
     if (!t || !input) return;
     input.value = t; input.dispatchEvent(new Event("input", { bubbles: true })); fit();

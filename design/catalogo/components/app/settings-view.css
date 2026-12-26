@@ -29,10 +29,7 @@
 .sv-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
 .sv-field--wide { grid-column: 1 / -1; }
 .sv-md { min-height: 180px; font-size: var(--fs-12); }
-.sv-chips { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
-.sv-chips legend { font-size: var(--fs-14); font-weight: 500; padding: 0; margin-bottom: var(--s-2); float: left; width: 100%; }
-.sv-chk { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-14); cursor: pointer; }
-.sv-chk:has(input:checked) { background: var(--surface-3); }
+
 .sv-err { display: flex; gap: var(--s-2); align-items: flex-start; color: var(--st-error-fg); font-size: var(--fs-14); margin: 0; }
 .sv-err[hidden] { display: none; }
 .sv-warn { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4) var(--s-5); border-radius: var(--r-control); background: var(--st-run-bg); color: var(--st-run-fg); font-size: var(--fs-14); }
@@ -49,7 +46,6 @@
 .sv-item__tx p { margin: 0; color: var(--ink-2); font-size: var(--fs-14); }
 .sv-item .acts { flex: none; align-items: center; }
 .sv-item.is-off .sv-item__tx { opacity: .62; }
-.sv-where { color: var(--ink-3) !important; font-size: var(--fs-12) !important; }
 
 /* interruptor: trilho + texto (o estado é dito em palavras, não só pela posição) */
 .sv-sw { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-3) 0 var(--s-2); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-14); color: var(--ink-2); transition: background var(--dur-2) var(--ease-out); }
@@ -63,61 +59,12 @@
 .sv-sw__t { min-width: 6.2em; text-align: left; }
 .acts .sv-sw { padding: 0 var(--s-3) 0 var(--s-2); }
 
-/* papéis de uma ferramenta */
-.sv-papeis { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; font-size: var(--fs-12); }
-.sv-chip { display: inline-flex; align-items: center; gap: var(--s-1); height: 30px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink-3); font-size: var(--fs-12); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
-.sv-chip[aria-checked="true"] { background: var(--surface-3); color: var(--ink); }
-.sv-chip:hover:not(:disabled) { color: var(--ink); }
-.sv-chip:disabled { cursor: not-allowed; opacity: .6; }
-
-/* editor "onde usar" de uma skill */
-.sv-ed { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--r-control); background: var(--surface-2); }
-.sv-ed__b { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
-.sv-ed__b legend { font-size: var(--fs-14); font-weight: 500; padding: 0; }
-.sv-ed__b label { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-14); }
-.sv-ed__ag { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); padding-left: var(--s-5); }
-.sv-ed .acts button { background: var(--surface); }
-.sv-ed .acts .is-primary { background: var(--ink); }
-
-/* técnicas */
-.sv-scroll { position: relative; overflow-x: auto; scrollbar-width: thin; }   /* relative: o rótulo oculto (hz-sr, absoluto) da última coluna fica dentro da rolagem e não alarga a tela */
-/* tabela mais larga que o cartão: a borda direita esmaece enquanto há colunas para ver (some ao rolar até o fim; sem rolagem, nada muda) */
-@property --sv-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.sv-scroll { mask-image: linear-gradient(90deg, #000 calc(100% - var(--sv-fade)), transparent); animation: sv-fade linear both; animation-timeline: scroll(self inline); }
-@keyframes sv-fade { from { --sv-fade: 56px; } 85% { --sv-fade: 56px; } to { --sv-fade: 0px; } }
-.sv-tt th[scope="row"] { font-weight: 400; text-align: left; padding: var(--s-3) var(--s-3) var(--s-3) 0; }
-.sv-tt th[scope="row"] strong { font-weight: 500; }
-.sv-tt td { padding-right: var(--s-3); vertical-align: middle; }
-.sv-tt tr + tr th { background: linear-gradient(var(--surface-2), var(--surface-2)) top / 100% 1px no-repeat; }
-.sv-det td { padding: 0 0 var(--s-4); }
-.sv-met { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--r-control); background: var(--surface-2); }
-.sv-mt td, .sv-mt th { padding: var(--s-2) var(--s-3) var(--s-2) 0; }
-.sv-link { height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface-2); font-size: var(--fs-12); transition: background var(--dur-2) var(--ease-out); }
-.sv-link:hover { background: var(--surface-3); }
-
 .sv button:focus-visible, .sv input:focus-visible, .sv select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .sv *, .st-tabs * { transition: none !important; } }
 .sv .demo-note { margin: 0; }
 .sv .acts button { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
-.sv-tt { min-width: 720px; }
-.sv-tt thead th { padding: 0 var(--s-3) var(--s-2) 0; white-space: nowrap; }
-.sv-tt td { white-space: nowrap; }
-.sv-tt th[scope="row"] { max-width: 240px; white-space: normal; }
-.sv-tt th[scope="row"] small { overflow-wrap: anywhere; }   /* quebra nos hífens do id, não no meio de cada pedaço */
-.sv-item__tx .tag { justify-self: start; }
-.sv-tt th[scope="row"] { max-width: 260px; }
-.sv-tt .sv-sw__t { min-width: 0; }
 
-/* modelos das bancadas: dobrados, porque no chat simples não mudam nada */
-.sv-banc { gap: 0; }   /* fechado, o conteúdo escondido ainda valeria um espaço */
-.sv-banc > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); cursor: pointer; list-style: none; border-radius: var(--r-control); }
-.sv-banc > summary::-webkit-details-marker { display: none; }
-.sv-banc > summary svg { flex: none; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
-.sv-banc[open] > summary svg { transform: rotate(180deg); }
-.sv-banc > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.sv-banc > :not(summary) { margin-top: var(--s-4); }
-.sv-banc__g { display: grid; gap: var(--s-3); }
-.sv-banc__g h3 { font-size: var(--fs-16); }
+.sv-item__tx .tag { justify-self: start; }
 
 /* seletor de modelo com pesquisa (model-picker.js) */
 .mp { position: relative; min-width: 0; }   /* nome comprido corta com reticências, e não alarga o cartão */

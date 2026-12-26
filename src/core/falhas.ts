@@ -27,7 +27,7 @@ export interface Falha {
   causa: string;
   /** o que fazer para seguir */
   acao?: string;
-  /** agente que falhou (id na bancada) */
+  /** agente que falhou (id) */
   agente?: string;
   provedor?: string;
   status?: number;
@@ -102,7 +102,7 @@ export function explicarFalha(motivo: string): Falha {
     return { ...base, tipo: "orcamento", titulo: "Chegou ao limite do mês", causa, acao: "Aumente o limite mensal em Configurações." };
   }
 
-  // regras de parada do próprio Armes (src/core/guard.ts)
+  // regras de parada do próprio Armes (limites do agente)
   let m = /^limite de (\d+) iterações$/.exec(resto);
   if (m) return { ...base, tipo: "limite-chamadas", titulo: "Chegou ao limite de chamadas ao modelo", causa: `Esta execução já usou as ${m[1]} chamadas ao modelo permitidas e parou para não gastar além do combinado.`, acao: "Peça de novo para continuar de onde parou. O limite fica no bloco stop do armes.config.yaml." };
   m = /^orçamento de US\$ ([\d.,]+) esgotado$/.exec(resto);

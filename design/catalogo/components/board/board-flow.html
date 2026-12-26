@@ -156,7 +156,7 @@
     const kinds = ['architecture', 'flow', 'graph'], k = kinds[n++ % 3];
     AppData.addDiagram(proj, null, { title: { architecture: 'Arquitetura (teste)', flow: 'Fluxo (teste)', graph: 'Plano (teste)' }[k] + ' ' + n, kind: k });
   });
-  $('#t-open').addEventListener('click', () => { if (last) AppData.emit('open-diagram', { projectId: last.projectId, benchId: last.benchId, diagramId: last.diagram.id }); });
+  $('#t-open').addEventListener('click', () => { if (last) AppData.emit('open-diagram', { projectId: last.projectId, diagramId: last.diagram.id }); });
   $('#t-remount').addEventListener('click', () => { app.destroy(); mount(); });
   mount();
 })();

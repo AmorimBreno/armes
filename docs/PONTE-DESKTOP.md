@@ -34,7 +34,7 @@ O app de desktop (`desktop/`) sobe o núcleo do Armes (`src/server/main.ts`, doc
 
 ### 4. Empacotamento: `desktop/scripts/stage-core.mjs`, chamado por `scripts/pack.mjs`
 
-`npm run pack` (e portanto `npm run installer`) roda `npm run build:core` na raiz e copia para `dist/Armes-win32-x64/resources/core`: `dist/src/**` (sem `.map`/`.d.ts`), `package.json` (`"type": "module"`), `armes.config.yaml`, `workflows/`, `bancadas/`, `src/providers/pricing.yaml` (lido em tempo de execução a partir do ROOT) e as dependências de produção (entradas da `package-lock.json` da raiz sem `dev`, copiadas de `node_modules`, sem rede): 91 pacotes, ~78 MB. O `ROOT` do núcleo (`src/core/config.ts`, `dist/src/core/../../..`) cai em `resources/core`: conferido no `Armes.exe` (o núcleo carrega config, workflow e bancadas e não cria nada em `resources/core`).
+`npm run pack` (e portanto `npm run installer`) roda `npm run build:core` na raiz e copia para `dist/Armes-win32-x64/resources/core`: `dist/src/**` (sem `.map`/`.d.ts`), `package.json` (`"type": "module"`), `armes.config.yaml`, `agentes/`, `skills-ecc/`, `src/providers/pricing.yaml` (lido em tempo de execução a partir do ROOT) e as dependências de produção (entradas da `package-lock.json` da raiz sem `dev`, copiadas de `node_modules`, sem rede): 91 pacotes, ~78 MB. O `ROOT` do núcleo (`src/core/config.ts`, `dist/src/core/../../..`) cai em `resources/core`: conferido no `Armes.exe` (o núcleo carrega config e agentes e não cria nada em `resources/core`).
 
 ### 5. A página
 

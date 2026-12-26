@@ -21,7 +21,7 @@ Regras:
 
 - Commits na `main` local. **Push só com ok do dono.**
 - **Nenhuma chamada paga à API** (modelo real, medição) até o dono liberar uma verba.
-- Nunca gravar chaves ou segredos. A E7 (apagar o fluxo antigo) só com ok dele.
+- Nunca gravar chaves ou segredos.
 - Conferir com `npm run typecheck` e `node scripts/suite-paralela.mjs` (suíte inteira em cerca de 4 minutos; aceita nomes de
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
@@ -31,6 +31,11 @@ Regras:
 **Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
 marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
 catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
+
+**E7 feita em 26/12/2026:** o dono mandou apagar o fluxo de bancadas e os projetos de teste, sem esperar a medição. Todo projeto agora é o chat
+(Chefe e especialistas). O chat global usa o modelo do Chefe e não fala mais em bancadas. O roteador antigo ficou em `bench/commander/`.
+Os projetos de teste e o banco antigo foram movidos para `%APPDATA%\Armes\antes-de-zerar-20261226`; os gastos do mês continuam contando.
+Esse trabalho está em commit local, ainda não enviado ao GitHub.
 
 **Está tudo em commit**, sem agente rodando: as ondas 0 a 7, a revisão final e os consertos dela. Três agentes que não escreveram os consertos
 conferiram cada um: 27 de 29 itens do núcleo, 22 de 23 da tela e 9 de 10 da segurança. O que eles acharam a mais e consertaram está em `e3ad4f0`.
@@ -43,7 +48,6 @@ Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nu
 **Espera o dono:**
 
 - uma verba para a primeira medição com modelo real. Até aqui nenhum modelo real rodou nos níveis novos;
-- a E7 (apagar o fluxo antigo), só depois da medição;
 - `docker` e `gh`: hoje o chat recusa sem perguntar. Sugestão: pedir ok, como já faz com rede e instalação;
 - do Alto para cima, o que foi feito antes de uma pausa em que a pasta mudou não passa por revisão. O recibo diz isso. Sugestão: revisar.
 
@@ -87,7 +91,6 @@ abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gr
   1 pulado. Um falhou por tempo, com a máquina ocupada, e passou sozinho; o prazo dele foi aumentado. Para rodar sem atrapalhar os agentes:
   `git clone` da pasta para fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
-- O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
 - Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
   segurança ou licença: `shader-extract`, `web-shader-extractor`, os 50 DESIGN.md Pro, os componentes do React Bits e o
   AnyMachine (sem skill).

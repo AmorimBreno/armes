@@ -16,7 +16,7 @@ import { lerEspecialista, type Especialista } from "../src/conversa/especialista
 import { fraseDeAndamento } from "../src/conversa/eventos.js";
 import { TABELA_NIVEIS } from "../src/conversa/niveis.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import type { ModeloEEsforco, ModeloFaltando, NivelConversa, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
+import type { ModeloEEsforco, ModeloFaltando, Nivel, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { LimiteMensalError } from "../src/core/conta-mes.js";
 import { ROOT } from "../src/core/config.js";
@@ -47,7 +47,7 @@ const OUTRA = MUDANCA.replace("x = 1", "x = 2");
 type Msg = Parameters<HostConversa["mensagem"]>[0];
 interface Opcoes {
   roteiro: (agente: string, ctx: Context, n: number) => TurnResult | Promise<TurnResult>;
-  nivel?: () => NivelConversa;
+  nivel?: () => Nivel;
   testes?: string[];
   especialistas?: Especialista[];
   modo?: "default" | "autonomous";
@@ -96,7 +96,6 @@ function chat(o: Opcoes) {
     },
     especialistas: () => o.especialistas ?? [],
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async () => `s${++m.fotos}`,
     diff: async () => m.patch,
     comandosDeTeste: () => o.testes ?? [],
@@ -646,15 +645,15 @@ test("Parar logo depois de uma pergunta oferece Continuar, sem cartão pendente"
 // ---------------------------------------------------------------- nível, domínios e @
 
 test("nível: “Só nesta mensagem” não muda o projeto, e trocar no meio vale só para o próximo trabalho", async () => {
-  let projeto: NivelConversa = "equilibrada";
+  let projeto: Nivel = "medio";
   let c!: ReturnType<typeof chat>;
   c = chat({ nivel: () => projeto, roteiro: () => ((projeto = "medio"), turno("Oi.")) });
   await c.falar("um", { nivel: "baixo", soNesta: true });
   assert.deepEqual([c.t().nivel, c.t().soNesta], ["baixo", true]);
   assert.deepEqual([c.mensagens[0].nivel, c.mensagens[0].soNesta], ["baixo", true]);
-  projeto = "economica";
+  projeto = "baixo";
   await c.falar("dois");
-  assert.equal(c.t().nivel, "baixo", "nome antigo é traduzido; a troca no meio não mudou este");
+  assert.equal(c.t().nivel, "baixo", "a troca no meio não mudou este");
   await c.falar("três");
   assert.equal(c.t().nivel, "medio");
 });

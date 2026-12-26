@@ -13,12 +13,9 @@ Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190` e abra `http://12
 - **Três comandos que gravam passam por leitura:** `uniq - arquivo`, `sort --out=arquivo` e `sort "-o" arquivo`. A regra do
   projeto é não remendar o filtro forma por forma. Conferir: no Máximo, a conferência do que mudou ainda segura o cartão do
   plano se a pasta mudar.
-- **Fechar o app com uma bancada rodando registra "Você interrompeu a execução"**, sem a pessoa ter clicado. Conferir: fechar
-  e reabrir no meio de uma bancada e ler o chat.
 - **Provedor compatível com OpenAI, pago e sem preço na tabela, registra custo zero.** O limite do mês não vê esse gasto.
   Conferir antes de usar um perfil assim: o modelo precisa ter preço na tabela.
 - **Parar durante a espera entre tentativas perde o custo das tentativas que falharam** (`src/providers/chain.ts`, antigo).
-- **O fluxo antigo ainda escreve dólar com ponto** (`handoff.ts`, `guard.ts`, `graph/engine.ts`, `tecnicas/`).
 - **Comando que a pessoa negou e o Chefe resolveu por outro caminho** ainda deixa o trabalho como "Concluído em parte": o app só sabe que aquele
   comando não rodou.
 - **Arquivo que o projeto ignora (.gitignore), sobrescrito antes do ok do plano,** não aparece no cartão, que diz "Nada foi construído ainda".
@@ -53,7 +50,6 @@ Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190` e abra `http://12
   código. Conferir com teste que force os dois.
 - **Comandos que usam a rede por dentro não são vistos:** `make install`, `mvn install`, `gradlew build`, `cargo build`,
   script do projeto que abre conexão. (`psql` e outros clientes de banco perguntam quando o servidor não é desta máquina.) No modo autônomo passam sem perguntar. Conferir: rodar um deles no chat.
-- **Sem chave, responder cartão de menu, de plano ou de fase das bancadas antigas** ainda pode começar execução simulada.
 
 ## Telas e acessibilidade
 
@@ -107,7 +103,6 @@ O Alto e o Extra foram usados no navegador, em modo demo, em amostras de claro, 
 
 - Máximo em pasta onde a foto dos arquivos falha (o cartão avisa que não deu para conferir).
 - Área sensível com o conselho ligado (três leitores ao mesmo tempo).
-- Processos em segundo plano ao passar o projeto para bancadas (o teste só confere o servidor MCP).
 - Dois testes falham às vezes no Windows, por carga da máquina: `costuras.test.ts` ("diffSnapshot: dois ao mesmo tempo") e o
   teste 9 de `conversa-falhas.test.ts`. Sozinhos, passam.
 

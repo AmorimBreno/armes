@@ -20,7 +20,6 @@ import { compararTestes } from "../src/conversa/sinais.js";
 import type { CapacidadesDesktop, CapacidadesWeb, Contrato, McpDoChat, Nivel, ResultadoRevisao, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
-import { loadGraphFile } from "../src/core/graph/load.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import { ProjectManager } from "../src/projects/manager.js";
@@ -137,7 +136,6 @@ function chat(o: Opcoes = {}) {
     },
     especialistas: () => o.especialistas ?? so("revisor-codigo", "implementador", "explorador"),
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async () => String(fotos.push(fotografar(dir)) - 1),
     diff: async (id) => comparar(fotos[Number(id)], fotografar(dir)),
     comandosDeTeste: () => ["node teste.mjs"],
@@ -1031,12 +1029,11 @@ test("fechar o gerente com um trabalho andando: ele fica interrompido e nada gra
     cfg, projects, store,
     makeLlm: (c) => new Llm(c ?? cfg, "demo"),
     projectsDir: join(raiz, "projetos"),
-    bancadasDir: resolve(ROOT, "bancadas"),
+    eccDir: resolve(ROOT, "skills-ecc"),
     agentesDir: resolve(ROOT, "agentes"),
-    chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
     audit: new AuditLog(),
   });
-  const { id } = m.create({ name: "Loja", kind: "web", modo: "conversa", permissionMode: "autonomous" });
+  const { id } = m.create({ name: "Loja", kind: "web", permissionMode: "autonomous" });
   m.send(id, "[demo:sem-fim] veja a pasta");
   await ate(() => projects.conexao.prepare("SELECT 1 FROM conversa_trabalhos WHERE estado = 'rodando'").get(), "o trabalho rodando");
   await m.close();
@@ -1194,7 +1191,7 @@ test("Extra: o app fechado no meio da prova, do uso da tela ou da revisão: Cont
     const o: Opcoes = {
       desktop,
       mes,
-      roteiro: chefe([[combina(porComando(onde === "prova" ? "node lento.mjs" : "node teste.mjs"), naTela(), aMao())], [SOMA]], (a, _c, n, spec) => {
+      roteiro: chefe([[combina(porComando(onde === "prova" ? "node lento.mjs" : "node teste.mjs"), naTela(), aMao())], [SOMA]], (a, _c, n) => {
         if (a === onde && presa) {
           chegou = true;
           return new Promise((_ok, erro) => setTimeout(() => erro(new Error("abortado")), 300));

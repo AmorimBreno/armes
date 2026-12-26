@@ -1,10 +1,10 @@
-// T7: reproduz as estratégias do PR #6 usando a MESMA `runCascade` que o app usa (src/commander/cascade.ts),
+// T7: reproduz as estratégias do PR #6 usando a MESMA `runCascade` que o app usa (bench/commander/cascade.ts),
 // em vez da enumeração própria de analyze.mjs. Cada execução gravada vira uma tentativa reproduzida (replay).
 // Esperado: mesmos números de analyze.mjs (a diferença só pode vir de arredondamento).
 // uso: npx tsx bench/hard/analyze-cascade.ts
 import { readFileSync } from "node:fs";
-import { runCascade } from "../../src/commander/cascade.js";
-import type { Tier } from "../../src/commander/types.js";
+import { runCascade } from "../commander/cascade.js";
+import type { Tier } from "../commander/types.js";
 
 import { existsSync } from "node:fs";
 // verificador v2 (T8): resultado do fuzzer gerado (fuzz-eval.mjs) por execução; custo único de geração por tarefa

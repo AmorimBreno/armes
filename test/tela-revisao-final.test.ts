@@ -242,7 +242,7 @@ test("relógio do trabalho: recomeça quando você responde ao plano, e não num
 test("durante o trabalho: a frase de cima não contradiz a etapa, e a resposta sem texto não deixa um vão", () => {
   assert.deepEqual(["", "fazer", "entregar"].map(GlobalChat.escrevendo), Array(3).fill("Escrevendo a resposta"));
   assert.deepEqual(["entender", "planejar", "criticar", "conferir", "revisar"].map(GlobalChat.escrevendo), Array(5).fill("Trabalhando no pedido"));
-  assert.deepEqual([{ streaming: true, t: " " }, { streaming: true }, { streaming: true, t: "Oi" }, { t: "" }, { streaming: true, bench: "b" }].map(GlobalChat.vazia), [true, true, false, false, false]);
+  assert.deepEqual([{ streaming: true, t: " " }, { streaming: true }, { streaming: true, t: "Oi" }, { t: "" }].map(GlobalChat.vazia), [true, true, false, false]);
 });
 
 test("a nota que vira mensagem depois de desenhada sai da tela, e a ação seguinte não é pulada", () => {

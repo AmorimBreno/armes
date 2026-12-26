@@ -37,8 +37,7 @@ for (const f of files) {
   mkdirSync(dirname(to), { recursive: true });
   cpSync(f, to);
 }
-// O app não leva dados de exemplo: o projeto "Armes" (seed e imagens de referência) mora em tools/seed-armes/, fora do design,
-// e só entra num banco pelo importador opcional (npm run seed:armes). Nada de assets/ aqui.
+// O app não leva dados de exemplo.
 // Bibliotecas de terceiros carregadas sob demanda por JS (Prettier standalone, só no 1º "Formatar"): não aparecem no HTML, então copia a pasta vendor/ inteira.
 const VENDOR = join(SRC, "vendor");
 let vendorCount = 0;

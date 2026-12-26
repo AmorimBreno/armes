@@ -108,7 +108,7 @@
       <li>Foco: ao abrir vai para o campo de mensagem; ao fechar (botão, Esc ou <code>close()</code>) volta ao botão que abriu (<code>opts.trigger</code> ou o elemento que tinha o foco).</li>
       <li>Envio: Enter envia, Shift+Enter quebra linha; o campo cresce até 120 px. Enquanto a IA responde, enviar e as sugestões ficam desabilitados. A lista é <code>role="log"</code> e rola até o fim.</li>
       <li>Resposta: primeiro "Pensando" (blob pensando), depois o texto chega aos poucos (blob digitando). Sem esse movimento com <code>prefers-reduced-motion</code>.</li>
-      <li>Pedidos por palavra-chave: arquitetura, fluxo e plano/grafo apresentam um diagrama; resumo e andamento leem as bancadas do projeto; vibe/estilo faz uma pergunta com Confirmar, e a escolha vira decisão da bancada.</li>
+      <li>Pedidos por palavra-chave: arquitetura, fluxo e plano/grafo apresentam um diagrama; resumo e andamento dizem como a conversa está; vibe/estilo faz uma pergunta com Confirmar.</li>
       <li>Contexto: ao receber <code>board-selection</code> aparece o chip "N itens como contexto" (com remover); os ids vão com a próxima mensagem, que mostra o chip. Os ids de <code>getContext().selection</code> também entram.</li>
       <li>Projeto: segue <code>AppData.current</code> e <code>setProject(id)</code>; cada projeto guarda a sua conversa em <code>project.messages</code>.</li>
     </ul>
@@ -118,17 +118,17 @@
     <h2>O que dispara</h2>
     <dl class="fires">
       <dt>Enviar mensagem <span class="tag tag--prop">proposto</span></dt>
-      <dd><code>POST /api/message { text, projectId, benchId, refs: [ids] }</code>. A rota real aceita só <code>{ text }</code> e responde <code>202</code>; <code>projectId</code> e <code>refs</code> são propostas.</dd>
+      <dd><code>POST /api/message { text, projectId, refs: [ids] }</code>. A rota real aceita só <code>{ text }</code> e responde <code>202</code>; <code>projectId</code> e <code>refs</code> são propostas.</dd>
       <dt>Receber resposta <span class="tag tag--real">real</span></dt>
       <dd><code>GET /events</code>: <code>message</code> (mesmo <code>id</code> substitui) e <code>delta</code> (anexa texto). Aqui o texto é simulado no navegador.</dd>
       <dt>Apresentar diagrama <span class="tag tag--prop">proposto</span></dt>
-      <dd>A IA emite o JSON semântico do diagrama; vira <code>AppData.addDiagram(projectId, benchId, { title, kind })</code> e o evento <code>diagram</code> (aba na visão de chat, peça no whiteboard).</dd>
+      <dd>A IA emite o JSON semântico do diagrama; vira <code>AppData.addDiagram(projectId, { title, kind })</code> e o evento <code>diagram</code> (aba na visão de chat, peça no whiteboard).</dd>
       <dt>Ver diagrama <span class="tag tag--prop">proposto</span></dt>
-      <dd><code>AppData.emit('open-diagram', { projectId, benchId, diagramId })</code>: a visão de chat abre a aba; o whiteboard centraliza a peça.</dd>
+      <dd><code>AppData.emit('open-diagram', { projectId, diagramId })</code>: a visão de chat abre a aba; o whiteboard centraliza a peça.</dd>
       <dt>Itens do quadro como contexto <span class="tag tag--prop">proposto</span></dt>
       <dd>Escuta <code>board-selection { projectId, items: [{ id, title }] }</code> e envia os ids em <code>refs</code>.</dd>
       <dt>Responder pergunta (Confirmar) <span class="tag tag--prop">proposto</span></dt>
-      <dd><code>POST /api/answer { questionId, option }</code>; aqui grava a decisão em <code>bench.decisions</code>.</dd>
+      <dd><code>POST /api/answer { questionId, option }</code>.</dd>
       <dt>Nova conversa <span class="tag tag--real">real</span></dt>
       <dd><code>POST /api/new</code>; responde <code>409</code> se há execução em andamento (aqui o botão fica desabilitado nesse caso).</dd>
       <dt>Abrir/fechar, Esc, chip de contexto <span class="tag tag--prop">proposto</span></dt>
@@ -154,7 +154,7 @@
   AppData.setCurrent(AppData.projects[0].id);
 
   const tog = $("#tog");
-  const ctx = () => ({ projectId: AppData.current, benchId: null, selection: [] });
+  const ctx = () => ({ projectId: AppData.current, selection: [] });
   const dock = GlobalChat.mount($("#dock"), { mode: "docked", getContext: ctx });
   const flo = GlobalChat.mount($("#wb"), { mode: "floating", getContext: ctx, trigger: tog, onClose: () => tog.setAttribute("aria-expanded", "false") });
   tog.setAttribute("aria-controls", "wb");

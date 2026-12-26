@@ -12,10 +12,10 @@ Código:
 
 | Quem | Como apresenta | Onde o HTML fica |
 |---|---|---|
-| Agente principal de uma bancada (com permissão de gravar) | grava `artefatos/<id>/index.html` (CSS, JS e imagens podem ficar na mesma pasta) e chama a ferramenta `apresentar_artefato(caminho, titulo)` | pasta do projeto, `artefatos/<id>/` (o caminho `artefatos/**` entra nos `writePaths` do workflow da bancada) |
+| Especialista que grava | grava `artefatos/<id>/index.html` (CSS, JS e imagens podem ficar na mesma pasta) e chama a ferramenta `apresentar_artefato(caminho, titulo)` | pasta do projeto, `artefatos/<id>/` |
 | Chefe do projeto | escreve um bloco ` ```artefato Título ` com o HTML completo na resposta | o núcleo grava `artefatos/<id>/index.html` na pasta do projeto |
 | Chat global | o mesmo bloco | `<dados>/artefatos-globais/<id>/` (não toca pasta de projeto) |
-| Especialista `designer` do chat simples | grava `artefatos/<pasta>/<arquivo>.html` e cita o caminho; a página abre quando a pessoa clica nele | pasta do projeto (veja "Abrir pelo caminho") |
+| Especialista `designer` | grava `artefatos/<pasta>/<arquivo>.html` e cita o caminho; a página abre quando a pessoa clica nele | pasta do projeto (veja "Abrir pelo caminho") |
 
 O bloco aceita duas formas:
 - HTML cru, com o título na linha da cerca.
@@ -134,7 +134,7 @@ Também:
 
 ## Modo demo
 
-No chat do projeto, os pedidos com "dashboard", "painel", "tabela", "gráfico" ou "artefato" recebem um painel montado com as bancadas e o custo do projeto. No chat global, os mesmos pedidos recebem um painel com os projetos.
+No chat do projeto, os pedidos com "dashboard", "painel", "tabela", "gráfico" ou "artefato" recebem um painel montado com o custo do projeto. No chat global, os mesmos pedidos recebem um painel com os projetos.
 
 Se a mensagem já traz um bloco ` ```artefato `, o demo o apresenta como veio. É assim que o harness testa HTML arbitrário sem chave.
 

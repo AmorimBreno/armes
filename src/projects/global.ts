@@ -3,7 +3,6 @@ import { emDolares } from "../core/dinheiro.js";
 import type { Llm } from "../core/llm.js";
 import { LlmAbortError } from "../core/llm.js";
 import { PROJECT_SESSION_PREFIX, type Store } from "../core/store.js";
-import type { ExtraTool } from "../core/session.js";
 import type { ProjectMessage, ProjectStore } from "./store.js";
 
 /**
@@ -11,15 +10,14 @@ import type { ProjectMessage, ProjectStore } from "./store.js";
  * sempre disponível no app. Não é o orquestrador de nenhum projeto: cada projeto tem o seu chefe (src/projects/chefe.ts),
  * e o global conversa com os chefes para saber o estado dos projetos e responder dúvidas.
  *
- * - Ferramentas somente leitura: `listar_projetos`, `consultar_chefe(projeto, pergunta)` e `consultar_custos`.
+ * - Ferramentas somente leitura: `listar_projetos`, `listar_especialistas`, `consultar_chefe(projeto, pergunta)`,
+ *   `consultar_custos` e `o_que_espera_por_mim`.
  * - `repassar_ao_chefe(projeto, texto)` não age: mostra uma pergunta Confirmar/Cancelar; só a confirmação do usuário
  *   (POST /api/global/decision) entrega o texto ao chefe do projeto, como mensagem no chat dele.
- * - `propor_skill` / `propor_comando` / `propor_mcp`: só escopo global, sempre pendentes (o usuário aprova no cartão).
- * - Nunca escreve em pasta de projeto: não tem ferramentas de arquivo, não abre workflow, não cria sessão de projeto.
+ * - Nunca escreve em pasta de projeto: não tem ferramentas de arquivo.
  *
  * Mensagens e eventos ficam nas tabelas dos projetos com o id `$global` (sem linha em `projects`: não aparece na lista).
- * O custo real (modo live) vai para a sessão `projeto:$global:chat` do núcleo (o prefixo esconde da sessão principal da
- * UI antiga) e aparece em GET /api/usage como `global`. No modo demo nada chama modelo: a resposta sai do resumo de estado.
+ * O custo real (modo live) vai para a sessão `projeto:$global:chat` do núcleo e aparece em GET /api/usage como `global`. No modo demo nada chama modelo: a resposta sai do resumo de estado.
  */
 
 export const GLOBAL_ID = "$global";
@@ -27,16 +25,21 @@ export const GLOBAL_SESSION_ID = `${PROJECT_SESSION_PREFIX}${GLOBAL_ID}:chat`;
 const MAX_TEXT = 20_000;
 const MAX_ROUNDS = 4;
 
+/** Um cartão aberto num projeto ativo, esperando a pessoa. */
 export interface PendenciaGlobal {
   projetoId: string;
   projetoNome: string;
-  etapaCiclo: string;
-  tipo: "cartao" | "parada" | "suposicao_alto_custo" | "contrato";
-  bancada?: string;
   titulo: string;
   detalhe: string;
-  ref?: string;
+  /** id da mensagem com o cartão */
+  ref: string;
   ts: number;
+}
+
+export interface EspecialistaGlobal {
+  id: string;
+  nome: string;
+  quandoUsar: string;
 }
 
 /** O que o chat global precisa do gerente de projetos (só leitura, mais o repasse confirmado). */
@@ -44,23 +47,22 @@ export interface GlobalPorts {
   store: Store;
   projects: ProjectStore;
   now: () => number;
+  /** com o modelo do Chefe; lança se o usuário precisa escolher um */
   llm: () => Llm;
   /** projetos (inclui arquivados) com o resumo curto do cartão */
   cartao: () => CartaoProjeto[];
   /** CHEF-20: consulta determinística de tudo que espera pelo usuário em todos os projetos (0 chamadas LLM) */
-  pendencias?: () => PendenciaGlobal[];
+  pendencias: () => PendenciaGlobal[];
+  especialistas: () => EspecialistaGlobal[];
   /** resumo de estado do projeto (texto e campos), sem custo de modelo */
   resumo: (pid: string) => { texto: string; chefe: { nome: string }; projeto: { nome: string; arquivado: boolean } };
-  /** instruções do chefe + resumo, para perguntar ao chefe por um modelo (modo live) */
-  contextoDoChefe: (pid: string) => { nome: string; system: string; contexto: string };
-  usage: () => { total: number; nucleo: number; global: number; projects: { id: string; name: string; archived: boolean; total: number; parts: [string, number][] }[] };
+  /** nome do chefe, resumo e conversa recente, para perguntar por um modelo (modo live) */
+  contextoDoChefe: (pid: string) => { nome: string; contexto: string };
+  usage: () => { total: number; global: number; projects: { id: string; name: string; archived: boolean; total: number; parts: [string, number][] }[] };
   /** entrega o texto ao chefe do projeto (mensagem no chat dele); só chamado depois da confirmação */
   repassar: (pid: string, texto: string) => unknown;
   /** recusa (409) quando o limite do mês não deixa começar nada novo */
   checarMes?: () => void;
-  /** ferramentas `propor_*` de escopo global (ausente = núcleo sem propostas) */
-  propostas?: () => ExtraTool[];
-  decidirProposta?: (prid: string, answer: string, explicita: boolean) => unknown;
   erro: (msg: string, status?: number) => Error;
   /**
    * Artefatos HTML do chat global (src/projects/artefatos.ts; guardados em `<dados>/artefatos-globais`, nunca em pasta
@@ -75,12 +77,14 @@ export interface CartaoProjeto {
   status: string;
   arquivado: boolean;
   chefe: string;
-  bancadas: number;
-  rodando: number;
   pendencias: number;
   custo: number;
-  /** projeto de chat simples (modo conversa): o estado é o do chat, não o das bancadas */
-  conversa?: { ocupada: boolean; tarefas: number; feitas: number; especialistas: number };
+  ocupado: boolean;
+  tarefas: { total: number; feitas: number };
+  /** especialistas trabalhando agora */
+  especialistas: number;
+  /** o estado em uma linha, pronto para mostrar */
+  estado: string;
 }
 
 type GlobalEvent = Record<string, unknown> & { type: string; seq?: number };
@@ -100,20 +104,6 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd
 /** `texto` contém `palavra` inteira (sem letra ou número colado antes ou depois), já normalizados. */
 const temPalavra = (texto: string, palavra: string) =>
   !!palavra && new RegExp(`(^|[^a-z0-9])${palavra.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texto);
-const STATUS_TXT: Record<string, string> = { draft: "rascunho", running: "em andamento", waiting: "aguardando você", done: "concluído", archived: "arquivado" };
-const pendTxt = (n: number) => (n ? `; ${n} ${n === 1 ? "pendência" : "pendências"}` : "");
-/** Estado de um projeto em uma linha: chat simples pelo chat (ocupado ou parado, tarefas); bancadas pelas bancadas. */
-function linhaDeEstado(x: CartaoProjeto): string {
-  const c = x.conversa;
-  if (c) {
-    const tarefas = c.tarefas ? `; ${c.feitas} de ${c.tarefas} ${c.tarefas === 1 ? "tarefa feita" : "tarefas feitas"}` : "";
-    const esp = c.especialistas ? `; ${c.especialistas} ${c.especialistas === 1 ? "especialista trabalhando" : "especialistas trabalhando"}` : "";
-    return `${c.ocupada ? "o chefe está trabalhando agora" : x.pendencias ? "aguardando você" : "parado, esperando um pedido"}${tarefas}${esp}${pendTxt(x.pendencias)}`;
-  }
-  const benches = x.bancadas ? `; ${x.bancadas} ${x.bancadas === 1 ? "bancada" : "bancadas"}${x.rodando ? `, ${x.rodando} rodando` : ""}` : "";
-  return `${STATUS_TXT[x.status] ?? x.status}${benches}${pendTxt(x.pendencias)}`;
-}
-
 export class GlobalChat {
   private listeners = new Set<(e: GlobalEvent) => void>();
   private busy = false;
@@ -147,7 +137,7 @@ export class GlobalChat {
 
   /** CHEF-20: consulta determinística do que espera pelo usuário em todos os projetos (US$ 0, sem LLM). */
   pendencias(): PendenciaGlobal[] {
-    return this.p.pendencias?.() ?? [];
+    return this.p.pendencias();
   }
 
   private textoDasPendencias(): string {
@@ -159,10 +149,9 @@ export class GlobalChat {
     }
     const blocos: string[] = [`O que espera por você (${itens.length} ${itens.length === 1 ? "item" : "itens"}):`];
     for (const [nome, lista] of porProjeto) {
-      blocos.push(`\n**${nome}** (${lista[0].etapaCiclo}):`);
+      blocos.push(`\n**${nome}**:`);
       for (const it of lista) {
-        const onde = it.bancada ? `[${it.bancada}] ` : "";
-        blocos.push(`- ${onde}${it.titulo}${it.detalhe ? ` — ${clip(it.detalhe, 180)}` : ""}`);
+        blocos.push(`- ${it.titulo}${it.detalhe ? ` — ${clip(it.detalhe, 180)}` : ""}`);
       }
     }
     return blocos.join("\n");
@@ -170,7 +159,7 @@ export class GlobalChat {
 
   custo() {
     const s = this.p.store.getSession(GLOBAL_SESSION_ID);
-    return Math.round(((s?.chatUsd ?? 0) + (s?.runsUsd ?? 0)) * 1e6) / 1e6;
+    return Math.round((s?.chatUsd ?? 0) * 1e6) / 1e6;
   }
 
   subscribe(fn: (e: GlobalEvent) => void) {
@@ -192,7 +181,7 @@ export class GlobalChat {
     for (const l of this.listeners) l(out);
   }
 
-  /** Grava (ou atualiza) uma mensagem do chat global e avisa no SSE. Também usado pelos cartões de proposta. */
+  /** Grava (ou atualiza) uma mensagem do chat global e avisa no SSE. */
   salvar(m: ProjectMessage) {
     this.p.projects.saveMessage(GLOBAL_ID, m);
     this.emit({ type: "message", message: m });
@@ -239,11 +228,16 @@ export class GlobalChat {
   }
 
   ferramentas(): Ferramenta[] {
-    const list: Ferramenta[] = [
+    return [
       {
         nome: "listar_projetos",
-        descricao: "Lista os projetos com estado, bancadas, pendências e custo (somente leitura). Argumentos: {}.",
+        descricao: "Lista os projetos com estado, pendências e custo (somente leitura). Argumentos: {}.",
         run: async () => this.textoDaLista(),
+      },
+      {
+        nome: "listar_especialistas",
+        descricao: "Lista os especialistas que o chefe de qualquer projeto pode chamar, com o que cada um faz (somente leitura). Argumentos: {}.",
+        run: async () => this.textoDosEspecialistas(),
       },
       {
         nome: "consultar_chefe",
@@ -262,34 +256,29 @@ export class GlobalChat {
       },
       {
         nome: "o_que_espera_por_mim",
-        descricao: "Lista tudo o que espera por decisão ou revisão do usuário em todos os projetos ativos (cartões abertos, paradas, suposições de alto custo e contratos; somente leitura, zero LLM). Argumentos: {}.",
+        descricao: "Lista tudo o que espera por decisão ou revisão do usuário em todos os projetos ativos (cartões abertos; somente leitura, sem custo). Argumentos: {}.",
         run: async () => this.textoDasPendencias(),
       },
     ];
-    for (const t of this.p.propostas?.() ?? []) {
-      list.push({
-        nome: t.tool.name,
-        descricao: `${t.tool.description} Só escopo global. Argumentos: ${JSON.stringify((t.tool.parameters as { properties?: object }).properties ?? {})}.`,
-        run: async (a) => {
-          const r = await t.run(a, { agent: "Chat global", permissionMode: "plan", autorizar: async () => ({ ok: false, erro: "o chat global não executa nada", humano: false }) });
-          return typeof r === "string" ? r : r.text;
-        },
-      });
-    }
-    return list;
   }
 
   /** `comId`: o modelo precisa do id para chamar as ferramentas; a resposta do modo demo vai direto para a pessoa. */
   private textoDaLista(comId = true): string {
     const c = this.p.cartao().filter((x) => !x.arquivado);
     if (!c.length) return "Nenhum projeto ainda.";
-    return c.map((x) => `- ${comId ? `${x.nome} (${x.id})` : x.nome}: ${linhaDeEstado(x)}; ${emDolares(x.custo)}.`).join("\n");
+    return c.map((x) => `- ${comId ? `${x.nome} (${x.id})` : x.nome}: ${x.estado}; ${emDolares(x.custo)}.`).join("\n");
+  }
+
+  private textoDosEspecialistas(): string {
+    const e = this.p.especialistas();
+    if (!e.length) return "Nenhum especialista instalado.";
+    return `${e.length} especialistas, os mesmos em todos os projetos. O chefe chama quem a tarefa pede, e a pessoa pode chamar um pelo @ no chat do projeto:\n${e.map((x) => `- ${x.nome}: ${x.quandoUsar}`).join("\n")}`;
   }
 
   private textoDosCustos(): string {
     const u = this.p.usage();
     const linhas = u.projects.filter((x) => !x.archived || x.total > 0).map((x) => `- ${x.name}: ${emDolares(x.total)}`);
-    return [`Custo real total: ${emDolares(u.total)}.`, ...linhas, `- Chat global: ${emDolares(u.global)}`, ...(u.nucleo ? [`- Sessão principal (fora dos projetos): ${emDolares(u.nucleo)}`] : [])].join("\n");
+    return [`Custo real total: ${emDolares(u.total)}.`, ...linhas, `- Chat global: ${emDolares(u.global)}`].join("\n");
   }
 
   private async consultarChefe(ref: unknown, pergunta: string): Promise<string> {
@@ -307,13 +296,12 @@ export class GlobalChat {
         agent: `${ctx.nome} (consulta do chat global)`,
         role: "commander",
         tier: "medium",
-        system: `Você é ${ctx.nome}, respondendo a uma consulta somente leitura do chat global do Armes. Responda em português, de forma curta e direta, usando apenas o estado abaixo. Nunca emita bloco bancada nem abra tarefas.`,
+        system: `Você é ${ctx.nome}, respondendo a uma consulta somente leitura do chat global do Armes. Responda em português, de forma curta e direta, usando apenas o estado abaixo. Não prometa trabalho novo: aqui você só informa.`,
         prompt: `${ctx.contexto}\n\nPergunta do chat global: ${q}`,
         signal: this.abort?.signal,
       });
       this.pagar(out.usage.costUsd);
-      const limpo = out.text.replace(/```bancada[\s\S]*?```/g, "").trim();
-      return `${base}\n\nResposta do chefe: ${limpo || "(sem detalhes adicionais)"}`;
+      return `${base}\n\nResposta do chefe: ${out.text.trim() || "(sem detalhes adicionais)"}`;
     } catch (e) {
       if (e instanceof LlmAbortError) {
         this.pagar(e.partial.usage.costUsd);
@@ -383,7 +371,7 @@ export class GlobalChat {
     for (const fim = Date.now() + prazoMs; this.busy && Date.now() < fim; ) await new Promise((ok) => setTimeout(ok, 20));
   }
 
-  /** Resposta a uma pergunta do chat global: repasse (Confirmar/Cancelar) ou proposta (Aprovar/Recusar). */
+  /** Resposta a uma pergunta do chat global: repasse (Confirmar/Cancelar). */
   decide(body: { messageId?: unknown; answer?: unknown }) {
     const answer = typeof body.answer === "string" ? body.answer.trim() : "";
     if (!answer) throw this.p.erro("informe a resposta escolhida (answer)");
@@ -393,10 +381,6 @@ export class GlobalChat {
     if (!m?.ask) throw this.p.erro(body.messageId ? "pergunta não encontrada" : "não há pergunta aberta no chat global", body.messageId ? 404 : 409);
     if (m.ask.picked) throw this.p.erro("essa pergunta já foi respondida", 409);
     if (!m.ask.opts.includes(answer)) throw this.p.erro(`resposta fora das opções: ${m.ask.opts.join(", ")}`);
-    if (m.ask.kind === "proposal") {
-      if (!this.p.decidirProposta) throw this.p.erro("propostas indisponíveis neste núcleo", 409);
-      return this.p.decidirProposta(m.ask.ref ?? "", answer, !!body.messageId);
-    }
     if (m.ask.kind !== "relay" || !m.ask.relay) throw this.p.erro("pergunta desconhecida", 409);
     const { projeto, texto } = m.ask.relay;
     if (answer === "Confirmar") {
@@ -452,6 +436,9 @@ export class GlobalChat {
       const texto = text.replace(/^.*?(?:[:]\s*|\bque\s+)/i, "").trim() || text;
       out = await tools.get("repassar_ao_chefe")!.run({ projeto: r.id, texto });
       out = out.startsWith("ok:") ? "Preparei o repasse. Confirme na pergunta acima para eu entregar ao chefe do projeto." : out.replace(/^erro: /, "Não deu: ");
+    } else if (/especialista|bancada/.test(t)) {
+      const e = this.p.especialistas(); // só os nomes: o que cada um faz é longo demais para uma resposta pronta
+      out = `${/bancada/.test(t) ? "O Armes não tem mais bancadas: cada projeto tem um chefe, que faz o trabalho e chama especialistas. " : ""}São ${e.length} especialistas, os mesmos em todos os projetos: ${e.map((x) => x.nome).join(", ")}.`;
     } else if (/custo|gasto|quanto|pre[cç]o|dinheiro/.test(t)) {
       out = await tools.get("consultar_custos")!.run({});
     } else if (/espera por mim|pendencia|aguardando|precisa de mim/.test(t)) {
@@ -467,12 +454,12 @@ export class GlobalChat {
 
   private systemLive(tools: Ferramenta[]) {
     return [
-      "Você é o chat global do Armes. Fica fora dos projetos: não é o chefe de nenhum deles, não abre tarefas e nunca mexe em arquivos.",
-      "Cada projeto tem o seu chefe de projeto; você consulta os chefes para saber o estado dos projetos e responder dúvidas. Responda em português, curto e direto.",
+      "Você é o chat global do Armes. Fica fora dos projetos: não é o chefe de nenhum deles e nunca mexe em arquivos.",
+      `Como o Armes funciona: cada projeto tem um chefe, que conversa no chat do projeto, faz o trabalho e chama especialistas quando a tarefa pede. Há ${this.p.especialistas().length} especialistas, os mesmos em todos os projetos. Não existem mais bancadas: se perguntarem por elas, diga isso e explique o chefe e os especialistas.`,
+      "Você consulta os chefes para saber o estado dos projetos e responder dúvidas. Trabalho em um projeto se pede ao chefe dele: ofereça repassar. Responda em português, curto e direto.",
       "Ferramentas:",
       ...tools.map((f) => `- ${f.nome}: ${f.descricao}`),
       'Para usar uma ferramenta, responda SOMENTE com uma linha: FERRAMENTA: <nome> {"arg": "valor"}. Você recebe o resultado e continua. Repassar ao chefe exige a confirmação do usuário: depois de pedir, diga que está esperando a confirmação.',
-      "Quando o usuário quiser criar uma bancada (um posto de trabalho reutilizável, com agentes, etapas e onde podem gravar), faça perguntas curtas, uma ou duas por vez (o que ela faz, para que tipos de projeto, o que entrega, o que não pode mexer, como conferir o resultado) e, quando tiver o bastante, chame propor_bancada com um desenho no mesmo estilo das bancadas existentes (um agente principal, etapas curtas, gravarEm só no necessário). Nada entra na biblioteca sem o usuário aprovar o cartão.",
       ...(this.p.artefatos ? [this.p.artefatos.ajuda] : []),
     ].join("\n");
   }

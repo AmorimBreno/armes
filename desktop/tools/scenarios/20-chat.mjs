@@ -1,5 +1,5 @@
-// Chat global e visão de chat: abas (resumo, bancada, diagrama, arquivo), árvore de arquivos, conversa com a IA mockada
-// (resposta escrita aos poucos, pergunta com opções, diagrama), chat longo (220 mensagens) e chat flutuante no whiteboard
+// Chat global e visão de chat: abas (resumo, arquivo), árvore de arquivos, conversa com a IA em modo demo
+// (resposta escrita aos poucos, pergunta com opções), chat longo (220 mensagens) e chat flutuante no whiteboard
 // (abrir/fechar por botão e tecla C, abrir/fechar rápido, troca Chat ⇄ Whiteboard no meio de uma resposta).
 // Termina repetindo o ciclo inteiro para medir vazamento (heap, nós do DOM, timers, rAF, assinaturas do AppData).
 import { sleep } from "../harness.mjs";
@@ -13,25 +13,18 @@ async function say(app, text) {
 }
 const click = (app, sel) => app.page.click(sel);
 
-/** visão de chat: Resumo, cartão de etapa, bancada com as 5 sub-abas, árvore, arquivo, diagrama, fechar abas */
+/** visão de chat: Resumo, árvore, arquivo, fechar abas */
 async function tour(app) {
   const p = app.page;
-  await click(app, '.cv-step[data-s="1"]'); await sleep(350);
-  await p.keyboard.press("Escape"); await sleep(300);
-  await click(app, '.cv-bsec[data-b="nucleo"]'); await sleep(350);
-  await p.focus('[data-sub="plan"]');
-  for (let i = 0; i < 5; i++) { await p.keyboard.press("ArrowRight"); await sleep(160); }
-  await click(app, '[data-sub="files"]'); await sleep(200);
-  await click(app, '[data-file="src/server/server.ts"]'); await sleep(450);          // abre o arquivo e revela na árvore
+  await click(app, '[data-open="summary"]'); await sleep(400);
+  await click(app, '[data-open="tree"]'); await sleep(400);
+  await click(app, '[data-path="src"] > .cv-trow'); await sleep(250);
   for (const path of ["src/core", "src/agent", "src/core", "src/agent"]) { await click(app, `[data-path="${path}"] > .cv-trow`); await sleep(120); }  // abre/fecha pastas, inclusive rápido
   await sleep(300);
   await p.focus('[data-path="src"]');
   for (const k of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowDown", "ArrowLeft", "End", "Home"]) { await p.keyboard.press(k); await sleep(70); }
-  await click(app, '[data-tab="d:d-armes-camadas"]'); await sleep(900);                    // diagrama interativo
-  await click(app, '[data-tab="d:d-armes-fluxo-uso"]'); await sleep(700);
-  await p.focus('[data-tab="d:d-armes-fluxo-uso"]');
-  for (const k of ["ArrowLeft", "Home", "End", "ArrowRight"]) { await p.keyboard.press(k); await sleep(120); }
-  for (const id of ["d:d-armes-fluxo-uso", "d:d-armes-camadas", "b:nucleo"]) { const x = await p.$(`[data-close="${id}"]`); if (x) { await x.click(); await sleep(60); } }   // fecha várias seguidas
+  await click(app, '[data-path="src/server"] > .cv-trow'); await sleep(200);
+  await click(app, '[data-path="src/server/server.ts"] > .cv-trow'); await sleep(450);          // abre o arquivo numa aba
   const f = await p.$('[data-close="f:src/server/server.ts"]'); if (f) await f.click();
   await sleep(450);
   await click(app, '[data-tab="summary"]'); await sleep(250);
@@ -45,7 +38,7 @@ async function conversa(app) {
   if (await answer()) { await idle(app); await sleep(250); }
   await say(app, "Mostrar a arquitetura");
   await click(app, '[data-tab="summary"]'); await sleep(150);
-  await say(app, "arquitetura");                                                     // reutiliza e foca a aba existente
+  await say(app, "arquitetura");                                                     // o mesmo pedido de novo
   await say(app, "Mostrar o fluxo");
   await say(app, "plano de execução");
   await say(app, "Resumir o andamento");
@@ -105,7 +98,7 @@ export async function run(app) {
   const p = app.page;
   const segments = [], growth = [];
   await app.go("#/p/p-armes/chat"); await sleep(900);
-  segments.push(await app.measure("visão de chat: abas, bancada, árvore", () => tour(app)));
+  segments.push(await app.measure("visão de chat: abas e árvore", () => tour(app)));
   segments.push(await app.measure("chat global: conversa completa", () => conversa(app)));
   segments.push(await app.measure("chat com 220 mensagens", () => longo(app)));
   await app.go("#/p/p-armes/board"); await sleep(1500);   // o quadro monta fora da medição: aqui se mede só o chat flutuante

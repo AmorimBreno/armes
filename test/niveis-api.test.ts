@@ -16,7 +16,6 @@ import { NIVEIS_PRONTOS } from "../src/conversa/niveis.js";
 import { NIVEIS, type HostConversa, type Nivel, type TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioSqlite } from "../src/conversa/trabalho.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
-import { loadGraphFile } from "../src/core/graph/load.js";
 import { Llm, type AgentDriverSpec } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import type { ConversasDoProjeto } from "../src/projects/conversa-projeto.js";
@@ -53,7 +52,7 @@ async function servidor(t: TestContext, o: { raiz?: string; mode?: "demo" | null
   const raiz = o.raiz ?? pasta();
   const dbPath = join(raiz, "armes.db");
   const srv = await startServer({
-    port: 0, dbPath, project: join(raiz, "projeto"), projectsDir: join(raiz, "projetos"), dataDir: raiz, uiDir: join(raiz, "ui"),
+    port: 0, dbPath, projectsDir: join(raiz, "projetos"), dataDir: raiz,
     ...(o.mode === null ? {} : { mode: "demo" as const }),
   });
   let fechado = false;
@@ -63,8 +62,7 @@ async function servidor(t: TestContext, o: { raiz?: string; mode?: "demo" | null
     // quem ainda trabalha para antes: o banco fecha junto com o servidor
     const ids = srv.projects.list(true).map((p) => p.id);
     for (const id of ids) srv.projects.stop(id);
-    srv.session.stop();
-    await ate(() => !srv.session.isBusy && !srv.projects.list(true).some((p) => p.ocupado), "tudo parado");
+    await ate(() => !srv.projects.list(true).some((p) => p.ocupado), "tudo parado");
     await srv.close();
   };
   t.after(fechar);
@@ -75,7 +73,7 @@ async function servidor(t: TestContext, o: { raiz?: string; mode?: "demo" | null
     return { status: r.status, body: JSON.parse(texto), texto };
   };
   const criar = async (extra: object = {}) => {
-    const r = await call("POST", "/api/projects", { name: "Loja", kind: "web", modo: "conversa", permissionMode: "autonomous", ...extra });
+    const r = await call("POST", "/api/projects", { name: "Loja", kind: "web", permissionMode: "autonomous", ...extra });
     assert.equal(r.status, 201, r.texto);
     return { id: r.body.id as string, dir: join(raiz, "projetos", r.body.slug as string) };
   };
@@ -130,13 +128,12 @@ function gerente(o: { limite?: number; makeLlm?: () => Llm; snapshot?: ProjectMa
     store: new Store(":memory:"),
     makeLlm: (c) => o.makeLlm?.() ?? new Llm(c ?? cfg, "demo", { mes }),
     projectsDir: join(raiz, "projetos"),
-    bancadasDir: resolve(ROOT, "bancadas"),
+    eccDir: resolve(ROOT, "skills-ecc"),
     agentesDir: resolve(ROOT, "agentes"),
-    chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
     audit: new AuditLog(),
     ...(o.snapshot ? { snapshot: o.snapshot } : {}),
   });
-  const criar = (name: string, extra: object = {}) => m.create({ name, kind: "web", modo: "conversa", permissionMode: "autonomous", ...extra }).id;
+  const criar = (name: string, extra: object = {}) => m.create({ name, kind: "web", permissionMode: "autonomous", ...extra }).id;
   return { m, mes, projects, conta, criar };
 }
 
@@ -158,10 +155,15 @@ const BLOQUEADO = NIVEIS.find((n) => n !== "medio" && !NIVEIS_PRONTOS.includes(n
 
 test("banco antigo sem a coluna nivel abre: verificacao forte vira Alto, sem nada vira Médio, e nada é gravado", async (t) => {
   const a = await servidor(t);
-  const velho = await a.criar({ verificacao: "forte" });
+  const velho = await a.criar();
   const mudo = await a.criar();
   await a.fechar();
-  a.banco((db) => db.exec("ALTER TABLE projects DROP COLUMN nivel"));
+  a.banco((db) => {
+    const colunas = db.prepare("PRAGMA table_info(projects)").all().map((c) => c.name);
+    if (!colunas.includes("verificacao")) db.exec("ALTER TABLE projects ADD COLUMN verificacao TEXT");
+    db.prepare("UPDATE projects SET verificacao = 'forte' WHERE id = ?").run(velho.id);
+    db.exec("ALTER TABLE projects DROP COLUMN nivel");
+  });
   const b = await servidor(t, { raiz: a.raiz });
   const v = (await b.call("GET", `/api/projects/${velho.id}`)).body;
   assert.equal(v.nivel, "alto");
@@ -170,7 +172,7 @@ test("banco antigo sem a coluna nivel abre: verificacao forte vira Alto, sem nad
   assert.ok(v.especialistas.length > 3 && v.especialistas.every((e: any) => e.id && e.nome && e.papel && e.grupo && e.aPartirDe && typeof e.disponivel === "boolean"));
   assert.equal(v.usoMes.limiteUsd, 30);
   assert.equal((await b.call("GET", `/api/projects/${mudo.id}`)).body.nivel, "medio");
-  assert.equal(anfitriao(b.srv.projects, velho.id).nivel(), "forte", "as conferências de hoje continuam vendo o nome antigo");
+  assert.equal(anfitriao(b.srv.projects, velho.id).nivel(), "alto");
   assert.equal(anfitriao(b.srv.projects, mudo.id).nivel(), "medio");
   assert.deepEqual(b.banco((db) => db.prepare("SELECT DISTINCT nivel FROM projects").all().map((r) => r.nivel)), [null]);
 });
@@ -212,16 +214,6 @@ test("nível pela mensagem: grava no projeto; com soNesta, só acompanha a mensa
   assert.equal((await s.call("PATCH", `/api/projects/${p.id}/nivel`, { nivel: "medio" })).body.nivel, "medio");
   assert.equal((await s.call("POST", `/api/projects/${p.id}/messages`, { text: "c", nivel: PRONTO, soNesta: "sim" })).status, 400);
   assert.equal(await nivel(), "medio", "recusada, não grava o nível");
-});
-
-test("rota antiga de verificação grava os dois campos no chat simples e só o dela nas bancadas", async (t) => {
-  const s = await servidor(t);
-  const [chat, bancadas] = [await s.criar(), await s.criar({ modo: "bancadas" })];
-  for (const p of [chat, bancadas]) assert.equal((await s.call("PATCH", `/api/projects/${p.id}/verificacao`, { nivel: "economica" })).status, 200);
-  const linhas = s.banco((db) => db.prepare("SELECT id, nivel, verificacao FROM projects").all());
-  const de = (id: string) => { const r = linhas.find((l) => l.id === id)!; return [r.nivel, r.verificacao]; };
-  assert.deepEqual(de(chat.id), ["baixo", "economica"]);
-  assert.deepEqual(de(bancadas.id), [null, "economica"]);
 });
 
 // ---------------------------------------------------------------- o que chega à conversa
@@ -283,29 +275,25 @@ test("o Chefe sai com o modelo dele nos cinco níveis", async () => {
 
 // ---------------------------------------------------------------- limite do mês
 
-test("limite atingido: chat, bancada, chat global e cartão dão 409 com código, o cartão continua aberto, e subir o limite religa", async (t) => {
+test("limite atingido: chat, chat global e cartão dão 409 com código, o cartão continua aberto, e subir o limite religa", async (t) => {
   const s = await servidor(t);
-  const [p, b] = [await s.criar(), await s.criar({ modo: "bancadas", benches: ["api"] })];
+  const [p, b] = [await s.criar(), await s.criar()];
   const projetos = new ProjectStore(s.dbPath);
   t.after(() => projetos.close());
   const pergunta: ProjectMessage = { id: "q1", from: "ai", t: "A ou B?", ts: Date.now(), ask: { q: "A ou B?", opts: ["A", "B"], picked: null, kind: "question", ref: "q1", pending: true } };
   projetos.saveMessage(p.id, pergunta);
-  const menu = projetos.messages(b.id).find((m) => m.ask?.kind === "menu")!;
   const [noProjeto, noGlobal] = [await s.ouvir(`/api/projects/${p.id}/events`), await s.ouvir("/api/global/events")];
   s.gastar(30);
   for (const [url, corpo] of [
     [`/api/projects/${p.id}/messages`, { text: "oi" }],
     [`/api/projects/${b.id}/messages`, { text: "oi" }],
-    [`/api/projects/${b.id}/benches/api/start`, {}],
     ["/api/global/messages", { text: "oi" }],
     [`/api/projects/${p.id}/decision`, { messageId: "q1", answer: "A" }],
-    [`/api/projects/${b.id}/decision`, { messageId: menu.id, answer: menu.ask!.opts[0] }],
   ] as const) {
     const r = await s.call("POST", url, corpo);
     assert.deepEqual([r.status, r.body.codigo], [409, "limite-mensal"], `${url} ${r.texto}`);
   }
   assert.equal(projetos.getMessage(p.id, "q1")!.ask!.picked, null);
-  assert.equal(projetos.getMessage(b.id, menu.id)!.ask!.picked, null);
   assert.deepEqual((await s.call("GET", "/api/global")).body.messages, [], "a pergunta recusada não fica no chat global");
   const cheio = (await s.call("GET", "/api/usage/mes")).body;
   assert.deepEqual([cheio.atingido, cheio.gastoUsd, cheio.limiteUsd, cheio.simulado], [true, 30, 30, true]);
@@ -394,21 +382,20 @@ test("uso-mes: no máximo um por segundo, e o último valor sempre chega; fechad
   assert.equal(usos.length, antes);
 });
 
-test("gasto da sessão de um projeto entra na conta do mês com o projeto; o da sessão principal, sem", async (t) => {
+test("gasto de um projeto entra na conta do mês com o projeto", async (t) => {
   const s = await servidor(t);
-  const p = await s.criar({ modo: "bancadas" });
+  const p = await s.criar();
   assert.equal((await s.call("POST", `/api/projects/${p.id}/messages`, { text: "oi, como está o projeto?" })).status, 202);
-  assert.equal((await s.call("POST", "/api/message", { text: "oi" })).status, 202);
   const donos = await ate(() => {
     const ds = s.banco((db) => db.prepare("SELECT DISTINCT projeto, simulado FROM gastos_mes ORDER BY projeto").all());
-    return ds.length >= 2 && ds;
-  }, "os dois gastos");
-  assert.deepEqual(donos.map((d) => [d.projeto, d.simulado]), [[null, 1], [p.id, 1]]);
+    return ds.length >= 1 && ds;
+  }, "o gasto");
+  assert.deepEqual(donos.map((d) => [d.projeto, d.simulado]), [[p.id, 1]]);
 });
 
 test("semente: soma o mês desde o dia 1 em duas linhas, sem o modo demo", () => {
   const ms = new MetricStore(":memory:");
-  const base: Medicao = { run: "", ts: 0, origem: "chat", projeto: "p", modelo: "x", custo: 1, sucesso: true, turnos: 1, status: "done", tecnicas: [] };
+  const base: Medicao = { run: "", ts: 0, origem: "chat", projeto: "p", modelo: "x", custo: 1, sucesso: true, turnos: 1, status: "done" };
   const linhas: Partial<Medicao>[] = [
     { ts: 200, custo: 1, fonteCusto: "provider" }, { ts: 201, custo: 2, fonteCusto: "table" }, { ts: 202, custo: 4, fonteCusto: "catalog" },
     { ts: 203, custo: 8 }, { ts: 204, custo: 16, fonteCusto: "demo" }, { ts: 99, custo: 32, fonteCusto: "provider" },
@@ -603,57 +590,6 @@ test("núcleo com níveis se anuncia em /api/versao", async (t) => {
 
 // ---------------------------------------------------------------- respostas de cartão que começam gasto
 
-/** Gerente com um projeto em bancadas, e a conta que o teste enche quando quiser. */
-function emBancadas(extra: object) {
-  const g = gerente({ limite: 10 });
-  const pid = g.criar("Loja", { modo: "bancadas", ...extra });
-  const responder = (messageId: string, answer: string, texto?: string) => g.m.decide(pid, { messageId, answer, ...(texto ? { texto } : {}) });
-  const aberto = (id: string) => g.projects.getMessage(pid, id)!.ask!.picked === null;
-  const encher = () => g.mes.registrar({ usd: 10, agente: "teste", modelo: "x" });
-  return { ...g, pid, responder, aberto, encher };
-}
-
-test("plano esperando aprovação e mês no limite: aprovar e refazer dão 409 e o cartão continua aberto; subindo o limite, aprova", async () => {
-  const g = emBancadas({ benches: ["api"], permissionMode: "default" });
-  g.m.send(g.pid, "Implemente a página inicial do projeto");
-  const card = await ate(() => g.projects.messages(g.pid).find((x) => x.ask?.kind === "approval" && !x.ask.picked), "cartão do plano");
-  g.encher();
-  const recusa = { status: 409, codigo: "limite-mensal" };
-  assert.throws(() => g.responder(card.id, "Aprovar"), recusa);
-  assert.throws(() => g.responder(card.id, "Pedir ajuste", "troque o título"), recusa);
-  assert.ok(g.aberto(card.id));
-  g.conta.limite = 100;
-  g.responder(card.id, "Aprovar");
-  assert.ok(!g.aberto(card.id));
-  // a aprovação começou a execução: parada aqui para o pedido de permissão dela não segurar o processo
-  g.m.stop(g.pid);
-  await g.m.close();
-});
-
-test("fase de bancada e mês no limite: só a aprovação que encerra passa, também com fases puladas", async () => {
-  const g = emBancadas({ benches: ["front-end"] });
-  const linha = g.projects.benches(g.pid).find((x) => x.id === "front-end")!;
-  const puladas = ["referencias", "design-system", "animacoes", "fluxo", "resumo"];
-  const cartao = (id: string, fase: string, aprovadas: string[]) => {
-    linha.fase = { atual: fase, aprovadas: [...aprovadas], puladas: [...puladas], tarefas: [] };
-    linha.state = "waiting";
-    g.projects.saveBench(g.pid, 0, linha);
-    g.projects.saveMessage(g.pid, { id, from: "ai", t: "Aprovar?", ts: 1, bench: "front-end", ask: { q: "Aprovar?", opts: ["Aprovar e seguir", "Pedir ajuste"], picked: null, kind: "phase", bench: "front-end", fase, ref: id, pending: true } });
-    return id;
-  };
-  g.encher();
-  const recusa = { status: 409, codigo: "limite-mensal" };
-  const meio = cartao("f1", "layout", []);
-  assert.throws(() => g.responder(meio, "Aprovar e seguir"), recusa, "aprovar começa a fase seguinte");
-  assert.ok(g.aberto(meio));
-  const fim = cartao("f2", "detalhes", ["layout", "elementos", "animacoes-ui"]);
-  assert.throws(() => g.responder(fim, "Pedir ajuste"), recusa);
-  assert.ok(g.aberto(fim));
-  g.responder(fim, "Aprovar e seguir");
-  assert.ok(!g.aberto(fim));
-  await g.m.close();
-});
-
 test("sem chave, responder cartão que começa execução dá 409 e nada é simulado; Parar continua valendo", async (t) => {
   const salvas = CHAVES.map((k) => [k, process.env[k]] as const);
   for (const k of CHAVES) delete process.env[k];
@@ -677,35 +613,9 @@ test("sem chave, responder cartão que começa execução dá 409 e nada é simu
   assert.equal((await decidir("c1", "Parar")).status, 200);
 });
 
-test("restaurar uma foto espera a conversa fechar antes de mexer na pasta", async (t) => {
-  const passos: string[] = [];
-  const snapshot = {
-    create: async () => { passos.push("foto"); return { ok: true as const, id: "antes", label: "antes" }; },
-    restore: async () => { passos.push("restaura"); return { ok: true as const }; },
-    sameTree: async () => true,
-  };
-  const g = gerente({ snapshot: snapshot as unknown as ProjectManagerOptions["snapshot"] });
-  const pid = g.criar("Loja", { modo: "bancadas", benches: ["api"] });
-  const linha = g.projects.benches(pid).find((x) => x.id === "api")!;
-  linha.snapshots = [{ id: "s1", label: "v1", at: 1 }];
-  g.projects.saveBench(pid, 0, linha);
-  anfitriao(g.m, pid);
-  let soltar = () => {};
-  const fechar = t.mock.method(Conversa.prototype, "fechar", () => new Promise<void>((ok) => (soltar = ok)));
-  const fim = g.m.restoreBench(pid, "api", "s1");
-  await ate(() => fechar.mock.callCount() === 1, "fechar");
-  await pausa(50);
-  assert.deepEqual(passos, []);
-  soltar();
-  await fim;
-  assert.deepEqual(passos, ["foto", "restaura"]);
-  fechar.mock.restore();
-  await g.m.close();
-});
-
 test("subida num banco sem a conta do mês: o gasto já medido no mês entra nela, sem o do modo demo", async (t) => {
   const a = await servidor(t);
-  const medir = (run: string, custo: number, fonteCusto: Medicao["fonteCusto"]) => a.srv.ajustes.metricas.registrar({ run, ts: Date.now(), origem: "chat", projeto: "p", modelo: "x", custo, fonteCusto, sucesso: true, turnos: 1, status: "done", tecnicas: [] });
+  const medir = (run: string, custo: number, fonteCusto: Medicao["fonteCusto"]) => a.srv.ajustes.metricas.registrar({ run, ts: Date.now(), origem: "chat", projeto: "p", modelo: "x", custo, fonteCusto, sucesso: true, turnos: 1, status: "done" });
   medir("r1", 3, "provider");
   medir("r2", 5, "demo");
   await a.fechar();

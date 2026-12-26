@@ -14,7 +14,7 @@ import { Conversa, type HostConversa } from "../src/conversa/conversa.js";
 import { roteiroEspecialista } from "../src/conversa/demo.js";
 import { lerEspecialista, type Especialista } from "../src/conversa/especialistas.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import { novoCtx, type CapacidadesDesktop, type NivelConversa, type TrabalhoSalvo } from "../src/conversa/tipos.js";
+import { novoCtx, type CapacidadesDesktop, type Nivel, type TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
 import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
@@ -62,7 +62,7 @@ type Msg = Parameters<HostConversa["mensagem"]>[0];
 interface Opcoes {
   roteiro: (agente: string, ctx: Context, n: number) => TurnResult | Promise<TurnResult>;
   modo?: "default" | "acceptEdits" | "plan" | "autonomous";
-  nivel?: () => NivelConversa;
+  nivel?: () => Nivel;
   /** nomes dos testes que falham no começo; o "teste" lê esta lista em falhas.txt */
   falhas?: string[];
   testes?: string[];
@@ -127,7 +127,6 @@ process.exit(falhas.length ? 1 : 0);
     }),
     especialistas: () => o.especialistas ?? [],
     skills: () => ({ indice: () => [], carregar: () => "" }),
-    mcp: () => [],
     snapshot: async (rotulo) => {
       if (!o.comGit) return String(fotos.push(fotografar(dir)) - 1);
       const s = await createSnapshot(dir, rotulo);
@@ -425,10 +424,10 @@ test("quem decide a revisão é o nível do trabalho, e não o do projeto", asyn
     chamados.push(a);
     return a === "revisor-codigo" ? turno([fauxToolCall("entregar", { estado: "parcial", resumo: "nenhum defeito", nao_conferido: ["tudo"] })]) : simples(a, x, n);
   };
-  const c = chat({ nivel: () => "forte", especialistas: [especialista("revisor-codigo")], roteiro });
+  const c = chat({ nivel: () => "alto", especialistas: [especialista("revisor-codigo")], roteiro });
   await c.falar("faça o x", { nivel: "baixo", soNesta: true });
   assert.ok(!chamados.includes("revisor-codigo"));
-  const d = chat({ nivel: () => "economica", especialistas: [especialista("revisor-codigo")], roteiro });
+  const d = chat({ nivel: () => "baixo", especialistas: [especialista("revisor-codigo")], roteiro });
   await d.falar("faça o x", { nivel: "alto", soNesta: true });
   assert.ok(chamados.includes("revisor-codigo"));
 });

@@ -1,19 +1,17 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, normalize, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { AuditLog } from "../agent/permissions.js";
 import { desktopDoAmbiente } from "../conversa/ferramentas/desktop.js";
 import { encerrarOrfaos } from "../conversa/ferramentas/processos.js";
 import { Ajustes, AjustesError } from "../ajustes/index.js";
-import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
+import { loadConfig, ROOT } from "../core/config.js";
 import { estimarTurno } from "../core/conta-mes.js";
-import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
 import type { ArmesConfig } from "../core/types.js";
 import { LimiteMensal } from "../tecnicas/limite-mensal.js";
 import type { MetricStore } from "../tecnicas/metricas.js";
-import { Session } from "../core/session.js";
 import { Store } from "../core/store.js";
 import { abrirOuRecuperarBanco } from "../core/banco.js";
 import { PROTOCOL_VERSION } from "../core/types.js";
@@ -21,39 +19,22 @@ import { ProjectFileError } from "../projects/files.js";
 import { REFERENCIA_BODY_LIMIT } from "../projects/imagens.js";
 import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manager.js";
 import { ProjectStore } from "../projects/store.js";
-import { bancadasApi } from "./bancadas-api.js";
 import { artefatosApi } from "./artefatos-api.js";
 import { ambienteDoApp } from "../agent/segredos.js";
 import { gitApi } from "./git-api.js";
 import { conversaApi } from "./conversa-api.js";
 import { consultarSaldoOpenRouter, type SaldoOpenRouter } from "../providers/saldo-openrouter.js";
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-};
-
 export interface ServerOptions {
   port?: number;
   dbPath?: string;
   mode?: "demo" | "live";
-  uiDir?: string;
-  /** pasta do projeto dos agentes com ferramentas (padrão: ARMES_PROJECT, `project` da config ou .armes/projeto) */
-  project?: string;
-  /** workflow (caminho relativo à raiz do Armes) no lugar do da config */
-  workflow?: string;
   /** espera pela resposta a um pedido de permissão antes de negar (ms) */
   askTimeoutMs?: number;
   /** pasta das pastas dos projetos (padrão: ARMES_PROJECTS_DIR ou .armes/projetos) */
   projectsDir?: string;
-  /** biblioteca de bancadas (padrão: ARMES_BANCADAS_DIR ou bancadas/) */
-  bancadasDir?: string;
-  /** workflow do chat dos projetos (padrão: ARMES_PROJECT_WORKFLOW ou workflows/plan-and-build.yaml) */
-  projectWorkflow?: string;
+  /** skills do ECC (padrão: ARMES_ECC_DIR ou skills-ecc/ do repositório) */
+  eccDir?: string;
   /** chave do OpenRouter (padrão: ARMES_OPENROUTER_KEY). Fica só na memória do processo e nunca é registrada. */
   openrouterKey?: string;
   /** fetch da consulta de saldo do OpenRouter (testes) */
@@ -61,24 +42,23 @@ export interface ServerOptions {
   /** fetch da busca na web do chat (testes) */
   buscaFetch?: typeof fetch;
   /**
-   * Token local (padrão: ARMES_CORE_TOKEN). Definido: toda rota `/api/*` (menos `GET /api/health`) e o `/events` exigem
+   * Token local (padrão: ARMES_CORE_TOKEN). Definido: toda rota `/api/*` (menos `GET /api/health`) exige
    * o cabeçalho `x-armes-token` ou `?token=`; sem ele, 401. Indefinido: sem exigência (comportamento antigo).
    */
   coreToken?: string;
   /**
    * Pasta de dados do usuário (padrão: ARMES_DATA_DIR ou a pasta do banco): `config.json` (Configurações) e
-   * `tecnicas/` (técnicas do usuário). No app de desktop é o userData (a pasta do armes.db).
+   * `agentes/` (especialistas e skills do usuário). No app de desktop é o userData (a pasta do armes.db).
    */
   dataDir?: string;
   /** especialistas do chat simples (padrão: ARMES_AGENTES_DIR ou agentes/ do repositório) */
   agentesDir?: string;
-  /** modo dos projetos novos quando o pedido não diz (padrão: ARMES_MODO_PADRAO ou bancadas) */
-  modoPadrao?: "conversa" | "bancadas";
 }
 
 export interface RunningServer {
   server: Server;
-  session: Session;
+  /** "demo" = respostas simuladas; muda quando a chave chega ou sai */
+  readonly mode: "demo" | "live";
   projects: ProjectManager;
   ajustes: Ajustes;
   /** a conta do mês, para os testes chegarem ao limite sem roteiro */
@@ -123,12 +103,6 @@ export function providerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out;
 }
 
-/** Sessão sem o caminho absoluto da pasta do projeto (`project` vira só o nome da pasta). */
-const hidePath = <T extends { project?: string }>(s: T): Omit<T, "project"> & { projectName?: string } => {
-  const { project, ...rest } = s;
-  return { ...rest, ...(project ? { projectName: basename(project) } : {}) };
-};
-
 /** Corpo JSON: o tipo de mídia (antes do `;`) precisa ser exatamente application/json (`application/jsonXX` não vale). */
 export const isJsonType = (ct: unknown) => String(ct ?? "").split(";")[0].trim().toLowerCase() === "application/json";
 
@@ -155,8 +129,6 @@ export function gastoAnterior(metricas: MetricStore, desde: number): { usd: numb
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const cfg = loadConfig();
-  if (opts.workflow) cfg.workflow = opts.workflow;
-  const wf = loadWorkflow(cfg);
   const mode = opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined);
   const doApp = ambienteDoApp();
   const coreToken = (opts.coreToken ?? doApp.ARMES_CORE_TOKEN ?? "").trim() || undefined;
@@ -181,11 +153,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const aviso = abrirOuRecuperarBanco(dbPath);
   if (aviso) avisos.push(aviso);
 
-  // configurações do usuário (modelos, ferramentas, skills, técnicas) e medições das execuções
+  // configurações do usuário (modelos, limites, skills) e medições das execuções
   const dataDir = resolve(opts.dataDir ?? process.env.ARMES_DATA_DIR ?? (dbPath === ":memory:" ? resolve(ROOT, ".armes") : dirname(dbPath)));
-  const ajustes = new Ajustes({ cfg, dataDir, dbPath, repoTecnicasDir: resolve(ROOT, "tecnicas"), eccDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas"), "ecc") });
+  const agentesDir = resolve(opts.agentesDir ?? process.env.ARMES_AGENTES_DIR ?? resolve(ROOT, "agentes"));
+  const eccDir = resolve(opts.eccDir ?? process.env.ARMES_ECC_DIR ?? resolve(ROOT, "skills-ecc"));
+  const ajustes = new Ajustes({ cfg, dataDir, dbPath, skillsDoApp: [{ dir: resolve(agentesDir, "skills"), origem: "armes" }, { dir: resolve(eccDir, "skills"), origem: "ecc" }] });
 
-  // projetos: tabelas próprias no mesmo arquivo SQLite; uma Session do núcleo por projeto e por bancada
+  // projetos: tabelas próprias no mesmo arquivo SQLite
   const projectStore = new ProjectStore(dbPath);
   // servidores e comandos que a última abertura deixou vivos porque caiu
   await encerrarOrfaos(projectStore.conexao);
@@ -213,10 +187,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const store = new Store(dbPath);
   // auditoria das ferramentas no mesmo arquivo SQLite (tabela tool_calls)
   const audit = new AuditLog(dbPath);
-  const session = new Session(cfg, wf, llm, store, { audit, project: opts.project, askTimeoutMs: opts.askTimeoutMs });
-  session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
-  const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
-
   const desktop = desktopDoAmbiente(doApp);
   const projects = new ProjectManager({
     cfg,
@@ -229,17 +199,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     // no demo não há busca: ela é uma chamada paga
     busca: { chave: () => (llmMode === "demo" ? undefined : (apiKey ?? baseEnv.OPENROUTER_API_KEY)), ...(opts.buscaFetch ? { fetch: opts.buscaFetch } : {}) },
     projectsDir: resolve(opts.projectsDir ?? process.env.ARMES_PROJECTS_DIR ?? resolve(ROOT, ".armes/projetos")),
-    bancadasDir: resolve(opts.bancadasDir ?? process.env.ARMES_BANCADAS_DIR ?? resolve(ROOT, "bancadas")),
-    // chat do projeto: workflow com ferramentas (Planner lê a pasta, aprovação, Implementer grava)
-    userBancadasDir: resolve(dataDir, "bancadas"),
-    agentesDir: resolve(opts.agentesDir ?? process.env.ARMES_AGENTES_DIR ?? resolve(ROOT, "agentes")),
+    agentesDir,
+    eccDir,
     userAgentesDir: resolve(dataDir, "agentes"),
-    ...((opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) === "conversa" || (opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) === "bancadas"
-      ? { modoPadrao: (opts.modoPadrao ?? process.env.ARMES_MODO_PADRAO) as "conversa" | "bancadas" }
-      : {}),
-    propostasFile: resolve(dataDir, "propostas.json"),
     artefatosGlobaisDir: resolve(dataDir, "artefatos-globais"),
-    chatWorkflow: loadGraphFile(resolve(ROOT, opts.projectWorkflow ?? process.env.ARMES_PROJECT_WORKFLOW ?? "workflows/plan-and-build.yaml")),
     audit,
     ...(opts.askTimeoutMs !== undefined ? { askTimeoutMs: opts.askTimeoutMs } : {}),
   });
@@ -284,10 +247,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     });
   };
 
-  /** Rotas novas (projetos, bancadas, uso, saúde, versão, chave, git). Devolve false se a rota não é delas. */
+  /** Todas as rotas de `/api`. Devolve false se a rota não é daqui. */
   async function projectApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const p = url.pathname;
-    if (!/^\/api\/(projects|bancadas|usage|saldo|health|versao|config|settings|tecnicas|global)(\/|$)/.test(p)) return false;
+    if (!/^\/api\/(projects|usage|saldo|health|versao|config|settings|global)(\/|$)/.test(p)) return false;
     const method = req.method ?? "GET";
     const body = async () => {
       if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
@@ -303,34 +266,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       return true;
     }
     if (p === "/api/versao") {
-      // CHEF-23: contrato de versão e protocolo para a UI conferir compatibilidade
+      // contrato de versão e protocolo para a UI conferir compatibilidade
       only("GET");
       json(res, 200, {
         ok: true,
         protocol: PROTOCOL_VERSION,
         versao: "0.1.0",
-        recursos: [
-          "produto",
-          "multiplataforma",
-          "verificacao",
-          "decisoes",
-          "handoffs",
-          "custos",
-          "retrabalho",
-          "git",
-          "ciclo",
-          "contratos",
-          "entrega",
-          "pendencias",
-          "abrir-pasta",
-          "reconhecimento",
-          "observacoes",
-          "mapa",
-          "licoes",
-          "stocktake",
-          "niveis",
-          "artefato-arquivo",
-        ],
+        recursos: ["multiplataforma", "custos", "git", "pendencias", "abrir-pasta", "reconhecimento", "niveis", "artefato-arquivo"],
       });
       return true;
     }
@@ -344,7 +286,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         try {
           const plain = novoLlm();
           llmMode = plain.mode;
-          session.setLlm(plain);
           mes.limiteMudou(); // a tela passa da conta real para a simulada, ou de volta, sem esperar o próximo gasto
           json(res, 200, { ok: true, mode: llmMode, hasKey: hasKey() });
         } catch (e) {
@@ -364,27 +305,18 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
       apiKey = key;
       llmMode = next.mode;
-      // a sessão principal (UI antiga) também passa a usar a chave: já, se livre; senão quando o trabalho atual terminar
-      session.setLlm(next);
       projects.setLlmFactory((c) => novoLlm(c));
       mes.limiteMudou();
       json(res, 200, { ok: true, mode: llmMode, hasKey: true });
       return true;
     }
-    if (/^\/api\/(settings|tecnicas)(\/|$)/.test(p)) {
+    if (/^\/api\/settings(\/|$)/.test(p)) {
       await settingsApi(res, method, p, body, only);
       return true;
     }
-    if (method === "POST" && /^\/api\/projects\/[^/]+\/benches\/[^/]+\/testar$/.test(p)) exigeModelo();
-    if (await bancadasApi({ method, p, res, projects, body, json })) return true;
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (await gitApi({ method, p, url, res, projects, body, json })) return true;
     if (await conversaApi({ method, p, url, res, projects, body, exigeModelo, json })) return true;
-    if (p === "/api/bancadas") {
-      only("GET");
-      json(res, 200, projects.library());
-      return true;
-    }
     if (p === "/api/global" || p.startsWith("/api/global/")) {
       // chat global (fora dos projetos): consulta os chefes; nunca escreve em pasta de projeto (docs/API.md)
       const g = projects.global;
@@ -402,7 +334,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         only("POST");
         json(res, 200, g.stop());
       } else if (p === "/api/global/pendencias") {
-        // CHEF-20: consulta determinística de tudo que espera pelo usuário em todos os projetos (0 LLM)
+        // tudo que espera pelo usuário em todos os projetos, sem modelo
         only("GET");
         json(res, 200, { ok: true, pendencias: g.pendencias() });
       } else if (p === "/api/global/events") {
@@ -438,32 +370,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       return true;
     }
     if (p === "/api/projects/open-folder") {
-      // CHEF-22 + DESC-15: abre pasta existente em modo somente leitura sem criar README nem tocar em .git
+      // abre pasta existente em modo somente leitura sem criar README nem tocar em .git
       only("POST");
       json(res, 201, await projects.openFolder(await body()));
       return true;
     }
-    const decMatch = p.match(/^\/api\/projects\/([^/]+)\/decisoes\/([^/]+)$/);
-    if (decMatch) {
-      only("PATCH");
-      let pidDec: string;
-      let did: string;
-      try {
-        pidDec = decodeURIComponent(decMatch[1]);
-        did = decodeURIComponent(decMatch[2]);
-      } catch {
-        throw new HttpError(400, "id inválido");
-      }
-      json(res, 200, projects.atualizarDecisao(pidDec, did, await body()));
-      return true;
-    }
-    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|verificacao|autonomia|custos|retrabalho|decisoes|handoffs|ciclo|contratos|integracao|revisao-final|entrega|confiar|reconhecimento|observacoes|mapa|benches|benches\/([^/]+)(?:\/(start|restore|reativar))?))?$/);
+    const m = p.match(/^\/api\/projects\/([^/]+)(?:\/(tree|file|asset|board|messages|decision|stop|events|resumo|excluir|plataformas|custos|confiar|reconhecimento))?$/);
     if (!m) throw new HttpError(404, "rota não encontrada");
     let id: string;
-    let bid: string | undefined;
     try {
       id = decodeURIComponent(m[1]);
-      bid = m[3] !== undefined ? decodeURIComponent(m[3]) : undefined;
     } catch {
       throw new HttpError(400, "id inválido");
     }
@@ -491,7 +407,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         // imagem da pasta do projeto (o quadro usa <img src>: o token vai em ?token=, como no SSE)
         only("GET", "POST");
         if (method === "POST") {
-          // imagem anexada a um cartão da descoberta em fases: { nome, dados (base64) } → referencias/<nome>
+          // imagem colada no chat: { nome, dados (base64) } → referencias/<nome>
           if (!isJsonType(req.headers["content-type"])) throw new HttpError(415, "use application/json");
           json(res, 201, projects.salvarReferencia(id, await readJson(req, REFERENCIA_BODY_LIMIT)));
           return true;
@@ -514,7 +430,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         {
           exigeModelo();
           const b = await body();
-          json(res, 202, projects.send(id, b.text, b.bench, b.tier, b.anexos, b.modelo, b.esforco, { nivel: b.nivel, soNesta: b.soNesta, ultracode: b.ultracode }));
+          json(res, 202, projects.send(id, b.text, { anexos: b.anexos, modelo: b.modelo, esforco: b.esforco, nivel: b.nivel, soNesta: b.soNesta, ultracode: b.ultracode }));
         }
         return true;
       case "decision":
@@ -534,91 +450,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         only("PATCH");
         json(res, 200, projects.atualizarPlataformas(id, await body()));
         return true;
-      case "verificacao": {
-        only("PATCH");
-        const b = await body();
-        json(res, 200, projects.setVerificacao(id, b.nivel, typeof b.bench === "string" ? b.bench : undefined));
-        return true;
-      }
-      case "autonomia": {
-        only("POST");
-        const b = await body();
-        json(res, 200, projects.pausarAutonomia(id, typeof b.pausado === "boolean" ? b.pausado : true));
-        return true;
-      }
       case "custos":
         only("GET");
         json(res, 200, projects.custos(id));
         return true;
-      case "retrabalho":
-        only("GET");
-        json(res, 200, projects.retrabalho(id));
-        return true;
-      case "decisoes":
-        only("GET", "POST");
-        if (method === "GET") {
-          json(res, 200, {
-            decisoes: projects.listarDecisoes(id, {
-              ...(url.searchParams.get("status") ? { status: url.searchParams.get("status")! } : {}),
-              ...(url.searchParams.get("tipo") ? { tipo: url.searchParams.get("tipo")! } : {}),
-              ...(url.searchParams.get("bancada") ? { bancada: url.searchParams.get("bancada")! } : {}),
-              ...(url.searchParams.get("tema") ? { tema: url.searchParams.get("tema")! } : {}),
-              ...(url.searchParams.get("naoRevisadas") === "1" ? { apenasNaoRevisadas: true } : {}),
-            }),
-          });
-        } else {
-          json(res, 201, projects.registrarDecisaoManual(id, await body()));
-        }
-        return true;
-      case "handoffs":
-        only("GET");
-        json(res, 200, {
-          handoffs: projects.listarHandoffs(id, {
-            ...(url.searchParams.get("bancada") ? { bancada: url.searchParams.get("bancada")! } : {}),
-            ...(url.searchParams.get("ativos") === "1" ? { apenasAtivos: true } : {}),
-          }),
-        });
-        return true;
-      case "ciclo":
-        only("GET");
-        json(res, 200, { ok: true, ciclo: projects.ciclo(id) });
-        return true;
-      case "contratos":
-        only("GET");
-        json(res, 200, { ok: true, ...projects.contratosDoProjeto(id) });
-        return true;
-      case "integracao": {
-        only("POST");
-        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
-        json(res, 200, await projects.rodarIntegracao(id, { rodarComandos: b.rodarComandos !== false }));
-        return true;
-      }
-      case "revisao-final": {
-        only("POST");
-        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
-        json(
-          res,
-          200,
-          await projects.rodarRevisaoFinal(id, {
-            ...(typeof b.diffCompleto === "string" ? { diffCompleto: b.diffCompleto } : {}),
-            rodarComandos: b.rodarComandos !== false,
-          }),
-        );
-        return true;
-      }
-      case "entrega": {
-        only("POST");
-        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
-        json(
-          res,
-          200,
-          await projects.avaliarEntrega(id, {
-            abrirCartao: b.abrirCartao !== false,
-            rodarComandos: b.rodarComandos !== false,
-          }),
-        );
-        return true;
-      }
       case "confiar":
         only("POST");
         json(res, 200, projects.confiarPasta(id));
@@ -627,68 +462,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         only("GET");
         json(res, 200, projects.reconhecimento(id));
         return true;
-      case "observacoes": {
-        only("GET");
-        const tipo = url.searchParams.get("tipo") ?? undefined;
-        const bancada = url.searchParams.get("bancada") ?? undefined;
-        const incluirSensiveis = url.searchParams.get("incluirSensiveis") === "1";
-        const limite = url.searchParams.get("limite") ? Number(url.searchParams.get("limite")) : undefined;
-        json(res, 200, {
-          ok: true,
-          observacoes: projects.listarObservacoes(id, {
-            ...(tipo ? { tipo: tipo as any } : {}),
-            ...(bancada ? { bancada } : {}),
-            ...(incluirSensiveis ? { incluirSensiveis: true } : {}),
-            ...(limite && Number.isFinite(limite) ? { limite } : {}),
-          }),
-        });
-        return true;
-      }
-      case "mapa": {
-        only("GET");
-        const acao = url.searchParams.get("acao") ?? "esboco";
-        const alvo = url.searchParams.get("alvo") ?? undefined;
-        const arquivo = url.searchParams.get("arquivo") ?? undefined;
-        const profRaw = url.searchParams.get("profundidade");
-        const profundidade = profRaw ? Number(profRaw) : undefined;
-        json(res, 200, projects.consultarMapa(id, { acao, alvo, arquivo, profundidade }));
-        return true;
-      }
-      case "benches":
-        // anexa uma bancada da biblioteca ao projeto ({ id }), com a validação do tipo
-        only("POST");
-        json(res, 201, projects.addBench(id, await body()));
-        return true;
       case "events":
         only("GET");
         projects.view(id); // 404 se não existe
         sse(req, res, (after) => projects.history(id, after), (fn) => projects.subscribe(id, fn));
         return true;
-      default: {
-        only("POST", "DELETE");
-        if (method === "DELETE") {
-          if (m[4]) throw new HttpError(405, "método não permitido");
-          json(res, 200, projects.removeBench(id, bid!));
-          return true;
-        }
-        if (!m[4]) throw new HttpError(404, "rota não encontrada");
-        if (m[4] === "restore") {
-          json(res, 200, await projects.restoreBench(id, bid!, (await body()).snapshotId));
-          return true;
-        }
-        if (m[4] === "reativar") {
-          json(res, 200, projects.reativarBancada(id, bid!));
-          return true;
-        }
-        const b = String(req.headers["content-length"] ?? "0") === "0" && !req.headers["content-type"] ? {} : await body();
-        exigeModelo();
-        json(res, 202, await projects.startBench(id, bid!, b.task));
-        return true;
-      }
     }
+    throw new HttpError(404, "rota não encontrada");
   }
 
-  /** Configurações e técnicas (docs/API.md, seção "Configurações"). Tudo sob o token, como o resto de /api. */
+  /** Configurações (docs/API.md, seção "Configurações"). Tudo sob o token, como o resto de /api. */
   async function settingsApi(res: ServerResponse, method: string, p: string, body: () => Promise<any>, only: (...m: string[]) => void) {
     const dec = (x: string) => {
       try {
@@ -708,58 +491,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       mes.limiteMudou(); // religa na tela os botões que esperavam saldo
       return json(res, 200, v);
     }
-    if ((m = p.match(/^\/api\/settings\/tools\/([^/]+)$/))) {
-      only("PATCH");
-      return json(res, 200, ajustes.patchTool(dec(m[1]), await body()));
-    }
     if (p === "/api/settings/skills") {
       only("POST");
       return json(res, 201, ajustes.criarSkill(await body()));
     }
     if ((m = p.match(/^\/api\/settings\/skills\/([^/]+)$/))) {
-      only("PATCH", "DELETE");
-      if (method === "DELETE") return json(res, 200, ajustes.removerSkill(dec(m[1])));
-      return json(res, 200, ajustes.patchSkill(dec(m[1]), await body()));
-    }
-    if (p === "/api/tecnicas") {
-      only("GET");
-      return json(res, 200, ajustes.tecnicasView());
-    }
-    if (p === "/api/tecnicas/reload") {
-      only("POST");
-      return json(res, 200, ajustes.reload());
-    }
-    if (p === "/api/tecnicas/stocktake") {
-      // ECON-21: inventário periódico determinístico somente leitura (0 LLM)
-      only("GET");
-      return json(res, 200, { ok: true, relatorio: projects.stocktakeTecnicas() });
-    }
-    if (p === "/api/tecnicas/licoes") {
-      // ECON-16: lista propostas de lições aprendidas (tela de Técnicas)
-      only("GET");
-      return json(res, 200, { ok: true, licoes: projects.listarLicoes() });
-    }
-    if (p === "/api/tecnicas/licoes/sincronizar") {
-      only("POST");
-      return json(res, 200, { ok: true, ...projects.sincronizarLicoes() });
-    }
-    if ((m = p.match(/^\/api\/tecnicas\/licoes\/([^/]+)\/decidir$/))) {
-      only("POST");
-      const b = await body();
-      const decLicao = b.decisao === "aprovar" || b.decisao === "rejeitar" ? b.decisao : null;
-      if (!decLicao) throw new HttpError(400, "decisao precisa ser 'aprovar' ou 'rejeitar'");
-      return json(res, 200, {
-        ok: true,
-        licao: projects.decidirLicao(dec(m[1]), decLicao, typeof b.motivo === "string" ? b.motivo : undefined),
-      });
-    }
-    if ((m = p.match(/^\/api\/tecnicas\/([^/]+)\/metricas$/))) {
-      only("GET");
-      return json(res, 200, ajustes.metricasDe(dec(m[1])));
-    }
-    if ((m = p.match(/^\/api\/tecnicas\/([^/]+)$/))) {
-      only("PATCH");
-      return json(res, 200, ajustes.patchTecnica(dec(m[1]), await body()));
+      only("DELETE");
+      return json(res, 200, ajustes.removerSkill(dec(m[1])));
     }
     throw new HttpError(404, "rota não encontrada");
   }
@@ -768,22 +506,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
-
-  const readBody = (req: IncomingMessage) =>
-    new Promise<any>((ok, fail) => {
-      let buf = "";
-      req.on("data", (c) => {
-        buf += c;
-        if (buf.length > 1_000_000) fail(new Error("corpo grande demais"));
-      });
-      req.on("end", () => {
-        try {
-          ok(buf ? JSON.parse(buf) : {});
-        } catch (e) {
-          fail(e);
-        }
-      });
-    });
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -808,7 +530,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     }
 
     // token local: a página recebe pelo preload, a ponte passa ao processo do núcleo (docs/API.md, "Token local")
-    if (coreToken && (url.pathname.startsWith("/api/") || url.pathname === "/events") && !(url.pathname === "/api/health" && req.method === "GET")) {
+    if (coreToken && url.pathname.startsWith("/api/") && !(url.pathname === "/api/health" && req.method === "GET")) {
       const h = req.headers["x-armes-token"];
       const given = (Array.isArray(h) ? h[0] : h) ?? url.searchParams.get("token") ?? "";
       if (!given || !sameToken(given, coreToken)) {
@@ -825,102 +547,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       return json(res, 500, { error: "erro interno" });
     }
 
-    try {
-      if (url.pathname === "/api/info") return json(res, 200, session.info());
-
-      // rotas antigas: sem o caminho absoluto da pasta (só o nome dela)
-      if (req.method === "GET" && url.pathname === "/api/sessions") return json(res, 200, session.sessions().map(hidePath));
-
-      if (url.pathname === "/events") {
-        // ?session=<id>: só os eventos dessa sessão, com `seq` (e `id:`) numerado dentro dela; sem ele, o log global
-        const sid = url.searchParams.get("session");
-        if (sid && !session.sessions().some((x) => x.id === sid)) return json(res, 404, { error: "sessão não encontrada" });
-        res.writeHead(200, {
-          "content-type": "text/event-stream",
-          "cache-control": "no-cache",
-          connection: "keep-alive",
-        });
-        const write = (e: any) => res.write(`${e.seq ? `id: ${e.seq}\n` : ""}data: ${JSON.stringify(e)}\n\n`);
-        const after = Number(url.searchParams.get("after") ?? req.headers["last-event-id"] ?? 0) || 0;
-        if (sid) for (const e of session.sessionHistory(sid, after)) write(e);
-        else for (const e of session.history(after)) write(e);
-        const off = session.subscribe(
-          sid
-            ? (e: any) => {
-                if (e.session !== sid) return;
-                write(e.sseq !== undefined ? { ...e, seq: e.sseq } : e);
-              }
-            : write,
-        );
-        const ping = setInterval(() => res.write(": ping\n\n"), 15000);
-        req.on("close", () => {
-          off();
-          clearInterval(ping);
-        });
-        return;
-      }
-
-      if (req.method === "POST") {
-        if (!isJsonType(req.headers["content-type"]))
-          return json(res, 415, { error: "use application/json" });
-        const body = await readBody(req);
-        if (url.pathname === "/api/message") {
-          if (semChave()) return json(res, 409, { error: "Adicione a chave do OpenRouter nas Configurações para o Armes responder." });
-          const r = session.send(String(body.text ?? ""));
-          return json(res, 202, { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}) });
-        }
-        if (url.pathname === "/api/new") {
-          const ok = session.newConversation();
-          return json(res, ok ? 200 : 409, { ok });
-        }
-        if (url.pathname === "/api/decision") {
-          const ok = session.decide(
-            body.kind === "revise"
-              ? { kind: "revise", feedback: String(body.feedback ?? "").trim() || "refine o plano" }
-              : body.kind === "approve"
-                ? { kind: "approve" }
-                : { kind: "reject" },
-          );
-          return json(res, ok ? 200 : 409, { ok });
-        }
-        if (url.pathname === "/api/stop") {
-          const r = session.stop();
-          return json(res, 200, { ok: true, discarded: r.discarded });
-        }
-        if (url.pathname === "/api/permission") {
-          if (typeof body.id !== "string" || typeof body.allow !== "boolean") return json(res, 400, { error: "use { id: string, allow: boolean, remember?: \"session\" }" });
-          if (body.remember !== undefined && body.remember !== "session") return json(res, 400, { error: 'remember aceita só "session"' });
-          const ok = session.answerPermission(body.id, body.allow, body.remember);
-          return json(res, ok ? 200 : 404, ok ? { ok } : { ok, error: "pedido de permissão inexistente ou já decidido" });
-        }
-        if (url.pathname === "/api/mode") {
-          const ok = session.setPermissionMode(String(body.mode ?? ""));
-          return json(res, ok ? 200 : 400, ok ? { ok, mode: session.permissionMode } : { ok, error: "modo inválido (default, acceptEdits, plan, autonomous)" });
-        }
-        const resume = url.pathname.match(/^\/api\/sessions\/([^/]+)\/resume$/);
-        if (resume) {
-          const r = session.resumeSession(decodeURIComponent(resume[1]));
-          if (r.ok) return json(res, 200, { ...r, session: hidePath(r.session) });
-          return json(res, r.reason === "busy" ? 409 : 404, { ok: false, error: r.reason === "busy" ? "há uma execução em andamento" : "sessão não encontrada" });
-        }
-        return json(res, 404, { error: "não encontrado" });
-      }
-
-      // /api/* que não existe: 404 em JSON (nunca o HTML do app com 200)
-      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return json(res, 404, { error: "rota não encontrada" });
-      // arquivos estáticos da UI
-      const rel = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
-      let file = join(uiDir, rel);
-      if (!file.startsWith(uiDir) || !existsSync(file) || statSync(file).isDirectory()) file = join(uiDir, "index.html");
-      if (!existsSync(file)) {
-        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-        return res.end("UI ainda não compilada. Rode: npm run build:ui");
-      }
-      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
-      res.end(readFileSync(file));
-    } catch (e) {
-      json(res, 400, { error: e instanceof Error ? e.message : String(e) });
-    }
+    json(res, 404, { error: "rota não encontrada" });
   });
 
   const port = await new Promise<number>((ok, fail) => {
@@ -930,7 +557,9 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   return {
     server,
-    session,
+    get mode() {
+      return llmMode;
+    },
     projects,
     ajustes,
     mes,
@@ -939,7 +568,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       new Promise((ok) => {
         server.closeAllConnections?.();
         server.close(async () => {
-          await projects.close(session);
+          await projects.close();
           projectStore.close();
           ajustes.close();
           store.close();

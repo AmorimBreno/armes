@@ -4,7 +4,7 @@
 // uso: npx tsx bench/multi/run.ts --arms single-haiku,single-sonnet,multi --reps 1 [--tasks m1,m2] [--budget-usd 8] [--concurrency 2]
 //        [--max-branches 4] [--context minimal|summary|full] [--orch sonnet|haiku|opus] [--exec haiku|sonnet] [--retries 0] [--repairs 1] [--tag base]
 import fs from "node:fs"; import path from "node:path";
-import { runMulti, type MultiDeps, type Plan, type Subtask } from "../../src/commander/multi.js";
+import { runMulti, type MultiDeps, type Plan, type Subtask } from "../commander/multi.js";
 import { freshWorkspace, hiddenResult, listFiles, nodeTest, runClaudeRetry, tmp } from "./lib.js";
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf("--" + n); return i < 0 ? d : process.argv[i + 1]; };

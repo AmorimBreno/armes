@@ -194,7 +194,7 @@ async function ligar(rotas: Record<string, { status: number; corpo: unknown }>) 
   let evento: ((d: unknown) => void) | undefined;
   let fonte: EventSource | undefined;
   class EventSource { onmessage?: (e: { data: string }) => void; onopen?: () => void; onerror?: () => void; constructor() { fonte = this; evento = (d) => this.onmessage?.({ data: JSON.stringify(d) }); } close() { /* nada a fechar */ } }
-  const p = { id: "p1", name: "Agenda", modo: "conversa", status: "draft", benches: [], createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m1", from: "ai", t: "Pedido", ts: 1, ask: { q: "Ligar?", opts: ["Ligar", "Não ligar"], picked: null, kind: "mcp" } }] };
+  const p = { id: "p1", name: "Agenda", status: "draft", createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m1", from: "ai", t: "Pedido", ts: 1, ask: { q: "Ligar?", opts: ["Ligar", "Não ligar"], picked: null, kind: "mcp" } }] };
   const padrao: Record<string, unknown> = { "GET /api/projects": [p], "GET /api/projects?archived=1": [p], "GET /api/projects/p1": p, "GET /api/health": { ok: true }, "GET /api/versao": { recursos: ["niveis"] } };
   const fetch = async (url: string, o: { method: string; body?: string }) => {
     const rota = `${o.method} ${url.replace("http://nucleo.test", "")}`;
@@ -261,7 +261,7 @@ test("a equipe parou e um cartão do trabalho espera você: o que a tela sabe de
 test("app reaberto com uma lista esperando: a tela busca o trabalho, para o cartão mostrar o que falhou", async () => {
   const itens = [{ id: "I1", alvo: "item 1", estado: "falhou", motivo: "Não achei." }], rota = "GET /api/projects/p1/trabalhos/t%2F1";
   const abrir = (picked: string | null) => ligar({
-    "GET /api/projects/p1": { status: 200, corpo: { id: "p1", name: "Agenda", modo: "conversa", createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m9", from: "ai", ts: 9, t: "Rodei 1.", trabalho: "t/1", ask: { kind: "ultracode", q: "Sigo?", opts: ["Continuar", "Parar"], picked, ultracode: { total: 30 } } }] } },
+    "GET /api/projects/p1": { status: 200, corpo: { id: "p1", name: "Agenda", createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m9", from: "ai", ts: 9, t: "Rodei 1.", trabalho: "t/1", ask: { kind: "ultracode", q: "Sigo?", opts: ["Continuar", "Parar"], picked, ultracode: { total: 30 } } }] } },
     [rota]: { status: 200, corpo: { id: "t/1", nivel: "alto", estado: "esperando_resposta", etapa: "entregar", ultracode: { fase: "esperando-ok", itens } } },
   });
   const { AD, evento, corpos } = await abrir(null), trabalho = () => AD.get("p1").trabalho as { id: string; ultracode: { itens: unknown[] } } | null | undefined;

@@ -2,24 +2,18 @@
   "name": "armes",
   "version": "0.1.0",
   "private": true,
-  "description": "Armes: harness de agentes multimodelo com o Commander como orquestrador.",
+  "description": "Armes: app de agentes multimodelo. Cada projeto tem um chefe, que faz o trabalho e chama especialistas.",
   "type": "module",
-  "main": "dist/electron/main.js",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
     "build:core": "tsc -p tsconfig.json",
-    "build:ui": "vite build --config ui/vite.config.ts",
-    "build": "npm run build:core && npm run build:ui",
-    "cli": "tsx src/cli.ts",
+    "build": "npm run build:core",
     "serve": "tsx src/server/main.ts",
-    "ui:dev": "vite --config ui/vite.config.ts",
-    "app": "npm run build && electron .",
+    "demo": "tsx scripts/demo-navegador.ts",
     "test": "tsx --test test/*.test.ts",
-    "seed:armes": "tsx tools/seed-armes/importar.ts",
-    "tecnicas:stocktake": "tsx scripts/stocktake-tecnicas.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.7.0",
@@ -28,14 +22,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "electron": "45.3.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-markdown": "^10.0.0",
-    "tsx": "^4.20.0",
-    "vite": "^7.0.0"
+    "tsx": "^4.20.0"
   }
 }

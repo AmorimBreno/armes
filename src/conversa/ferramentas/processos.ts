@@ -4,9 +4,8 @@ import { StringDecoder } from "node:string_decoder";
 import { arvore, comAviso, derrubarJa, encerrarArvores, encerrarComandos, gruposDoBash, lerSistema, ouvirGrupo, pausa, semAviso, shellVivo, sinal, soltar, vigiar, WIN, type Comando, type LerSistema, type ProcessoDoSistema } from "../../agent/arvore-processos.js";
 import { bashPath } from "../../agent/bash-path.js";
 import { DEFAULT_POLICY, decideBash, policyForMode } from "../../agent/permissions.js";
-import { ambienteDosFilhos, esconderSegredos } from "../../agent/segredos.js";
+import { ambienteDosFilhos, esconderSegredos, redigirSegredos } from "../../agent/segredos.js";
 import { argumentosInvalidos } from "../../agent/tools.js";
-import { redigirSegredos } from "../../projects/observacoes.js";
 import { clip, type CtxFerramenta, type FerramentaDaConversa } from "../tipos.js";
 import { TOOL_PROCESSO } from "./descricoes.js";
 

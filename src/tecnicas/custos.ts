@@ -2,13 +2,12 @@ import { STATUS_CONVERSA, totalTokensPrompt, type MedicaoAgente, type MedicaoReg
 
 /**
  * Livro de custo por componente e guarda de regressão (ECON-02).
- * Agrega `metricas_execucoes` e `metricas_agentes` sem dupla contagem por projeto, bancada, fase, papel, rodada e
+ * Agrega `metricas_execucoes` e `metricas_agentes` sem dupla contagem por projeto, fase, papel, rodada e
  * gatilho, responde "por que custou isso?" sem LLM e compara dois recortes contra um limite percentual de regressão.
  */
 
 export interface FiltroCustos {
   projeto?: string;
-  bancada?: string;
 }
 
 export interface AgregadoCusto {
@@ -38,7 +37,6 @@ export interface ParticipacaoPapel {
 export interface ExecucaoSemEntrega {
   run: string;
   projeto: string;
-  bancada?: string;
   custoUsd: number;
   status: string;
   motivo: "sem_alteracoes" | "falha";
@@ -64,7 +62,6 @@ export interface RelatorioCustos {
   naoAtribuidoUsd: number;
   participacaoPorPapel: ParticipacaoPapel[];
   porProjeto: Record<string, AgregadoCusto>;
-  porBancada: Record<string, AgregadoCusto>;
   porFase: Record<string, AgregadoCusto>;
   porPapel: Record<string, AgregadoCusto>;
   porRodada: Record<string, AgregadoCusto>;
@@ -177,11 +174,9 @@ function isVerificacaoAgente(a: MedicaoAgente): boolean {
 export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): RelatorioCustos {
   const execs: MedicaoRegistro[] = metricas.listarExecucoes({
     ...(filtro.projeto !== undefined ? { projeto: filtro.projeto } : {}),
-    ...(filtro.bancada !== undefined ? { bancada: filtro.bancada } : {}),
   });
   const agentes: MedicaoAgente[] = metricas.listarAgentes({
     ...(filtro.projeto !== undefined ? { projeto: filtro.projeto } : {}),
-    ...(filtro.bancada !== undefined ? { bancada: filtro.bancada } : {}),
   });
 
   const agentesPorRun = new Map<string, MedicaoAgente[]>();
@@ -194,7 +189,6 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
   const execRuns = new Set<string>(execs.map((e) => e.run));
 
   const porProjetoMap = new Map<string, BucketRaw>();
-  const porBancadaMap = new Map<string, BucketRaw>();
   const porFaseMap = new Map<string, BucketRaw>();
   const porPapelMap = new Map<string, BucketRaw>();
   const porRodadaMap = new Map<string, BucketRaw>();
@@ -244,7 +238,6 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
       execucoesSemEntrega.push({
         run: e.run,
         projeto: e.projeto,
-        ...(e.bancada ? { bancada: e.bancada } : {}),
         custoUsd: r6(e.custo),
         status: e.status,
         motivo: e.semAlteracoes ? "sem_alteracoes" : "falha",
@@ -278,17 +271,8 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
       }
     }
 
-    // Dimensões de nível execução (projeto, bancada)
+    // Dimensões de nível execução (projeto)
     addBucket(porProjetoMap, e.projeto, {
-      custo: e.custo,
-      custoTabela: tabelaRun,
-      turnos: e.turnos,
-      tokensInput: e.tokensInput,
-      tokensOutput: e.tokensOutput,
-      cacheRead: e.cacheRead,
-      cacheWrite: e.cacheWrite,
-    });
-    addBucket(porBancadaMap, e.bancada ?? (e.origem === "chat" ? "chat" : "(sem bancada)"), {
       custo: e.custo,
       custoTabela: tabelaRun,
       turnos: e.turnos,
@@ -398,15 +382,6 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
         cacheRead: a.cacheRead,
         cacheWrite: a.cacheWrite,
       });
-      addBucket(porBancadaMap, a.bancada ?? "(sem bancada)", {
-        custo: a.custo,
-        custoTabela: a.custoTabela,
-        turnos: a.turnos,
-        tokensInput: a.tokensInput,
-        tokensOutput: a.tokensOutput,
-        cacheRead: a.cacheRead,
-        cacheWrite: a.cacheWrite,
-      });
       addBucket(porFaseMap, a.fase ?? "(sem fase)", {
         custo: a.custo,
         custoTabela: a.custoTabela,
@@ -447,7 +422,6 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
   }
 
   const porProjeto = finalizeBuckets(porProjetoMap, totalUsd);
-  const porBancada = finalizeBuckets(porBancadaMap, totalUsd);
   const porFase = finalizeBuckets(porFaseMap, totalUsd);
   const porPapel = finalizeBuckets(porPapelMap, totalUsd);
   const porRodada = finalizeBuckets(porRodadaMap, totalUsd);
@@ -485,7 +459,6 @@ export function relatorioCustos(metricas: Metricas, filtro: FiltroCustos = {}): 
     naoAtribuidoUsd,
     participacaoPorPapel,
     porProjeto,
-    porBancada,
     porFase,
     porPapel,
     porRodada,

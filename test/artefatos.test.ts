@@ -6,11 +6,10 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { AuditLog } from "../src/agent/permissions.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
-import { loadGraphFile } from "../src/core/graph/load.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
-import { ARTEFATO_ID, ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, extrairArtefatos, semArtefatoAoVivo, validarCaminho } from "../src/projects/artefatos.js";
-import { dadosDoContexto, pedeArtefato } from "../src/projects/artefatos-demo.js";
+import { ARTEFATO_ID, ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, extrairArtefatos, validarCaminho } from "../src/projects/artefatos.js";
+import { pedeArtefato } from "../src/projects/artefatos-demo.js";
 import { ProjectFileError } from "../src/projects/files.js";
 import { ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
@@ -30,8 +29,7 @@ function setup() {
     projects: new ProjectStore(":memory:"),
     makeLlm: () => new Llm(cfg, "demo"),
     projectsDir: join(dir, "projetos"),
-    bancadasDir: resolve(ROOT, "bancadas"),
-    chatWorkflow: loadGraphFile(resolve(ROOT, "workflows/plan-and-build.yaml")),
+    eccDir: resolve(ROOT, "skills-ecc"),
     audit: new AuditLog(),
     artefatosGlobaisDir: join(dir, "dados", "artefatos-globais"),
   });
@@ -45,12 +43,6 @@ function put(root: string, rel: string, body: string | Buffer) {
   writeFileSync(f, body);
   return f;
 }
-
-/** a ferramenta apresentar_artefato da bancada (a mesma que o agente recebe) */
-function ferramenta(m: ProjectManager, pid: string, bid: string) {
-  return (m as any).ferramentaArtefato(pid, bid) as { tool: { name: string }; run: (a: Record<string, unknown>, ctx: any) => Promise<string> };
-}
-const ctx = { agent: "api-1", permissionMode: "acceptEdits", autorizar: async () => ({ ok: true, humano: false }) };
 
 function snapshot(dir: string): string {
   const out: string[] = [];
@@ -135,7 +127,7 @@ test("caminhos: só artefatos/<id>/*.html; recusa .., absoluto, maiúsculas, out
 
 // ---------------------------------------------------------------- bloco ```artefato
 
-test("bloco ```artefato: HTML cru com título na cerca ou JSON; erros claros; ao vivo o bloco nunca aparece", () => {
+test("bloco ```artefato: HTML cru com título na cerca ou JSON; erros claros", () => {
   const t = "Veja:\n```artefato Painel de vendas\n<!doctype html><p>oi</p>\n```\nfim";
   const ex = extrairArtefatos(t);
   assert.equal(ex.blocos.length, 1);
@@ -150,91 +142,75 @@ test("bloco ```artefato: HTML cru com título na cerca ou JSON; erros claros; ao
   assert.match(extrairArtefatos('```artefato\n{"titulo":"T","html":"<p>","id":"Maiúsculo"}\n```').erros[0], /id/);
   const tres = ["A", "B", "C"].map((x) => "```artefato " + x + "\n<p>" + x + "</p>\n```").join("\n");
   assert.equal(extrairArtefatos(tres).blocos.length, ARTEFATO_LIMITES.porMensagem);
-  // ao vivo: cresce sempre e nunca mostra a cerca nem o HTML
-  const full = "Montei.\n\n```artefato Painel\n<p>segredo</p>\n```\nPronto.";
-  let last = "";
-  for (let i = 1; i <= full.length; i++) {
-    const v = semArtefatoAoVivo(full.slice(0, i));
-    assert.ok(v.startsWith(last.slice(0, Math.min(last.length, v.length))) && !v.includes("```") && !v.includes("segredo"), `parcial ${i}: ${JSON.stringify(v)}`);
-    last = v;
-  }
-  assert.equal(semArtefatoAoVivo(full), "Montei.\n\n\nPronto.");
 });
 
 // ---------------------------------------------------------------- registro, versões, restaurar, limites
 
-test("registro pela ferramenta da bancada: versões, restaurar, evento SSE, mensagem com o cartão e GET do projeto", () => {
+test("registro: versões, restaurar, evento SSE e GET do projeto; arquivado não registra", () => {
   const { m } = setup();
   const p = m.create({ name: "Loja", kind: "web" });
   const root = m.dirOf({ slug: p.slug } as any);
   const ev: any[] = [];
   m.subscribe(p.id, (e) => ev.push(e));
-  put(root, "artefatos/vendas/index.html", '<!doctype html><link rel="stylesheet" href="s.css"><h1>v1</h1>');
+  put(root, "artefatos/vendas/index.html", '<!doctype html><title>Vendas do mês</title><link rel="stylesheet" href="s.css"><h1>v1</h1>');
   put(root, "artefatos/vendas/s.css", "h1{color:blue}");
-  const tool = ferramenta(m, p.id, "api");
-  assert.equal(tool.tool.name, "apresentar_artefato");
-  return (async () => {
-    const r1 = await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas do mês" }, ctx);
-    assert.match(r1, /^ok: artefato “Vendas do mês” registrado \(id vendas, versão 1/);
-    const a1 = ev.find((e) => e.type === "artefato");
-    assert.ok(a1 && a1.seq, "evento gravado (tem seq)");
-    assert.equal(a1.projectId, p.id);
-    assert.equal(a1.benchId, "api");
-    assert.deepEqual(Object.keys(a1.artefato).sort(), ["atualizadoEm", "benchId", "criadoEm", "id", "origem", "projectId", "tamanho", "titulo", "versao"]);
-    const msg = ev.find((e) => e.type === "message" && e.message.artefato)!.message;
-    assert.equal(msg.bench, "api");
-    assert.deepEqual(msg.artefato, { id: "vendas", projectId: p.id, titulo: "Vendas do mês", versao: 1, benchId: "api" });
-    assert.match(m.artefatos.conteudo(p.id, "vendas").html, /<style>h1\{color:blue\}<\/style>/);
+  const abrir = (c = "artefatos/vendas/index.html") => m.artefatos.registrarPagina(p.id, c);
+  const a = abrir();
+  assert.deepEqual([a.id, a.titulo, a.versao], ["vendas", "Vendas do mês", 1]);
+  const e1 = ev.find((e) => e.type === "artefato");
+  assert.ok(e1 && e1.seq, "evento gravado (tem seq)");
+  assert.equal(e1.projectId, p.id);
+  assert.deepEqual(Object.keys(e1.artefato).sort(), ["atualizadoEm", "criadoEm", "id", "origem", "projectId", "tamanho", "titulo", "versao"]);
+  assert.match(m.artefatos.conteudo(p.id, "vendas").html, /<style>h1\{color:blue\}<\/style>/);
 
-    put(root, "artefatos/vendas/index.html", "<h1>v2</h1>");
-    assert.match(await tool.run({ caminho: "artefatos/vendas", titulo: "Vendas do mês" }, ctx), /versão 2/);
-    const d = m.artefatos.detalhe(p.id, "vendas");
-    assert.equal(d.versao, 2);
-    assert.deepEqual(d.versoes.map((v) => v.versao), [2, 1]);
-    assert.equal(m.artefatos.conteudo(p.id, "vendas", 1).html.includes("v1"), true, "versão antiga continua legível");
+  put(root, "artefatos/vendas/index.html", "<title>Vendas do mês</title><h1>v2</h1>");
+  assert.equal(abrir("artefatos/vendas/index.html").versao, 2);
+  const d = m.artefatos.detalhe(p.id, "vendas");
+  assert.deepEqual(d.versoes.map((v) => v.versao), [2, 1]);
+  assert.equal(m.artefatos.conteudo(p.id, "vendas", 1).html.includes("v1"), true, "versão antiga continua legível");
 
-    const r = m.artefatos.restaurar(p.id, "vendas", 1);
-    assert.equal(r.versao, 3);
-    assert.match(m.artefatos.conteudo(p.id, "vendas").html, /v1/);
-    assert.equal(m.artefatos.detalhe(p.id, "vendas").versoes[0].restauradaDe, 1);
-    assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 3), (e: any) => e.status === 409);
-    assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 99), (e: any) => e.status === 404);
-    assert.throws(() => m.artefatos.conteudo(p.id, "nada"), (e: any) => e.status === 404);
+  assert.equal(m.artefatos.restaurar(p.id, "vendas", 1).versao, 3);
+  assert.match(m.artefatos.conteudo(p.id, "vendas").html, /v1/);
+  assert.equal(m.artefatos.detalhe(p.id, "vendas").versoes[0].restauradaDe, 1);
+  assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 3), (e: any) => e.status === 409);
+  assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 99), (e: any) => e.status === 404);
+  assert.throws(() => m.artefatos.conteudo(p.id, "nada"), (e: any) => e.status === 404);
+  assert.equal((m.view(p.id) as any).artefatos[0].id, "vendas", "GET do projeto inclui os artefatos resumidos");
 
-    assert.equal((m.view(p.id) as any).artefatos[0].id, "vendas", "GET do projeto inclui os artefatos resumidos");
-    // caminho recusado volta como erro para o agente (nada registrado)
-    assert.match(await tool.run({ caminho: "src/../artefatos/vendas/index.html", titulo: "x" }, ctx), /^erro: caminho com \.\. não é aceito/);
-    assert.match(await tool.run({ caminho: "src/painel.html", titulo: "x" }, ctx), /^erro: .*artefatos\/<id>/);
-    assert.match(await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "" }, ctx), /^erro: informe o título/);
-    // arquivado: não registra nem restaura
-    m.archive(p.id);
-    assert.match(await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas" }, ctx), /^erro: .*arquivado/);
-    assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 1), /arquivado/);
-  })();
+  assert.throws(() => abrir("src/../artefatos/vendas/index.html"), /caminho com \.\. não é aceito/);
+  assert.throws(() => abrir("src/painel.html"), /artefatos\/<id>/);
+  assert.throws(() => m.artefatos.registrarBloco(p.id, { titulo: "", html: "<p>x</p>" }, { origem: "chefe" }), /informe o título/);
+  m.archive(p.id);
+  assert.throws(() => abrir(), /arquivado/);
+  assert.throws(() => m.artefatos.restaurar(p.id, "vendas", 1), /arquivado/);
 });
 
 test("limites: 2 MB depois de empacotar (413), 50 artefatos por projeto (409, atualizar continua valendo) e no máximo 30 versões guardadas", async () => {
   const { m } = setup();
   const p = m.create({ name: "Limites", kind: "web" });
   const root = m.dirOf({ slug: p.slug } as any);
-  const tool = ferramenta(m, p.id, "api");
+  const abrir = (id: string) => m.artefatos.registrarPagina(p.id, `artefatos/${id}/index.html`);
   // HTML pequeno que vira grande ao embutir a imagem
   put(root, "artefatos/grande/index.html", '<img src="foto.png">');
   put(root, "artefatos/grande/foto.png", Buffer.alloc(1_700_000, 1));
-  assert.match(await tool.run({ caminho: "artefatos/grande/index.html", titulo: "Grande" }, ctx), /^erro: artefato grande demais depois de embutir/);
+  assert.throws(() => abrir("grande"), (e: any) => e.status === 413 && /grande demais depois de embutir/.test(e.message));
   assert.equal(m.artefatos.get(p.id, "grande"), undefined);
   put(root, "artefatos/bruto/index.html", "x".repeat(ARTEFATO_LIMITES.bytes + 10));
-  assert.match(await tool.run({ caminho: "artefatos/bruto/index.html", titulo: "Bruto" }, ctx), /^erro: artefato grande demais/);
+  assert.throws(() => abrir("bruto"), { status: 413 });
 
   for (let i = 0; i < ARTEFATO_LIMITES.porProjeto; i++) {
     put(root, `artefatos/a${i}/index.html`, `<p>${i}</p>`);
-    assert.match(await tool.run({ caminho: `artefatos/a${i}/index.html`, titulo: `A ${i}` }, ctx), /^ok/);
+    abrir(`a${i}`);
   }
   put(root, "artefatos/demais/index.html", "<p>x</p>");
-  assert.match(await tool.run({ caminho: "artefatos/demais/index.html", titulo: "Demais" }, ctx), /^erro: limite de 50 artefatos/);
-  assert.match(await tool.run({ caminho: "artefatos/a0/index.html", titulo: "A 0" }, ctx), /^ok: .*versão 2/, "atualizar um que existe continua valendo");
+  assert.throws(() => abrir("demais"), (e: any) => e.status === 409 && /limite de 50 artefatos/.test(e.message));
+  put(root, "artefatos/a0/index.html", "<p>mudou</p>");
+  assert.equal(abrir("a0").versao, 2, "atualizar um que existe continua valendo");
 
-  for (let v = 3; v <= ARTEFATO_LIMITES.versoes + 5; v++) await tool.run({ caminho: "artefatos/a1/index.html", titulo: "A 1" }, ctx);
+  for (let v = 2; v <= ARTEFATO_LIMITES.versoes + 4; v++) {
+    put(root, "artefatos/a1/index.html", `<p>v${v}</p>`);
+    abrir("a1");
+  }
   const vs = m.artefatos.versoes(p.id, "a1");
   assert.equal(vs.length, ARTEFATO_LIMITES.versoes);
   assert.equal(vs[0].versao, ARTEFATO_LIMITES.versoes + 4);
@@ -313,7 +289,7 @@ test("empacotar: fonte local do CSS vira data:, da pasta do artefato ou de artef
   assert.throws(() => empacotar(d, '<style>a{src:url("../fontes/enorme.woff2")}</style>'), (e: any) => e.status === 413);
 });
 
-test("abrir página pelo caminho: id próprio por arquivo, título da página, conteúdo igual não cria versão, e a ferramenta segue como era", async () => {
+test("abrir página pelo caminho: id próprio por arquivo, título da página, conteúdo igual não cria versão, e o bloco da resposta segue com o id e a autoria dele", async () => {
   const { m } = setup();
   const p = m.create({ name: "Direções", kind: "web" });
   const root = m.dirOf({ slug: p.slug } as any);
@@ -354,24 +330,23 @@ test("abrir página pelo caminho: id próprio por arquivo, título da página, c
   assert.deepEqual(["telas/a-b.html", "telas/a_b.html"].map(id), ids.slice(0, 2), "o id não muda quando se abre de novo");
   // a pasta chega depois da página: o id é da pasta, e a página leva as versões dela para outro
   put(root, "artefatos/direcoes-a/index.html", "<p>pasta nova</p>");
-  const tool = ferramenta(m, p.id, "api");
-  assert.match(await tool.run({ caminho: "artefatos/direcoes-a/index.html", titulo: "Pasta nova" }, ctx), /^ok: .*id direcoes-a, versão 1/);
+  const daPasta = abrir("direcoes-a/index.html");
+  assert.deepEqual([daPasta.id, daPasta.versao], ["direcoes-a", 1]);
   const mudou = abrir("direcoes/a.html");
   assert.match(mudou.id, /^direcoes-a-[0-9a-f]{8}$/);
   assert.deepEqual([mudou.versao, m.artefatos.versoes(p.id, mudou.id).length, m.artefatos.versoes(p.id, "direcoes-a").length], [2, 2, 1]);
 
-  // apresentar_artefato: o id continua sendo o da pasta, e chamar de novo cria versão mesmo com conteúdo igual
+  // bloco na resposta do Chefe: o id é o do título (ou o escolhido), e apresentar de novo cria versão mesmo com conteúdo igual
+  const bloco = (titulo: string, html: string, idDele?: string) => m.artefatos.registrarBloco(p.id, { titulo, html, ...(idDele ? { id: idDele } : {}) }, { origem: "chefe" });
+  assert.deepEqual([bloco("Painel", "<p>x</p>").versao, bloco("Painel", "<p>x</p>").versao, bloco("Painel", "<p>x</p>").id], [1, 2, "painel"]);
   put(root, "artefatos/painel/outra.html", "<title>Da página</title><p>x</p>");
-  assert.match(await tool.run({ caminho: "artefatos/painel/outra.html", titulo: "Da bancada" }, ctx), /id painel, versão 1/);
-  assert.match(await tool.run({ caminho: "artefatos/painel/outra.html", titulo: "Da bancada" }, ctx), /id painel, versão 2/);
   assert.equal(id("painel/outra.html"), "painel-outra");
-  // o que um agente apresentou guarda o título e a autoria quando a pessoa abre o arquivo mudado
-  put(root, "artefatos/vendas/index.html", "<title>Da página</title><p>1</p>");
-  await tool.run({ caminho: "artefatos/vendas/index.html", titulo: "Vendas" }, ctx);
+  // o que o Chefe apresentou guarda o título e a autoria quando a pessoa abre o arquivo mudado
+  bloco("Vendas", "<title>Da página</title><p>1</p>");
   assert.equal(abrir("vendas/index.html").versao, 1);
   put(root, "artefatos/vendas/index.html", "<title>Da página</title><p>2</p>");
   const v = abrir("vendas/index.html");
-  assert.deepEqual([v.titulo, v.versao, v.origem, v.benchId], ["Vendas", 2, "api-1", "api"]);
+  assert.deepEqual([v.titulo, v.versao, v.origem], ["Vendas", 2, "chefe"]);
 });
 
 // ---------------------------------------------------------------- tentativas de furar (as de rede e armazenamento, no Electron: desktop/tools/smoke.mjs --artefatos)
@@ -455,34 +430,10 @@ test("furar: página enorme ou malfeita de propósito é recusada depressa (413)
 
 // ---------------------------------------------------------------- chefe e global no modo demo
 
-test("modo demo: 'painel' no chat do projeto vira artefato (arquivo na pasta do projeto); no global vai para a pasta de dados e não toca projeto", async () => {
+test("modo demo: 'painel' no chat global vira artefato na pasta de dados e não toca projeto", async () => {
   const { m, dir } = setup();
   assert.ok(pedeArtefato("me mostra um painel") && pedeArtefato("quero um gráfico de custo") && !pedeArtefato("implemente a tabela de usuários no banco de dados"));
-  const p = m.create({ name: "Loja da Ana", kind: "web" });
-  const root = m.dirOf({ slug: p.slug } as any);
-  const ev: any[] = [];
-  m.subscribe(p.id, (e) => ev.push(e));
-  m.send(p.id, "me mostra um painel do projeto");
-  for (let i = 0; i < 300 && !ev.some((e) => e.type === "message" && e.message.artefato); i++) await sleep(10);
-  const msg = ev.find((e) => e.type === "message" && e.message.artefato)?.message;
-  assert.ok(msg, "resposta do chefe com o cartão do artefato");
-  assert.equal(msg.artefato.titulo, "Painel de Loja da Ana");
-  assert.ok(!msg.t.includes("```"), "o bloco sai do texto");
-  assert.ok(msg.artefato.chars > 0, "HTML escrito na resposta conta no contexto");
-  assert.ok(!ev.some((e) => e.type === "delta" && /```|<html/i.test(e.text)), "ao vivo o bloco nunca aparece");
-  const id = msg.artefato.id;
-  assert.ok(existsSync(join(root, "artefatos", id, "index.html")), "o núcleo gravou artefatos/<id>/index.html");
-  const html = m.artefatos.conteudo(p.id, id).html;
-  assert.match(html, /ArmesGraficos\.barras/);
-  assert.match(html, /<table>/);
-  assert.ok(!/armes:lib/.test(html), "bibliotecas embutidas");
-  assert.ok(ev.some((e) => e.type === "artefato" && e.artefato.id === id && e.artefato.origem === "chefe"));
-  // de novo: mesmo título = versão nova do mesmo id
-  m.send(p.id, "atualize o painel");
-  for (let i = 0; i < 300 && m.artefatos.get(p.id, id)!.versao < 2; i++) await sleep(10);
-  assert.equal(m.artefatos.get(p.id, id)!.versao, 2);
-  assert.equal(m.artefatos.lista(p.id).length, 1);
-
+  m.create({ name: "Loja da Ana", kind: "web" });
   // global: guarda em <dados>/artefatos-globais, nunca na pasta de projeto
   const antes = snapshot(join(dir, "projetos"));
   const gev: any[] = [];
@@ -498,16 +449,11 @@ test("modo demo: 'painel' no chat do projeto vira artefato (arquivo na pasta do 
   assert.ok(gev.some((e) => e.type === "artefato" && e.projectId === "$global" && e.seq), "evento no SSE do global");
 });
 
-test("contexto do demo: lê nome, bancadas e custo do contexto do chefe", () => {
-  const d = dadosDoContexto("Projeto: X (um app).\nBancadas: API (done), Front-end (idle).\nCusto real até agora: US$ 0.25 (API US$ 0.20, Chat US$ 0.05).");
-  assert.deepEqual(d, { nome: "X", bancadas: [{ nome: "API", estado: "done" }, { nome: "Front-end", estado: "idle" }], custo: { total: 0.25, parts: [["API", 0.2], ["Chat", 0.05]] } });
-});
-
 // ---------------------------------------------------------------- rotas e SSE
 
 test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, global, 404/405/409 e SSE", async () => {
   const dir = tmp();
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", uiDir: join(dir, "sem-ui"), project: join(dir, "principal"), projectsDir: join(dir, "projetos"), dataDir: join(dir, "dados") });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", projectsDir: join(dir, "projetos"), dataDir: join(dir, "dados") });
   const base = `http://127.0.0.1:${srv.port}`;
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(base + path, { method, headers: body !== undefined ? { "content-type": "application/json" } : {}, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -524,10 +470,10 @@ test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, 
     const p = (await call("POST", "/api/projects", { name: "Rotas", kind: "web" })).json;
     const root = srv.projects.dirOf({ slug: p.slug } as any);
     put(root, "artefatos/tab/index.html", "<!doctype html><body><h1>v1</h1></body>");
-    const tool = ferramenta(srv.projects, p.id, "api");
-    await tool.run({ caminho: "artefatos/tab/index.html", titulo: "Tabela" }, ctx);
+    const tab = () => srv.projects.artefatos.registrarPagina(p.id, "artefatos/tab/index.html");
+    tab();
     put(root, "artefatos/tab/index.html", "<!doctype html><body><h1>v2</h1></body>");
-    await tool.run({ caminho: "artefatos/tab/index.html", titulo: "Tabela" }, ctx);
+    tab();
 
     const l = await call("GET", `/api/projects/${p.id}/artefatos`);
     assert.equal(l.status, 200);

@@ -70,7 +70,7 @@
 
   const ROLES = [
     { id: "chefe", name: "Orquestrador", shape: "sphere", color: "--agent-ink", colorName: "Preto", tier: "heavy", model: "claude-opus-5-5", bias: ["thinking", "thinking", "reading"],
-      does: "Distribui as tarefas às bancadas e responde ao chat global." },
+      does: "Distribui as tarefas aos especialistas e responde ao chat global." },
     { id: "planejador", name: "Planejador", shape: "triangle", color: "--agent-blue", colorName: "Azul", tier: "heavy", model: "claude-opus-5-5", bias: ["thinking", "reading", "thinking"],
       does: "Quebra o pedido em passos e monta o plano para aprovação." },
     { id: "implementador", name: "Implementador", shape: "cloud", color: "--agent-orange", colorName: "Laranja", tier: "medium", model: "claude-sonnet-5-5", bias: ["coding", "coding", "coding", "thinking"],

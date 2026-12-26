@@ -28,7 +28,7 @@ test("sem chave e sem demo explícito: nada de resposta simulada, tudo que preci
   const dir = mkdtempSync(join(tmpdir(), "armes-sem-chave-"));
   mkdirSync(join(dir, "ui"));
   writeFileSync(join(dir, "ui", "index.html"), "<html></html>");
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), uiDir: join(dir, "ui"), project: join(dir, "projeto"), projectsDir: join(dir, "projetos") });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), projectsDir: join(dir, "projetos") });
   try {
     const h = await http(srv.port, "GET", "/api/health");
     assert.equal(h.json.hasKey, false);
@@ -40,10 +40,7 @@ test("sem chave e sem demo explícito: nada de resposta simulada, tudo que preci
 
     for (const [m, path, body] of [
       ["POST", `/api/projects/${p.json.id}/messages`, { text: "oi" }],
-      ["POST", `/api/projects/${p.json.id}/benches/api/start`, {}],
-      ["POST", `/api/projects/${p.json.id}/benches/api/testar`, {}],
       ["POST", "/api/global/messages", { text: "como estão os projetos?" }],
-      ["POST", "/api/message", { text: "oi" }],
     ] as const) {
       const r = await http(srv.port, m, path, body);
       assert.equal(r.status, 409, path);
@@ -66,7 +63,7 @@ test("sem chave e sem demo explícito: nada de resposta simulada, tudo que preci
 test("demo explícito continua funcionando sem chave (testes e demonstrações)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "armes-demo-"));
   mkdirSync(join(dir, "ui"));
-  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", uiDir: join(dir, "ui"), project: join(dir, "projeto"), projectsDir: join(dir, "projetos") });
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), mode: "demo", projectsDir: join(dir, "projetos") });
   try {
     const h = await http(srv.port, "GET", "/api/health");
     assert.equal(h.json.semChave, false);

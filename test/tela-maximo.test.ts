@@ -297,7 +297,7 @@ const ate = async (ok: () => boolean, oque: string) => { for (const fim = Date.n
 async function ligar(rotas: Record<string, { status: number; corpo: unknown }>, recursos = ["niveis"], embed?: object) {
   const pedidos: { rota: string; corpo?: unknown }[] = [];
   class EventSource { close() { /* nada a fechar */ } }
-  const p = { id: "p1", name: "Agenda", modo: "conversa", status: "draft", benches: [], createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m1", from: "ai", t: "", ts: 1, ...comPlano() }] };
+  const p = { id: "p1", name: "Agenda", status: "draft", createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m1", from: "ai", t: "", ts: 1, ...comPlano() }] };
   const padrao: Record<string, unknown> = { "GET /api/projects": [p], "GET /api/projects?archived=1": [p], "GET /api/projects/p1": p, "GET /api/health": { ok: true }, "GET /api/versao": { recursos } };
   const fetch = async (url: string, o: { method: string; body?: string }) => {
     const rota = `${o.method} ${url.replace("http://nucleo.test", "")}`;
@@ -330,8 +330,8 @@ test("a resposta ao plano chega ao núcleo com os marcados e o recado; recusada,
 
 test("ultracode vai só na mensagem em que foi marcado", async () => {
   const { AD, corpos } = await ligar({});
-  await AD.core.send("p1", "liste", undefined, undefined, undefined, { ultracode: true });
-  await AD.core.send("p1", "outra", undefined, undefined, undefined, {});
+  await AD.core.send("p1", "liste", undefined, undefined, { ultracode: true });
+  await AD.core.send("p1", "outra", undefined, undefined, {});
   assert.deepEqual(corpos("POST /api/projects/p1/messages"), [{ text: "liste", ultracode: true }, { text: "outra" }]);
 });
 

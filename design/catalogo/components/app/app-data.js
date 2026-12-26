@@ -10,36 +10,6 @@
 
   const projects = [];
 
-  /* ───────── etapas derivadas das bancadas ─────────
-     A lista de etapas do projeto (Escopo, uma por bancada, Integração, Entrega) não é guardada à mão: o estado de cada etapa de
-     bancada vem do estado da própria bancada (concluída = feita; andando ou esperando você = em andamento; não iniciada = a fazer).
-     Assim a aba Resumo e a bancada nunca se contradizem, mesmo depois de responder uma pergunta pendente. */
-  const BENCH_TO_STEP = { done: "done", running: "now", waiting: "now", idle: "todo", nao_se_aplica: "done" };
-  function stepsOf(p, spec) {
-    const bs = p.benches || [], started = bs.some((b) => b.state !== "idle" && b.state !== "nao_se_aplica"), allDone = bs.length > 0 && bs.every((b) => b.state === "done" || b.state === "nao_se_aplica");
-    return spec.map((x, i) => {
-      if (x.b) { const b = bs.find((k) => k.id === x.b); return { n: x.n, s: b ? BENCH_TO_STEP[b.state] || "todo" : x.s, b: x.b }; }
-      if (x.s === "done") return { n: x.n, s: "done" };
-      if (i === 0) return { n: x.n, s: started ? "done" : "now" };
-      if (i === spec.length - 1) return { n: x.n, s: p.status === "done" ? "done" : "todo" };
-      return { n: x.n, s: allDone ? "now" : "todo" };
-    });
-  }
-  /** troca p.steps por uma leitura sempre atual (a lista que veio pronta vira só o molde de nomes e ordem) */
-  function trackSteps(p) {
-    const spec = (p.steps || []).map((x) => ({ n: x.n, s: x.s, b: x.b }));
-    Object.defineProperty(p, "steps", { configurable: true, enumerable: true, get() { return stepsOf(p, spec); }, set(v) { spec.length = 0; (v || []).forEach((x) => spec.push({ n: x.n, s: x.s, b: x.b })); } });
-    return p;
-  }
-
-  /* ───────── bancadas por tipo: a mesma lista que o passo 1 do "Novo projeto" anuncia (ProjectArt.META) ───────── */
-  const slug = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const FALLBACK_SET = { web: [["Front-end", "layout"], ["Banco de dados", "database"], ["API", "api"]], mobile: [["Interface", "layout"], ["API", "api"], ["Publicação", "cloud"]], hardware: [["Esquemático", "file"], ["Firmware", "code"], ["Placa", "server"]] };
-  function benchSet(kind) {
-    const m = g.ProjectArt && g.ProjectArt.META && g.ProjectArt.META[kind];
-    return ((m && m.elements) || FALLBACK_SET[kind] || FALLBACK_SET.web).map((e) => ({ id: slug(e[0]), name: e[0], icon: e[1] }));
-  }
-
   /* ───────── contexto ─────────
      O contexto é uma fração de 200 mil tokens dividida em quatro partes (sistema, conversa, arquivos, ferramentas). Os números vêm do núcleo
      (ctxParts); sem eles, a parte toda fica em "sistema". Custo e contexto nunca são somados aqui: account() não faz nada. */
@@ -52,7 +22,7 @@
   /* O Rascunho (whiteboard solto, tela #/rascunho) NÃO é um projeto: fica num objeto à parte, nunca entra em `projects` (nem na grade, na busca, nas contagens
      ou no uso) e `get()` nunca o devolve. Quem precisa do quadro dele recebe este objeto de forma explícita (BoardApp.mount({ holder })).
      O conteúdo vem de e vai para o disco por draft-store.js (ArmesDraft). */
-  const draft = { id: "__rascunho", name: "Rascunho", draft: true, benches: [], board: null };
+  const draft = { id: "__rascunho", name: "Rascunho", draft: true, board: null };
 
   /* Fila de artefatos: o aviso de artefato novo só abre a aba se a visão de chat do projeto estiver montada naquela hora. Para não perder o aviso
      (outra tela, outro projeto, app fechado), a fila é "o que você ainda não viu": artefatos do projeto atualizados depois que a fila passou a
@@ -97,44 +67,23 @@
     if (u.length && u.every((x) => x === "mobile")) return "mobile";
     return "web";
   }
-  function bancadasParaPlataformas(list, incluirProduto) {
-    const u = (list || []).filter((id) => PLAT_MAP[id]);
-    const inc = incluirProduto !== false;
-    if (!u.length) return [{ id: "produto", name: "Produto", icon: "sparkle", def: "produto" }];
-    const out = [];
-    if (inc) out.push({ id: "produto", name: "Produto", icon: "sparkle", def: "produto" });
-    const vis = u.filter((id) => PLAT_MAP[id].visual);
-    if (vis.length) {
-      const soMob = vis.length === 1 && vis[0] === "mobile";
-      out.push({ id: soMob ? "interface" : "front-end", name: soMob ? "Interface" : "Front-end", icon: "layout", def: "front-end" });
-      out.push({ id: "banco-de-dados", name: "Banco de dados", icon: "database", def: "banco-de-dados" });
-      out.push({ id: "api", name: "API", icon: "api", def: "api" });
-      if (u.includes("mobile")) out.push({ id: "publicacao", name: "Publicação", icon: "cloud", def: "publicacao" });
-    }
-    if (u.includes("hardware")) {
-      out.push({ id: "esquematico", name: "Esquemático", icon: "file", def: "esquematico" });
-      out.push({ id: "placa", name: "Placa", icon: "server", def: "placa" });
-      out.push({ id: "firmware", name: "Firmware", icon: "code", def: "firmware" });
-    }
-    return out;
-  }
 
   const store = {
     artefatosNaFila, artefatoVisto,
-    PLATAFORMAS, PLAT_MAP, temDesignSystemCompartilhado, tipoPrimarioDasPlataformas, bancadasParaPlataformas,
-    projects, on, off, emit, uid, account, usageOf, benchSet, trackSteps, draft,
+    PLATAFORMAS, PLAT_MAP, temDesignSystemCompartilhado, tipoPrimarioDasPlataformas,
+    projects, on, off, emit, uid, account, usageOf, draft,
     current: null,
     get(id) { return projects.find((p) => p.id === id) || null; },
     setCurrent(id) { store.current = id; emit("current", id); },
     /** criar projeto: só pelo núcleo (core-link.js troca por POST /api/projects) */
     create() { return Promise.reject(new Error("O app não está ligado ao núcleo do Armes.")); },
-    /** um diagrama apresentado vira aba na visão de chat e peça no whiteboard (core-link.js troca pela versão ligada ao núcleo) */
-    addDiagram(projectId, benchId, d) {
-      const p = store.get(projectId), b = p && (p.benches.find((x) => x.id === benchId) || p.benches[0]); if (!b) return null;
-      const dg = Object.assign({ id: uid("d"), kind: "architecture", title: "Diagrama" }, d); b.diagrams.push(dg);
-      emit("diagram", { projectId, benchId: b.id, diagram: dg }); return dg;
+    /** um diagrama apresentado vira aba na visão de chat e peça no whiteboard (páginas do catálogo) */
+    addDiagram(projectId, d) {
+      const p = store.get(projectId); if (!p) return null;
+      const dg = Object.assign({ id: uid("d"), kind: "architecture", title: "Diagrama" }, d); (p.diagrams || (p.diagrams = [])).push(dg);
+      emit("diagram", { projectId, diagram: dg }); return dg;
     },
-    allDiagrams(projectId) { const p = store.get(projectId); return p ? p.benches.flatMap((b) => b.diagrams.map((d) => Object.assign({ benchId: b.id, benchName: b.name }, d))) : []; },
+    allDiagrams(projectId) { const p = store.get(projectId); return (p && p.diagrams) || []; },
     prefs: { theme: "auto" }
   };
   g.AppData = store;

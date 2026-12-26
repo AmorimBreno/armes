@@ -1,8 +1,8 @@
 // Núcleo do whiteboard (board-app.js) dentro do app final, com mouse e teclado reais:
 // ferramentas, criação e edição de itens, seleção, mover, redimensionar, setas, duplicar, copiar/colar, apagar, desfazer/refazer,
-// lápis e borracha, blob de propriedades, pastas (baralho e entrar/sair), diagrama (modal), pan e zoom (roda, mão, Espaço, teclas, minimapa),
+// lápis e borracha, blob de propriedades, pastas (baralho e entrar/sair), pan e zoom (roda, mão, Espaço, teclas, minimapa),
 // 150 e 300 itens (pan, zoom, laço, baralho, Ctrl+A, copiar/colar) e a volta pelo chat (serialize/restore).
-// No fim, vazamento ao repetir: criar/apagar itens, modal do diagrama, blob e link, pastas, pan/zoom e Chat⇄Quadro.
+// No fim, vazamento ao repetir: criar/apagar itens, blob e link, pastas, pan/zoom e Chat⇄Quadro.
 import { sleep } from "../harness.mjs";
 export const name = "whiteboard";
 
@@ -146,20 +146,6 @@ export async function run(app) {
     void before;
   }));
 
-  // ───────── 5. diagrama: peça, modal, foco ─────────
-  segments.push(await app.measure("diagrama: criar peça, abrir o modal e fechar (6x)", async () => {
-    await kb.press("Escape"); await sleep(100);
-    await ev(() => AppData.addDiagram("p-armes", "harness", { title: "Fluxo do Pix", kind: "flow" })); await sleep(1500);
-    for (let i = 0; i < 6; i++) {
-      await ev(() => AppData.emit("open-diagram", { projectId: "p-armes", diagramId: "d-armes-camadas" })); await sleep(900);
-      await kb.press("Enter"); await sleep(900);
-      await kb.press("Escape"); await sleep(600);
-      const tl = await ev(() => { const R = document.querySelector(".ba-root").__bf.R, it = R.items.find((q) => q.spec.diagramId === "d-armes-camadas"); if (!it || !it.el) return null; const r = it.el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 30 }; });
-      if (tl && i % 2) { await m.click(tl.x, tl.y, { clickCount: 2 }); await sleep(900); await kb.press("Escape"); await sleep(600); }
-    }
-    await kb.press("Escape"); await sleep(150);
-  }));
-
   // ───────── 6. câmera no quadro pequeno ─────────
   segments.push(await app.measure("pan e zoom: roda, mão, Espaço, teclas, botões, minimapa", async () => {
     await kb.press("Escape"); await sleep(100);
@@ -268,11 +254,6 @@ export async function run(app) {
     await mod("c"); await sleep(60);
     for (let i = 0; i < 1; i++) { await mod("v"); await sleep(500); }
     await kb.press("Delete"); await sleep(500);
-  });
-  await leak("modal do diagrama aberto e fechado 30x", 30, async () => {
-    await kb.press("Escape"); await sleep(40);
-    await ev(() => AppData.emit("open-diagram", { projectId: "p-armes", diagramId: "d-armes-camadas" })); await sleep(350);
-    await kb.press("Enter"); await sleep(450); await kb.press("Escape"); await sleep(300);
   });
   await leak("blob, campo de link e ferramentas 30x", 30, async () => {
     await kb.press("Escape"); await sleep(30);

@@ -158,7 +158,6 @@
     moon: p("M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6A8.8 8.8 0 1 0 20.4 14.6Z", 'stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"'),
     settings: gearPath(),
     project: p(poly([[12, 2.8], [21.4, 8], [12, 13.2], [2.6, 8]], 1.8)) + s("M4.4 12.6L12 16.8L19.6 12.6", 2.6) + s("M4.4 16.6L12 20.8L19.6 16.6", 2.6),
-    bench: p(rr(3.2, 12.4, 4.6, 7.6, 1.8)) + p(rr(9.7, 7.6, 4.6, 12.4, 1.8)) + p(rr(16.2, 3.4, 4.6, 16.6, 1.8)) + p(rr(2.4, 20.6, 19.2, 1.6, 0.8)),
     agent: ev(rr(3.2, 6.8, 17.6, 14, 6.6), rr(7.6, 11.4, 2.3, 3.8, 1.15), rr(14.1, 11.4, 2.3, 3.8, 1.15)) + p(rr(10.9, 2.4, 2.2, 5, 1.1)) + p(circ(12, 3.5, 1.9)),
     bell: p("M12 2.8C8.3 2.8 6 5.6 6 9.2V12.4C6 14.3 5.2 15.4 4.2 16.4Q3.2 17.4 4.4 18.1H19.6Q20.8 17.4 19.8 16.4C18.8 15.4 18 14.3 18 12.4V9.2C18 5.6 15.7 2.8 12 2.8Z") + p("M9.4 19.6H14.6Q14.2 21.9 12 21.9Q9.8 21.9 9.4 19.6Z"),
     clock: ev(circ(12, 13.4, 8.4), poly([[11, 8.6], [13, 8.6], [13, 12.4], [15.8, 12.4], [15.8, 14.4], [11, 14.4]], 0.9)) + p(rr(9.6, 2.4, 4.8, 2.6, 1.3)),
@@ -216,7 +215,7 @@
     "Formas e propriedades": ["shape-rect", "shape-ellipse", "shape-diamond", "shape-line", "shape-arrow", "stroke-width", "corner-radius", "color"],
     "Conteúdo": ["note", "image", "folder", "file", "link", "text", "list", "code", "database", "api", "server", "cloud", "monitor", "layout", "sidebar", "calendar", "user", "inbox", "bookmark", "sparkle"],
     "Ação": ["undo", "redo", "close", "check", "plus", "minus", "search", "more", "chat", "send", "attach", "play", "pause", "stop", "retry", "trash", "copy", "expand", "zoom-in", "zoom-out", "fit", "eye", "lock", "unlock"],
-    "Interface": ["sun", "moon", "settings", "project", "bench", "agent", "bell", "clock", "warning", "info", "arrow-up-right", "chevron-down", "chevron-up", "chevron-left", "chevron-right"],
+    "Interface": ["sun", "moon", "settings", "project", "agent", "bell", "clock", "warning", "info", "arrow-up-right", "chevron-down", "chevron-up", "chevron-left", "chevron-right"],
     "Estado": ["st-draft", "st-running", "st-review", "st-done", "st-error", "st-paused", "st-waiting", "st-skipped"],
   };
 

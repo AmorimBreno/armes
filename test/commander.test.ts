@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cascade, parseClassification, Router, DEFAULT_ROUTER, rulesClassify, SimilarityClassifier, CLASSIFY_ROUTER } from "../src/commander/index.js";
+import { cascade, parseClassification, Router, DEFAULT_ROUTER, rulesClassify, SimilarityClassifier, CLASSIFY_ROUTER } from "../bench/commander/index.js";
 
 test("regras: formatação é leve, arquitetura é pesada, ambíguo se abstém", () => {
   assert.equal(rulesClassify("Ordene os imports e formate o arquivo com prettier")?.tier, "light");
@@ -64,7 +64,7 @@ test("política fixed usa o nível configurado; classify mantém o comportamento
   assert.equal((await new Router(CLASSIFY_ROUTER).route("hmm")).tier, "medium");
 });
 
-import { runCascade } from "../src/commander/cascade.js";
+import { runCascade } from "../bench/commander/cascade.js";
 
 const T3: ("light" | "medium" | "heavy")[] = ["light", "medium", "heavy"];
 const mk = (passAt: string | null, fb = (t: string) => `falhou em ${t}`) => ({

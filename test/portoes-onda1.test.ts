@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,10 +9,7 @@ import { verificarIntegridadeDiff } from "../src/core/loop/integridade.js";
 import { tocouSeguranca } from "../src/core/loop/seguranca.js";
 import { detectarSlopNoDiff, verificadorSlop } from "../src/core/loop/slop.js";
 import { runVerifiers } from "../src/core/loop/verifier.js";
-import { avaliarMedidasTela, contrasteWcag, formatarMedidasTela, SCRIPT_AUDITORIA_TELA } from "../src/projects/auditoria-tela.js";
-import { LivroEvidencias, reconstruirEvidencias } from "../src/projects/evidencias.js";
-import { pacoteDeRevisao, verificarRotasFrontApi } from "../src/projects/pacote-revisao.js";
-import { detectarComandos, rodarG0 } from "../src/projects/verificacao-projeto.js";
+import { detectarComandos } from "../src/projects/verificacao-projeto.js";
 
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
@@ -267,7 +264,7 @@ test("EXEC-10: verificarIntegridadeDiff pega teste apagado, .skip novo, asserç�
   assert.equal(rOk.achados.length, 0);
 });
 
-test("EXEC-03 + VERI-03: detectarComandos ignora placeholder do npm init, detecta watch e rodarG0 falha fechado", async () => {
+test("EXEC-03 + VERI-03: detectarComandos ignora placeholder do npm init e detecta watch", async () => {
   const dir = tmp("armes-g0-");
   writeFileSync(
     join(dir, "package.json"),
@@ -287,131 +284,4 @@ test("EXEC-03 + VERI-03: detectarComandos ignora placeholder do npm init, detect
   assert.equal(det.comandos.testes, undefined, "placeholder do npm init conta como sem teste");
   assert.ok(det.avisoWatch && det.avisoWatch.includes("--watch"));
   assert.ok(det.hashScripts.length >= 16);
-
-  // G0 sem comandos nem diff -> inconclusivo
-  const dirVazio = tmp("armes-g0-vazio-");
-  const inc = await rodarG0(dirVazio);
-  assert.equal(inc.veredito, "inconclusive");
-
-  // G0 documento -> pass sem rodar build
-  const doc = await rodarG0(dirVazio, { tipoEntrega: "documento" });
-  assert.equal(doc.veredito, "pass");
-
-  // G0 com build falhando -> fail
-  const fail = await rodarG0(dir, {
-    comandos: { build: "npm run build" },
-    executar: async () => ({ exit: 2, saida: "error TS2304: Cannot find name 'x'", ms: 12 }),
-  });
-  assert.equal(fail.veredito, "fail");
-
-  // G0 com comando verde e diff limpo -> pass
-  const ok = await rodarG0(dir, {
-    comandos: { testes: "npm test" },
-    diff: "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n+export const x = 1;\n",
-    executar: async () => ({ exit: 0, saida: "5 passed", ms: 20 }),
-  });
-  assert.equal(ok.veredito, "pass");
-});
-
-test("EXEC-06: LivroEvidencias rastreia baseline, vermelho pós-teste, verde pós-edição e reconstrói igual", () => {
-  const livro = new LivroEvidencias();
-  livro.registrarVerificacao("npm test", "pass", "10 passed", { ehTeste: true, ts: 100 });
-  livro.registrarEdicao("test/soma.test.ts", { ts: 200 });
-  livro.registrarVerificacao("npm test", "fail", "1 failed", { ehTeste: true, ts: 300 });
-  livro.registrarEdicao("src/soma.ts", { ts: 400 });
-  livro.registrarVerificacao("npm test", "pass", "11 passed", { ehTeste: true, ts: 500 });
-
-  const r1 = livro.resumir();
-  const r2 = reconstruirEvidencias(livro.listar());
-  assert.deepEqual(r1, r2);
-  assert.equal(r1.estadoAntesPrimeiraEdicao?.resultado, "pass");
-  assert.equal(r1.primeiroVermelhoAposTeste?.resultado, "fail");
-  assert.equal(r1.ultimoVerdeAposUltimaEdicao?.resultado, "pass");
-  assert.equal(r1.linhaResumo, "npm test · pass · 11 passed");
-});
-
-test("VERI-04 + VERI-14a: pacoteDeRevisao corta por arquivo com excedente em .scratch e verificarRotasFrontApi acha divergência", async () => {
-  const dir = tmp("armes-pacote-");
-  const semGit = await pacoteDeRevisao(dir, undefined);
-  assert.equal(semGit.ok, false);
-  assert.equal(semGit.motivo, "sem-git");
-
-  const patchGrande = [
-    "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n+" + "a".repeat(80),
-    "diff --git a/src/b.ts b/src/b.ts\n--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n+" + "b".repeat(500),
-  ].join("\n");
-
-  const pac = await pacoteDeRevisao(dir, "snap-1", "snap-2", {
-    tetoChars: 220,
-    id: "teste-corte",
-    diffFn: async () => ({
-      ok: true,
-      files: [
-        { status: "M", path: "src/a.ts" },
-        { status: "M", path: "src/b.ts" },
-      ],
-      patch: patchGrande,
-    }),
-  });
-  assert.equal(pac.ok, true);
-  if (pac.ok) {
-    assert.equal(pac.cortado, true);
-    assert.ok(pac.diffSeguro.startsWith("<diff_nao_confiavel>"));
-    assert.ok(pac.arquivosOmitidos.includes("src/b.ts"));
-    assert.ok(pac.caminhoExcedente && existsSync(join(dir, pac.caminhoExcedente)));
-    assert.match(readFileSync(join(dir, pac.caminhoExcedente), "utf8"), /src\/b\.ts/);
-  }
-
-  // VERI-14a: OpenAPI vs fetch no front (externo ignorado, rota inexistente acusada)
-  mkdirSync(join(dir, "openapi"), { recursive: true });
-  mkdirSync(join(dir, "src"), { recursive: true });
-  writeFileSync(
-    join(dir, "openapi", "openapi.yaml"),
-    "openapi: 3.0.0\npaths:\n  /api/pedidos:\n    get:\n      summary: lista\n  /api/pedidos/{id}:\n    get:\n      summary: detalhe\n",
-  );
-  writeFileSync(
-    join(dir, "src", "api.ts"),
-    [
-      "export async function a() {",
-      "  await fetch('/api/pedidos');",
-      "  await fetch(`/api/pedidos/${id}`);",
-      "  await fetch('https://externo.exemplo.com/ping');",
-      "  await fetch('/api/fantasma');",
-      "}",
-    ].join("\n"),
-  );
-  const rotas = verificarRotasFrontApi(dir);
-  assert.equal(rotas.aplicavel, true);
-  assert.equal(rotas.divergencias.length, 1);
-  assert.equal(rotas.divergencias[0].caminho, "/api/fantasma");
-});
-
-test("VERI-11a: auditoria-tela mede contraste WCAG, bloqueia defeitos duros e devolve inconclusive sem ponte", () => {
-  assert.ok(SCRIPT_AUDITORIA_TELA.includes("scrollWidth"));
-  assert.equal(contrasteWcag([0, 0, 0], [255, 255, 255]), 21);
-
-  const semPonte = avaliarMedidasTela(null);
-  assert.equal(semPonte.veredito, "inconclusive");
-
-  const ruim = avaliarMedidasTela({
-    viewport: { largura: 1280, altura: 800 },
-    fase: "detalhes",
-    overflowHorizontalPx: 24,
-    contrastes: [{ seletor: ".sub", contraste: 2.1, textoGrande: false }],
-    errosConsole: ["TypeError: undefined"],
-    placeholders: [{ seletor: "p.bio", trecho: "Lorem ipsum dolor" }],
-  });
-  assert.equal(ruim.veredito, "fail");
-  assert.ok(ruim.duros.length >= 4);
-  const bloco = formatarMedidasTela(ruim);
-  assert.match(bloco, /Medidas/);
-
-  const limpa = avaliarMedidasTela({
-    viewport: { largura: 1280, altura: 800 },
-    fase: "detalhes",
-    overflowHorizontalPx: 0,
-    contrastes: [{ seletor: "body", contraste: 12.5, textoGrande: false }],
-  });
-  assert.equal(limpa.veredito, "pass");
-  assert.equal(limpa.duros.length, 0);
 });

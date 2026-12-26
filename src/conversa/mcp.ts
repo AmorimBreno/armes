@@ -3,10 +3,9 @@ import { readFileSync, statSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { parse as parseYaml } from "yaml";
 import type { ToolOutput } from "../agent/loop.js";
-import type { ExtraTool, ExtraToolCtx } from "../core/session.js";
+import type { ExtraTool, ExtraToolCtx } from "../core/extra-tool.js";
 import type { PermissionMode } from "../core/types.js";
-import { ErroFaltaNode, StdioMcpRunner } from "../tecnicas/mcp.js";
-import { validarCampos } from "../tecnicas/registry.js";
+import { ErroFaltaNode, StdioMcpRunner, validarMcp } from "../tecnicas/mcp.js";
 import { TOOL_PEDIR_MCP } from "./ferramentas/descricoes.js";
 import { clip, type CartaoMcp, type EstadoMcp, type FerramentaDaConversa, type FerramentaMcp, type McpDoChat, type ServidorMcp, type SituacaoMcp } from "./tipos.js";
 
@@ -47,10 +46,10 @@ function lerServidor(v: unknown): ServidorDoCatalogo | string {
   if (falta.length) return `falta ${falta.join(", ")}`;
   if (!/^v?\d[\w.+-]*$/.test(campos.versao)) return `versao precisa ser exata, não "${campos.versao}"`;
   const ferramentas: FerramentaMcp[] = (Array.isArray(v.ferramentas) ? v.ferramentas : []).filter(objeto).map((f) => ({ nome: texto(f.nome), descricao: texto(f.descricao), soLeitura: f.so_leitura === true }));
-  // as mesmas regras das técnicas MCP: sem shell e sem segredo no comando nem no ambiente
-  const { dados, problemas } = validarCampos("mcp", { comando: v.comando, env: v.ambiente, ferramentas: ferramentas.map((f) => f.nome) });
+  // sem shell e sem segredo no comando nem no ambiente
+  const { dados, problemas } = validarMcp({ comando: v.comando, env: v.ambiente, ferramentas: ferramentas.map((f) => f.nome) });
   if (problemas.length) return problemas.join("; ");
-  const comando = dados.comando as string[];
+  const comando = dados.comando;
   if (/^npx(\.cmd)?$/i.test(comando[0]) && !comando.some((a) => a.endsWith(`@${campos.versao}`))) return `o comando precisa fixar o pacote em @${campos.versao}`;
   const nomes = new Set(ferramentas.map((f) => f.nome));
   if (nomes.size !== ferramentas.length) return "ferramenta repetida";
@@ -60,7 +59,7 @@ function lerServidor(v: unknown): ServidorDoCatalogo | string {
   const variaveis = textos(v.variaveis);
   // só o nome: `CHAVE=valor` poria um segredo no arquivo e no cartão
   if (variaveis.some((n) => !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(n))) return "variaveis leva só os nomes, sem valor";
-  return { id, ...campos, para: textos(v.para), comando, variaveis, ferramentas, ambiente: dados.env as Record<string, string>, bloqueadas, gravaCom: textos(v.grava_com) };
+  return { id, ...campos, para: textos(v.para), comando, variaveis, ferramentas, ambiente: dados.env, bloqueadas, gravaCom: textos(v.grava_com) };
 }
 
 const lidos = new Map<string, { marca: string; servidores: ServidorDoCatalogo[]; erros: string[] }>();

@@ -4,26 +4,14 @@ import { ESFORCOS, type Esforco, type ModeloEEsforco } from "../conversa/tipos.j
 import type { ArmesConfig, Tier } from "../core/types.js";
 import { profilesOf } from "../providers/index.js";
 import { lookupPrice, type PriceTable } from "../providers/pricing.js";
-import { PAPEIS_BANCADA } from "../workbench/bancada.js";
 
 /**
- * Configuração do usuário (`<dados>/config.json`, docs/TECNICAS.md e docs/API.md "Configurações"): modelo por nível e
- * por papel, tetos de gasto, ferramentas por papel, skills por bancada/agente e o liga/desliga das técnicas.
- * Tudo opcional: arquivo ausente = comportamento padrão do núcleo (armes.config.yaml + bancadas).
+ * Configuração do usuário (`<dados>/config.json`, docs/API.md "Configurações"): modelos do Chefe, do segundo revisor e dos
+ * níveis dos especialistas, e os tetos de gasto. Tudo opcional: arquivo ausente = o padrão de armes.config.yaml. Campos de
+ * versões antigas (papéis, ferramentas, técnicas) são ignorados na leitura e saem quando algo é salvo.
  */
 
-/** Papéis configuráveis: os das bancadas mais o orquestrador do chat do projeto (Commander). */
-export const PAPEIS_CONFIG = [...PAPEIS_BANCADA, "orquestrador"] as const;
-export type PapelConfig = (typeof PAPEIS_CONFIG)[number];
 export const TIERS: Tier[] = ["heavy", "medium", "light"];
-
-export interface SkillAjuste {
-  ativa?: boolean;
-  /** ids das definições de bancada onde a skill vale (substitui o padrão da definição) */
-  bancadas?: string[];
-  /** `bancada/agente`: dentro de uma bancada citada aqui, só esses agentes recebem a skill */
-  agentes?: string[];
-}
 
 /** Modelos do chat simples que o usuário escolheu; ausente = o do perfil do provedor (`providers.<perfil>.conversa`). */
 export interface ModelosDaConversa {
@@ -33,15 +21,13 @@ export interface ModelosDaConversa {
 
 export interface Settings {
   versao: 1;
-  modelos: { niveis: Partial<Record<Tier, string>>; papeis: Partial<Record<PapelConfig, string>>; conversa: ModelosDaConversa };
+  /** `niveis`: o modelo dos especialistas leves, médios e pesados */
+  modelos: { niveis: Partial<Record<Tier, string>>; conversa: ModelosDaConversa };
   /** `mensalUsd` ausente = MENSAL_USD_PADRAO: o limite do mês não se desliga */
-  limites: { projetoUsd?: number; execucaoUsd?: number; mensalUsd?: number };
-  tools: Record<string, { ativa?: boolean; papeis?: Partial<Record<PapelConfig, boolean>> }>;
-  skills: Record<string, SkillAjuste>;
-  tecnicas: Record<string, { ativa?: boolean }>;
+  limites: { projetoUsd?: number; mensalUsd?: number };
 }
 
-export const defaultSettings = (): Settings => ({ versao: 1, modelos: { niveis: {}, papeis: {}, conversa: {} }, limites: {}, tools: {}, skills: {}, tecnicas: {} });
+export const defaultSettings = (): Settings => ({ versao: 1, modelos: { niveis: {}, conversa: {} }, limites: {} });
 
 export const MAX_USD = 10_000;
 /** limite mensal: padrão e menor valor aceito, em US$ */
@@ -156,11 +142,9 @@ function lerConversa(raw: unknown, catalogo: Set<string>, avisos: string[]): Mod
   return out;
 }
 
-const strList = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined);
-
 /**
  * Lê o config.json sem quebrar: o que for inválido é descartado e vira aviso (o arquivo só é reescrito quando a
- * pessoa salvar algo). Modelo fora do catálogo também é descartado (o núcleo volta ao padrão daquele nível/papel).
+ * pessoa salvar algo). Modelo fora do catálogo também é descartado (o núcleo volta ao padrão daquele nível).
  */
 export function parseSettings(raw: unknown, catalogo: Set<string>): { settings: Settings; avisos: string[] } {
   const s = defaultSettings();
@@ -172,42 +156,13 @@ export function parseSettings(raw: unknown, catalogo: Set<string>): { settings: 
     else if (typeof v !== "string" || !catalogo.has(v)) avisos.push(`modelo fora do catálogo em modelos.niveis.${k}: ${String(v)} (voltou ao padrão)`);
     else s.modelos.niveis[k as Tier] = v;
   }
-  for (const [k, v] of Object.entries(isObj(m.papeis) ? m.papeis : {})) {
-    if (!(PAPEIS_CONFIG as readonly string[]).includes(k)) avisos.push(`papel desconhecido em modelos.papeis: ${k}`);
-    else if (typeof v !== "string" || !catalogo.has(v)) avisos.push(`modelo fora do catálogo em modelos.papeis.${k}: ${String(v)} (voltou ao padrão)`);
-    else s.modelos.papeis[k as PapelConfig] = v;
-  }
   s.modelos.conversa = lerConversa(m.conversa, catalogo, avisos);
   const l = isObj(raw.limites) ? raw.limites : {};
-  for (const k of ["projetoUsd", "execucaoUsd"] as const) {
-    const v = l[k];
-    if (v === undefined || v === null) continue;
-    if (typeof v === "number" && v > 0 && v <= MAX_USD) s.limites[k] = v;
-    else avisos.push(`limites.${k} inválido: ${String(v)}`);
-  }
+  const p = l.projetoUsd;
+  if (typeof p === "number" && p > 0 && p <= MAX_USD) s.limites.projetoUsd = p;
+  else if (p !== undefined && p !== null) avisos.push(`limites.projetoUsd inválido: ${String(p)}`);
   if (mensalValido(l.mensalUsd)) s.limites.mensalUsd = l.mensalUsd;
   else if (l.mensalUsd !== undefined && l.mensalUsd !== null) avisos.push(`limites.mensalUsd inválido: ${String(l.mensalUsd)} (vale o padrão, US$ ${MENSAL_USD_PADRAO})`);
-  for (const [name, t] of Object.entries(isObj(raw.tools) ? raw.tools : {})) {
-    if (!isObj(t)) continue;
-    const e: Settings["tools"][string] = {};
-    if (typeof t.ativa === "boolean") e.ativa = t.ativa;
-    if (isObj(t.papeis)) {
-      e.papeis = {};
-      for (const [p, v] of Object.entries(t.papeis)) if ((PAPEIS_CONFIG as readonly string[]).includes(p) && typeof v === "boolean") e.papeis[p as PapelConfig] = v;
-    }
-    s.tools[name] = e;
-  }
-  for (const [id, k] of Object.entries(isObj(raw.skills) ? raw.skills : {})) {
-    if (!isObj(k)) continue;
-    const e: SkillAjuste = {};
-    if (typeof k.ativa === "boolean") e.ativa = k.ativa;
-    const b = strList(k.bancadas);
-    if (b) e.bancadas = b;
-    const a = strList(k.agentes);
-    if (a) e.agentes = a;
-    s.skills[id] = e;
-  }
-  for (const [id, k] of Object.entries(isObj(raw.tecnicas) ? raw.tecnicas : {})) if (isObj(k) && typeof k.ativa === "boolean") s.tecnicas[id] = { ativa: k.ativa };
   return { settings: s, avisos };
 }
 

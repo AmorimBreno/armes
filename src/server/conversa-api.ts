@@ -3,7 +3,7 @@ import { ACOES_SEM_MODELO } from "../projects/conversa-projeto.js";
 import { ProjectError, type ProjectManager } from "../projects/manager.js";
 
 /**
- * Rotas do chat simples (projetos em modo `conversa`, src/projects/conversa-projeto.ts).
+ * Rotas do chat simples (src/projects/conversa-projeto.ts).
  *
  *   GET  /api/projects/:id/delegacoes?limite=...      árvore das delegações por mensagem (quem chamou quem, entregas, gasto e disparos)
  *   POST /api/projects/:id/agentes/:aid/parar         para um especialista (o principal e os outros seguem)

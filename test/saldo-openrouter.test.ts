@@ -50,7 +50,7 @@ test("rota /api/saldo: com a chave do app consulta (com cache); em demonstraçã
   const dir = mkdtempSync(join(tmpdir(), "armes-saldo-"));
   let n = 0;
   const saldoFetch = (async (u: string) => { n++; return u.endsWith("/key") ? resp(200, KEY) : resp(403, {}); }) as typeof fetch;
-  const base = { port: 0, uiDir: join(dir, "sem-ui"), project: join(dir, "principal"), projectsDir: join(dir, "projetos"), dataDir: join(dir, "dados"), saldoFetch };
+  const base = { port: 0, projectsDir: join(dir, "projetos"), dataDir: join(dir, "dados"), saldoFetch };
   const live = await startServer({ ...base, dbPath: join(dir, "a.db"), mode: "live", openrouterKey: "sk-teste" });
   const demo = await startServer({ ...base, dbPath: join(dir, "b.db"), mode: "demo" });
   try {

@@ -55,3 +55,29 @@ export function driverComReserva(principal: TurnDriver, reserva: TurnDriver | un
     },
   };
 }
+
+const FABRICANTES: [RegExp, string][] = [
+  [/claude|anthropic|opus|sonnet|haiku/i, "anthropic"],
+  [/^(gpt|o\d|chatgpt|openai|codex)/i, "openai"],
+  [/gemini|gemma|google/i, "google"],
+  [/deepseek/i, "deepseek"],
+  [/llama|meta/i, "meta-llama"],
+  [/mistral|codestral|devstral|magistral|pixtral/i, "mistralai"],
+  [/qwen|qwq/i, "qwen"],
+  [/grok|x-ai|xai/i, "x-ai"],
+  [/kimi|moonshot/i, "moonshotai"],
+  [/glm|zhipu|z-ai/i, "z-ai"],
+];
+
+/** Fabricante (provedor de modelo) de um id: "anthropic/claude-x" → anthropic; "claude-opus-5-5" → anthropic; "gpt-5" → openai. */
+export function fabricanteDe(modelo: string): string {
+  const m = (modelo ?? "").trim().toLowerCase().replace(/^~/, "");
+  if (!m) return "";
+  if (m.includes("/")) {
+    const pre = m.split("/")[0];
+    // roteadores (openrouter/…) não dizem o fabricante: olha o resto do id
+    if (!/^(openrouter|router|auto)$/.test(pre)) return pre;
+    return fabricanteDe(m.split("/").slice(1).join("/"));
+  }
+  return FABRICANTES.find(([re]) => re.test(m))?.[1] ?? m.split(/[-_:.]/)[0];
+}

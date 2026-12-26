@@ -180,6 +180,6 @@
   const sigNow = () => (D.ready ? D.projects : []).map((p) => p.id + (busy(p) ? "1" : "0") + (p.status || "")).join();
   let sig = "", raf = 0;
   const talvez = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const s = sigNow(); if (s !== sig) { sig = s; paint(); } }); };
-  D.on("messages", talvez); D.on("equipe", talvez); D.on("bench", talvez);
+  D.on("messages", talvez); D.on("equipe", talvez); D.on("projeto", talvez);
   g.ArmesSidebar = { paint, recolher, isCollapsed: fechada };
 })(window);

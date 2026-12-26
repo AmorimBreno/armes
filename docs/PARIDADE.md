@@ -1,5 +1,7 @@
 # Paridade de recursos: Claude Code × Armes (T13)
 
+> **Histórico (26/12/2026).** O fluxo de bancadas, o Commander e o grafo de workflows saíram do app (etapa E7). O que este documento diz deles não vale mais; o chat atual está em [API.md](API.md) e [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md).
+
 Levantamento de 2026-12-03. **Fontes do Claude Code**: documentação oficial lida nesta data via `curl` de `https://code.claude.com/docs/en/<página>.md` (índice em `https://code.claude.com/docs/llms.txt`). Páginas lidas: `features-overview`, `memory`, `sessions`, `permissions`, `permission-modes`, `commands`, `hooks`, `hooks-guide`, `mcp`, `sub-agents`, `skills`, `checkpointing`, `interactive-mode`, `headless`, `cli-reference`, `settings`, `env-vars`, `costs`, `prompt-caching`, `context-window`, `goal`, `workflows`, `worktrees`, `agent-teams`, `tools-reference`, `agent-sdk/cost-tracking`, `agent-sdk/todo-tracking`. Nenhum host foi bloqueado; não há item **[M]** sobre o Claude Code neste arquivo, exceto onde marcado. Versão da CLI instalada na nuvem: **2.1.335**.
 
 **Fontes do Armes**: código da `base-harness` verificado com busca no texto (`grep` em `src/`, `ui/src/`, `workflows/`, `electron/`), não suposto. Cada célula "Armes" cita o arquivo.

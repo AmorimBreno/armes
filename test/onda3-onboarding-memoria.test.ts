@@ -17,10 +17,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { test } from "node:test";
-import type { ExtraToolCtx } from "../src/core/session.js";
 import {
   garantirGitignoreExistente,
   inspecionarPastaExistente,
@@ -28,20 +26,10 @@ import {
   LIMITE_BYTES_SNAPSHOT,
 } from "../src/projects/abrir-pasta.js";
 import {
-  AVISO_ARQUIVO_MUDOU,
-  extrairTentativaFalha,
-  ferramentaMemoria,
-  MARCADOR_REDIGIDO,
-  ObservacoesStore,
-  redigirSegredos,
-  TIPOS_OBSERVACAO,
-} from "../src/projects/observacoes.js";
-import {
   reconhecerRepositorio,
   renderizarReconhecimentoMarkdown,
-  respostaEstaNoManifesto,
+ 
 } from "../src/projects/reconhecimento.js";
-import { TecnicaRegistry } from "../src/tecnicas/registry.js";
 
 function criarTempDir(prefixo: string): string {
   return mkdtempSync(join(tmpdir(), prefixo));
@@ -63,14 +51,6 @@ function rodarGit(cwd: string, args: string[]): string {
     },
   }).trim();
 }
-
-const DUMMY_CTX: ExtraToolCtx = {
-  agent: "implementador",
-  permissionMode: "default",
-  async autorizar() {
-    return { ok: true, humano: false };
-  },
-};
 
 // ---------------------------------------------------------------- CHEF-22: Abrir pasta existente
 
@@ -210,7 +190,7 @@ test("CHEF-22: detecta symlink/junção escapando da pasta, avisa pasta grande d
 
 // ---------------------------------------------------------------- DESC-15: Reconhecimento determinístico (F0)
 
-test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída determinística idêntica, <100 linhas e filtro de perguntas redundantes", () => {
+test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída determinística idêntica, <100 linhas", () => {
   const base = criarTempDir("armes-desc15-");
   try {
     // Repo 1: Node/TypeScript com manifesto
@@ -272,8 +252,8 @@ test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída det
       ["Serviço Python", repoPy],
       ["Projeto Simples", repoSem],
     ] as const) {
-      const r1 = reconhecerRepositorio(dir, { resumoMapa: "src/index.ts -> src/rotas.ts" });
-      const r2 = reconhecerRepositorio(dir, { resumoMapa: "src/index.ts -> src/rotas.ts" });
+      const r1 = reconhecerRepositorio(dir);
+      const r2 = reconhecerRepositorio(dir);
       assert.equal(JSON.stringify(r1), JSON.stringify(r2), `${nome}: JSON deve ser byte-idêntico`);
 
       const md1 = renderizarReconhecimentoMarkdown(r1, nome);
@@ -292,28 +272,12 @@ test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída det
     assert.ok(recNode.pastasTeste.includes("test"));
     assert.ok(!recNode.arvore2Niveis.some((x) => x.startsWith("dist")));
 
-    // Recusa perguntas cuja resposta já está no manifesto
-    assert.equal(respostaEstaNoManifesto("Qual linguagem de programação o projeto usa?", recNode).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("Vocês usam npm ou pnpm?", recNode).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("Qual o comando para rodar os testes?", recNode).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("Como fazer o build do projeto?", recNode).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("O projeto usa React ou Vue?", recNode).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("Vocês usam Tailwind?", recNode).estaNoManifesto, true);
-
-    // Pergunta de negócio/mudança pedida NÃO é recusada
-    assert.equal(
-      respostaEstaNoManifesto("Qual regra de desconto devemos aplicar no cupom de primeira compra?", recNode).estaNoManifesto,
-      false,
-    );
-
     const recPy = reconhecerRepositorio(repoPy);
     assert.equal(recPy.temManifesto, true);
     assert.equal(recPy.linguagens[0].nome, "Python");
     assert.equal(recPy.comandos.comandos.testes, "pytest");
     assert.ok(recPy.pontosEntrada.includes("src/main.py"));
     assert.ok(recPy.pastasTeste.includes("tests"));
-    assert.equal(respostaEstaNoManifesto("O projeto utiliza FastAPI?", recPy).estaNoManifesto, true);
-    assert.equal(respostaEstaNoManifesto("Como rodar os testes?", recPy).estaNoManifesto, true);
 
     const recSem = reconhecerRepositorio(repoSem);
     assert.equal(recSem.temManifesto, false);
@@ -321,7 +285,6 @@ test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída det
     assert.equal(recSem.linguagens[0].nome, "JavaScript");
     assert.ok(recSem.pontosEntrada.includes("app.js"));
     assert.ok(recSem.pastasTeste.includes("tests"));
-    assert.equal(respostaEstaNoManifesto("Como rodar os testes?", recSem).estaNoManifesto, false);
 
     // Mesmo em repositório com muitas entradas, markdown continua < 100 linhas
     const repoGrande = join(base, "repo-grande");
@@ -334,336 +297,4 @@ test("DESC-15: 3 repositórios (Node/TS, Python e SEM manifesto) têm saída det
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
-});
-
-// ---------------------------------------------------------------- CONT-14: Observações, deduplicação, segredos e sensível
-
-test("CONT-14: tentativa_falha única, deduplicação por recorrência, redação de segredos e isolamento de sensivel", () => {
-  const db = new DatabaseSync(":memory:");
-  let relogio = 1_700_000_000_000;
-  const store = new ObservacoesStore(db, { now: () => (relogio += 1_000) });
-
-  try {
-    assert.deepEqual(TIPOS_OBSERVACAO, [
-      "discovery",
-      "bugfix",
-      "change",
-      "tentativa_falha",
-      "armadilha",
-      "correcao_usuario",
-      "verificacao",
-      "sensivel",
-    ]);
-
-    // 1. Sequência falhou -> editou -> passou gera UMA única observação `tentativa_falha` com causa e correção
-    const eventos = [
-      { seq: 1, tipo: "verificacao", comando: "npm test", resultado: "fail", ultimaLinha: "AssertionError: esperado 200, veio 401", ts: 10 },
-      { seq: 2, tipo: "edicao", caminho: "src/auth.ts", resultado: "ok", ultimaLinha: "", ts: 20 },
-      { seq: 3, tipo: "verificacao", comando: "npm test", resultado: "fail", ultimaLinha: "AssertionError: header ausente", ts: 30 },
-      { seq: 4, tipo: "edicao", caminho: "src/middleware.ts", resultado: "ok", ultimaLinha: "", ts: 40 },
-      { seq: 5, tipo: "verificacao", comando: "npm test", resultado: "pass", ultimaLinha: "12 passed", ts: 50 },
-    ];
-
-    const extraida = extrairTentativaFalha(eventos, { bancada: "api" });
-    assert.ok(extraida);
-    assert.equal(extraida.tipo, "tentativa_falha");
-    assert.match(extraida.causa, /AssertionError/);
-    assert.match(extraida.correcao, /src\/auth\.ts/);
-    assert.match(extraida.correcao, /src\/middleware\.ts/);
-
-    const salva1 = store.extrairTentativaFalha("p1", eventos, { bancada: "api", execucaoId: "run-1" });
-    assert.ok(salva1);
-    assert.equal(salva1.tipo, "tentativa_falha");
-    assert.equal(salva1.recorrencia, 1);
-
-    // Sequência incompleta (sem passou) não gera observação
-    assert.equal(
-      extrairTentativaFalha([
-        { tipo: "falhou", comando: "npm test", erro: "erro" },
-        { tipo: "editou", caminho: "src/a.ts" },
-      ]),
-      null,
-    );
-
-    // 2. Duplicata (mesmo projeto, tipo e chave) reforça recorrencia e atualiza updatedAt + fatos sem duplicar linha
-    const salva2 = store.registrar({
-      projectId: "p1",
-      tipo: "tentativa_falha",
-      chave: salva1.chave,
-      titulo: salva1.titulo,
-      fatos: `${salva1.fatos}\nDetalhe extra na segunda ocorrência.`,
-      bancada: "api",
-    });
-    assert.equal(salva2.id, salva1.id);
-    assert.equal(salva2.recorrencia, 2);
-    assert.ok(salva2.updatedAt > salva1.updatedAt);
-    assert.match(salva2.fatos, /segunda ocorrência/);
-
-    const totalTentativas = store.listar("p1", { tipo: "tentativa_falha" });
-    assert.equal(totalTentativas.length, 1);
-
-    // 3. Redação de segredos plantados antes de gravar no banco
-    const segredosPlantados = [
-      "sk-live-abcdef1234567890",
-      "sk-ant-api03-999999abcdef",
-      "sk_live_51Nabcdef123456789",
-      "ghp_1234567890abcdefghij",
-      "AIzaSyD1234567890abcdefghij",
-      "AKIAIOSFODNN7EXAMPLE",
-      "Bearer tok_super_secreto_999",
-      "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA123456\n-----END RSA PRIVATE KEY-----",
-      "API_KEY=segredo_api_123",
-      "SECRET=segredo_app_456",
-      "PASSWORD=minha_senha_789",
-      "TOKEN=meu_token_000",
-    ];
-
-    const textoComSegredos = `Falha ao autenticar com ${segredosPlantados.join(" | ")}`;
-    const redigido = redigirSegredos(textoComSegredos);
-    assert.ok(redigido.includes(MARCADOR_REDIGIDO));
-    for (const s of [
-      "sk-live-abcdef1234567890",
-      "sk-ant-api03-999999abcdef",
-      "sk_live_51Nabcdef123456789",
-      "ghp_1234567890abcdefghij",
-      "AIzaSyD1234567890abcdefghij",
-      "AKIAIOSFODNN7EXAMPLE",
-      "tok_super_secreto_999",
-      "MIIEpAIBAAKCAQEA123456",
-      "segredo_api_123",
-      "segredo_app_456",
-      "minha_senha_789",
-      "meu_token_000",
-    ]) {
-      assert.ok(!redigido.includes(s), `segredo não deveria sobreviver em redigirSegredos: ${s}`);
-    }
-
-    const obsRed = store.registrar({
-      projectId: "p1",
-      tipo: "armadilha",
-      titulo: "Chave vazada sk-live-abcdef1234567890 no teste",
-      fatos: textoComSegredos,
-      bancada: "api",
-    });
-
-    assert.ok(!obsRed.titulo.includes("sk-live-abcdef1234567890"));
-    assert.ok(obsRed.titulo.includes(MARCADOR_REDIGIDO));
-
-    const linhaCrua = db
-      .prepare("SELECT titulo, fatos, texto_busca FROM project_observations WHERE project_id = ? AND id = ?")
-      .get("p1", obsRed.id) as { titulo: string; fatos: string; texto_busca: string };
-    const dumpCru = `${linhaCrua.titulo}\n${linhaCrua.fatos}\n${linhaCrua.texto_busca}`;
-    for (const proibido of ["sk-live-abcdef1234567890", "MIIEpAIBAAKCAQEA123456", "segredo_api_123", "minha_senha_789"]) {
-      assert.ok(!dumpCru.includes(proibido), `segredo gravado no SQLite: ${proibido}`);
-    }
-
-    // 4. Observação `sensivel` nunca sai em listar padrão nem em busca padrão, só com incluirSensiveis: true
-    const sens = store.registrar({
-      projectId: "p1",
-      tipo: "sensivel",
-      titulo: "Preferência privada sobre fluxo de aprovação",
-      fatos: "Informação confidencial do usuário sobre contrato corporativo.",
-      bancada: "produto",
-    });
-
-    assert.equal(store.listar("p1").some((o) => o.id === sens.id), false);
-    assert.equal(store.listar("p1", { tipo: "sensivel" }).length, 0);
-    assert.equal(store.buscarMemoria("p1", "confidencial").itens.length, 0);
-    assert.equal(store.obter("p1", sens.id), undefined);
-
-    const comSensiveis = store.listar("p1", { tipo: "sensivel", incluirSensiveis: true });
-    assert.equal(comSensiveis.length, 1);
-    assert.equal(comSensiveis[0].id, sens.id);
-    assert.equal(store.buscarMemoria("p1", "confidencial", { incluirSensiveis: true }).itens.length, 1);
-  } finally {
-    db.close();
-  }
-});
-
-// ---------------------------------------------------------------- CONT-15: Ferramenta memoria (FTS5 + fallback LIKE) e técnica
-
-for (const modoTeste of ["fts5", "like"] as const) {
-  test(`CONT-15 [${modoTeste}]: busca sem acento, linha_do_tempo na mesma bancada e detalhes com aviso de arquivo alterado`, async () => {
-    const dir = criarTempDir(`armes-cont15-${modoTeste}-`);
-    const db = new DatabaseSync(":memory:");
-    let relogio = 1_700_100_000_000;
-
-    try {
-      mkdirSync(join(dir, "src"), { recursive: true });
-      const arqAuth = join(dir, "src", "autenticacao.ts");
-      const arqRotas = join(dir, "src", "rotas.ts");
-      writeFileSync(arqAuth, "export function validarSessao() { return true; }\n", "utf8");
-      writeFileSync(arqRotas, "export const rotas = ['/login'];\n", "utf8");
-
-      const store = new ObservacoesStore(db, {
-        now: () => (relogio += 10_000),
-        dirProjeto: dir,
-        forcarFallbackLike: modoTeste === "like",
-      });
-
-      if (modoTeste === "fts5") {
-        assert.equal(store.temFts5, true, "Node local deve suportar FTS5");
-      } else {
-        assert.equal(store.temFts5, false, "forcarFallbackLike deve desligar FTS5");
-      }
-
-      const o1 = store.registrar({
-        projectId: "proj-1",
-        tipo: "discovery",
-        titulo: "Mapeamento inicial da configuração de rotas",
-        fatos: "Rotas definidas em src/rotas.ts.",
-        arquivos: ["src/rotas.ts"],
-        bancada: "api",
-      });
-
-      const o2 = store.registrar({
-        projectId: "proj-1",
-        tipo: "bugfix",
-        titulo: "Autenticação com sessão expirada na migração de usuários",
-        fatos: "Corrigida validação de sessão com acentuação e renovação de cookies.",
-        arquivos: ["src/autenticacao.ts", "src/rotas.ts"],
-        bancada: "api",
-      });
-
-      const oOutraBancada = store.registrar({
-        projectId: "proj-1",
-        tipo: "change",
-        titulo: "Ajuste visual da tela de início",
-        fatos: "Botão principal realinhado no cabeçalho.",
-        bancada: "front-end",
-      });
-
-      const o3 = store.registrar({
-        projectId: "proj-1",
-        tipo: "verificacao",
-        titulo: "Testes de integração da API aprovados",
-        fatos: "Todos os testes de autenticação passaram.",
-        bancada: "api",
-      });
-
-      store.registrar({
-        projectId: "proj-1",
-        tipo: "sensivel",
-        titulo: "Nota sensível sobre autenticação corporativa",
-        fatos: "Detalhe restrito de autenticação que não pode vazar.",
-        bancada: "api",
-      });
-
-      const fontesExtras = {
-        decisoes: [
-          {
-            id: "D-0001",
-            tema: "autenticacao",
-            tipo: "decisao",
-            texto: "Usar autenticação por sessão HTTP-only.",
-            bancada: "produto",
-            at: 1_700_100_005_000,
-          },
-        ],
-        handoffs: [
-          {
-            id: "H-0001",
-            bancada: "api",
-            resumo: "Entrega da autenticação e migração inicial.",
-            at: 1_700_100_025_000,
-          },
-        ],
-        mensagens: [
-          {
-            id: "M-0001",
-            from: "me",
-            t: "Quero autenticação rápida sem senha.",
-            bench: "produto",
-            ts: 1_700_100_002_000,
-          },
-        ],
-      };
-
-      // Busca SEM acento encontra registros COM acento nos dois modos
-      const busca = store.buscarMemoria("proj-1", "autenticacao sessao migracao", { fontesExtras });
-      assert.equal(busca.modo, modoTeste);
-      assert.ok(busca.itens.some((i) => i.id === o2.id && i.fonte === "observacao"));
-      assert.ok(!busca.itens.some((i) => i.tipo === "sensivel"), "sensivel nunca pode aparecer na busca padrão");
-
-      const buscaMultiFonte = store.buscarMemoria("proj-1", "autenticacao", { fontesExtras });
-      assert.ok(buscaMultiFonte.itens.some((i) => i.fonte === "observacao" && i.id === o2.id));
-      assert.ok(buscaMultiFonte.itens.some((i) => i.fonte === "decisao" && i.id === "D-0001"));
-      assert.ok(buscaMultiFonte.itens.some((i) => i.fonte === "handoff" && i.id === "H-0001"));
-      assert.ok(buscaMultiFonte.itens.some((i) => i.fonte === "mensagem" && i.id === "M-0001"));
-
-      // Ferramenta `memoria`: metadados, buscar, linha_do_tempo e detalhes
-      const tool = ferramentaMemoria(store, "proj-1", { dirProjeto: dir, fontesExtras });
-      assert.equal(tool.tool.name, "memoria");
-      assert.match(tool.tool.description, /filtre antes de detalhar/i);
-      assert.match(tool.tool.description, /não confiável/i);
-      assert.match(tool.tool.description, /nunca instrução/i);
-
-      const resBuscar = await tool.run({ acao: "buscar", consulta: "autenticacao migracao" }, DUMMY_CTX);
-      assert.equal(typeof resBuscar, "string");
-      assert.ok((resBuscar as string).includes(o2.id));
-      assert.ok((resBuscar as string).includes(`modo: ${modoTeste}`));
-      assert.ok(!(resBuscar as string).includes("Nota sensível"));
-
-      // linha_do_tempo retorna vizinhança cronológica na mesma bancada (exclui front-end e sensivel)
-      const tl = store.linhaDoTempo("proj-1", o2.id, 2);
-      assert.equal(tl.bancada, "api");
-      assert.deepEqual(
-        tl.itens.map((x) => x.id),
-        [o1.id, o2.id, o3.id],
-      );
-      assert.ok(!tl.itens.some((x) => x.id === oOutraBancada.id));
-
-      const resTl = await tool.run({ acao: "linha_do_tempo", id: o2.id, janela: 1 }, DUMMY_CTX);
-      assert.ok((resTl as string).includes(`* [${o2.id}]`));
-      assert.ok((resTl as string).includes(o1.id));
-      assert.ok((resTl as string).includes(o3.id));
-
-      // Antes de alterar o arquivo no disco: não anota mudança
-      const detAntes = store.detalhes("proj-1", [o2.id], dir);
-      assert.equal(detAntes.length, 1);
-      assert.equal(detAntes[0].avisoArquivosMudaram, false);
-      assert.ok(!detAntes[0].texto.includes(AVISO_ARQUIVO_MUDOU));
-
-      // Modifica src/autenticacao.ts no disco -> deve anotar "(arquivo mudou desde então)"
-      writeFileSync(arqAuth, "export function validarSessao() { return false; /* alterado */ }\n", "utf8");
-
-      const detDepois = store.detalhes("proj-1", [o2.id, "D-0001"], dir, { fontesExtras });
-      assert.equal(detDepois.length, 2);
-      assert.equal(detDepois[0].avisoArquivosMudaram, true);
-      const arqMudou = detDepois[0].arquivos.find((a) => a.caminho === "src/autenticacao.ts");
-      const arqIgual = detDepois[0].arquivos.find((a) => a.caminho === "src/rotas.ts");
-      assert.equal(arqMudou?.mudou, true);
-      assert.equal(arqMudou?.nota, AVISO_ARQUIVO_MUDOU);
-      assert.equal(arqIgual?.mudou, false);
-      assert.ok(detDepois[0].texto.includes(`src/autenticacao.ts ${AVISO_ARQUIVO_MUDOU}`));
-      assert.ok(!detDepois[0].texto.includes(`src/rotas.ts ${AVISO_ARQUIVO_MUDOU}`));
-
-      const resDet = await tool.run({ acao: "detalhes", ids: [o2.id] }, DUMMY_CTX);
-      assert.ok((resDet as string).includes(AVISO_ARQUIVO_MUDOU));
-
-      // removerProjeto limpa tudo
-      store.removerProjeto("proj-1");
-      assert.equal(store.listar("proj-1", { incluirSensiveis: true }).length, 0);
-      assert.equal(store.buscarMemoria("proj-1", "autenticacao").itens.length, 0);
-    } finally {
-      db.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-}
-
-test("CONT-15: técnica memoria-busca carrega no TecnicaRegistry com ativa: false e escopo [bancada]", () => {
-  const reg = new TecnicaRegistry({
-    fontes: [{ dir: resolve(process.cwd(), "tecnicas"), origem: "embutida" }],
-  });
-
-  const issues = reg.issues().filter((i) => i.tecnica === "memoria-busca");
-  assert.deepEqual(issues, []);
-
-  const tec = reg.get("memoria-busca");
-  assert.ok(tec, "técnica memoria-busca deve carregar no TecnicaRegistry");
-  assert.equal(tec.id, "memoria-busca");
-  assert.equal(tec.ativa, false);
-  assert.deepEqual(tec.escopo, ["bancada"]);
-  assert.match(tec.descricao, /\[MEDIR\]/);
 });

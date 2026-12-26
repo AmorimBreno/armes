@@ -6,7 +6,6 @@
 .gchat :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* (o reset `.gchat button` tem especificidade maior que as classes dos botões: Enviar e Confirmar usam `.gchat .classe` para valer o fundo escuro declarado) */
 .gchat svg.armes-icon { flex: none; }
-.gchat .gc-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* docado: preenche o contêiner */
 .gchat--docked { width: 100%; height: 100%; }
@@ -83,16 +82,6 @@
 .gask__rev[open] summary { color: var(--ink); }
 .gask__rev .md { max-height: 280px; overflow: auto; padding: 0 var(--s-4) var(--s-3); overflow-wrap: anywhere; }
 .gask__said { display: block; margin-top: var(--s-1); color: var(--ink-2); white-space: pre-wrap; }
-.gask__att { display: flex; flex-direction: column; gap: var(--s-2); }
-.gask__attbtn { position: relative; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); cursor: pointer; transition: background var(--dur-2) var(--ease-out); }
-.gask__attbtn:hover { background: var(--surface-3); }
-.gask__attbtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.gask__attbtn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.gask__files { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
-.gask__files:empty { display: none; }
-.gask__file { max-width: 100%; padding: var(--s-1) var(--s-3); border-radius: var(--r-chip); background: var(--surface); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gask__file.is-up { color: var(--ink-2); }
-.gask__file.is-err { color: var(--st-error-fg); white-space: normal; }
 
 /* cartão de diagrama */
 .gdg { display: flex; flex-direction: column; width: 100%; border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; text-align: left; transition: background var(--dur-2) var(--ease-out); }
@@ -175,7 +164,7 @@
 .gc-note.is-warn a, .gc-note.is-err a { color: inherit; }
 .gc-note__x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-chip); color: inherit; }
 .gc-note__x:hover { background: var(--surface-3); }
-.gm__from { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: var(--fs-12); font-weight: 500; }
+
 .gm--ai .gm__t.md { white-space: normal; }
 .gm--ai .gm__t--sys { color: var(--ink-2); font-size: var(--fs-12); }
 .gm__st { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 88%; color: var(--ink-3); font-size: var(--fs-12); }
@@ -187,10 +176,10 @@
 .gm__chefe { margin-bottom: calc(var(--s-1) * -1); }
 /* minmax(0, 1fr): a coluna "auto" cresce até caber o nome de arquivo mais comprido, e o cartão sai da tela estreita */
 .gm-act { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); min-width: 0; }
-.gm-act__crews { display: grid; gap: var(--s-3); }
+
 .gm-check { flex: none; display: grid; gap: var(--s-3); }
-.gm-act__crews:empty, .gm-act > [data-trail]:empty, .gm-act > [data-files]:empty { display: none; }
-.gask__crumb .ce-crumb { padding: 0 0 var(--s-1); }
+.gm-act > [data-trail]:empty, .gm-act > [data-files]:empty { display: none; }
+
 .gc-empty--open { margin: auto 0; width: 100%; text-align: left; justify-items: stretch; padding: var(--s-5) 0; }
 .gc-open { display: grid; gap: var(--s-3); }
 .gc-open .ce-say { margin: 0; }
@@ -215,25 +204,17 @@
 .gchat .gm__t .ce-ent { color: var(--ink); font-weight: 600; padding: 0 2px; border-radius: 6px; vertical-align: baseline; }
 .gchat .gm__t button.ce-ent:hover { background: var(--surface-2); }
 .gchat .gm__t button.ce-ent:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.gm-act__say { display: contents; }
-/* pergunta aberta acima da caixa de texto (respondida, volta ao chat) */
-/* caixa de texto: nível do modelo do chefe (Leve, Médio, Pesado) e, embaixo, contexto, custo e modelo */
-.gc-tierw { position: relative; }
-/* botão de modelo igual nos dois modos (bancadas: .gc-tier; chat simples: .mm-btn, model-menu.js): nome do modelo em texto e o nível
+
+/* caixa de texto: modelo, nível do trabalho e, embaixo, contexto e custo */
+
+/* botão de modelo (.mm-btn, model-menu.js): nome do modelo em texto e o nível
    apagado ao lado, sem pílula nem cor; fundo só no hover e com o menu aberto. A cor de cada nível fica no menu de nível. */
-.gchat .gc-tier, .gchat .mm-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 280px; padding: 0 var(--s-2); border-radius: var(--r-chip); background: transparent; color: var(--ink); font-size: var(--fs-14); font-weight: 400; transition: background var(--dur-2) var(--ease-out); }
-.gchat .gc-tier:hover, .gchat .gc-tier[aria-expanded="true"], .gchat .mm-btn:hover, .gchat .mm.is-open .mm-btn { background: var(--surface-3); }   /* a caixa de texto já é surface-2 */
-.gc-tier__m, .mm-btn__m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--ink); }
-.gc-tier__e, .mm-btn__e { color: var(--ink-3); font-weight: 500; flex: none; }
-.gc-tier > .gc-tier__e:first-child { color: var(--ink); font-weight: 400; }   /* sem o nome do modelo, o nível é o rótulo inteiro */
-.gc-tiermenu i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
-.gc-tiermenu { position: absolute; left: 0; bottom: calc(100% + var(--s-2)); z-index: 5; min-width: 240px; padding: var(--s-1); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--e3); display: grid; gap: 2px; }
-.gc-tiermenu[hidden] { display: none; }
-.gchat .gc-tiermenu button { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); text-align: left; transition: background var(--dur-2) var(--ease-out); }
-.gchat .gc-tiermenu button:hover, .gchat .gc-tiermenu button:focus-visible { background: var(--surface-2); outline: none; }
-.gc-tiermenu span { flex: 1; min-width: 0; display: grid; }
-.gc-tiermenu b { font-weight: 600; font-size: var(--fs-14); }
-.gc-tiermenu small { color: var(--ink-3); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gchat .mm-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 280px; padding: 0 var(--s-2); border-radius: var(--r-chip); background: transparent; color: var(--ink); font-size: var(--fs-14); font-weight: 400; transition: background var(--dur-2) var(--ease-out); }
+.gchat .mm-btn:hover, .gchat .mm.is-open .mm-btn { background: var(--surface-3); }   /* a caixa de texto já é surface-2 */
+.mm-btn__m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--ink); }
+.mm-btn__e { color: var(--ink-3); font-weight: 500; flex: none; }
+   /* sem o nome do modelo, o nível é o rótulo inteiro */
+
 .gc-row > .gc-send { flex: none; margin-left: auto; }
 .gchat .gc-send { border-radius: 50%; }
 /* uma linha só: cada parte fica inteira (sem "Contexto" numa linha e "0,3%" na outra); falta espaço, o que é menos útil sai primeiro */
@@ -247,8 +228,7 @@
 .gc-usage__bar i { display: block; height: 100%; background: var(--ink-2); }
 .gc-usage .num { font-family: var(--font-mono); color: var(--ink-2); }
 .gc-usage__sp { flex: 1; }
-.gc-usage > .gc-usage__m { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 48px; }
-@media (prefers-reduced-motion: reduce) { .gchat .gc-tier, .gchat .gc-tiermenu button { transition: none; } }
+
 /* rolagem fina e discreta (sem o trilho claro e as setas da barra padrão do sistema) */
 .gc-log { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 
@@ -294,58 +274,32 @@
 /* meta de custo, chips de arquivos alterados, bloco da conferência, avisos e detalhes recolhidos */
 .gask__meta { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-12); color: var(--ink-2); }
 .gask__meta .num { font-family: var(--font-mono); color: var(--ink); font-weight: 500; }
-.gask__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
-.gchat .gask__chip { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; height: 28px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-12); box-shadow: var(--e1); transition: background var(--dur-2) var(--ease-out); }
-.gchat .gask__chip:hover { background: var(--surface-3); }
-.gask__chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
-.gask__chip-t span { color: var(--ink-3); }
-.gask__chip.is-more { display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s-3); border-radius: var(--r-chip); background: var(--surface); color: var(--ink-3); font-size: var(--fs-12); cursor: default; }
-.gask__check { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); }
-.gask__cmd { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.gask__cmd-i { flex: none; display: inline-flex; color: var(--ink-2); }
-.gask__cmd-i.is-err { color: var(--st-error-fg); }
-.gask__cmd code { font: 500 var(--fs-12)/1.4 var(--font-mono); padding: var(--s-1) var(--s-2); border-radius: var(--s-2); background: var(--surface-2); color: var(--ink); overflow-wrap: anywhere; }
-.gask__first { margin: 0; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+
 .gask__det summary svg.armes-icon { transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease-out); }
 .gask__det[open] summary svg.armes-icon { transform: none; }
-.gask__det .gask__pre { margin: 0 var(--s-3) var(--s-3); max-height: 220px; overflow: auto; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-3); color: var(--ink-2); font: var(--fs-12)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+
 .gask__dettxt { margin: 0; font-size: var(--fs-12); color: var(--ink-2); overflow-wrap: anywhere; }
 .gask__warn { margin: 0; display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--st-run-bg); color: var(--st-run-fg); font-size: var(--fs-12); line-height: 1.5; }
 .gask__warns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .gask__warns li { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--st-run-bg); color: var(--st-run-fg); font-size: var(--fs-12); line-height: 1.45; overflow-wrap: anywhere; }
 .gask__warn-i { flex: none; display: inline-flex; margin-top: 2px; }
 .gask__rev.is-warn summary { color: var(--st-run-fg); }
-@media (prefers-reduced-motion: reduce) { .gchat .gask__chip, .gask__det summary svg.armes-icon { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .gask__det summary svg.armes-icon { transition: none; } }
 /* rodada recolhida: o resumo no lugar das frases e ações; aberto, o conteúdo entra com o mesmo respiro */
 .gm-act__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding-top: var(--s-2); }
 .gm-act__body[hidden] { display: none; }
 .gm-act__head .ce-trail__sum > span:first-child { color: var(--ink); }
 
 /* Onda 1: contexto da pergunta (O que muda / Por que recomendo), suposições e ajuste direto */
-.gask__ctxbox { display: grid; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface); font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
-.gask__ctx { margin: 0; overflow-wrap: anywhere; }
-.gask__ctx strong { color: var(--ink); font-weight: 600; }
-.gask__sups { display: grid; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface); }
-.gask__sups-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-12); }
-.gask__sups-h strong { color: var(--ink); font-weight: 600; }
-.gchat .gask__sups-all { font-size: var(--fs-12); font-weight: 600; color: var(--st-review-fg); text-decoration: underline; text-underline-offset: 2px; }
-.gask__sups ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-12); color: var(--ink-2); }
-.gask__sups li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; line-height: 1.45; }
-.gask__stags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+
 .gask__stag { padding: 1px 6px; border-radius: var(--r-chip); font-size: 11px; font-weight: 500; background: var(--surface-2); color: var(--ink-2); }
 .gask__stag.is-hi { background: var(--st-review-bg); color: var(--st-review-fg); }
 .gask__stag.is-warn { background: var(--st-run-bg); color: var(--st-run-fg); }
 .gask__stag.is-err { background: var(--st-error-bg); color: var(--st-error-fg); }
-.gask__fila { display: inline-flex; align-self: flex-start; padding: 2px 8px; border-radius: var(--r-chip); background: var(--surface); color: var(--ink-2); font-size: var(--fs-11, 11px); font-weight: 600; }
-.gask__ac { padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface); display: grid; gap: var(--s-1); font-size: var(--fs-12); }
-.gask__ac strong { font-weight: 600; color: var(--ink); }
-.gask__ac ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; color: var(--ink-2); }
-.gask__pe { margin: 0; padding: 0 var(--s-3) var(--s-3); list-style: none; display: grid; gap: var(--s-2); font-size: var(--fs-12); color: var(--ink-2); }
-.gask__pe li { line-height: 1.45; }
 
-/* ───────── seletor de modelo e esforço do chat simples (model-menu.js) ───────── */
+/* ───────── seletor de modelo e esforço (model-menu.js) ───────── */
 .mm { position: relative; display: inline-flex; min-width: 0; }
-/* o botão (.mm-btn) tem o visual do botão de nível das bancadas: ver .gc-tier, acima */
+
 /* aberto, mora no body, preso à janela: model-menu.js calcula left, top, width e max-height pelo botão; sem espaço, a lista rola dentro.
    Fora do .gchat, o menu traz a própria fonte, cor e box-sizing. */
 .mm-pop { position: fixed; left: 0; top: 0; z-index: 1000; box-sizing: border-box; color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-14); line-height: 1.5; width: min(560px, calc(100vw - 16px)); padding: var(--s-2); border-radius: 18px; background: var(--surface); box-shadow: var(--e3), 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: var(--s-2); overflow: hidden; transform-origin: 0 100%; animation: mm-in var(--dur-2) var(--ease-out); }
@@ -394,7 +348,7 @@
 .mm-keys { margin: 0; padding: var(--s-1) var(--s-3) var(--s-1); color: var(--ink-3); font-size: var(--fs-12); }
 .mm-keys kbd { font-size: 11px; padding: 0 4px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) { .mm-pop { animation: none; } .mm-btn { transition: none; } }
-.gc-modelw[hidden], .gc-tierw[hidden] { display: none; }
+.gc-modelw[hidden]{ display: none; }
 .gchat--nohead .gc-head { display: none; }
 .gc-row > .gc-stop--comp { flex: none; margin-left: auto; }
 .gc-row > .gc-stop--comp:not([hidden]) + .gc-send { margin-left: var(--s-2); }

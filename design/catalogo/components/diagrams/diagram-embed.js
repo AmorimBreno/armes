@@ -63,11 +63,11 @@
   const FLOW_FULL = {
     nodes: [
       { id: "home", label: "Projetos", sub: "/projetos", desc: "Lista de pastas, uma por projeto. É daqui que se cria ou se abre um projeto.", screen: { blocks: [{ k: "title" }, { k: "tiles", n: 4, id: "tiles" }, { k: "button", id: "btn-new" }] } },
-      { id: "new", label: "Novo projeto", sub: "/novo", desc: "Escolha do tipo: Aplicativo Web, Mobile ou Hardware. O tipo define as bancadas iniciais.", screen: { blocks: [{ k: "title" }, { k: "cards", n: 3 }, { k: "button", id: "btn-go" }] } },
+      { id: "new", label: "Novo projeto", sub: "/novo", desc: "Escolha do tipo: Aplicativo Web, Mobile ou Hardware. O tipo define as plataformas iniciais.", screen: { blocks: [{ k: "title" }, { k: "cards", n: 3 }, { k: "button", id: "btn-go" }] } },
       { id: "quiz", label: "Questionário", sub: "/projeto/perguntas", desc: "Uma pergunta por vez, em cartões. As respostas definem escopo, vibe e arquitetura.", screen: { blocks: [{ k: "progress" }, { k: "title" }, { k: "text" }, { k: "chips", n: 3 }, { k: "button", id: "btn-next" }] } },
       { id: "arch", label: "Arquitetura", sub: "/projeto/arquitetura", desc: "O diagrama de cubos que a IA desenha. Dá para selecionar uma parte e perguntar sobre ela.", screen: { blocks: [{ k: "title" }, { k: "graph" }, { k: "text" }, { k: "button", id: "btn-ok" }] } },
       { id: "flow", label: "Flow do app", sub: "/projeto/flow", desc: "Esta própria visão: as telas do aplicativo e como o usuário passa de uma para outra.", screen: { blocks: [{ k: "title" }, { k: "hero" }, { k: "list", n: 2 }, { k: "button", id: "btn-ok" }] } },
-      { id: "harness", label: "Harness", sub: "/projeto/execucao", desc: "Mostra os agentes trabalhando, quantos já terminaram e em que fase do plano estamos.", screen: { blocks: [{ k: "tabs" }, { k: "list", n: 4 }, { k: "progress" }, { k: "button", soft: true, id: "btn-bench" }] } }
+      { id: "harness", label: "Harness", sub: "/projeto/execucao", desc: "Mostra os agentes trabalhando, quantos já terminaram e em que fase do plano estamos.", screen: { blocks: [{ k: "tabs" }, { k: "list", n: 4 }, { k: "progress" }, { k: "button", soft: true, id: "btn-agentes" }] } }
     ],
     edges: [
       { from: "home", to: "new", label: "Criar projeto", gesture: "tap", fromHot: "btn-new", main: true },

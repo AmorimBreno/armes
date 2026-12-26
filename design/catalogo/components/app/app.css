@@ -292,32 +292,11 @@ html, body { height: 100%; overflow: hidden; }
 }
 .top :is(.fpill, .pj-cbtn, .gp-btn, .usage__btn) { white-space: nowrap; flex: none; }
 
-/* escolha das bancadas ao criar o projeto */
-.bpick-wrap { min-width: 0; }
-.bpick { display: grid; gap: var(--s-2); }
-.bpick[hidden] { display: none; }
-.bpick__msg { margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
-.bpick__it { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; }
-.bpick__it:has(input:checked) { box-shadow: inset 0 0 0 2px var(--ink); }
-.bpick__it input { margin-top: 3px; accent-color: var(--ink); }
-.bpick__ic { display: grid; place-items: center; height: 22px; }
-.bpick__tx { display: grid; gap: 2px; min-width: 0; }
-.bpick__tx small { color: var(--ink-3); font-size: var(--fs-12); overflow-wrap: anywhere; }
-.bpick__new { display: inline-flex; align-items: center; gap: var(--s-2); justify-self: start; height: 36px; padding: 0 var(--s-4); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--ink-2); font: 500 var(--fs-14)/1 var(--font-ui); cursor: pointer; }
-.bpick__new:hover { background: var(--surface-2); color: var(--ink); }
-/* Novo projeto, passo 2: duas colunas. Esquerda: nome, plataformas e verificação. Direita: como o chat trabalha e, com Bancadas, as bancadas iniciais
-   (a lista cresce com o passo; quem rola é o miolo do cartão, ver "#/new, passos 1 e 2" mais abaixo) */
-.sum { width: min(900px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-6); align-items: start; }
 .sum__col { display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
-.sum .sum__row:has(.bpick-wrap) { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
-.sum > p { grid-column: 1 / -1; }
-.bpick { grid-template-columns: 1fr; }
-.bpick__msg, .bpick__new { grid-column: auto; }
-.bpick__tx small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* criação evolutiva multiplataforma + verificação inicial + editor de plataformas no popover */
 .formcol--wide { width: min(760px, 100%); }
-.platset, .verset, .info-plats { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.platset, .info-plats { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .platset legend, .info-plats legend { font-size: var(--fs-12); font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: var(--s-2); padding: 0; margin-bottom: 2px; }
 .pchips { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s-2); }
 .pchip { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
@@ -334,13 +313,7 @@ html, body { height: 100%; overflow: hidden; }
 .ds-banner svg { flex: none; margin-top: 2px; }
 .sum-plats { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .sum-plats__none { font-size: var(--fs-14); color: var(--ink-2); }
-.vopts { display: grid; gap: var(--s-2); }
-.vopt { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; }
-.vopt:has(input:checked) { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
-.vopt input { margin-top: 3px; accent-color: var(--ink); }
-.vopt span { display: grid; gap: 2px; }
-.vopt b { font-size: var(--fs-14); color: var(--ink); }
-.vopt small { font-size: var(--fs-12); color: var(--ink-3); line-height: 1.35; }
+
 .info-plats__list { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .info-plat { display: inline-flex; flex-direction: row !important; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-chip); background: var(--surface-2); color: var(--ink) !important; font-size: var(--fs-12) !important; cursor: pointer; }
 .info-plat:has(input:checked) { background: var(--ink); color: var(--ink-inverse) !important; }
@@ -355,7 +328,6 @@ html, body { height: 100%; overflow: hidden; }
 .of-card__f span { color: var(--muted); font-weight: 500; }
 .of-card__err { margin: 0; color: var(--err, #c43); font-size: var(--t-sm); }
 .of-card__acts { display: flex; gap: var(--s-2); align-items: center; }
-
 
 /* ───────── barra de cima ─────────
    Sobrepõe sidebar.css (`.app.has-sb .top`, colunas iguais; por isso o #app no seletor): a coluna da direita nunca fica menor que os botões dela. */
@@ -390,8 +362,7 @@ html, body { height: 100%; overflow: hidden; }
 .st-conn { margin: 0; }
 @media (max-width: 1100px) { .app .scroller { padding-inline: var(--s-6); } }
 /* #/new, passos 1 e 2 (rodada 6): o cartão nunca passa da tela. Ele vai no máximo até a altura disponível; dentro dele só o miolo
-   do passo (.nstep__body) rola, e o rodapé (Continuar / Voltar e Criar projeto) fica fora dessa rolagem, embaixo, sem cobrir nada.
-   Uma rolagem só: a lista de bancadas cresce com o miolo, sem caixa própria. */
+   do passo (.nstep__body) rola, e o rodapé (Continuar / Voltar e Criar projeto) fica fora dessa rolagem, embaixo, sem cobrir nada. Uma rolagem só. */
 .app[data-route="new"] .nw { overflow: hidden; padding-bottom: var(--s-5); }
 .flowcard { max-height: 100%; grid-template-rows: minmax(0, 1fr); container: nwcard / inline-size; }
 .nstep[data-step="1"], .nstep[data-step="2"] { min-height: 0; grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; gap: 0; padding: 0; }
@@ -400,8 +371,6 @@ html, body { height: 100%; overflow: hidden; }
 .nstep > .actions { justify-self: stretch; padding-top: var(--s-4); box-shadow: 0 -1px 0 var(--line); }
 .nstep > .banner { margin-top: var(--s-3); }
 @media (max-height: 940px) { .nstep__body { gap: var(--s-4); padding: var(--s-3) var(--s-4); } }
-/* resumo do passo 2: duas colunas só com cartão largo; abaixo de ~1000 px de cartão vira uma coluna (as opções não ficam espremidas) */
-@container nwcard (max-width: 940px) { .sum { width: min(620px, 100%); grid-template-columns: minmax(0, 1fr); } }
 /* pasta aberta: enquanto o cartão "Confiar nesta pasta?" espera resposta no chat, ele é o único caminho; a faixa de cima
    (chat-view.js) só aparece depois, se você escolheu "Manter só leitura", para confiar mais tarde */
 .cv-col--chat:has(.gask [data-act="Confiar nesta pasta"]) > .cv-trust { display: none; }

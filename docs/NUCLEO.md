@@ -1,5 +1,7 @@
 # Núcleo de eventos para a UI (T16) e ferramentas no app (L1)
 
+> **Histórico (26/12/2026).** O fluxo de bancadas, o Commander e o grafo de workflows saíram do app (etapa E7). O que este documento diz deles não vale mais; o chat atual está em [API.md](API.md) e [PLANO-VERSAO-SIMPLES.md](PLANO-VERSAO-SIMPLES.md).
+
 Estado em 2026-12-06. Código: `src/server/server.ts` (rotas), `src/core/types.ts` (tipos do contrato), `src/core/session.ts` (quando cada evento sai), `src/agent/loop.ts` (loop com ferramentas), `src/agent/tools.ts` (Workspace), `src/agent/permissions.ts` (política e modos). Testes: `test/nucleo-*.test.ts` (43, todos sem chave de API).
 
 **Resumo do que mudou para a UI**: o app agora executa ferramentas de verdade (nó `task` com `tools`), pede aprovação de ferramenta pela UI (evento `permission` + `POST /api/permission`), separa o log em sessões (conversas) com numeração própria, enfileira mensagens durante uma execução e o Parar também mata o bash. Tudo **aditivo**: o protocolo continua `1`.

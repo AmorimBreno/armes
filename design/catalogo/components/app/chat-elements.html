@@ -86,7 +86,7 @@
       <li>Mensagens, cartões e a caixa de texto ficam numa coluna de leitura de até 720 px, centrada (como no app).</li>
       <li>Texto em dois brilhos: quem fez e o objeto em tinta, o verbo apagado. Nenhum cartão novo para cada ação: as ações são linhas.</li>
       <li>Cor só com significado e sempre com ícone e texto: a forma do ícone diz o tipo da ação e a cor diz o agente (a mesma do blob dele).</li>
-      <li>Objetos clicáveis: arquivo abre a aba do arquivo no painel da direita; bancada abre a aba da bancada; "Ver agentes" abre a sub-aba Agentes.</li>
+      <li>Objetos clicáveis: arquivo abre a aba do arquivo no painel da direita; "Ver agentes" abre a aba Agentes.</li>
       <li>Blobs com movimento contínuo só enquanto o agente trabalha (gesto-assinatura); terminou, param. <code>prefers-reduced-motion</code> desliga entradas e movimento.</li>
     </ul>
   </section>
@@ -95,17 +95,15 @@
     <h2>O que dispara</h2>
     <dl class="fires">
       <dt>Recrutando agentes <span class="tag tag--real">real</span></dt>
-      <dd>Evento <code>bench</code> do SSE (<code>agents[]</code> com estado e tarefa) e evento <code>agent</code> (<code>AgentInfo</code>). Os estados já existem no motor dos blobs (<code>ArmesAgents</code>).</dd>
+      <dd>Evento <code>equipe</code> do SSE (<code>agents[]</code> com estado e tarefa) e evento <code>agent</code> (<code>AgentInfo</code>). Os estados já existem no motor dos blobs (<code>ArmesAgents</code>).</dd>
       <dt>Linhas de ação <span class="tag tag--real">real</span></dt>
       <dd>Evento <code>tool</code> (<code>name</code>, <code>status</code>, <code>path</code>, <code>ms</code>, <code>output</code>). Hoje o app só usa para reler a árvore de arquivos.</dd>
       <dt>Pensamento <span class="tag tag--real">real</span></dt>
       <dd>Evento <code>delta</code> com <code>target: "agent"</code> (texto do agente em tempo real). Hoje vira só "Trabalhando no pedido".</dd>
-      <dt>Marcos <span class="tag tag--prop">proposto</span></dt>
-      <dd>Mudança de <code>b.fase</code> (passo, rodada de correção, verificador) e bancada que chega a <code>done</code>; eventos <code>node</code> do grafo, que a UI hoje ignora.</dd>
       <dt>Arquivos do turno <span class="tag tag--prop">proposto</span></dt>
       <dd>Os <code>path</code> dos eventos <code>tool</code> de escrita no turno. As contagens +/− pedem o diff ao núcleo (snapshots já existem; rota a definir).</dd>
       <dt>Pergunta e permissão <span class="tag tag--real">real</span></dt>
-      <dd><code>ask</code> da mensagem (tipos <code>phase</code>, <code>approval</code>, <code>permission</code>); responder segue <code>POST</code> como hoje. O caminho no topo vem de <code>ask.bench</code> e <code>b.fase</code>.</dd>
+      <dd><code>ask</code> da mensagem (tipos <code>question</code>, <code>plano</code>, <code>permission</code>…); responder segue <code>POST</code> como hoje.</dd>
       <dt>Frase-resumo <span class="tag tag--prop">proposto</span></dt>
       <dd><code>GET /api/projects/:id/resumo</code> (sem custo) ao abrir o projeto e no fim de cada turno.</dd>
       <dt>Rodapé de uso <span class="tag tag--real">real</span></dt>
@@ -144,7 +142,7 @@
     n.innerHTML = `<div class="ce-say__date"><span class="ce-say__who" data-chief></span><b>Sex</b><span class="ce-say__when">11 de dezembro<br>2026</span></div>` + E.say([
       "Bom dia. A ", { t: "API", icon: "api", open: "b:api" }, " está esperando você e a ", { t: "Design e front-end", icon: "layout", open: "b:front" }, " segue com ",
       { t: "2 agentes", agents: ["implementador", "pesquisador"] }, ". Desde ontem: ", { t: "6 arquivos", icon: "file", k: "write", open: "tree" }, " novos e ", { t: "1 fase", icon: "check", k: "done" }, " aprovada."
-    ]) + `<div class="ce-metrics"><span>${Hz.ico("bench", 14)}3 bancadas</span><span>${Hz.ico("clock", 14)}2 h 10 min de trabalho</span><span class="is-cost">US$ 2,35</span></div>`;
+    ]) + `<div class="ce-metrics"><span>${Hz.ico("agent", 14)}4 especialistas</span><span>${Hz.ico("clock", 14)}2 h 10 min de trabalho</span><span class="is-cost">US$ 2,35</span></div>`;
     const m = n.querySelector("[data-chief]");
     if (window.ArmesAgents) hello = ArmesAgents.create("chefe", { mount: m, size: 56, state: "idle", decorative: true });
     else m.innerHTML = Hz.blobHTML("ink", { size: 40, chief: true });
@@ -158,13 +156,13 @@
       add(`<div class="ce-msg ce-msg--me"><p>Faz o checkout com Pix.</p></div>`); end();
       await wait(400, my);
       think = E.thinking(box(), { title: "Entendendo o pedido" }); end();
-      for (const w of "O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts.".split(" ")) { think.push(w + " "); await wait(45, my); }
+      for (const w of "O checkout fica na API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts.".split(" ")) { think.push(w + " "); await wait(45, my); }
       think.para().section("Quem chamo");
       for (const w of "Um planejador para quebrar em passos, um pesquisador para a documentação do Pix, o implementador e o verificador para os testes.".split(" ")) { think.push(w + " "); await wait(45, my); }
       await wait(300, my); think.done(fast ? 3000 : undefined);
-      add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}<p>Vou montar o checkout com Pix na bancada API. Chamei quatro agentes.</p></div>`); end();
+      add(`<div class="ce-msg ce-msg--ai">${E.from({ role: "chefe", name: "Chefe", when: "agora" })}<p>Vou montar o checkout com Pix na API. Chamei quatro agentes.</p></div>`); end();
       await wait(400, my);
-      crew = E.crew(box(), { bench: "API", icon: "api", fase: "Pagamento", agents: [
+      crew = E.crew(box(), { titulo: "Checkout com Pix", icon: "api", agents: [
         { id: "p", role: "planejador", task: "Quebrar o checkout em passos" },
         { id: "r", role: "pesquisador", task: "Ler a documentação do Pix" },
         { id: "i", role: "implementador", task: "Esperando o plano" },
@@ -205,7 +203,7 @@
   $("#play").onclick = () => play();
   $("#skip").onclick = () => { if (!run || !log.querySelector(".ce-trail, .ce-think")) { play().then(() => {}); } fast = true; if (perm) perm.answer("allow"); };
   $("#offline").onclick = () => { if (!run || !log.querySelector(".ce-trail")) { play(); } offlineAt = run; };
-  log.addEventListener("click", (e) => { const o = e.target.closest("[data-open]"); if (o && window.Hz && Hz.toast) Hz.toast("No app: abre " + (o.dataset.open === "agentes" ? "a aba Agentes da bancada" : o.dataset.open === "todos" ? "os arquivos no painel" : o.dataset.open) + " no painel da direita."); });
+  log.addEventListener("click", (e) => { const o = e.target.closest("[data-open]"); if (o && window.Hz && Hz.toast) Hz.toast("No app: abre " + (o.dataset.open === "agentes" ? "a aba Agentes" : o.dataset.open === "todos" ? "os arquivos no painel" : o.dataset.open) + " no painel da direita."); });
   intro();
 
   /* ── peças soltas ── */
@@ -222,20 +220,20 @@
   b = part("Linhas de ação: recolhidas", "Fim do turno: as linhas viram um resumo; o clique abre de novo.");
   const t2 = E.trail(b); [A("i", { k: "write", verb: "criou", obj: "api/pagamento.ts", time: "6 s" }), A("i", { k: "write", verb: "editou", obj: "api/pedidos.ts", time: "2 s" }), A("v", { k: "run", verb: "rodou", code: "npm test", time: "8 s" })].forEach((l) => t2.add(l)); t2.finish({ ms: 41000 });
   b.appendChild(document.createElement("div")).style.height = "8px";
-  const th = E.thinking(b, { title: "Entendendo o pedido", static: true }); th.push("O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação."); th.done(8000);
+  const th = E.thinking(b, { title: "Entendendo o pedido", static: true }); th.push("O checkout fica na API. Falta a rota de pagamento e o webhook de confirmação."); th.done(8000);
 
   b = part("Pensamento: aberto", "Enquanto pensa: segundos contando, texto entrando, altura fixa com rolagem.");
-  const th2 = E.thinking(b, { title: "Entendendo o pedido", static: true }); th2.push("O checkout fica na bancada API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts."); th2.para().section("Quem chamo"); th2.push("Planejador, pesquisador, implementador e verificador.");
+  const th2 = E.thinking(b, { title: "Entendendo o pedido", static: true }); th2.push("O checkout fica na API. Falta a rota de pagamento e o webhook de confirmação; o pedido já existe em api/pedidos.ts."); th2.para().section("Quem chamo"); th2.push("Planejador, pesquisador, implementador e verificador.");
   b.querySelector("[data-lbl]").textContent = "Pensando · 4 s";
 
   b = part("Recrutando agentes", "Cada agente no estado em que está. Passe o mouse num blob para ver o que ele está fazendo; quem precisa de você ganha contorno violeta e fala sem precisar.", true);
-  const c1 = E.crew(b, { bench: "API", icon: "api", fase: "Pagamento", agents: [
+  const c1 = E.crew(b, { titulo: "Checkout com Pix", icon: "api", agents: [
     { id: "p", role: "planejador", task: "Plano pronto!", state: "done" }, { id: "r", role: "pesquisador", task: "Lendo a documentação do Pix", state: "reading" },
     { id: "i", role: "implementador", task: "Quer instalar um pacote", state: "attention" }, { id: "v", role: "verificador", task: "Rodando os testes", state: "coding" },
     { id: "x", role: "revisor", task: "Pensando no diff", state: "thinking" }, { id: "z", role: "verificador", name: "Verificador 2", task: "Esperando o código", state: "idle" }] });
 
   b = part("Recrutando agentes: terminou", "Uma linha só, com a forma de cada agente e o tempo.");
-  const c2 = E.crew(b, { bench: "API", agents: [{ id: "p", role: "planejador" }, { id: "r", role: "pesquisador" }, { id: "i", role: "implementador" }, { id: "v", role: "verificador" }] }); c2.done({ ms: 72000 });
+  const c2 = E.crew(b, { titulo: "Checkout com Pix", agents: [{ id: "p", role: "planejador" }, { id: "r", role: "pesquisador" }, { id: "i", role: "implementador" }, { id: "v", role: "verificador" }] }); c2.done({ ms: 72000 });
 
   b = part("Arquivos do turno", "Novo ou +/− linhas; cada um abre a aba do arquivo.");
   E.files(b, [{ path: "api/pagamento.ts", add: 86, novo: true }, { path: "api/pedidos.ts", add: 12, del: 3 }, { path: "src/styles/tokens.css", add: 4, del: 4 }]);

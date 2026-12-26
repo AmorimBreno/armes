@@ -41,7 +41,7 @@ import { dominioDe, gastoDaBusca } from "./ferramentas/web.js";
 import { CaixaDeFerramentas, especialistaIndisponivel, TOOL_PERGUNTAR, TOOL_TAREFAS, workspace } from "./ferramentas.js";
 import { estimarTokens, podarHistorico, precisaResumir, resumirHistorico, trocarImagensAntigas } from "./historico.js";
 import { ferramentaPedirMcp } from "./mcp.js";
-import { lerNivel, nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
+import { nivelAcima, podeChamar, TABELA_NIVEIS, TETOS } from "./niveis.js";
 import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, promptDoChefe, ramoDoGit, textoDoNivel, textoDoResumo, valoresDoPrefixo, type Estado, type PrefixoSalvo, type ValoresDoPrefixo } from "./prompt.js";
 import { comRevisao, faltouParte, montarRecibo, textoDoRecibo } from "./recibo.js";
 import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, foiPorSaldo, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
@@ -57,7 +57,7 @@ export { podarHistorico } from "./historico.js";
 export { driverComReserva } from "./modelos.js";
 export { TETOS } from "./niveis.js";
 export { DEVOLVER, ESFORCOS } from "./tipos.js";
-export type { AutorConversa, CartaoConversa, CatalogoSkills, EscolhaModelo, Esforco, HostConversa, NivelConversa, SpecDriver } from "./tipos.js";
+export type { AutorConversa, CartaoConversa, CatalogoSkills, EscolhaModelo, Esforco, HostConversa, SpecDriver } from "./tipos.js";
 
 /**
  * Chat simples do projeto (docs/PLANO-VERSAO-SIMPLES.md): um agente principal com as ferramentas de arquivo, bash,
@@ -370,7 +370,7 @@ export class Conversa {
       // resposta continua no nível do trabalho dela; mensagem nova fica com o nível de quando foi enviada, mesmo na fila
       ...(extra.trabalho
         ? { trabalho: extra.trabalho, continua: extra.continua, escrito: extra.escrito ?? "", ...(extra.fala !== undefined ? { fala: extra.fala } : {}), ...(extra.entendida ? { entendida: extra.entendida } : {}), ...(extra.noPedido ? { noPedido: true } : {}) }
-        : { nivel: extra.nivel ?? lerNivel(this.h.nivel()), ...(extra.soNesta ? { soNesta: true } : {}) }),
+        : { nivel: extra.nivel ?? this.h.nivel(), ...(extra.soNesta ? { soNesta: true } : {}) }),
     };
     return this.enfileirar(m) ? { ok: true, queued: true, position: this.fila.length } : { ok: true };
   }
@@ -673,7 +673,7 @@ export class Conversa {
         avisar(`O app fechou antes de o Chefe ler a sua resposta: “${emUmaLinha(m.escrito || m.texto)}”. ${dela?.cartao ? "A pergunta continua aberta: responda de novo." : "Mande de novo, se ainda valer."}`);
         continue;
       }
-      const t = dela ?? this.criar(m, m.nivel ?? lerNivel(this.h.nivel()));
+      const t = dela ?? this.criar(m, m.nivel ?? this.h.nivel());
       t.ctx.pedido += imagensDe(m);
       if (!dela && m.aviso) t.ctx.avisos.push(m.aviso);
       t.estado = "parado";
@@ -1116,7 +1116,7 @@ export class Conversa {
 
   private async rodar(m: NaFila) {
     const salvo = m.trabalho ? this.ler(m.trabalho) : undefined;
-    const nivel = salvo?.nivel ?? m.nivel ?? lerNivel(this.h.nivel());
+    const nivel = salvo?.nivel ?? m.nivel ?? this.h.nivel();
     const ctrl = new AbortController();
     let e: ReturnType<Conversa["entrada"]> | undefined;
     let x: Execucao;

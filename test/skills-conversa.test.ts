@@ -12,7 +12,7 @@ import { ROOT } from "../src/core/config.js";
 const EXTERNAS = join(ROOT, "agentes", "skills-externas");
 const PASTAS: OpcoesCatalogo["pastas"] = [
   { dir: join(ROOT, "agentes", "skills"), origem: "armes" },
-  { dir: join(ROOT, "bancadas", "ecc", "skills"), origem: "ecc" },
+  { dir: join(ROOT, "skills-ecc", "skills"), origem: "ecc" },
 ];
 const doArmes = (para?: OpcoesCatalogo["para"]) => catalogoDeSkills({ pastas: PASTAS, externas: EXTERNAS, ...(para ? { para } : {}) });
 const nomes = (c: { indice(): { name: string }[] }) => c.indice().map((s) => s.name);
