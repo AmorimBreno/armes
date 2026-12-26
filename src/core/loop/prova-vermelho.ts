@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { ambienteDosFilhos } from "../../agent/segredos.js";
 import { classificarComando } from "./comando.js";
 import { ehArquivoTeste } from "./detectors.js";
 
@@ -166,7 +167,7 @@ function executarComandoPadrao(
   extraEnv?: NodeJS.ProcessEnv,
 ): Promise<{ exitCode: number; output: string }> {
   return new Promise((res) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(extraEnv ?? {}) };
+    const env: NodeJS.ProcessEnv = { ...ambienteDosFilhos([]), ...(extraEnv ?? {}) };
     // Remove NODE_TEST_CONTEXT para que `node --test` no diretório temporário não pule arquivos ao rodar dentro de outra suíte node:test.
     delete env.NODE_TEST_CONTEXT;
     const child = spawn(cmd, {

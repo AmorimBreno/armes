@@ -22,6 +22,8 @@ Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `al
 | `bash`: variáveis | atribuir `LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS`, `GIT_SSH_COMMAND` (e outras `GIT_*`), `PYTHONSTARTUP`, `CDPATH`, `HOME`, `*_PROXY`, `npm_config_*` é barrado; `GIT_PAGER`/`PAGER`/`EDITOR` só aceitam `cat`/`less`/`true` |
 | `bash`: outros | `find -exec` tem o subcomando analisado; `sed` com `e`/`w`/`r`; `tar --to-command`, `-P`, `-I`; `ps e` (ambiente dos processos); `rm -rf` amplo |
 | Segredos | variáveis `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` (e minúsculas `_key`, `_token`) no comando e arquivos `.env*`, `.ssh`, `id_rsa`, `.npmrc`, `.netrc`, `.aws`, `.kube/config`, `.pem` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
+| Senhas do app | nenhum comando do projeto (bash, segundo plano, testes) recebe variável `ARMES_*`: a senha do núcleo e a da captura saem do ambiente na abertura (`src/agent/segredos.ts`) |
+| Diff que vai a outro modelo | de arquivo de segredo (`.env`, chaves) vai só o nome; com segredo escrito no código, o diff não segue |
 | Limites | tempo (padrão 25 s, depois `SIGKILL`) e saída (1 MB, cortada) |
 
 ### Snapshots (repositório sombra `.armes/snapshots.git`)

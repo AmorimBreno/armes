@@ -188,7 +188,8 @@ export class Cartoes {
   pedirPermissao(r: AskRequest, sig: AbortSignal, quem: { nome: string; papel?: PapelBancada }, execSignal: AbortSignal): Promise<"allow" | "deny"> {
     const id = `perm-${r.id}`;
     const a = r.args as { path?: unknown; command?: unknown };
-    const what = a.path ? `${r.tool} em ${String(a.path)}` : a.command ? `${r.tool}: ${clip(String(a.command), 120)}` : r.tool;
+    // o comando manda, e vai inteiro: é por ele que a pessoa decide, e um `path` junto o esconderia
+    const what = a.command ? `${r.tool}: ${String(a.command)}` : a.path ? `${r.tool} em ${String(a.path)}` : r.tool;
     const acabou = this.esperar();
     return new Promise((resolver) => {
       const ok = (v: "allow" | "deny") => {

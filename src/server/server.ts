@@ -22,6 +22,7 @@ import { BOARD_MAX_CHARS, ProjectError, ProjectManager } from "../projects/manag
 import { ProjectStore } from "../projects/store.js";
 import { bancadasApi } from "./bancadas-api.js";
 import { artefatosApi } from "./artefatos-api.js";
+import { ambienteDoApp } from "../agent/segredos.js";
 import { gitApi } from "./git-api.js";
 import { conversaApi } from "./conversa-api.js";
 import { consultarSaldoOpenRouter, type SaldoOpenRouter } from "../providers/saldo-openrouter.js";
@@ -156,12 +157,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   if (opts.workflow) cfg.workflow = opts.workflow;
   const wf = loadWorkflow(cfg);
   const mode = opts.mode ?? (process.env.ARMES_MODE as "demo" | "live" | undefined);
-  const coreToken = (opts.coreToken ?? process.env.ARMES_CORE_TOKEN ?? "").trim() || undefined;
+  const doApp = ambienteDoApp();
+  const coreToken = (opts.coreToken ?? doApp.ARMES_CORE_TOKEN ?? "").trim() || undefined;
   // a chave do OpenRouter fica só nesta variável (memória); o Llm a recebe como ambiente próprio, sem tocar no process.env.
   // Com token local (app de desktop), chaves de provedor herdadas do ambiente são IGNORADAS: a chave só vem pelo POST,
   // então "remover a chave" desliga o modo real de verdade.
   const baseEnv = coreToken ? providerEnv(process.env) : process.env;
-  let apiKey = opts.openrouterKey ?? process.env.ARMES_OPENROUTER_KEY ?? undefined;
+  let apiKey = opts.openrouterKey ?? doApp.ARMES_OPENROUTER_KEY ?? undefined;
   const envWithKey = (k: string | undefined) => (k ? { ...baseEnv, OPENROUTER_API_KEY: k } : baseEnv);
   // hasKey = há uma chave que o modelo de fato usa: a do app (POST) ou, sem token e fora do demo, a do ambiente
   const hasKey = () => !!apiKey || (llmMode !== "demo" && !!baseEnv.OPENROUTER_API_KEY);
@@ -210,7 +212,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   session.recover(); // reconcilia execuções que ficaram abertas quando o app foi fechado
   const uiDir = opts.uiDir ?? resolve(ROOT, "ui-dist");
 
-  const desktop = desktopDoAmbiente(process.env);
+  const desktop = desktopDoAmbiente(doApp);
   const projects = new ProjectManager({
     cfg,
     store,

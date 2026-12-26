@@ -22,6 +22,7 @@ import { STATUS_CONVERSA, type Medicao } from "../tecnicas/metricas.js";
 import { diffSnapshot } from "../workbench/git-snapshot.js";
 import { loadProjectContext } from "../workbench/project-context.js";
 import { nomeDoChefe } from "./chefe.js";
+import { semConteudoDeSegredo } from "../agent/segredos.js";
 import type { SnapshotOps } from "./manager.js";
 import type { Ask, ProjectMessage, ProjectRow, ProjectStore } from "./store.js";
 import { detectarComandos } from "./verificacao-projeto.js";
@@ -225,7 +226,7 @@ export class ConversasDoProjeto {
         },
         diff: async (id) => {
           const d = await (this.p.snapshot.diff ?? diffSnapshot)(dir(), id).catch(() => undefined);
-          return d?.ok ? d.patch : undefined;
+          return d?.ok ? semConteudoDeSegredo(d.patch) : undefined;
         },
         comandosDeTeste: () => {
           const { tipos, testes } = detectarComandos(dir()).comandos;

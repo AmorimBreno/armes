@@ -596,7 +596,7 @@ const deny = (reason: string): Decision => ({ action: "deny", reason });
 /** Continuam negados: abrem conexão crua, enviam pasta inteira ou rodam programa local por opção ou roteiro que a análise não vê. */
 const REDE_FECHADA = new Set(["nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "tftp", "rsync", "smbclient", "nmap", "aria2c", "lynx", "w3m", "links", "sendmail", "mail", "mutt", "certutil", "bitsadmin", "wget2", "curlie", "axel", "websocat", "rclone", "s3cmd"]);
 /** Baixam, instalam ou publicam em qualquer uso. As bancadas não os barram; no chat perguntam. */
-const OUTROS_DE_REDE = new Set(["corepack", "rustup", "nvm", "fnm", "volta", "asdf", "nuget", "pod", "yt-dlp", "youtube-dl", "ngrok", "cloudflared", "vercel", "netlify", "wrangler", "firebase", "heroku", "flyctl", "supabase", "terraform", "svn", "hg", "tracert", "test-netconnection"]);
+const OUTROS_DE_REDE = new Set(["corepack", "rustup", "nvm", "fnm", "volta", "asdf", "nuget", "pod", "yt-dlp", "youtube-dl", "ngrok", "cloudflared", "vercel", "netlify", "wrangler", "firebase", "heroku", "fly", "flyctl", "supabase", "stripe", "terraform", "svn", "hg", "tracert", "test-netconnection"]);
 /** O que o npm faz sem registro. O resto pergunta: ele aceita apelido e abreviação (`npm ic`, `npm publ`), e uma lista do proibido sempre deixaria um de fora. */
 const NPM_LOCAL = /^(run(-script)?|rum|urn|t|tst|test|start|stop|restart|ls|list|ll|la|why|explain|pack|prune|rebuild|rb|root|prefix|bin|version|help|query|pkg|shrinkwrap|completion|uninstall|unlink|remove|rm|r|un|fund|sbom|)$/;
 const NPM_COM_VALOR = /^(--(prefix|workspace|loglevel|cache|tag|omit|include)|-C|-w)$/;
@@ -609,9 +609,20 @@ const SUB_DE_REDE: Record<string, RegExp> = {
   git: /^(subtree|remote-(https?|ftps?)|http-(push|fetch)|fetch-pack|send-pack)$/, openssl: /^(s_client|s_server|s_time)$/,
 };
 
+/** Falam com um banco: no desta máquina passam, em outro servidor perguntam. */
+const CLIENTES_DE_BANCO = new Set(["psql", "pg_dump", "pg_dumpall", "pg_restore", "mysql", "mysqldump", "mariadb", "mongosh", "mongodump", "mongorestore", "redis-cli", "sqlcmd"]);
+function bancoDeFora(rest: string[]): boolean {
+  const daqui = /^(localhost|127\.0\.0\.1|\[?::1\]?|\.|\(localdb\).*|\/.*)?$/i;
+  return rest.some((w, i) => {
+    if (w.includes("$")) return true; // o endereço pode estar na variável
+    const servidor = /:\/\/(?:[^/@]*@)?(\[[^\]]*\]|[^/:?,]*)/.exec(w)?.[1] ?? /^(?:--(?:host|server)=|-[hS](?=.)|host(?:addr)?=)(\S+)/.exec(w)?.[1] ?? (/^(-h|--host|-S|--server)$/.test(rest[i - 1] ?? "") ? w : undefined);
+    return servidor !== undefined && !daqui.test(servidor.replace(/[,:]\d+$/, ""));
+  });
+}
+
 /** Motivo do pedido quando o comando usa a rede ou instala por um caminho que `NETWORK` e `PKG_NETWORK` não cobrem. */
 function outraRede(head: string, rest: string[], ctx: BashCtx): string | null {
-  if (OUTROS_DE_REDE.has(head)) return `acessa a rede: ${head}`;
+  if (OUTROS_DE_REDE.has(head) || (CLIENTES_DE_BANCO.has(head) && bancoDeFora(rest))) return `acessa a rede: ${head}`;
   const soltas = rest.filter((w, i) => !w.startsWith("-") && !w.startsWith("+") && !(head === "npm" && NPM_COM_VALOR.test(rest[i - 1] ?? "")));
   const sub = soltas[0] ?? "";
   if (head === "npx") {

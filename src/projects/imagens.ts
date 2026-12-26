@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolOutput } from "../agent/loop.js";
+import { ambienteDoApp } from "../agent/segredos.js";
 import type { ExtraTool } from "../core/session.js";
 import { ProjectFileError, safeResolve } from "./files.js";
 
@@ -112,7 +113,7 @@ export interface Captura {
 }
 
 /** Captura oferecida pelo app de desktop (variáveis de ambiente), ou null. */
-export function capturaDoAmbiente(env: NodeJS.ProcessEnv = process.env): Captura | null {
+export function capturaDoAmbiente(env: NodeJS.ProcessEnv = ambienteDoApp()): Captura | null {
   const url = env.ARMES_CAPTURA_URL, token = env.ARMES_CAPTURA_TOKEN;
   if (!url || !token || !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url)) return null;
   return { url: url.replace(/\/$/, ""), token };

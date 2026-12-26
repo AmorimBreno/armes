@@ -197,7 +197,7 @@ button.ce-ent:hover { background: var(--surface-2); }
 .ce-perm .ce-ask__in { gap: var(--s-2); }
 .ce-perm__h { display: flex; align-items: center; gap: var(--s-3); }
 .ce-perm__blob { display: grid; place-items: center; width: 40px; height: 40px; flex: none; }
-.ce-perm pre { margin: var(--s-1) 0 0; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font: 400 var(--fs-14)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-perm pre { margin: var(--s-1) 0 0; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font: 400 var(--fs-14)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
 .ce-perm__why { margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
 
 /* ── 8. mensagens ── */

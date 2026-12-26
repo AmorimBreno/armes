@@ -4,6 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import { arvore, comAviso, derrubarJa, encerrarArvores, encerrarComandos, gruposDoBash, lerSistema, ouvirGrupo, pausa, semAviso, shellVivo, sinal, soltar, vigiar, WIN, type Comando, type LerSistema, type ProcessoDoSistema } from "../../agent/arvore-processos.js";
 import { bashPath } from "../../agent/bash-path.js";
 import { DEFAULT_POLICY, decideBash, policyForMode } from "../../agent/permissions.js";
+import { ambienteDosFilhos } from "../../agent/segredos.js";
 import { argumentosInvalidos } from "../../agent/tools.js";
 import { redigirSegredos } from "../../projects/observacoes.js";
 import { clip, type CtxFerramenta, type FerramentaDaConversa } from "../tipos.js";
@@ -104,9 +105,7 @@ export class Processos {
     const vivos = this.listar();
     if (vivos.length >= MAX_PROCESSOS)
       throw new Error(`já há ${MAX_PROCESSOS} processos em segundo plano (${vivos.map((v) => `${v.id}: ${clip(v.comando, 60)}`).join("; ")}). Pare um deles antes`);
-    // no Windows o nome da variável não diferencia maiúsculas
-    const tirar = new Set(DEFAULT_POLICY.bash.scrubEnv);
-    const env = Object.fromEntries(Object.entries(o.env ?? process.env).filter(([k]) => !tirar.has(k.toUpperCase())));
+    const env = ambienteDosFilhos(DEFAULT_POLICY.bash.scrubEnv, o.env);
     const filho = spawn(bashPath(), ["-c", comAviso(comando)], { cwd: o.cwd, env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let avisarFim = () => {};
     const fim = new Promise<void>((ok) => (avisarFim = ok));

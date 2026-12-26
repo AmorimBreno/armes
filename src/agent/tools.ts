@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { comAviso, encerrarComandos, ouvirGrupo, semAviso, soltar, vigiar, WIN, type Comando } from "./arvore-processos.js";
 import { bashPath } from "./bash-path.js";
+import { ambienteDosFilhos } from "./segredos.js";
 import { DEFAULT_ASK_TIMEOUT_MS, DEFAULT_POLICY, decideTool, resolveInside, type AskDecision, type AskHandler, type AskRequest, type AuditLog, type DecidedBy, type Decision, type PermissionPolicy } from "./permissions.js";
 
 export type { AskDecision, AskHandler, AskRequest, DecidedBy } from "./permissions.js";
@@ -153,8 +154,7 @@ export class Workspace {
    */
   private bashAsync(command: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
     const b = this.policy.bash;
-    const env: Record<string, string | undefined> = { ...process.env };
-    for (const k of b.scrubEnv) delete env[k];
+    const env = ambienteDosFilhos(b.scrubEnv);
     return new Promise((done) => {
       let stdout = "";
       let stderr = "";
@@ -239,8 +239,7 @@ export class Workspace {
         case "list_dir": return this.list(this.p(String(args.path ?? ".")));
         case "bash": {
           const b = this.policy.bash;
-          const env: Record<string, string | undefined> = { ...process.env };
-          for (const k of b.scrubEnv) delete env[k];
+          const env = ambienteDosFilhos(b.scrubEnv);
           const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: bashTimeout(args.timeout_ms, b.timeoutMs), killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
           const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
           let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");

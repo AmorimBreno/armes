@@ -54,7 +54,7 @@
 .gm__b { max-width: 88%; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .gm--ai .gm__t { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-width: 100%; min-height: calc(var(--fs-14) * 1.5); }
 .gask { display: flex; flex-direction: column; background: var(--surface-2); padding: var(--s-5); border-radius: var(--r-card); gap: var(--s-3); }
-.gask__q { font-weight: 500; overflow-wrap: anywhere; }
+.gask__q { font-weight: 500; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .gask__opts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .gask__opts button { height: 36px; max-width: 100%; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 .gask__opts button:hover, .gask__opts button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }

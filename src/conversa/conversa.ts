@@ -1096,7 +1096,10 @@ export class Conversa {
       if (x.parada) return { resposta: "", ...x.parada };
     }
     const diff = m.comDiff && t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
-    const texto = [m.texto, daLista, diff?.trim() ? `O que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}` : ""].filter(Boolean).join("\n\n");
+    // o portão que parou o trabalho por um segredo vale também para o que segue daqui ao modelo e ao histórico
+    const { bloqueia, segredos } = tocouSeguranca(diff ?? "");
+    const mudou = !diff?.trim() ? "" : bloqueia ? `O que já mudou na pasta tem um segredo escrito (${segredos.map((s) => s.arquivo).join(", ")}), e por isso o diff não vem aqui. Tire o segredo do arquivo e use uma variável de ambiente.` : `O que já mudou na pasta neste trabalho:\n${clip(diff, 20_000)}`;
+    const texto = [m.texto, daLista, mudou].filter(Boolean).join("\n\n");
     const ws = workspace(this.h, this.cartoes, signal, { nome: "Chefe" }, { rede: "perguntar" });
     const { mcpChat } = this.h;
     const pedirMcp = mcpChat && ferramentaPedirMcp(mcpChat, {
