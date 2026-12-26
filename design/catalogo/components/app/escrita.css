@@ -1,0 +1,15 @@
+/* Armes · caixa de escrever com formatação (escrita.js) e o mesmo desenho na mensagem enviada. Só tokens */
+.es { position: relative; width: 100%; box-sizing: border-box; outline: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); caret-color: var(--ink); cursor: text; scrollbar-width: thin; }
+.es.is-vazio::before { content: attr(data-ph); position: absolute; color: var(--ink-3); pointer-events: none; white-space: normal; }
+.app .es:focus-visible { outline: none; }
+.es-l { min-height: 1lh; }
+.es-li { padding-left: calc((var(--n, 0) + 1) * 1.6em); }
+.es-l:not(.es-li) + .es-li, .es-li + .es-l:not(.es-li) { margin-top: .3em; }
+.es-li + .es-li { margin-top: .15em; }
+.es-r { font-size: 0; }
+.es-m { position: relative; display: inline-block; min-width: 1.6em; margin-left: -1.6em; box-sizing: border-box; padding-right: .35em; white-space: pre; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.es-li--p > .es-m { color: transparent; }
+.es-li--p > .es-m::before { content: ""; position: absolute; left: .5em; top: calc(.5lh - .16em); width: .32em; height: .32em; border-radius: 50%; background: var(--ink-3); }
+.es-s { color: var(--ink-3); font-weight: 400; }
+.es strong, .gm__b strong { font-weight: 600; }
+.es-c { font-family: var(--font-mono); font-size: .9em; padding: 1px 4px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); }

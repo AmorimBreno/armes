@@ -160,7 +160,7 @@
       const vis = (b) => b && !b.hidden && b.offsetParent !== null;
       const b = [el.querySelector("[data-toggle]"), document.getElementById("panel-btn"), el.querySelector(".cv-tools [data-open]")].find(vis);
       if (b) b.focus({ preventScroll: true });
-      else { const c = el.querySelector("[data-chat] textarea"); if (c) c.focus({ preventScroll: true }); }
+      else { const c = el.querySelector("[data-chat] [data-input]"); if (c) c.focus({ preventScroll: true }); }
     }
     function syncTools() {
       el.querySelectorAll("[data-open]").forEach((b) => b.setAttribute("aria-pressed", String(panelOpen && active === b.dataset.open)));

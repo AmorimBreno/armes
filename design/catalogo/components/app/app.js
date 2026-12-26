@@ -620,7 +620,7 @@
     if (D.core && D.core.boards) D.core.boards.flush(proj.id);   // sair do quadro grava na hora (o destroy() acabou de salvar em p.board)
     proj.chat = proj.mod = null;
   }
-  const composer = () => $("#slot textarea");
+  const composer = () => $("#slot [data-input]");
   function chatBtn() {
     if (!proj) return;
     if (proj.view === "chat") { if (proj.mod && proj.mod.showChat) proj.mod.showChat(); setTimeout(() => { const c = composer(); if (c) c.focus(); }, proj.mod && proj.mod.showChat ? 60 : 0); return; }

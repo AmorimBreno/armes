@@ -83,11 +83,12 @@
     host.innerHTML = `<main class="ini" id="main" tabindex="-1" aria-label="Boas-vindas"><div class="ini__c">
       <h1 class="ini__t"><span class="ini__oi">${estreia ? "Boas-vindas ao Armes." : hora + "."}</span> <span data-frase></span></h1>
       <div class="ini__palco"><div class="ini-fila" data-fila aria-hidden="true"></div>
-      <form class="ini__box" id="ini-f" novalidate><textarea id="ini-q" rows="3" maxlength="4000" aria-label="Sua primeira mensagem"></textarea>
+      <form class="ini__box" id="ini-f" novalidate><span data-q></span>
         <div class="ini__row"><button class="ini__onde" type="button" data-onde aria-haspopup="menu"${temC ? "" : " hidden"}></button><button class="ini__send" type="submit" id="ini-go" aria-label="Enviar" disabled>${ico("send", 18)}</button></div></form></div>
       <p class="ini__err" id="ini-err" role="alert" hidden></p>
       ${o.extra || ""}</div></main>`;
-    const $ = (s) => host.querySelector(s), q = $("#ini-q"), go = $("#ini-go"), err = $("#ini-err"), onde = $("[data-onde]"), F = fila($("[data-fila]"));
+    const q = g.ArmesEscrita.create({ id: "ini-q", rotulo: "Sua primeira mensagem", max: 4000 }); host.querySelector("[data-q]").replaceWith(q);
+    const $ = (s) => host.querySelector(s), go = $("#ini-go"), err = $("#ini-err"), onde = $("[data-onde]"), F = fila($("[data-fila]"));
     let morto = false, escreveu = false;
 
     const nomeP = (id) => (AD.get(id) || {}).name || "";

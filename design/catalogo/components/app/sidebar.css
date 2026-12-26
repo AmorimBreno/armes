@@ -104,9 +104,7 @@
 .ini__t { margin: 0 0 var(--s-2); text-align: center; font: 600 clamp(1.75rem, 3vw, 2.25rem)/1.15 var(--font-display); letter-spacing: var(--track-display); }
 .ini__box { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-3); border-radius: 22px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); transition: box-shadow var(--dur-2) var(--ease-out); }
 .ini__box:focus-within { box-shadow: 0 0 0 1px var(--line), 0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent); }
-.ini__box textarea { width: 100%; min-height: 72px; resize: none; border: 0; background: none; color: var(--ink); font: 400 var(--fs-16)/1.5 var(--font-ui); outline: none; }
-.app .ini__box textarea:focus-visible { outline: none; }
-.ini__box textarea::placeholder { color: var(--ink-3); }
+.ini__box .es { min-height: 72px; max-height: 320px; font: 400 var(--fs-16)/1.6 var(--font-ui); }
 .ini__row { display: flex; align-items: center; gap: var(--s-2); }
 .ini__send { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--ink-inverse); cursor: pointer; transition: opacity var(--dur-2) var(--ease-out); }
 .ini__send[disabled] { opacity: .35; cursor: default; }

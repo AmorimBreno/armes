@@ -357,11 +357,12 @@
       '<div class="gc-foot"><form class="gc-comp" data-form><div class="gc-ctx" data-ctx></div>' +
       '<div class="gc-atts" data-atts role="list" aria-label="Imagens coladas"></div>' +
       '<ul class="gc-arr" id="gca-' + uid + '" role="listbox" aria-label="Especialistas" data-arr hidden></ul>' +
-      '<textarea rows="1" data-input placeholder="Escreva para o chefe do projeto" aria-label="Mensagem para o chefe do projeto"></textarea>' +
+      '<span data-input-aqui></span>' +
       '<div class="gc-row">' + (LIVE() ? '<span class="gc-modelw" data-modelw hidden></span>' : "") +
       (o.noHead ? '<button class="gc-stop gc-stop--comp" type="button" data-stop hidden aria-label="Parar o que está rodando neste projeto" title="Parar">' + ico("stop", 16) + "<span>Parar</span></button>" : "") +
       '<button class="gc-send" type="submit" data-send aria-label="Enviar mensagem" disabled>' + ico("send") + "</button></div></form>" +
       (LIVE() ? '<div class="gc-usage" data-usage></div>' : "") + "</div>";
+    root.querySelector("[data-input-aqui]").replaceWith(g.ArmesEscrita.create({ attrs: { "data-input": "" }, rotulo: "Mensagem para o chefe do projeto", dica: "Escreva para o chefe do projeto" }));
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const attsEl = $("[data-atts]"), atts = [], IMG_OK = /^image\/(png|jpeg|gif|webp)$/;   // imagens coladas na caixa de mensagem
@@ -576,7 +577,7 @@
           const src = (m._thumbs && m._thumbs[i]) || (AD.core && AD.core.boards && pid ? AD.core.boards.toUrl("armes-asset:" + pid + "/" + c) : "");
           return src ? '<img src="' + esc(src) + '" alt="Imagem de referência ' + esc(c.split("/").pop()) + '" title="' + esc(c) + '" loading="lazy">' : "";
         }).join("");
-        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + esc(m.t) + "</div>" + st;
+        return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + g.ArmesEscrita.html(m.t) + "</div>" + st;
       }
       /* quem fala: o chefe do projeto ou um especialista (o blob dele ao lado do nome) */
       const from = !m.system && floating && !m.quem ? (depoisDeEspecialista(m) ? '<div class="ce gm__chefe"><div class="ce-from"><b>Chefe</b></div></div>' : '<span class="hz-sr">Chefe: </span>') : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
@@ -1049,7 +1050,7 @@
       sugg();
     }
     function fit() {
-      input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
+      input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px";
       const p = proj(), meus = p ? atts.filter((a) => a.pid === p.id) : [];
       sendBtn.disabled = !!(st.conv && st.conv.busy) || !p || meus.some((a) => a.st === "up") || !(input.value.trim() || meus.some((a) => a.st === "ok"));
     }

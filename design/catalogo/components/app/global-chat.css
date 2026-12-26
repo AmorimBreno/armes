@@ -54,7 +54,7 @@
 @keyframes gc-in { from { opacity: 0; transform: translateY(var(--s-2)); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .gm.is-new, .gdg.is-pop, .gask.is-pop, .gc-typing { animation: none; } }
 .gm--me { align-items: flex-end; }
-.gm__b { max-width: 88%; padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.gm__b { max-width: min(88%, 36em); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-16); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 .gm--ai .gm__t { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-width: 100%; min-height: calc(var(--fs-14) * 1.5); }
 .gask { display: flex; flex-direction: column; background: var(--surface-2); padding: var(--s-5); border-radius: var(--r-card); gap: var(--s-3); }
 .gask__q { font-weight: 500; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
@@ -121,7 +121,6 @@
 .gc-foot { padding: 0 var(--s-4) var(--s-4); }
 .gc-comp { background: var(--surface-2); border-radius: var(--r-card); padding: var(--s-3); display: grid; gap: var(--s-2); transition: box-shadow var(--dur-2) var(--ease-out); }
 .gc-comp:focus-within { box-shadow: 0 0 0 2px var(--focus); }
-.gc-comp textarea:focus-visible { outline: none; }
 .gc-ctx { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .gc-ctx:empty { display: none; }
 /* imagens coladas: prévia acima do texto, cada uma com o X para tirar */
@@ -141,8 +140,7 @@
 .gm__imgs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); max-width: 88%; }
 .gm__imgs img { display: block; width: var(--s-9); height: var(--s-9); object-fit: cover; border-radius: var(--r-control); background: var(--surface-3); }
 @media (prefers-reduced-motion: reduce) { .gc-att img, .gc-att__x { transition: none; } }
-.gc-comp textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; line-height: 1.5; padding: var(--s-1) var(--s-2); min-height: 28px; max-height: 120px; }
-.gc-comp textarea::placeholder { color: var(--ink-3); }
+.gc-comp .es { font-size: var(--fs-16); line-height: 1.6; padding: var(--s-1) var(--s-2); min-height: 34px; max-height: 240px; }
 .gc-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .gchat .gc-send { width: 36px; height: 36px; border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
 .gchat .gc-send:hover { transform: translateY(-1px); }

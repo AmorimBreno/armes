@@ -8,7 +8,7 @@ export const name = "chat";
 const idle = (app, ms = 12000) => app.page.waitForFunction(() => !document.querySelector(".gc-typing, .gc-live"), { timeout: ms, polling: 80 }).catch(() => {});
 async function say(app, text) {
   const p = app.page;
-  await p.click(".gchat textarea"); await p.keyboard.type(text, { delay: 4 }); await p.keyboard.press("Enter");
+  await p.click(".gchat [data-input]"); await p.keyboard.type(text, { delay: 4 }); await p.keyboard.press("Enter");
   await idle(app); await sleep(250);
 }
 const click = (app, sel) => app.page.click(sel);
@@ -45,12 +45,12 @@ async function conversa(app) {
   await say(app, "qual a vibe?");
   if (await answer()) { await idle(app); await sleep(250); }   // pergunta com opções, se a resposta trouxer uma
   // Shift+Enter, caixa crescendo e enviar com Enter durante a resposta (deve ser ignorado)
-  await p.click(".gchat textarea"); await p.keyboard.type("linha 1");
+  await p.click(".gchat [data-input]"); await p.keyboard.type("linha 1");
   await p.keyboard.down("Shift"); await p.keyboard.press("Enter"); await p.keyboard.up("Shift"); await p.keyboard.type("linha 2"); await sleep(150);
-  await p.evaluate(() => { const t = document.querySelector(".gchat textarea"); t.value = ""; t.dispatchEvent(new Event("input")); });
+  await p.evaluate(() => { const t = document.querySelector(".gchat [data-input]"); t.value = ""; t.dispatchEvent(new Event("input")); });
   await p.keyboard.type("oi"); await p.keyboard.press("Enter"); await sleep(200); await p.keyboard.type("de novo"); await p.keyboard.press("Enter");
   await idle(app); await sleep(250);
-  await p.evaluate(() => { const t = document.querySelector(".gchat textarea"); t.value = ""; t.dispatchEvent(new Event("input")); });
+  await p.evaluate(() => { const t = document.querySelector(".gchat [data-input]"); t.value = ""; t.dispatchEvent(new Event("input")); });
   // chips do quadro como contexto
   await p.evaluate(() => AppData.emit("board-selection", { projectId: "p-armes", items: [{ id: "n1", title: "Nota" }, { id: "n2", title: "Foto" }] }));
   await say(app, "o que acha?");
@@ -81,13 +81,13 @@ async function flutuante(app) {
   await say(app, "Mostrar a arquitetura");
   await p.keyboard.press("Escape"); await sleep(450);
   if (!(await isOpen())) { await click(app, "#cbtn"); await sleep(450); }
-  await p.click(".gchat textarea"); await p.keyboard.type("qual a vibe"); await p.keyboard.press("Enter"); await idle(app); await sleep(250);
+  await p.click(".gchat [data-input]"); await p.keyboard.type("qual a vibe"); await p.keyboard.press("Enter"); await idle(app); await sleep(250);
 }
 
 /** troca Chat ⇄ Whiteboard no meio de uma resposta (inclui montar o quadro): o estado e a resposta sobrevivem */
 async function troca(app) {
   const p = app.page;
-  await p.click(".gchat textarea"); await p.keyboard.type("Mostrar o fluxo"); await p.keyboard.press("Enter"); await sleep(350);
+  await p.click(".gchat [data-input]"); await p.keyboard.type("Mostrar o fluxo"); await p.keyboard.press("Enter"); await sleep(350);
   await app.go("#/p/p-armes/chat"); await sleep(900);
   await app.go("#/p/p-armes/board"); await sleep(1000);
 }
@@ -117,7 +117,7 @@ export async function run(app) {
   });
   const cycle = async (i) => {
     await app.go("#/p/p-armes/chat"); await sleep(350);
-    await p.click(".gchat textarea"); await p.keyboard.type(i % 2 ? "Mostrar o fluxo" : "qual a vibe"); await p.keyboard.press("Enter"); await sleep(500);
+    await p.click(".gchat [data-input]"); await p.keyboard.type(i % 2 ? "Mostrar o fluxo" : "qual a vibe"); await p.keyboard.press("Enter"); await sleep(500);
     await p.click('[data-tab="summary"]'); await sleep(200); // as abas abertas são lembradas por projeto: volta ao Resumo antes de escolher a bancada
     await p.click('.cv-bsec[data-b="harness"]'); await sleep(250); await p.click('[data-sub="dec"]'); await sleep(150);
     await app.go("#/p/p-armes/board"); await sleep(500);

@@ -23,9 +23,9 @@ try {
   await clica("#cbtn"); await sleep(120); await app.shot("balao-fechando"); await sleep(500);
   ok(await ev(() => getComputedStyle(document.querySelector(".gchat--floating")).visibility === "hidden"), "clicar no blob fecha o balão");
   await clica("#cbtn"); await sleep(600);
-  ok(await ev(() => document.querySelector(".gchat--floating").classList.contains("is-open") && document.activeElement.matches(".gchat--floating textarea")), "clicar de novo abre e foca a mensagem");
+  ok(await ev(() => document.querySelector(".gchat--floating").classList.contains("is-open") && document.activeElement.matches(".gchat--floating [data-input]")), "clicar de novo abre e foca a mensagem");
 
-  await ev(() => { window.__chat = document.querySelector(".gchat--floating"); const i = window.__chat.querySelector("textarea"); i.value = "rascunho da mensagem"; });
+  await ev(() => { window.__chat = document.querySelector(".gchat--floating"); const i = window.__chat.querySelector("[data-input]"); i.value = "rascunho da mensagem"; });
   await clica('.sb a[href="#/settings"]'); await sleep(500);
   ok(await aberto() && await ev(() => document.activeElement.id === "st-tab-aparencia"), "abre em Aparência, com o foco no menu");
   ok(await ev(() => window.__chat.isConnected && document.querySelector("#screen").inert && !!document.querySelector('.sb [aria-current="page"]')), "o quadro segue montado e marcado na barra");
@@ -41,7 +41,7 @@ try {
   for (const k of ["g", "c", "Delete"]) await page.keyboard.press(k); await sleep(300);
   ok(await aberto() && await ev(() => !document.querySelector("#gp.is-open") && window.__chat.classList.contains("is-open")), "os atalhos da tela de baixo esperam");
   await page.keyboard.press("Escape"); await sleep(300);
-  ok(!(await aberto()) && await ev((id) => location.hash === `#/p/${id}/board` && document.querySelector(".gchat--floating") === window.__chat && window.__chat.querySelector("textarea").value === "rascunho da mensagem" && !document.querySelector("#screen").inert, ARMES_ID), "Esc fecha e a tela de baixo está como estava");
+  ok(!(await aberto()) && await ev((id) => location.hash === `#/p/${id}/board` && document.querySelector(".gchat--floating") === window.__chat && window.__chat.querySelector("[data-input]").value === "rascunho da mensagem" && !document.querySelector("#screen").inert, ARMES_ID), "Esc fecha e a tela de baixo está como estava");
   ok(await ev(() => document.activeElement.matches('.sb a[href="#/settings"]')), "o foco volta para o item da barra");
   await clica('.sb a[href="#/settings"]'); await sleep(400); await page.mouse.click(1340, 500); await sleep(300); ok(!(await aberto()), "clicar fora fecha");
   await app.go("#/settings/modelos?limite"); await sleep(900); ok(await ev(() => document.activeElement.matches('[data-k="lim-m"]')), "“Mudar o limite” cai no campo"); await app.shot("limite");
