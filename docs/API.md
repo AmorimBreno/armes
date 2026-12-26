@@ -16,7 +16,7 @@ Tela: `#/settings/<aba>` do app (`design/catalogo/components/app/settings-view.j
 | Rota | Corpo | Resposta |
 |---|---|---|
 | `GET /api/settings` | | visão completa (abaixo) |
-| `PUT /api/settings/models` | `{ niveis?: { heavy?, medium?, light? }, papeis?: { planejador?, implementador?, verificador?, pesquisador?, revisor?, orquestrador? }, limites?: { projetoUsd?, execucaoUsd? } }`; valores são ids do `catalogo` (ou US$ nos limites); `null` volta ao padrão; o que não vier fica como está | visão completa |
+| `PUT /api/settings/models` | `{ niveis?: { heavy?, medium?, light? }, papeis?: { planejador?, implementador?, verificador?, pesquisador?, revisor?, orquestrador? }, conversa?: { chefe?: { modelo, esforco? }, segundoRevisor?: { ligado?, modelo?, esforco? } }, limites?: { projetoUsd?, execucaoUsd?, mensalUsd? } }`; valores são ids do `catalogo` (ou US$ nos limites); `null` volta ao padrão; o que não vier fica como está. `mensalUsd` vai de 1 a 10000; `null` volta a 30, porque o limite do mês não se desliga | visão completa |
 | `PATCH /api/settings/tools/:name` | `{ ativa?: boolean, papeis?: { <papel>: false \| true \| null } }` | a ferramenta (item de `tools`) |
 | `POST /api/settings/skills` | `{ nome, descricao, conteudo, id?, bancadas?: string[], agentes?: ["bancada/agente"] }` (id gerado do nome se faltar) | **201** a skill (item de `skills`) |
 | `PATCH /api/settings/skills/:id` | `{ ativa?, bancadas?: string[] \| null, agentes?: string[] \| null }` | a skill |
@@ -34,9 +34,13 @@ Visão completa (`GET /api/settings`):
     "provedor": "openrouter", "asOf": "2026-12-03",
     "catalogo": [{ "id": "anthropic/claude-opus-5.5", "nome": "Claude Opus 5.5", "entrada": 4, "saida": 20, "nivelSugerido": "heavy" }],  // US$ por 1M tokens
     "niveis": { "heavy": { "padrao": "…", "escolhido": null, "atual": "…" }, "medium": {…}, "light": {…} },
-    "papeis": { "planejador": { "nivel": "heavy", "escolhido": null, "atual": "…" }, "orquestrador": { "nivel": null, … } }
+    "papeis": { "planejador": { "nivel": "heavy", "escolhido": null, "atual": "…" }, "orquestrador": { "nivel": null, … } },
+    "conversa": {   // chat simples; `atual: null` + `falta` = a pessoa precisa escolher um modelo
+      "chefe": { "padrao": { "modelo": "…", "esforco": "high" }, "escolhido": null, "atual": {…}, "falta": null },
+      "segundoRevisor": { "ligado": true, "padrao": {…}, "escolhido": null, "atual": {…}, "falta": null }   // só o Máximo usa
+    }
   },
-  "limites": { "projetoUsd": null, "execucaoUsd": null, "execucaoPadrao": 0.5 },
+  "limites": { "projetoUsd": null, "execucaoUsd": null, "execucaoPadrao": 0.5, "mensalUsd": 30 },
   "tools": [{ "name": "bash", "descricao": "…", "permissao": { "default": "allow", "acceptEdits": "allow", "plan": "deny", "autonomous": "allow" },
               "papeis": { "planejador": true, … }, "padrao": ["implementador", "verificador"], "usadaPor": ["api/implementador"], "ativa": true }],
   "skills": [{ "id": "…", "nome": "…", "descricao": "…", "origem": "ecc" | "usuario", "versao": "…", "ativa": true, "bancadas": ["api"], "agentes": ["api/implementador"] }],
@@ -50,6 +54,8 @@ Visão completa (`GET /api/settings`):
 Regras que o front precisa saber:
 
 - **Modelos**: papel com modelo próprio ganha do nível. Nas bancadas vale o papel do agente principal; no chat, `planejador` → Planner, `implementador` → Implementer, `orquestrador` → roteador/comandante.
+- **Limite do mês**: `mensalUsd` (padrão US$ 30) soma tudo o que chama um modelo. Ver "Limite do mês" abaixo.
+- **Modelo do Chefe**: sem modelo definido ou fora do catálogo, `POST .../messages` responde **409** com `codigo: "sem-modelo"`.
 - **Tetos**: `projetoUsd` atingido faz `POST /api/projects/:id/messages` e `POST /api/projects/:id/benches/:bid/start` responderem **409** "o projeto chegou ao teto de gasto…"; `execucaoUsd` substitui o `stop.maxUsd` (sem ele, `execucaoPadrao`).
 - **Ferramentas**: o config só **tira** ferramentas da definição da bancada (`padrao`); ligar de novo não acrescenta nada além dela. `papeis[p]` reflete `ativa && não desligada no papel`.
 - **Skills**: as do usuário nascem desligadas de todas as bancadas, a menos que venham com `bancadas`; ligadas, entram com o texto inteiro no prompt. `bancadas` explícita substitui o padrão; `agentes` limita uma bancada só quando ela aparece na lista.
@@ -102,6 +108,7 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 
 - Corpo JSON (`content-type: application/json`, com `; charset=...` opcional; o tipo precisa ser **exatamente** esse, `application/jsonXX` dá 415), objeto, até 64 KB (senão 413). Mensagem do chat: até 20 mil caracteres.
 - Erros: `{ "error": "mensagem em português" }` com 400 (entrada), 403 (caminho recusado, chave fora do processo local, Host inválido), 404, 405 (método), 409 (estado: arquivado, bancada rodando, pergunta já respondida, restauração em andamento, pasta do projeto ausente, teto de gasto), 413, 415, 500 (`erro interno`, sem detalhes).
+- Alguns erros trazem também `codigo`, para a tela tratar à parte: `limite-mensal`, `sem-modelo`, `nivel-bloqueado`.
 - `/api/*` que não existe: **404 JSON** `{ "error": "rota não encontrada" }` (nunca o HTML do app).
 - Nenhuma resposta traz caminho absoluto da máquina: o projeto aparece pelo `slug` (a pasta é `<ARMES_PROJECTS_DIR>/<slug>`). As rotas antigas `GET /api/sessions` e `POST /api/sessions/:id/resume` trazem só `projectName` (o nome da pasta), não o caminho.
 - **Host** (contra DNS rebinding): sem token, só `127.0.0.1:<porta>` e `localhost:<porta>` são aceitos (outro Host: 403). Com ou sem token, "mesma origem" só vale com Host válido.
@@ -114,7 +121,7 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | Rota | O que faz |
 |---|---|
 | `GET /api/projects` | lista (sem os arquivados; `?archived=1` inclui). Cada item traz `ocupado` (chat simples, chat do chefe ou bancada trabalhando agora), que o ponto de "trabalhando" da barra lateral usa |
-| `POST /api/projects` | `{ name, kind: "web"\|"mobile"\|"hardware", summary?, permissionMode?, modo?: "conversa"\|"bancadas" }` → 201 com o projeto inteiro. `modo: "conversa"` cria o chat simples (sem bancadas; padrão `bancadas`, ou `ARMES_MODO_PADRAO`) |
+| `POST /api/projects` | `{ name, kind: "web"\|"mobile"\|"hardware", summary?, permissionMode?, modo?: "conversa"\|"bancadas", nivel? }` → 201 com o projeto inteiro. `modo: "conversa"` cria o chat simples (sem bancadas; padrão `bancadas`, ou `ARMES_MODO_PADRAO`). `nivel`: ver "Níveis" |
 | `GET /api/projects/:id` | projeto inteiro (formato abaixo) |
 | `PATCH /api/projects/:id` | `{ name?, summary?, permissionMode?, archived?: false }` (renomear não muda a pasta) |
 | `DELETE /api/projects/:id` | arquiva (para o que estiver rodando; nada é apagado) → `{ ok, archived: true, project }` |
@@ -123,8 +130,8 @@ O app (`core-link.js`, `AppData.core.boards`) carrega o quadro com `GET .../boar
 | `GET /api/projects/:id/asset?path=ref/a.png` | bytes da imagem da pasta do projeto (`content-type` da extensão, `nosniff`). Só png, jpg/jpeg, gif, webp, avif, bmp (SVG fica de fora: 415); até 20 MB (413); mesmas recusas de caminho de `/file` (absoluto, `..`, link simbólico/junção, arquivo com link físico (`nlink > 1`), `.git`/`.armes`/`node_modules` sem diferenciar maiúsculas nem ponto/espaço final (`.ARMES/x`, `sub/.Git./config`): 403; ausente: 404). Como `<img>` não manda cabeçalho, o token vai em `?token=` |
 | `GET /api/projects/:id/board` | quadro (whiteboard) do projeto: `{ board, updatedAt, rev }`; `board: null` (rev 0) enquanto nada foi gravado. Arquivado também lê |
 | `PUT /api/projects/:id/board` | `{ board }` com o JSON que o BoardApp serializa (`{ v: 1, n, pan: {x,y}, z, items[], folders[], objs[], ... }`) → `{ ok, updatedAt, rev }`; `{ board: null }` limpa. Confere só a forma de cima (versão, listas, vista, `id`/`kind`/`spec`/`x`/`y` dos itens); o resto é do front. Corpo até 5 MB (413). 400 forma inválida ou JSON quebrado; 415 sem `application/json`; 404 projeto; 409 arquivado. A gravação troca a linha inteira numa instrução do SQLite (tabela `project_boards`): nunca fica meio escrita. Sem evento SSE |
-| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe). No chat simples (`modo: "conversa"`) aceita também `modelo` (id do catálogo de `GET /api/settings`, 400 fora dele) e `esforco` (`minimal`, `low`, `medium` ou `high`): valem para o agente principal desta mensagem em diante |
-| `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões) |
+| `POST /api/projects/:id/messages` | `{ text, bench? }` → 202 `{ ok, queued?, position? }`; a resposta chega pelo SSE. `bench` = bancada aberta na tela (`getContext().benchId`): entra no contexto do chefe do projeto e recebe os diagramas do chat (404 se não existe). No chat simples (`modo: "conversa"`) aceita também `modelo` (id do catálogo de `GET /api/settings`, 400 fora dele) e `esforco` (`minimal`, `low`, `medium` ou `high`): valem para o agente principal desta mensagem em diante. Aceita ainda `nivel`, `soNesta` e `ultracode` (ver "Níveis"). A resposta traz `resposta: true` quando o texto respondeu uma pergunta aberta |
+| `POST /api/projects/:id/decision` | `{ messageId?, bench?, answer, q? }` (ver Decisões). No chat simples aceita também `texto` e `marcados` (ver "Cartões do chat simples") |
 | `POST /api/projects/:id/benches/:bid/start` | `{ task? }` → 202 `{ ok, bench, agent, snapshot? }`. A execução nova zera o progresso (etapas). 409: bancada rodando, restauração em andamento, teto de gasto, **pasta do projeto ausente** (sem caminho na mensagem) e **Parar/arquivar durante o snapshot de antes** (o início é desfeito: a bancada volta ao estado anterior e nenhuma sessão começa) |
 | `POST /api/projects/:id/benches/:bid/restore` | `{ snapshotId }` (um dos `benches[].snapshots[].id` desta bancada) → 200 `{ ok, restored, removed, backup?, bench }`. Volta a **pasta inteira** do projeto para o snapshot; antes tira o snapshot `antes de restaurar: …` (`backup`; restaurar ele desfaz). 400 sem `snapshotId`; 404 projeto, bancada ou snapshot (de outra bancada também é 404); 409 projeto arquivado, bancada rodando/esperando, outra bancada ou o chat ocupado, ou outra restauração em andamento; 500 se o git falhar. Durante a restauração, `POST .../messages` e `.../start` dão 409. Depois dela: `files` de cada bancada = os que ainda existem no disco; a bancada restaurada volta a `idle` (se estava `done`), com o progresso zerado e `restaurado: { id, label, at }`. Links e junções da pasta nunca são seguidos: são removidos (só o link) e nada é gravado ou apagado do outro lado (docs/PERMISSOES.md) |
 | `POST /api/projects/:id/stop` | para chat e bancadas do projeto → `{ ok, discarded }` |
@@ -167,7 +174,7 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 - `steps` é derivado das bancadas (regra de `app-data.js` `stepsOf`): Escopo, uma por bancada, Integração, Entrega.
 - `cost`: gasto **real** das sessões do núcleo (`runs` + conversa) de cada bancada que já rodou e do Chat.
 - `ctx`: estimativa por caracteres (~4 por token, janela de 200 mil tokens); arquivos e ferramentas contam só a execução atual.
-- `messages[].ask.kind`: `menu` (próximos passos: escolher envia o pedido ao chat), `approval` (aprovação do plano: Aprovar/Rejeitar), `permission` (ferramenta pedindo permissão: Permitir/Negar), `question`. `bench` diz a bancada; `pending: true` = alguém está parado esperando. No chat simples, `messages[].quem` (`{ nome, papel }`) diz qual especialista fala ou pede (sem ele, é o chefe) e `ask.quem` repete o nome.
+- `messages[].ask.kind`: `menu` (próximos passos: escolher envia o pedido ao chat), `approval` (aprovação do plano: Aprovar/Rejeitar), `permission` (ferramenta pedindo permissão: Permitir/Negar), `question`. `bench` diz a bancada; `pending: true` = alguém está parado esperando. No chat simples, `messages[].quem` (`{ nome, papel }`) diz qual especialista fala ou pede (sem ele, é o chefe) e `ask.quem` repete o nome. O chat simples tem ainda os cartões `limite`, `plano`, `mcp` e `ultracode` (ver "Cartões do chat simples").
 - `createdAt`/`updatedAt` em ms (o front formata "há 3 dias").
 
 ## Decisões
@@ -179,6 +186,8 @@ Projeto (`GET /api/projects/:id`), mesmos campos do `AppData` mais alguns:
 3. Nada: a última pergunta aberta do projeto.
 
 Descoberta em fases (cartões `question` e `phase` de uma bancada com `fases`, docs/BANCADAS.md): `answer` pode ser uma lista (pergunta com `multipla`), `texto` leva a resposta livre (até 2000 caracteres, quando `livre`) e `anexos` os caminhos de imagens já enviadas para `referencias/` (quando `anexos`). Basta uma das três. A resposta vira decisão da bancada e começa o passo seguinte; o cartão guarda `picked`, `texto` e `anexados`. Imagem anexada: `POST /api/projects/:id/asset { nome, dados }` (base64, png/jpg/gif/webp pelo tipo real dos bytes, até 8 MB) → `201 { caminho: "referencias/<nome>" }`.
+
+No chat simples as regras são outras: ver "Cartões do chat simples".
 
 Efeito: `approval` → aprova/rejeita no núcleo; `permission` → libera/nega a ferramenta; `menu` → envia o pedido escolhido ao chat. Aprovação e permissão viram decisão (`{q, a}`) da bancada (ou do projeto, se veio do chat) e o chat ganha um "Anotado".
 
@@ -254,6 +263,88 @@ curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application
 
 `POST /api/projects/:id/benches` `{ id }` (id de uma definição da biblioteca, `GET /api/bancadas`) → 201 `{ ok, bench, project }`. 400 sem id, 404 se não existe na biblioteca, 422 se a definição não serve para o tipo do projeto (`tipos`), 409 se o projeto já tem essa bancada. O app tem o botão "Adicionar bancada" no Resumo.
 
+## Chat simples: níveis, trabalhos, limite e MCP
+
+Vale para projetos com `modo: "conversa"`. Código: `src/conversa/` (laço, níveis, trabalho, plano), `src/projects/conversa-projeto.ts` e `src/server/conversa-api.ts`.
+
+### Níveis
+
+Cinco: `baixo`, `medio` (padrão), `alto`, `extra`, `maximo`. As regras de cada um ficam em `src/conversa/niveis.ts`.
+
+| Nível | Especialistas (no total / ao mesmo tempo) | Turnos | Minutos | O que o app exige | Muitos itens |
+|---|---|---|---|---|---|
+| `baixo` | 0 | 30 | 10 | testes do projeto | não |
+| `medio` | 2 / 2, só leitura | 60 | 20 | testes do projeto | não |
+| `alto` | 5 / 3 | 60 | 40 | testes e um revisor | sim |
+| `extra` | 10 / 4 | 80 | 60 | contrato, provas, uso real das telas e revisor | sim |
+| `maximo` | 24 / 5 | 120 | 120 | plano aprovado, marcos, dois revisores e uso real | sim |
+
+- `PATCH /api/projects/:id/nivel` `{ nivel }` → o projeto inteiro. Vale a partir da próxima mensagem. 400 nome desconhecido; 409 projeto arquivado.
+- `POST .../messages` aceita `nivel` (com `soNesta: true` não muda o nível do projeto) e `ultracode: true` ("muitos itens iguais", só leitura, a partir do Alto; abaixo dele sai um aviso no chat). `soNesta` e `ultracode` precisam ser booleanos.
+- `PATCH /api/projects/:id/verificacao` continua valendo. Os nomes antigos viram: `economica` → `baixo`, `equilibrada` → `medio`, `forte` → `alto`.
+- `GET /api/projects/:id` de um projeto `conversa` traz a mais: `nivel`, `niveis[]` (regras mais `disponivel` e `motivo?`), `especialistas[]` (`{ id, nome, papel, grupo, aPartirDe, quandoUsar, disponivel, motivo? }`), `podeCapturar`, `usoMes` e `conversa` (`{ ocupada, tarefas, agentes, desligados, processos, trabalho? }`).
+
+### Trabalhos
+
+Cada pedido que mexe no projeto vira um trabalho salvo no banco. Ele sobrevive a fechar o app.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/projects/:id/trabalhos/:tid` | o trabalho salvo, sem o contexto do laço: `{ id, nivel, estado, etapa, motivo?, limite?, cartao?, contadores, contrato?, plano?, andamento?, revisoes, ultracode?, recibo?, … }`. 404 se não existe |
+| `POST /api/projects/:id/trabalhos/:tid/acao` | `{ acao, texto? }` → `{ ok }`. 400 ação desconhecida; 409 se ela não vale agora, se o projeto não é `conversa` ou se há restauração em andamento; 413 `texto` acima de 20000 caracteres |
+
+- `estado`: `rodando`, `esperando_resposta`, `esperando_limite`, `esperando_plano`, `parado`, `concluido`, `nao_concluido`.
+- `etapa`: `fazer`, `entender`, `planejar`, `criticar`, `aprovar`, `desenhar`, `construir`, `conferir`, `corrigir`, `entregar`.
+- `acao`: `continuar`, `entregar`, `parar`, `simplificar`, `subir-nivel`, `revisar-diff`, `mudar-contrato` (com `texto`). `entregar`, `parar` e `simplificar` não chamam modelo. As outras exigem chave (409) e podem ser recusadas pelo limite.
+- `GET .../delegacoes` e `POST .../agentes/:agente/parar` estão na tabela de "Projetos".
+
+### Mensagens do chat simples
+
+Além dos campos comuns, podem trazer: `nivel`, `soNesta`, `trabalho` (id), `recibo`, `contrato` e `acoes: [{ acao, rotulo, precisaDeSaldo? }]` (os botões; o clique vai para `.../acao`).
+
+`recibo`: `{ trabalho, nivel, estado: "concluido"|"nao_concluido"|"parado", motivo?, agentes: [{ agente, nome, modelo, custoUsd, turnos }], custoUsd, tempoAtivoMs, arquivos, itens: [{ texto, situacao, detalhe? }], simulado? }`. `situacao`: `conferido por comando`, `conferido na tela`, `revisado`, `não conferido`, `não revisado`, `não concluído`, `já falhava antes`.
+
+`contrato`: `{ versao, itens: [{ id, comportamento, prova, marco?, situacao?, detalhe? }], fora, equipe }` (Extra e Máximo).
+
+### Cartões do chat simples
+
+Respondidos por `POST .../decision` `{ messageId, answer, texto?, marcados? }`. `answer` precisa ser uma das `opts`. `marcados` é uma lista de ids.
+
+| `ask.kind` | Campo em `ask` | `opts` | Observações |
+|---|---|---|---|
+| `question` | | as do cartão | com `livre`, aceita `texto` |
+| `permission` | | `Permitir`, `Negar`; para os comandos que conferem: `Sempre neste projeto`, `Só desta vez`, `Não` | rede e instalação perguntam em todo modo |
+| `limite` | `limite: { qual, uso, subirPara? }` | os rótulos dos botões (`Continuar`, `Entregar como está`, `Parar`…) | `qual`: `turnos`, `tempo`, `correcoes`, `delegacoes`, `mes` |
+| `plano` | `plano` (resumo, contrato, até 3 marcos, partes, equipe, estimativa, crítica) | `Aprovar`, `Pedir mudança`, `Parar` | `marcados` = especialistas que entram; sem ele, os que o plano já marcava. A mudança vai em `texto`. 409 se o plano é de uma versão antiga; 400 para id fora do plano |
+| `mcp` | `mcp: { servidor, nome, motivo, comando, origem, ferramentas: [{ nome, descricao, soLeitura, nova? }] }` | `Ligar`, `Não ligar` | `Ligar` exige `marcados` (as ferramentas liberadas). 409 se o que o servidor roda mudou |
+| `ultracode` | `ultracode: { total, feitos, falharam, custoPiloto, projecaoUsd, proximos }` | `Continuar`, `Parar` | cada ok libera 25 agentes; a lista tem até 50 itens; `projecaoUsd` é o que falta |
+
+### Limite do mês
+
+Uma conta só para o app inteiro. O padrão é US$ 30, em Configurações. No modo demo o gasto é simulado e fica numa conta à parte.
+
+- `GET /api/usage/mes` → `{ mes: "2026-12", limiteUsd, gastoUsd, reservadoUsd, restanteUsd, reiniciaEm, aviso80, atingido, simulado }`.
+- Aos 80% e no fim do limite, um aviso entra no chat.
+- Sem saldo, o que começaria um gasto novo responde **409** com `codigo: "limite-mensal"`. Trabalho no meio para e espera.
+- Cada agente reserva um valor antes de começar, para dois em paralelo não passarem juntos pela mesma folga.
+
+### Servidores MCP do catálogo
+
+Catálogo: `agentes/mcp/catalogo.yaml` (e o do usuário). Nada liga sem o ok.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/projects/:id/mcp` | `{ servidores: [...] }` com a situação de cada um |
+| `POST /api/projects/:id/mcp/:servidor` | `{ acao: "pedir" }` abre o cartão no chat e devolve `{ ok, messageId }`; `{ acao: "desligar" }` encerra e esquece a aprovação → `{ ok, servidores }`. 404 servidor desconhecido; 409 no modo planejar ou se já está ligado |
+
+Ferramenta de fora que só lê roda direto. A que altera pede permissão a cada uso, menos no modo autônomo. Antes do contrato (Extra) e antes do ok do plano (Máximo), a que altera é recusada.
+
+Servidores cadastrados em Configurações, fora do catálogo, aparecem no chat simples como `mcp__cfg_<id>`. Não há lista conferida do que só lê, então toda chamada conta como alteração: pede permissão a cada uso (menos no modo autônomo), não roda no modo planejar, respeita contrato e plano, e não vai para quem só lê. Nas bancadas seguem como antes.
+
+### Captura de tela
+
+`capturar_tela` é ferramenta dos agentes, não rota; só existe no app de desktop. Além de `url`, `tamanho`, `pagina_inteira` e `passos`, aceita `tema` (`claro` ou `escuro`; sem ele, o da máquina; vale para app que segue o sistema). Os passos `voltar` e `recarregar` agem no navegador e não pedem alvo; sem página anterior, `voltar` falha com "não há página anterior".
+
 ## SSE do projeto
 
 `GET /api/projects/:id/events` (aceita `Last-Event-ID` ou `?after=`). Eventos gravados levam `seq` (`id:` no fio) e `project`:
@@ -264,7 +355,12 @@ curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application
 | `message` | `message`: mensagem nova ou atualizada (upsert por `id`) |
 | `bench` | `bench`: bancada atualizada (estado, agentes, arquivos, pendência, snapshots) |
 | `usage` | `cost`, `ctx`, `ctxParts` quando o custo muda |
-| `tool` | `bench?`, `name`, `status`, `path?`, `ms` (ferramenta terminou) |
+| `tool` | `bench?`, `name`, `status`, `path?`, `cmd?`, `out?` (última linha da falha), `ms` (ferramenta terminou). No chat simples, de um especialista: `bench: "conversa"`, `agent`, `quem` (nome) |
+| `narration` | chat simples: `text`, a frase dita antes das ferramentas; de um especialista, com `agent` e `quem` |
+| `equipe` | chat simples: `ocupada`, `tarefas[{ t, done, now }]`, `agentes[]` e o `trabalho` em andamento |
+| `trabalho` | chat simples: `id`, `nivel`, `etapa`, `estado`, `custoUsd`, `turnos`, `tempoAtivoMs`, `contrato?`, `andamento?: { marco, prontas }`, `ultracode?`, `simplificar?` |
+| `uso-mes` | os campos de `GET /api/usage/mes` (no máximo um por segundo; também no SSE do global) |
+| `mcp` | `servidores[]`: a situação mudou |
 | `delta` | ao vivo, sem `seq`: `bench?`, `target` (`message`\|`agent`), `id`, `text` (`start: true` abre uma resposta); nunca traz o bloco do diagrama. No chat simples, a resposta do chefe chega assim, com `target: "message"` e o mesmo `id` da mensagem final; `cancel: true` manda tirar da tela o texto daquele `id` (era só uma frase antes de uma ferramenta, ou uma conferência recusou a resposta) |
 | `diagram` | `projectId`, `benchId`, `diagram` (contrato no topo deste arquivo) |
 | `artefato` | `projectId`, `benchId?`, `artefato` (resumo: `id`, `titulo`, `versao`, `origem`, `tamanho`, `avisos?`...); também no SSE do global (`projectId: "$global"`). Ver "Artefatos HTML" abaixo |
@@ -284,6 +380,7 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 
 - `GET /api/projects/:id` traz `artefatos` (resumos). Mensagens com artefato trazem `artefato: { id, projectId, titulo, versao, benchId?, chars? }`.
 - Como chegam: a pessoa clica no caminho do arquivo no chat (`POST …/artefatos`), ferramenta `apresentar_artefato(caminho, titulo)` nas bancadas que gravam (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chefe e do chat global. O bloco sai do texto e nunca aparece nos `delta`.
+- No app de desktop, o WebRTC é tirado dos quadros dos artefatos, porque a CSP não o cobre (`desktop/src/preload.cjs`).
 - Erros: 400 (caminho ou HTML inválido), 404, 405, 409 (limite de 50 por projeto, projeto arquivado, restaurar a atual), 413 (acima de 2 MB depois de embutir CSS/JS/imagens/bibliotecas).
 
 ## Biblioteca, uso, saúde e chave
@@ -291,8 +388,9 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 | Rota | O que faz |
 |---|---|
 | `GET /api/bancadas` | `{ bancadas: [{ id, nome, nomeCurto, icone, descricao, versao, origem, sobrepoe?, tecnicas?, projetos, tipos, etapas, skills?, agentes: [{ id, papel, principal, tier, modelo?, ferramentas, gravarEm?, skills? }] }], issues }` |
+| `GET /api/usage/mes` | o limite do mês (ver "Limite do mês") |
 | `GET /api/usage` | `{ total, nucleo, global, projects: [{ id, name, archived, total, parts }] }` (`nucleo` = sessão principal, fora dos projetos; `global` = chat global, só custo real) |
-| `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, projects, avisos? }` (nunca a chave). `hasKey` = há uma chave que o modelo de fato usa: a enviada pelo app ou, **sem** token e fora do demo, a do ambiente. Com token (app de desktop), chaves de provedor herdadas do ambiente (`OPENROUTER_API_KEY`, `*_API_KEY`...) são ignoradas: a chave só vem pelo POST, e "remover a chave" desliga de fato o modo real. `avisos`: ex. banco corrompido guardado na subida |
+| `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, semChave, projects, avisos? }` (nunca a chave). `hasKey` = há uma chave que o modelo de fato usa: a enviada pelo app ou, **sem** token e fora do demo, a do ambiente. Com token (app de desktop), chaves de provedor herdadas do ambiente (`OPENROUTER_API_KEY`, `*_API_KEY`...) são ignoradas: a chave só vem pelo POST, e "remover a chave" desliga de fato o modo real. `avisos`: ex. banco corrompido guardado na subida |
 | `POST /api/config/key` | `{ key: "sk-or-..." }` só de 127.0.0.1 e **sem** `Origin` (processo principal do app); guarda só em memória → `{ ok, mode, hasKey }` |
 | `DELETE /api/config/key` | mesma regra; esquece a chave (a pessoa removeu do cofre) → `{ ok, mode, hasKey: false }` |
 
@@ -384,9 +482,16 @@ Bloco e não ferramenta: o chefe do projeto não tem ferramentas, o mesmo format
 - **Fluxo de telas** (`kind: "flow"`): `data.device` = `phone`, `browser` (barra com a rota do `sub`) ou `desktop`; sem ele, o app usa o tipo do projeto (web → navegador). Nós com `shape` = `start`/`end` (pílula), `process`, `decision` (losango), `io` (entrada/saída) ou `screen` (padrão) e `desc` (tooltip ao passar o mouse, até 300 caracteres). Telas: `screen.blocks` (`k` também `input`, `nav`, `image`; cada bloco com `id` e `desc`), `screen.overlay` (`popup`, `snackbar`, `sheet`, `toast`: elemento por cima da tela apagada) e `screen.ghost` (tela prevista, tracejada). Ligações: `answer` `sim`/`nao` (selo ✓/✕), `gesture`, `fromHot` (bloco de origem, com contorno tracejado), `main` e `desc`. Valor fora da lista recusa o diagrama com a mensagem do campo.
 - **Modo demo**: no chat de um projeto, pedido com "arquitetura"/"estrutura"/"camadas" (architecture), "fluxo"/"jornada" (flow) ou "plano"/"grafo" (graph), sem verbo de construir (implementar, criar, escrever...), recebe um diagrama montado com as bancadas do projeto, como o mock do front fazia. As três opções do menu inicial ("Desenhar a arquitetura", "Mapear o fluxo de uso", "Montar o plano de execução") caem aqui. Para abrir o workflow no demo, peça algo concreto ("Implemente a página inicial").
 
+## O que mudou com os níveis
+
+- Entraram: `PATCH .../nivel`, `GET .../trabalhos/:tid`, `POST .../trabalhos/:tid/acao`, `GET /api/usage/mes`, `GET` e `POST .../mcp`, os eventos `trabalho`, `uso-mes` e `mcp`, os cartões `limite`, `plano`, `mcp` e `ultracode`, `conversa` e `limites.mensalUsd` nas Configurações, o `codigo` nos erros e os recursos `niveis` e `artefato-arquivo` em `GET /api/versao`.
+- Mudaram: os limites do chat simples vêm do nível (antes eram 8 delegações e US$ 3 por pedido). Não há teto em dólar por tarefa; há o limite do mês e o teto por projeto, para quem o definiu. Comando de rede ou de instalação passou a pedir permissão no chat simples.
+- Saiu: nenhuma rota. O fluxo de bancadas segue como estava.
+- O que não foi conferido: [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
+
 ## O que ainda não existe
 
-- Especialistas extras da bancada (verificador, revisor) e delegação: só o agente principal roda (os outros agentes das definições já estão descritos para quando houver).
+- No fluxo de bancadas, especialistas extras da bancada (verificador, revisor) e delegação: só o agente principal roda (os outros agentes das definições já estão descritos para quando houver).
 - Marcação de etapa por etapa durante a execução (todas ficam feitas ao concluir).
 - A seleção do whiteboard (`board-selection`) ainda não vai ao núcleo: só a bancada em foco (`bench`) entra no contexto.
 - O app chama esta API quando roda no Electron (ponte aplicada, ver docs/PONTE-DESKTOP.md). Não há mais dados de exemplo no front: sem o núcleo, a página mostra só o aviso de ligação ("Tentar de novo"); o Rascunho continua abrindo.

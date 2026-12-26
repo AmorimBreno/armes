@@ -1,5 +1,25 @@
 # Plano de implementação dos cinco níveis
 
+> **Implementado em 25/12/2026**, nos commits `d9c2c39..8ca5c64` da `main`: ondas 0 a 6, T7.1 e T7.3. Só em modo demo:
+> nada rodou com modelo de verdade ([NAO-CONFERIDO.md](NAO-CONFERIDO.md)). Commits que ligaram cada nível: `9c3a6fc`
+> (Baixo e Médio), `36ec31b` (Alto), `c9984dc` (Extra), `ae1387e` e `92647b2` (Máximo e ultracode). O texto abaixo é o
+> plano como foi escrito. As rotas de hoje estão em [API.md](API.md).
+>
+> **Onde o código ficou diferente e muda o comportamento:**
+> - T4.1 e T6.1 foram feitas em duas partes cada.
+> - `contrato`, `propor_plano` e `lista_de_itens` estão na lista do Chefe em todos os níveis; fora do nível respondem que
+>   não é preciso.
+> - Prova do contrato que falha duas vezes igual abre o cartão de limite, e o trabalho espera.
+> - Quem sobe para o Extra com a pasta já mudada é cobrado do contrato uma vez, no fim.
+> - `contrato` e `delegar` a quem grava, na mesma resposta: o `delegar` é recusado e o Chefe repete.
+> - O ok para rodar as provas do contrato vale só naquele trabalho, sem "Sempre".
+> - Antes do contrato, `seguranca` e os revisores chamados pelo Chefe só rodam comando de leitura. Um revisor chamado por
+>   `delegar` não substitui a revisão do app.
+> - No Máximo, o Chefe pode gravar arquivo que o plano esqueceu, e o recibo diz "fora do plano".
+> - No Máximo, encerrar com o plano pela metade deixa o trabalho parado, com Continuar.
+> - Só no Máximo há releitura a cada correção, e um grave em aberto para o trabalho.
+> - Ao reabrir o app, a mensagem que estava na fila não roda sozinha: a pessoa é avisada e manda de novo.
+
 Escrito em 24/12/2026. É a especificação que os programadores seguem, vários ao mesmo tempo e sem falar entre si.
 O **porquê** está em [CONTINUIDADE.md](CONTINUIDADE.md) (decisões do dono, vencem tudo), [PLANO-NIVEIS.md](PLANO-NIVEIS.md),
 [PLANO-AMBIENTE-AGENTICO.md](PLANO-AMBIENTE-AGENTICO.md) e [PLANO-ESPECIALISTAS.md](PLANO-ESPECIALISTAS.md). Os textos

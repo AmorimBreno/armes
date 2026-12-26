@@ -1,5 +1,11 @@
 # Plano dos cinco níveis
 
+> **Implementado em 25/12/2026** (commits `d9c2c39..8ca5c64`), só em modo demo. O que vale é o código e
+> [API.md](API.md); os desvios estão no topo do [PLANO-IMPLEMENTACAO-NIVEIS.md](PLANO-IMPLEMENTACAO-NIVEIS.md).
+> Principais diferenças deste plano: o Chefe é o Gemini 4 Carbon em esforço alto nos cinco níveis; não há teto em dólar
+> por tarefa, e sim um limite de US$ 30 por mês; as áreas têm especialistas próprios. Os valores em dólar não foram
+> medidos.
+
 Data: 24/12/2026. É um plano: nada no app mudou. Ele completa o
 [PLANO-AMBIENTE-AGENTICO.md](PLANO-AMBIENTE-AGENTICO.md) (ferramentas, prompts, skills e MCP).
 

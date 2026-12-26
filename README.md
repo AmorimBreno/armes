@@ -4,6 +4,47 @@ Armes é um harness de agentes de código: o programa que fica entre um modelo d
 
 Este README conta o que é o projeto, em que ele se apoia, o que já foi feito e medido, o que não funcionou e o que falta. Os números estão com o tamanho da amostra ao lado, porque quase todos vêm de poucas execuções.
 
+## Os cinco níveis, para quem não programa
+
+No app você conversa com o **Chefe**. Você pede o que quer. Ele faz, ou chama especialistas. Na caixa de texto você escolhe o **nível**: quanto cuidado aquele pedido recebe.
+
+| Nível | Para quando | O que você ganha |
+|---|---|---|
+| **Baixo** | um ajuste pequeno ou uma dúvida | o Chefe faz sozinho e roda os testes do projeto |
+| **Médio** (padrão) | o dia a dia | o Chefe pode pedir a até 2 ajudantes que leiam o projeto |
+| **Alto** | quando um erro dá trabalho depois: login, dinheiro, dados | outro agente revisa o que foi feito, e o defeito grave volta para conserto |
+| **Extra** | uma entrega com várias partes | antes de começar fica escrito o que precisa funcionar; depois cada item é testado, e as telas são usadas como uma pessoa usaria |
+| **Máximo** | um trabalho grande | você lê e aprova o plano antes; a construção vai por etapas, com dois revisores |
+
+No fim vem um **recibo**: o que foi feito, quanto custou e o que **não** foi conferido.
+
+A partir do Alto há também **"Muitos itens iguais"**: a mesma leitura em cada item de uma lista. Ele testa 3, mostra o custo e pergunta se segue.
+
+Você pode parar quando quiser. Se o app fechar no meio, o trabalho fica salvo e aparece o botão **Continuar**.
+
+**Limite do mês.** O app para em **US$ 30 por mês** (dá para mudar em Configurações). Avisa aos 80%. Quando acaba, nada novo começa.
+
+**O que pede a sua permissão:**
+
+- usar a internet ou instalar pacotes pelo terminal;
+- apagar, mover ou usar `git` e `npm` (no modo de permissão autônomo, só rede e instalação perguntam);
+- rodar os testes do projeto para conferir o trabalho;
+- ligar um programa de fora (servidor MCP) e usar as ferramentas dele que alteram algo;
+- abrir um site que não veio de você nem de uma busca;
+- começar a construir no Máximo (o cartão do plano) e seguir uma lista grande de itens.
+
+A análise do terminal não vê tudo o que um script faz por dentro. Ela não é uma prisão para o programa (veja [`docs/PERMISSOES.md`](docs/PERMISSOES.md)).
+
+**Ver sem gastar nada.** No terminal, na pasta do Armes:
+
+```bash
+npx tsx scripts/demo-navegador.ts 5190    # depois abra http://127.0.0.1:5190/
+```
+
+As respostas são simuladas e o custo é de mentira. A tela e os botões são os de verdade. No navegador não há captura de tela.
+
+**Atenção:** nada disso foi testado com um modelo de verdade. O que falta conferir está em [`docs/NAO-CONFERIDO.md`](docs/NAO-CONFERIDO.md).
+
 ## O que é um harness
 
 Um modelo de linguagem sozinho só recebe texto e devolve texto. Para ele editar código, alguém precisa:
@@ -181,7 +222,7 @@ npm install
 npm run app          # compila e abre a tela Electron
 ```
 
-Sem chave, o app abre em **modo demonstração**: as respostas são simuladas (o provedor `faux` do pi-ai), mas todo o resto é real: Commander, workflow, aprovação, regras de parada, custo e log SQLite.
+O **modo demonstração** (`ARMES_MODE=demo`) simula as respostas (o provedor `faux` do pi-ai), mas todo o resto é real: Commander, workflow, aprovação, regras de parada, custo e log SQLite. No app de desktop sem chave e sem esse modo, o chat pede a chave.
 
 ### Windows: Smart App Control e a versão do Electron
 
