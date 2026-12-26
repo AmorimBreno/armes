@@ -26,7 +26,7 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 22h50, commit `38fa30d`)
+## Onde parou (25/12/2026, 23h15, commit `8d93880`)
 
 **Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
 marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
@@ -38,15 +38,20 @@ Configurações com ok e os consertos graves da revisão de segurança (`05e2bd2
 **Revisão final feita** (núcleo, segurança, uso da tela). Os relatos, com como reproduzir cada defeito, estão em `roteiros/segunda-conta/rodada-3/`:
 `revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`.
 
-**Consertos rodando agora, sem commit até a entrega:**
+**Consertos da revisão, rodando:** `docs/estudos/especialistas-2026-12/roteiros/fecho-da-revisao.js` (execução `wf_32aab837-ac8`, sessão da primeira
+conta). O limite cortou os quatro agentes às 22h49; o que eles gravaram foi aproveitado.
 
-| Pedido (em `rodada-3/`) | Onde mexe |
-|---|---|
-| `final-nucleo.md`, dividido em dois por `final-divisao.md` (N1 e N2) | `src/conversa/`, `src/projects/conversa-projeto.ts`, `src/tecnicas/limite-mensal.ts` |
-| `final-tela.md` | `design/catalogo/components/app/`, `src/projects/artefatos.ts` |
-| Vazamento por WebRTC nos artefatos; `capturar_tela` com `tema`, `voltar`, `recarregar` e sem agir antes do ok | `desktop/`, `src/conversa/ferramentas/{tela,descricoes}.ts`, `agentes/`, `docs/ARTEFATOS.md` |
+| Parte | Onde mexe | Commit |
+|---|---|---|
+| Núcleo (N1), depois recibo (N2) | `src/conversa/`, `src/projects/conversa-projeto.ts` | um de cada |
+| Tela | `design/catalogo/components/app/`, `src/projects/artefatos.ts` | um |
+| Desktop: WebRTC dos artefatos, captura com tema, voltar e recarregar | `desktop/`, `agentes/`, `src/conversa/ferramentas/` | um |
+| Conferência por três agentes que não escreveram: núcleo, tela em uso, segurança | o que cada um achar | um, no fim |
 
-Para retomar: veja no `git log` e no `git status` quais desses entraram, e siga pelo pedido do que falta.
+Os pedidos estão em `rodada-3/` (`final-nucleo.md`, `final-divisao.md`, `final-tela.md`). O que os agentes combinaram, com o nome dos campos, e uma edição
+que não chegou a rodar estão em `rodada-3/interrompidos/`.
+
+Para retomar: veja no `git log` quais desses commits saíram e no `git status` o que ficou aberto, e siga pelo pedido do que falta.
 
 **Falta depois disso:** a suíte inteira, uma volta na tela com os consertos dentro e este documento.
 H (paralelo com cópia isolada) fica fora: só se a medição mandar. Esperam o ok do dono: push, medição com modelo real e a E7.
@@ -157,3 +162,8 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
 - **25/12/2026, oitavo marco (17h50, de volta à primeira conta)** Na outra conta, até 15h42: nível Alto de pé (T4.1a), rotas e tela do Máximo
   (T6.2, T6.3) e a prova prática montada, com os 14 candidatos entregues. Ficaram no meio, e foram retomados: as notas dos juízes, as
   páginas do designer e o Extra.
+- **25/12/2026, nono marco (22h50)** Na outra conta e nesta: Extra, Máximo e ultracode ligados (T4.1b, T6.1a, T6.1b), cada um conferido por outro
+  agente; cenários de ponta a ponta (T7.1), documentação (T7.2), páginas do `designer` pelo chat e a prova prática dos prompts fechada. A revisão
+  final achou defeitos no núcleo, na segurança e na tela; os de segurança foram consertados (`05e2bd2`, `5f5848d`).
+- **25/12/2026, décimo marco (23h15, de volta à primeira conta)** O estado interrompido compila. Relançados os consertos do núcleo, da tela e do desktop, com
+  três conferentes no fim.
