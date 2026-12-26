@@ -26,35 +26,31 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 23h15, commit `8d93880`)
+## Onde parou (26/12/2026, 1h, commit `fe57656`)
 
 **Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
 marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
 catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 
-**Em commit:** todas as tarefas das ondas 0 a 7 (T7.1: `test/niveis-cenarios.test.ts`; T7.2: README, API e [NAO-CONFERIDO.md](NAO-CONFERIDO.md)), o MCP de
-Configurações com ok e os consertos graves da revisão de segurança (`05e2bd2`).
+**Está tudo em commit**, sem agente rodando: as ondas 0 a 7, a revisão final e os consertos dela. Três agentes que não escreveram os consertos
+conferiram cada um: 27 de 29 itens do núcleo, 22 de 23 da tela e 9 de 10 da segurança. O que eles acharam a mais e consertaram está em `e3ad4f0`.
+Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`).
 
-**Revisão final feita** (núcleo, segurança, uso da tela). Os relatos, com como reproduzir cada defeito, estão em `roteiros/segunda-conta/rodada-3/`:
-`revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`.
+**Aberto, para quem continuar:**
 
-**Consertos da revisão, rodando:** `docs/estudos/especialistas-2026-12/roteiros/fecho-da-revisao.js` (execução `wf_32aab837-ac8`, sessão da primeira
-conta). O limite cortou os quatro agentes às 22h49; o que eles gravaram foi aproveitado.
+1. **Um comando ainda pode mostrar o `.env` por um caminho que o filtro não conhece** (`grep -r`, `rg --hidden`, `git show HEAD:.env`). Não remendar o filtro
+   forma por forma: esconder, na saída do comando, os valores que estão nos arquivos de segredo do projeto (`src/agent/segredos.ts`).
+2. Defeitos menores e tudo o que ninguém testou: [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
-| Parte | Onde mexe | Commit |
-|---|---|---|
-| Núcleo (N1), depois recibo (N2) | `src/conversa/`, `src/projects/conversa-projeto.ts` | um de cada |
-| Tela | `design/catalogo/components/app/`, `src/projects/artefatos.ts` | um |
-| Desktop: WebRTC dos artefatos, captura com tema, voltar e recarregar | `desktop/`, `agentes/`, `src/conversa/ferramentas/` | um |
-| Conferência por três agentes que não escreveram: núcleo, tela em uso, segurança | o que cada um achar | um, no fim |
+**Espera o dono:**
 
-Os pedidos estão em `rodada-3/` (`final-nucleo.md`, `final-divisao.md`, `final-tela.md`). O que os agentes combinaram, com o nome dos campos, e uma edição
-que não chegou a rodar estão em `rodada-3/interrompidos/`.
+- push para o GitHub;
+- uma verba para a primeira medição com modelo real. Até aqui nenhum modelo real rodou nos níveis novos;
+- a E7 (apagar o fluxo antigo), só depois da medição;
+- `docker` e `gh`: hoje o chat recusa sem perguntar. Sugestão: pedir ok, como já faz com rede e instalação;
+- do Alto para cima, o que foi feito antes de uma pausa em que a pasta mudou não passa por revisão. O recibo diz isso. Sugestão: revisar.
 
-Para retomar: veja no `git log` quais desses commits saíram e no `git status` o que ficou aberto, e siga pelo pedido do que falta.
-
-**Falta depois disso:** a suíte inteira, uma volta na tela com os consertos dentro e este documento.
-H (paralelo com cópia isolada) fica fora: só se a medição mandar. Esperam o ok do dono: push, medição com modelo real e a E7.
+H (paralelo com cópia isolada) fica fora: só se a medição mandar.
 
 **Limite de uso:** quando a janela de 5 horas acaba, os agentes de um roteiro esperam e continuam sozinhos se o app ficar aberto; os
 abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gravado se perde. Por isso cada agente grava cedo.
@@ -90,9 +86,9 @@ abertos um a um morrem. Trocar de conta interrompe todos, e o que não estava gr
 
 ## Estado do código
 
-- Suíte conferida em 25/12, 13h50, numa cópia separada: typecheck passa; 116 arquivos, 1.686 testes, nenhuma falha. Rodou no commit
-  `1b4f1bd`; os 44 arquivos que dependem dos textos foram repetidos depois que eles entraram (até `fba6289`). Para rodar sem atrapalhar os
-  agentes: `git clone` da pasta para fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
+- Suíte inteira em 26/12, 0h48, numa cópia separada no commit `ceda89d`: typecheck passa; 125 arquivos, 1.991 testes, nenhuma falha. Depois de
+  `fe57656`, os 41 arquivos ligados ao que mudou passaram de novo (688 testes). Para rodar sem atrapalhar os agentes: `git clone` da pasta para
+  fora dela, junção de `node_modules` e `node scripts/suite-paralela.mjs`.
 - As nove falhas da seção 10.1 do PLANO-NIVEIS já foram corrigidas (`d9c2c39`): não refazer.
 - O ajuste na leitura do parecer das bancadas (`src/core/session.ts`) não tem teste.
 - Skills de terceiros: 12 repositórios em `agentes/skills-externas/` (`3536cda`), catálogo no código (T1.8). Ficaram de fora, por
@@ -167,3 +163,5 @@ Repositórios estudados (commit e licença em cada relatório; licenças como o 
   final achou defeitos no núcleo, na segurança e na tela; os de segurança foram consertados (`05e2bd2`, `5f5848d`).
 - **25/12/2026, décimo marco (23h15, de volta à primeira conta)** O estado interrompido compila. Relançados os consertos do núcleo, da tela e do desktop, com
   três conferentes no fim.
+- **26/12/2026, décimo primeiro marco (1h)** Consertos da revisão final em commit e conferidos por três agentes; suíte inteira passando. O que a pessoa
+  escreve enquanto o Chefe planeja agora muda o plano, e o `.env` de projeto novo fica fora do git (`fe57656`).
