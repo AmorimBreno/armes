@@ -16,6 +16,10 @@ import { ProjectStore } from "../src/projects/store.js";
 import { startServer } from "../src/server/server.js";
 import { cortarSaida, decisaoComando, rodarComando } from "../src/tecnicas/comandos.js";
 import { StdioMcpRunner } from "../src/tecnicas/mcp.js";
+import { CaixaDeFerramentas } from "../src/conversa/ferramentas.js";
+import type { HostConversa, MsgCtx } from "../src/conversa/tipos.js";
+import type { Workspace } from "../src/agent/tools.js";
+import type { PermissionMode } from "../src/core/types.js";
 import { validarCampos } from "../src/tecnicas/registry.js";
 
 /**
@@ -297,6 +301,34 @@ test("propostas: agente aprovado entra na bancada validado; MCP exige confirmaç
   const out = await tools[0].run({ ferramenta: "eco", argumentos: { texto: "oi" } }, { agent: "t", permissionMode: "default", autorizar: async () => ({ ok: true, humano: false }) });
   assert.match(out, /eco: oi \(cwd .+, MODO=teste\)/);
   assert.match(await tools[0].run({ ferramenta: "proibida" }, { agent: "t", permissionMode: "default", autorizar: async () => ({ ok: true, humano: false }) }), /não foi liberada/);
+
+  // chat simples: nada diz que um servidor destes só lê, então toda ferramenta dele conta como a que altera
+  const pasta = join(dataDir, "projetos", p.slug);
+  const [doChat] = m.config.ferramentasDaConversa(p.id, pasta, ["eco"]);
+  // o prefixo é o que impede quem só lê e o item de ultracode de usar (src/conversa/delegacao.ts)
+  assert.equal(doChat.tool.name, "mcp__cfg_eco");
+  const chamar = async (o: { modo?: PermissionMode; regras?: object; responde?: boolean }) => {
+    const pedidos: string[] = [];
+    const host = { projeto: p.id, dir: () => pasta, modoPermissao: () => o.modo ?? "acceptEdits", skills: () => ({ indice: () => [], carregar: () => "" }), mcp: () => [doChat], registro: { disparo: () => {} } } as unknown as HostConversa;
+    const ws = { autorizar: async (_n: string, args: Record<string, unknown>, d: { action: string }) => {
+      if (d.action === "ask") pedidos.push(String(args.command));
+      return d.action === "ask" && !o.responde ? { ok: false, by: "human", erro: "erro: recusado pelo usuário" } : { ok: true, by: d.action === "ask" ? "human" : "policy" };
+    } } as unknown as Workspace;
+    const ctx = { raiz: "r", regras: o.regras, trabalho: { etapa: "planejar" } } as unknown as MsgCtx;
+    const c = await new CaixaDeFerramentas(host).montar({ quem: "Chefe", ctx, ws, signal: new AbortController().signal, modelo: "m", proprias: [] });
+    const r = await c.exec({ type: "toolCall", id: "1", name: doChat.tool.name, arguments: { ferramenta: "eco", argumentos: { texto: "oi" } } });
+    return { texto: String(r), pedidos };
+  };
+  const negado = await chamar({});
+  assert.match(negado.texto, /recusado/);
+  assert.deepEqual(negado.pedidos, ['Eco, eco {"texto":"oi"}']);
+  assert.match((await chamar({ responde: true })).texto, /eco: oi/);
+  const livre = await chamar({ modo: "autonomous" });
+  assert.deepEqual([/eco: oi/.test(livre.texto), livre.pedidos], [true, []]);
+  for (const [regras, falta] of [[{ contrato: true }, /antes do contrato/], [{ plano: true }, /antes do ok do usuário no plano/]] as const) {
+    const cedo = await chamar({ modo: "autonomous", regras, responde: true });
+    assert.match(cedo.texto, falta);
+  }
 });
 
 test("MCP: cliente stdio mínimo lista só as ferramentas liberadas e chama o servidor de teste", async () => {

@@ -144,6 +144,7 @@ export class ConfigBancadas {
   /**
    * Ferramentas de técnica para o chat simples (src/conversa): sem `ids`, as técnicas aprovadas para o projeto
    * (comandos e MCP); com `ids`, só os servidores MCP ativos com esses ids (os do arquivo do especialista).
+   * Aqui o MCP pede autorização a cada uso (`toolMcpDoChat`); nas bancadas, não.
    */
   ferramentasDaConversa(pid: string, projeto: string, ids?: string[]): ExtraTool[] {
     const aj = this.p.ajustes;
@@ -152,11 +153,11 @@ export class ConfigBancadas {
       return ids
         .map((id) => aj.registry.get(id))
         .filter((t): t is Tecnica => !!t && t.tipo === "mcp" && aj.ativa(t))
-        .map((t) => this.toolMcp(t, projeto));
+        .map((t) => this.toolMcpDoChat(t, projeto));
     }
     const proj = this.tecnicasDoProjeto(pid);
     const comandos = proj.filter((t) => t.tipo === "comando");
-    return [...(comandos.length ? [this.toolComando(comandos, projeto)] : []), ...proj.filter((t) => t.tipo === "mcp").map((t) => this.toolMcp(t, projeto))];
+    return [...(comandos.length ? [this.toolComando(comandos, projeto)] : []), ...proj.filter((t) => t.tipo === "mcp").map((t) => this.toolMcpDoChat(t, projeto))];
   }
 
   /** Extras de escopo `projeto` (técnicas e skills aprovadas só para este projeto). */
@@ -217,6 +218,27 @@ export class ConfigBancadas {
         } finally {
           r.fechar();
         }
+      },
+    };
+  }
+
+  /**
+   * O mesmo servidor no chat simples. Não há lista conferida do que só lê (o que o servidor diz de si não vale), então
+   * toda ferramenta conta como a que altera: o motivo nunca é `MCP_SO_LE`, e as portas do combinado valem. O nome começa
+   * por `mcp__`, que é o que tira a ferramenta de quem só lê; com sublinhado, não se confunde com um servidor do catálogo.
+   */
+  private toolMcpDoChat(t: Tecnica, projeto: string): ExtraTool {
+    const base = this.toolMcp(t, projeto);
+    return {
+      tool: { ...base.tool, name: `mcp__cfg_${t.id}`.slice(0, 64) },
+      run: async (args, ctx) => {
+        if (ctx.permissionMode !== "plan") {
+          // `command` é o que o cartão de permissão mostra
+          const command = `${t.nome}, ${String(args.ferramenta ?? "")} ${JSON.stringify(isObj(args.argumentos) ? args.argumentos : {})}`;
+          const a = await ctx.autorizar({ servidor: t.id, ferramenta: args.ferramenta, command }, ctx.permissionMode === "autonomous" ? { action: "allow", reason: "modo autônomo" } : { action: "ask", reason: `ferramenta de fora (${t.nome}) que pode alterar algo` });
+          if (!a.ok) return a.erro ?? "erro: recusado";
+        }
+        return base.run(args, ctx);
       },
     };
   }
