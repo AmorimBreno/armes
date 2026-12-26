@@ -359,13 +359,20 @@ export function empacotar(dirArtefato: string, html: string, o: { arquivo?: stri
   };
   const semFechamento = (s: string, tag: string) => s.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`);
   const attr = (tag: string, nome: string) => new RegExp(`\\s${nome}\\s*=\\s*(["'])(.*?)\\1`, "i").exec(tag)?.[2];
+  // com ou sem aspas, atributo por atributo: sem aspas, `title="veja src=a.html"` passaria por um src
+  const atributo = (tag: string, nome: string) => {
+    for (const m of tag.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g))
+      if (m[1]!.toLowerCase() === nome) return { valor: m[2] ?? m[3] ?? m[4] ?? "", ini: m.index, fim: m.index + m[0].length };
+    return undefined;
+  };
 
   // <iframe src="a.html"> da mesma pasta (fora de comentário e de script). Escapado, o srcdoc não casa com as trocas de baixo
   const paginas = new Map<string, string>();
   let embutido = 0;
   let out = html.replace(/<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<iframe\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, (tag) => {
-    const src = /^<iframe/i.test(tag) ? attr(tag, "src") : undefined;
-    if (src === undefined || ignorar(src) || attr(tag, "srcdoc") !== undefined) return tag;
+    const onde = /^<iframe/i.test(tag) ? atributo(tag, "src") : undefined;
+    if (!onde || ignorar(onde.valor) || atributo(tag, "srcdoc")) return tag;
+    const src = onde.valor;
     if (EXTERNA.test(src)) return externa(src) ?? tag;
     const nome = relativo(src);
     const fora = (motivo: string) => {
@@ -387,7 +394,7 @@ export function empacotar(dirArtefato: string, html: string, o: { arquivo?: stri
     embutido += doc.length;
     if (embutido > ARTEFATO_LIMITES.bytes) throw new ArtefatoErro(`artefato grande demais depois de embutir as páginas dos quadros (máximo ${ARTEFATO_LIMITES.bytes / 1024 / 1024} MB)`, 413);
     if (/[?#]/.test(src)) avisos.add(`a página do quadro abre sem o que vem depois de "?" ou "#": ${src.slice(0, 120)}`);
-    return tag.replace(/\ssrc\s*=\s*(["']).*?\1/i, () => ` data-armes-pagina="${emAtributo(nome)}" srcdoc="${doc}"`);
+    return `${tag.slice(0, onde.ini)}data-armes-pagina="${emAtributo(nome)}" srcdoc="${doc}"${tag.slice(onde.fim)}`;
   });
   // <script src="...">...</script>
   out = out.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (all, attrs: string, corpo: string) => {

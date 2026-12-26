@@ -11,8 +11,10 @@
   const mesDe = (u) => MESES[+String(u.mes || "").slice(5, 7) - 1] || "este mês";
   /* "1º de janeiro" */
   function reinicio(u) { const d = new Date(u.reiniciaEm); return isNaN(d) ? "o mês que vem" : (d.getDate() === 1 ? "1º" : d.getDate()) + " de " + MESES[d.getMonth()]; }
+  /* atingido: não sobrou nada, ou o que sobrou não paga nem mais um passo */
+  const acabou = (u) => (u.restanteUsd > 0 ? "O que resta do limite do mês (" + usd(u.restanteUsd) + ") não cobre mais um passo." : "O limite do mês acabou.");
   function aviso(u) {
-    if (u.atingido) return "O limite do mês acabou. Nada novo começa até " + reinicio(u) + ", ou até você aumentar o limite.";
+    if (u.atingido) return acabou(u) + " Nada novo começa até " + reinicio(u) + ", ou até você aumentar o limite.";
     return u.aviso80 ? "Você já usou mais de 80% do limite do mês." : "";
   }
   function html(u) {
@@ -26,7 +28,7 @@
   function linha(u) {
     if (!u) return "";
     const av = aviso(u), txt = usd(u.gastoUsd) + " de " + usd(u.limiteUsd) + " em " + mesDe(u) + (u.simulado ? " (simulado)" : "") + ". " + (av || "Recomeça em " + reinicio(u) + ".");
-    return '<a class="um-l" data-um="' + (u.atingido ? "cheio" : u.aviso80 ? "aviso" : "ok") + '" href="#/settings/modelos" title="' + esc(txt) + '" aria-label="Gasto do mês: ' + esc(txt) + ' Abrir o limite">' + (av ? ico("warning", 12) : "") + 'Mês <span class="num">' + usd(u.gastoUsd) + '</span><span class="gc-usage__lg"> de ' + usd(u.limiteUsd) + "</span>" + (u.simulado ? " simulado" : "") + (u.atingido ? " · no limite" : "") + "</a>";
+    return '<a class="um-l" data-um="' + (u.atingido ? "cheio" : u.aviso80 ? "aviso" : "ok") + '" href="#/settings/modelos?limite" title="' + esc(txt) + '" aria-label="Gasto do mês: ' + esc(txt) + ' Abrir o limite">' + (av ? ico("warning", 12) : "") + 'Mês <span class="num">' + usd(u.gastoUsd) + '</span><span class="gc-usage__lg"> de ' + usd(u.limiteUsd) + "</span>" + (u.simulado ? " simulado" : "") + (u.atingido ? " · no limite" : "") + "</a>";
   }
   g.UsoMes = { html, linha, aviso, usd };
 })(window);

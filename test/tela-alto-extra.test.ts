@@ -50,15 +50,20 @@ async function conferencia(comandos: string[], scripts: [string, string][], semp
   return m ?? assert.fail("sem cartão");
 }
 
-test("permissão: todas as respostas viram botão, na ordem, com o Não no fim; sem respostas, Permitir e Negar", async () => {
+test("permissão: os dois jeitos do app viram as mesmas palavras, com a que vale menos tempo na frente e o Não no fim; o que volta é o que o app mandou", async () => {
   const { ask } = await conferencia(["npm test"], []);
   const h = GlobalChat.respostasHtml(ask?.opts);
-  assert.deepEqual(botoes(h), ["Sempre neste projeto", "Só desta vez", "Não"]);
+  const devolve = (x: string) => [...x.matchAll(/data-perm="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(botoes(h), ["Permitir desta vez", "Permitir sempre neste projeto", "Não"]);
+  assert.deepEqual(devolve(h), ["Só desta vez", "Sempre neste projeto", "Não"]);
   assert.match(marca(h, 'data-perm="Não"'), /class="ce-btn"/);
   assert.equal(h.match(/ce-btn--pri/g)?.length, 1);
-  assert.deepEqual(botoes(GlobalChat.respostasHtml((await conferencia(["npm test"], [], false)).ask?.opts)), ["Só desta vez", "Não"]);
-  assert.deepEqual(botoes(GlobalChat.respostasHtml(["Permitir", "Negar"])), ["Permitir", "Negar"]);
-  assert.deepEqual(botoes(GlobalChat.respostasHtml(undefined)), ["Permitir", "Negar"]);
+  assert.deepEqual(botoes(GlobalChat.respostasHtml((await conferencia(["npm test"], [], false)).ask?.opts)), ["Permitir desta vez", "Não"]);
+  for (const o of [["Permitir", "Negar"], undefined]) {
+    assert.deepEqual(botoes(GlobalChat.respostasHtml(o)), ["Permitir desta vez", "Não"]);
+    assert.deepEqual(devolve(GlobalChat.respostasHtml(o)), ["Permitir", "Negar"]);
+  }
+  assert.deepEqual(botoes(GlobalChat.respostasHtml(["Outra resposta", "Não"])), ["Outra resposta", "Não"], "resposta nova do app não some nem muda");
   semInjecao(GlobalChat.respostasHtml([XSS]));
 });
 
@@ -171,7 +176,7 @@ test("app.html inclui o contrato e o MCP uma vez, antes do chat", () => {
 
 // ---------------------------------------------------------------- ligação com o núcleo (core-link.js)
 
-interface MsgTela { id: string; ask?: { picked: string | null; opts: string[] } }
+interface MsgTela { id: string; trabalho?: string; ask?: { picked: string | null; opts: string[] } }
 interface AppData {
   ready: boolean;
   get(id: string): { mcp?: SituacaoMcp[]; messages: MsgTela[]; equipe?: { ocupada: boolean; agentes: unknown[] }; trabalho?: unknown; _chat?: { thinking: string | null } };
@@ -234,6 +239,36 @@ test("mudar o contrato vai para o trabalho, com o que a pessoa escreveu", async 
   assert.deepEqual(corpos("POST /api/projects/p1/trabalhos/t1/acao"), [{ acao: "mudar-contrato", texto: "sem login" }]);
   /* o botão do recibo não manda a ação vazia: abre a caixa de texto antes de chegar ao envio comum */
   assert.match(ler("global-chat.js"), /if \(x\.dataset\.trAcao === "mudar-contrato"\) \{ pedirMudanca\(tid\); return; \}[^]*AD\.core\.acaoTrabalho\(p\.id, tid, x\.dataset\.trAcao\)/);
+});
+
+test("a equipe parou e um cartão do trabalho espera você: o que a tela sabe dele fica até a resposta", async () => {
+  const { AD, evento } = await ligar({});
+  const p = AD.get("p1"), para = () => evento({ type: "equipe", ocupada: false, tarefas: [], agentes: [] });
+  const roda = () => evento({ type: "trabalho", id: "t1", nivel: "alto", etapa: "itens", estado: "rodando" });
+  roda(); para();
+  assert.equal(p.trabalho ?? null, null, "sem cartão, nada fica");
+  p.messages.push({ id: "m2", trabalho: "t1", ask: { picked: null, opts: ["Continuar", "Parar"] } });
+  roda(); para();
+  assert.equal((p.trabalho as { id: string } | null)?.id, "t1");
+  p.messages.at(-1)!.ask!.picked = "Parar";
+  para();
+  assert.equal(p.trabalho ?? null, null);
+});
+
+test("app reaberto com uma lista esperando: a tela busca o trabalho, para o cartão mostrar o que falhou", async () => {
+  const itens = [{ id: "I1", alvo: "item 1", estado: "falhou", motivo: "Não achei." }], rota = "GET /api/projects/p1/trabalhos/t%2F1";
+  const abrir = (picked: string | null) => ligar({
+    "GET /api/projects/p1": { status: 200, corpo: { id: "p1", name: "Agenda", modo: "conversa", createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m9", from: "ai", ts: 9, t: "Rodei 1.", trabalho: "t/1", ask: { kind: "ultracode", q: "Sigo?", opts: ["Continuar", "Parar"], picked, ultracode: { total: 30 } } }] } },
+    [rota]: { status: 200, corpo: { id: "t/1", nivel: "alto", estado: "esperando_resposta", etapa: "entregar", ultracode: { fase: "esperando-ok", itens } } },
+  });
+  const { AD, evento, corpos } = await abrir(null), trabalho = () => AD.get("p1").trabalho as { id: string; ultracode: { itens: unknown[] } } | null | undefined;
+  await ate(() => !!trabalho(), "trabalho buscado");
+  assert.deepEqual(JSON.parse(JSON.stringify(trabalho()!.ultracode.itens)), itens);
+  assert.equal(corpos(rota).length, 1);
+  evento({ type: "equipe", ocupada: false, tarefas: [], agentes: [] });
+  assert.equal(trabalho()?.id, "t/1", "e ele fica enquanto o cartão espera");
+  const outra = await abrir("Parar"); await new Promise((r) => setTimeout(r, 20));
+  assert.equal(outra.corpos(rota).length, 0, "respondido, não busca");
 });
 
 test("o núcleo caiu no meio do trabalho e voltou parado: a tela para de dizer que está trabalhando", async () => {

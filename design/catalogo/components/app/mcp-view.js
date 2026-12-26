@@ -3,7 +3,7 @@
 
    McpView.lista(situacoes, { especialistas })       → todos os servidores, primeiro os que precisam de você.
      botões [data-mcp-acao="pedir" | "desligar"][data-mcp="id do servidor"] (POST /api/projects/:id/mcp/:servidor)
-   McpView.cartao(cartao, { respondido, acoes })     → o pedido de aprovação, com o comando e todas as ferramentas.
+   McpView.cartao(cartao, { respondido, acoes, prazoMin }) → o pedido de aprovação, com o comando e todas as ferramentas.
      botões [data-act="rótulo"], como os outros cartões; acoes: os rótulos que o app mandou (ask.opts), o primeiro é o principal
    McpView.marcados(el)                              → nomes das ferramentas marcadas no cartão; vão em `marcados` na decisão
    McpView.falta(el, recusar)                        → por que ainda não dá para ligar ("" = dá); recusar: o rótulo do botão que não liga */
@@ -61,6 +61,12 @@
       GRUPO.map((gr) => { const l = ss.filter((s) => grupoDe(s) === gr[0]); return l.length ? '<h4 class="mcpv__h">' + gr[1] + " (" + l.length + ')</h4><ul class="mcpv__l">' + l.map((s) => servidorHtml(s, o)).join("") + "</ul>" : ""; }).join("") + "</section>";
   }
 
+  /* o texto da ferramenta é o do servidor, quase sempre em inglês: fica dobrado, menos o em português e o da que mudou, que é para ler */
+  const emPortugues = (s) => /[ãõáéíóúâêôç]|\b(uma?|para|com|dos|das|pelo|pela)\b/i.test(String(s || ""));
+  const aVista = (f) => !!f.nova || emPortugues(f.descricao);
+  /* npx, uvx, docker run…: o programa não está no computador, vem da internet na hora */
+  const baixa = (c) => /^\s*(?:\w+=(?:"[^"]*"|\S*)\s+)*"?(npx|bunx|uvx|pipx|pnpx|docker|podman)(\.cmd|\.exe)?"?\s|\b(pnpm|yarn)\s+dlx\s/i.test(String(c || ""));
+
   function cartaoHtml(cartao, o) {
     if (!cartao) return "";
     o = o || {};
@@ -68,16 +74,20 @@
     /* respondido, a lista recolhe: a conversa segue e ela pode ser comprida */
     const dobrar = (h) => (feito ? '<details class="gask__rev mcpc__det"><summary>' + ico("chevron-down", 12) + "<span>Ver as ferramentas (" + fs.length + ")</span></summary>" + h + "</details>" : h);
     const linha = (f) => {
-      const h = '<span class="mcpc__f"><span class="mcpc__n"><code>' + esc(f.nome) + "</code>" + selo(f) + (f.nova ? '<span class="gask__stag is-hi">' + ico("plus", 12) + "Nova ou mudou</span>" : "") + '</span><span class="mcpc__d">' + (esc(f.descricao) || "Sem descrição.") + "</span></span>";
+      const h = '<span class="mcpc__f"><span class="mcpc__n"><code>' + esc(f.nome) + "</code>" + selo(f) + (f.nova ? '<span class="gask__stag is-hi">' + ico("plus", 12) + "Nova ou mudou</span>" : "") + '</span>' + (f.descricao && aVista(f) ? '<span class="mcpc__d">' + esc(f.descricao) + "</span>" : "") + "</span>";
       return '<li class="mcpc__i' + (f.nova ? " is-nova" : "") + '">' + (feito ? h : '<label><input type="checkbox" data-ferramenta value="' + attr(f.nome) + '" checked>' + h + "</label>") + "</li>";
     };
+    const deFora = fs.filter((f) => f.descricao && !aVista(f)), min = Math.round(+o.prazoMin || 0);
+    const emIngles = deFora.length ? '<details class="gask__rev mcpc__det"><summary>' + ico("chevron-down", 12) + "<span>O que o programa diz de cada uma</span></summary><dl>" + deFora.map((f) => "<div><dt><code>" + esc(f.nome) + "</code></dt><dd>" + esc(f.descricao) + "</dd></div>").join("") + "</dl></details>" : "";
     return '<section class="gask is-phase mcpc" aria-label="Pedido para ligar ' + nome + '"><p class="mcpc__crumb">' + ico("server", 14) + "Ferramenta de fora (MCP)</p>" +
       '<h4 class="mcpc__q">Ligar o servidor ' + nome + "?</h4>" + (cartao.motivo ? "<p>" + esc(cartao.motivo) + "</p>" : "") +
+      (baixa(cartao.comando) && !feito ? '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>Isto baixa um programa da internet e roda no seu computador. Ligue só se você confia em quem fez.</span></p>" : "") +
       '<dl class="mcpc__box"><div><dt>Vai rodar no seu computador</dt><dd><pre>' + esc(cartao.comando) + "</pre></dd></div><div><dt>De quem é</dt><dd>" + esc(cartao.origem) + "</dd></div></dl>" +
       (novas.length && !feito ? '<p class="gask__warn" role="status"><span class="gask__warn-i" aria-hidden="true">' + ico("warning", 14) + "</span><span>" + plural(novas.length, "ferramenta é nova ou mudou", "ferramentas são novas ou mudaram") + " em relação ao que você tinha visto. Leia antes de ligar.</span></p>" : "") +
-      (fs.length ? dobrar('<div role="group" aria-label="Ferramentas">' + (feito ? "" : '<p class="mcpc__h"><b>Ferramentas (' + fs.length + ")</b> Desmarque o que você não quer liberar.</p>") + '<ul class="mcpc__l">' + novas.concat(fs.filter((f) => !f.nova)).map(linha).join("") + "</ul></div>") : '<p class="mcpc__h">O catálogo não diz que ferramentas ele tem.</p>') +
+      (fs.length ? dobrar('<div role="group" aria-label="Ferramentas">' + (feito ? "" : '<p class="mcpc__h"><b>Ferramentas (' + fs.length + ")</b> Desmarque o que você não quer liberar.</p>") + '<ul class="mcpc__l">' + novas.concat(fs.filter((f) => !f.nova)).map(linha).join("") + "</ul>" + emIngles + "</div>") : '<p class="mcpc__h">O catálogo não diz que ferramentas ele tem.</p>') +
       (feito ? respondidoHtml(o.respondido)
         : (fs.some((f) => !f.soLeitura) ? '<p class="gask__hint">As que podem alterar pedem permissão a cada uso, menos no modo Autônomo.</p>' : "") +
+          '<p class="gask__hint">Se você não ligar, o Chefe segue sem ele.' + (min > 0 ? " Sem resposta em " + plural(min, "minuto", "minutos") + ", ele não liga." : "") + "</p>" +
           '<div class="gask__opts" role="group" aria-label="Resposta">' + acoes.map((a, i) => '<button type="button" data-act="' + attr(a) + '"' + (i ? "" : ' class="is-pri"') + ">" + esc(a) + "</button>").join("") + "</div>") + "</section>";
   }
   const respondidoHtml = (r) => '<p class="gm__done">' + (r === "—" ? "Pedido encerrado sem resposta." : r === true ? "Já respondido." : "Você escolheu: <strong>" + esc(r) + "</strong>") + "</p>";

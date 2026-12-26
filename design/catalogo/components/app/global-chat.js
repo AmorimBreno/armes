@@ -50,6 +50,7 @@
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
   const TRAIL_MAX = 80;   // turno antigo: desenha só as últimas linhas (o resumo conta todas)
   const STICK_PX = 48;   // a menos de 48 px do fim, a rolagem acompanha a resposta
+  const SOBRE_PX = 72;   // quanto do cartão aberto continua à vista quando a rolagem para acima dele
   let seq = 0;
 
   /* ── perguntas pendentes das bancadas "Aguardando você" (a aba Decisões manda responder aqui) ──
@@ -147,10 +148,10 @@
     if (op === "Pedir mudança") return recado ? { extra: { texto: recado } } : { falta: "Escreva no recado o que você quer mudar no plano." };
     return { extra: op === "Aprovar" ? Object.assign({ marcados }, recado ? { texto: recado } : {}) : null };
   }
-  /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele */
-  function limiteHtml(l, niveis) {
+  /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele (quando a escolha já não explica) */
+  function limiteHtml(l, niveis, explica) {
     if (!l) return "";
-    const n = l.subirPara && (niveis || []).find((x) => x.id === l.subirPara);
+    const n = !explica && l.subirPara && (niveis || []).find((x) => x.id === l.subirPara);
     return '<div class="gask__meta">' + ico("clock", 13) + "<span>" + (QUAL[l.qual] || "Limite do trabalho") + (l.uso ? ": <strong>" + esc(l.uso) + "</strong>" : "") + "</span></div>" +
       (n ? '<p class="gask__dettxt"><strong>Nível ' + esc(n.nome) + ".</strong> Quem faz: " + esc(n.quemFaz) + ". Quem confere: " + esc(n.quemConfere) + ".</p>" : "");
   }
@@ -187,10 +188,100 @@
   const comandosHtml = (c) => '<div class="gperm__cmds">' + c.comandos.map((x) => "<pre>" + esc(x) + "</pre>").join("") + "</div>" +
     (c.scripts.length || c.bruto ? '<div class="gperm__sc"><span>O que cada um roda, no package.json:</span>' +
       (c.bruto ? "<pre>" + esc(c.bruto) + "</pre>" : "<dl>" + c.scripts.map((s) => "<div><dt>" + esc(s[0]) + "</dt><dd><code>" + esc(s[1]) + "</code></dd></div>").join("") + "</dl>") + "</div>" : "");
-  /* todas as respostas que o app mandou, na ordem dele; a primeira é a principal */
+  /* permissão: o app tem dois jeitos de dizer as mesmas respostas; na tela elas têm um nome só e uma ordem só, com a que vale menos
+     tempo na frente. data-perm leva de volta o que o app mandou */
+  const PERM = { "Permitir": ["Permitir desta vez", 0], "Só desta vez": ["Permitir desta vez", 0], "Sempre neste projeto": ["Permitir sempre neste projeto", 1], "Negar": ["Não", 3], "Não": ["Não", 3] };
+  const nomePerm = (x) => (Object.hasOwn(PERM, x) ? PERM[x][0] : x);
   function respostasHtml(opts) {
-    const l = (Array.isArray(opts) ? opts : []).filter((x) => typeof x === "string" && x.trim());
-    return '<div class="ce-acts" role="group" aria-label="Resposta">' + (l.length ? l : ["Permitir", "Negar"]).map((x, i) => '<button class="ce-btn' + (i ? "" : " ce-btn--pri") + '" type="button" data-perm="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>";
+    const l = (Array.isArray(opts) ? opts : []).filter((x) => typeof x === "string" && x.trim()), peso = (x) => (Object.hasOwn(PERM, x) ? PERM[x][1] : 2);
+    return '<div class="ce-acts" role="group" aria-label="Resposta">' + (l.length ? l : ["Permitir", "Negar"]).sort((a, b) => peso(a) - peso(b)).map((x, i) => '<button class="ce-btn' + (i ? "" : " ce-btn--pri") + '" type="button" data-perm="' + esc(x) + '">' + esc(nomePerm(x)) + "</button>").join("") + "</div>";
+  }
+  /* o que acontece com o Não e, quando o app diz, o prazo. acao: "comando", "conferir", "gravar", "ler" ou "" */
+  const NAO = { comando: "o comando não roda, e o Chefe segue sem ele", conferir: "nada roda, e o trabalho fica sem essa conferência", gravar: "o arquivo não é gravado, e o Chefe segue sem ele", ler: "o arquivo não é lido, e o Chefe segue sem ele" };
+  function naoTxt(acao, ask) {
+    const e = (ask && ask.explica) || {}, min = ask && +ask.prazoMin;
+    return (e["Não"] || e["Negar"] || "Se você disser Não, " + (NAO[acao] || "isso não é feito, e o Chefe segue sem ele") + ".") + (min > 0 ? " Sem resposta em " + plural(Math.round(min), "minuto", "minutos") + ", vale o Não." : "");
+  }
+  /* o motivo sem repetir o comando que já está logo acima: "instala ou baixa pacotes: npm install" → "Instala ou baixa pacotes." */
+  function motivoTxt(porque, alvo) {
+    let s = String(porque || "").trim(); const a = String(alvo || "").trim();
+    if (a && s.endsWith(a)) s = s.slice(0, -a.length).replace(/[\s:]+$/, "");
+    return s ? s[0].toUpperCase() + s.slice(1).replace(/\.?$/, ".") : "";
+  }
+  /* "Permitir bash: npm install?" → a ferramenta e o alvo. Já respondido, o cartão diz a ação em palavras: "Rodar o comando npm install" */
+  function alvoDaPermissao(q) { const m = /^Permitir\s+([\w-]+)(?:\s+em\s+([\s\S]+?)|:\s*([\s\S]+?))?\?$/.exec(q || "") || []; return { tool: m[1] || "", alvo: m[2] || m[3] || "" }; }
+  function pedidoTxt(q) {
+    const { tool, alvo } = alvoDaPermissao(q), acao = tool === "bash" ? "Rodar o comando " : /write|edit/.test(tool) ? "Gravar o arquivo " : tool === "read_file" ? "Ler o arquivo " : "";
+    return acao && alvo ? acao + alvo : q || "";
+  }
+  /* a resposta que um cartão recebeu. A escrita no chat fica na mensagem logo abaixo; a que venceu o prazo não foi escolha sua */
+  const NO_CHAT = "resposta no chat";
+  function escolhaHtml(a) {
+    const p = a.kind === "permission" ? nomePerm(a.picked) : a.picked, tx = String(a.texto || "");
+    if (a.picked === NO_CHAT) return "Respondida no chat.";
+    if (/^sem resposta a tempo/i.test(tx)) return "Sem resposta a tempo: valeu <strong>" + esc(p) + "</strong>.";
+    return "Você escolheu: <strong>" + esc(p) + "</strong>" + (tx ? '<span class="gask__said">“' + esc(tx) + "”</span>" : "");
+  }
+  /* botões que agem na hora. Com explica (rótulo → frase), cada escolha leva embaixo uma linha do que ela faz */
+  function botoesHtml(opts, rec, attr, id, explica) {
+    if (!opts.length) return '<span class="gask__hint">Responda no chat para continuar.</span>';
+    const diz = (x) => (explica && Object.hasOwn(explica, x) && explica[x]) || "", com = opts.some(diz);
+    return '<div class="gask__opts' + (com ? " gask__opts--diz" : "") + '" role="group" aria-labelledby="' + id + '">' + opts.map((x, i) => {
+      const b = '<button type="button" ' + attr + '="' + esc(x) + '"' + (rec != null && x === rec ? ' class="is-pri"' : "") + (diz(x) ? ' aria-describedby="' + id + "-e" + i + '"' : "") + ">" + esc(x) + "</button>";
+      return com ? '<div class="gask__esc">' + b + (diz(x) ? '<span id="' + id + "-e" + i + '">' + esc(diz(x)) + "</span>" : "") + "</div>" : b;
+    }).join("") + "</div>";
+  }
+
+  /* ── a ordem da conversa: só dados ── */
+  const mts = (m) => m.ts || m._lts || (m._lts = Date.now());
+  const mkey = (m, i) => m.id || "i" + i;
+  /* queued vem do núcleo (e sai quando a mensagem começa a rodar); queuedPos é a resposta do POST, só vale até o eco do SSE */
+  const naFila = (m) => !!(m.queued || (m.queuedPos && m.local));
+  /* cartão já respondido: fica depois do que o Chefe disse antes da resposta ("preciso de uma decisão" → cartão → o que veio dela).
+     E o envio automático "Resposta à pergunta “…”: X" não aparece, porque o cartão já mostra a escolha */
+  const FALA = { question: Infinity, plano: 1, ultracode: 1, mcp: 1 };   // conversa antiga, sem a hora da resposta: quantas falas depois do cartão ainda são de antes dela
+  function ordemRespondidas(msgs) {
+    const movidas = new Set(), ocultas = new Set(), depois = new Map();
+    const passa = (x) => !(x.from === "me" || x.ask || x.contrato || x.recibo || x.system || x.streaming);
+    msgs.forEach((m, i) => {
+      const a = m.ask;
+      if (!a || !a.picked || m.bench || a.bench) return;
+      /* pergunta de especialista (ce-<id>, conversa.ts): sem a hora, o que vem depois dela nasceu da resposta */
+      const quando = +a.respondidaEm || (a.plano && a.plano.aprovacao && +a.plano.aprovacao.em) || 0, especialista = !!a.quem || /^ce-/.test(String(a.ref || m.id || ""));
+      const max = quando ? Infinity : especialista ? 0 : FALA[a.kind] || 0;
+      let j = i;
+      while (j + 1 < msgs.length && j - i < max && passa(msgs[j + 1]) && (!quando || mts(msgs[j + 1]) <= quando)) j++;
+      if (j > i) { movidas.add(m); if (!depois.has(j)) depois.set(j, []); depois.get(j).push(m); }
+      if (a.kind !== "question") return;
+      const q = String(a.q || "").trim(), resp = q && msgs.slice(j + 1).find((x) => x.from === "me");
+      if (resp && !resp.failed && !naFila(resp) && String(resp.t || "").indexOf("Resposta à pergunta “" + q + "”") === 0) ocultas.add(resp);
+    });
+    return { movidas, ocultas, depois };
+  }
+  /* atividade entre as mensagens, agrupada pelo horário: cada grupo fica depois da última mensagem anterior a ele */
+  const ABRE = { perguntar: 1, propor_plano: 1, lista_de_itens: 1, pedir_mcp: 1 };   // a ação que abre um cartão é a primeira a terminar depois dele, e é do que veio antes
+  function gruposDe(ev, msgs) {
+    const out = new Map(), lastOf = new Map();
+    let mi = 0, key = "^", antes = "^", cartao = false;
+    (ev || []).forEach((e) => {
+      /* aviso do sistema ("Parado.") não abre grupo: a ação que termina logo depois dele é do turno que parou e fica antes do aviso */
+      while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { const m = msgs[mi]; if (!m.system) { antes = key; key = mkey(m, mi); cartao = !!m.ask && !m.bench; } mi++; }
+      const k = cartao && e.kind === "tool" && !e.bench && ABRE[e.name] ? antes : key; cartao = false;
+      let gp = out.get(k);
+      if (!gp) out.set(k, (gp = { key: k, tools: [], items: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
+      gp.t1 = e.ts;
+      if (e.kind === "say") gp.items.push(e);
+      else if (e.kind === "tool") {
+        gp.tools.push(e); gp.items.push(e);
+        if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
+      } else {
+        gp.benches.set(e.bench.id, e.bench); lastOf.set(e.bench.id, k);
+        const bt = gp.btime.get(e.bench.id); if (bt) bt[1] = e.ts; else gp.btime.set(e.bench.id, [e.ts, e.ts]);
+      }
+    });
+    /* o cartão de uma bancada fica só no último grupo em que ela aparece (ela seguiu trabalhando depois da resposta) */
+    out.forEach((gp) => gp.benches.forEach((b, bid) => { if (lastOf.get(bid) !== gp.key) gp.benches.delete(bid); }));
+    return out;
   }
   const simplificados = new Set();   // trabalhos que o usuário mandou terminar mais simples (vale até o evento `trabalho` dizer)
 
@@ -410,12 +501,10 @@
     const sigItens = (m) => { const p = proj() || {}, u = itensAoVivo(m, p.trabalho, p.messages); return u ? ":" + u.fase + u.itens.map((i) => i.estado).join() : ""; };
     /* assinatura do que se vê: muda = redesenha o elemento (no modo real o texto também muda: upsert do núcleo) */
     /* a pergunta aberta (a mais antiga sem resposta) fica acima da caixa de texto, como no Claude Code; respondida, volta ao chat */
-    const sigOf = (m) => (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" + (aoFechar(m) ? "f" : "") : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
+    const sigOf = (m) => (m.entendida || "") + (m.ask ? (m.ask.kind || "") + ":" + (m.ask.picked || "") + ":" + (m.ask.veredito || "") + ":" + (m.ask.suposicoes ? m.ask.suposicoes.length : 0) + ":" + (m.ask.filaPosicao ? (m.ask.filaPosicao.atual || 1) + "/" + (m.ask.filaPosicao.total || 1) : "") + ":" + (m.ask.aceitesP0 ? m.ask.aceitesP0.length : 0) + ":" + (m.ask.parecerEstruturado && m.ask.parecerEstruturado.achados ? m.ask.parecerEstruturado.achados.length : 0) + (m.ask.plano ? ":" + (m.ask.plano.aprovacao ? "ok" : "") + planoTrocado(m, (proj() || {}).messages) : "") + (m.ask.ultracode ? sigItens(m) : "") : "") + (LIVE() ? "|" + (m.streaming ? "s" : (m.t || "").length) + (m.failed ? "f" : "") + (m.local ? "l" : "") + (filaPos(m) ? "q" + filaPos(m) : "") + (m.discarded ? "d" + (aoFechar(m) ? "f" : "") : "") + (m.diagram ? "g" : "") + (m.recibo || m.acoes ? JSON.stringify([m.recibo, m.acoes]) : "") + (m.contrato ? JSON.stringify(m.contrato) + podeMudar(m) : "") : "");
     /* saiu da fila porque o app fechou, e não por Parar: o núcleo manda o aviso "nao-rodou-<id>" dela ao reabrir */
     const aoFechar = (m) => !!(proj() || {}).messages?.some((x) => x.id === "nao-rodou-" + m.id);
     /* mensagem sua esperando a vez (o núcleo estava ocupado): 1, 2, 3... na ordem da fila; 0 = não está na fila */
-    /* queued vem do núcleo (e sai quando a mensagem começa a rodar); queuedPos é a resposta do POST, só vale até o eco do SSE */
-    const naFila = (m) => !!(m.queued || (m.queuedPos && m.local));
     function filaPos(m) {
       if (!LIVE() || m.from !== "me" || m.discarded || m.failed || !naFila(m)) return 0;
       const p = proj(); if (!p) return 0;
@@ -434,15 +523,15 @@
       const a = m.ask, E = CE(), p = proj(), b = p && m.bench && p.benches.find((x) => x.id === m.bench);
       const ag = b && (b.agents.find((x) => x.state === "waiting") || b.agents.find((x) => x.state === "working") || b.agents[0]);
       const role = ag ? E.roleOf(ag) : m.quem ? m.quem.papel : "chefe", who = ag ? E.ROLE[role][0] : m.quem ? m.quem.nome : "O chefe";   // m.quem: especialista do chat simples
-      const mm = /^Permitir\s+([\w-]+)(?:\s+em\s+([\s\S]+?)|:\s*([\s\S]+?))?\?$/.exec(a.q || "") || [];
-      const tool = mm[1] || "", target = mm[2] || mm[3] || "";
+      const { tool, alvo: target } = alvoDaPermissao(a.q);
       const verb = tool === "bash" ? "quer rodar um comando" : /write|edit/.test(tool) ? "quer gravar um arquivo" : tool === "read_file" ? "quer ler um arquivo" : "pede permissão";
-      const why = (/\(([^()]+)\)\.?\s*$/.exec(m.t || "") || [])[1] || "";
+      const why = motivoTxt((/\(([^()]+)\)\.?\s*$/.exec(m.t || "") || [])[1], target);
       const crumb = b ? [b.name].concat(b.fase && b.fase.nome ? [b.fase.nome] : []) : ["Chat do projeto"];
       const cmds = target ? null : pedidoDeComandos(a.q, m.t);
+      const nao = naoTxt(cmds ? "conferir" : tool === "bash" ? "comando" : /write|edit/.test(tool) ? "gravar" : tool === "read_file" ? "ler" : "", a);
       return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' + E.crumbHTML(crumb) +
         '<div class="ce-ask__in"><div class="ce-perm__h"><span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span><span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
-        (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(cmds ? cmds.pergunta : a.q) + "</p>" + (cmds ? comandosHtml(cmds) : "")) + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + "</div>" +
+        (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(cmds ? cmds.pergunta : a.q) + "</p>" + (cmds ? comandosHtml(cmds) : "")) + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + '<p class="ce-perm__why">' + esc(nao) + "</p></div>" +
         respostasHtml(a.opts) + "</section>";
     }
     /* cartões que usam seleção + botão "Confirmar" (perguntas, menus, propostas); os demais (phase, parada, conferencia,
@@ -536,20 +625,12 @@
       if (!a.filaPosicao || typeof a.filaPosicao.total !== "number" || a.filaPosicao.total <= 1) return "";
       return '<span class="gask__fila">Pergunta ' + esc(a.filaPosicao.atual || 1) + " de " + esc(a.filaPosicao.total) + "</span>";
     }
-    function directBtnsHtml(opts, rec, attr, id) {
-      if (!opts.length) return '<span class="gask__hint">Responda no chat para continuar.</span>';
-      return '<div class="gask__opts" role="group" aria-labelledby="' + id + '">' +
-        opts.map((x) => {
-          const pri = rec != null && x === rec;
-          return '<button type="button" ' + attr + '="' + esc(x) + '"' + (pri ? ' class="is-pri"' : "") + ">" + esc(x) + "</button>";
-        }).join("") + "</div>";
-    }
     function askHtml(m, pop) {
       /* "parado" é o app fechando o cartão (Parar ou app fechado), e não uma escolha sua */
       if (m.ask.picked === "parado") m = Object.assign({}, m, { ask: Object.assign({}, m.ask, { picked: "—" }) });
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
-      if (a.kind === "mcp" && a.mcp && g.McpView) return g.McpView.cartao(a.mcp, { respondido: a.picked, acoes: a.opts });
+      if (a.kind === "mcp" && a.mcp && g.McpView) return g.McpView.cartao(a.mcp, { respondido: a.picked === NO_CHAT || a.picked, acoes: a.opts, prazoMin: a.prazoMin });
       if (a.kind === "plano" && a.plano && g.PlanoCard) return planoHtml(m, proj() || {}, restante());
       if (a.kind === "ultracode" && a.ultracode && g.UltracodeCard) { const p = proj() || {}; return ultracodeHtml(m, p.trabalho, p.messages); }
       if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q || "") + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
@@ -570,7 +651,7 @@
       const acBox = askAceitesHtml(a);
       const peBox = askParecerEstruturadoHtml(a);
       const filaBadge = a.picked ? "" : askFilaBadgeHtml(a);
-      const limite = kind === "limite" ? limiteHtml(a.limite, (proj() || {}).niveis) : "";
+      const limite = kind === "limite" ? limiteHtml(a.limite, (proj() || {}).niveis, a.picked || a.explica) : "";
       const isKnown = kind === "limite" || kind === "phase" || kind === "parada" || kind === "conferencia" || kind === "approval" || kind === "verificacao" || !kind || !!FORM_KINDS[kind];
       let extra = "";
       if (kind === "parada") {
@@ -592,13 +673,13 @@
         extra = limite + ctxBox + acBox + askResumoHtml(a.resumo, false) + incNote + warns + sups + evBox + peBox + parecer + files + askDetalheHtml(a.detalhe, "Ver detalhes", false);
       }
       const cmds = kind === "permission" ? pedidoDeComandos(a.q, m.t) : null;   // já respondido: os comandos estão em lista no texto, logo acima
-      const head = (a.picked ? "" : crumbOf(m)) + filaBadge + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(cmds ? cmds.pergunta : a.q || "") + "</span>" + extra;
+      const head = (a.picked ? "" : crumbOf(m)) + filaBadge + '<span class="gask__q"' + (a.picked ? "" : ' id="' + id + '"') + ">" + esc(cmds ? cmds.pergunta : kind === "permission" ? pedidoTxt(a.q) : a.q || "") + "</span>" + extra;
       const anexados = a.anexados && a.anexados.length ? '<span class="gask__said">' + ico("image", 14) + " " + plural(a.anexados.length, "imagem anexada", "imagens anexadas") + "</span>" : "";
-      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">Você escolheu: <strong>' + esc(a.picked) + "</strong>" + (a.texto ? "<span class=\"gask__said\">“" + esc(a.texto) + "”</span>" : "") + anexados + "</span></div>";
+      if (a.picked) return '<div class="' + cls + '">' + head + '<span class="gm__done">' + escolhaHtml(a) + anexados + "</span></div>";
       /* aprovação de fase: dois botões que agem na hora; o ajuste se escreve no chat, para o chefe, que entende se é ajuste ou pergunta e repassa à bancada */
       if (kind === "phase") {
         const fOpts = opts.filter((x) => x !== "Pular para a implementação");
-        return '<div class="' + cls + ' is-phase">' + head + directBtnsHtml(fOpts, a.recomendada, "data-fase", id) +
+        return '<div class="' + cls + ' is-phase">' + head + botoesHtml(fOpts, a.recomendada, "data-fase", id) +
           (fOpts.length ? '<span class="gask__hint">Para pedir um ajuste, diga ao chefe o que mudar; ele repassa à bancada.</span>' : "") + "</div>";
       }
       /* parada, conferência, aprovação de plano (INC-27) e fallback genérico (portao, verificacao, tipos futuros — CHEF-21) */
@@ -606,7 +687,7 @@
       if (isDirect) {
         const rec = a.recomendada || (kind === "approval" ? opts[0] : null);
         const mod = kind === "parada" ? " is-parada" : kind === "conferencia" ? " is-check" : kind === "approval" ? " is-approval" : " is-generic";
-        return '<div class="' + cls + " is-phase" + mod + '">' + head + directBtnsHtml(opts, rec, "data-act", id) + "</div>";
+        return '<div class="' + cls + " is-phase" + mod + '">' + head + botoesHtml(opts, rec, "data-act", id, a.explica) + "</div>";
       }
       const hint = a.multipla ? '<span class="gask__hint">Pode escolher mais de uma.</span>' : "";
       const hasInput = opts.length || a.livre || a.anexos;
@@ -635,7 +716,8 @@
         (f.bruto && f.bruto !== f.causa ? '<details class="gfail__raw"><summary>' + ico("chevron-down", 12) + "Detalhes técnicos</summary>" + (tags ? '<div class="gfail__tags">' + tags + "</div>" : "") + "<pre>" + esc(f.bruto) + "</pre></details>" : "") +
         "</div>";
     }
-    const RESOLVER = { "limite-mensal": "Mudar o limite", "sem-modelo": "Escolher o modelo" };   // recusas que se resolvem em Configurações
+    const RESOLVER = { "limite-mensal": ["#/settings/modelos?limite", "Mudar o limite"], "sem-modelo": ["#/settings/modelos", "Escolher o modelo"] };   // recusas que se resolvem em Configurações
+    const ENTENDIDA = { pergunta: "Usei como resposta à pergunta.", plano: "Usei como pedido de mudança no plano." };   // o que você escreveu com um cartão aberto
     /* na mensagem do contrato, quem tem o botão Mudar é o cartão dele */
     const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.recibo, m.contrato && g.ContratoCard ? (m.acoes || []).filter((a) => a && a.acao !== "mudar-contrato") : m.acoes, { semSaldo: semSaldo() }) : "");
     /* só o contrato mais novo da conversa muda, e não enquanto o trabalho dele espera uma resposta sua ou o mês virar */
@@ -648,9 +730,10 @@
       if (m.from === "me") {
         const n = m.ctx ? m.ctx.length : 0;
         let st = "";
-        if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span>" + (RESOLVER[m.codigo] ? '<a href="#/settings/modelos">' + RESOLVER[m.codigo] + "</a>" : "") + '<button type="button" data-retry>Tentar de novo</button></span>';
+        if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span>" + (RESOLVER[m.codigo] ? '<a href="' + RESOLVER[m.codigo][0] + '">' + RESOLVER[m.codigo][1] + "</a>" : "") + '<button type="button" data-retry>Tentar de novo</button></span>';
         else if (m.discarded) st = '<span class="gm__st">' + (aoFechar(m) ? "Não rodou: o app fechou" : "Descartada ao parar") + "</span>";
         else if (filaPos(m)) st = '<span class="gm__st is-fila">' + ico("clock", 14) + "<span>Na fila (" + filaPos(m) + "ª). Roda quando o chefe terminar.</span></span>";
+        else if (ENTENDIDA[m.entendida]) st = '<span class="gm__st">' + ENTENDIDA[m.entendida] + "</span>";
         else if (m.soNesta && m.nivel && g.NivelMenu) st = '<span class="gm__st">Nível ' + esc(g.NivelMenu.nome(m.nivel)) + ", só nesta mensagem</span>";
         const pid = (proj() || {}).id, ims = (m.anexos || []).map((c, i) => {
           const src = (m._thumbs && m._thumbs[i]) || (AD.core && AD.core.boards && pid ? AD.core.boards.toUrl("armes-asset:" + pid + "/" + c) : "");
@@ -663,7 +746,7 @@
         : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
       if (m.streaming && (proj() || {}).modo === "conversa") return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // chat simples: a resposta já sai formatada
       if (m.streaming) return from + '<p class="gm__t gc-live" data-live>' + esc(m.t || "") + "</p>";
-      const permOpen = m.ask && m.ask.kind === "permission" && !m.ask.picked && CE();   // o cartão de permissão já diz quem pede e por quê
+      const permDiz = m.ask && m.ask.kind === "permission" && (m.ask.picked ? pedidoTxt(m.ask.q) !== m.ask.q : CE());   // o cartão de permissão já diz o que foi pedido
       if (m.falha) return from + falhaHtml(m.falha) + reciboDe(m);
       /* o texto que só repete a pergunta do cartão logo abaixo some (fica o resto, como a recomendação) */
       let tx = g.Recibo ? semTextoDoRecibo(m.t, m.recibo) : m.t || "";
@@ -672,7 +755,7 @@
         if (q && tx.trim().startsWith(q)) tx = tx.trim().slice(q.length).trim();
         else if (q) tx = tx.split(/\n{2,}/).filter((par) => par.trim() !== q).join("\n\n").trim();   // especialista: "Produto está conversando com você." e a pergunta num parágrafo dela
       }
-      let h = from + (tx && !permOpen ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(tx) + "</p>" : '<div class="gm__t md">' + mdOf(tx) + "</div>") : "");
+      let h = from + (tx && !permDiz ? (m.system ? '<p class="gm__t gm__t--sys">' + esc(tx) + "</p>" : '<div class="gm__t md">' + mdOf(tx) + "</div>") : "");
       if (m.diagram) {
         const dg = findDiagram(m.diagram);
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
@@ -690,10 +773,11 @@
       if (!el) { el = document.createElement("div"); els.set(m, el); owner.set(el, m); }
       el._sig = sigOf(m);
       el.className = "gm " + (m.from === "me" ? "gm--me" : "gm--ai") + (fresh && st.ready ? " is-new" : "");
-      const LER = ".rc__d, .plc__tudo, .ulc__det", velho = fresh ? null : el.querySelector(LER), aberto = velho && velho.open;
+      const lidos = fresh ? [] : [".rc__d", ".plc__tudo", ".plc__nao", ".ulc__det"].filter((s) => { const d = el.querySelector(s); return d && d.open; });
       el.innerHTML = msgInner(m, false); linkMsg(el, m);
-      if (aberto) { const d = el.querySelector(LER); if (d) d.open = true; }   // o recibo, o plano ou os itens que você estava lendo continuam abertos
+      lidos.forEach((s) => { const d = el.querySelector(s); if (d) d.open = true; });   // o recibo, o plano ou os itens que você estava lendo continuam abertos
       if (m._marcados) el.querySelectorAll("input[data-ferramenta], input[data-especialista]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // redesenhado: o que você desmarcou continua desmarcado, e o recado do plano não some
+      if (m._marcados && m.ask && m.ask.plano && g.PlanoCard) g.PlanoCard.quemFaz(el);
       if (m._recado) { const x = el.querySelector(".plc [data-txt]"); if (x) x.value = m._recado; }
       return el;
     }
@@ -748,34 +832,10 @@
       });
     }
 
-    /* ── atividade entre as mensagens (modo real): o que as ferramentas e os agentes das bancadas fizeram, agrupado pelo horário
-       (cada grupo fica depois da última mensagem anterior a ele). O último grupo, com o projeto trabalhando, fica vivo; os outros
-       recolhem num resumo ("12 ações · 3 arquivos · 41 s") e mostram os arquivos do turno. ── */
+    /* ── atividade entre as mensagens (modo real): o que as ferramentas e os agentes das bancadas fizeram (gruposDe). O último
+       grupo, com o projeto trabalhando, fica vivo; os outros recolhem num resumo ("12 ações · 3 arquivos · 41 s") e mostram os
+       arquivos do turno. ── */
     const acts = new Map();   // chave do grupo (id da mensagem antes dele, ou "^") -> { el, ck, segs, n, done, body }
-    const mts = (m) => m.ts || m._lts || (m._lts = Date.now());
-    const mkey = (m, i) => m.id || "i" + i;
-    function groupsOf(p) {
-      const ev = (p._chat && p._chat.ev) || [], msgs = p.messages, out = new Map(), lastOf = new Map();
-      let mi = 0, key = "^";
-      ev.forEach((e) => {
-        /* aviso do sistema ("Parado.") não abre grupo: a ação que termina logo depois dele é do turno que parou e fica antes do aviso */
-        while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { if (!msgs[mi].system) key = mkey(msgs[mi], mi); mi++; }
-        let gp = out.get(key);
-        if (!gp) out.set(key, (gp = { key, tools: [], items: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
-        gp.t1 = e.ts;
-        if (e.kind === "say") gp.items.push(e);
-        else if (e.kind === "tool") {
-          gp.tools.push(e); gp.items.push(e);
-          if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
-        } else {
-          gp.benches.set(e.bench.id, e.bench); lastOf.set(e.bench.id, key);
-          const bt = gp.btime.get(e.bench.id); if (bt) bt[1] = e.ts; else gp.btime.set(e.bench.id, [e.ts, e.ts]);
-        }
-      });
-      /* o cartão de uma bancada fica só no último grupo em que ela aparece (ela seguiu trabalhando depois da resposta) */
-      out.forEach((gp) => gp.benches.forEach((b, bid) => { if (lastOf.get(bid) !== gp.key) gp.benches.delete(bid); }));
-      return out;
-    }
     /* o que o reconhecedor de entidades conhece do projeto: arquivos (árvore + os que as ações tocaram) e bancadas */
     let ctxMemo = null, ctxKey = "";
     function linkCtx() {
@@ -858,7 +918,7 @@
     function dropAct(v) { v.el.remove(); v.ck.remove(); }
     function actNode(gp, live) {
       const E = CE(); let v = acts.get(gp.key);
-      if (v && v.done && live) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo
+      if (v && v.done && (live || v.n < gp.items.length)) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo. E a ação que abriu um cartão só termina depois dele
       if (!v) {
         const el = document.createElement("div"); el.className = "gm-act ce";
         el.innerHTML = '<div data-trail></div><div data-files></div>';
@@ -1052,24 +1112,6 @@
       nowEl.querySelector("[data-now-blob]").textContent = "";
     }
 
-    /* pergunta do chefe (chat simples) já respondida: o cartão fica depois do texto do chefe no mesmo turno ("preciso de uma
-       decisão" → cartão → resposta), como estava enquanto aberto; e o envio automático "Resposta à pergunta “…”: X" não aparece,
-       porque o cartão já mostra a escolha */
-    function ordemRespondidas(msgs) {
-      const movidas = new Set(), ocultas = new Set(), depois = new Map();
-      msgs.forEach((m, i) => {
-        const a = m.ask;
-        if (!a || !a.picked || a.kind !== "question" || m.bench || a.bench) return;
-        let j = i;
-        /* pergunta de especialista (conversa direta): o que vem depois dela (a entrega, o "Pronto") nasceu da resposta, e o cartão fica onde está */
-        const especialista = !!a.quem || /^ce-/.test(String(a.ref || m.id || ""));   // ce-<id>: cartão de especialista (conversa.ts)
-        if (!especialista) while (j + 1 < msgs.length && msgs[j + 1].from !== "me" && !msgs[j + 1].ask && !msgs[j + 1].streaming) j++;
-        if (j > i) { movidas.add(m); if (!depois.has(j)) depois.set(j, []); depois.get(j).push(m); }
-        const q = String(a.q || "").trim(), resp = q && msgs.slice(j + 1).find((x) => x.from === "me");
-        if (resp && !resp.failed && !naFila(resp) && String(resp.t || "").indexOf("Resposta à pergunta “" + q + "”") === 0) ocultas.add(resp);
-      });
-      return { movidas, ocultas, depois };
-    }
     function render(quiet) {
       if (st.dead) return;
       if (floating && !st.open) { st.dirty = true; return; }
@@ -1080,9 +1122,9 @@
       const lt = liveTyping();
       const keep = new Set();
       if (LIVE()) {
-        const gs = p && CE() ? groupsOf(p) : new Map();
+        const gs = p && CE() ? gruposDe(p._chat && p._chat.ev, msgs) : new Map();
         const viva = (m) => m.streaming && p.modo === "conversa";   // chat simples: a frase ao vivo pode virar narração; as ações seguem abertas até a resposta chegar
-        let li = msgs.length - 1; while (li >= 0 && (msgs[li].system || viva(msgs[li]))) li--;   // o aviso do sistema não abre grupo (groupsOf)
+        let li = msgs.length - 1; while (li >= 0 && (msgs[li].system || viva(msgs[li]))) li--;   // o aviso do sistema não abre grupo (gruposDe)
         const lastKey = li >= 0 ? mkey(msgs[li], li) : "^", busy = !!(p && AD.core.busy(p.id));
         /* fim da conversa, como no Claude Code: o checklist de quem trabalha, o que o chefe faz agora e, por último, a
            pergunta aberta (ela tem prioridade). Respondida, a pergunta volta ao lugar dela e sobe com a conversa */
@@ -1146,7 +1188,7 @@
       else if (n) { lvl = n.level === "err" ? "err" : "warn"; txt = n.text; if (/chave|saldo/i.test(txt)) act = '<a href="#/settings">Abrir configurações</a>'; }
       else if (st.ajustePlano) { lvl = "info"; txt = "Escreva no chat o que ajustar no plano…"; }
       else if (st.flash) { lvl = "info"; txt = st.flash; }
-      else if (semSaldo() && g.UsoMes) { lvl = "warn"; txt = g.UsoMes.aviso(AD.usoMes); act = '<a href="#/settings/modelos">Mudar o limite</a>'; }
+      else if (semSaldo() && g.UsoMes) { lvl = "warn"; txt = g.UsoMes.aviso(AD.usoMes); act = '<a href="#/settings/modelos?limite">Mudar o limite</a>'; }
       else if (h && h.semChave === true) { lvl = "info"; txt = "Sem a chave do OpenRouter, a IA não responde."; act = '<a href="#/settings">Adicionar chave</a>'; }
       const key = lvl + "|" + txt + "|" + act;
       if (key === noteKey) return; noteKey = key;
@@ -1174,6 +1216,7 @@
         if (lv) { lv.textContent = d.msg.t; if (st.stick) toEnd(); return; }
       }
       if (d.kind === "new" && d.msg && d.msg.from === "me") { st.err = null; st.ajustePlano = false; }
+      if (d.kind === "new" && d.msg && d.msg.ask) st.sobre = false;   // cartão novo: é ele que você precisa ver
       if (d.msg && d.msg.ask && d.msg.ask.kind === "approval" && d.msg.ask.picked && d.msg.ask.picked !== "Pedir ajuste") st.ajustePlano = false;
       render(); head(); fit(); syncAsks(); moodLive(); paintNote();
       if (!st.stick || hidden()) return;
@@ -1243,10 +1286,25 @@
     form.addEventListener("dragleave", (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove("is-drop"); });
     form.addEventListener("drop", (e) => { form.classList.remove("is-drop"); if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); colar(e.dataTransfer.files); } });
     /* rolagem: instantânea (smooth brigaria com a escrita a cada 22 ms); só acompanha se o usuário está no fim */
-    const toEnd = () => { log.scrollTop = log.scrollHeight; };
+    /* o fim da conversa. Você escreveu com um cartão aberto (st.sobre): ele continua embaixo de tudo, e o que interessa é o que vem logo
+       acima dele. Rolar até o cartão volta ao fim de sempre */
+    function fimDe() {
+      const max = log.scrollHeight - log.clientHeight, p = st.sobre && proj(), m = p && p.messages.find((x) => x.ask && !x.ask.picked), el = m && els.get(m);
+      if (!el || !el.isConnected) { st.sobre = false; return max; }
+      return Math.max(0, Math.min(max, log.scrollTop + el.getBoundingClientRect().top - log.getBoundingClientRect().bottom + SOBRE_PX));
+    }
+    const toEnd = () => { log.scrollTop = fimDe(); };
     const hidden = () => floating && !st.open;
-    log.addEventListener("scroll", () => { st.stick = log.scrollHeight - log.scrollTop - log.clientHeight < STICK_PX; }, { passive: true });
-    const ro = g.ResizeObserver ? new ResizeObserver(() => { if (st.stick && !hidden()) toEnd(); }) : null; if (ro) ro.observe(log);
+    log.addEventListener("scroll", () => {
+      if (ro && log.clientWidth !== larg) return;   // a largura mudou e o navegador ajustou a rolagem: não foi você que saiu do fim
+      if (st.sobre && log.scrollTop > fimDe() + STICK_PX) st.sobre = false;
+      st.stick = fimDe() - log.scrollTop < STICK_PX;
+    }, { passive: true });
+    let larg = 0;
+    const ro = g.ResizeObserver ? new ResizeObserver(() => {
+      if (log.clientWidth !== larg) { larg = log.clientWidth; fit(); }   // outra largura, outra quebra de linha: a caixa de texto muda de altura
+      if (st.stick && !hidden()) toEnd();
+    }) : null; if (ro) ro.observe(log);
     /* imagens anexadas a um cartão (descoberta em fases): enviadas na hora para referencias/, os caminhos vão em anexos */
     const ANEXO_MAX = 8 * 1024 * 1024, ANEXOS_MAX = 6, anexosEl = new WeakMap();
     const anexosDe = (card) => { let a = anexosEl.get(card); if (!a) { a = { caminhos: [], subindo: 0 }; anexosEl.set(card, a); } return a; };
@@ -1344,7 +1402,7 @@
       if (LIVE()) {   // modo real: POST /messages; a mensagem aparece na hora e a resposta chega pelo SSE (com o núcleo ocupado, ela entra na fila)
         const sel = st.selection.map((x) => x.title).filter(Boolean);
         const body = sel.length ? text + "\n\n(Contexto do quadro: " + sel.join(", ") + ")" : text;
-        input.value = ""; c.draft = ""; st.stick = true; fecharArroba();
+        input.value = ""; c.draft = ""; st.stick = st.sobre = true; fecharArroba();
         if (st.ajustePlano) { st.ajustePlano = false; syncPlaceholder(); paintNote(); }
         const nv = escolhaNivel(p);   // com níveis, o modelo é decidido em Configurações, e não por mensagem
         AD.core.send(p.id, body, nv ? null : tierNow(), ax.map((a) => a.caminho), escolhaModelo(), nv).catch(() => {});
@@ -1467,7 +1525,7 @@
       }
       if ((x = t.closest("[data-stop]")) && LIVE()) {
         if (!p) return; x.disabled = true;
-        AD.core.stop(p.id).then((r) => { x.disabled = false; st.ajustePlano = false; syncPlaceholder(); liveErr(null); say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
+        AD.core.stop(p.id).then((r) => { x.disabled = false; st.ajustePlano = false; syncPlaceholder(); liveErr(null); if (p.modo !== "conversa") say("Parei o que estava rodando" + (r && r.discarded ? " e descartei " + plural(r.discarded, "mensagem da fila", "mensagens da fila") : "") + "."); head(); input.focus({ preventScroll: true }); },
           (err) => { x.disabled = false; liveErr(err.message || "Não consegui parar."); });
         return;
       }
@@ -1590,6 +1648,7 @@
       if (!e.target.matches || !e.target.matches("input[data-especialista]")) return;
       const card = e.target.closest(".gask"), m = msgOf(card);
       if (m) m._marcados = g.PlanoCard.marcados(card);
+      g.PlanoCard.quemFaz(card);   // quem saiu deixa a parte dele com o Chefe, e o plano diz isso na hora
     });
     root.addEventListener("change", (e) => { const t = e.target; if (t.matches && t.matches("[data-att]") && t.files && t.files.length) { anexar(t.closest(".gask"), t.files); t.value = ""; } });
     root.addEventListener("input", (e) => {
@@ -1705,5 +1764,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml };
+  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe };
 })(window);

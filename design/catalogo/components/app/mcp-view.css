@@ -61,4 +61,7 @@
 .mcpc__n { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) 6px; }
 .mcpc__n code { font-weight: 500; }
 .mcpc__d { font-size: var(--fs-12); color: var(--ink-2); white-space: pre-line; }
+.mcpc__det dl { display: grid; gap: var(--s-2); padding: 0 var(--s-4) var(--s-3); font-size: var(--fs-12); color: var(--ink-2); }
+.mcpc__det dd { white-space: pre-line; }
+.mcpc__l + .mcpc__det { margin-top: var(--s-2); }
 @media (prefers-reduced-motion: reduce) { .mcpv .mcpv__btn, .mcpv__mais summary svg { transition: none; } }

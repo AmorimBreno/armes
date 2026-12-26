@@ -1,5 +1,5 @@
 /* Armes · cartão do plano do Máximo (plano-card.js). Só tokens de shared/tokens.css; a caixa, os botões, os avisos e o campo de texto são
-   os do cartão de pergunta (.gask, global-chat.css). Nada aqui rola por dentro: todos os especialistas ficam à vista. */
+   os do cartão de pergunta (.gask, global-chat.css). Nada aqui rola por dentro. */
 .plc { font-size: var(--fs-14); line-height: 1.5; gap: var(--s-4); overflow-wrap: anywhere; }
 .plc :is(p, h4, h5, ul, ol, dl, dd) { margin: 0; max-width: none; }
 .plc :is(ul, ol) { list-style: none; padding: 0; }
@@ -39,6 +39,7 @@
 .plc__det dt { color: var(--ink-3); }
 .plc__parte code { font-size: var(--fs-12); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .plc__tudo > .plc__bl { margin-top: var(--s-4); }
+.plc__nao > .plc__eq { margin-top: var(--s-2); }
 
 /* crítica e prontos */
 .plc .plc__achados, .plc .plc__prontos { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--surface); }

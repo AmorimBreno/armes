@@ -57,13 +57,17 @@
 .gask__q { font-weight: 500; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .gask__opts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .gask__opts button { height: 36px; max-width: 100%; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+/* cartão que explica cada escolha: uma embaixo da outra, com a linha do que ela faz */
+.gask__opts--diz { flex-direction: column; gap: var(--s-3); }
+.gask__esc { display: grid; justify-items: start; gap: var(--s-1); max-width: 100%; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
+.gask__esc button { font-size: var(--fs-14); color: var(--ink); }
 .gask__opts button:hover, .gask__opts button[aria-pressed="true"] { background: var(--ink); color: var(--ink-inverse); }
 .gchat .gask__ok { align-self: flex-start; height: 36px; padding: 0 var(--s-5); border-radius: var(--r-chip); background: var(--ink); color: var(--ink-inverse); font-weight: 500; transition: opacity var(--dur-2) var(--ease-out); }
 .gchat .gask__ok:disabled { opacity: .4; cursor: not-allowed; }
 .gm__done { color: var(--ink-2); overflow-wrap: anywhere; }
 .gm__done strong { color: var(--ink); font-weight: 600; }
 /* descoberta em fases: opção recomendada, várias opções, resposta livre, resumo da fase e parecer do verificador */
-.gask__opts button.is-rec { display: inline-flex; align-items: center; gap: var(--s-2); box-shadow: var(--e1), inset 0 0 0 1.5px var(--ink); }
+.gask__opts button.is-rec { display: inline-flex; align-items: center; gap: var(--s-2); }
 .gask__rec { flex: none; font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); }
 /* opção recomendada longa: o texto encolhe com reticências e o selo "recomendada" fica inteiro (o título tem o texto todo) */
 .gask__ot { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

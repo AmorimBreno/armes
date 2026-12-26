@@ -14,7 +14,7 @@ interface Tela {
 const window = {} as Tela;
 for (const f of ["plano-card", "ultracode-card"]) runInNewContext(readFileSync(`design/catalogo/components/app/${f}.js`, "utf8"), { window });
 const { PlanoCard, UltracodeCard } = window;
-const texto = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const texto = (h: string) => h.replace(/<span data-autor[^>]*>([^<]*)<\/span>/g, "$1").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const botoes = (h: string) => [...h.matchAll(/data-act="([^"]*)"/g)].map((m) => m[1]);
 const caixas = (h: string) => [...h.matchAll(/data-especialista value="([^"]*)"( checked)?/g)].map((m) => ({ id: m[1]!, on: !!m[2] }));
 const XSS = `"><img src=x onerror=alert(1)><script>x</script>'`;
@@ -35,10 +35,11 @@ test("plano: os 27 especialistas aparecem com o motivo, e só os que servem vêm
   for (let i = 0; i < 27; i++) assert.match(t, new RegExp(`Especialista ${i} .*?[Mm]otivo ${i}\\b`));
   assert.equal(caixas(h).length, 27);
   assert.deepEqual(caixas(h).filter((c) => c.on).map((c) => c.id), ["e0", "e1", "e2", "e3", "e4", "e5"]);
-  assert.match(t, /O Chefe indica \(6\).*O Chefe acha que não precisa \(21\)/);
-  /* ninguém fica atrás de um clique, nem numa caixa que rola por dentro */
-  const quem = h.slice(h.indexOf("Quem trabalha"));
-  assert.doesNotMatch(quem, /<details/);
+  /* quem não precisa fica atrás de um clique só, e ainda pode ser marcado; nada numa caixa que rola por dentro */
+  const [antes, nao] = h.slice(h.indexOf("Quem trabalha")).split('<details class="plc__det plc__nao">');
+  assert.equal(caixas(antes!).length, 6);
+  assert.match(texto(nao!), /^21 que o Chefe acha que não precisa Especialista 6 /);
+  assert.equal(caixas(nao!).length, 21);
   assert.doesNotMatch(readFileSync("design/catalogo/components/app/plano-card.css", "utf8"), /max-height|overflow(-y)?:\s*(auto|scroll)/);
 });
 

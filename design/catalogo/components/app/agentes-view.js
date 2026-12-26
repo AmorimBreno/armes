@@ -3,7 +3,7 @@
    pedido, entrega, ações, conferências que dispararam, nível, modelo, esforço, tempo, cache e custo. Em cima, os servidores MCP do
    projeto (mcp-view.js), com pedir e desligar: pedir só abre o cartão no chat.
    Requer: harness/harness.js (Hz), app-data.js (AppData), chat-elements.js (ChatEls). Dados: GET /api/projects/:id/delegacoes e /mcp.
-   API: AgentesView.mount(el, { projectId }) -> { refresh(), destroy() }; AgentesView.acaoHtml e metaDoNo, para os testes. Só pergunta ao núcleo com a aba à vista. */
+   API: AgentesView.mount(el, { projectId }) -> { refresh(), destroy() }; AgentesView.acaoHtml, metaDoNo, situacao e tituloDe, para os testes. Só pergunta ao núcleo com a aba à vista. */
 (function (g) {
   "use strict";
   const { ico, esc, pill } = g.Hz;
@@ -13,6 +13,14 @@
   const ESPERA = 700;      // junta os eventos de um turno numa leitura só
 
   const ESTADO = { rodando: ["running", "Trabalhando"], ok: ["done", "Concluído"], parcial: ["waiting", "Parcial"], falhou: ["error", "Falhou"], parado: ["paused", "Parado"] };
+  /* a mensagem mostra o que o recibo diz do trabalho, e não como terminou a última chamada do chefe */
+  const TRABALHO = { rodando: ESTADO.rodando, concluido: ESTADO.ok, nao_concluido: ["error", "Não concluído"], parado: ESTADO.parado, esperando_resposta: ["waiting", "Esperando você"], esperando_plano: ["waiting", "Esperando você"], esperando_limite: ["waiting", "Esperando o limite do mês"] };
+  /* [tom, rótulo] de um agente ou de uma mensagem. continuou: o mesmo trabalho seguiu numa mensagem mais nova */
+  function situacao(no, esperando) {
+    if (no.continuou) return ["paused", "Continuou"];
+    if (no.estado === "rodando" && esperando) return ["waiting", "Esperando você"];
+    return TRABALHO[no.trabalho] || ESTADO[no.estado] || ESTADO.parado;
+  }
   const VERBO = { read_file: "leu", write_file: "gravou", edit_file: "editou", list_dir: "olhou a pasta", bash: "rodou", delegar: "chamou", perguntar: "perguntou", tarefas: "atualizou a lista de tarefas", usar_skill: "carregou o guia", entregar: "entregou",
     grep: "procurou", glob: "procurou arquivos", processo: "olhou o comando em segundo plano", capturar_tela: "capturou a tela", analisar_imagem: "mediu a imagem", analisar_site: "analisou o site",
     web_buscar: "pesquisou na web", web_ler: "leu a página", pedir_mcp: "pediu para ligar um servidor", contrato: "registrou o contrato", responder_revisao: "respondeu à revisão", relatar_revisao: "entregou a revisão",
@@ -45,6 +53,8 @@
     return [no.nivel && !no.pai ? "Nível " + (g.NivelMenu ? g.NivelMenu.nome(no.nivel) : no.nivel) : "", no.reserva ? nomeModelo(no.reserva) + " (reserva)" : no.modelo ? nomeModelo(no.modelo) : "", no.esforco ? "esforço " + (ESFORCO[no.esforco] || no.esforco) : "", plural(no.turnos || 0, "turno", "turnos"),
       lidos || no.output ? mil(lidos) + " lidos" + (no.cacheRead == null ? "" : " (" + mil(no.cacheRead) + " do cache)") + ", " + mil(no.output) + " escritos" : "", dur((no.fim || Date.now()) - no.inicio), usd(no.custoUsd)].filter(Boolean);
   }
+  /* o pedido da pessoa. Sem o título do núcleo (registro antigo), sai o que o app escreveu antes dele: "[Armes, continuar] ... Pedido do usuário: X" */
+  const tituloDe = (raiz) => String(raiz.titulo || (raiz.pedido && (raiz.pedido.texto || raiz.pedido.tarefa)) || "Mensagem").replace(/^\[Armes, [^\]]*\][^]*?Pedido do usuário:\s+/, "").replace(/\s+/g, " ").trim();
   const lista = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
   const soma = (no) => (no.custoUsd || 0) + lista(no.filhos).reduce((s, f) => s + soma(f), 0);
 
@@ -67,7 +77,7 @@
       const filhos = lista(no.filhos).filter((x) => x.estado === "rodando");
       return filhos.length > 0 && filhos.every(espera);
     };
-    const estado = (no) => { const e = no.estado === "rodando" && espera(no) ? ["waiting", "Esperando você"] : ESTADO[no.estado] || ESTADO.parado; return pill(e[0], e[1]); };
+    const estado = (no) => pill(...situacao(no, no.estado === "rodando" && espera(no)));
 
     /* parte que abre e fecha; o que está dentro só é escrito quando aberto (uma conversa longa tem milhares de ações) */
     function dobra(chave, titulo, corpo, cls) {
@@ -86,7 +96,8 @@
     function entregaHtml(no) {
       const e = no.entrega; if (!e) return "";
       const texto = e.resumo || e.resposta || (e.erro ? "Erro: " + e.erro : "");
-      const ev = (x) => `<code>${esc(clip(String(x.comando || ""), 200))}</code>${x.resultado ? " " + esc(clip(String(x.resultado), 200)) : ""}`;
+      /* prova é um comando e o que ele disse, ou um trecho de arquivo e o que ele mostra */
+      const ev = (x) => { const diz = x.resultado || x.mostra; return `<code>${esc(clip(String(x.comando || [x.arquivo, x.linhas].filter(Boolean).join(":")), 200))}</code>${diz ? " " + esc(clip(String(diz), 200)) : ""}`; };
       return (texto ? `<p class="av-tx av-tx--main">${esc(clip(texto, 1200))}</p>` : "") +
         itens("Arquivos gravados", lista(e.arquivos).map((a) => `<button type="button" class="av-file" data-file="${esc(a)}">${esc(a)}</button>`)) +
         itens("Provas conferidas", lista(e.evidenciasValidas).map(ev)) +
@@ -107,9 +118,9 @@
         (filhos.length ? `<ul class="av-kids">${filhos.map(noHtml).join("")}</ul>` : "") + "</li>";
     }
     function msgHtml(raiz) {
-      const texto = String((raiz.pedido && (raiz.pedido.texto || raiz.pedido.tarefa)) || "Mensagem").replace(/\s+/g, " ").trim();
-      const n = lista(raiz.filhos).length, on = abertos.has(raiz.id);
-      return `<li class="av-msg${on ? " is-open" : ""}"><button type="button" class="av-msg__b" data-av="${esc(raiz.id)}" aria-expanded="${on}"><span class="av-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="av-msg__t"><span class="av-msg__q" title="${esc(clip(texto, 400))}">${esc(clip(texto, 160))}</span><span class="av-meta"><span>${hora(raiz.inicio)}</span><span>${n ? plural(n, "especialista", "especialistas") : "só o chefe"}</span><span>${usd(soma(raiz))}</span></span></span>${raiz.estado === "ok" ? "" : estado(raiz)}</button>${on ? `<ul class="av-tree">${noHtml(raiz)}</ul>` : ""}</li>`;
+      const texto = tituloDe(raiz);
+      const n = lista(raiz.filhos).length, on = abertos.has(raiz.id), pronto = situacao(raiz, false)[0] === "done";
+      return `<li class="av-msg${on ? " is-open" : ""}"><button type="button" class="av-msg__b" data-av="${esc(raiz.id)}" aria-expanded="${on}"><span class="av-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="av-msg__t"><span class="av-msg__q" title="${esc(clip(texto, 400))}">${esc(clip(texto, 160))}</span><span class="av-meta"><span>${hora(raiz.inicio)}</span><span>${n ? plural(n, "especialista", "especialistas") : "só o chefe"}</span><span>${usd(soma(raiz))}</span></span></span>${pronto ? "" : estado(raiz)}</button>${on ? `<ul class="av-tree">${noHtml(raiz)}</ul>` : ""}</li>`;
     }
 
     function draw() {
@@ -192,5 +203,5 @@
     return { refresh: ler, destroy() { if (dead) return; dead = true; clearTimeout(timer); offs.concat(offMcp, offMsg).forEach((f) => f && f()); } };
   }
 
-  g.AgentesView = { mount, acaoHtml, metaDoNo };
+  g.AgentesView = { mount, acaoHtml, metaDoNo, situacao, tituloDe };
 })(window);

@@ -12,7 +12,7 @@
   const usd = (v) => "US$ " + (v > 0 && v < 0.01 ? v.toFixed(4) : (+v || 0).toFixed(2)).replace(".", ",");
   const tempo = (ms) => { const s = Math.round((+ms || 0) / 1000); return s >= 60 ? Math.round(s / 60) + " min" : s + " s"; };
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  const ESTADO = { concluido: ["ok", "check", "Concluído"], nao_concluido: ["erro", "warning", "Não concluído"], parado: ["neutro", "pause", "Parado"] };
+  const ESTADO = { concluido: ["ok", "check", "Concluído"], nao_concluido: ["erro", "warning", "Não concluído"], parado: ["neutro", "pause", "Parado"] }, EM_PARTE = ["neutro", "info", "Concluído em parte"];
   /* grupo de cada situação: [grupo da contagem, ícone]. Uma situação que esta tela não conhece conta como não conferida */
   const SIT = {
     "conferido por comando": ["ok", "check"], "conferido na tela": ["ok", "check"], "revisado": ["ok", "check"],
@@ -25,7 +25,7 @@
   function linha(r) {
     const itens = lista(r.itens), n = {}; itens.forEach((i) => { const k = sitDe(i)[0]; n[k] = (n[k] || 0) + 1; });
     const partes = CONTA.filter((c) => n[c[0]]).map((c) => c[1] + ": " + n[c[0]] + ".");
-    if (!itens.length) partes.push(r.arquivos ? "Nada foi conferido." : "Nenhum arquivo mudou.");
+    if (!itens.length) partes.push(r.semItens || (r.arquivos ? "Nada foi conferido." : "Nenhum arquivo mudou."));
     return partes.join(" ") + " " + usd(r.custoUsd) + (r.simulado ? " (simulado)" : "");
   }
   function itemHtml(i) {
@@ -37,7 +37,7 @@
     return "<li><b>" + esc(a.nome || a.agente) + "</b><span>" + esc(modelo) + "</span><span>" + plural(+a.turnos || 0, "turno", "turnos") + '</span><span class="num">' + usd(a.custoUsd) + "</span></li>";
   }
   function reciboHtml(r) {
-    const e = ESTADO[r.estado] || ESTADO.parado, itens = lista(r.itens), ag = lista(r.agentes), nivel = g.NivelMenu ? g.NivelMenu.nome(r.nivel) : "";
+    const e = r.estado === "concluido" && r.emParte ? EM_PARTE : ESTADO[r.estado] || ESTADO.parado, itens = lista(r.itens), ag = lista(r.agentes), nivel = g.NivelMenu ? g.NivelMenu.nome(r.nivel) : "";
     const pe = [nivel && "Nível " + nivel, tempo(r.tempoAtivoMs) + " de trabalho", r.arquivos ? plural(r.arquivos, "arquivo mudado", "arquivos mudados") : "nenhum arquivo mudado", r.simulado && "valores simulados"].filter(Boolean);
     return '<details class="rc__d"><summary><span class="rc__e" data-g="' + e[0] + '">' + ico(e[1], 14) + e[2] + '</span><span class="rc__l">' + esc(linha(r)).replace(/US\$ /g, () => "US$\u00a0") + '</span><span class="rc__v">' + ico("chevron-down", 14) + "</span></summary>" +
       '<div class="rc__b">' + (itens.length ? '<ul class="rc__i">' + itens.map(itemHtml).join("") + "</ul>" : "") +
@@ -47,8 +47,8 @@
   }
   function acoesHtml(acoes, semSaldo) {
     return '<div class="rc__a" role="group" aria-label="O que fazer com este trabalho">' +
-      acoes.map((a) => '<button type="button" data-tr-acao="' + esc(a.acao) + '"' + (a.precisaDeSaldo ? " data-saldo" + (semSaldo ? " disabled" : "") : "") + ">" + esc(a.rotulo) + "</button>").join("") + "</div>" +
-      (acoes.some((a) => a.precisaDeSaldo) ? '<p class="rc__sem" data-sem-saldo' + (semSaldo ? "" : " hidden") + '>O limite do mês acabou. <a href="#/settings/modelos">Mudar o limite</a></p>' : "");
+      acoes.map((a) => '<button type="button" data-tr-acao="' + esc(a.acao) + '"' + (a.precisaDeSaldo ? " data-saldo" + (semSaldo ? " disabled" : "") : "") + (a.explica ? ' title="' + esc(a.explica) + '"' : "") + ">" + esc(a.rotulo) + "</button>").join("") + "</div>" +
+      (acoes.some((a) => a.precisaDeSaldo) ? '<p class="rc__sem" data-sem-saldo' + (semSaldo ? "" : " hidden") + '>O limite do mês não cobre mais um passo. <a href="#/settings/modelos?limite">Mudar o limite</a></p>' : "");
   }
   function html(recibo, acoes, o) {
     const bs = lista(acoes).filter((a) => a && a.acao && a.rotulo);

@@ -15,7 +15,7 @@
 
   const TABS = [["modelos", "Modelos", "sparkle"], ["skills", "Skills", "list"], ["ferramentas", "Ferramentas", "code"], ["tecnicas", "Técnicas", "bench"], ["bancadas", "Bancadas", "layout"]];
   const NIVEL = { heavy: ["Pesado", "planejar, arquitetar"], medium: ["Médio", "orquestrar, implementar, revisar"], light: ["Leve", "código mecânico, pesquisa"] };
-  const PAPEL = { planejador: "Planejador", implementador: "Implementador", verificador: "Verificador", pesquisador: "Pesquisador", revisor: "Revisor", orquestrador: "Orquestrador do chat" };
+  const PAPEL = { planejador: "Planejador", implementador: "Implementador", verificador: "Verificador", pesquisador: "Pesquisador", revisor: "Revisor", orquestrador: "Orquestrador" };
   const MODO = { default: "Padrão", acceptEdits: "Aceitar edições", plan: "Planejar", autonomous: "Autônomo" };
   const ACAO = { allow: "livre", ask: "pede aprovação", deny: "bloqueada" };
   const TIPO = { skill: "Skill", "tool-perfil": "Ferramentas", "perfil-agente": "Perfil de agente", verificador: "Verificador", fluxo: "Fluxo", comando: "Comando", mcp: "MCP" };
@@ -105,12 +105,12 @@
     const { ro = "", niveis = false } = o || {}, val = (v) => (v == null ? "" : String(v).replace(".", niveis ? "," : "."));
     const campo = (nome, k, rotulo, v, vazio, dica) => `<label class="sv-field"><span class="sv-field__l">${rotulo}${dica ? ` <small>${dica}</small>` : ""}</span><input class="field mono" type="text" inputmode="decimal" autocomplete="off" name="${nome}" data-k="${k}" value="${esc(val(v))}" placeholder="${esc(vazio)}"${ro}></label>`;
     const padrao = val(L.execucaoPadrao);
-    return `<section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Teto de gasto</h2><p class="sub">${niveis
-      ? `O limite do mês vale para tudo: quando ele acaba, nada novo começa até o mês virar ou você aumentar o valor. Os outros dois são opcionais, e vazio quer dizer sem teto. O de execução só vale nas bancadas; sem ele, usa ${money(L.execucaoPadrao)}.`
-      : `Vazio = sem teto. Atingido o teto do projeto, nada novo começa nele (o que já rodou fica guardado). O teto por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.`}</p>${niveis ? '<div data-uso></div>' : ""}
-          <form class="sv-lim" data-form="limites" novalidate>${niveis ? campo("mensalUsd", "lim-m", "Limite do mês (US$)", L.mensalUsd, "30", "de 1 a 10.000") : ""}${campo("projetoUsd", "lim-p", "Por projeto (US$)", L.projetoUsd, "sem teto")}
+    return `<section class="sec" aria-labelledby="sv-h-lim"><h2 id="sv-h-lim">Limite de gasto</h2><p class="sub">${niveis
+      ? `O limite do mês vale para tudo: quando ele acaba, nada novo começa até o mês virar ou você aumentar o valor. Os outros dois são opcionais, e vazio quer dizer sem limite. O de execução só vale nas bancadas; sem ele, usa ${money(L.execucaoPadrao)}.`
+      : `Vazio = sem limite. Atingido o limite do projeto, nada novo começa nele (o que já rodou fica guardado). O limite por execução para o trabalho no meio; sem ele, vale o padrão de ${money(L.execucaoPadrao)}.`}</p>${niveis ? '<div data-uso></div>' : ""}
+          <form class="sv-lim" data-form="limites" novalidate>${niveis ? campo("mensalUsd", "lim-m", "Limite do mês (US$)", L.mensalUsd, "30", "de 1 a 10.000") : ""}${campo("projetoUsd", "lim-p", "Por projeto (US$)", L.projetoUsd, "sem limite")}
             ${campo("execucaoUsd", "lim-e", niveis ? "Por execução das bancadas (US$)" : "Por execução (US$)", L.execucaoUsd, padrao)}
-            <div class="acts"><button type="submit" class="is-primary" data-k="lim-s"${ro}>Salvar tetos</button></div></form><p class="sv-err" id="sv-lim-err" role="alert" hidden></p></section>`;
+            <div class="acts"><button type="submit" class="is-primary" data-k="lim-s"${ro}>Salvar limites</button></div></form><p class="sv-err" id="sv-lim-err" role="alert" hidden></p></section>`;
   }
 
   function mount(el, opts) {
@@ -120,7 +120,7 @@
     let tab = TABS.some((t) => t[0] === (opts && opts.tab)) ? opts.tab : "modelos";
     let data = null, dead = false;
     let licoes = null, stocktake = null;
-    const open = { where: null, rm: null, met: null };   // editor aberto (skill), confirmação de remoção, métricas abertas
+    const open = { where: null, rm: null, met: null, banc: false };   // editor aberto (skill), confirmação de remoção, métricas abertas, modelos das bancadas
     const metCache = {};
     const comNiveis = () => !!(live && AD.core.temNiveis && AD.core.temNiveis() && data && data.limites && data.limites.mensalUsd !== undefined);
     const pintarUso = () => { const u = el.querySelector("[data-uso]"); if (u) u.innerHTML = g.UsoMes ? g.UsoMes.html(AD.usoMes) : ""; };
@@ -134,10 +134,17 @@
       try { data = await call("GET", "/api/settings"); }
       catch (e) { if (dead) return; el.innerHTML = `<div class="sv-body"><div class="sec"><p class="sv-err" role="alert">${ico("warning", 16)}<span>${esc(e.message || "Não consegui ler a configuração do núcleo.")}</span></p><div class="acts"><button type="button" data-act="retry">Tentar de novo</button></div></div></div>`; return; }
       if (!dead) {
-        paint();
+        paint(); irAoLimite();
         if (tab === "tecnicas" && live) loadTecnicasExtras();
       }
     }
+    /* "Mudar o limite", de qualquer tela (#/settings/modelos?limite), cai no campo do limite do mês, pronto para escrever */
+    function irAoLimite() {
+      const f = /\?limite$/.test(location.hash) && el.querySelector('[data-k="lim-m"], [data-k="lim-p"]'); if (!f) return;
+      history.replaceState(null, "", location.hash.replace(/\?limite$/, ""));   // o mesmo link funciona de novo
+      f.scrollIntoView({ block: "center" }); f.focus({ preventScroll: true }); f.select();
+    }
+    g.addEventListener("hashchange", irAoLimite);
     async function loadTecnicasExtras() {
       if (!live || dead) return;
       try {
@@ -171,16 +178,20 @@
           <small class="sv-price">${esc(nomeModelo(cat, n.atual))} · ${esc(price(cur))} por 1M tokens</small></label>`;
       }).join("");
       const papeis = Object.keys(PAPEL).filter((p) => M.papeis[p]).map((p) => {
-        const x = M.papeis[p], seg = x.nivel ? `Segue o nível ${NIVEL[x.nivel][0].toLowerCase()}` : "Segue o nível de cada pedido";
+        const x = M.papeis[p], seg = x.nivel ? `Segue o peso ${NIVEL[x.nivel][0].toLowerCase()}` : "Segue o peso de cada pedido";
         const cur = cat.find((m) => m.id === x.atual);
-        return `<label class="sv-field"><span class="sv-field__l">${PAPEL[p]}${x.nivel ? ` <small>nível ${NIVEL[x.nivel][0].toLowerCase()}</small>` : ""}</span>
+        return `<label class="sv-field"><span class="sv-field__l">${PAPEL[p]}${x.nivel ? ` <small>peso ${NIVEL[x.nivel][0].toLowerCase()}</small>` : ""}</span>
           <select class="field" data-k="papel-${p}" data-papel="${p}"${ro}>${modelOpts(cat, x.escolhido, `<option value=""${x.escolhido ? "" : " selected"}>${esc(seg)}</option>`)}</select>
-          <small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Conforme o nível de cada pedido"}</small></label>`;
+          <small class="sv-price">${cur ? `${esc(cur.nome)} · ${esc(price(cur))} por 1M tokens` : "Conforme o peso de cada pedido"}</small></label>`;
       }).join("");
-      return `${comNiveis() ? chefeHtml(M, ro) + segundoRevisorHtml(M, ro) : ""}<section class="sec" aria-labelledby="sv-h-niv"><h2 id="sv-h-niv">Modelo por nível</h2><p class="sub">Cada agente trabalha num nível (pesado, médio ou leve). Escolha o modelo de cada nível. Preço em US$ por 1 milhão de tokens, entrada / saída (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><div class="sv-grid">${niveis}</div></section>
-        <section class="sec" aria-labelledby="sv-h-pap"><h2 id="sv-h-pap">Modelo por papel</h2><p class="sub">Um papel pode usar um modelo diferente do nível dele: vale nas bancadas e, no chat do projeto, para o planejador, o implementador e o orquestrador.</p><div class="sv-grid">${papeis}</div></section>
-        ${limitesHtml(L, { ro, niveis: comNiveis() })}
-        <section class="sec" aria-labelledby="sv-h-cat"><h2 id="sv-h-cat">Catálogo</h2><table class="tbl"><thead><tr><th scope="col">Modelo</th><th scope="col">Nível sugerido</th><th scope="col" class="num">Entrada</th><th scope="col" class="num">Saída</th></tr></thead><tbody>${cat.map((m) => `<tr><td>${esc(m.nome)}<br><small class="mono sv-mute">${esc(m.id)}</small></td><td>${NIVEL[m.nivelSugerido][0]}</td><td class="num">${money(m.entrada)}</td><td class="num">${money(m.saida)}</td></tr>`).join("")}</tbody></table></section>`;
+      const novo = comNiveis(), limites = limitesHtml(L, { ro, niveis: novo });
+      const peso = ["sv-h-niv", "Modelo por peso", "Cada agente tem um peso: pesado, médio ou leve. Escolha o modelo de cada um.", niveis], papel = ["sv-h-pap", "Modelo por papel", "Um papel pode usar um modelo diferente do peso dele.", papeis];
+      const secao = (s) => `<section class="sec" aria-labelledby="${s[0]}"><h2 id="${s[0]}">${s[1]}</h2><p class="sub">${s[2]}</p><div class="sv-grid">${s[3]}</div></section>`;
+      const grupo = (s) => `<div class="sv-banc__g" role="group" aria-labelledby="${s[0]}"><h3 id="${s[0]}">${s[1]}</h3><p class="sub">${s[2]}</p><div class="sv-grid">${s[3]}</div></div>`;
+      const catalogo = `<section class="sec" aria-labelledby="sv-h-cat"><h2 id="sv-h-cat">Preço dos modelos</h2><p class="sub">Em US$ por 1 milhão de tokens (tabela de ${esc(M.asOf || "")}, provedor ${esc(M.provedor || "")}).</p><table class="tbl"><thead><tr><th scope="col">Modelo</th>${novo ? "" : '<th scope="col">Peso sugerido</th>'}<th scope="col" class="num">Entrada</th><th scope="col" class="num">Saída</th></tr></thead><tbody>${cat.map((m) => `<tr><td>${esc(m.nome)}<br><small class="mono sv-mute">${esc(m.id)}</small></td>${novo ? "" : `<td>${NIVEL[m.nivelSugerido][0]}</td>`}<td class="num">${money(m.entrada)}</td><td class="num">${money(m.saida)}</td></tr>`).join("")}</tbody></table></section>`;
+      if (!novo) return secao(peso) + secao(papel) + limites + catalogo;
+      /* no chat simples quem manda é o Modelo do Chefe: peso e papel só existem nos projetos com bancadas, e ficam dobrados */
+      return chefeHtml(M, ro) + segundoRevisorHtml(M, ro) + limites + `<details class="sec sv-banc" data-banc${open.banc ? " open" : ""}><summary><h2>Bancadas</h2>${ico("chevron-down", 18)}</summary><p class="sub">Só vale nos projetos com bancadas. No chat simples não muda nada.</p>${grupo(peso)}${grupo(papel)}</details>` + catalogo;
     }
 
     /* ───────── Skills ───────── */
@@ -287,7 +298,7 @@
       const s = e.target;
       if (s.matches("select[data-nivel]")) {
         const t = s.dataset.nivel, v = s.value || null;
-        await act(() => gravar({ niveis: { [t]: v } }), () => `Nível ${NIVEL[t][0]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
+        await act(() => gravar({ niveis: { [t]: v } }), () => `Peso ${NIVEL[t][0].toLowerCase()}: ${v ? nomeModelo(data.modelos.catalogo, v) : "modelo padrão"}.`, s);
       } else if (s.matches('select[data-papel="chefe"], select[data-esforco="chefe"]')) {
         /* modelo e esforço vão juntos, como estão na tela; "Padrão" devolve os dois ao padrão */
         const soEsforco = s.dataset.esforco === "chefe", esforco = el.querySelector('[data-esforco="chefe"]').value;
@@ -300,7 +311,7 @@
         await act(() => gravar({ conversa: { segundoRevisor: corpo } }), () => (soEsforco ? `Segundo revisor: esforço ${nomeEsforco(esforco).toLowerCase()}.` : corpo ? `Segundo revisor: ${nomeModelo(data.modelos.catalogo, v)}.` : "Segundo revisor: modelo padrão."), s);
       } else if (s.matches("select[data-papel]")) {
         const p = s.dataset.papel, v = s.value || null;
-        await act(() => gravar({ papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o nível"}.`, s);
+        await act(() => gravar({ papeis: { [p]: v } }), () => `${PAPEL[p]}: ${v ? nomeModelo(data.modelos.catalogo, v) : "segue o peso"}.`, s);
       } else if (s.matches("[data-eb]")) {
         const fs = s.closest("fieldset"); fs.querySelectorAll("[data-ea]").forEach((c) => { c.disabled = !s.checked; if (s.checked && !fs.querySelector("[data-ea]:checked")) fs.querySelectorAll("[data-ea]").forEach((x) => { x.checked = true; }); });
       }
@@ -328,8 +339,8 @@
           body.mensalUsd = num(f.mensalUsd.value);   // vazio volta ao padrão: o limite do mês não se desliga
           if (body.mensalUsd !== null && !(body.mensalUsd >= 1 && body.mensalUsd <= 10000)) { err.textContent = "O limite do mês vai de US$ 1 a US$ 10.000. Vazio volta para US$ 30."; err.hidden = false; f.mensalUsd.setAttribute("aria-invalid", "true"); f.mensalUsd.focus(); return; }
         }
-        for (const [k, v] of Object.entries(body)) if (v !== null && !(v > 0)) { err.textContent = "Use um valor em US$ maior que zero, ou deixe vazio para não ter teto."; err.hidden = false; f[k].setAttribute("aria-invalid", "true"); f[k].focus(); return; }
-        const r = await act(() => gravar({ limites: body }), "Tetos de gasto salvos.", f.querySelector("[type=submit]"));
+        for (const [k, v] of Object.entries(body)) if (v !== null && !(v > 0)) { err.textContent = "Use um valor em US$ maior que zero, ou deixe vazio para não ter limite."; err.hidden = false; f[k].setAttribute("aria-invalid", "true"); f[k].focus(); return; }
+        const r = await act(() => gravar({ limites: body }), "Limites de gasto salvos.", f.querySelector("[type=submit]"));
         if (r && body.mensalUsd !== undefined) AD.core.usoMes();
       } else if (f.dataset.form === "skill") {
         const err = el.querySelector("#sv-sk-err"); err.hidden = true;
@@ -412,12 +423,13 @@
       if (open.rm) { const id = open.rm; open.rm = null; paint(); const f = el.querySelector(`[data-k="rm-${CSS.escape(id)}"]`); if (f) f.focus(); e.stopPropagation(); }
       else if (open.where) { const id = open.where; open.where = null; paint(); const f = el.querySelector(`[data-k="wh-${CSS.escape(id)}"]`); if (f) f.focus(); e.stopPropagation(); }
     }
-    el.addEventListener("change", onChange); el.addEventListener("input", onInput); el.addEventListener("submit", onSubmit); el.addEventListener("click", onClick); el.addEventListener("keydown", onKey);
+    const onToggle = (e) => { if (e.target.matches("[data-banc]")) open.banc = e.target.open; };
+    el.addEventListener("toggle", onToggle, true); el.addEventListener("change", onChange); el.addEventListener("input", onInput); el.addEventListener("submit", onSubmit); el.addEventListener("click", onClick); el.addEventListener("keydown", onKey);
     load();
     return {
       el,
       setTab(t) { if (!VIEWS[t]) return; tab = t; open.where = open.rm = open.met = null; paint(); if (t === "tecnicas" && live && licoes === null) loadTecnicasExtras(); },
-      destroy() { dead = true; if (offUso) offUso(); el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
+      destroy() { dead = true; if (offUso) offUso(); g.removeEventListener("hashchange", irAoLimite); el.removeEventListener("toggle", onToggle, true); el.removeEventListener("change", onChange); el.removeEventListener("input", onInput); el.removeEventListener("submit", onSubmit); el.removeEventListener("click", onClick); el.removeEventListener("keydown", onKey); el.innerHTML = ""; el.classList.remove("sv"); },
     };
   }
 

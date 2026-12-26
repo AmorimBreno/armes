@@ -3,6 +3,7 @@
    Recolher: o botão do topo da barra (ou Ctrl+B) esconde a barra; com ela recolhida, parar o mouse no canto esquerdo
    por 1/4 de segundo mostra a barra por cima da tela, e o mesmo botão volta a fixá-la. Recolhida, um botão pequeno no canto
    de cima à esquerda (fora do cartão) também volta a mostrá-la, em todas as telas.
+   Janela estreita: a barra recolhe sozinha e só aparece por cima da tela, sem mexer na escolha guardada.
    Aba "Código": projetos. Aba "Chat": o chat com o Armes (fora dos projetos). Abrir o app numa rota de projeto, ou entrar
    em outro projeto, volta para a aba Código (senão o projeto aberto some da barra).
    Estado guardado no aparelho: armes.sb (recolhida, aba, projetos abertos). Requer AppData (app-data.js) e Hz (harness.js). */
@@ -18,6 +19,9 @@
   const KEY = "armes.sb";
   const st = (() => { try { const v = JSON.parse(localStorage.getItem(KEY) || "{}"); return { recolhida: !!v.recolhida, aba: v.aba === "chat" ? "chat" : "codigo", abertos: Array.isArray(v.abertos) ? v.abertos : [] }; } catch (e) { return { recolhida: false, aba: "codigo", abertos: [] }; } })();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+
+  const estreita = g.matchMedia ? g.matchMedia("(max-width: 860px)") : { matches: false, addEventListener() {} };
+  const fechada = () => st.recolhida || estreita.matches;
 
   const el = document.createElement("aside");
   el.className = "sb"; el.id = "sb"; el.setAttribute("aria-label", "Navegação");
@@ -78,7 +82,7 @@
       '<div class="sb-top"><div class="sb-tabs" role="group" aria-label="Aba da barra lateral">' +
       '<button type="button" data-sb="chat" aria-pressed="' + !codigo + '" title="Chat com o Armes, fora dos projetos">' + ico("chat") + '<span class="hz-sr">Chat</span></button>' +
       '<button type="button" data-sb="codigo" aria-pressed="' + codigo + '" title="Projetos de código">' + ico("code") + '<span class="hz-sr">Código</span></button></div>' +
-      '<button type="button" class="sb-ib" data-sb="recolher" aria-label="' + (st.recolhida ? "Fixar a barra lateral" : "Recolher a barra lateral") + '" title="' + (st.recolhida ? "Fixar a barra lateral" : "Recolher a barra lateral") + ' (Ctrl+B)">' + ico("sidebar") + "</button></div>" +
+      '<button type="button" class="sb-ib" data-sb="recolher" aria-label="' + (st.recolhida && !estreita.matches ? "Fixar a barra lateral" : "Recolher a barra lateral") + '" title="' + (st.recolhida && !estreita.matches ? "Fixar a barra lateral" : "Recolher a barra lateral") + ' (Ctrl+B)">' + ico("sidebar") + "</button></div>" +
       '<nav class="sb-acts" aria-label="Atalhos">' +
       item("#/inicio", "plus", "Novo projeto", !sem && (r.name === "inicio" || r.name === "new")) +
       item("#/rascunho", "pencil", "Rascunho", r.name === "rascunho") + "</nav>" +
@@ -108,23 +112,26 @@
   /* recolher, espiar e fixar */
   let tPeek = 0, tHide = 0;
   function aplicar() {
-    host.classList.toggle("sb-off", st.recolhida);
-    if (!st.recolhida) host.classList.remove("sb-peek");
-    el.inert = st.recolhida && !host.classList.contains("sb-peek");
+    host.classList.toggle("sb-off", fechada());
+    if (!fechada()) host.classList.remove("sb-peek");
+    el.inert = fechada() && !host.classList.contains("sb-peek");
   }
   function peek(on) {
     clearTimeout(tPeek); clearTimeout(tHide);
-    host.classList.toggle("sb-peek", on && st.recolhida);
-    el.inert = st.recolhida && !on;
+    host.classList.toggle("sb-peek", on && fechada());
+    el.inert = fechada() && !on;
   }
   function recolher(v) {
     const dentro = el.contains(document.activeElement), noAbrir = document.activeElement === abrir;
-    st.recolhida = v; save(); aplicar(); paint();
+    if (estreita.matches) peek(!v); else { st.recolhida = v; save(); aplicar(); paint(); }
     /* o foco não pode ficar na barra que sumiu (iria para o <body>): vai para o botão que a mostra de novo, e volta ao fixar */
     if (v && dentro) abrir.focus({ preventScroll: true });
     else if (!v && (dentro || noAbrir)) { const b = el.querySelector('[data-sb="recolher"]'); if (b) b.focus({ preventScroll: true }); }
   }
-  edge.addEventListener("pointerenter", () => { if (!st.recolhida) return; clearTimeout(tHide); tPeek = setTimeout(() => peek(true), PEEK_MS); });
+  const aVista = () => !fechada() || host.classList.contains("sb-peek");
+  const alternar = () => recolher(estreita.matches ? aVista() : !st.recolhida);
+  estreita.addEventListener("change", () => { host.classList.remove("sb-peek"); aplicar(); paint(); });
+  edge.addEventListener("pointerenter", () => { if (!fechada()) return; clearTimeout(tHide); tPeek = setTimeout(() => peek(true), PEEK_MS); });
   /* sair do canto antes de 1/4 de segundo cancela; depois que a barra aparece (por cima do canto), quem decide é a posição do mouse */
   edge.addEventListener("pointerleave", () => { if (!host.classList.contains("sb-peek")) clearTimeout(tPeek); });
   document.addEventListener("pointermove", (e) => {
@@ -142,10 +149,10 @@
     if (b.dataset.pj) {
       const id = b.dataset.pj, i = st.abertos.indexOf(id), aqui = route().id === id;
       if (aqui) { if (i >= 0) st.abertos.splice(i, 1); else st.abertos.push(id); }   // no projeto aberto o cabeçalho só lembra a escolha
-      else { if (i < 0) st.abertos.push(id); location.hash = "#/p/" + encodeURIComponent(id) + "/chat"; }
+      else { if (i < 0) st.abertos.push(id); location.hash = "#/p/" + encodeURIComponent(id) + "/chat"; if (estreita.matches) peek(false); }
       save(); paint(); return;
     }
-    if (a === "recolher") { recolher(!st.recolhida); return; }
+    if (a === "recolher") { alternar(); return; }
     if (a === "chat" || a === "codigo") { st.aba = a; save(); paint(); return; }
     // a === "armes": quem abre e fecha o painel é o clique em [data-global-btn] (global-panel.js)
   });
@@ -155,7 +162,7 @@
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "b" && e.key !== "B") || e.defaultPrevented) return;
     const t = e.target;
     if (t && t.closest && t.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
-    e.preventDefault(); recolher(!st.recolhida);
+    e.preventDefault(); alternar();
   });
 
   /* repinta depois de quem trata a rota: o app.js pode trocar o endereço (history.replaceState, sem hashchange) ao montar a tela */
@@ -174,5 +181,5 @@
   let sig = "", raf = 0;
   const talvez = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const s = sigNow(); if (s !== sig) { sig = s; paint(); } }); };
   D.on("messages", talvez); D.on("equipe", talvez); D.on("bench", talvez);
-  g.ArmesSidebar = { paint, recolher, isCollapsed: () => st.recolhida };
+  g.ArmesSidebar = { paint, recolher, isCollapsed: fechada };
 })(window);

@@ -24,7 +24,7 @@
 .sv-field .field:disabled { opacity: .7; cursor: not-allowed; }
 .sv-price { color: var(--ink-3); font-size: var(--fs-12); }
 .sv-price .mono { font-size: var(--fs-12); }
-.sv-lim { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-5); align-items: end; }
+.sv-lim { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--s-5); align-items: end; }
 .sv-lim .acts { padding-bottom: 6px; }
 .sv-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
 .sv-field--wide { grid-column: 1 / -1; }
@@ -108,8 +108,19 @@
 .sv-tt th[scope="row"] { max-width: 260px; }
 .sv-tt .sv-sw__t { min-width: 0; }
 
+/* modelos das bancadas: dobrados, porque no chat simples não mudam nada */
+.sv-banc { gap: 0; }   /* fechado, o conteúdo escondido ainda valeria um espaço */
+.sv-banc > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); cursor: pointer; list-style: none; border-radius: var(--r-control); }
+.sv-banc > summary::-webkit-details-marker { display: none; }
+.sv-banc > summary svg { flex: none; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+.sv-banc[open] > summary svg { transform: rotate(180deg); }
+.sv-banc > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.sv-banc > :not(summary) { margin-top: var(--s-4); }
+.sv-banc__g { display: grid; gap: var(--s-3); }
+.sv-banc__g h3 { font-size: var(--fs-16); }
+
 /* seletor de modelo com pesquisa (model-picker.js) */
-.mp { position: relative; }
+.mp { position: relative; min-width: 0; }   /* nome comprido corta com reticências, e não alarga o cartão */
 .mp__btn { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); width: 100%; text-align: left; cursor: pointer; }
 .mp__btn svg { flex: none; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
 .mp__btn[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -128,7 +139,7 @@
 @container st-wrap (max-width: 600px) { .st-tabs [role="tab"] > svg { display: none; } }
 /* cartão mais estreito ainda (1280 px com a barra fixa e o Armes aberto): as abas e o seletor de tema seguem numa linha só */
 @container st-wrap (max-width: 520px) { .st-tabs [role="tab"] { padding: 0 var(--s-2); } .st-wrap .seg button { padding: 0 var(--s-3); } }
-@container st-wrap (max-width: 440px) { .st-tabs [role="tab"] { font-size: var(--fs-12); } .st-wrap .seg button > svg { display: none; } }
+@container st-wrap (max-width: 440px) { .st-tabs [role="tab"] { font-size: var(--fs-12); } .st-wrap .seg button { padding: 0 var(--s-2); } .st-wrap .seg button > svg { display: none; } .st-wrap .sec { padding: var(--s-4); } .st-wrap h1 { font-size: var(--fs-28); } }
 .st-wrap .seg { flex-wrap: nowrap; max-width: 100%; }
 .st-wrap .seg button { flex: none; white-space: nowrap; }
 /* nada de dentro (tabela larga das Técnicas) alarga a coluna: a tela não rola para o lado; a tabela rola dentro de .sv-scroll */

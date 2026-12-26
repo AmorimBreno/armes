@@ -124,8 +124,8 @@
           <div class="sv-grid">
             ${a._novo ? field("Identificador", `<input class="field mono" data-a="id" data-i="${i}" data-k="${k}-id" value="${esc(a.id)}" pattern="[a-z0-9][a-z0-9\\-]*">`) : ""}
             ${field("Papel", sel(data.papeis.map((p) => [p, PAPEL[p] || p]), a.papel, `data-a="papel" data-i="${i}" data-k="${k}-papel"`))}
-            ${field("Nível", sel([["", "Padrão do papel"]].concat(Object.entries(NIVEL)), a.tier, `data-a="tier" data-i="${i}" data-k="${k}-tier"`))}
-            ${field("Modelo", sel([["", "O do nível (Configurações > Modelos)"]].concat(cat.map((m) => [m.id, m.nome])), a.modelo, `data-a="modelo" data-i="${i}" data-k="${k}-modelo"`))}
+            ${field("Peso", sel([["", "Padrão do papel"]].concat(Object.entries(NIVEL)), a.tier, `data-a="tier" data-i="${i}" data-k="${k}-tier"`))}
+            ${field("Modelo", sel([["", "O do peso (Configurações > Modelos > Bancadas)"]].concat(cat.map((m) => [m.id, m.nome])), a.modelo, `data-a="modelo" data-i="${i}" data-k="${k}-modelo"`))}
             ${field("Ferramentas", sel([["default", "Padrão do papel"], ["all", "Todas"], ["read", "Só leitura"], ["pick", "Escolher"]], spec, `data-a="ferramentas" data-i="${i}" data-k="${k}-tools"`))}
             ${field("Pode gravar em", `<textarea class="field bc-ta mono" rows="2" data-a="gravarEm" data-i="${i}" data-k="${k}-grava" placeholder="ex.: docs/**">${esc((a.gravarEm || []).join("\n"))}</textarea>`, false, "um caminho por linha; vazio = sem limite extra")}
           </div>${chips}

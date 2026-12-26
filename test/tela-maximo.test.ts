@@ -208,10 +208,11 @@ async function configuracoes() {
   const pedidos: Pedido[] = [], avisos: string[] = [];
   const el = new No();
   const w = {
+    addEventListener() { /* sem rota */ },
     Hz: { esc: String, ico: () => "", toast: (t: string) => { avisos.push(t); } },
     AppData: { live: true, usoMes: null, on: () => () => { /* nada a soltar */ }, core: { call: (m: string, p: string, corpo?: Pedido["corpo"]) => new Promise((ok, erro) => { pedidos.push({ rota: `${m} ${p}`, corpo, responder: ok, recusar: (t) => erro(new Error(t)) }); }) } },
   } as unknown as { SettingsView: { SAMPLE: object; mount(el: No, o: { tab: string }): unknown } };
-  runInNewContext(ler("settings-view.js"), { window: w, document: { activeElement: null } });
+  runInNewContext(ler("settings-view.js"), { window: w, document: { activeElement: null }, location: { hash: "#/settings/modelos" } });
   const base = w.SettingsView.SAMPLE as { modelos: { catalogo: { id: string }[] } };
   const dados = (modelo: string, esforco: string) => ({ ...base, modelos: { ...base.modelos, conversa: { chefe: { padrao: { modelo: "a/b", esforco: "high" }, escolhido: null, atual: { modelo, esforco } } } } });
   w.SettingsView.mount(el, { tab: "modelos" });

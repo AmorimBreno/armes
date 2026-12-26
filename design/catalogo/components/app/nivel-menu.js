@@ -1,7 +1,7 @@
 /* Armes · NivelMenu: botão de nível na caixa de texto do chat simples ("Médio"), com um menu que abre por cima dele.
-   As cinco paradas vêm do núcleo (project.niveis: NivelNaTela[]); em cada uma, quem faz, quem confere, quantos agentes, turnos e
-   tempo. A bloqueada pode ser lida, mas não escolhida, e diz o motivo. O visual é o do menu de modelo (.mm-btn e .mm-pop, em
-   global-chat.css); o que é só daqui está em nivel-menu.css.
+   As cinco paradas vêm do núcleo (project.niveis: NivelNaTela[]); em cada uma, para que serve e quanto gasta perto das outras. Quem
+   faz, quem confere e os limites ficam em "Detalhes", fechado. A bloqueada pode ser lida, mas não escolhida, e diz o motivo. O visual
+   é o do menu de modelo (.mm-btn e .mm-pop, em global-chat.css); o que é só daqui está em nivel-menu.css.
    Teclado: setas andam entre os níveis, Enter ou Espaço escolhe, Tab vai para a caixa e para Ajustar, Esc fecha.
 
    NivelMenu.create({ niveis, valor, onChange, onAjustar })
@@ -15,19 +15,21 @@
   const ico = (n, s) => (g.ArmesIcons ? g.ArmesIcons.svg(n, { size: s }) : "");
   const NOMES = { baixo: "Baixo", medio: "Médio", alto: "Alto", extra: "Extra", maximo: "Máximo" };
   const nome = (id, niveis) => { const n = (niveis || []).find((x) => x.id === id); return (n && n.nome) || NOMES[id] || "Médio"; };
-  const agentes = (n) => (!n.delegacoes ? "nenhum, só o Chefe" : "até " + n.delegacoes + " por pedido" + (n.simultaneos > 1 && n.simultaneos < n.delegacoes ? ", " + n.simultaneos + " ao mesmo tempo" : ""));
+  const agentes = (n) => (!n.delegacoes ? "nenhum" : "até " + n.delegacoes + " por pedido" + (n.simultaneos > 1 && n.simultaneos < n.delegacoes ? ", " + n.simultaneos + " ao mesmo tempo" : ""));
+  /* só a comparação entre os níveis: quanto um pedido custa depende do pedido */
+  const GASTA = { baixo: "gasta pouco", medio: "gasta o normal", alto: "gasta mais", extra: "gasta bem mais", maximo: "é o que mais gasta" };
   const barras = (i, total) => '<span class="mm-bars" aria-hidden="true">' + Array.from({ length: total }, (_, k) => "<i" + (k <= i ? ' class="on"' : "") + "></i>").join("") + "</span>";
 
   /* uma parada da lista; a bloqueada continua no caminho das setas, para o motivo poder ser lido */
   function opcaoHtml(n, i, total, marcado, id) {
     return '<button type="button" role="radio" class="nm-op' + (n.disponivel ? "" : " is-off") + '" data-n="' + esc(n.id) + '" aria-checked="' + marcado + '" aria-describedby="' + id + "-d" + i + '" tabindex="' + (marcado ? 0 : -1) + '"' + (n.disponivel ? "" : ' aria-disabled="true"') + ">" +
-      '<span class="nm-op__n">' + esc(n.nome) + "</span>" + (n.disponivel ? "" : '<span class="nm-op__b">' + ico("lock", 12) + "Bloqueado</span>") + barras(i, total) + '<span class="nm-op__c" aria-hidden="true">' + ico("check", 14) + "</span></button>";
+      '<span class="nm-op__n">' + esc(n.nome) + "</span>" + (!n.disponivel ? '<span class="nm-op__b">' + ico("lock", 12) + "Bloqueado</span>" : GASTA[n.id] ? '<span class="nm-op__b">' + GASTA[n.id] + "</span>" : "") + barras(i, total) + '<span class="nm-op__c" aria-hidden="true">' + ico("check", 14) + "</span></button>";
   }
   function detalheHtml(n, i, id) {
     const linha = (k, v) => "<div><dt>" + k + "</dt><dd>" + esc(v) + "</dd></div>";
     return '<div class="nm-det" id="' + id + "-d" + i + '"><p class="nm-det__p">' + esc(n.paraQue) + "</p>" +
       (n.disponivel ? "" : '<p class="nm-det__b">' + ico("lock", 14) + "<span>" + esc(n.motivo || "Ainda não está pronto nesta versão.") + "</span></p>") +
-      "<dl>" + linha("Quem faz", n.quemFaz) + linha("Quem confere", n.quemConfere) + linha("Especialistas", agentes(n)) + linha("Turnos do Chefe", "até " + n.turnos) + linha("Tempo de trabalho", "até " + n.minutos + " min") + "</dl></div>";
+      '<details class="nm-det__m"><summary>' + ico("chevron-down", 12) + "Detalhes</summary><dl>" + linha("Quem faz", n.quemFaz) + linha("Quem confere", n.quemConfere) + linha("Especialistas", agentes(n)) + linha("Para e pergunta", "depois de " + n.turnos + " passos ou " + n.minutos + " min") + "</dl></details></div>";
   }
   function menuHtml(niveis, atual, id) {
     return '<div class="nm-ops" role="radiogroup" aria-label="Nível do trabalho">' + niveis.map((n, i) => opcaoHtml(n, i, niveis.length, n.id === atual, id)).join("") + "</div>" +
@@ -130,6 +132,11 @@
     lista.addEventListener("mousemove", (e) => { const b = e.target.closest(".nm-op"); if (b && !b.classList.contains("is-at")) marcar(ops().indexOf(b), lista.contains(document.activeElement)); });
     caixa.addEventListener("change", () => soNesta(caixa.checked));
     caixaUltra.addEventListener("change", () => { ultra = caixaUltra.checked; paintBtn(); });
+    /* aberto num nível, aberto em todos: dá para comparar andando pela lista */
+    lista.addEventListener("toggle", (e) => {
+      const on = e.target.open; if (!e.target.matches(".nm-det.is-on > .nm-det__m")) return;
+      lista.querySelectorAll(".nm-det__m").forEach((d) => { d.open = on; }); place();
+    }, true);
     ajustar.addEventListener("click", () => { close(false); if (o.onAjustar) o.onAjustar(); });
     pop.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }

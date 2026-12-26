@@ -150,7 +150,23 @@
     };
   }
   /* trabalho em curso (etapa, gasto, estado): vem no GET do projeto e nos eventos 'equipe' e 'trabalho'; os campos que não vieram ficam */
-  function juntarTrabalho(p, t) { p.trabalho = t && t.id ? Object.assign(p.trabalho && p.trabalho.id === t.id ? p.trabalho : {}, t) : null; }
+  /* a equipe parou sem dizer qual trabalho: o de antes só fica se um cartão dele ainda espera você (o que falhou aparece por ele) */
+  function juntarTrabalho(p, t) {
+    if (t && t.id) p.trabalho = Object.assign(p.trabalho && p.trabalho.id === t.id ? p.trabalho : {}, t);
+    else if (!p.trabalho || !p.messages.some((m) => m.trabalho === p.trabalho.id && m.ask && !m.ask.picked)) p.trabalho = null;
+  }
+  /* app aberto com uma lista esperando você: o GET do projeto não traz o trabalho parado, e sem ele o cartão manda ver um motivo que não mostra */
+  const listasIndo = new Set();
+  function buscarLista(p) {
+    const espera = () => p.messages.find((m) => m.trabalho && m.ask && m.ask.ultracode && !m.ask.picked), m = espera();
+    if (p.trabalho || !m || listasIndo.has(m.trabalho)) return;
+    listasIndo.add(m.trabalho);
+    call("GET", pathOf(p.id, "/trabalhos/" + encodeURIComponent(m.trabalho))).then((t) => {
+      if (p.trabalho || espera() !== m || !t || t.id !== m.trabalho) return;   // andou enquanto a resposta vinha: vale o que chegou
+      juntarTrabalho(p, { id: t.id, nivel: t.nivel, estado: t.estado, etapa: t.etapa, ultracode: t.ultracode });
+      AD.emit("trabalho", { projectId: p.id });
+    }).catch(() => { /* fica só com os números do cartão */ }).then(() => listasIndo.delete(m.trabalho));
+  }
   /* gasto do mês: um valor só para o app inteiro. O SSE repassa o histórico ao abrir um projeto, e um aviso antigo não pode apagar o de agora */
   let usoEm = 0;
   function setUsoMes(u, ts) {
@@ -184,7 +200,7 @@
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
     p.modo = raw.modo || "bancadas";
-    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); juntarTrabalho(p, raw.conversa.trabalho); }
+    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); }
     if (raw.nivel && !p._nivelIndo) p.nivel = raw.nivel;   // com uma troca a caminho, vale a da tela
     if (Array.isArray(raw.niveis)) p.niveis = raw.niveis;
     if (Array.isArray(raw.especialistas)) p.especialistas = raw.especialistas;
@@ -198,6 +214,8 @@
     p.treeTruncated = !!raw.treeTruncated;
     if (Array.isArray(raw.artefatos)) p.artefatos = raw.artefatos;   // artefatos HTML (resumos; artefato-embed.js)
     if (Array.isArray(raw.messages)) mergeMessages(p, raw.messages);
+    if (raw.conversa) juntarTrabalho(p, raw.conversa.trabalho);   // depois das mensagens: são elas que dizem se um cartão espera
+    if (raw.conversa) buscarLista(p);
     setUsage(p, raw.ctx, raw.ctxParts, raw.cost);
     if (raw.modelos) p.modelos = raw.modelos;   // modelo de cada nível (light, medium, heavy)
     p._full = true;

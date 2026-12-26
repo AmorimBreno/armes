@@ -22,7 +22,12 @@
 .nm-det__p { font-size: var(--fs-14); color: var(--ink); }
 .nm-det__b { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: 10px; background: var(--st-paused-bg); color: var(--ink-2); }
 .nm-det__b svg { margin-top: 2px; }
-.nm-det dl { margin: 0; display: grid; gap: var(--s-1); }
+.nm-det__m > summary { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; cursor: pointer; list-style: none; }
+.nm-det__m > summary::-webkit-details-marker { display: none; }
+.nm-det__m > summary:hover { color: var(--ink); }
+.nm-det__m > summary svg { transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease-out); }
+.nm-det__m[open] > summary svg { transform: none; }
+.nm-det dl { margin: 0; padding-top: var(--s-2); display: grid; gap: var(--s-1); }
 .nm-det dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s-2); }
 .nm-det dt { color: var(--ink-3); }
 .nm-det dd { margin: 0; color: var(--ink); }
@@ -68,4 +73,4 @@
 .cv-ov__fora { margin: 0; font-size: var(--fs-12); color: var(--ink-3); }
 .cv-vbtn[data-nv]:disabled { color: var(--ink-3); cursor: not-allowed; }
 .verset[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .gchat .gc-tr__b { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .nm-pop .nm-aj, .gchat .gc-tr__b, .nm-det__m > summary svg { transition: none; } }
