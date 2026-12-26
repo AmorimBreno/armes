@@ -11,6 +11,7 @@
 | `PLANO-VERSAO-SIMPLES.md` | plano do chat simples (20/12/2026): um agente principal com todas as ferramentas, que delega a especialistas; o que fica, o que congela, etapas E0 a E7, decisões do Breno e os ensinamentos do artigo da Mastra. A seção 10 diz o que já foi feito (E0 a E5 no demo, régua da E6 em `bench/conversa/`) e o que falta |
 | `PLANO-AMBIENTE-AGENTICO.md` (+ `-PROMPTS.md`) | plano do ambiente de trabalho da IA no chat simples (23/12/2026): ferramentas, contexto, especialistas, skills, MCP, etapas F0 a F5 e decisões; o anexo traz os textos dos prompts |
 | `PLANO-NIVEIS.md` | os cinco níveis (Baixo a Máximo) e a chave ultracode (24/12/2026): estratégia, agentes, modelos, tetos, custo estimado, ordem de construção, falhas do chat de hoje e decisões; estudos e a conta do custo em `estudos/niveis-2026-12/` |
+| `NAO-CONFERIDO.md` | o que ainda não foi conferido nos cinco níveis (nada rodou com modelo de verdade), os defeitos abertos e como conferir cada um |
 | `REVISAO-IMPLEMENTACAO-FLUXO.md` | revisão da implementação desse plano (commit `381e5d9`, 20/12/2026): defeitos críticos e altos (já corrigidos), o que ficou solto e a ordem de conserto |
 | `estudos/analise-repos-2026-12/` | estudo que sustenta esse plano: 5 repositórios analisados, 64 inconsistências do Armes, comparações e pareceres |
 | `PLANO-MODS.md` | proposta dos mods (22/12/2026): por que não trocar para a Rattle, onde está a velocidade, como a IA muda cores, abas, painéis, prompts, skills e regras, até onde ela pode ir, segurança e etapas M0 a M8 |

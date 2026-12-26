@@ -26,26 +26,29 @@ Regras:
   arquivo). Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190`.
 - Regras que cada agente recebe: `regras-codigo.md` e `regras-texto.md`, em `docs/estudos/especialistas-2026-12/roteiros/`.
 
-## Onde parou (25/12/2026, 22h10, commit `8ca5c64`)
+## Onde parou (25/12/2026, 22h50, commit `38fa30d`)
 
 **Funciona no app, em modo demo:** os cinco níveis (Baixo, Médio, Alto, Extra, Máximo) e o ultracode de leitura; contrato, plano com aprovação,
 marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, limites e recibo; fechar e reabrir em qualquer etapa; limite do mês,
 catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 
-**Em commit:** ondas 0 a 6 inteiras, T7.1 (21 cenários de ponta a ponta em `test/niveis-cenarios.test.ts`), T7.3 e a prova prática dos prompts.
+**Em commit:** todas as tarefas das ondas 0 a 7 (T7.1: `test/niveis-cenarios.test.ts`; T7.2: README, API e [NAO-CONFERIDO.md](NAO-CONFERIDO.md)), o MCP de
+Configurações com ok e os consertos graves da revisão de segurança (`05e2bd2`).
 
-**Rodando agora, sem commit até a entrega:**
+**Revisão final feita** (núcleo, segurança, uso da tela). Os relatos, com como reproduzir cada defeito, estão em `roteiros/segunda-conta/rodada-3/`:
+`revisao-nucleo.md`, `revisao-seguranca.md`, `revisao-tela.md`.
 
-| Tarefa | Onde mexe |
+**Consertos rodando agora, sem commit até a entrega:**
+
+| Pedido (em `rodada-3/`) | Onde mexe |
 |---|---|
-| Fechar o vazamento por WebRTC nos artefatos; `capturar_tela` com `tema`, `voltar` e `recarregar` | `desktop/`, `src/conversa/ferramentas/{tela,descricoes}.ts`, `src/conversa/tipos.ts`, `agentes/`, `docs/ARTEFATOS.md` |
-| MCP cadastrado em Configurações passa a pedir ok no chat | `src/projects/bancada-config.ts`, `src/conversa/{ferramentas,mcp}.ts`, `src/projects/conversa-projeto.ts` |
-| T7.2, documentação | `docs/API.md`, `README.md`, `docs/NAO-CONFERIDO.md`, notas no topo dos planos |
-| Revisão final em três partes (núcleo do chat, segurança, uso da tela) | nada: só relatam |
+| `final-nucleo.md`, dividido em dois por `final-divisao.md` (N1 e N2) | `src/conversa/`, `src/projects/conversa-projeto.ts`, `src/tecnicas/limite-mensal.ts` |
+| `final-tela.md` | `design/catalogo/components/app/`, `src/projects/artefatos.ts` |
+| Vazamento por WebRTC nos artefatos; `capturar_tela` com `tema`, `voltar`, `recarregar` e sem agir antes do ok | `desktop/`, `src/conversa/ferramentas/{tela,descricoes}.ts`, `agentes/`, `docs/ARTEFATOS.md` |
 
-O pedido da revisão e os relatos de cada tarefa das ondas 4 a 7 estão em `roteiros/segunda-conta/rodada-3/` (`revisar.md`, `resultados.md`).
+Para retomar: veja no `git log` e no `git status` quais desses entraram, e siga pelo pedido do que falta.
 
-**Falta depois disso:** consertar o que a revisão final provar, rodar a suíte inteira e atualizar este documento.
+**Falta depois disso:** a suíte inteira, uma volta na tela com os consertos dentro e este documento.
 H (paralelo com cópia isolada) fica fora: só se a medição mandar. Esperam o ok do dono: push, medição com modelo real e a E7.
 
 **Limite de uso:** quando a janela de 5 horas acaba, os agentes de um roteiro esperam e continuam sozinhos se o app ficar aberto; os
