@@ -111,7 +111,7 @@
   .app.gp-on:not(.has-sb) > .screen { right: calc(var(--gp-w) + 2 * var(--s-4)); }
   .app.has-sb.gp-on > .screen { right: calc(var(--gp-w) + 2 * var(--sb-gap)); }
   .app > .screen { transition: right var(--dur-3) var(--ease-out); }
-  body .app.has-sb > .screen { transition: left var(--dur-3) var(--ease-out), right var(--dur-3) var(--ease-out); }
+  body .app.has-sb > .screen { transition: left var(--sb-mov), right var(--dur-3) var(--ease-out); }
   .has-wc .app.gp-on .screen .top { right: var(--s-4); }
 }
 @media (prefers-reduced-motion: reduce) { body .app > .screen, body .app.has-sb > .screen { transition: none; } }

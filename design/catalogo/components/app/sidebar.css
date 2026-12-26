@@ -1,21 +1,23 @@
 /* Armes · moldura com barra lateral (sidebar.js): a barra fica no fundo da janela e a tela é um cartão claro com
    cantos arredondados ao lado dela. Recolhida, a barra some e sobra uma faixa estreita com o botão que a mostra de novo
    (.sb-open, no canto de cima, fora do cartão); parar o mouse no canto esquerdo também a mostra por cima. */
-.app.has-sb { --sb-w: 264px; --sb-gap: 8px; --sb-rail: 52px; --c-shell: var(--surface-2); background: var(--c-shell); }
+.app.has-sb { --sb-w: 264px; --sb-gap: 8px; --sb-rail: 52px; --sb-mov: 280ms cubic-bezier(.4, 0, .2, 1); --c-shell: var(--surface-2); background: var(--c-shell); }
 :root[data-theme="dark"] .app.has-sb { --c-shell: var(--bg); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .app.has-sb { --c-shell: var(--bg); } }
 
-.app.has-sb > .screen { top: var(--sb-gap); right: var(--sb-gap); bottom: var(--sb-gap); left: var(--sb-w); border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--e1); overflow: hidden; transition: left var(--dur-3) var(--ease-out); }
+.app.has-sb > .screen { top: var(--sb-gap); right: var(--sb-gap); bottom: var(--sb-gap); left: var(--sb-w); border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--e1); overflow: hidden; transition: left var(--sb-mov); }
 .app.has-sb.sb-off > .screen { left: var(--sb-rail); }
-.sb-open { position: absolute; z-index: 67; top: var(--sb-gap); left: var(--sb-gap); width: 36px; height: 36px; display: none; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
-.app.has-sb.sb-off .sb-open { display: grid; }
+.sb-open { position: absolute; z-index: 67; top: var(--sb-gap); left: var(--sb-gap); width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; opacity: 0; visibility: hidden; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), opacity 80ms linear, visibility 0s linear 80ms; }
+/* só aparece depois que a barra saiu do lugar dele */
+.app.has-sb.sb-off .sb-open { opacity: 1; visibility: visible; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), opacity 140ms linear 150ms, visibility 0s; }
 .sb-open:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .sb-open svg { width: 18px; height: 18px; }
 .has-wc .sb-open { -webkit-app-region: no-drag; }
 
-.sb { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: var(--sb-w); display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-3); background: var(--c-shell); color: var(--ink); transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-3) var(--ease-out); }
-.app.sb-off .sb { transform: translateX(calc(-100% - 8px)); }
-.app.sb-off.sb-peek .sb { transform: none; box-shadow: var(--e3); border-radius: 0 18px 18px 0; z-index: 70; }
+.sb { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: var(--sb-w); display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-3); background: var(--c-shell); color: var(--ink); transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s; }
+/* recolher: a barra anda colada na borda do cartão (a mesma distância e a mesma curva) e apaga no caminho */
+.app.sb-off .sb { transform: translateX(calc(var(--sb-rail) - var(--sb-w))); opacity: 0; visibility: hidden; transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s linear 280ms; }
+.app.sb-off.sb-peek .sb { transform: none; opacity: 1; visibility: visible; transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s; box-shadow: var(--e3); border-radius: 0 18px 18px 0; z-index: 70; }
 .sb-edge { position: fixed; z-index: 66; top: 0; bottom: 0; left: 0; width: 10px; display: none; }
 .app.sb-off .sb-edge { display: block; }
 
@@ -61,7 +63,7 @@
 .sb-foot .sb-it { flex: 1; }
 .sb-foot [data-theme-toggle] svg { width: 18px; height: 18px; }
 
-@media (prefers-reduced-motion: reduce) { .sb, .app.has-sb > .screen, .sb-pj__chev { transition: none; } .sb-dot--run { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .app .sb, .app.sb-off .sb, .app.sb-off.sb-peek .sb, .app.has-sb .sb-open, .app.has-sb.sb-off .sb-open, .app.has-sb > .screen, .sb-pj__chev { transition: none; } .sb-dot--run { animation: none; } }
 
 /* projeto dentro do cartão: chat em fundo claro, sem cartão dentro do cartão; o painel da direita fica separado por uma linha */
 .app.has-sb .pbody--chat { background: var(--surface); }
@@ -87,7 +89,7 @@
 
 /* início (#/inicio): só a caixa de texto no centro, como um chat novo */
 .ini { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: var(--s-7) var(--s-5); }
-.ini__c { width: min(720px, 100%); display: grid; gap: var(--s-4); margin-top: -8vh; }
+.ini__c { width: min(720px, 100%); display: grid; gap: var(--s-4); }
 .ini__t { margin: 0 0 var(--s-2); text-align: center; font: 600 clamp(1.75rem, 3vw, 2.25rem)/1.15 var(--font-display); letter-spacing: var(--track-display); }
 .ini__box { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-3); border-radius: 22px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); transition: box-shadow var(--dur-2) var(--ease-out); }
 .ini__box:focus-within { box-shadow: 0 0 0 1px var(--line), 0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent); }
@@ -99,9 +101,6 @@
 .ini__send[disabled] { opacity: .35; cursor: default; }
 .ini__err { margin: 0; color: var(--ink); font-size: var(--fs-14); }
 .ini__err[hidden] { display: none; }
-.ini__alt { margin: 0; text-align: center; color: var(--ink-3); font-size: var(--fs-14); }
-.ini__alt a { color: var(--ink-2); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.ini__alt a:hover { color: var(--ink); }
 .ini .demo-note { margin: 0 auto; }
 /* a fila de agentes em pé na borda de cima da caixa (inicio.js): o da frente, junto do canto, trabalha; os outros esperam a vez */
 .ini__oi { color: var(--ink-3); }
@@ -114,7 +113,6 @@
 .ini__onde:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .ini__onde svg { flex: none; color: var(--ink-2); }
 .ini__onde span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-@media (max-height: 560px) { .ini__c { margin-top: 0; } }
 
 /* barra lateral: conversas */
 .sb-sec__h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }

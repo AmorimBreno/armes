@@ -101,7 +101,6 @@
       $("[data-frase]").textContent = T[0]; q.placeholder = T[1];
       onde.innerHTML = ico(T[2], 16) + "<span>" + esc(T[3]) + "</span>" + ico("chevron-down", 14);
       onde.title = d.t === "pasta" ? d.dir : "Onde esta conversa acontece"; onde.setAttribute("aria-label", "Onde: " + T[3] + ". Trocar");
-      const x = $("[data-novo]"); if (x) x.hidden = d.t !== "novo";
     }
     function usar(d) { if (!valido(d)) return; destino = d; if (d.t !== "chat") gravar(d); err.hidden = true; pinta(); q.focus({ preventScroll: true }); }
     async function outraPasta() {

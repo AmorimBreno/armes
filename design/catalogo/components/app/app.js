@@ -194,8 +194,7 @@
   const semTenteDeNovo = (m) => String(m || "").replace(/\s*Tente de novo\.?\s*$/i, "").trim();
   function startScreen(r) {
     setTitle("Boas-vindas");
-    const extra = `<div data-novo><p class="ini__alt"><a href="#/new">Mais opções: nome e plataformas</a></p></div>
-      <p class="demo-note" id="demo-note" hidden></p>`;
+    const extra = `<p class="demo-note" id="demo-note" hidden></p>`;
     const ini = ArmesInicio.mount(screen, { alvo: r.alvo, nome: nomeDoPedido, extra, aoAbrir: (p) => { firstChat = p.id; go("#/p/" + encodeURIComponent(p.id) + "/chat"); } });
     cleanup.push(() => ini.destroy());
     if (D.live) {   // sem chave ou sem núcleo: o aviso fica embaixo da caixa
