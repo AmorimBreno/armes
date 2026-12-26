@@ -207,17 +207,19 @@ export class ConversasDoProjeto {
         skillsDirs: [...(this.p.agentesDir ? [join(this.p.agentesDir, "skills")] : []), ...(this.p.eccDir ? [join(this.p.eccDir, "skills")] : []), ...(this.p.userAgentesDir ? [join(this.p.userAgentesDir, "skills")] : [])],
         snapshot: async (label) => {
           try {
-            const r = row();
-            if (r.tipo === "pasta") {
-              // pasta qualquer do computador: grande demais fica sem cópia, e só ganha .gitignore se já usa o git
-              if (!cabeNoSnapshot(dir())) return undefined;
-              if (existsSync(join(dir(), ".git"))) this.p.garantirGitignore(dir());
-            } else this.p.garantirGitignore(dir());
+            // pasta qualquer do computador: grande demais fica sem cópia
+            if (row().tipo === "pasta" && !cabeNoSnapshot(dir())) return undefined;
+            // o .gitignore só existe onde há repositório; sem ele, a cópia já deixa as senhas de fora sozinha
+            if (existsSync(join(dir(), ".git"))) this.p.garantirGitignore(dir());
             const s = await this.p.snapshot.create(dir(), label);
             return s.ok ? s.id : undefined;
           } catch {
             return undefined;
           }
+        },
+        // `git init && git add -A` num comando só: o .gitignore precisa existir antes do primeiro `add`
+        antesDoComando: (comando) => {
+          if (/\bgit\b[^;&|\n]*\binit\b/.test(comando) || (/\bgit\b[^;&|\n]*\b(add|commit)\b/.test(comando) && existsSync(join(dir(), ".git")))) this.p.garantirGitignore(dir());
         },
         diff: async (id) => {
           const d = await (this.p.snapshot.diff ?? diffSnapshot)(dir(), id).catch(() => undefined);

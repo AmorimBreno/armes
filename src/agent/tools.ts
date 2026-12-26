@@ -19,6 +19,8 @@ export interface WorkspaceOptions {
   onAsk?: AskHandler;
   /** Quanto esperar pela resposta em execAsync antes de negar sozinho. Padrão: DEFAULT_ASK_TIMEOUT_MS (5 min). */
   askTimeoutMs?: number;
+  /** Chamado com o comando do bash já liberado, antes de ele rodar (execAsync e autorizar). Uma falha aqui não impede o comando. */
+  antesDoComando?: (comando: string) => void;
   /** só para reproduzir variantes antigas do bench: edit_file com String.replace (corrompe `$&`, `$$`) e sem checar unicidade */
   legacyEdit?: boolean;
 }
@@ -55,6 +57,11 @@ export class Workspace {
 
   private record(tool: string, args: Record<string, unknown>, d: Decision, t0: number, extra: { approved?: boolean; decidedBy?: DecidedBy; askId?: string; waitMs?: number } = {}) {
     this.opts.audit?.add({ ts: Date.now(), tool, args: JSON.stringify(args), action: d.action, reason: d.reason, ms: Date.now() - t0, decidedBy: extra.decidedBy ?? "policy", ...extra });
+  }
+
+  private avisarComando(name: string, args: Record<string, unknown>) {
+    if (name !== "bash") return;
+    try { this.opts.antesDoComando?.(String(args.command ?? "")); } catch { /* o comando roda do mesmo jeito */ }
   }
 
   private request(tool: string, args: Record<string, unknown>, reason: string): AskRequest {
@@ -142,9 +149,11 @@ export class Workspace {
       }
       this.record(name, args, d, t0, { approved: ok, decidedBy: by, askId: req.id, waitMs: Date.now() - req.createdAt });
       if (!ok) return { ok, by, erro: by === "aborted" ? "erro: interrompido" : Workspace.refusal(d.reason, by, req.timeoutMs) };
+      this.avisarComando(name, args);
       return { ok, by };
     }
     this.record(name, args, d, t0);
+    this.avisarComando(name, args);
     return { ok: true, by: "policy" };
   }
 

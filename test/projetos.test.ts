@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,7 +9,7 @@ import { loadConfig, ROOT } from "../src/core/config.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
 import { listTree, ProjectFileError, readProjectFile, safeResolve } from "../src/projects/files.js";
-import { ProjectManager } from "../src/projects/manager.js";
+import { ensureGitignore, ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
 import { startServer } from "../src/server/server.js";
 
@@ -79,6 +79,15 @@ test("árvore e arquivo: ignora .git/.armes/node_modules, limita profundidade e 
 
   const { tree } = listTree(root);
   assert.deepEqual(tree.map((n) => n.name), ["src", "grande.txt", "img.bin"]);
+  /* o .gitignore que uma versão antiga deixou numa pasta sem Git não aparece; com Git, ou com uma linha da pessoa, aparece */
+  const nomes = () => listTree(root).tree.map((n) => n.name);
+  ensureGitignore(root);
+  assert.ok(nomes().includes(".gitignore"));
+  rmSync(join(root, ".git"), { recursive: true });
+  assert.ok(!nomes().includes(".gitignore"));
+  writeFileSync(join(root, ".gitignore"), ".armes/\ndist/\n");
+  assert.ok(nomes().includes(".gitignore"));
+  rmSync(join(root, ".gitignore"));
   const shallow = listTree(root, { maxDepth: 2 });
   assert.equal(shallow.truncated, true);
   const few = listTree(root, { maxItems: 2 });

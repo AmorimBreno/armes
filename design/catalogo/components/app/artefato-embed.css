@@ -72,7 +72,14 @@
 
 /* aba da visão do projeto */
 .afe-phead { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
-.afe-phead > div:first-child { flex: 1; min-width: 160px; }
+.afe-phead > div:first-child { flex: 1; min-width: 0; }
+/* a aba já diz o título: aqui fica uma linha só, com a versão e as ações; as de menos uso ficam no ícone (o nome no title e no leitor de tela) */
+.afe-phead h2, .afe-phead .afe-bar .afe-btn > span, .afe-phead [data-afe-full] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.afe-phead { gap: var(--s-1); }
+.afe-phead .afe-bar { display: contents; }   /* as ações entram na mesma linha; o aviso ("HTML copiado.") desce para a de baixo */
+.afe-phead .afe-bar .afe-btn, .afe-phead [data-afe-full] { position: relative; padding: 0; width: 36px; justify-content: center; }
+.afe-phead .afe-bar__msg:empty { display: none; }
+.afe-phead .afe-bar__msg { flex: 1 0 100%; max-width: 100%; order: 1; }
 .afe-pbody { position: relative; flex: 1; min-height: 360px; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); }
 .cv-panel--artefato { display: flex; flex-direction: column; gap: var(--s-3); overflow: hidden; }
 .cv-panel--artefato[hidden] { display: none; }

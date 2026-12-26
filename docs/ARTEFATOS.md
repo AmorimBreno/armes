@@ -29,9 +29,16 @@ Até 2 artefatos por resposta. O bloco sai do texto da mensagem, e os `delta` ao
 
 ### Abrir pelo caminho
 
-`POST /api/projects/:id/artefatos { caminho }` registra uma página que já está em `artefatos/<pasta>/<arquivo>.html` e devolve o artefato. A tela usa isso ao clicar no arquivo no chat, se `/api/versao` tem o recurso `artefato-arquivo`. Não existe no chat global.
+`POST /api/projects/:id/artefatos { caminho }` registra uma página `.html` da pasta do projeto e devolve o artefato. A tela usa isso, se `/api/versao` tem o recurso `artefato-arquivo`:
 
-- **Id:** `index.html` fica com o id da pasta (`direcoes`), o mesmo de `apresentar_artefato`. Outro arquivo tem id próprio, `<pasta>-<arquivo>` (`direcoes-a`), para `a.html` e `b.html` não virarem versões um do outro. Se esse id já é de outra pasta ou de outro arquivo, ganha 8 letras do hash do caminho no fim. Se a pasta com esse nome só aparece depois, o id passa a ser dela, e a página leva as versões para o id com hash.
+- clicar numa página de `artefatos/`, com pasta própria ou solta, ou numa de conversa sem pasta, abre a página;
+- o resto do HTML do projeto abre no código, porque costuma depender do servidor do site, e o botão "Ver página" mostra a página;
+- na página, "Ver código" abre o arquivo;
+- a página aberta é relida quando a conversa para, se ela ou um arquivo da pasta dela foi gravado depois da versão guardada.
+
+Só o que está na pasta da página é embutido, e arquivo de senha (`.env`, chaves) nunca é. Não existe no chat global.
+
+- **Id:** `index.html` fica com o id da pasta (`direcoes`), o mesmo de `apresentar_artefato`. Outro arquivo tem id próprio, o caminho sem `artefatos/` e sem extensão (`direcoes-a`, `animacoes-ui`), para `a.html` e `b.html` não virarem versões um do outro. Se esse id já é de outra pasta ou de outro arquivo, ganha 8 letras do hash do caminho no fim. Se a pasta com esse nome só aparece depois, o id passa a ser dela, e a página leva as versões para o id com hash.
 - **Título:** o `<title>` da página, ou o nome do arquivo. Página que um agente apresentou mantém o título e a autoria que ele deu.
 - **Versão:** só se o conteúdo empacotado mudou. `apresentar_artefato` continua criando versão a cada chamada, com o id da pasta para qualquer arquivo dela.
 
@@ -111,7 +118,7 @@ Iguais para `/api/projects/:id/artefatos…` e `/api/global/artefatos…`. Todas
 | Rota | O que faz |
 |---|---|
 | `GET …/artefatos` | lista (resumos, o mais recente primeiro) |
-| `POST /api/projects/:id/artefatos` | `{ caminho }` abre como artefato uma página de `artefatos/` (só em projeto; no global, 405) |
+| `POST /api/projects/:id/artefatos` | `{ caminho }` abre como artefato uma página `.html` da pasta (só em projeto; no global, 405) |
 | `GET …/artefatos/:aid` | detalhe com `versoes` |
 | `GET …/artefatos/:aid/conteudo[?v=n]` | o HTML, com CSP e `sandbox allow-scripts`, `nosniff`, `no-store` e `x-armes-artefato-versao` |
 | `POST …/artefatos/:aid/restaurar` | `{ versao }` cria uma versão nova com aquele conteúdo (409 se já é a atual) |

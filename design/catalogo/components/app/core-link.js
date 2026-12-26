@@ -745,14 +745,24 @@
       for (let i = AD.projects.length - 1; i >= 0; i--) if (AD.projects[i].id === pid || AD.projects[i].pai === pid) AD.projects.splice(i, 1);   // as conversas do projeto saem com ele
       AD.emit("projects", null); return r;
     },
-    /** abre um arquivo citado no chat. HTML de artefatos/<pasta>/ abre como página (núcleo com "artefato-arquivo" em /api/versao);
-        o resto, ou se não der, como código. Devolve "" ou a frase do que não deu certo */
+    /** dá para ver este arquivo como página aqui? (HTML, no app de desktop, com "artefato-arquivo" em /api/versao) */
+    ehPagina(caminho) {
+      return !!(g.ArtefatoEmbed && g.ArtefatoEmbed.available && ((AD.versao && AD.versao.recursos) || []).includes("artefato-arquivo") && /\.html?$/i.test(caminho));
+    },
+    /** relê a página do arquivo: conteúdo igual ao atual não cria versão */
+    lerPagina(pid, caminho) { return call("POST", pathOf(pid, "/artefatos"), { caminho }); },
+    /** mostra o HTML como página. Devolve "" ou a frase do que não deu certo */
+    async abrirPagina(pid, caminho) {
+      try { g.ArtefatoEmbed.open(await core.lerPagina(pid, caminho)); return ""; }
+      catch (e) { return "não consegui mostrar a página. " + e.message; }
+    },
+    /** abre um arquivo citado no chat. HTML de artefatos/, ou de conversa sem pasta, abre como página; o resto, ou se não der,
+        como código (o HTML de um site costuma depender do servidor dele). Devolve "" ou a frase do que não deu certo */
     async abrirArquivo(pid, caminho) {
-      const recursos = (AD.versao && AD.versao.recursos) || [];
       let erro = "";
-      if (g.ArtefatoEmbed && g.ArtefatoEmbed.available && recursos.includes("artefato-arquivo") && /^artefatos\/[^/]+\/[^/]+\.html?$/i.test(caminho)) {
-        try { g.ArtefatoEmbed.open(await call("POST", pathOf(pid, "/artefatos"), { caminho })); return ""; }
-        catch (e) { erro = "Abri o código, porque não consegui mostrar a página. " + e.message; }
+      if (core.ehPagina(caminho) && (/^artefatos\//i.test(caminho) || (AD.get(pid) || {}).tipo === "chat")) {
+        const r = await core.abrirPagina(pid, caminho); if (!r) return "";
+        erro = "Abri o código, porque " + r;
       }
       AD.emit("open-tab", { projectId: pid, id: "f:" + caminho });
       return erro;

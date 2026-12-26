@@ -210,3 +210,33 @@ test("hooks e config do repositório sombra não executam", async () => {
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("sem .gitignore na pasta, a cópia deixa as senhas de fora, e .armes/ não entra num `git add -A` da pessoa", async () => {
+  const d = tmp();
+  try {
+    w(d, "a.txt", "1");
+    w(d, ".env", "SENHA=s3nha");
+    w(d, ".env.example", "SENHA=");
+    // cópia de uma versão antiga, que levava o .env
+    const velha = await createSnapshot(d, "antiga");
+    assert.ok(velha.ok);
+    const sombra = join(d, ".armes", "snapshots.git");
+    const gs = (...a: string[]) => execFileSync("git", [`--git-dir=${sombra}`, `--work-tree=${d}`, ...a], { cwd: d, encoding: "utf8" });
+    const dentro = () => gs("ls-tree", "-r", "--name-only", "HEAD").trim().split("\n").sort();
+    assert.deepEqual(dentro(), [".env.example", "a.txt"]);
+    gs("add", "-f", ".env");
+    gs("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "levava a senha");
+    assert.ok(dentro().includes(".env"));
+    const nova = await createSnapshot(d, "nova");
+    assert.ok(nova.ok);
+    assert.deepEqual(dentro(), [".env.example", "a.txt"]);
+    assert.equal(existsSync(join(d, ".env")), true, "o arquivo da pessoa fica onde está");
+    const dif = await diffSnapshot(d, nova.ok ? nova.id : "");
+    assert.deepEqual(dif.ok && dif.files, []);
+    execFileSync("git", ["init", "-q"], { cwd: d });
+    execFileSync("git", ["add", "-A"], { cwd: d });
+    assert.doesNotMatch(execFileSync("git", ["ls-files"], { cwd: d, encoding: "utf8" }), /\.armes/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

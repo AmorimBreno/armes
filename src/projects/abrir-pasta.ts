@@ -443,7 +443,7 @@ export function inspecionarPastaExistente(
     );
   }
 
-  if (gitignoreFaltando.length > 0) {
+  if (temGit && gitignoreFaltando.length > 0) {
     avisos.push(
       `Faltam linhas no .gitignore para pastas internas do Armes: ${gitignoreFaltando.join(", ")}.`,
     );

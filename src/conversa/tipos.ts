@@ -621,6 +621,8 @@ export interface HostConversa {
   skills(para?: string): CatalogoSkills;
   snapshot(label: string): Promise<string | undefined>;
   diff(snapshot: string): Promise<string | undefined>;
+  /** um comando do agente foi liberado e vai rodar na pasta do projeto */
+  antesDoComando?(comando: string): void;
   comandosDeTeste(): string[];
   /** teto em US$ do agente principal por trabalho; ausente = sem teto (vale o limite do mês) */
   limiteUsd?(): number;

@@ -30,7 +30,7 @@ import { ARTEFATO_HELP_BLOCO, Artefatos, GLOBAL_ESCOPO } from "./artefatos.js";
 import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
 import { estadoDoChat, MAX_INSTRUCOES, nomeDeQuemFala, nomeDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { ConversasDoProjeto, type BuscaDoChat, type EscolhasDaMensagem } from "./conversa-projeto.js";
-import { listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
+import { IGNORE_DAS_PASTAS, IGNORE_DAS_SENHAS, listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
 import { GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
 import { lerImagem, salvarReferencia } from "./imagens.js";
 import { reconhecerRepositorio, renderizarReconhecimentoMarkdown } from "./reconhecimento.js";
@@ -451,7 +451,6 @@ export class ProjectManager {
     };
     const dir = this.dirOf(row);
     mkdirSync(dir, { recursive: true });
-    ensureGitignore(dir);
     if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), `# ${name}\n\n${summary || "Projeto criado no Armes."}\n`);
     // CONT-01: ponteiro curto AGENTS.md criado pelo código, sem tocar um que já exista
     if (!existsSync(join(dir, "AGENTS.md")) && !existsSync(join(dir, "CLAUDE.md"))) {
@@ -1218,10 +1217,10 @@ export class ProjectManager {
     const plataformas = inspecao.plataformas;
     const designSystemCompartilhado = temDesignSystemCompartilhado(plataformas);
     const permissionMode = this.checkMode(input.permissionMode) ?? this.o.defaultPermissionMode ?? "acceptEdits";
-    // adiciona apenas .armes/ e .scratch/ que faltam no .gitignore, sem criar README.md nem mexer em .git
+    // só em pasta com Git: adiciona .armes/ e .scratch/ que faltam no .gitignore, sem criar README.md nem mexer em .git
     const tinhaGitignore = existsSync(join(inspecao.dir, ".gitignore"));
     const tinhaArmes = existsSync(join(inspecao.dir, ".armes"));
-    const gi = garantirGitignoreExistente(inspecao.dir);
+    const gi = inspecao.temGit ? garantirGitignoreExistente(inspecao.dir) : { alterado: false, adicionadas: [] };
     // parte determinística do reconhecimento F0 (0 LLM, somente leitura)
     const rec = reconhecerRepositorio(inspecao.dir);
 
@@ -1278,7 +1277,7 @@ export class ProjectManager {
         : "";
     // o que o Armes gravou é informação, não alerta: vai em "notas" (a tela mostra sem o triângulo laranja)
     const notas: string[] = [];
-    if (gravado) notas.push(`${gravado} As pastas internas do Armes ficam fora do seu Git.`);
+    if (gravado) notas.push(inspecao.temGit ? `${gravado} As pastas internas do Armes ficam fora do seu Git.` : gravado);
     if (inspecao.temGit) notas.push("Seu repositório Git (commits, branch e índice) não foi alterado.");
 
     const resumoRec = renderizarReconhecimentoMarkdown(rec, name);
@@ -1424,10 +1423,10 @@ export function ensureGitignore(dir: string) {
   }
   const linhas = cur.split(/\r?\n/).map((l) => l.trim());
   const faltam: string[] = [];
-  if (!linhas.some((l) => /^\/?\.armes\/?$/.test(l))) faltam.push(".armes/");
-  if (!linhas.some((l) => /^\/?\.scratch\/?$/.test(l))) faltam.push(".scratch/");
+  if (!linhas.some((l) => /^\/?\.armes\/?$/.test(l))) faltam.push(IGNORE_DAS_PASTAS[0]);
+  if (!linhas.some((l) => /^\/?\.scratch\/?$/.test(l))) faltam.push(IGNORE_DAS_PASTAS[1]);
   // a senha do projeto não vai para o repositório; o modelo sem senha vai. Quem já escreveu uma regra para o .env fica com a dela
-  if (!linhas.some((l) => /^!?(\/|\*\*\/)?(\*?\.env|\*\.env)\b/.test(l))) faltam.push(".env*", "!.env.example", "!.env.exemplo", "!.env.sample", "!.env.template");
+  if (!linhas.some((l) => /^!?(\/|\*\*\/)?(\*?\.env|\*\.env)\b/.test(l))) faltam.push(...IGNORE_DAS_SENHAS);
   if (!faltam.length) return;
   writeFileSync(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${faltam.join("\n")}\n`);
 }

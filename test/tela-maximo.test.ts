@@ -348,7 +348,8 @@ test("HTML de artefatos/ abre como página; sem isso no núcleo, em outro lugar 
   assert.deepEqual(await abrir(tem, html, ok), { paginas: 1, abas: [], erro: "", pedidos: [{ caminho: html }] });
   assert.deepEqual(await abrir(["niveis"], html), { paginas: 0, abas: ["f:" + html], erro: "", pedidos: [] });
   assert.deepEqual(await abrir(tem, html, ok, false), { paginas: 0, abas: ["f:" + html], erro: "", pedidos: [] }, "no navegador a página não abre");
-  for (const c of ["src/index.html", "artefatos/solto.html", "artefatos/direcoes/estilo.css"]) assert.deepEqual(await abrir(tem, c, ok), { paginas: 0, abas: ["f:" + c], erro: "", pedidos: [] });
+  assert.deepEqual(await abrir(tem, "artefatos/solto.html", ok), { paginas: 1, abas: [], erro: "", pedidos: [{ caminho: "artefatos/solto.html" }] });
+  for (const c of ["src/index.html", "artefatos/direcoes/estilo.css"]) assert.deepEqual(await abrir(tem, c, ok), { paginas: 0, abas: ["f:" + c], erro: "", pedidos: [] });
   const ruim = await abrir(tem, html, { status: 413, corpo: { error: "artefato grande demais" } });
   assert.deepEqual([ruim.paginas, ruim.abas], [0, ["f:" + html]]);
   assert.match(ruim.erro, /^Abri o código, porque não consegui mostrar a página\. Artefato grande demais/);

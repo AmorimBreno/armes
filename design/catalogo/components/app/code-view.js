@@ -592,7 +592,9 @@
     const canView = typeof o.render === "function";
     let view = canView && o.view === "preview" ? "preview" : "code";
     const seg = canView ? `<div class="cd-seg" role="group" aria-label="Como mostrar o arquivo"><button type="button" data-view="code" aria-pressed="false">${ico("code", 16)}<span>Código</span></button><button type="button" data-view="preview" aria-pressed="false">${ico("eye", 16)}<span>Visualizar</span></button></div>` : "";
-    el.innerHTML = `<div class="cd-bar" role="group" aria-label="Ações do código">${seg}<span class="cd-lang"></span><span class="cd-status" data-st></span><button type="button" class="cd-btn" data-copy aria-label="Copiar o código">${ico("copy", 16)}<span class="cd-bl">Copiar</span></button><button type="button" class="cd-btn" data-fmt>${ico("code", 16)}<span class="cd-bl">Formatar código</span></button><span class="cd-sr" role="status" aria-live="polite" data-live></span></div><pre class="cv-code cd-code${wrap ? " cv-code--wrap cd-wrap" : ""}" tabindex="0"></pre>${canView ? `<div class="cd-view md md--doc" tabindex="0" hidden></div>` : ""}`;
+    /* o.onPage: quem hospeda mostra o arquivo como página (HTML) */
+    const pagina = o.onPage ? `<button type="button" class="cd-btn" data-page>${ico("eye", 16)}<span class="cd-bl">Ver página</span></button>` : "";
+    el.innerHTML = `<div class="cd-bar" role="group" aria-label="Ações do código">${seg}<span class="cd-lang"></span><span class="cd-status" data-st></span>${pagina}<button type="button" class="cd-btn" data-copy aria-label="Copiar o código">${ico("copy", 16)}<span class="cd-bl">Copiar</span></button><button type="button" class="cd-btn" data-fmt>${ico("code", 16)}<span class="cd-bl">Formatar código</span></button><span class="cd-sr" role="status" aria-live="polite" data-live></span></div><pre class="cv-code cd-code${wrap ? " cv-code--wrap cd-wrap" : ""}" tabindex="0"></pre>${canView ? `<div class="cd-view md md--doc" tabindex="0" hidden></div>` : ""}`;
     el.querySelector(".cd-lang").textContent = lang.label;
     const pre = el.querySelector("pre"), stEl = el.querySelector("[data-st]"), live = el.querySelector("[data-live]");
     const bCopy = el.querySelector("[data-copy]"), bFmt = el.querySelector("[data-fmt]");
@@ -708,6 +710,7 @@
       el.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
       if (focus) (pv ? vEl : pre).focus({ preventScroll: true });
     }
+    if (o.onPage) el.querySelector("[data-page]").addEventListener("click", () => o.onPage());
     if (canView) el.querySelector(".cd-seg").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b && b.dataset.view !== view) setView(b.dataset.view); });
     draw(shown); info(); setView(view);
     return {

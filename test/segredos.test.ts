@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ensureGitignore } from "../src/projects/manager.js";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -63,7 +63,8 @@ test("o .env preenchido durante o trabalho não vai no diff que o projeto entreg
     const p = (await r.json()) as { id: string; slug: string };
     const { h } = (srv.projects as unknown as { conversas: { conversa(id: string): { h: HostConversa } } }).conversas.conversa(p.id);
     const pasta = join(dir, "projetos", p.slug);
-    // projeto novo: o .gitignore que o app cria já deixa o .env de fora; com a regra trocada pela pessoa, o diff traz só o nome
+    assert.equal(existsSync(join(pasta, ".gitignore")), false, "sem Git, o projeto não ganha .gitignore");
+    // a cópia de segurança já deixa o .env de fora sozinha; com a regra trocada pela pessoa, o diff traz só o nome
     for (const [regra, senha, mostra] of [["", "s3nha1", false], ["!.env\n", "s3nha2", true]] as const) {
       if (regra) writeFileSync(join(pasta, ".gitignore"), regra);
       const foto = await h.snapshot("antes");
@@ -73,7 +74,17 @@ test("o .env preenchido durante o trabalho não vai no diff que o projeto entreg
       assert.match(diff, new RegExp(`export const x = "${mostra}"`));
       assert.equal(/b\/\.env\n@@ -0,0 \+0,0 @@ arquivo de segredo: mudou, conteúdo oculto/.test(diff), mostra, diff);
       assert.doesNotMatch(diff, /s3nha/);
+      if (!regra) assert.equal(existsSync(join(pasta, ".gitignore")), false);
     }
+    // o .gitignore nasce com o repositório, antes do primeiro `add`, também quando quem o cria é o agente
+    rmSync(join(pasta, ".gitignore"));
+    const ws = new Workspace(pasta, { onAsk: () => "allow", antesDoComando: (c) => h.antesDoComando!(c) });
+    assert.match(await ws.execAsync("bash", { command: "echo oi; git status" }), /\[exit/);
+    assert.equal(existsSync(join(pasta, ".gitignore")), false);
+    assert.match(await ws.execAsync("bash", { command: "git init -q && git add -A" }), /\[exit 0\]/);
+    const noGit = execFileSync("git", ["ls-files"], { cwd: pasta, encoding: "utf8" }).split("\n");
+    assert.deepEqual([".gitignore", "a.ts", ".env"].map((n) => noGit.includes(n)), [true, true, false]);
+    assert.ok(!noGit.some((n) => n.startsWith(".armes/")));
   } finally {
     await srv.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

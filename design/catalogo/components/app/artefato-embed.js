@@ -11,7 +11,7 @@
        interactive:false = prévia silenciosa (miniatura em escala, sem ponteiro nem foco, só carrega quando aparece na tela)
        interactive:true  = a página de verdade; fit:true ocupa o contêiner, fit:false cresce com a altura do conteúdo
      ArtefatoEmbed.modal(ref, { onClose })       -> { close(), el }   modal com foco preso, Esc, Exportar, Copiar, Versões, Abrir no navegador
-     ArtefatoEmbed.panel(el, ref)                -> { destroy(), update(ref) }   aba da visão do projeto (cabeçalho + barra + página)
+     ArtefatoEmbed.panel(el, ref, { onCode })    -> { destroy(), update(ref) }   aba da visão do projeto (cabeçalho + barra + página)
      ArtefatoEmbed.cardHtml(ref, { preview })    -> HTML do cartão "Ver artefato" (clique tratado aqui: emite AppData 'open-artefato'
                                                     { projectId, id, artefato, handled }; se nenhuma tela marcar handled, abre o modal)
      ArtefatoEmbed.cardHtml(ref, { rich: true }) -> cartão do chat: prévia em cima, título, endereço de onde é servido e versão,
@@ -119,7 +119,7 @@
 
   /* ───────── barra de ações (modal e aba) ───────── */
   function toolbarHtml(id) {
-    const b = (k, icon, label, extra) => '<button type="button" class="afe-btn" data-afe="' + k + '"' + (extra || "") + ">" + ico(icon, 16) + "<span>" + label + "</span></button>";
+    const b = (k, icon, label, extra) => '<button type="button" class="afe-btn" data-afe="' + k + '"' + (extra || "") + ' title="' + label + '">' + ico(icon, 16) + "<span>" + label + "</span></button>";
     return '<div class="afe-bar" role="toolbar" aria-label="Ações do artefato">' +
       b("versions", "clock", "Versões", ' aria-expanded="false" aria-controls="' + id + '-v"') + b("copy", "copy", "Copiar") + b("export", "attach", "Exportar") + b("browser", "arrow-up-right", "Abrir no navegador") +
       '<span class="afe-bar__msg" role="status" aria-live="polite"></span></div>' +
@@ -221,9 +221,9 @@
 
   /* ───────── aba da visão do projeto ───────── */
   let PID = 0;
-  function panel(el, ref) {
+  function panel(el, ref, opts) {
     const r = norm(ref), id = "afe-p" + ++PID;
-    el.innerHTML = '<header class="cv-phead afe-phead"><div><h2></h2><small data-v></small></div>' + toolbarHtml(id) + '<button type="button" class="afe-btn" data-afe-full>' + ico("expand", 16) + "<span>Tela cheia</span></button></header><div class=\"afe-pbody\"></div>";
+    el.innerHTML = '<header class="cv-phead afe-phead"><div><h2></h2><small data-v></small></div>' + toolbarHtml(id) + (opts && opts.onCode ? '<button type="button" class="afe-btn" data-afe-code>' + ico("code", 16) + "<span>Ver código</span></button>" : "") + '<button type="button" class="afe-btn" data-afe-full title="Tela cheia">' + ico("expand", 16) + "<span>Tela cheia</span></button></header><div class=\"afe-pbody\"></div>";
     el.querySelector("h2").textContent = r.titulo;
     const vEl = el.querySelector("[data-v]"), bodyEl = el.querySelector(".afe-pbody");
     let shown = 0, dead = false;
@@ -235,6 +235,9 @@
     const full = el.querySelector("[data-afe-full]");
     if (!available) full.disabled = true;
     full.addEventListener("click", () => modal(Object.assign({}, r, { versao: shown || versionOf(r) })));
+    if (opts && opts.onCode) el.querySelector("[data-afe-code]").addEventListener("click", async () => {
+      try { opts.onCode(ref.fonte || (await api.detail(r)).versoes[0].fonte); } catch (e) { if (g.Hz && g.Hz.toast) g.Hz.toast(esc("Não consegui abrir o código: " + e.message)); }
+    });
     const onNew = (a) => { if (dead || a.id !== r.id || a.projectId !== r.projectId) return; r.versao = a.versao; if (a.titulo) { r.titulo = a.titulo; el.querySelector("h2").textContent = a.titulo; } if (!shown) inst.setVersion(0); paintV(); bar.refresh(); };
     subs.add(onNew);
     return { destroy() { dead = true; subs.delete(onNew); inst.destroy(); }, update(nr) { onNew(norm(nr)); } };

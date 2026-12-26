@@ -10,7 +10,8 @@
  * Regras:
  * - Ignora sempre .armes/, .git, node_modules/ e .scratch/ (info/exclude do repo
  *   sombra). Arquivos ignorados pelo .gitignore do projeto também não entram no
- *   snapshot e, portanto, não são restaurados nem apagados.
+ *   snapshot e, portanto, não são restaurados nem apagados. As senhas (`.env*`) também ficam fora sem precisar de um
+ *   `.gitignore` na pasta; uma regra da pessoa para elas no `.gitignore` vale mais.
  * - A restauração não usa git reset: lê a árvore do snapshot no índice SOMBRA,
  *   apaga o que foi criado depois e reescreve os arquivos rastreados.
  * - Nenhuma função lança: todas devolvem { ok: false, error } em caso de falha
@@ -26,6 +27,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, rmdir, writeFile, access, constants, lstat, readdir, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve, relative, isAbsolute } from "node:path";
+import { IGNORE_DAS_SENHAS } from "../projects/files.js";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -40,7 +42,7 @@ export interface DiffEntry {
   path: string;
 }
 
-const EXCLUDES = [".git", "/.armes/", "node_modules/", ".scratch/"];
+const EXCLUDES = [".git", "/.armes/", "node_modules/", ".scratch/", ...IGNORE_DAS_SENHAS];
 
 function shadowDir(projectDir: string): string {
   return join(resolve(projectDir), ".armes", "snapshots.git");
@@ -113,6 +115,8 @@ async function ensureShadow(projectDir: string): Promise<GitCtx> {
   const ctx: GitCtx = { gitDir, workTree };
   await access(workTree, constants.W_OK);
   await mkdir(dirname(gitDir), { recursive: true });
+  // a pasta .armes/ se ignora sozinha: um `git init` feito por fora, sem .gitignore, não leva a cópia de segurança para o repositório
+  await writeFile(join(dirname(gitDir), ".gitignore"), "*\n", { encoding: "utf8", flag: "wx" }).catch(() => {});
   let exists = true;
   try {
     await access(join(gitDir, "HEAD"), constants.R_OK);
@@ -246,10 +250,24 @@ export function createSnapshot(projectDir: string, label: string): Promise<Resul
   return minha;
 }
 
+/** O que entrou numa cópia antiga e hoje é ignorado sai do índice: senão a cópia segue levando o arquivo, e o diff o dá como apagado. */
+async function soltarIgnorados(ctx: GitCtx): Promise<void> {
+  const nomes = await git(ctx, ["ls-files", "-z", "-c", "-i", "--exclude-standard"]);
+  if (!nomes) return;
+  const lista = join(ctx.gitDir, `ignorados-${process.pid}-${randomUUID()}`);
+  try {
+    await writeFile(lista, nomes, "utf8");
+    await git(ctx, ["--literal-pathspecs", "rm", "--cached", "--quiet", "-f", "--ignore-unmatch", `--pathspec-from-file=${lista}`, "--pathspec-file-nul"]);
+  } finally {
+    await rm(lista, { force: true }).catch(() => {});
+  }
+}
+
 async function criarSnapshot(projectDir: string, label: string): Promise<Result<{ id: string; label: string }>> {
   try {
     const ctx = await ensureShadow(projectDir);
     await git(ctx, ["add", "-A", "--", "."]);
+    await soltarIgnorados(ctx);
     const msg = (label || "snapshot").replace(/\0/g, "");
     await git(ctx, ["commit", "--quiet", "--allow-empty", "--no-verify", "-m", msg]);
     const id = (await git(ctx, ["rev-parse", "HEAD"])).trim();

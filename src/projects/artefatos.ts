@@ -4,6 +4,7 @@ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve 
 import type { DatabaseSync } from "node:sqlite";
 import { runInNewContext } from "node:vm";
 import { libDe, ARTEFATO_LIBS } from "./artefatos-libs.js";
+import { arquivoDeSegredo } from "../agent/permissions.js";
 import { ProjectFileError, safeResolve } from "./files.js";
 
 /**
@@ -11,7 +12,7 @@ import { ProjectFileError, safeResolve } from "./files.js";
  * protótipo) que o agente escreve e o app mostra num iframe isolado (protocolo `armes-artefato://` do app de desktop).
  *
  * - Agente do projeto: grava `artefatos/<id>/index.html` (e, se quiser, CSS/JS/imagens na mesma pasta); a pessoa abre
- *   pelo caminho no chat (`registrarPagina`: qualquer `artefatos/<pasta>/<arquivo>.html`).
+ *   pelo caminho no chat (`registrarPagina`), que aceita também qualquer outra página `.html` da pasta do projeto, como `artefatos/solta.html`.
  * - Chat global (sem ferramentas de arquivo): escreve um bloco cercado ```artefato na resposta (HTML cru, com o título na
  *   linha da cerca, ou JSON `{ titulo, html, id? }`). O núcleo grava em `<dados>/artefatos-globais/<id>/index.html`.
  * - Registrar = validar o caminho (só dentro de `artefatos/<id>/`, as mesmas defesas do `safeResolve`), EMPACOTAR num
@@ -76,6 +77,8 @@ export interface Artefato {
   tamanho: number;
   criadoEm: number;
   atualizadoEm: number;
+  /** arquivo de onde veio a versão atual (falta nos artefatos gravados antes de 26/12/2026) */
+  fonte?: string;
   avisos?: string[];
 }
 
@@ -132,26 +135,26 @@ function tituloDaPagina(html: string): string {
 // ---------------------------------------------------------------- caminhos
 
 /**
- * Valida o caminho de um artefato na pasta do projeto: `artefatos/<id>/<arquivo>.html` (ou `artefatos/<id>`, que vale
- * `artefatos/<id>/index.html`). Recusa: absoluto, `..`, maiúsculas em `artefatos`/id, outra pasta, outra extensão,
- * link simbólico, junção, link físico e caminho real fora da pasta (`safeResolve`). Devolve id, arquivo e pasta.
+ * Valida o caminho de uma página `.html` da pasta do projeto (`artefatos/<id>` vale `artefatos/<id>/index.html`). Recusa:
+ * absoluto, `..`, pasta protegida, outra extensão, link simbólico, junção, link físico e caminho real fora da pasta
+ * (`safeResolve`). `rel` sai com os nomes como estão no disco: no Windows, A.html e a.html são o mesmo arquivo. `id` é
+ * o da pasta em `artefatos/<id>/<arquivo>.html`; a página solta, ou de outro lugar, vem sem ele. Só a pasta da página é embutida.
  */
-export function validarCaminho(root: string, caminho: unknown): { id: string; abs: string; rel: string; dir: string } {
+export function validarCaminho(root: string, caminho: unknown): { id?: string; abs: string; rel: string; dir: string } {
   if (typeof caminho !== "string" || !caminho.trim()) throw new ProjectFileError("informe o caminho do artefato (artefatos/<id>/index.html)");
   const raw = caminho.trim().replace(/\\/g, "/");
   if (raw.includes("\0")) throw new ProjectFileError("caminho inválido");
   if (isAbsolute(raw) || /^[a-zA-Z]:/.test(raw) || raw.startsWith("/")) throw new ProjectFileError("caminho absoluto não é aceito: use artefatos/<id>/index.html", 403);
   const parts = raw.split("/").filter((p) => p && p !== ".");
   if (parts.some((p) => p === "..")) throw new ProjectFileError("caminho com .. não é aceito", 403);
-  if (parts.length === 2) parts.push("index.html");
-  if (parts.length !== 3 || parts[0] !== "artefatos") throw new ProjectFileError("o artefato precisa estar em artefatos/<id>/<arquivo>.html (minúsculas)", 403);
-  const id = parts[1];
-  if (!ARTEFATO_ID.test(id)) throw new ProjectFileError("id do artefato inválido: use minúsculas, números e hífen (até 48)", 400);
-  if (!/\.html?$/i.test(parts[2])) throw new ProjectFileError("o artefato precisa ser um arquivo .html", 415);
-  const { abs, rel } = safeResolve(root, parts.join("/"));
+  if (parts.length === 2 && parts[0] === "artefatos" && ARTEFATO_ID.test(parts[1])) parts.push("index.html");
+  if (!/\.html?$/i.test(parts.at(-1) ?? "")) throw new ProjectFileError("o artefato precisa ser um arquivo .html", 415);
+  const { abs } = safeResolve(root, parts.join("/"));
   const st = lstatSync(abs);
   if (!st.isFile()) throw new ProjectFileError("o artefato precisa ser um arquivo comum", 403);
-  return { id, abs, rel, dir: join(resolve(root), "artefatos", id) };
+  const rel = relative(realpathSync.native(root), realpathSync.native(abs)).replace(/\\/g, "/");
+  const pasta = /^artefatos\/([^/]+)\/[^/]+$/.exec(rel)?.[1];
+  return { ...(pasta && ARTEFATO_ID.test(pasta) ? { id: pasta } : {}), abs, rel, dir: dirname(abs) };
 }
 
 /** Cria `<base>/<...partes>` sem passar por link/junção e sem sair de `base` (para o núcleo gravar o HTML do chefe/global). */
@@ -301,6 +304,8 @@ export function empacotar(dirArtefato: string, html: string, o: { arquivo?: stri
     try {
       const pai = dirname(resolve(dirArtefato));
       const fonte = basename(pai) === "artefatos" ? FONTE.exec(rel)?.[1] : undefined;
+      // página fora de artefatos/ tem a pasta do projeto ao lado: o que guarda senha nunca entra numa página
+      if (arquivoDeSegredo(rel)) throw new ProjectFileError("arquivo de segredo");
       const { abs } = fonte ? safeResolve(pai, fonte) : safeResolve(dirArtefato, rel);
       const st = statSync(abs);
       if (!st.isFile()) throw new ProjectFileError("não é arquivo");
@@ -604,18 +609,15 @@ export class Artefatos {
   registrarPagina(pid: string, caminho: unknown): Artefato {
     const root = this.p.pastaDoProjeto(pid, true);
     const c = validarCaminho(root, caminho);
-    // o nome como está no disco: no Windows, A.html e a.html são o mesmo arquivo
-    const arquivo = basename(realpathSync.native(c.abs));
-    const rel = `artefatos/${c.id}/${arquivo}`;
-    const id = arquivo.toLowerCase() === "index.html" ? c.id : this.idDaPagina(pid, root, c.id, rel);
-    return this.gravar(pid, id, undefined, c.dir, c.abs, rel, ORIGEM_ARQUIVO);
+    const id = c.id && basename(c.rel).toLowerCase() === "index.html" ? c.id : this.idDaPagina(pid, root, c.id, c.rel);
+    return this.gravar(pid, id, undefined, c.dir, c.abs, c.rel, ORIGEM_ARQUIVO);
   }
 
-  /** `<pasta>-<arquivo>` (`direcoes-a`). Quem já tem id fica com ele; nome de outra pasta ou de outro arquivo (a_b e a-b) ganha hash. */
-  private idDaPagina(pid: string, root: string, pasta: string, rel: string): string {
+  /** O caminho sem `artefatos/` e sem a extensão (`direcoes-a`, `animacoes-ui`). Quem já tem id fica com ele; nome de outra pasta ou de outro arquivo (a_b e a-b) ganha hash. */
+  private idDaPagina(pid: string, root: string, pasta: string | undefined, rel: string): string {
     const meu = this.lista(pid).find((a) => a.id !== pasta && this.fonteAtual(pid, a.id) === rel);
     if (meu) return meu.id;
-    const id = idDoTitulo(`${pasta}-${basename(rel).replace(/\.html?$/i, "")}`);
+    const id = idDoTitulo(rel.replace(/^artefatos\//, "").replace(/\.html?$/i, ""));
     return this.get(pid, id) || existsSync(join(root, "artefatos", id)) ? idComHash(id, rel) : id;
   }
 
@@ -724,7 +726,7 @@ export class Artefatos {
     const versao = Math.max(max, a.versao) + 1;
     const tamanho = Buffer.byteLength(html, "utf8");
     const meta: ArtefatoVersao = { versao, tamanho, criadoEm: t, origem: o.origem, fonte: o.fonte, ...(o.avisos?.length ? { avisos: o.avisos } : {}), ...(o.restauradaDe ? { restauradaDe: o.restauradaDe } : {}) };
-    const novo: Artefato = { ...a, versao, tamanho, atualizadoEm: t };
+    const novo: Artefato = { ...a, versao, tamanho, atualizadoEm: t, fonte: o.fonte };
     if (o.avisos?.length) novo.avisos = o.avisos;
     else delete novo.avisos;
     const db = this.p.db;

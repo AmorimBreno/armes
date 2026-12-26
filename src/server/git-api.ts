@@ -1,5 +1,5 @@
 import type { ServerResponse } from "node:http";
-import { ProjectError, type ProjectManager } from "../projects/manager.js";
+import { ensureGitignore, ProjectError, type ProjectManager } from "../projects/manager.js";
 import {
   gitBranch,
   gitCommit,
@@ -91,6 +91,8 @@ export async function gitApi(o: {
       json(res, 400, r);
       return true;
     }
+    // as senhas do projeto também ficam fora do repositório novo
+    if (r.ok) ensureGitignore(dir);
     json(res, r.ok ? 200 : 409, r);
     return true;
   }

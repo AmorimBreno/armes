@@ -39,7 +39,7 @@
     const r = await g.ArmesDialogo.abre({
       titulo: "Como usar “" + ultimaParte(dir) + "”?",
       texto: "Conversa: um chat que trabalha nos arquivos da pasta.\n" + (dono ? "Projeto: esta pasta já é do projeto “" + dono.name + "”" + (dono.archived ? ", que está arquivado. Ele volta para a barra lateral." : ". A conversa nova entra nele.")
-        : "Projeto: tem também whiteboard e várias conversas. Para isso o Armes cria as pastas .armes/ e plano/ dentro dela e completa o .gitignore."),
+        : "Projeto: tem também whiteboard e várias conversas. Para isso o Armes cria as pastas .armes/ e plano/ dentro dela e, se ela já usa Git, completa o .gitignore."),
       botoes: [{ acao: "conversa", texto: "Conversa" }, { acao: "projeto", texto: "Projeto", forte: true }],
     });
     if (!r) return null;

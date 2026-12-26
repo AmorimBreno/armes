@@ -36,6 +36,7 @@ export interface DepsConversa extends Repassados {
   skillsDirs: string[];
   snapshot(label: string): Promise<string | undefined>;
   diff(snapshot: string): Promise<string | undefined>;
+  antesDoComando?(comando: string): void;
   comandosDeTeste(): string[];
   /** teto do agente principal por trabalho; ausente = sem teto (vale o limite do mês) */
   limiteUsd?(): number;
@@ -117,6 +118,7 @@ export function hostDoProjeto(d: DepsConversa): HostConversa {
     },
     snapshot: d.snapshot,
     diff: d.diff,
+    ...(d.antesDoComando ? { antesDoComando: d.antesDoComando } : {}),
     comandosDeTeste: d.comandosDeTeste,
     ...(d.limiteUsd ? { limiteUsd: d.limiteUsd } : {}),
     ...(d.tetoAtingido ? { tetoAtingido: d.tetoAtingido } : {}),

@@ -28,6 +28,7 @@ export function workspace(h: HostConversa, cartoes: Cartoes, signal: AbortSignal
   return new Workspace(h.dir(), {
     policy: { ...politica, ...(o.rede ? { bash: { ...politica.bash, rede: o.rede } } : {}), ...(o.writePaths ? { writePaths: [...o.writePaths] } : {}) },
     ...(h.audit ? { audit: h.audit } : {}),
+    ...(h.antesDoComando ? { antesDoComando: (c: string) => h.antesDoComando!(c) } : {}),
     ...(h.askTimeoutMs !== undefined ? { askTimeoutMs: h.askTimeoutMs } : {}),
     onAsk: (r, sig) => (r.tool === "bash" && o.liberados?.includes(String((r.args as { command?: unknown }).command ?? "")) ? Promise.resolve("allow" as const) : cartoes.pedirPermissao(r, sig, quem, signal)),
   });

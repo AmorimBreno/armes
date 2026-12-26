@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 /**
@@ -11,6 +11,21 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 /** Pastas que nunca aparecem na árvore (nem são lidas por `readProjectFile`). */
 export const TREE_IGNORE = new Set([".git", ".armes", "node_modules"]);
+
+/** O que o Armes põe no `.gitignore` quando a pasta é um repositório Git: as pastas dele, e as senhas do projeto fora do repositório (o modelo sem senha entra). */
+export const IGNORE_DAS_PASTAS = [".armes/", ".scratch/"];
+export const IGNORE_DAS_SENHAS = [".env*", "!.env.example", "!.env.exemplo", "!.env.sample", "!.env.template"];
+
+/** Só tem linhas do Armes: versões antigas criavam este arquivo em toda pasta, e sem Git ele não serve a ninguém, então a árvore não o mostra. */
+function gitignoreSoDoArmes(arq: string): boolean {
+  try {
+    if (lstatSync(arq).size > 1024) return false;
+    const linhas = readFileSync(arq, "utf8").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    return linhas.length > 0 && linhas.every((l) => IGNORE_DAS_PASTAS.includes(l) || IGNORE_DAS_SENHAS.includes(l));
+  } catch {
+    return false;
+  }
+}
 
 /** Nome como o Windows compara: minúsculas, sem ponto/espaço no fim e sem fluxo NTFS (`.ARMES.`, `.Git::$DATA`). */
 export function normName(name: string): string {
@@ -73,7 +88,7 @@ export function safeResolve(root: string, rel: string): { abs: string; rel: stri
 
 /**
  * Árvore da pasta (formato do front: `{ name, type, children }`), pastas primeiro e em ordem alfabética. Ignora
- * `.git`, `.armes`, `node_modules` e links simbólicos. Limites: profundidade e total de itens.
+ * `.git`, `.armes`, `node_modules`, links simbólicos e o `.gitignore` que o Armes deixou numa pasta sem Git. Limites: profundidade e total de itens.
  */
 export function listTree(root: string, opts: { maxDepth?: number; maxItems?: number } = {}): { tree: TreeNode[]; truncated: boolean; count: number } {
   const maxDepth = opts.maxDepth ?? 6;
@@ -89,6 +104,7 @@ export function listTree(root: string, opts: { maxDepth?: number; maxItems?: num
     }
     entries = entries
       .filter((e) => !TREE_IGNORE.has(normName(e.name)) && !e.isSymbolicLink() && (e.isDirectory() || e.isFile()))
+      .filter((e) => !(depth === 0 && e.name === ".gitignore" && !existsSync(join(dir, ".git")) && gitignoreSoDoArmes(join(dir, e.name))))
       .sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
     const out: TreeNode[] = [];
     for (const e of entries) {

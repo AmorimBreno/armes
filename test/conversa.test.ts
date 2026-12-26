@@ -229,15 +229,18 @@ test("abrir pasta: nasce no chat simples, com um aviso só do que foi gravado, e
     const avisos: string[] = [...(confianca.ask.avisos ?? []), ...(confianca.ask.notas ?? [])];
     assert.ok(!(confianca.ask.avisos ?? []).some((a: string) => /\.gitignore/.test(a)), "o que o Armes gravou vai em notas, não em avisos");
     assert.ok(!avisos.some((a) => /Faltam linhas/.test(a)), JSON.stringify(avisos));
-    const doGitignore = avisos.filter((a) => /\.gitignore/.test(a));
-    assert.equal(doGitignore.length, 1, JSON.stringify(avisos));
-    assert.match(doGitignore[0], /^Criei um \.gitignore \(com \.armes\/ e \.scratch\/\)/);
-    assert.equal(existsSync(join(pasta, ".gitignore")), true);
-    // a cópia de segurança inicial (snapshot) fica em .armes/: o aviso diz isso quando ela foi criada
-    if (existsSync(join(pasta, ".armes"))) assert.match(doGitignore[0], /e a pasta \.armes\/, com uma cópia de segurança inicial/);
-    // pasta que já tem .gitignore: só acrescenta
+    // sem Git, o Armes não cria .gitignore; a cópia de segurança inicial fica em .armes/, e o aviso diz isso quando ela foi criada
+    assert.ok(!avisos.some((a) => /gitignore|\bGit\b/.test(a)), JSON.stringify(avisos));
+    assert.equal(existsSync(join(pasta, ".gitignore")), false);
+    if (existsSync(join(pasta, ".armes"))) assert.ok(avisos.some((a) => /^Criei a pasta \.armes\/, com uma cópia de segurança inicial/.test(a)), JSON.stringify(avisos));
+    // repositório sem .gitignore: o Armes cria um
+    const comGit = join(raiz, "com-git");
+    mkdirSync(join(comGit, ".git"), { recursive: true });
+    const rg = await call("POST", "/api/projects/open-folder", { dir: comGit });
+    assert.ok(rg.body.project.messages.find((m: any) => m.ask?.ref === "confiar-pasta").ask.notas.some((a: string) => /^Criei um \.gitignore \(com \.armes\/ e \.scratch\/\)/.test(a)));
+    // repositório que já tem .gitignore: só acrescenta
     const outra = join(raiz, "outra");
-    mkdirSync(outra);
+    mkdirSync(join(outra, ".git"), { recursive: true });
     writeFileSync(join(outra, ".gitignore"), "node_modules/\n");
     const rb = await call("POST", "/api/projects/open-folder", { dir: outra });
     assert.equal(rb.status, 201, JSON.stringify(rb.body));

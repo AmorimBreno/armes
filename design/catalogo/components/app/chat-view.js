@@ -17,6 +17,43 @@
   const GHOST_MS = 60;   // tempo da cópia da aba fechada; as vizinhas esperam esse tempo para deslizar
 
   const KIND_LBL = { architecture: "Arquitetura", flow: "Fluxo", graph: "Plano" };
+  /* o que esta conversa criou, o mais recente antes: artefatos, diagramas e os arquivos gravados por inteiro (write_file) que ainda existem.
+     Os arquivos de dentro da pasta de um artefato já mostrado são parte dele. resto = a pasta tem arquivo além desses */
+  const CRIADOS_MAX = 8;
+  const caminhoDe = (e) => String(e.path || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  /* hora da última gravação da página, ou de um arquivo da pasta dela, depois da versão guardada; 0 = nada mudou. Assim uma versão
+     restaurada fica até a página ser gravada de novo. Página na raiz ou solta em artefatos/ só conta com ela mesma */
+  function paginaMudou(p, a) {
+    if (!a.fonte || a.origem !== "arquivo") return 0;
+    const pasta = a.fonte.slice(0, a.fonte.lastIndexOf("/") + 1), junto = pasta && pasta !== "artefatos/";
+    return ((p._chat && p._chat.ev) || []).reduce((m, e) => {
+      if (e.kind !== "tool" || e.status !== "ok" || (e.name !== "write_file" && e.name !== "edit_file")) return m;
+      const c = caminhoDe(e); return (c === a.fonte || (junto && c.startsWith(pasta))) && e.ts > (a.atualizadoEm || 0) ? Math.max(m, e.ts) : m;
+    }, 0);
+  }
+  function criadosNoChat(p, diagramas) {
+    const arts = ((p && p.artefatos) || []).slice().sort((a, b) => (+b.atualizadoEm || 0) - (+a.atualizadoEm || 0)), ids = new Set(arts.map((a) => a.id));
+    const fontes = new Set(arts.map((a) => a.fonte).filter(Boolean));
+    const doArtefato = (c) => {
+      if (fontes.has(c)) return true;
+      const m = /^artefatos\/([^/]+)\/(.+)$/.exec(c); if (!m) return false;
+      const pg = /^([^/]+)\.html?$/i.exec(m[2]);   // index.html tem o id da pasta; outra página tem o dela: <pasta>-<arquivo>
+      return pg ? ids.has(pg[1].toLowerCase() === "index" ? m[1] : m[1] + "-" + pg[1].toLowerCase()) : [...ids].some((i) => i === m[1] || i.startsWith(m[1] + "-"));
+    };
+    const naPasta = new Set();
+    (function anda(l, base) { (l || []).forEach((n) => { const c = base + n.name; if (n.type === "dir") { if (n.truncated) naPasta.add(c + "/…"); anda(n.children, c + "/"); } else naPasta.add(c); }); })(p && p.tree, "");
+    const gravados = new Map();
+    ((p && p._chat && p._chat.ev) || []).forEach((e) => {
+      if (e.kind !== "tool" || e.name !== "write_file" || e.status !== "ok" || !e.path) return;
+      const c = caminhoDe(e); gravados.delete(c); gravados.set(c, 1);
+    });
+    const arqs = [...gravados.keys()].reverse().filter((c) => (naPasta.has(c) || (p && p.treeTruncated)) && !doArtefato(c));
+    const itens = arts.map((a) => ({ id: "a:" + a.id, nome: a.titulo || "Artefato", tipo: "Artefato" }))
+      .concat((diagramas || []).slice().reverse().map((d) => ({ id: "d:" + d.id, nome: d.title || "Diagrama", tipo: "Diagrama" })))
+      .concat(arqs.map((c) => ({ id: "f:" + c, nome: c.split("/").pop(), tipo: c.split("/").slice(0, -1).join("/") })));
+    return { itens, resto: [...naPasta].some((c) => !gravados.has(c) && !doArtefato(c)) };
+  }
+
   /* conteúdo de exemplo para a aba Arquivo (mock): só para projetos sem arquivos reais; usa o nome do projeto */
   function sample(path, pname) {
     const name = path.split("/").pop(), ext = (name.split(".").pop() || "").toLowerCase(), base = name.replace(/\.[^.]*$/, "");
@@ -61,6 +98,10 @@
     /* a árvore de arquivos vive na aba "Arquivos" do painel; o elemento existe desde o início (a aba pode abrir depois) */
     const treeEl = document.createElement("ul");
     treeEl.className = "cv-tree"; treeEl.setAttribute("role", "tree"); treeEl.setAttribute("aria-label", "Arquivos e pastas do projeto");
+    /* em cima dela, o que o chat criou (criadosNoChat): artefatos, diagramas e arquivos. A pasta só aparece quando tem algo além disso */
+    const criadosEl = document.createElement("section"), pastaEl = document.createElement("section");
+    criadosEl.className = "cv-criados"; criadosEl.setAttribute("aria-label", "Criados no chat"); pastaEl.className = "cv-pasta";
+    pastaEl.innerHTML = '<h3 class="cv-files__h">Pasta</h3>'; pastaEl.appendChild(treeEl);
 
     const tabs = [];   // { id, kind, title, icon, closable, panel, diagram, path, embed, built, refresh }
     let active = null;
@@ -305,13 +346,13 @@
       else if (t.kind === "tree") {
         t.panel.classList.add("cv-panel--tree");
         t.panel.innerHTML = `<div class="cv-files"></div>`;   // sem título: a aba já diz "Arquivos"
-        t.panel.querySelector(".cv-files").appendChild(treeEl);
+        t.panel.querySelector(".cv-files").append(criadosEl, pastaEl);
       }
       else if (t.kind === "diagram") renderDiagram(t);
       else if (t.kind === "file") renderFile(t);
       else if (t.kind === "artefato") {   // artefato HTML isolado (artefato-embed.js): página interativa + Versões, Copiar, Exportar, Abrir no navegador
         t.panel.classList.add("cv-panel--artefato");
-        if (g.ArtefatoEmbed) t.embed = g.ArtefatoEmbed.panel(t.panel, t.artefato);
+        if (g.ArtefatoEmbed) t.embed = g.ArtefatoEmbed.panel(t.panel, t.artefato, { onCode: (caminho) => openFile(caminho, true) });
         else t.panel.innerHTML = `<p class="cv-empty">O módulo de artefatos ainda não está disponível.</p>`;
       }
     }
@@ -403,7 +444,7 @@
     function mountCode(t, host, text, name, onInfo) {
       /* markdown: alterna "Código" e "Visualizar" (markdown.js, seguro); abre em Visualizar */
       const md = /\.(md|markdown)$/i.test(name) && g.ArmesMarkdown ? (s) => g.ArmesMarkdown.render(s) : null;
-      if (g.ArmesCode) { t.code = g.ArmesCode.mount(host, { path: t.path, text, label: "Conteúdo de " + name, onInfo, render: md, view: md ? "preview" : "code" }); return; }
+      if (g.ArmesCode) { t.code = g.ArmesCode.mount(host, { path: t.path, text, label: "Conteúdo de " + name, onInfo, render: md, view: md ? "preview" : "code", onPage: AD.live && AD.core && AD.core.ehPagina && AD.core.ehPagina(t.path) ? () => AD.core.abrirPagina(projectId, t.path).then((erro) => { if (erro && g.Hz && g.Hz.toast) g.Hz.toast(esc(erro[0].toUpperCase() + erro.slice(1))); }) : null }); return; }
       host.innerHTML = `<pre class="cv-code${/\.(md|markdown|txt)$/i.test(name) ? " cv-code--wrap" : ""}" tabindex="0" aria-label="Conteúdo de ${esc(name)}"></pre>`;
       host.querySelector("pre").textContent = text;
     }
@@ -463,6 +504,11 @@
       if (AD.artefatoVisto) AD.artefatoVisto(projectId, art);   // aberto (sozinho ou por você): sai da fila
       return addTab({ id: "a:" + aid, kind: "artefato", title: art.titulo || "Artefato", icon: "monitor", closable: true, artefato: art }, activate !== false);
     }
+    /* a pedido da pessoa: página abre como página, o resto como código */
+    function abrirArquivo(path) {
+      if (AD.live && AD.core && AD.core.abrirArquivo) AD.core.abrirArquivo(projectId, path).then((erro) => { if (erro && g.Hz && g.Hz.toast) g.Hz.toast(esc(erro)); });
+      else openFile(path, true);
+    }
     function openFile(path, activate) {
       return addTab({ id: "f:" + path, kind: "file", title: path.split("/").pop(), icon: imageOf(path) ? "image" : "file", closable: true, path }, activate !== false);
     }
@@ -496,9 +542,27 @@
       return `<li role="treeitem" class="cv-titem${dir ? " is-dir" : ""}${isOpen ? " is-open" : ""}" style="--lvl:${level}" data-path="${esc(path)}" data-type="${n.type}" aria-level="${level}"${dir ? ` aria-expanded="${isOpen}"` : ""} aria-selected="${path === selPath}" tabindex="-1"><div class="cv-trow" role="presentation"><span class="cv-twist" aria-hidden="true">${dir ? ico("chevron-right", 14) : ""}</span><span class="cv-ticon" aria-hidden="true">${dir ? fdico(n.name, 18) : fico(path, 18)}</span><span class="cv-tname" title="${esc(n.name)}">${esc(n.name)}</span></div>${dir ? `<div class="cv-tkids"><ul role="group">${(n.children || []).map((c) => nodeHTML(c, path, level + 1)).join("")}</ul></div>` : ""}</li>`;
     }
     function renderTree() {
-      treeEl.innerHTML = (P.tree || []).length ? P.tree.map((n) => nodeHTML(n, "", 1)).join("") : '<li class="cv-empty" role="none">Nenhum arquivo ainda.</li>';
+      treeEl.innerHTML = (P.tree || []).map((n) => nodeHTML(n, "", 1)).join("");
       const f = treeEl.querySelector("[role=treeitem]"); if (f) f.tabIndex = 0;
+      renderCriados();
     }
+    let todos = false, criadosSig = null;
+    function renderCriados() {
+      const c = criadosNoChat(P, AD.allDiagrams(projectId)), sig = JSON.stringify([c, todos]); if (sig === criadosSig) return; criadosSig = sig;
+      const foco = criadosEl.contains(document.activeElement) ? document.activeElement.dataset.criado : null;
+      const l = todos || c.itens.length <= CRIADOS_MAX + 1 ? c.itens : c.itens.slice(0, CRIADOS_MAX);
+      pastaEl.hidden = !c.resto; criadosEl.hidden = !c.itens.length && c.resto; pastaEl.firstChild.hidden = !c.itens.length;
+      criadosEl.innerHTML = !c.itens.length ? '<p class="cv-empty">Nada criado ainda.</p>' : `<h3 class="cv-files__h"${c.resto ? "" : " hidden"}>Criados no chat</h3><ul>` +
+        l.map((x) => `<li><button type="button" class="cv-trow" data-criado="${esc(x.id)}" title="${esc(x.id.startsWith("f:") ? x.id.slice(2) : x.nome)}"><span class="cv-ticon" aria-hidden="true">${x.id.startsWith("f:") ? fico(x.id.slice(2), 16) : ico(x.id.startsWith("a:") ? "monitor" : "layout", 16)}</span><span class="cv-tname">${esc(x.nome)}</span><span class="cv-criados__k">${esc(x.tipo)}</span></button></li>`).join("") +
+        (l.length < c.itens.length ? `<li><button type="button" class="cv-trow" data-criado="todos"><span class="cv-tname">Mostrar os outros ${c.itens.length - l.length}</span></button></li>` : "") + "</ul>";
+      if (foco) { const b = [...criadosEl.querySelectorAll("[data-criado]")].find((x) => x.dataset.criado === foco); if (b) b.focus({ preventScroll: true }); }
+    }
+    criadosEl.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-criado]"); if (!b) return; const id = b.dataset.criado;
+      if (id === "todos") { todos = true; renderCriados(); const n = criadosEl.querySelectorAll("[data-criado]")[CRIADOS_MAX]; if (n) n.focus({ preventScroll: true }); return; }
+      if (id.startsWith("f:")) abrirArquivo(id.slice(2));   // página de artefatos/ abre como página
+      else openTab(id);
+    });
     const visibleItems = () => [...treeEl.querySelectorAll("[role=treeitem]")].filter((li) => { let p = li.parentElement.closest("[role=treeitem]"); while (p) { if (p.getAttribute("aria-expanded") !== "true") return false; p = p.parentElement.closest("[role=treeitem]"); } return true; });
     function focusItem(li) { treeEl.querySelectorAll("[role=treeitem][tabindex='0']").forEach((x) => (x.tabIndex = -1)); li.tabIndex = 0; li.focus({ preventScroll: true }); li.querySelector(":scope > .cv-trow").scrollIntoView({ block: "nearest" }); }
     function setOpen(li, v) {
@@ -523,7 +587,7 @@
     function activate(li) {
       selectItem(li);
       if (li.classList.contains("is-dir")) setOpen(li, li.getAttribute("aria-expanded") !== "true");
-      else openFile(li.dataset.path, true);   // o arquivo abre numa aba ao lado da aba Arquivos
+      else abrirArquivo(li.dataset.path);   // o arquivo abre numa aba ao lado da aba Arquivos
     }
     treeEl.addEventListener("click", (e) => { const r = e.target.closest(".cv-trow"); if (!r) return; const li = r.parentElement; focusItem(li); activate(li); });
     treeEl.addEventListener("keydown", (e) => {
@@ -623,6 +687,21 @@
     offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; makeRoom(); if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
     /* cartão respondido ou estado do projeto mudou (core-link.js): o Resumo reflete na hora */
     ["decision", "projeto"].forEach((n) => offs.push(AD.on(n, (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId) || P; tabs.forEach((x) => { if (x.built && x.refresh) x.refresh(); }); syncTools(); })));
+    /* o que o chat criou muda com um artefato, um diagrama ou um arquivo gravado (as ações do histórico chegam uma a uma ao abrir) */
+    let criadosT = 0;
+    ["artefato", "diagram", "act", "projects"].forEach((n) => offs.push(AD.on(n, (ev) => { if (dead || criadosT || (ev && ev.projectId && ev.projectId !== projectId)) return; criadosT = setTimeout(() => { criadosT = 0; if (dead) return; P = AD.get(projectId) || P; renderCriados(); }, 120); })));
+    /* página aberta a partir de um arquivo: quando a conversa para, a que mudou depois da última versão é relida */
+    const lidas = new Map();   // artefato -> hora da última gravação já relida
+    ["tree", "projeto"].forEach((n) => offs.push(AD.on(n, (ev) => {
+      if (dead || !ev || ev.projectId !== projectId || !AD.live || !AD.core || !AD.core.lerPagina) return;
+      if (AD.core.busy(projectId)) return;
+      P = AD.get(projectId) || P;
+      tabs.filter((t) => t.kind === "artefato").forEach((t) => {
+        const a = (P.artefatos || []).find((x) => "a:" + x.id === t.id), ts = a ? paginaMudou(P, a) : 0;
+        if (!ts || lidas.get(a.id) === ts) return;
+        lidas.set(a.id, ts); AD.core.lerPagina(projectId, a.fonte).catch(() => { /* apagada ou inválida agora: fica a última versão boa */ });
+      });
+    })));
     /* árvore relida depois de um arquivo gravado */
     offs.push(AD.on("tree", (ev) => {
       if (!ev || ev.projectId !== projectId) return;
@@ -686,5 +765,5 @@
     };
   }
 
-  g.ChatView = { mount };
+  g.ChatView = { mount, criadosNoChat, paginaMudou };
 })(window);

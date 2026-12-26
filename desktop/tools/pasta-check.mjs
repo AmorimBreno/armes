@@ -1,7 +1,7 @@
 // Verifica no app de verdade a pergunta "conversa ou projeto" depois de escolher uma pasta (conversas.js, destinoDaPasta).
 //   ARMES_OFFSCREEN=1 node tools/pasta-check.mjs     (modo demo: nunca gasta API)
 // A janela do sistema não é aberta: a escolha dela é trocada pelo caminho de uma pasta de teste. O resto é o caminho de verdade.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, sleep } from "./harness.mjs";
 
@@ -37,7 +37,7 @@ try {
   ok(await ev(() => /loja-antiga · projeto/.test(document.querySelector("[data-onde]").innerText)) && !existsSync(join(A, ".armes")), "a caixa mostra o projeto, e a pasta só muda ao enviar"); await app.shot("caixa");
   let r = await manda("Explique este código", "confiar");
   ok(r.id.startsWith("p-") && r.nome === "loja-antiga" && r.confia && r.aberto === 0 && r.eu === 1 && r.resp, "virou projeto confiado e a mensagem foi respondida", r); await app.shot("projeto");
-  ok(existsSync(join(A, "plano", "projeto.md")) && /\.armes/.test(readFileSync(join(A, ".gitignore"), "utf8")) && !existsSync(join(A, "README.md")), "criou só o que a pergunta disse");
+  ok(existsSync(join(A, "plano", "projeto.md")) && !existsSync(join(A, ".gitignore")) && !existsSync(join(A, "README.md")), "criou só o que a pergunta disse");
   await app.go(`#/p/${r.id}/board`); await sleep(1200); ok(await ev(() => !!document.querySelector("#cbtn:not([hidden])")), "tem whiteboard");
 
   const pj = r.id; t = await escolhe(A); ok(/já é do projeto “loja-antiga”/.test(t), "pasta que já é projeto: a pergunta avisa");

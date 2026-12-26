@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { AuditLog } from "../src/agent/permissions.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
@@ -93,7 +93,7 @@ test("empacotar: CSS, JS, imagens e @import locais e as bibliotecas armes:lib vi
 
 // ---------------------------------------------------------------- caminhos
 
-test("caminhos: só artefatos/<id>/*.html; recusa .., absoluto, maiúsculas, outra pasta, extensão, link simbólico, junção e link físico", () => {
+test("caminhos: página .html da pasta do projeto; recusa .., absoluto, pasta protegida, extensão, link simbólico, junção e link físico", () => {
   const root = tmp();
   put(root, "artefatos/painel/index.html", "<p>oi</p>");
   put(root, "artefatos/painel/outra.htm", "<p>oi</p>");
@@ -106,11 +106,17 @@ test("caminhos: só artefatos/<id>/*.html; recusa .., absoluto, maiúsculas, out
   recusa("artefatos/painel/../../src/x.html", /\.\./);
   recusa(join(root, "artefatos/painel/index.html"), /absoluto/);
   recusa("/artefatos/painel/index.html", /absoluto/);
-  recusa("Artefatos/painel/index.html", /minúsculas/);
-  recusa("ARTEFATOS/painel/index.html", /minúsculas/);
-  recusa("artefatos/Painel/index.html", /id do artefato/);
-  recusa("src/x.html", /artefatos\/<id>/);
-  recusa("artefatos/painel/sub/index.html", /artefatos\/<id>/);
+  put(root, "artefatos/solta.html", "<p>oi</p>");
+  put(root, "artefatos/painel/sub/index.html", "<p>oi</p>");
+  put(root, ".armes/x.html", "<p>x</p>");
+  for (const c of ["src/x.html", "artefatos/solta.html", "artefatos/painel/sub/index.html"]) {
+    const v = validarCaminho(root, c);
+    assert.deepEqual([v.id, v.rel, v.dir], [undefined, c, dirname(join(root, c))]);
+  }
+  // o nome sai como está no disco: maiúsculas trocadas são o mesmo arquivo, não outro artefato
+  if (process.platform === "win32") for (const c of ["ARTEFATOS/painel/index.html", "artefatos/Painel/INDEX.html"]) assert.deepEqual([validarCaminho(root, c).id, validarCaminho(root, c).rel], ["painel", "artefatos/painel/index.html"]);
+  recusa(".armes/x.html", /protegida/);
+  recusa("src", /\.html/);
   recusa("artefatos/painel/dados.json", /\.html/);
   recusa("artefatos/nao-existe/index.html", /não encontrado/);
   recusa("", /informe/);
@@ -160,7 +166,7 @@ test("registro: versões, restaurar, evento SSE e GET do projeto; arquivado não
   const e1 = ev.find((e) => e.type === "artefato");
   assert.ok(e1 && e1.seq, "evento gravado (tem seq)");
   assert.equal(e1.projectId, p.id);
-  assert.deepEqual(Object.keys(e1.artefato).sort(), ["atualizadoEm", "criadoEm", "id", "origem", "projectId", "tamanho", "titulo", "versao"]);
+  assert.deepEqual(Object.keys(e1.artefato).sort(), ["atualizadoEm", "criadoEm", "fonte", "id", "origem", "projectId", "tamanho", "titulo", "versao"]);
   assert.match(m.artefatos.conteudo(p.id, "vendas").html, /<style>h1\{color:blue\}<\/style>/);
 
   put(root, "artefatos/vendas/index.html", "<title>Vendas do mês</title><h1>v2</h1>");
@@ -178,7 +184,7 @@ test("registro: versões, restaurar, evento SSE e GET do projeto; arquivado não
   assert.equal((m.view(p.id) as any).artefatos[0].id, "vendas", "GET do projeto inclui os artefatos resumidos");
 
   assert.throws(() => abrir("src/../artefatos/vendas/index.html"), /caminho com \.\. não é aceito/);
-  assert.throws(() => abrir("src/painel.html"), /artefatos\/<id>/);
+  assert.throws(() => abrir("src/painel.html"), /não encontrado/);
   assert.throws(() => m.artefatos.registrarBloco(p.id, { titulo: "", html: "<p>x</p>" }, { origem: "chefe" }), /informe o título/);
   m.archive(p.id);
   assert.throws(() => abrir(), /arquivado/);
@@ -347,6 +353,34 @@ test("abrir página pelo caminho: id próprio por arquivo, título da página, c
   put(root, "artefatos/vendas/index.html", "<title>Da página</title><p>2</p>");
   const v = abrir("vendas/index.html");
   assert.deepEqual([v.titulo, v.versao, v.origem], ["Vendas", 2, "chefe"]);
+});
+
+test("página solta: id do caminho, arquivos ao lado embutidos, sem levar senha, e a pasta que chega depois fica com o id", () => {
+  const { m } = setup();
+  const p = m.create({ name: "Soltas", kind: "web" });
+  const root = m.dirOf({ slug: p.slug } as any);
+  const abrir = (c: string) => m.artefatos.registrarPagina(p.id, c);
+  put(root, "artefatos/animacoes-ui.html", '<title>Caderno de Animações</title><link rel="stylesheet" href="base.css"><p>1</p>');
+  put(root, "artefatos/base.css", "p{color:red}");
+  const a = abrir("artefatos/animacoes-ui.html");
+  assert.deepEqual([a.id, a.titulo, a.versao, a.fonte], ["animacoes-ui", "Caderno de Animações", 1, "artefatos/animacoes-ui.html"]);
+  assert.match(m.artefatos.conteudo(p.id, a.id).html, /p\{color:red\}/);
+  assert.deepEqual(abrir("artefatos/animacoes-ui.html"), a, "sem mudança, a mesma versão");
+  put(root, "artefatos/animacoes-ui.html", "<title>Caderno</title><p>2</p>");
+  assert.deepEqual([abrir("artefatos/animacoes-ui.html").id, abrir("artefatos/animacoes-ui.html").versao], ["animacoes-ui", 2]);
+  // a pasta de mesmo nome fica com o id dela, e a página segue com as versões
+  put(root, "artefatos/animacoes-ui/index.html", "<title>Pasta</title>");
+  assert.deepEqual([abrir("artefatos/animacoes-ui/index.html").id, abrir("artefatos/animacoes-ui/index.html").versao], ["animacoes-ui", 1]);
+  const movida = abrir("artefatos/animacoes-ui.html");
+  assert.match(movida.id, /^animacoes-ui-[0-9a-f]{8}$/);
+  assert.equal(movida.versao, 2);
+  // fora de artefatos/, a pasta do projeto fica ao lado: senha não entra na página
+  put(root, ".env", "SENHA=s3nha");
+  put(root, "app.js", "var ok = 'embutido';");
+  put(root, "pagina.html", '<script src=".env"></script><script src="app.js"></script>');
+  const fora = abrir("pagina.html"), html = m.artefatos.conteudo(p.id, fora.id).html;
+  assert.equal(fora.id, "pagina");
+  assert.ok(html.includes("embutido") && !html.includes("s3nha"));
 });
 
 // ---------------------------------------------------------------- tentativas de furar (as de rede e armazenamento, no Electron: desktop/tools/smoke.mjs --artefatos)
@@ -542,10 +576,11 @@ test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, 
     assert.match((await call("GET", `/api/projects/${p.id}/artefatos/direcoes-a/conteudo`)).text, /<h1>A<\/h1>/);
     put(root, "artefatos/direcoes/grande.html", "x".repeat(ARTEFATO_LIMITES.bytes + 1));
     put(root, "src/x.html", "<p>x</p>");
-    for (const [caminho, status] of [["artefatos/direcoes/nada.html", 404], ["artefatos/direcoes/../../src/x.html", 403], ["src/x.html", 403], [join(root, "artefatos/direcoes/a.html"), 403], ["artefatos/direcoes/a.css", 415], ["artefatos/Direcoes/a.html", 400], ["artefatos/direcoes/grande.html", 413], ["", 400], [undefined, 400], [7, 400]] as const) {
+    for (const [caminho, status] of [["artefatos/direcoes/nada.html", 404], ["artefatos/direcoes/../../src/x.html", 403], [".armes/x.html", 403], [join(root, "artefatos/direcoes/a.html"), 403], ["artefatos/direcoes/a.css", 415], ["artefatos/direcoes/grande.html", 413], ["", 400], [undefined, 400], [7, 400]] as const) {
       const r = await abrir(caminho);
       assert.deepEqual([r.status, typeof r.json.error], [status, "string"], String(caminho));
     }
+    assert.equal((await abrir("src/x.html")).json.id, "src-x", "página fora de artefatos/ também abre");
     assert.equal((await abrir("artefatos/direcoes/a.html", "p-naoexiste")).status, 404);
     assert.equal((await call("POST", "/api/global/artefatos", { caminho: "artefatos/direcoes/a.html" })).status, 405, "só em projeto");
   } finally {

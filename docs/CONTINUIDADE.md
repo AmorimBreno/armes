@@ -63,6 +63,15 @@ boas-vindas em "Projeto novo"; nome e plataformas mudam depois, no menu do nome 
 equipe nem valor ao lado (`paintNow` em `global-chat.js`). O mouse no blob diz a ação e o tempo; "Terminar mais simples" está no botão
 direito dele. Conferência: `node tools/agora-check.mjs`, em `desktop/`.
 
+**Aba Arquivos e `.gitignore` (26/12/2026):** a aba mostra em cima o que a conversa criou (`criadosNoChat` em `chat-view.js`: artefatos,
+diagramas e arquivos gravados que ainda existem) e, embaixo, a pasta, quando há mais nela. O Armes só cria ou completa o `.gitignore` em
+repositório Git: ao inicializar pela tela, antes de um `git init` do agente (`antesDoComando`) e a cada mensagem se já há `.git`. Sem ele, a
+cópia de segurança deixa as senhas de fora sozinha (`EXCLUDES` em `git-snapshot.ts`), e `.armes/` se ignora por um `.gitignore` próprio.
+O arquivo que versões antigas deixaram em pasta sem Git fica no disco e a aba não o mostra. Conferência: `node tools/arquivos-check.mjs`.
+
+**HTML como página (26/12/2026):** toda página `.html` da pasta pode ser vista como artefato, também solta (`artefatos/animacoes-ui.html`), com
+"Ver página" no código e "Ver código" na página ([ARTEFATOS.md](ARTEFATOS.md), "Abrir pelo caminho"). Conferência: `node tools/pagina-check.mjs`.
+
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
 **No GitHub:** a `main` foi enviada em 26/12/2026 até `c3f166a`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.

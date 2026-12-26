@@ -58,7 +58,8 @@ test("Painel Git Fase 1 via HTTP: status, init, diff, branch, commit e isolament
     assert.equal(st0.body.ok, true);
     assert.equal(st0.body.isRepo, false);
 
-    // 2. Inicializa Git
+    // 2. Inicializa Git: é só aí que o .gitignore nasce
+    assert.equal(existsSync(join(projDir, ".gitignore")), false);
     const init = await call("POST", `/api/projects/${pid}/git/init`, { initialBranch: "main" });
     assert.equal(init.status, 200);
     assert.equal(init.body.ok, true);
@@ -71,6 +72,7 @@ test("Painel Git Fase 1 via HTTP: status, init, diff, branch, commit e isolament
     const gi = readFileSync(join(projDir, ".gitignore"), "utf8");
     assert.match(gi, /\.armes\//);
     assert.match(gi, /\.scratch\//);
+    assert.match(gi, /^\.env\*$/m, "e as senhas do projeto");
 
     // Cria um arquivo de projeto e um arquivo interno em .armes/ (que nunca deve entrar no git)
     mkdirSync(join(projDir, ".armes", "snapshots.git"), { recursive: true });
