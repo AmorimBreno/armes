@@ -3,27 +3,29 @@
 **Nada rodou com modelo de verdade.** Todo teste usou o modo demo ou modelos de mentira. Nenhuma chamada paga foi feita e
 nenhuma chave real foi usada. Não se sabe quanto cada nível custa nem quanto acerta.
 
-Lista escrita em 25/12/2026, com o código em `5f5848d`. Vale para os cinco níveis e o que veio junto. Cada item diz o que
+Lista escrita em 25/12/2026 e atualizada em 26/12/2026, depois dos consertos da revisão final e da conferência deles. Vale para os cinco níveis e o que veio junto. Cada item diz o que
 fazer para conferir. Os itens de "Defeitos abertos" foram vistos no código ou em teste.
 
 Ver a tela sem custo: `npx tsx scripts/demo-navegador.ts 5190` e abra `http://127.0.0.1:5190/`.
 
 ## Defeitos abertos
 
-Outros agentes consertavam defeitos quando esta lista foi escrita. Veja `git log` antes de repetir.
-
 - **Três comandos que gravam passam por leitura:** `uniq - arquivo`, `sort --out=arquivo` e `sort "-o" arquivo`. A regra do
   projeto é não remendar o filtro forma por forma. Conferir: no Máximo, a conferência do que mudou ainda segura o cartão do
   plano se a pasta mudar.
 - **Fechar o app com uma bancada rodando registra "Você interrompeu a execução"**, sem a pessoa ter clicado. Conferir: fechar
   e reabrir no meio de uma bancada e ler o chat.
-- **`<iframe src=a.html>` sem aspas num artefato fica em branco**, sem aviso. Conferir: abrir uma página assim.
-- **Estreitar a janela não reajusta a altura da caixa de texto** até digitar ou recarregar.
 - **Provedor compatível com OpenAI, pago e sem preço na tabela, registra custo zero.** O limite do mês não vê esse gasto.
   Conferir antes de usar um perfil assim: o modelo precisa ter preço na tabela.
 - **Parar durante a espera entre tentativas perde o custo das tentativas que falharam** (`src/providers/chain.ts`, antigo).
-- **Texto para o Chefe diz "1 falharam"** quando só um item da lista falha (`src/conversa/ultracode.ts`).
 - **O fluxo antigo ainda escreve dólar com ponto** (`handoff.ts`, `guard.ts`, `graph/engine.ts`, `tecnicas/`).
+- **Comando que a pessoa negou e o Chefe resolveu por outro caminho** ainda deixa o trabalho como "Concluído em parte": o app só sabe que aquele
+  comando não rodou.
+- **O app fecha antes do ok do plano:** a mensagem ao reabrir diz "O que já foi gravado continua na pasta" mesmo sem nada gravado.
+- **Arquivo que o projeto ignora (.gitignore), sobrescrito antes do ok do plano,** não aparece no cartão, que diz "Nada foi construído ainda".
+- **"Mudar", no cartão do contrato, e "Mudar o contrato", no recibo,** fazem a mesma coisa. Um basta.
+- **Exportar um artefato salva o arquivo sem proteção de rede e sem aviso.** "Abrir no navegador" leva a proteção, mas WebRTC, link e mudança de
+  endereço continuam saindo; o aviso diz isso.
 
 ## Modelo de verdade
 
@@ -63,6 +65,8 @@ O Alto e o Extra foram usados no navegador, em modo demo, em amostras de claro, 
 
 ## App de desktop e instalador
 
+- **Trava contra o depurador** (um script do projeto podia ler na memória a chave do app): testada numa cópia do `electron.exe`. O executável do
+  pacote não foi gerado. Em desenvolvimento (`npm start`) o processo principal continua sem a trava.
 - **Nada dos níveis foi usado no Electron de verdade** com uma conversa. Captura de tela real e uso real por marco também não.
   Conferir: abrir o app, pedir uma tela no Extra e no Máximo, e ver as capturas.
 - **`capturar_tela` com `tema`, `voltar` e `recarregar`** está no código; quem escreveu esta lista não rodou. Conferir: uma
@@ -77,10 +81,9 @@ O Alto e o Extra foram usados no navegador, em modo demo, em amostras de claro, 
 
 ## Artefatos (páginas do designer)
 
-- **WebRTC barrado nos artefatos:** o conserto está no código, mas o smoke não foi rodado por quem escreveu esta lista.
-  Conferir: `ARMES_OFFSCREEN=1 node desktop/tools/smoke.mjs --artefatos` tem que passar inteiro. Depois, abrir o app e ver
-  que a janela principal segue normal, porque o preload passou a rodar também nos quadros.
-- O smoke completo, sem `--artefatos`, não rodou depois da mudança. Conferir: `node desktop/tools/smoke.mjs`.
+- **WebRTC barrado nos artefatos:** `desktop/tools/smoke.mjs` passou inteiro e com `--artefatos` em 25/12, e as tentativas de furar não mandaram nada para
+  fora. Falta ver o mesmo no app empacotado.
+- "Abrir no navegador" só foi testado no Edge. Chrome e Firefox, não.
 - Nenhuma página feita por um designer de verdade, com três direções, foi aberta.
 - Clique de mouse real no caminho do arquivo, "Abrir no navegador", "Exportar" e o app empacotado: abrir e clicar.
 - Os testes de fuga não usam link simbólico de arquivo.

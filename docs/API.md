@@ -380,7 +380,8 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 
 - `GET /api/projects/:id` traz `artefatos` (resumos). Mensagens com artefato trazem `artefato: { id, projectId, titulo, versao, benchId?, chars? }`.
 - Como chegam: a pessoa clica no caminho do arquivo no chat (`POST …/artefatos`), ferramenta `apresentar_artefato(caminho, titulo)` nas bancadas que gravam (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chefe e do chat global. O bloco sai do texto e nunca aparece nos `delta`.
-- No app de desktop, o WebRTC é tirado dos quadros dos artefatos, porque a CSP não o cobre (`desktop/src/preload.cjs`).
+- No app de desktop, o WebRTC é tirado dos quadros dos artefatos, porque a CSP não o cobre: o preload apaga o construtor
+  (`desktop/src/preload.cjs`) e o cabeçalho `Connection-Allowlist` barra a conexão (`desktop/src/artefatos.cjs`).
 - Erros: 400 (caminho ou HTML inválido), 404, 405, 409 (limite de 50 por projeto, projeto arquivado, restaurar a atual), 413 (acima de 2 MB depois de embutir CSS/JS/imagens/bibliotecas).
 
 ## Biblioteca, uso, saúde e chave
