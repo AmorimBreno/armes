@@ -45,6 +45,7 @@ interface Opcoes {
   modo?: CtxFerramenta["modo"];
   dominios?: string[];
   signal?: AbortSignal;
+  falta?: string;
 }
 
 function bancada(o: Opcoes = {}) {
@@ -62,7 +63,7 @@ function bancada(o: Opcoes = {}) {
   };
   const ws = new Workspace(dir, { policy: policyForMode(o.modo ?? "default"), onAsk: (r) => (perguntas.push(r), o.resposta ?? "deny") });
   const ctx: CtxFerramenta = { dir, ws, quem: "chefe", modo: o.modo ?? "default", dominios: new Set(o.dominios), veImagem: o.veImagem ?? true, ...(o.signal ? { signal: o.signal } : {}) };
-  const lista = ferramentasDaTela(desktop, { aoCapturar: (c) => capturas.push(c) });
+  const lista = ferramentasDaTela(desktop, { aoCapturar: (c) => capturas.push(c), faltaCombinar: () => o.falta });
   const usar = async (nome: string, args: Record<string, unknown>): Promise<ToolOutput> => {
     const r = await lista.find((f) => f.tool.name === nome)!.run(args, ctx);
     return typeof r === "string" ? { text: r } : r;
@@ -145,6 +146,40 @@ test("passo malformado, demais ou em site de fora é recusado antes de abrir a p
   assert.match(await com("clicar"), /passos é uma lista/);
   assert.match(await com([{ acao: "clicar", alvo: "Comprar" }], "https://loja.com"), /só valem em endereço local/);
   assert.equal(b.pedidos.length, 0);
+});
+
+test("tema: vai no pedido e na linha da captura; sem ele, é o desta máquina, e a captura seguinte não herda o anterior", async () => {
+  const b = bancada();
+  const url = "http://localhost:5173";
+  assert.match((await b.capturar({ url, tema: "claro" })).text, /^Captura \w+: .*1440 × 900, tema claro, título/);
+  assert.match((await b.capturar({ url, tema: "escuro", tamanho: "celular" })).text, /390 × 844, tema escuro, título/);
+  assert.match((await b.capturar({ url })).text, /900, tema desta máquina, título/);
+  assert.deepEqual(b.pedidos.map((p) => p.tema), ["claro", "escuro", undefined]);
+  assert.match((await b.capturar({ url, tema: "azul" })).text, /^erro: tema é claro ou escuro/);
+  assert.equal(b.pedidos.length, 3);
+});
+
+test("voltar e recarregar: não pedem alvo, e a falha diz por quê", async () => {
+  const b = bancada({ capturar: (_p, n) => (n === 2 ? { passoQueFalhou: { n: 1, motivo: "não há página anterior" } } : {}) });
+  const passos = [{ acao: "clicar", alvo: "Abertos" }, { acao: "voltar" }, { acao: "recarregar" }];
+  assert.match((await b.capturar({ url: "http://localhost:5173", passos })).text, /Os 3 passos rodaram/);
+  assert.deepEqual(b.pedidos[0].passos, passos);
+  assert.match((await b.capturar({ url: "http://localhost:5173", passos: [{ acao: "voltar" }] })).text, /O passo 1 \(voltar\) falhou: não há página anterior\. A imagem mostra/);
+});
+
+test("passo que mexe no app espera o combinado e não roda no modo planejar; olhar continua livre", async () => {
+  const url = "http://localhost:5173";
+  const mexem = [{ acao: "clicar", alvo: "Excluir tudo" }, { acao: "digitar", alvo: "#nome", texto: "Ana" }, { acao: "tecla", texto: "Enter" }];
+  const olham = [{ acao: "rolar" }, { acao: "esperar", ms: 1 }, { acao: "voltar" }, { acao: "recarregar" }];
+  for (const [o, quando] of [[{ falta: "do contrato" }, "antes do contrato"], [{ falta: "do ok do usuário no plano" }, "antes do ok do usuário no plano"], [{ modo: "plan" }, "no modo planejar"]] as [Opcoes, string][]) {
+    const b = bancada(o);
+    for (const passo of mexem) assert.match((await b.capturar({ url, passos: [{ acao: "esperar" }, passo] })).text, new RegExp(`^erro: ${quando}, só rodam ferramentas que leem`), passo.acao);
+    assert.deepEqual([b.pedidos.length, b.perguntas.length, b.capturas.length], [0, 0, 0], quando);
+    assert.match((await b.capturar({ url, passos: olham })).text, /Os 4 passos rodaram/);
+    assert.equal((await b.capturar({ url })).images?.length, 1);
+  }
+  const livre = bancada();
+  assert.match((await livre.capturar({ url, passos: mexem })).text, /Os 3 passos rodaram/);
 });
 
 test("página inteira: no máximo 6 partes, em ordem, e diz o que ficou de fora", async () => {

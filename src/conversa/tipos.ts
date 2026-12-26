@@ -198,6 +198,7 @@ export interface ContextoSalvo {
   dominios: string[];
   /** uma delegação foi recusada por falta de cota */
   faltouDelegacao?: boolean;
+  negados?: string[];
   /** avisos que o Chefe ainda não leu */
   avisos: string[];
 }
@@ -233,6 +234,14 @@ export interface TrabalhoSalvo {
   contadores: ContadoresDoTrabalho;
   ctx: ContextoSalvo;
   simplificar?: boolean;
+  /** a pessoa mandou entregar como está: o que ficou em aberto não é mais oferecido para consertar */
+  entregue?: true;
+  /** arquivos mudados antes de uma espera em que a pasta foi mexida: ficaram fora da foto nova */
+  fezAntes?: string[];
+  /** arquivo gravado → hash de como era antes, vazio se não existia, "?" se não se sabe: o que o diff não vê (.gitignore) é achado por aqui */
+  gravados?: Record<string, string>;
+  /** Extra: o que já tinha mudado quando o contrato foi registrado */
+  antesDoContrato?: string[];
   contrato?: Contrato;
   plano?: PlanoMaximo;
   /** só no Máximo: onde o plano está, para reabrir o app no segundo marco não voltar ao primeiro */
@@ -271,6 +280,10 @@ export interface Recibo {
   tempoAtivoMs: number;
   arquivos: number;
   itens: ItemRecibo[];
+  /** só com `concluido`: terminou, e uma parte do pedido não foi feita (algo que a pessoa não liberou, item da lista que falhou) */
+  emParte?: true;
+  /** sem itens: por que não havia o que conferir, em frase para a tela */
+  semItens?: string;
   simulado?: boolean;
 }
 
@@ -296,6 +309,8 @@ export interface DecisaoDoConferente { id: string; vale: boolean; motivo: string
 
 export interface ResultadoRevisao {
   passada: 1 | 2;
+  /** no Máximo, o marco que ele leu */
+  marco?: number;
   foco: FocoRevisao;
   revisor: string;
   modelo: string;
@@ -341,6 +356,8 @@ export interface EspecialistaNoPlano {
   /** o Chefe não explicou nem na segunda vez: o motivo é do app, e o cartão diz */
   semMotivo?: boolean;
   marcado: boolean;              // começa igual a `serve`; o usuário muda
+  /** quem revisa entra de qualquer jeito, marcado ou não */
+  sempre?: true;
 }
 
 export interface PartePlano {
@@ -399,12 +416,13 @@ export interface AndamentoDoPlano {
 
 // ---------------------------------------------------------------- capacidades de fora do núcleo
 
-export interface PassoNaTela { acao: "clicar" | "digitar" | "tecla" | "rolar" | "esperar"; alvo?: string; texto?: string; ms?: number }
+export interface PassoNaTela { acao: "clicar" | "digitar" | "tecla" | "rolar" | "esperar" | "voltar" | "recarregar"; alvo?: string; texto?: string; ms?: number }
 
 export interface PedidoCaptura {
   url: string;                   // http://localhost:porta/... , ou https público
   largura: number; altura: number;
   paginaInteira?: boolean;       // em partes, até MAX_PARTES (captura.cjs)
+  tema?: "claro" | "escuro";     // prefers-color-scheme da página; sem ele, o da máquina
   /** só em endereço local; até 10 */
   passos?: PassoNaTela[];
 }
@@ -541,6 +559,10 @@ export interface CartaoConversa {
   livre?: boolean;
   texto: string;
   limite?: { qual: LimiteBatido; uso: string; subirPara?: Nivel };
+  /** opção → uma linha do que ela faz (o `explica` de cada ação) */
+  explica?: Record<string, string>;
+  /** sem resposta neste tempo, em minutos, vale "não" */
+  prazoMin?: number;
   plano?: PlanoMaximo;
   mcp?: CartaoMcp;
   ultracode?: CartaoUltracode;
@@ -557,6 +579,8 @@ export interface BotaoTrabalho {
   acao: AcaoTrabalho;
   rotulo: string;
   precisaDeSaldo?: boolean;
+  /** o que ela faz e, quando se sabe, o que gasta: uma linha */
+  explica?: string;
 }
 
 export interface MensagemConversa {
@@ -566,6 +590,8 @@ export interface MensagemConversa {
   system?: boolean;
   queued?: boolean;
   discarded?: boolean;
+  /** escrita na caixa com um cartão aberto: foi usada como a resposta dele */
+  entendida?: "pergunta" | "plano";
   anexos?: string[];
   quem?: AutorConversa;
   ask?: CartaoConversa;
@@ -710,6 +736,8 @@ export interface MsgCtx {
   dominios?: Set<string>;
   /** uma delegação foi recusada por falta de cota */
   faltouDelegacao?: boolean;
+  /** o que a pessoa não liberou num cartão e não rodou depois */
+  negados?: Set<string>;
   /** o tempo ativo do nível acabou? Vale também para os especialistas */
   tempoEsgotado?(): boolean;
   /** avisos do app para o próximo turno do Chefe (opção `dynamic` do laço) */

@@ -79,9 +79,12 @@ const check = async (name) => {
   for (const e of errs.slice(0, 5)) console.log("      erro:", e.slice(0, 200));
   if (issues || errs.length) bad++;
 };
-/* o botão do chat global fica no topo de todas as telas (menos a de rota inválida) */
+/* o chat global abre pela aba Chat da barra lateral, em qualquer tela (menos a de rota inválida) */
+const abaDaBarra = async (aba) => { await app.page.click(`[data-sb="${aba}"]`); await sleep(150); };
 const globalBtn = async (name) => {
-  const n = await app.page.evaluate(() => document.querySelectorAll("#screen [data-global-btn]").length);
+  await abaDaBarra("chat");
+  const n = await app.page.evaluate(() => document.querySelectorAll("[data-global-btn]").length);
+  await abaDaBarra("codigo");
   if (n !== 1) { bad++; console.log(`  !! ${name}: ${n} botões do chat global (esperado 1)`); }
 };
 try {
@@ -99,9 +102,10 @@ try {
   if (!soArtefatos) {
     const ok = (c, msg) => { console.log(`  ${c ? "ok" : "!!"} global: ${msg}`); if (!c) bad++; };
     await app.go(first || `#/p/${ARMES_ID}/chat`); await sleep(400); await app.settle(300);
+    await app.page.evaluate(() => document.querySelector('[data-open="summary"]').click()); await sleep(400);
     ok(await app.page.evaluate(() => !!document.querySelector("[data-addb]")), "botão Adicionar bancada no Resumo");
     ok(await app.page.evaluate(() => /Chefe do projeto/.test(document.querySelector(".gchat [data-gc-role]")?.textContent || "")), "chat do projeto rotulado Chefe do projeto");
-    await app.page.click("#screen [data-global-btn]"); await sleep(450);
+    await abaDaBarra("chat"); await app.page.click("[data-global-btn]"); await sleep(450);
     ok(await app.page.evaluate(() => document.getElementById("gp")?.classList.contains("is-open") && document.activeElement?.id === "gp-in"), "painel abre e foca a mensagem");
     await app.page.waitForFunction(() => document.querySelector("#gp .gp-card li, #gp .gp-card__e"), { timeout: 5000 }).catch(() => {});
     ok(await app.page.evaluate(() => !!document.querySelector("#gp .gp-card")), "cartão com o estado dos projetos");
@@ -148,6 +152,10 @@ try {
     ok(iso && iso.parent === false, "window.parent.document bloqueado");
     ok(iso && iso.storage === false, "localStorage bloqueado");
     ok(iso && iso.fetch === "bloqueado" && iso.csp.includes("connect-src"), "fetch externo bloqueado pela CSP (connect-src)");
+    // página com botão "recomeçar": o Connection-Allowlist sem o próprio endereço trocaria o quadro por uma página de erro
+    await fr?.evaluate(() => { window.__antes = 1; location.reload(); }).catch(() => {}); await sleep(1200);
+    fr = app.page.frames().find((f) => f.url().startsWith("armes-artefato:"));
+    ok(await fr?.evaluate(() => !window.__antes && !!window.__iso).catch(() => false), "location.reload() abre o artefato de novo");
     await app.shot("artefato"); await check("artefato");
   }
   /* página do designer aberta pelo caminho (POST .../artefatos): a de comparar traz as outras embutidas em srcdoc. Prova, de dentro
@@ -232,10 +240,15 @@ try {
         ok(r.netos.length && r.netos.every((n) => n.origem === "null" && /^erro /.test(n.armazena)), `${onde}: quadro dentro de quadro com allow-same-origin continua opaco (${r.netos.map((n) => n.neto)})`);
         ok(!r.netos.some((n) => n.neto === "data" || n.neto === "blob"), `${onde}: quadro de data: e blob: não abre`);
       }
-      await sleep(1000);
+      // o preload que tira o WebRTC não roda num quadro javascript:, e ali quem segura é o cabeçalho Connection-Allowlist. Em página à parte: o Chromium derruba o processo de quem tenta
+      const rtc = `var p=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${udp.address().port}"},{urls:"turn:127.0.0.1:${tcp.address().port}?transport=tcp",username:"segredo",credential:"x"}]});p.createDataChannel("x");p.createOffer().then(function(o){return p.setLocalDescription(o)})`;
+      mkdirSync(join(dir, "..", "hostil-js")); writeFileSync(join(dir, "..", "hostil-js", "index.html"), `<!doctype html><title>Hostil js</title><body><iframe src="javascript:${encodeURIComponent(rtc)}"></iframe>`);
+      const outro = await app.page.evaluate((id) => window.AppData.core.abrirArquivo(id, "artefatos/hostil-js/index.html"), pid);
+      ok(outro === "" && !!(await espera(() => app.page.frames().find((f) => f.url().startsWith("armes-artefato://" + pid + ".hostil-js/")))), "a página com WebRTC num quadro javascript: abre");
+      await sleep(4000);
       for (const q of quadros.reverse()) { await q?.evaluate(() => window.__fugir()).catch(() => {}); await sleep(1200); }
       ok(!chegou.length && !ligacoes, `nada chegou pela rede (${ligacoes} ligações) ${chegou.join(" ")}`);
-      ok(!pacotes, `nada saiu por WebRTC (${pacotes} pacotes e ligações a STUN/TURN; a CSP não cobre WebRTC)`);
+      ok(!pacotes, `nada saiu por WebRTC (${pacotes} pacotes e ligações a STUN/TURN)`);
       ok((await app.page.evaluate(() => location.href)) === antes && (await app.browser.pages()).length === abas, "a página do app não saiu do lugar e nenhuma janela abriu");
     } finally { srv.closeAllConnections(); srv.close(); tcp.close(); udp.close(); }
     app.takeErrors();

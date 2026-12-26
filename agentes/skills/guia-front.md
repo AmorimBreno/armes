@@ -206,7 +206,7 @@ que liga também desliga, no retorno. Reagir a um clique é no próprio clique. 
 2. Atrase só o primeiro filtro (`atraso`, na mesma receita) e troque duas vezes: a tela termina no segundo.
 3. Clique duas vezes em enviar: a API recebeu uma chamada, ou duas com a mesma chave.
 4. Derrube a API com a lista na tela: ela continua, com o aviso.
-5. Aplique filtro, abra um item, volte e recarregue: a mesma tela.
+5. Aplique filtro, abra um item, `voltar`, `recarregar`: a mesma tela.
 6. Abra e feche a janela só pelo teclado: o foco volta ao botão que a abriu.
 
 Conferido em 25/12/2026.

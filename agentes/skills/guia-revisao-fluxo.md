@@ -104,7 +104,7 @@ await nav.close();
 | resposta lenta e dois cliques | `await p.route("**/*", async (r) => { if (r.request().method() === "POST") await new Promise((s) => setTimeout(s, 3000)); await r.continue(); });` e `await p.getByRole("button", { name: "Confirmar" }).dblclick();` |
 | erro no envio | `await p.route("**/*", (r) => r.request().method() === "POST" ? r.fulfill({ status: 500, body: "{}" }) : r.continue());`, enviar, `await p.unroute("**/*");`, enviar de novo |
 | sem rede | `await ctx.setOffline(true);` e depois `false` |
-| voltar, recarregar | `await p.goBack();` e `await p.reload();` |
+| voltar, recarregar | `await p.goBack()` e `await p.reload()`, ou os passos da captura |
 | sessão vencida | com o formulário preenchido, `await ctx.clearCookies();` e enviar |
 | outra aba | `const p2 = await ctx.newPage();`, abrir o mesmo item nas duas, salvar em `p2` e depois em `p` |
 | outra conta | outro `nav.newContext()`, com login próprio |

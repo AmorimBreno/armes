@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -407,6 +408,16 @@ test("furar: caminho com .., absoluto, codificado, fluxo NTFS, junção e link f
   }
 });
 
+test("empacotar: iframe com o src sem aspas é embutido como o que tem; src dentro de outro atributo não conta", () => {
+  const d = tmp(); put(d, "a.html", "<p>A</p>");
+  const nomes = (h: string) => quadros(empacotar(d, h).html).map((q) => q.nome);
+  for (const h of ["<iframe src=a.html></iframe>", "<iframe SRC = a.html title=x></iframe>", "<iframe src='a.html'></iframe>"]) assert.deepEqual(nomes(h), ["a.html"], h);
+  for (const h of ['<iframe title="veja src=a.html"></iframe>', "<iframe data-src=a.html></iframe>", "<iframe srcdoc=x src=a.html></iframe>"]) {
+    const r = empacotar(d, h).html; assert.ok(r.includes(h), h); assert.doesNotMatch(r, /data-armes-pagina/);
+  }
+  assert.match(empacotar(d, "<iframe loading=lazy src=a.html title=x></iframe>").html, /<iframe loading=lazy data-armes-pagina="a\.html" srcdoc="[^"]*" title=x>/);
+});
+
 test("furar: a página embutida não escapa do srcdoc, nem pelo texto nem pelo nome do arquivo", () => {
   const d = tmp();
   put(d, "a.html", `"></iframe><script>FUGA()</script><img onerror='FUGA()'>&quot;&gt;<iframe srcdoc="x">$& $1 $\``);
@@ -596,6 +607,17 @@ test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, 
   }
 });
 
+test("abrir no navegador: a política vem antes de tudo na cópia, também em página sem <head>, com <header> ou com <head> num comentário", () => {
+  const { comPolitica } = createRequire(import.meta.url)("../desktop/src/artefatos.cjs") as { comPolitica(html: string): string };
+  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP_ARTEFATO}">`;
+  for (const resto of ["<html><head><title>t</title></head>", "<title>t</title><script>1</script><header>topo</header>", '<!-- <head> --><title>"<head>"</title><script>1</script>'])
+    assert.equal(comPolitica(`<!DOCTYPE html>${resto}`), `<!DOCTYPE html>${metas}${resto}`);
+  // antes do doctype só espaço de HTML: um texto ou um comentário que fecha cedo abriria o corpo, e ali a <meta> não vale
+  for (const antes of ["<!-- oi -->", "<!--><script>1</script>", "\u00a0", "<script>1</script>"])
+    assert.equal(comPolitica(`${antes}<!doctype html><p>x`), `<!doctype html>${metas}${antes}<!doctype html><p>x`);
+  assert.equal(comPolitica("<p>x"), `${metas}<p>x`);
+});
+
 test("a CSP do protocolo do app (desktop/src/artefatos.cjs) é a mesma do núcleo, e a página principal só enquadra armes-artefato:", () => {
   const cjs = readFileSync(resolve(ROOT, "desktop/src/artefatos.cjs"), "utf8");
   const m = cjs.match(/const CSP = "([^"]+)";/);
@@ -605,5 +627,12 @@ test("a CSP do protocolo do app (desktop/src/artefatos.cjs) é a mesma do núcle
   const main = readFileSync(resolve(ROOT, "desktop/src/main.cjs"), "utf8");
   assert.match(main, /frame-src armes-artefato:;/);
   assert.match(main, /artefatos\.PRIVILEGES/);
+  // o WebRTC, que a CSP não cobre: o preload vale nos quadros e sai antes de montar a ponte do app (a prova de verdade é a do smoke.mjs)
+  assert.match(main, /nodeIntegrationInSubFrames: true/);
+  const preload = readFileSync(resolve(ROOT, "desktop/src/preload.cjs"), "utf8");
+  const quadro = preload.indexOf("if (!process.isMainFrame) {"), sai = preload.indexOf("return;", quadro), ponte = preload.indexOf("exposeInMainWorld(");
+  assert.ok(quadro > 0 && quadro < sai && sai < ponte, "a ponte do app não pode aparecer num quadro");
+  assert.match(cjs, /"Connection-Allowlist": CONEXOES/);
+  assert.match(cjs, /const CONEXOES = "\(response-origin\)"/);
   assert.ok(!/allow-same-origin/.test(readFileSync(resolve(ROOT, "design/catalogo/components/app/artefato-embed.js"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")), "o iframe nunca ganha allow-same-origin");
 });

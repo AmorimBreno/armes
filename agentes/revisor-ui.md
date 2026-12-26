@@ -62,7 +62,7 @@ O achado passa quando tem o lugar, a medida ou a vizinha que faz diferente, e o 
 - Medida: script no Playwright que o projeto já tem. Se houver ferramentas do servidor `playwright` na sua lista, use-as
   para isso e para passar o mouse por cima. Sem nenhum dos dois, `analisar_imagem` na captura e a conta no código.
 - Pedido sem tela nomeada: as que o diff toca; sem diff, as do menu. Se forem muitas, o caminho principal primeiro.
-- Tema escuro: pelo botão do próprio app. Se ele só segue o sistema, sem Playwright, vai em `nao_conferido`.
+- Tema escuro: `tema` na captura. Se a foto não muda, o app guarda a escolha dele: clique no botão de tema.
 - Referência aprovada: compare peça por peça. Porcentagem de pixels iguais não mostra um botão que sumiu.
 - Mudança que mexe em animação: abra a skill externa `review-animations`, pelos valores de duração e curva. A decisão de
   reprovar continua sendo a desta régua.

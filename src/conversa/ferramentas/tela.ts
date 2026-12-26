@@ -23,7 +23,10 @@ const TAMANHOS = Object.keys(TAMANHOS_DE_TELA) as Tamanho[];
 const PASTA = ".scratch/capturas";
 const MAX_PARTES = 6;
 const MAX_PASSOS = 10;
-const ACOES = ["clicar", "digitar", "tecla", "rolar", "esperar"] as const;
+const ACOES = ["clicar", "digitar", "tecla", "rolar", "esperar", "voltar", "recarregar"] as const;
+/** os outros mexem no app: podem salvar, enviar ou apagar */
+const SO_OLHAM: ReadonlySet<PassoNaTela["acao"]> = new Set(["rolar", "esperar", "voltar", "recarregar"]);
+const TEMAS = ["claro", "escuro"] as const;
 /** acima disto o provedor recusa a imagem inteira */
 const LADO_MAXIMO = 8000;
 
@@ -88,9 +91,9 @@ function lerPassos(v: unknown): PassoNaTela[] | { erro: string } {
 const descrever = (p: PassoNaTela) => [p.acao, p.alvo && `"${clip(p.alvo, 60)}"`].filter(Boolean).join(" ");
 
 /** Fotografa e confere se há mesmo uma tela: página que não abriu tem de virar erro, e não uma imagem em branco. */
-async function fotografar(desktop: CapacidadesDesktop, u: URL, tamanho: Tamanho, ctx: CtxFerramenta, o: { paginaInteira?: boolean; passos?: PassoNaTela[] } = {}): Promise<CapturaFeita> {
+async function fotografar(desktop: CapacidadesDesktop, u: URL, tamanho: Tamanho, ctx: CtxFerramenta, o: { paginaInteira?: boolean; tema?: (typeof TEMAS)[number]; passos?: PassoNaTela[] } = {}): Promise<CapturaFeita> {
   const [largura, altura] = TAMANHOS_DE_TELA[tamanho];
-  const c = await desktop.capturar({ url: u.href, largura, altura, ...(o.paginaInteira ? { paginaInteira: true } : {}), ...(o.passos?.length ? { passos: o.passos } : {}) }, ctx.signal);
+  const c = await desktop.capturar({ url: u.href, largura, altura, ...(o.paginaInteira ? { paginaInteira: true } : {}), ...(o.tema ? { tema: o.tema } : {}), ...(o.passos?.length ? { passos: o.passos } : {}) }, ctx.signal);
   const partes = c.partes.slice(0, o.paginaInteira ? MAX_PARTES : 1);
   const erros = c.erros.map((e) => daPagina(e)).filter(Boolean).slice(0, 20);
   if (/^(chrome-error|about):/i.test(c.url)) throw new Error(erros[0] ?? "a página não carregou");
@@ -122,20 +125,29 @@ function paraOModelo(partes: CapturaFeita["partes"]): { images: ImageContent[]; 
 
 const medir = async (desktop: CapacidadesDesktop, png: string, ctx: CtxFerramenta) => textoDasMedidas(medirImagem(await desktop.pixels({ mime: "image/png", base64: png }, ctx.signal)));
 
-async function capturarTela(desktop: CapacidadesDesktop, aoCapturar: AoCapturar, a: Record<string, unknown>, ctx: CtxFerramenta): Promise<string | ToolOutput> {
+async function capturarTela(desktop: CapacidadesDesktop, { aoCapturar, faltaCombinar }: OpcoesDaTela, a: Record<string, unknown>, ctx: CtxFerramenta): Promise<string | ToolOutput> {
   const u = lerEndereco(a.url);
   if ("erro" in u) return u.erro;
   const tamanho = a.tamanho === undefined || a.tamanho === null || a.tamanho === "" ? "desktop" : TAMANHOS.find((t) => t === a.tamanho);
   if (!tamanho) return `erro: tamanho é ${TAMANHOS.join(", ")}`;
+  const temPedido = a.tema !== undefined && a.tema !== null && a.tema !== "";
+  const tema = TEMAS.find((t) => t === a.tema);
+  if (temPedido && !tema) return `erro: tema é ${TEMAS.join(" ou ")}`;
   const passos = lerPassos(a.passos);
   if ("erro" in passos) return passos.erro;
   if (passos.length && !ehLocal(u)) return "erro: passos só valem em endereço local (localhost); em site de fora, capture sem passos";
+  if (passos.some((p) => !SO_OLHAM.has(p.acao))) {
+    // a mesma porta do bash e dos servidores MCP: um clique também grava, e nada disso aparece no diff
+    const falta = faltaCombinar();
+    const quando = ctx.modo === "plan" ? "no modo planejar" : falta && `antes ${falta}`;
+    if (quando) return `erro: ${quando}, só rodam ferramentas que leem. Capture sem clicar, digitar nem apertar tecla; ${[...SO_OLHAM].join(", ")} continuam valendo`;
+  }
   const recusa = await liberar("capturar_tela", u, ctx);
   if (recusa) return recusa;
   const paginaInteira = a.pagina_inteira === true;
   let c: CapturaFeita;
   try {
-    c = await fotografar(desktop, u, tamanho, ctx, { paginaInteira, passos });
+    c = await fotografar(desktop, u, tamanho, ctx, { paginaInteira, ...(tema ? { tema } : {}), passos });
   } catch (e) {
     if (ctx.signal?.aborted) return "erro: interrompido";
     return `erro: sem captura de ${u.href}: ${motivo(e)}. Não há tela para avaliar.${ehLocal(u) ? " Confira se o servidor está no ar e em que porta." : ""}`;
@@ -147,7 +159,7 @@ async function capturarTela(desktop: CapacidadesDesktop, aoCapturar: AoCapturar,
   // uma foto tirada no meio do caminho não prova o item que o caminho ia conferir
   if (!falhou) aoCapturar({ id, url: c.url, tamanho });
 
-  const linhas = [`Captura ${id}: ${c.url}, ${tamanho} ${medida(tamanho)}${c.titulo ? `, título "${daPagina(c.titulo, 100)}"` : ""}.`];
+  const linhas = [`Captura ${id}: ${c.url}, ${tamanho} ${medida(tamanho)}, tema ${tema ?? "desta máquina"}${c.titulo ? `, título "${daPagina(c.titulo, 100)}"` : ""}.`];
   if (falhou) {
     const p = passos[falhou.n - 1];
     const depois = passos.length - falhou.n;
@@ -284,13 +296,17 @@ async function analisarSite(desktop: CapacidadesDesktop, aoCapturar: AoCapturar,
 // ---------------------------------------------------------------- lista
 
 type AoCapturar = (c: { id: string; url: string; tamanho: string }) => void;
+interface OpcoesDaTela {
+  aoCapturar: AoCapturar;
+  /** o que o usuário ainda não viu ou aprovou, como "do contrato"; enquanto faltar, os passos que mexem no app são recusados */
+  faltaCombinar(): string | undefined;
+}
 
 /** As três ferramentas de quem tem o app desktop por trás. Sem ele, quem monta a caixa não chama esta função. */
-export function ferramentasDaTela(desktop: CapacidadesDesktop, o: { aoCapturar(c: { id: string; url: string; tamanho: string }): void }): FerramentaDaConversa[] {
-  const aoCapturar: AoCapturar = (c) => o.aoCapturar(c);
+export function ferramentasDaTela(desktop: CapacidadesDesktop, o: OpcoesDaTela): FerramentaDaConversa[] {
   return [
-    { tool: TOOL_CAPTURAR_TELA, run: (a, ctx) => capturarTela(desktop, aoCapturar, a, ctx) },
+    { tool: TOOL_CAPTURAR_TELA, run: (a, ctx) => capturarTela(desktop, o, a, ctx) },
     { tool: TOOL_ANALISAR_IMAGEM, run: (a, ctx) => analisarImagem(desktop, a, ctx) },
-    { tool: TOOL_ANALISAR_SITE, run: (a, ctx) => analisarSite(desktop, aoCapturar, a, ctx) },
+    { tool: TOOL_ANALISAR_SITE, run: (a, ctx) => analisarSite(desktop, o.aoCapturar, a, ctx) },
   ];
 }

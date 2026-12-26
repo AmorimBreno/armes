@@ -15,6 +15,8 @@ do visual, que é do `guia-direcao-visual`, nem valores de cor e contraste, do `
 | detalhar a escolhida | `artefatos/telas/` | `tema.css`, uma página por tela, `estados.html` |
 | peça só | `artefatos/<assunto>/` | uma página com a peça no lugar em que ela vai viver |
 
+Se o projeto abre `artefatos/index.html`, ponha ali um atalho para a página do momento.
+
 - `tema.css` e o CSS de cada direção começam com um bloco `:root` só de variáveis, com os nomes de papel do
   `guia-design-system-cores`. Quem cria os tokens copia esse bloco. Nas páginas, toda cor é `var(--...)`.
 - A pessoa abre o arquivo com dois cliques, e assim o navegador recusa `type="module"` e `fetch`. Use `<script src>` comum, e
@@ -40,8 +42,8 @@ if (q.has("longe")) raiz.style.filter = "blur(6px)";
 if (q.get("estado") === "vazio") window.conteudo.itens = [];
 ```
 
-- Frases, nomes e estados vêm de `plano/ux.md`. O que falta, escreva você, e ponha em `pendente`. Se o pedido deixa
-  textos de fora, não escreva: diga em `pendente` que frase falta e que estado ficou sem desenho.
+- Frases, nomes e estados vêm de `plano/ux.md`. Frase que falta: escreva a mais curta que serve,
+  só na tela de referência, e ponha em `pendente`. Se o pedido proíbe mexer nos textos, deixe sem ela e diga.
 - Dado com cara de verdade e desigual: um nome curto e um de 60 letras, o maior número que o produto tem, um item
   atrasado, um sem foto. Três itens perfeitos escondem o problema.
 - Nada de número de venda, depoimento ou cliente inventado. Dado de exemplo leva a palavra "exemplo" na página.
@@ -104,8 +106,8 @@ Os nomes são os mesmos do `lucide-react`. Escreva o nome do ícone num `data-ic
 
 ## Servir e capturar
 
-`capturar_tela` só abre endereço. O projeto já serve `artefatos/`? Use o comando dele, e faça a página que ele abre na raiz
-levar a `direcoes/index.html`. Se não serve, grave pelo `bash` em `.scratch/servir.mjs`:
+`capturar_tela` só abre endereço. Se o projeto já serve `artefatos/`, use o comando dele. Se não, grave pelo `bash` em
+`.scratch/servir.mjs`:
 
 ```js
 import { createServer } from "node:http";

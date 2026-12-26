@@ -110,6 +110,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      nodeIntegrationInSubFrames: true, // o preload roda também nos quadros, só para tirar o WebRTC, que a CSP do artefato não cobre; com sandbox, ninguém ganha Node
       spellcheck: false,
       backgroundThrottling: !TEST, // só nos testes: se um jogo/outro app em tela cheia minimizar a janela, a página segue "visível" (rAF rodando) e a medição não trava
       offscreen: TEST && process.env.ARMES_OFFSCREEN === "1", // só nos testes, opt-in (launch({ offscreen: true })): renderiza fora da tela, sem janela de verdade; imune a minimizar/cobrir e não aparece por cima do que a pessoa estiver fazendo

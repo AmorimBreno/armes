@@ -111,7 +111,7 @@ pela conta.
 | foco | `tecla` Tab | igual |
 | mouse por cima | `clicar` deixa o ponteiro sobre a peça, já clicada | `locator.hover()` |
 | janela ou menu aberto | clicar em quem abre | igual |
-| tema escuro | clicar no botão de tema do app | `newContext({ colorScheme: "dark" })` |
+| tema escuro | `tema` na chamada, ou o botão do app | `newContext({ colorScheme: "dark" })` |
 
 `page.route("**/api/itens*", (r) => ...)` só alcança o que o navegador pede. Página montada no servidor busca o dado
 antes de chegar ali: use o banco de teste. Estado que ninguém conseguiu abrir se lê no código e vai em `nao_conferido`.
@@ -129,7 +129,7 @@ antes de chegar ali: use o banco de teste. Estado que ninguém conseguiu abrir s
 | página que acaba antes | são até 6 partes; a resposta diz a altura real |
 | "pedido recusado" nos erros, com imagem ou lista faltando | a captura não alcança outra porta local, como uma API separada, nem `http:` de fora |
 | `pagina_inteira` com uma tela só, e há mais conteúdo | quem rola é um painel, não a página: use o passo `rolar` |
-| tema que você não pediu | sem botão no app, vale o tema desta máquina |
+| tema que você não pediu | sem `tema` na chamada, vale o desta máquina |
 | peça que só aparece com o mouse, na foto de celular | a captura de celular muda a largura, e não simula toque |
 | linha de 1 px falhada, letra serrilhada | a imagem reduzida que você recebe, não a tela |
 | letra diferente da combinada | a fonte não chegou a tempo, ou não está no projeto: veja os erros da resposta |

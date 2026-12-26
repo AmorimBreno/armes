@@ -89,11 +89,12 @@ Projeto arquivado não recebe artefato novo (409).
   `default-src 'none'; script-src 'unsafe-inline' armes-artefato:; style-src 'unsafe-inline'; img-src data: blob: armes-artefato:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 
   Sem rede: `fetch`, XHR, WebSocket, imagens e fontes externas e formulários são barrados.
+- O WebRTC, que a CSP não cobre, é fechado em dois lugares. O preload da janela roda em todos os quadros (`nodeIntegrationInSubFrames`, com sandbox) e apaga `RTCPeerConnection` antes dos scripts da página; nesses quadros ele não faz mais nada, e a ponte do app não aparece. A resposta leva também `Connection-Allowlist: (response-origin)`, que os quadros criados pela página herdam: segura o `<iframe src="javascript:...">`, onde o preload não roda, e deixa `location.reload()` funcionar. Quem insiste ali perde o processo do quadro (o Electron 45 o encerra), e o app segue.
 - `frame-src 'none'` continua: nenhum quadro carrega endereço. O `srcdoc` não é um pedido de endereço, então abre, e herda a CSP e o sandbox do artefato: origem opaca, sem rede e sem armazenamento, e sem alcançar nem a página que o contém.
 - A CSP da página principal ganhou `frame-src armes-artefato:`. Ela só enquadra esse protocolo, e os pedidos de permissão vindos desses quadros são negados.
 - **Única conversa** com o artefato: o protocolo injeta uma ponte que manda `postMessage({ armesArtefato: 1, tipo: "altura", altura })`. O pai só aceita essa mensagem de um iframe que ele mesmo montou (confere pelo `contentWindow`).
-- **Abrir no navegador**: mostra um aviso, grava uma cópia temporária com a CSP numa `<meta>` e abre com o navegador padrão.
-- **Exportar**: diálogo de salvar, arquivo `<id>-v<n>.html`.
+- **Abrir no navegador**: mostra um aviso, grava uma cópia temporária com a CSP numa `<meta>` e abre com o navegador padrão. A `<meta>` é a primeira coisa da página, porque só vale para o que vem depois dela. Ela barra `fetch`, imagem, fonte e script de fora. Não barra WebRTC, janela nova, link nem ir para outro endereço, e não há sandbox: ali o artefato consegue mandar dados para fora, e o aviso diz isso.
+- **Exportar**: diálogo de salvar, arquivo `<id>-v<n>.html`, sem CSP. Aberto fora do app, ele é uma página comum, com rede e tudo.
 - Fora do app de desktop (página aberta direto no navegador), o artefato não é renderizado e aparece um aviso.
 - O teste `test/artefatos.test.ts` confere que a CSP do protocolo é idêntica à do núcleo e que o front não usa `allow-same-origin`.
 
@@ -101,7 +102,7 @@ Projeto arquivado não recebe artefato novo (409).
 
 A mesma prova abre uma página de comparar pelo caminho e mede de dentro do `srcdoc` (Electron 45.3.1): `{"url":"about:srcdoc","origin":"null","csp":["connect-src","img-src"],"parent":false,"top":false,"storage":false,"idb":false,"fetch":"bloqueado","fonte":1,"clipboard":"bloqueado"}`. `fonte: 1` é o woff2 de `artefatos/fontes/` carregado.
 
-Depois, uma página hostil e outra igual embutida nela em `srcdoc` tentam sair por todo caminho conhecido, para um servidor local que conta o que chega: `fetch`, XHR, beacon, WebSocket, SSE, imagem, CSS, fonte, script, `import()`, worker, `<link>` de todo tipo, mídia, `object`, formulário, janela, `ping`, navegação do quadro e da página do app, `meta refresh`, WebRTC, armazenamento e quadros aninhados com `allow-same-origin`. Só o WebRTC passa (veja "Lacunas conhecidas"), e por isso a prova termina com uma falha. Os caminhos de arquivo (`..`, junção, link físico, codificado) e as páginas enormes estão em `test/artefatos.test.ts`.
+Depois, uma página hostil e outra igual embutida nela em `srcdoc` tentam sair por todo caminho conhecido, para um servidor local que conta o que chega: `fetch`, XHR, beacon, WebSocket, SSE, imagem, CSS, fonte, script, `import()`, worker, `<link>` de todo tipo, mídia, `object`, formulário, janela, `ping`, navegação do quadro e da página do app, `meta refresh`, WebRTC (também num quadro `javascript:`), armazenamento e quadros aninhados com `allow-same-origin`. Nada chega. Os caminhos de arquivo (`..`, junção, link físico, codificado) e as páginas enormes estão em `test/artefatos.test.ts`.
 
 ## Rotas
 
@@ -144,7 +145,6 @@ Se a mensagem já traz um bloco ` ```artefato `, o demo o apresenta como veio. �
 
 ## Lacunas conhecidas
 
-- **WebRTC sai do isolamento.** A CSP não cobre `RTCPeerConnection`: um artefato, com ou sem quadro, consegue mandar pacotes a um servidor STUN ou TURN, com texto escolhido por ele no nome de usuário. O Chromium do Electron 45 não conhece a diretiva `webrtc 'block'`. O conserto é no app de desktop: `nodeIntegrationInSubFrames: true` na janela e, no preload, apagar `RTCPeerConnection` nos quadros antes dos scripts da página.
 - Apagar um projeto (`ProjectStore.deleteProject`) não apaga as linhas de `project_artefatos` e de `project_artefato_versoes`.
 - Cada página aberta pelo caminho conta nos 50 artefatos do projeto, e não há como apagar um artefato.
 - Peças de artefato só nascem para artefatos novos: os que já existiam ao abrir o quadro não viram peça sozinhos.

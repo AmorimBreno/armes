@@ -151,14 +151,14 @@ Ao tirar um, olhe o que entrou no lugar: trocar cartão por borda em tudo é o m
 ## Como conferir
 
 1. Capture a página de estados em desktop e celular, com `pagina_inteira`. Depois a tela de verdade, com `passos` até o
-   ponto que mudou. Outro tema: clique no botão de tema do app com `passos`. Sem
-   botão, a captura sai no tema desta máquina: confira o outro pelos tokens e diga em `nao_conferido` que ninguém o viu.
+   ponto que mudou. Capture cada tema que existe, com `tema` `claro` e `escuro`. Se a foto não muda, o app guarda a
+   escolha dele: clique no botão de tema com `passos`.
 2. Abra cada imagem e responda: o que chama mais atenção é o que mais importa? Dá para ver os grupos sem ler? O que está torto,
    cortado ou colado?
 3. `analisar_imagem` na captura mostra contraste, margens e espaços em pixels. Texto miúdo pode faltar na lista de cores:
    nesse caso, calcule pelos valores dos tokens.
 4. Teclado: `passos` com `tecla` Tab, algumas vezes, e a foto mostra o foco. Depois Enter e Esc.
-5. O que a captura não faz (320 px, tema do sistema, alvo pequeno), o Playwright do projeto faz. Grave pelo `bash`
+5. O que a captura não faz (320 px, alvo pequeno), o Playwright do projeto faz. Grave pelo `bash`
    (`write_file` só alcança as suas áreas) em `.scratch/medir.mjs` e rode `node .scratch/medir.mjs http://localhost:5173/`:
 ```js
 import { chromium } from "@playwright/test";

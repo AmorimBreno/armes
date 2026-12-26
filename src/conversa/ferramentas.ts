@@ -117,6 +117,15 @@ function faltaCombinar({ regras, trabalho }: MsgCtx): string | undefined {
   return regras?.contrato && !trabalho?.contrato ? "do contrato" : undefined;
 }
 
+/** O que a pessoa não liberou fica no trabalho até rodar: o recibo não pode dizer que ficou tudo pronto. Recusa da política não é resposta dela. */
+function anotarNegado(ctx: MsgCtx, c: ToolCall, saida: string) {
+  const a = (c.arguments ?? {}) as { command?: unknown; path?: unknown; url?: unknown };
+  const oque = typeof a.command === "string" ? a.command.replace(/\s+/g, " ").trim() : typeof a.path === "string" ? `gravar ${a.path}` : typeof a.url === "string" ? `abrir ${a.url}` : c.name.startsWith("mcp__") ? `usar o servidor ${c.name.split("__")[1]}` : "";
+  if (!oque) return;
+  if (/^erro: requer aprovação/.test(saida)) (ctx.negados ??= new Set()).add(oque);
+  else if (!/^erro/.test(saida)) ctx.negados?.delete(oque);
+}
+
 /** Ferramentas de um agente: monta a lista e executa todas, também as próprias de quem chama. Uma por conversa. */
 export class CaixaDeFerramentas {
   private abertos?: Processos;
@@ -133,7 +142,7 @@ export class CaixaDeFerramentas {
     const quemPede = o.esp?.id ?? "chefe";
     // o Chefe usa a pasta inteira e tudo o que a instalação tem; as de um especialista vêm do arquivo dele
     const nomes: readonly string[] = o.esp?.ferramentas ?? FERRAMENTAS_ESPECIALISTA;
-    const existentes = new Map(this.daInstalacao(feito, o.aoGastar).map((f) => [f.tool.name, f]));
+    const existentes = new Map(this.daInstalacao(feito, () => faltaCombinar(o.ctx), o.aoGastar).map((f) => [f.tool.name, f]));
     const locais = FERRAMENTAS_ESPECIALISTA.flatMap((n) => (nomes.includes(n) ? (existentes.get(n) ?? []) : []));
     const proprias = [...o.proprias];
     const guias = this.ferramentaDeGuias(quemPede);
@@ -173,6 +182,7 @@ export class CaixaDeFerramentas {
     const exec: ConjuntoDeFerramentas["exec"] = async (c, sig) => {
       const out = await rodar(c, sig);
       if (out === undefined) return undefined;
+      anotarNegado(o.ctx, c, typeof out === "string" ? out : out.text);
       return typeof out === "string" ? cortarResultado(this.h.dir(), c.name, out) : { ...out, text: cortarResultado(this.h.dir(), c.name, out.text) };
     };
     return { tools, exec, feito };
@@ -188,7 +198,7 @@ export class CaixaDeFerramentas {
     await Promise.allSettled([this.abertos?.pararTodos(), this.h.mcpChat?.fechar()]);
   }
 
-  private daInstalacao(feito: FeitoPeloAgente, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {
+  private daInstalacao(feito: FeitoPeloAgente, falta: () => string | undefined, aoGastar?: (usd: number) => void): FerramentaDaConversa[] {
     const processos = (this.abertos ??= new Processos({ projeto: this.h.projeto, ...(this.h.bancoDeProcessos ? { db: this.h.bancoDeProcessos } : {}) }));
     const bash = doWorkspace(TOOL_BASH);
     const editar = doWorkspace(TOOL_EDIT_FILE);
@@ -199,7 +209,7 @@ export class CaixaDeFerramentas {
       doWorkspace(TOOL_LIST_DIR),
       { tool: TOOL_BASH, run: (a, x) => (a.segundo_plano === true ? rodarEmSegundoPlano(processos, a, x) : bash.run(a, x)) },
       ferramentaProcesso(processos),
-      ...(this.h.desktop ? ferramentasDaTela(this.h.desktop, { aoCapturar: (c) => feito.capturas.push(c) }) : []),
+      ...(this.h.desktop ? ferramentasDaTela(this.h.desktop, { aoCapturar: (c) => void feito.capturas.push(c), faltaCombinar: falta }) : []),
       ...(this.h.web ? ferramentasDaWeb(this.h.web, aoGastar) : []),
     ];
   }

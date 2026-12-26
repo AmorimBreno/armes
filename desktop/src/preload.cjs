@@ -5,6 +5,13 @@
    3) Só em modo de teste: expõe medições de memória e CPU para tools/. */
 const { ipcRenderer, contextBridge } = require("electron");
 
+// Este preload roda em todos os quadros da janela (nodeIntegrationInSubFrames, em main.cjs). Num quadro (artefato, ou o que ele criar) só
+// tira o WebRTC, antes dos scripts da página: a CSP não o cobre, e por ele sairiam pacotes. O return não deixa a ponte abaixo aparecer lá.
+if (!process.isMainFrame) {
+  contextBridge.executeInMainWorld({ func: () => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; } });
+  return;
+}
+
 const TEST = process.argv.includes("--armes-test");
 
 function themeOf() {

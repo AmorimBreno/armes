@@ -33,6 +33,7 @@ const PRAZO_MS = 30000;    // /captura-url, /extrair e /pixels: do começo ao fi
 const ESPERA_ALVO_MS = 3000;
 const ESPERA_PASSO_MAX_MS = 10000;
 const MAX_PASSOS = 10;
+const TEMAS = { claro: "light", escuro: "dark" };
 const MAX_ERROS = 20;
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
 const CORPO_PIXELS_MAX = 16 * 1024 * 1024; // imagem de até ~12 MB em base64
@@ -401,7 +402,7 @@ function conferirPassos(passos) {
   if (!Array.isArray(passos) || passos.length > MAX_PASSOS) throw falhaHttp(400, `passos: até ${MAX_PASSOS}, numa lista`);
   return passos.map((p, i) => {
     const ruim = (m) => falhaHttp(400, `passo ${i + 1}: ${m}`);
-    if (!p || !["clicar", "digitar", "tecla", "rolar", "esperar"].includes(p.acao)) throw ruim("ação desconhecida");
+    if (!p || !["clicar", "digitar", "tecla", "rolar", "esperar", "voltar", "recarregar"].includes(p.acao)) throw ruim("ação desconhecida");
     for (const k of ["alvo", "texto"]) if (p[k] !== undefined && (typeof p[k] !== "string" || p[k].length > 5000)) throw ruim(`${k} inválido`);
     if (p.acao === "clicar" && !p.alvo) throw ruim("clicar precisa de um alvo");
     if (p.acao === "digitar" && p.texto === undefined) throw ruim("digitar precisa de um texto");
@@ -483,7 +484,7 @@ async function iniciar(opts) {
   // ── /captura-url, /extrair e /pixels ──
 
   /** Janela escondida com sessão, proxy e prazo só dela. Acabou, falhou, cancelou ou passou do prazo: tudo é destruído. */
-  async function naJanela({ url, soLocal, largura, altura }, sinal, fazer) {
+  async function naJanela({ url, soLocal, largura, altura, tema }, sinal, fazer) {
     const limpar = [];
     let fim = false;
     const aoFim = (f) => { if (fim) { f(); throw falhaHttp(499, "cancelado"); } limpar.push(f); };
@@ -549,6 +550,8 @@ async function iniciar(opts) {
         await cdp.sendCommand("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
         await cdp.sendCommand("Emulation.setScrollbarsHidden", { hidden: largura < 600 });
         await cdp.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+        // vale só para esta janela, que morre no fim do pedido: a captura seguinte volta ao tema da máquina
+        if (tema) await cdp.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: TEMAS[tema] }] });
         // nada de janela do sistema aparecendo na tela de quem usa o app; e window.close() destruiria esta janela no meio da foto
         await cdp.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });
         await cdp.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: "window.print=window.close=()=>{};for(const n of ['showOpenFilePicker','showSaveFilePicker','showDirectoryPicker'])if(n in window)window[n]=()=>Promise.reject(new DOMException('','AbortError'));" });
@@ -591,6 +594,30 @@ async function iniciar(opts) {
     return codigo;
   }
 
+  /** Voltar e recarregar trocam a página: o que não abriu é passo que falhou, nunca uma foto em branco. Devolve o motivo quando não deu. */
+  async function navegar({ wc, politica }, acao) {
+    const historico = wc.navigationHistory;
+    if (acao === "voltar" && !historico.canGoBack()) return "não há página anterior";
+    let comecou = false, segurou = false, falha = null;
+    const ouvir = {
+      "did-start-navigation": (e) => { if (e.isMainFrame) comecou = true; },
+      "will-prevent-unload": () => { segurou = true; },
+      "did-fail-load": (_e, cod, desc, _u, janela) => { if (janela && cod !== -3) falha = desc || String(cod); },
+    };
+    for (const [evento, f] of Object.entries(ouvir)) wc.on(evento, f);
+    try {
+      const fim = Date.now() + ESPERA_ALVO_MS;
+      if (acao === "voltar") historico.goBack(); else wc.reload();
+      while (!comecou && !segurou && Date.now() < fim) await dormir(50);
+      if (segurou) return "a página pediu para confirmar a saída (beforeunload), e continua aberta";
+      if (!comecou) return acao === "voltar" ? "a página não voltou" : "a página não recarregou: se ela veio do envio de um formulário, o navegador pede confirmação";
+      await quieta(wc, ESPERA_CARGA_MS);
+      return falha ? `a página não abriu: ${politica.falhas.has(lerUrl(wc.getURL())?.host) ? `nada responde em ${lerUrl(wc.getURL()).host}` : falha}` : undefined;
+    } finally {
+      for (const [evento, f] of Object.entries(ouvir)) wc.off(evento, f);
+    }
+  }
+
   /** Roda um passo. Devolve o motivo quando não deu. */
   async function rodarPasso(j, p) {
     const { wc, cdp, politica, chamar } = j;
@@ -611,6 +638,7 @@ async function iniciar(opts) {
       if (p.alvo) r = await tentar("existe", p.ms || ESPERA_ALVO_MS); else await dormir(p.ms || 500);
       return r.motivo;
     }
+    if (p.acao === "voltar" || p.acao === "recarregar") return navegar(j, p.acao);
     if (p.acao === "clicar") {
       r = await tentar("clicar", ESPERA_ALVO_MS);
       if (r.motivo) return r.motivo;
@@ -645,9 +673,11 @@ async function iniciar(opts) {
   async function capturarUrl(p, sinal) {
     const largura = Math.round(Number(p.largura) || 1440), altura = Math.round(Number(p.altura) || 900), url = String(p.url ?? "");
     if (largura < LIMITES.largura[0] || largura > LIMITES.largura[1] || altura < LIMITES.altura[0] || altura > LIMITES.altura[1]) throw falhaHttp(400, "tamanho fora dos limites");
+    if (p.tema !== undefined && !Object.hasOwn(TEMAS, p.tema)) throw falhaHttp(400, "tema é claro ou escuro");
     const passos = conferirPassos(p.passos);
-    return naJanela({ url, soLocal: passos.length > 0, largura, altura }, sinal, async (j) => {
+    return naJanela({ url, soLocal: passos.length > 0, largura, altura, tema: p.tema }, sinal, async (j) => {
       await abrir(j, url);
+      j.wc.navigationHistory.clear();   // a janela nasceu em about:blank, e voltar não pode levar para lá
       let passoQueFalhou;
       for (const [i, passo] of passos.entries()) {
         const motivo = await rodarPasso(j, passo);

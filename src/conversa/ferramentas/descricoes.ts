@@ -86,11 +86,12 @@ export const TOOL_CAPTURAR_TELA = ferramenta(
   {
     url: texto("http://localhost:porta/... ou https://..."),
     tamanho: umDe(["desktop", "tablet", "celular"], "padrão: desktop"),
+    tema: umDe(["claro", "escuro"], "padrão: o desta máquina; vale para app que segue o sistema"),
     pagina_inteira: simNao("a página toda, em partes, e não só a primeira tela"),
     passos: lista(
       objeto(
         {
-          acao: umDe(["clicar", "digitar", "tecla", "rolar", "esperar"]),
+          acao: umDe(["clicar", "digitar", "tecla", "rolar", "esperar", "voltar", "recarregar"], "voltar e recarregar agem no navegador e não pedem alvo"),
           alvo: texto("o elemento: texto visível ou seletor CSS"),
           texto: texto("o que digitar, ou a tecla, como Enter"),
           ms: inteiro("quanto esperar"),

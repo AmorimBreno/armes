@@ -2,7 +2,7 @@
 /* Armes · protocolo dos artefatos HTML (docs/ARTEFATOS.md, docs/PONTE-DESKTOP.md "Artefatos").
    armes-artefato://<projeto>.<id>/?v=<versão>  (projeto = id do projeto, ou "global" para o chat global)
    - O handler roda no processo principal: busca o HTML empacotado no núcleo (net.fetch com o token, que nunca chega à
-     página nem ao artefato) e responde com a CSP do artefato (sem rede, sem frames, sem formulários) + nosniff, sem cookies.
+     página nem ao artefato) e responde com a CSP do artefato (sem rede, sem frames, sem formulários), conexão só com o próprio endereço e nosniff, sem cookies.
    - A página mostra o artefato num <iframe sandbox="allow-scripts"> SEM allow-same-origin: origem opaca, sem acesso à
      página do app, ao localStorage, à API do núcleo nem ao token. Cada artefato tem um host próprio.
    - Ponte mínima: um script curto inserido no fim do HTML só manda a altura ao pai (postMessage). Nada vai para o chat.
@@ -15,6 +15,9 @@ const path = require("node:path");
 const SCHEME = "armes-artefato";
 /** Mesma política de src/projects/artefatos.ts (CSP_ARTEFATO); test/artefatos.test.ts confere que são iguais. */
 const CSP = "default-src 'none'; script-src 'unsafe-inline' armes-artefato:; style-src 'unsafe-inline'; img-src data: blob: armes-artefato:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+/** Fecha as conexões que a CSP não vê, como as do WebRTC, também nos quadros que a página criar (o Chromium conhece desde o 152). O preload tira o
+    construtor do WebRTC, mas não roda em <iframe src="javascript:...">: ali só isto segura. Vale o próprio endereço, senão location.reload() daria erro. */
+const CONEXOES = "(response-origin)";
 const PRIVILEGES = { scheme: SCHEME, privileges: { standard: true, secure: true } };
 const ID = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const PROJ = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -31,13 +34,22 @@ function parseHost(host) {
   return { projeto, id };
 }
 const apiPath = (projeto, id, rota) => (projeto === "global" ? "/api/global/artefatos/" : "/api/projects/" + encodeURIComponent(projeto) + "/artefatos/") + encodeURIComponent(id) + "/" + rota;
-const headers = (extra) => Object.assign({ "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP + "; sandbox allow-scripts", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" }, extra || {});
+const headers = (extra) => Object.assign({ "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP + "; sandbox allow-scripts", "Connection-Allowlist": CONEXOES, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" }, extra || {});
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const aviso = (status, msg) => new Response('<!doctype html><meta charset="utf-8"><body style="font:14px system-ui;color:#777;padding:16px">' + esc(msg) + "</body>", { status, headers: headers() });
 
 function injetarPonte(html) {
   const i = html.toLowerCase().lastIndexOf("</body");
   return i >= 0 ? html.slice(0, i) + PONTE + html.slice(i) : html + PONTE;
+}
+
+/** A cópia que abre no navegador. A <meta> de CSP só vale dentro do <head> e só para o que vem depois dela, então é a primeira coisa da página: procurar
+    "<head" no texto acertaria <header>, um comentário ou um título, e a política não valeria. O charset vai junto, como no cabeçalho do app. */
+function comPolitica(html) {
+  const metas = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + CSP + '">';
+  const doctype = /^[\t\n\f\r ]*<!doctype\b[^>]*>/i.exec(html);
+  if (doctype) return doctype[0] + metas + html.slice(doctype[0].length);
+  return (/<!doctype\b/i.test(html) ? "<!doctype html>" : "") + metas + html;
 }
 
 async function buscar(net, core, projeto, id, rota, v) {
@@ -79,23 +91,21 @@ function register(opts) {
     try { return await fn(r); } catch (err) { return { ok: false, reason: (err && err.message) || String(err) }; }
   };
 
-  // Abrir no navegador: avisa, grava um .html temporário com a CSP em <meta> (sem rede) e abre com o navegador padrão
+  // Abrir no navegador: avisa, grava um .html temporário com a CSP em <meta> e abre com o navegador padrão. A <meta> barra fetch, imagem e script de
+  // fora, mas não WebRTC, janela nova nem ir para outro endereço: por isso o aviso não promete que ele fica sem internet
   ipcMain.handle("armes:artefato:abrir", guard(async (r) => {
     const win = getWindow();
     const box = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
       type: "warning", buttons: ["Abrir no navegador", "Cancelar"], defaultId: 1, cancelId: 1, noLink: true, title: "Abrir artefato no navegador",
       message: "Abrir este artefato no navegador?",
-      detail: "Ele foi escrito por um agente. No navegador ele roda fora do isolamento do Armes, como arquivo local; a política de conteúdo embutida continua bloqueando a rede. Abra só se confiar no conteúdo.",
+      detail: "Ele foi escrito por um agente. No navegador ele sai do isolamento do Armes e consegue usar a internet. Abra só se confiar no conteúdo.",
     });
     if (box.response !== 0) return { ok: false, reason: "cancelado" };
     const c = await buscar(net, getCore(), r.projeto, r.id, "exportar", r.versao);
-    const meta = '<meta http-equiv="Content-Security-Policy" content="' + CSP + '">';
-    const m = /<head[^>]*>/i.exec(c.html);
-    const html = m ? c.html.slice(0, m.index + m[0].length) + meta + c.html.slice(m.index + m[0].length) : meta + c.html;
     const dir = path.join(os.tmpdir(), "armes-artefatos");
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, r.projeto + "-" + r.id + "-v" + (c.versao || "atual") + ".html");
-    fs.writeFileSync(file, html);
+    fs.writeFileSync(file, comPolitica(c.html));
     const err = await shell.openPath(file);
     return err ? { ok: false, reason: err } : { ok: true };
   }));
@@ -111,4 +121,4 @@ function register(opts) {
   }));
 }
 
-module.exports = { SCHEME, CSP, PRIVILEGES, register, parseHost, injetarPonte };
+module.exports = { SCHEME, CSP, PRIVILEGES, register, parseHost, injetarPonte, comPolitica };

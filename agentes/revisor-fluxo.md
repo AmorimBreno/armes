@@ -55,12 +55,11 @@ O achado passa quando completa esta frase: "a pessoa faz X, espera Y porque Z, e
 receio.
 
 ## Escolhas
-- Tela e clique: `capturar_tela` com `passos`. Cada chamada abre um navegador limpo, sem login, e refaz os passos desde
-  o começo. Por isso, conte os registros antes e depois de cada uma.
-- Voltar do navegador, recarregar com login, resposta lenta, rede caída e duas abas: script com o Playwright que o
-  projeto já tem, em `.scratch/`. Se houver ferramentas do servidor `playwright` na sua lista, use-as para isso. Sem
-  nenhum dos dois, leia o caminho no código, do clique ao banco, e escreva em `problema` que foi lido, não visto na
-  tela.
+- Tela, clique, voltar e recarregar: `capturar_tela` com `passos`. Cada chamada abre um navegador limpo, sem login, e
+  refaz os passos desde o começo. Por isso, conte os registros antes e depois de cada uma.
+- Resposta lenta, rede caída, sessão vencida e duas abas: script com o Playwright que o projeto já tem, em `.scratch/`.
+  Se houver ferramentas do servidor `playwright` na sua lista, use-as para isso. Sem nenhum dos dois, leia o caminho no
+  código, do clique ao banco, e escreva em `problema` que foi lido, não visto na tela.
 - Valores que quebram tela: abra a skill externa `break-ui`, arquivo `CATALOG.md`. Ele traz nomes, textos e números de
   gente real. Use só o catálogo, porque o resto dela pede para mudar o app.
 - Menu, janela ou gaveta que perde clique enquanto se move: abra a skill externa `interrupt-ui`. Ela traz sintoma e

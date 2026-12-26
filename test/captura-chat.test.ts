@@ -275,6 +275,7 @@ test("servidor: endereço recusado, passo inválido e imagem de outro tipo volta
     const ruins: [unknown, RegExp][] = [["clicar", /numa lista/], [Array(11).fill({ acao: "rolar" }), /até 10/], [[{ acao: "rodar" }], /passo 1: ação/], [[{ acao: "rolar" }, { acao: "clicar" }], /passo 2: clicar precisa/], [[{ acao: "tecla", texto: "Voar" }], /tecla desconhecida/], [[{ acao: "digitar", alvo: "#a" }], /precisa de um texto/], [[{ acao: "clicar", alvo: { a: 1 } }], /alvo inválido/]];
     for (const [passos, diz] of ruins) { const r = await foto("http://localhost:5173/", { passos }); assert.equal(r.status, 400); assert.match(r.texto, diz); }
     assert.equal((await foto("http://localhost:5173/", { largura: 99999 })).status, 400);
+    for (const tema of ["azul", "toString", null]) assert.deepEqual(await foto("http://localhost:5173/", { tema }), { status: 400, texto: "tema é claro ou escuro" });
     assert.equal((await manda(c, "/pixels", { mime: "image/svg+xml", base64: "AAAA" })).status, 415);
     assert.equal((await manda(c, "/pixels", { mime: "image/png", base64: 'AA"+alert(1)+"' })).status, 400);
     assert.equal(janelas(), 0);

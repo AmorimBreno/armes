@@ -14,7 +14,7 @@ Cobre API falsa, teste do que você mudou, velocidade e segurança do que vai ao
 | os tipos batem | verificação de tipos do projeto | o build do Vite, que não confere tipos |
 | a tela trata erro e vazio | captura com a API falsa em `erro` e `vazio` | ler o `if` no código |
 | não duplica | dois envios seguidos e a contagem na API | botão desabilitado na captura |
-| o filtro sobrevive | recarregar com o endereço copiado | o endereço mudou na barra |
+| o filtro sobrevive | captura depois dos passos `voltar` e `recarregar` | o endereço mudou na barra |
 | ficou mais rápido | a mesma medida, antes e depois, no build | nota do Lighthouse no servidor de desenvolvimento |
 | funciona pelo teclado | `passos` com `tecla`, foto do foco | `tabIndex` no código |
 | o teste protege | ele falha quando você estraga a linha | ele passa |

@@ -66,7 +66,7 @@ trocar o visual do projeto. Várias telas: termine uma, com todos os estados, e 
   nenhum. Para escolher e instalar um do React Bits, abra a skill externa `react-bits`: ela traz a ordem de
   instalação.
 - Se houver ferramentas do servidor `shadcn` na sua lista, use-as para achar componentes; sem elas, o guia traz os
-  comandos. As do `playwright` servem para passar o mouse, trocar o tema do sistema e abrir em 320 px.
+  comandos. As do `playwright` servem para passar o mouse e abrir em 320 px.
 
 ## Exemplo
 Fraco: `{salvando ? <Spinner /> : "Salvar alterações"}`. O botão encolhe, o Cancelar anda para baixo do ponteiro e
