@@ -20,12 +20,20 @@ const servidor = join(base, "servidor.mjs");
 writeFileSync(
   servidor,
   `import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 const [, eu, nome, filho] = process.argv;
 if (filho) spawn(process.execPath, [eu, filho], { stdio: "ignore" });
 setTimeout(() => process.exit(0), 90_000);
 writeFileSync(new URL(nome + ".pid", import.meta.url), String(process.pid));
 console.log("no ar: " + nome);
+// só enche a saída com o filho no ar: antes disso, o comando seria encerrado sem ele ter nascido
+if (nome === "cheia") {
+  const espera = setInterval(() => {
+    if (!existsSync(new URL(filho + ".pid", import.meta.url))) return;
+    clearInterval(espera);
+    console.log("x".repeat(5000));
+  }, 20);
+}
 `,
 );
 const caminho = servidor.replaceAll("\\", "/");
@@ -93,7 +101,7 @@ test("tempo esgotado com o servidor em `&` encerra os dois", async () => {
 });
 
 test("saída acima do limite também encerra a árvore inteira", async () => {
-  const chamada = ws({ maxOutputBytes: 20 }).execAsync("bash", { command: "npm run cheia" });
+  const chamada = ws({ maxOutputBytes: 2000 }).execAsync("bash", { command: "npm run cheia" });
   const pids = await doisPids("cheia");
   assert.match(await chamada, /\[saída cortada\]\n\[exit null\]$/);
   await morreram(pids);

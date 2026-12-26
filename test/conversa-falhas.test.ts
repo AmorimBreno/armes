@@ -468,7 +468,7 @@ test("9: com o chat novo trabalhando, restaurar uma foto e trocar de branch são
     const p = (await call("POST", "/api/projects", { name: "Ocupado", kind: "web", permissionMode: "autonomous" })).body;
     const bancada = await call("POST", `/api/projects/${p.id}/benches/api/start`, {});
     assert.equal(bancada.status, 202, JSON.stringify(bancada.body));
-    await ate(async () => (await call("GET", `/api/projects/${p.id}`)).body.benches.find((b: any) => b.id === "api").state === "done", "bancada pronta");
+    await ate(async () => (await call("GET", `/api/projects/${p.id}`)).body.benches.find((b: any) => b.id === "api").state === "done", "bancada pronta", 90_000); // uma bancada inteira: com a máquina ocupada, passa de 30 s
     assert.equal((await call("PATCH", `/api/projects/${p.id}`, { modo: "conversa" })).status, 200);
     // o Produto em conversa direta fica esperando a resposta: o chat está ocupado
     await call("POST", `/api/projects/${p.id}/messages`, { text: "@produto faça a descoberta do produto" });
