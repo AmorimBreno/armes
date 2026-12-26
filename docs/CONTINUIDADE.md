@@ -34,8 +34,7 @@ catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 
 **E7 feita em 26/12/2026:** o dono mandou apagar o fluxo de bancadas e os projetos de teste, sem esperar a medição. Todo projeto agora é o chat
 (Chefe e especialistas). O chat global usa o modelo do Chefe e não fala mais em bancadas. O roteador antigo ficou em `bench/commander/`.
-Os projetos de teste e o banco antigo foram movidos para `%APPDATA%\Armes\antes-de-zerar-20261226`; os gastos do mês continuam contando.
-Esse trabalho está em commit local, ainda não enviado ao GitHub.
+Os projetos de teste e o banco antigo foram apagados de vez, a pedido dele; os gastos do mês continuam contando.
 
 **Está tudo em commit**, sem agente rodando: as ondas 0 a 7, a revisão final e os consertos dela. Três agentes que não escreveram os consertos
 conferiram cada um: 27 de 29 itens do núcleo, 22 de 23 da tela e 9 de 10 da segurança. O que eles acharam a mais e consertaram está em `e3ad4f0`.
@@ -43,7 +42,7 @@ Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nu
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
-**No GitHub:** a `main` foi enviada em 26/12/2026 até `bcdd819`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.
+**No GitHub:** a `main` foi enviada em 26/12/2026 até `c3f166a`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.
 
 **Espera o dono:**
 
