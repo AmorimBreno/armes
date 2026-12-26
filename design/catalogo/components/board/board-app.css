@@ -28,12 +28,15 @@
 .wc-card.is-leaving { opacity: 0; scale: .92; pointer-events: none; }
 .wc-card.is-deckout { opacity: 0; scale: .9; pointer-events: none; }
 .bf-vp[data-tool="pencil"], .bf-vp[data-tool="shape"] { cursor: crosshair; }
-.bf-vp[data-tool="note"], .bf-vp[data-tool="text"] { cursor: cell; }
-.bf-vp[data-tool="eraser"] { cursor: not-allowed; }
+/* --cur: a forma do cursor blob quando o cursor do CSS não diz tudo (components/app/cursor.js) */
+.bf-vp[data-tool="pencil"] { --cur: pencil; }
+.bf-vp[data-tool="note"] { cursor: cell; --cur: note; } .bf-vp[data-tool="text"] { cursor: cell; --cur: text; }
+.bf-vp[data-tool="eraser"] { cursor: not-allowed; --cur: eraser; } .bf-vp.is-lasso { --cur: lasso; }
 .bf-vp[data-tool="hand"] { cursor: grab; } .bf-vp[data-tool="hand"].is-pan { cursor: grabbing; }
 /* Espaço segurado vale como a mão em qualquer ferramenta e por cima dos itens */
 .bf-vp.is-space, .bf-vp.is-space .bf-world > .wc-card, .bf-vp.is-space .bf-world > .ws-stack { cursor: grab; }
 .bf-vp.is-pan, .bf-vp.is-pan .bf-world > .wc-card, .bf-vp.is-pan .bf-world > .ws-stack { cursor: grabbing; }
+.bf-vp.is-pan.is-meio { --cur: pan; }
 /* fora da ferramenta Selecionar, os itens deixam o ponteiro passar para o quadro */
 .bf-vp:not([data-tool="select"]) .bf-world > .wc-card, .bf-vp:not([data-tool="select"]) .bf-world > .ws-stack { pointer-events: none; }
 .bf-vp[data-tool="eraser"] .bt-draw * { pointer-events: all; }
@@ -239,7 +242,8 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-fr > [data-z="nw"] { left: -9px; top: -9px; } .bf-fr > [data-z="ne"] { right: -9px; top: -9px; } .bf-fr > [data-z="sw"] { left: -9px; bottom: -9px; }
 .bf-fr.is-tiny > :is([data-z="n"], [data-z="s"], [data-z="e"], [data-z="w"]) { display: none; }   /* item minúsculo na tela: só os cantos e a bolinha, senão não sobra onde pegar para arrastar */
 .bf-vp.is-space ~ .bf-fr > * { pointer-events: none !important; }
-.bf-handle { position: absolute; right: var(--in, 0px); bottom: var(--in, 0px); width: 22px; height: 22px; margin: 0 -11px -11px 0; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: grab; touch-action: none; display: grid; place-items: center; color: var(--a-blue); }
+.bf-handle { position: absolute; right: var(--in, 0px); bottom: var(--in, 0px); width: 22px; height: 22px; margin: 0 -11px -11px 0; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: grab; --cur: rotate; touch-action: none; display: grid; place-items: center; color: var(--a-blue); }
+.bf-fr > [data-z] { --cur: resize; } .bf-fr:is(.is-prop, [data-live="prop"]) > [data-z] { --cur: prop; }
 .bf-handle::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; transition: scale var(--dur-1) var(--ease-out); }
 .bf-handle:hover::after, .bf-fr[data-live="rot"] .bf-handle::after { scale: 1.4; }
 .bf-handle::before { content: ""; position: absolute; inset: -4px; }   /* área de toque de 30 px sem mudar o visual */

@@ -402,9 +402,9 @@
       if (!(e.button === 1 || (e.button === 0 && cfg.space()))) return;
       e.preventDefault(); e.stopImmediatePropagation(); cfg.spaceUsed();
       const sx = e.clientX, sy = e.clientY, ox = s.pan.x, oy = s.pan.y, id = e.pointerId;
-      s.vp.classList.add('is-pan'); try { s.vp.setPointerCapture(id); } catch (x) { /* ignora */ }
+      s.vp.classList.add('is-pan'); s.vp.classList.toggle('is-meio', e.button === 1); try { s.vp.setPointerCapture(id); } catch (x) { /* ignora */ }
       const mv = (m) => { if (m.pointerId === id) s.setPan(ox - (m.clientX - sx) / s.z, oy - (m.clientY - sy) / s.z); };
-      const up = (m) => { if (m.pointerId !== id) return; s.vp.classList.remove('is-pan'); s.vp.removeEventListener('pointermove', mv); s.vp.removeEventListener('pointerup', up); s.vp.removeEventListener('pointercancel', up); };
+      const up = (m) => { if (m.pointerId !== id) return; s.vp.classList.remove('is-pan', 'is-meio'); s.vp.removeEventListener('pointermove', mv); s.vp.removeEventListener('pointerup', up); s.vp.removeEventListener('pointercancel', up); };
       s.vp.addEventListener('pointermove', mv); s.vp.addEventListener('pointerup', up); s.vp.addEventListener('pointercancel', up);
     }, true);
     s.dispose = () => { cfg.unlater(flyT); cfg.unlater(crispT); cfg.unlater(moveT); };
@@ -717,7 +717,7 @@
     }
     function setVal(p, v) {
       const t = target();
-      if (!t) { ST.v[ST.tool][p] = v; syncPanes(); refreshIcons(); say('propriedade ' + LABEL[p].toLowerCase() + ': ' + (OLABEL[v] || CNAME[v] || v), 'prop'); return; }
+      if (!t) { ST.v[ST.tool][p] = v; tintaCursor(); syncPanes(); refreshIcons(); say('propriedade ' + LABEL[p].toLowerCase() + ': ' + (OLABEL[v] || CNAME[v] || v), 'prop'); return; }
       const before = snapshot(t), after = clone(before);
       if (t.type === 'card') {
         if (p === 'color') after.color = v; else if (p === 'scale') { after.w = Math.round(KIND[t.it.kind][2] * winZoom() * v); if (after.ah) after.ah = Math.round(after.ah * after.w / before.w); }
@@ -989,13 +989,15 @@
 
     /* ferramentas */
     function clearAllSel(c) { c.clear(); }
+    /* a cor escolhida aparece na ponta do cursor (lápis e post-it) */
+    function tintaCursor() { const k = (ST.v[ST.tool] || {}).color; [vp, subvp].forEach((x) => { if (k) x.style.setProperty('--cur-tint', cv(k)); else x.style.removeProperty('--cur-tint'); }); }
     function setTool(t, quiet) {
       if (editing) commitEdit(); if (fedit) commitFolderEdit();
       ST.tool = t; vp.dataset.tool = t; subvp.dataset.tool = t;
       $$('.bt-btn[data-tool]', central).forEach((x) => x.setAttribute('aria-pressed', x.dataset.tool === t));
       if (t !== 'select') { clearAllSel(R); clearAllSel(S); sync(); }
       closeLink(); closeMoveMenu();
-      refreshProps(true);
+      refreshProps(true); tintaCursor();
       if (!quiet) say('ferramenta: ' + $('.bt-btn[data-tool="' + t + '"]', central).getAttribute('aria-label').toLowerCase(), 'prop');
     }
     props.addEventListener('click', (e) => {
@@ -1166,7 +1168,7 @@
       const mv = (m) => {
         const dx = m.clientX - sx, dy = m.clientY - sy;
         if (!moved && Math.hypot(dx, dy) < 4) return;
-        if (!moved) { moved = true; box = mk('div', 'bf-lasso'); c.vp.appendChild(box); try { c.vp.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ } if (c.selObj) selectObj(c, null); }
+        if (!moved) { moved = true; box = mk('div', 'bf-lasso'); c.vp.appendChild(box); c.vp.classList.add('is-lasso'); try { c.vp.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ } if (c.selObj) selectObj(c, null); }
         const l = Math.min(sx, m.clientX), t = Math.min(sy, m.clientY), w = Math.abs(dx), h = Math.abs(dy);
         box.style.transform = 'translate(' + (l - r.left) + 'px,' + (t - r.top) + 'px)'; box.style.width = w + 'px'; box.style.height = h + 'px';
         /* retângulo do lasso no mundo */
@@ -1177,7 +1179,7 @@
       };
       const up = () => {
         c.vp.removeEventListener('pointermove', mv); c.vp.removeEventListener('pointerup', up); c.vp.removeEventListener('pointercancel', up);
-        if (box) box.remove(); if (!moved && !e.shiftKey) c.clear(); sync();
+        if (box) box.remove(); c.vp.classList.remove('is-lasso'); if (!moved && !e.shiftKey) c.clear(); sync();
       };
       c.vp.addEventListener('pointermove', mv); c.vp.addEventListener('pointerup', up); c.vp.addEventListener('pointercancel', up);
     }
@@ -1775,6 +1777,15 @@
       drag.before = [[it, it.x, it.y]];
       recompute('arrastar'); return false;
     }
+    /* o que vai acontecer ao soltar, para o cursor contar: entrar na pasta, duplicar (Alt), quantos vão junto, ou fora do quadro */
+    const foraDoQuadro = (x, y) => { const r = win.getBoundingClientRect(); return x < r.left || x > r.right || y < r.top || y > r.bottom; };
+    const copiaveis = (d) => d.list.filter((q) => q.kind !== 'cal');
+    function seloDrag() {
+      const d = drag, n = d ? d.list.length : 0;
+      const s = !d ? '' : d.target || d.fora ? 'down' : foraDoQuadro(d.cx, d.cy) ? 'no' : d.alt && copiaveis(d).length ? 'plus' : n > 1 ? String(n) : '';
+      if (s) win.dataset.curBadge = s; else delete win.dataset.curBadge;
+    }
+    ['keydown', 'keyup'].forEach((t) => onDoc(t, (e) => { if (drag && e.key === 'Alt') { e.preventDefault(); drag.alt = t === 'keydown'; seloDrag(); } }, true));
     function deckFrame(now) {
       const d = drag && drag.deck; if (!d) return;
       const dt = Math.min(64, now - d.last); d.last = now;
@@ -1791,12 +1802,13 @@
     }
     function dragMove(sc0, it, e) {
       if (!drag) return;
-      drag.cx = e.clientX; drag.cy = e.clientY;
+      drag.cx = e.clientX; drag.cy = e.clientY; drag.alt = e.altKey;
       let f = null;
       if (sc0 === R) R.folders.forEach((q) => { if (f || !q.el) return; const r = q.el.getBoundingClientRect(); if (e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12) f = q; });
       setTarget(f);
       /* de dentro da pasta: soltar em cima do caminho (Voltar / Início) leva para o quadro */
       if (sc0 === S) { const r = crumbs.getBoundingClientRect(), on = e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8; if (on !== !!drag.fora) { drag.fora = on; crumbs.classList.toggle('is-drop-target', on); if (on) $('[data-id="live"]').textContent = 'Soltar para tirar da pasta'; } }
+      seloDrag();
     }
     function setTarget(f) {
       if (!drag || drag.target === f) return;
@@ -1806,8 +1818,8 @@
       recompute(f ? 'sobre ' + f.codigo : 'saiu da pasta');
     }
     function dragEnd(sc0, it, e) {
-      const d = drag; if (!d) return; drag = null;
-      const cancelled = e && e.type === 'pointercancel';
+      const d = drag; if (!d) return; drag = null; seloDrag();
+      const cancelled = (e && e.type === 'pointercancel') || (!d.target && !d.fora && !!e && foraDoQuadro(e.clientX, e.clientY));   /* soltar fora do quadro desiste: tudo volta ao lugar */
       if (d.target) d.target.el.wsDrop(false);
       if (d.deck) cancelAnimationFrame(d.deck.raf);
       vp.classList.remove('is-decking'); subvp.classList.remove('is-decking'); dgf.deck = 0; dgSync();
@@ -1815,6 +1827,14 @@
       if (d.fora && !cancelled) {
         d.before.forEach(([q, x, y]) => { q.x = x; q.y = y; if (q.el) { q.el.style.left = x + 'px'; q.el.style.top = y + 'px'; q.el.classList.remove('is-deckout'); } });
         dropLayer(); moveOut(curFolder, d.list, null); recompute('soltar'); return;
+      }
+      if (cancelled && !d.deck) { setPos(d.before); recompute('soltar'); schedBar(); schedMap(); return; }
+      /* Alt ao soltar: o original volta para o lugar e a cópia fica onde o mouse soltou */
+      if (e && e.altKey && !d.target && !cancelled && copiaveis(d).length) {
+        const dx = (e.clientX - d.sx) / sc0.z, dy = (e.clientY - d.sy) / sc0.z;
+        setPos(d.before); d.list.forEach((q) => q.el && q.el.classList.remove('is-deckout')); if (d.deck) dropLayer();
+        const n = spawnCopies(sc0, { items: copiaveis(d).map(serQ), folders: [], objs: [] }, { x: dx, y: dy });
+        say('PUT /api/projects/:id/board · duplicar ' + plural(n, 'item', 'itens'), 'prop'); recompute('soltar'); schedBar(); return;
       }
       if (d.target && !cancelled) intoFolder(sc0, d.target, d.list, d.deck ? d.deck.cards : null, d.deck && d.deck.badge, 'soltar');
       else if (d.deck) spread(d, cancelled ? 0 : e.clientX - d.sx, cancelled ? 0 : e.clientY - d.sy);
@@ -2256,6 +2276,7 @@
       const fb = fr.getBoundingClientRect(), wr = win.getBoundingClientRect();
       val0.textContent = label; val0.classList.add('is-on'); val0.style.transform = 'translate(' + ((fb.left + fb.right) / 2 - wr.left).toFixed(1) + 'px,' + Math.min(wr.height - 40, fb.bottom - wr.top + 14).toFixed(1) + 'px) translateX(-50%)';
       fr.dataset.live = g.z === 'rot' ? 'rot' : (b.prop || g.shift) ? 'prop' : 'free';
+      if (g.z === 'rot' && g.shift) fr.dataset.curBadge = Math.round(rot) + '°'; else delete fr.dataset.curBadge;
     }
     function xfStart(e) {
       const zEl = e.target.closest('[data-z]'), z = zEl ? zEl.dataset.z : e.target.closest('.bf-handle') ? 'rot' : null, i = selInfo(), b = z && !e.button ? boxOf(i) : null; if (!b || xf) return;
@@ -2264,7 +2285,7 @@
       try { xf.el.setPointerCapture(e.pointerId); } catch (x) { /* ignora */ }
     }
     function xfEnd(cancel) {
-      const g = xf; if (!g) return; xf = null; win.classList.remove('is-xf'); val0.classList.remove('is-on'); delete fr.dataset.live;
+      const g = xf; if (!g) return; xf = null; win.classList.remove('is-xf'); val0.classList.remove('is-on'); delete fr.dataset.live; delete fr.dataset.curBadge;
       if (g.moved) {
         const after = xfSnap(g.b), same = JSON.stringify(after) === JSON.stringify(g.s0);
         if (cancel) xfApply(g.b, g.s0);

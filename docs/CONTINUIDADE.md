@@ -43,7 +43,12 @@ Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nu
 **Tela nova (26/12/2026, à tarde):** abrir o app mostra as boas-vindas (`inicio.js`), com os agentes em fila na borda da caixa de texto. Uma
 conversa pode ser de um projeto (que agora tem várias), de uma pasta do computador ou sem pasta (`conversas.js`; contrato em `docs/API.md`,
 "Conversas"). Há menu do botão direito na barra lateral, nas mensagens e no whiteboard. Conferência no app de desktop: `node tools/conversas-check.mjs`,
-em `desktop/`. A galeria do cursor blob (`components/cursor/`) está fora do git e do app até o dono escolher os cursores.
+em `desktop/`.
+
+**Cursor blob (26/12/2026):** o dono aprovou a galeria inteira. O desenho está em `components/cursor/cursor-kit.js` e a ligação com o app em
+`components/app/cursor.js`: cada `cursor: X` do CSS ganha um `--cur: X` na partida, e uma regra pode pedir outra forma com `--cur: pencil`.
+Desliga em Configurações > Geral. No whiteboard, Alt ao soltar duplica e soltar fora do quadro desiste. Conferência: `node tools/cursor-check.mjs`,
+em `desktop/`.
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 

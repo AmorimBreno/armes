@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Cursor blob do Armes</title>
+<meta name="claude:search" content="Galeria interativa dos estados de um cursor de mouse em forma de blob para o app Armes. A pessoa testa cada um num quadro de verdade (girar, esticar, arrastar, clicar), passa o mouse nos cartões coloridos e marca quais quer. Também conhecida como guia de cursores, folha de cursores ou cursor playground.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Instrument+Sans:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0d);--soft:light-dark(#f0f0f0,#1b1b1d);--ink:light-dark(#0b0b0c,#f4f4f5);--ink2:light-dark(#4a4a4f,#b4b4ba);--paper:light-dark(#fff,#262628);--cur-rays:var(--ink);--blue:#1a7cff;--green:#00b86b;--orange:#ff6a00;--yellow:#f5c518;--pink:#ff8fb3;--violet:#a493ee}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Instrument Sans","Segoe UI",sans-serif;letter-spacing:-.025em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:17px;line-height:1.25}
+p{margin:0}button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.band{padding:clamp(28px,4vw,56px) max(16px,calc((100vw - 1240px)/2),4vw)}
+header{display:flex;flex-wrap:wrap;gap:16px 40px;align-items:end;justify-content:space-between;padding-bottom:24px!important}
+header p{max-width:52ch;color:var(--ink2)}
+/* quadro */
+#board{position:relative;height:clamp(430px,58vh,560px);background:var(--soft);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#board .it{position:absolute}
+.post{background:color-mix(in srgb,var(--yellow) 42%,var(--paper));border-radius:14px;padding:18px;box-shadow:0 6px 16px #0b0b0c12,0 18px 40px #0b0b0c0d;overflow:hidden}
+.post b{font:600 18px/1.2 "Instrument Sans",sans-serif;display:block;margin-bottom:10px}
+.post span{display:flex;gap:9px;align-items:center;margin-top:7px;font-size:15px}.post span::before{content:"";flex:none;width:13px;height:13px;border-radius:9px;background:var(--ink)}
+#fr{position:absolute;outline:2px solid var(--blue);border-radius:18px;pointer-events:none}
+#fr i{position:absolute;pointer-events:auto;touch-action:none}
+#fr .ball{width:24px;height:24px;border-radius:50%;background:var(--paper);box-shadow:0 2px 8px #0b0b0c33;display:grid;place-items:center;right:-8px;bottom:-8px}.ball::after{content:"";width:9px;height:9px;border-radius:9px;background:var(--blue)}
+#val{position:absolute;translate:-50% 0;padding:4px 12px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity .15s}#val.on{opacity:1}
+.fold{width:142px;height:116px}.fold svg{display:block;width:100%;height:100%;overflow:visible;transition:scale .2s cubic-bezier(.22,1,.36,1)}.fold.over svg{scale:1.1}.fold em{position:absolute;inset:auto 0 14px 16px;font:600 15px "Instrument Sans",sans-serif;color:#0b0b0c}
+.fold{left:64%;top:52px}.blob{width:104px;height:104px;left:78%;top:56%}@media(max-width:600px){#board{height:560px}.fold{left:auto;right:16px;top:24px}.blob{left:16px;top:28px}}
+.field{padding:12px 16px;border-radius:14px;background:var(--paper);border:0;width:230px;height:48px;font-size:16px}
+.row{position:absolute;display:flex;flex-wrap:wrap;gap:10px;left:max(16px,4vw);bottom:20px;right:16px;pointer-events:none}.row>*{pointer-events:auto}
+.b{min-height:44px;border:0;border-radius:99px;padding:0 20px;background:var(--ink);color:var(--bg);font-weight:500}.b.off{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink2)}.b.alt{background:var(--paper);color:var(--ink)}
+/* cartões */
+.opts{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;margin-top:18px}
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:99px;background:var(--soft)}.seg label{position:relative}.seg input{position:absolute;opacity:0;inset:0}.seg span{display:grid;place-items:center;min-height:40px;padding:0 16px;border-radius:99px;font-size:15px}.seg :checked+span{background:var(--ink);color:var(--bg)}.seg :focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+section{padding-top:0!important}section>div{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;justify-content:space-between;margin-bottom:18px}section>div p{color:var(--ink2);max-width:60ch}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:28px 16px;grid-template-columns:repeat(4,minmax(0,1fr))}.w{grid-column:span 2}
+@media(max-width:820px){ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.st{position:relative;height:168px;border-radius:24px;display:grid;place-items:center;overflow:hidden;color:#0b0b0c;--cur-rays:#0b0b0c;border:0;width:100%;padding:0}
+li label{display:flex;gap:10px;align-items:start;padding:12px 2px 0;min-height:44px}li input{appearance:none;flex:none;width:24px;height:24px;margin:0;border-radius:8px;background:var(--soft);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 35%,transparent)}
+li input:checked{background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 12.5l3.6 3.6 7.4-8'/%3E%3C/svg%3E")}
+li p{font-size:14px;line-height:1.4;color:var(--ink2);padding:4px 2px 0 36px}li:has(input:not(:checked)) .st{opacity:.35}
+.you{position:absolute;left:12px;top:12px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:#0b0b0c;color:#fff}
+#end{background:var(--yellow);color:#0b0b0c;display:flex;flex-wrap:wrap;gap:16px 40px;align-items:center;justify-content:space-between;--ink:#0b0b0c;--bg:#fff;--cur-rays:#0b0b0c}#end p{max-width:56ch}
+#layer{position:fixed;inset:0;pointer-events:none;z-index:99;overflow:hidden}#me{position:absolute;left:0;top:0;opacity:0;transition:opacity .12s}
+.has-cur,.has-cur *{cursor:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header class="band"><h1>O cursor do Armes</h1><p>Uma seta que derrete na forma do que você está fazendo. Mexa no quadro: gire pela bolinha, estique pelas bordas, segure Shift no meio do arrasto, jogue o post-it na pasta.</p></header>
+<div id="board" data-cur="arrow">
+  <div class="it fold" id="fold"><svg viewBox="0 0 142 116"><path fill="#1a7cff" d="M0 20a18 18 0 0 1 18-18h28c8 0 11 3 15 8s7 7 15 7h48a18 18 0 0 1 18 18v63a18 18 0 0 1-18 18H18A18 18 0 0 1 0 98z"/><path fill="#7ab2ff" d="M0 48a16 16 0 0 1 16-16h110a16 16 0 0 1 16 16v50a18 18 0 0 1-18 18H18A18 18 0 0 1 0 98z"/></svg><em id="cnt">Referências</em></div>
+  <div class="it blob" data-cur="wave"><svg viewBox="0 0 104 104"><path fill="#ff6a00" d="M52 4c30 0 46 20 46 48S84 100 52 100 6 82 6 52 22 4 52 4z"/><g id="eyes" fill="#fff"><rect x="34" y="38" width="10" height="24" rx="5"/><rect x="60" y="38" width="10" height="24" rx="5"/></g></svg></div>
+  <div class="it post" id="post" data-cur="grab"><b>Fazer hoje</b><span>Girar pela bolinha</span><span>Esticar pelas bordas</span><span>Soltar na pasta</span></div>
+  <div id="fr"></div><div id="val"></div>
+  <div class="row"><input class="field" id="campo" placeholder="Escreva aqui: ele some" aria-label="Campo de teste" data-cur="text"><button class="b" data-cur="pointer">Clique em mim</button><button class="b off" aria-disabled="true" data-cur="block">Indisponível</button><button class="b alt" id="volta" data-cur="pointer">Arrumar o quadro</button></div>
+</div>
+<div class="band" style="padding-bottom:clamp(24px,3vw,40px)"><h2>Escolha os que entram no app</h2>
+<div class="opts"><span class="seg" role="radiogroup" aria-label="Tamanho"><label><input type="radio" name="tam" value=".85"><span>Pequeno</span></label><label><input type="radio" name="tam" value="1" checked><span>Normal</span></label><label><input type="radio" name="tam" value="1.3"><span>Grande</span></label></span>
+<span class="seg" role="radiogroup" aria-label="Fogos do clique"><label><input type="radio" name="fogos" value="tinta" checked><span>Fogos pretos</span></label><label><input type="radio" name="fogos" value="party"><span>Fogos coloridos</span></label></span></div></div>
+<main id="main"></main>
+<div class="band" id="end"><div><h2 id="sum"></h2><p>Desmarque o que não quer e copie a lista para a conversa. Se quiser outra forma em algum, é só dizer qual.</p></div><button class="b" id="copy" data-cur="pointer">Copiar minhas escolhas</button></div>
+<div id="layer" aria-hidden="true"><div id="me"></div></div>
+<script src="cursor-kit.js"></script>
+<script>
+{
+const C=ArmesCursor,$=s=>document.querySelector(s),store={get(){try{return JSON.parse(localStorage.getItem('armes-cursor')||'{}')}catch(e){return{}}},set(v){try{localStorage.setItem('armes-cursor',JSON.stringify(v))}catch(e){}}};
+/* id, nome, onde aparece, estado, opções, pedido por você, ação de demonstração */
+const G=[
+['O dia a dia','var(--yellow)','O que você vê o tempo todo, em qualquer tela.',[
+ ['seta','Seta','Descansando sobre qualquer coisa.','arrow',{},1],
+ ['clique','Clique com fogos','A seta aperta e sete raios saem da ponta.','arrow',{},1,'click'],
+ ['mao','Clicável','Botões, links e itens de menu.','pointer',{}],
+ ['texto','Texto','Campos e textos. O traço cresce com o tamanho da letra.','text',{},0,'tall'],
+ ['digitando','Digitando','Some enquanto você escreve e volta ao mexer o mouse.','text',{},0,'type'],
+ ['duplo','Duplo clique','O primeiro clique solta os fogos dele. No segundo, eles somem e saem fogos maiores.','arrow',{},0,'double'],
+ ['direito','Botão direito','Três raios curtos do lado onde o menu abre.','arrow',{},0,'context'],
+]],
+['Forma e giro no quadro','var(--blue)','As setas sempre seguem a inclinação do cartão, mesmo girado.',[
+ ['largura','Esticar na largura','Bordas esquerda e direita.','resize',{ang:0},1,'pull'],
+ ['altura','Esticar na altura','Bordas de cima e de baixo.','resize',{ang:90},1,'pull'],
+ ['canto','Esticar pelo canto','Largura e altura ao mesmo tempo, forma livre.','resize',{ang:45},1,'pull'],
+ ['prop','Travar a proporção','Shift no meio do arrasto: nasce um quadradinho amarelo no centro.','prop',{ang:45},1,'lock'],
+ ['girar','Girar','Sobre a bolinha do canto. As setas acompanham o ângulo.','rotate',{},1,'spin'],
+ ['encaixe','Girar com encaixe','Shift ao girar: anda de 15 em 15 graus e mostra o valor.','rotate',{badge:'15°',bcolor:'#0b0b0c'},0,'snap'],
+]],
+['Pegar, levar e soltar','var(--green)','Tudo o que envolve arrastar.',[
+ ['aberta','Mão aberta','Sobre um item que dá para arrastar, ou com Espaço apertado.','grab',{}],
+ ['fechada','Mão fechada','Durante o arrasto.','grabbing',{},0,'close'],
+ ['varios','Levar vários','Mostra quantos itens vão junto.','grabbing',{badge:'4'},0,'count'],
+ ['duplicar','Duplicar arrastando','Alt durante o arrasto deixa uma cópia no lugar.','grabbing',{badge:'plus',bcolor:'#0b0b0c'},0,'badge'],
+ ['pasta','Soltar na pasta','O cursor avisa que o item vai entrar.','grabbing',{badge:'down'},0,'badge'],
+ ['arquivo','Soltar arquivo do computador','Arquivo vindo de fora, sobre o quadro ou o chat.','arrow',{badge:'plus'},0,'badge'],
+ ['naosolta','Aqui não dá para soltar','Fora do quadro ou sobre algo que não recebe.','grabbing',{badge:'no',bcolor:'#c8322f'},0,'badge'],
+ ['andar','Andar pelo quadro','Botão do meio do mouse.','pan',{}],
+]],
+['Ferramentas do whiteboard','var(--orange)','Cada ferramenta da barra vira o próprio cursor.',[
+ ['lapis','Lápis','A ponta tem a cor escolhida.','pencil',{color:'#1a7cff'},0,'ink'],
+ ['borracha','Borracha','Apaga traços e formas.','eraser',{},0,'rub'],
+ ['formas','Formas','Mira fina para começar no ponto exato.','cross',{}],
+ ['postit','Post-it','Um papel na cor escolhida, pronto para colar.','note',{color:'#f5c518'},0,'notes'],
+ ['laco','Seleção em área','Arrastar no vazio para pegar vários.','lasso',{}],
+ ['mais','Aproximar','Ctrl e rolar para frente, ou ampliar uma foto.','lens',{glyph:'plus'}],
+ ['menos','Afastar','Ctrl e rolar para trás.','lens',{glyph:'minus'}],
+]],
+['Avisos e companhia','var(--violet)','O cursor conta o que está acontecendo.',[
+ ['ocupado','Trabalhando','Dá para continuar usando: duas gotas giram ao lado da seta.','progress',{}],
+ ['espere','Espere','A área está ocupada e não aceita clique.','wait',{}],
+ ['bloqueado','Bloqueado','Botão desligado: o cursor balança a cabeça.','block',{},0,'again'],
+ ['copiado','Copiado','Um visto por um segundo depois de copiar.','arrow',{badge:'check',bcolor:'#00794a'},0,'badge'],
+ ['fora','Abre fora do app','Links que vão para o navegador.','pointer',{badge:'out',bcolor:'#0b0b0c'},0,'badge'],
+ ['divisor','Divisória de painéis','Entre a conversa e o painel do lado.','divider',{}],
+ ['oi','Oi para o agente','Passe sobre um blob e a mão acena.','wave',{}],
+ ['cochilo','Cochilo','Um minuto parado: ele deita e respira. Acorda ao mexer.','sleep',{badge:'z',bcolor:'#0b0b0c'}],
+]]];
+const saved=store.get(),off=new Set(saved.off||[]);let size=+saved.size||1,rays=saved.rays||'tinta';
+$('#main').innerHTML=G.map(([t,c,d,l])=>`<section class="band"><div><h2>${t}</h2><p>${d}</p></div><ul>${l.map(([id,n,w,,,you],i)=>`<li${(l.length%4&&!i)||(l.length===6&&i===5)?' class="w"':''}><button class="st" type="button" style="background:${c}" data-id="${id}" aria-label="Ver ${n}">${you?'<span class="you">Você pediu</span>':''}</button><label data-cur="pointer"><input type="checkbox" id="ck-${id}" data-ck="${id}" ${off.has(id)?'':'checked'}><h3>${n}</h3></label><p>${w}</p></li>`).join('')}</ul></section>`).join('');
+
+/* o cursor de verdade */
+const layer=$('#layer'),me=$('#me'),cur=C.create({size});me.appendChild(cur.el);
+const fine=matchMedia('(hover:hover) and (pointer:fine)').matches;
+let px=0,py=0,lt=0,held=null,shown=false,forced=null,idle=0;
+const place=()=>{const s=32*size;me.style.transform=`translate(${px-s}px,${py-s}px)`};
+let apaga=()=>{};const boom=(kind)=>{apaga();apaga=C.burst(layer,px,py,{kind,size,color:rays==='party'?'party':undefined})};
+function look(el){
+  if(forced){cur.set(...forced);return}
+  const st=el&&el.closest&&el.closest('.st');if(st){const d=byId[st.dataset.id];cur.set(d[3],d[4]);return}
+  const n=el&&el.closest&&el.closest('[data-cur],button,a,input');const k=n?(n.dataset.cur||'pointer'):'arrow';
+  cur.set(k,{ang:n&&n.dataset.ang?+n.dataset.ang:0});
+}
+const byId={};G.forEach(g=>g[3].forEach(c=>byId[c[0]]=c));
+if(fine)addEventListener('pointermove',e=>{
+  if(e.pointerType==='touch')return;
+  if(!shown){shown=true;document.documentElement.classList.add('has-cur');me.style.opacity=1}
+  const now=performance.now(),dt=Math.max(8,now-lt);lt=now;cur.speed((e.clientX-px)/dt*.9,(e.clientY-py)/dt*.9);clearTimeout(held);held=setTimeout(()=>cur.speed(0,0),50);
+  px=e.clientX;py=e.clientY;place();me.style.opacity=1;look(e.target);
+  clearTimeout(idle);idle=setTimeout(()=>{if(!forced)cur.set('sleep',{badge:'z',bcolor:'#0b0b0c'})},60000);
+},{passive:true});
+addEventListener('scroll',()=>{if(shown)look(document.elementFromPoint(px,py))},{passive:true});
+document.documentElement.addEventListener('mouseleave',()=>{me.style.opacity=0});
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){px=e.clientX;py=e.clientY}if(shown)cur.press(true);if(e.button===0)boom(C.tap(e.clientX,e.clientY))},true);
+addEventListener('pointerup',()=>cur.press(false),true);
+addEventListener('contextmenu',e=>{if(e.target.closest('#board,.st')){e.preventDefault();boom('context')}});
+addEventListener('wheel',e=>{if(!e.ctrlKey||!e.target.closest('#board'))return;e.preventDefault();forced=['lens',{glyph:e.deltaY<0?'plus':'minus'}];look();clearTimeout(boom.w);boom.w=setTimeout(()=>{forced=null;look(document.elementFromPoint(px,py))},500)},{passive:false});
+$('#campo').addEventListener('input',()=>cur.set('typing'));
+
+/* cartões: a forma parada; ao passar o mouse (ou tocar) ela sai da seta e faz o gesto */
+document.querySelectorAll('.st').forEach(st=>{
+  const [,,,state,q,,act]=byId[st.dataset.id],z=2.5,m=C.create({size:z,state,...q}),box=document.createElement('div');let run=0,some=()=>{};
+  box.style.cssText='position:relative;pointer-events:none';
+  const hot={arrow:[-9,-9],pointer:[0,-11],pencil:[-7,8],eraser:[-6,7],lens:[-3,-3],progress:[-12,-12],lasso:[-4,-4],sleep:[-10,-9]}[state]||[0,0];
+  const base=q.badge&&!hot[0]?[-5,-5]:hot;m.el.style.margin=`${base[1]*z*2}px 0 0 ${base[0]*z*2}px`;box.appendChild(m.el);st.appendChild(box);
+  const at=()=>{const a=m.el.getBoundingClientRect(),b=st.getBoundingClientRect();return[a.left-b.left+a.width/2,a.top-b.top+a.height/2]};
+  const rays1=k=>{m.press(true);setTimeout(()=>m.press(false),110);const [x,y]=at();some();some=C.burst(st,x,y,{kind:k,size:z,color:rays==='party'?'party':undefined})};
+  const cyc=(list,ms)=>{let i=0;run=setInterval(()=>{const v=list[i++%list.length];m.set(v[0],v[1]||{})},ms)};
+  const play=()=>{
+    clearInterval(run);m.set('arrow');
+    setTimeout(()=>{if(!st.matches(':hover,:focus,.on'))return;m.set(state,q);
+      if(act==='double'){const dois=()=>{rays1('click');setTimeout(()=>{if(run)rays1('double')},260)};run=setInterval(dois,1500);dois()}
+      else if(act==='click'||act==='context'){rays1(act);run=setInterval(()=>rays1(act),900)}
+      else if(act==='pull'){let s=0;run=setInterval(()=>{s=!s;m.speed(s?1.1:0,0)},340)}
+      else if(act==='lock')cyc([['resize',q],['prop',q]],800);
+      else if(act==='spin'){let a=0;run=setInterval(()=>{a+=70;m.set('rotate',{ang:a})},560)}
+      else if(act==='snap'){let a=0;run=setInterval(()=>{a=a%90+15;m.set('rotate',{ang:a,badge:a+'°',bcolor:'#0b0b0c'})},560)}
+      else if(act==='tall')cyc([['text',{tall:1.7}],['text',{tall:.75}],['text',{tall:1}]],560);
+      else if(act==='type')cyc([['typing'],['text']],760);
+      else if(act==='close')cyc([['grab'],['grabbing']],560);
+      else if(act==='count'){let n=1;run=setInterval(()=>{n=n%6+1;m.set('grabbing',{badge:String(n)})},420)}
+      else if(act==='badge')cyc([[state,{...q,badge:null}],[state,q]],720);
+      else if(act==='ink')cyc([['pencil',{color:'#e5484d'}],['pencil',{color:'#00b86b'}],['pencil',{color:'#ff6a00'}],['pencil',{color:'#1a7cff'}]],560);
+      else if(act==='notes')cyc([['note',{color:'#00b86b'}],['note',{color:'#1a7cff'}],['note',{color:'#f5c518'}]],620);
+      else if(act==='rub'){let s=0;run=setInterval(()=>{s=!s;m.set('eraser',{ang:s?12:-12})},240)}
+      else if(act==='again')cyc([['arrow'],['block']],700);
+    },160)};
+  const rest=()=>{clearInterval(run);run=0;st.classList.remove('on');m.speed(0,0);setTimeout(()=>{if(!st.matches(':hover,:focus,.on'))m.set(state,q)},170)};
+  st.addEventListener('pointerenter',play);st.addEventListener('pointerleave',rest);st.addEventListener('focus',play);st.addEventListener('blur',rest);
+  st.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'){st.classList.add('on');play()}});
+});
+
+/* quadro de teste: mesma conta que vai para o whiteboard */
+const board=$('#board'),post=$('#post'),fr=$('#fr'),val=$('#val'),fold=$('#fold');let P,count=0,shift=false,last=null;
+const RAD=Math.PI/180,ZONES=[['n',0,-1,90],['s',0,1,90],['w',-1,0,0],['e',1,0,0],['nw',-1,-1,45],['ne',1,-1,135],['sw',-1,1,135]];
+fr.innerHTML=ZONES.map(([k,x,y])=>`<i data-z="${k}" data-cur="resize" style="${x?`width:18px;${x<0?'left':'right'}:-10px`:'left:12px;right:12px'};${y?`height:18px;${y<0?'top':'bottom'}:-10px`:'top:12px;bottom:12px'}"></i>`).join('')+'<i class="ball" data-z="rot" data-cur="rotate"></i>';
+const home=()=>{const w=Math.min(250,board.clientWidth*.5);P={w,h:w*.72,x:Math.max(24,board.clientWidth*.2),y:board.clientWidth<600?178:86,r:-7};post.style.opacity=1};
+function paint(){
+  const s=`left:${P.x}px;top:${P.y}px;width:${P.w}px;height:${P.h}px;rotate:${P.r}deg`;post.style.cssText=s+';opacity:'+(P.gone?0:1);
+  fr.style.cssText=`left:${P.x-5}px;top:${P.y-5}px;width:${P.w+10}px;height:${P.h+10}px;rotate:${P.r}deg;display:${P.gone?'none':'block'}`;
+  ZONES.forEach(([k,,,a])=>fr.querySelector(`[data-z=${k}]`).dataset.ang=a+P.r);fr.querySelector('.ball').dataset.ang=P.r;
+}
+const say=(t)=>{val.textContent=t;val.style.left=P.x+P.w/2+'px';val.style.top=Math.min(board.clientHeight-40,P.y+P.h+26)+'px';val.classList.add('on')};
+let g=null;
+function drag(e){
+  if(!g)return;const r=board.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,b=g.b,sh=shift;last=e;
+  if(g.z==='move'){P.x=b.x+x-g.x;P.y=b.y+y-g.y;const f=fold.getBoundingClientRect(),ov=e.clientX>f.left&&e.clientX<f.right&&e.clientY>f.top&&e.clientY<f.bottom;g.ov=ov;fold.classList.toggle('over',ov);forced=['grabbing',ov?{badge:'down'}:{}]}
+  else if(g.z==='rot'){const cx=b.x+b.w/2,cy=b.y+b.h/2;let a=b.r+(Math.atan2(y-cy,x-cx)-g.a)/RAD;if(sh)a=Math.round(a/15)*15;else if(Math.abs(a-Math.round(a/90)*90)<2)a=Math.round(a/90)*90;P.r=((a+180)%360+360)%360-180;const t=Math.round(P.r)+'°';say(t);forced=['rotate',{ang:P.r,badge:sh?t:null}]}
+  else{
+    const [,sx,sy,za]=ZONES.find(q=>q[0]===g.z),c=Math.cos(b.r*RAD),s=Math.sin(b.r*RAD),dx=x-g.x,dy=y-g.y,lx=dx*c+dy*s,ly=-dx*s+dy*c;let w=b.w+sx*lx,h=b.h+sy*ly;
+    if(sh){let k=sx&&sy?((w*b.w+h*b.h)/(b.w**2+b.h**2)):sx?w/b.w:h/b.h;k=Math.max(k,90/b.w,64/b.h);w=b.w*k;h=b.h*k}
+    w=Math.max(90,Math.min(620,w));h=Math.max(64,Math.min(480,h));const ox=sx*(w-b.w)/2,oy=sy*(h-b.h)/2,cx=b.x+b.w/2+ox*c-oy*s,cy=b.y+b.h/2+ox*s+oy*c;
+    Object.assign(P,{w,h,x:cx-w/2,y:cy-h/2});say(Math.round(w)+' × '+Math.round(h));forced=[sh?'prop':'resize',{ang:za+b.r}]}
+  paint();look();
+}
+const start=z=>e=>{if(e.button||P.gone)return;e.preventDefault();e.stopPropagation();const r=board.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;g={z,x,y,b:{...P},a:Math.atan2(y-P.y-P.h/2,x-P.x-P.w/2)};shift=e.shiftKey;board.setPointerCapture(e.pointerId);drag(e)};
+post.addEventListener('pointerdown',start('move'));fr.querySelectorAll('i').forEach(i=>i.addEventListener('pointerdown',start(i.dataset.z)));
+board.addEventListener('pointermove',e=>{if(g){shift=e.shiftKey;drag(e)}});
+const up=()=>{if(!g)return;if(g.ov){P.gone=true;count++;$('#cnt').textContent=count+(count>1?' itens':' item');fold.classList.remove('over');paint();setTimeout(()=>{home();paint()},900)}g=null;forced=null;val.classList.remove('on');look(document.elementFromPoint(px,py))};
+board.addEventListener('pointerup',up);board.addEventListener('pointercancel',up);
+for(const t of['keydown','keyup'])addEventListener(t,e=>{if(e.key==='Shift'&&g){shift=t==='keydown';drag(last)}});
+$('#volta').addEventListener('click',()=>{count=0;$('#cnt').textContent='Referências';home();paint()});
+addEventListener('pointermove',e=>{const r=$('#eyes').ownerSVGElement.getBoundingClientRect(),a=Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2);$('#eyes').setAttribute('transform',`translate(${7*Math.cos(a)} ${6*Math.sin(a)})`)},{passive:true});
+home();paint();const rs=new ResizeObserver(()=>{if(!g){home();paint()}});rs.observe(board);
+
+/* escolhas */
+const cks=[...document.querySelectorAll('[data-ck]')];
+function sum(){const n=cks.filter(c=>c.checked).length;$('#sum').textContent=n===cks.length?`Todos os ${n} cursores entram`:`${n} de ${cks.length} cursores entram`;store.set({off:cks.filter(c=>!c.checked).map(c=>c.dataset.ck),size,rays})}
+cks.forEach(c=>c.addEventListener('change',sum));
+document.querySelectorAll('[name=tam]').forEach(i=>{i.checked=+i.value===size;i.addEventListener('change',()=>{size=+i.value;cur.resize(size);place();sum()})});
+document.querySelectorAll('[name=fogos]').forEach(i=>{i.checked=i.value===rays;i.addEventListener('change',()=>{rays=i.value;sum()})});
+$('#copy').addEventListener('click',async()=>{
+  const no=cks.filter(c=>!c.checked).map(c=>byId[c.dataset.ck][1]),tx=`Cursores: ${no.length?'todos menos '+no.join(', '):'todos'}. Tamanho ${{0.85:'pequeno',1:'normal',1.3:'grande'}[size]}. Fogos ${rays==='party'?'coloridos':'pretos'}.`;
+  let ok=true;try{await navigator.clipboard.writeText(tx)}catch(e){ok=false}
+  $('#copy').textContent=ok?'Copiado':tx;if(ok){forced=['arrow',{badge:'check',bcolor:'#00794a'}];look();setTimeout(()=>{forced=null;$('#copy').textContent='Copiar minhas escolhas'},1300)}});
+sum();
+}
+</script></body></html>

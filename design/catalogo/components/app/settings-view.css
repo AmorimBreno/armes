@@ -91,3 +91,4 @@
 .st-wrap .seg button { flex: none; white-space: nowrap; }
 /* nada de dentro (tabela larga das Técnicas) alarga a coluna: a tela não rola para o lado; a tabela rola dentro de .sv-scroll */
 .st-wrap > *, .st-panel > *, .sv > *, .sv-body > *, .sv .sec > * { min-width: 0; }
+.cur-row { margin-top: var(--s-4); }
