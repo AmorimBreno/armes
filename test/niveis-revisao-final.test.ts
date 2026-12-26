@@ -75,7 +75,7 @@ test("com tudo passando, a pasta mexida na espera diz o que ficou de fora, e nã
   c.poe("notas-da-pessoa.md", "comprar pão\n");
   await responderPergunta(c);
   assert.equal(c.t().estado, "concluido", dito(c));
-  assert.match(dito(c), /testes do projeto passaram[^]*antes da pausa[^]*src\/a\.mjs/);
+  assert.match(dito(c), /testes do projeto passaram[^]*antes da pausa[^]*Ninguém releu: src\/a\.mjs/);
   assert.doesNotMatch(dito(c), /Nenhum arquivo mudou|notas-da-pessoa/);
   assert.equal(c.t().recibo!.arquivos, 1);
 });
@@ -462,4 +462,205 @@ test("Extra: o que mudou antes do contrato volta ao Chefe e aparece no recibo; s
   const d = chat({ nivel: "extra", git: true, roteiro: chefe([[escapa]], semDefeito) });
   await d.falar("olhe");
   assert.match(dito(d), /não ficou escrito[^}]*antes\.txt/);
+});
+
+// ---------------------------------------------------------------- achados de quem conferiu os consertos
+
+const SEGREDO = 'export const API_KEY = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH";\n';
+
+for (const nivel of ["medio", "alto"] as const)
+  test(`${nivel}: senha gravada antes da pausa, com a pasta mexida na espera: não sai como concluído, e tirada de lá fecha`, async () => {
+    for (const tira of [false, true]) {
+      const c = chat({ nivel, roteiro: chefe([[grava("src/k.mjs", SEGREDO)], PERGUNTA, ...(tira ? [[grava("src/k.mjs", "export const k = 1;\n")]] : [])], semDefeito) });
+      await c.falar("faça a soma");
+      c.poe("notas-da-pessoa.md", "comprar pão\n");
+      await responderPergunta(c);
+      assert.equal(c.t().estado, tira ? "concluido" : "nao_concluido", dito(c));
+      assert.equal(/senha ou chave[^]*src\/k\.mjs/.test(dito(c)), !tira, dito(c));
+      // sem isso ele encerraria sem saber que precisa tirar
+      assert.equal(/\[Armes\][^"]*src\/k\.mjs/.test(c.leu("principal", c.vezes("principal"))), !tira);
+    }
+  });
+
+test("sem a foto de antes da pausa, o recibo ainda diz que uma parte ficou de fora, e os testes rodam", async () => {
+  const c = chat({ nivel: "medio", roteiro: chefe([[A, QUEBRA], PERGUNTA]) });
+  await c.falar("faça a soma");
+  // a cópia da pasta falhou no começo do trabalho
+  const t = c.t();
+  for (const k of ["foto", "diffHash", "mudados"] as const) delete t[k];
+  c.repo.salvar(t);
+  const d = chat({ antes: c.antes(), nivel: "medio", roteiro: chefe(["Pronto."]) });
+  d.conv.retomar();
+  await responderPergunta(d);
+  assert.notEqual(d.t().estado, "concluido", dito(d));
+  assert.match(dito(d), /não passam[^]*antes da pausa[^]*src\/a\.mjs/);
+  assert.doesNotMatch(dito(d), /gitignore/);
+});
+
+test("outro trabalho rodou durante a espera: o que ele gravou não é contado nem cobrado deste", async () => {
+  const c = chat({ nivel: "medio", roteiro: chefe([[A], PERGUNTA, [grava("src/k.mjs", SEGREDO)], "", "", "", "Pronto."]) });
+  await c.falar("faça a soma");
+  const { id } = c.t();
+  await c.falar("outra coisa", { ultracode: true });
+  assert.equal(c.t().estado, "nao_concluido", dito(c));
+  c.conv.responder(c.repo.ler("p", id)!.cartao!.id, ["A"], "");
+  await c.fim();
+  const t = c.repo.ler("p", id)!;
+  assert.deepEqual([t.estado, t.recibo!.arquivos], ["concluido", 1], JSON.stringify(t.recibo));
+  assert.doesNotMatch(JSON.stringify(t.recibo), /k\.mjs/);
+});
+
+test("conserto feito antes da pausa: ele é relido mesmo com o diff novo vazio, e o defeito fecha", async () => {
+  const aceita = [fauxToolCall("responder_revisao", { respostas: [{ id: "A1", decisao: "aceito", motivo: "é isso" }] }), grava("src/p1.mjs", "export const y = 2;\n")];
+  const c = chat({ nivel: "alto", roteiro: chefe([[grava("src/p1.mjs", "export const y = 1;\n")], "Pronto.", aceita, PERGUNTA, "Pronto."], (a, _x, n) => (a === "revisor-codigo" ? turno(relata(n === 1 ? [GRAVE] : [])) : semDefeito(a))) });
+  await c.falar("faça a soma");
+  c.poe("notas-da-pessoa.md", "comprar pão\n");
+  await responderPergunta(c);
+  assert.deepEqual([c.vezes("revisor-codigo"), c.t().estado], [2, "concluido"], dito(c));
+  assert.match(c.leu("revisor-codigo", 2), /export const y = 2/);
+  assert.doesNotMatch(c.leu("revisor-codigo", 2), /comprar pão/);
+  assert.match(dito(c), /Consertado e relido: o total sai errado/);
+  assert.doesNotMatch(dito(c), /Ninguém releu/);
+});
+
+test("app reaberto com duas perguntas: a caixa responde a do cartão mais novo do chat, e não a do trabalho mais novo", async () => {
+  const pergunta = (a: string, b: string) => [fauxToolCall("perguntar", { pergunta: `${a} ou ${b}?`, opcoes: [a, b], recomendada: a })];
+  const c = chat({ nivel: "medio", roteiro: chefe([pergunta("A", "B"), pergunta("C", "D"), pergunta("E", "F")]) });
+  await c.falar("faça a soma");
+  const { id } = c.t();
+  await c.falar("outra coisa", { ultracode: true });
+  // `atualizado` só distingue os dois se o relógio andou
+  await ate(() => Date.now() > c.t().atualizado, "o relógio andar");
+  c.conv.responder(c.repo.ler("p", id)!.cartao!.id, ["A"], "");
+  await c.fim();
+  const mais = c.repo.ler("p", id)!.cartao!;
+  assert.equal(mais.q, "E ou F?");
+  const d = chat({ antes: c.antes(), nivel: "medio" });
+  d.conv.retomar();
+  assert.equal(d.conv.estado().trabalho?.id, id);
+  assert.equal(d.conv.enviar("prefiro F").resposta, true);
+  await d.fim();
+  assert.deepEqual(d.fechados.map((f) => f.id), [mais.id]);
+});
+
+test("mudança no plano escrita enquanto a execução dele ainda fecha: fica no pedido, e o crítico lê", async () => {
+  const c = chat({ roteiro: chefe([[plano()], [plano()]], semDefeito) });
+  const guardar = c.mensagens.push.bind(c.mensagens);
+  let ocupada: boolean | undefined;
+  c.mensagens.push = (...ms) => {
+    if (ms[0].ask?.plano && ocupada === undefined) queueMicrotask(() => ((ocupada = c.conv.estaOcupada), c.conv.enviar("quero em centavos")));
+    return guardar(...ms);
+  };
+  await c.falar("faça a soma");
+  assert.deepEqual([ocupada, c.t().plano!.versao, c.t().ctx.pedido.match(/quero em centavos/g)?.length], [true, 2, 1]);
+  assert.match(c.leu("critico-plano", 2), /quero em centavos/);
+});
+
+test("a imagem mandada com a resposta não se perde: sem saldo na vez dela, ou com o app fechado, o caminho fica no pedido", async () => {
+  const anexos = ["referencias/b.png"];
+  let teto: string | undefined;
+  let soltar = () => {};
+  let preso = new Promise<void>((ok) => (soltar = ok));
+  const c: Chat = chat({ nivel: "medio", teto: () => teto, roteiro: (a, x, n, s) => (a === "principal" && n === 2 ? preso.then(() => ((teto = "O teto do projeto foi atingido"), turno("ok"))) : chefe([PERGUNTA])(a, x, n, s)) });
+  await c.falar("faça a soma");
+  const { id } = c.t();
+  c.conv.enviar("outra coisa", { ultracode: true });
+  c.conv.enviar("prefiro o caminho B", { imagens: FOTO, anexos });
+  soltar();
+  await c.fim();
+  assert.match(c.repo.ler("p", id)!.ctx.pedido, /prefiro o caminho B[^]*referencias\/b\.png/);
+  assert.match(c.ultima().t, /^Não comecei “faça a soma”/);
+
+  preso = new Promise<void>((ok) => (soltar = ok));
+  let entrou = false;
+  const d: Chat = chat({ roteiro: (a, x, n, s) => (a === "principal" && n === 2 ? ((entrou = true), preso.then(() => turno("ok"))) : chefe([[plano()]], semDefeito)(a, x, n, s)) });
+  await d.falar("faça a soma");
+  const doPlano = d.t().id;
+  d.conv.enviar("outra coisa", { ultracode: true });
+  await ate(() => entrou, "o outro trabalho rodar");
+  d.conv.enviar("quero assim", { imagens: FOTO, anexos });
+  const fechou = d.conv.suspender();
+  soltar();
+  await fechou;
+  const { pedido } = d.repo.ler("p", doPlano)!.ctx;
+  assert.match(pedido, /quero assim[^]*referencias\/b\.png/);
+  assert.equal(pedido.match(/quero assim/g)!.length, 1);
+});
+
+test("arquivo de plano gravado antes do ok não passa por ignorado quando a pasta muda na espera", async () => {
+  const c = await comCartao([], { roteiro: chefe([[UM], [grava("plano/nota.md", "x\n")], [UM], minha("src/p1.mjs"), "Pronto."], semDefeito) });
+  await responde(c, "Pedir mudança", "troque");
+  assert.ok(c.t().gravados?.["plano/nota.md"] !== undefined);
+  c.poe("notas-da-pessoa.md", "comprar pão\n");
+  await responde(c, "Aprovar");
+  assert.equal(c.t().estado, "concluido", dito(c));
+  assert.doesNotMatch(dito(c), /gitignore/);
+});
+
+test("trabalho de dois marcos salvo por versão anterior: o que já foi lido no primeiro não vira “ninguém revisou”", async () => {
+  let teto: string | undefined;
+  const c: Chat = chat({ teto: () => teto, roteiro: chefe([[DOIS], minha("src/p1.mjs"), "Pronto."], (a) => { if (a === "revisor-codigo") teto = "O teto do projeto foi atingido"; return semDefeito(a); }) });
+  await c.falar("faça a soma");
+  await responde(c, "Aprovar");
+  const t = c.t();
+  assert.deepEqual([t.estado, t.andamento?.marco], ["parado", 2], dito(c));
+  for (const r of t.revisoes) delete r.marco;
+  delete t.gravados;
+  delete t.mudados;
+  c.repo.salvar(t);
+  const d = chat({ antes: c.antes(), roteiro: chefe([minha("src/p2.mjs"), "Pronto."], semDefeito) });
+  assert.ok(d.conv.agir(t.id, "continuar").ok);
+  await d.fim();
+  assert.equal(d.t().estado, "concluido", dito(d));
+  assert.doesNotMatch(dito(d), /Ninguém revisou/);
+});
+
+test("Consertar sem saldo é recusado no clique: nada muda, e os botões ficam", async () => {
+  let teto: string | undefined;
+  const c = chat({ nivel: "alto", teto: () => teto, roteiro: chefe([[grava("src/p1.mjs", "export const y = 1;\n")], "Pronto.", recusa(), "Pronto."], (a, _x, n) => (a === "revisor-codigo" ? turno(relata(n === 1 ? [GRAVE] : [])) : semDefeito(a))) });
+  await c.falar("faça a soma");
+  const antes = c.t();
+  const n = c.mensagens.length;
+  teto = "O teto do projeto foi atingido";
+  assert.deepEqual(c.conv.agir(antes.id, "continuar"), { ok: false, motivo: teto });
+  assert.deepEqual([c.t(), c.mensagens.length], [antes, n]);
+  assert.deepEqual(c.ultima().acoes?.map((a) => a.rotulo), ["Consertar", "Entregar como está"]);
+});
+
+const responde1 = (id: string) => fauxToolCall("responder_revisao", { respostas: [{ id, decisao: "aceito", motivo: "é isso" }] });
+
+for (const nivel of ["baixo", "medio"] as const)
+  test(`${nivel}: "Revisar este diff" achou um grave, e "Consertar" conserta, relê e fecha, sem chamar revisão por conta própria`, async () => {
+    const login = (v: string) => grava("src/login.mjs", `export const senhaOk = () => ${v};\n`);
+    const c = chat({ nivel, roteiro: chefe([[login("false")], "Pronto.", [responde1("A1"), login("true")], "Consertei."], (a, _x, n) => (a === "revisor-codigo" ? turno(relata(n === 1 ? [{ ...GRAVE, arquivo: "src/login.mjs" }] : [])) : semDefeito(a))) });
+    await c.falar("faça o login");
+    assert.deepEqual([c.t().estado, c.vezes("revisor-codigo")], ["concluido", 0], "sem pedido, o nível não revisa");
+    assert.ok(c.conv.agir(c.t().id, "revisar-diff").ok);
+    await c.fim();
+    assert.deepEqual([c.t().estado, c.vezes("revisor-codigo")], ["nao_concluido", 1], dito(c));
+    assert.ok(c.conv.agir(c.t().id, "continuar").ok);
+    await c.fim();
+    assert.deepEqual([c.t().estado, c.vezes("revisor-codigo")], ["concluido", 2], dito(c));
+    assert.match(dito(c), /Consertado e relido: o total sai errado/);
+  });
+
+test("Alto: a releitura achou outro grave, já consertado: uma releitura por vez, e \"Consertar\" relê e fecha", async () => {
+  const p1 = (v: number) => grava("src/p1.mjs", `export const y = ${v};\n`);
+  const outro = { ...GRAVE, problema: "o desconto some", como_reproduzir: "peça desconto" };
+  const c = chat({ nivel: "alto", roteiro: chefe([[p1(1)], "Pronto.", [responde1("A1"), p1(2)], "Pronto.", [responde1("B1"), p1(3)], "Pronto."], (a, _x, n) => (a === "revisor-codigo" ? turno(relata([[GRAVE], [outro]][n - 1] ?? [])) : semDefeito(a))) });
+  await c.falar("faça a soma");
+  assert.deepEqual([c.t().estado, c.vezes("revisor-codigo")], ["nao_concluido", 2], dito(c));
+  assert.ok(c.conv.agir(c.t().id, "continuar").ok);
+  await c.fim();
+  assert.deepEqual([c.t().estado, c.vezes("revisor-codigo")], ["concluido", 3], dito(c));
+  assert.match(dito(c), /Consertado e relido: o desconto some/);
+});
+
+test("a imagem mandada em resposta a um especialista chega a ele pelo caminho", async () => {
+  const c = chat({ nivel: "extra", roteiro: chefe([[COMBINADO], [fauxToolCall("delegar", { agente: "produto", tarefa: "descubra o que a pessoa quer", pronto_quando: "soube" })], "Pronto."], (a, _x, n) => (a === "produto" && n === 1 ? turno(PERGUNTA) : semDefeito(a))) });
+  c.conv.enviar("quero uma loja");
+  await ate(() => c.mensagens.at(-1)?.ask?.kind === "question", "o especialista perguntar");
+  assert.equal(c.conv.enviar("como nesta foto", { imagens: FOTO, anexos: ["referencias/b.png"] }).resposta, true);
+  await c.fim();
+  assert.match(c.leu("produto", 2), /como nesta foto[^]*referencias\/b\.png/);
 });

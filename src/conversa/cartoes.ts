@@ -39,6 +39,9 @@ export const OPCOES_PLANO = { aprovar: "Aprovar", mudar: "Pedir mudança", parar
 /** Opções do cartão de muitos itens, na ordem em que aparecem: a primeira é a principal na tela. */
 export const OPCOES_ULTRACODE = { continuar: "Continuar", parar: "Parar" } as const;
 
+/** Sem os vazios compridos, que não mudam o comando e empurrariam o fim dele para fora da parte visível do cartão. */
+const semVazio = (s: string) => s.replace(/[^\S\n]{40,}/g, " ").replace(/[^\S\n]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+
 /** O que a pessoa respondeu ao plano. `marcados` ausente = ela não mexeu na lista. */
 export interface RespostaAoPlano {
   escolha: string;
@@ -192,9 +195,10 @@ export class Cartoes {
 
   pedirPermissao(r: AskRequest, sig: AbortSignal, quem: { nome: string; papel?: PapelBancada }, execSignal: AbortSignal): Promise<"allow" | "deny"> {
     const id = `perm-${r.id}`;
-    const a = r.args as { path?: unknown; command?: unknown };
-    // o comando manda, e vai inteiro: é por ele que a pessoa decide, e um `path` junto o esconderia
-    const what = a.command ? `${r.tool}: ${String(a.command)}` : a.path ? `${r.tool} em ${String(a.path)}` : r.tool;
+    const a = r.args as { path?: unknown; command?: unknown; url?: unknown };
+    // o que a ferramenta usa vai inteiro, e um argumento a mais não o esconde: `path` num comando, ou `command` numa gravação
+    const alvo = r.tool === "write_file" || r.tool === "edit_file" ? undefined : (a.command ?? a.url);
+    const what = alvo ? `${r.tool}: ${semVazio(String(alvo))}` : a.path ? `${r.tool} em ${String(a.path)}` : r.tool;
     const acabou = this.esperar();
     return new Promise((resolver) => {
       const ok = (v: "allow" | "deny") => {

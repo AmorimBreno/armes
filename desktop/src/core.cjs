@@ -105,7 +105,8 @@ function createCore(opts) {
     }
     if (custom) delete env.ELECTRON_RUN_AS_NODE; else env.ELECTRON_RUN_AS_NODE = "1";
     const watchdog = path.join(__dirname, "core-watchdog.cjs");
-    const args = ["--require", watchdog, ...loc.args];
+    // sem isto, um script do projeto abre o depurador do núcleo (process._debugProcess) e lê o token na memória dele
+    const args = [...(custom ? [] : ["--disable-sigusr1"]), "--require", watchdog, ...loc.args];
     tail = [];
     const proc = spawn(custom || process.execPath, args, { cwd: data, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const grab = (lvl) => (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => {

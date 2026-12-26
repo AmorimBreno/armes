@@ -348,6 +348,8 @@ const TRANSFORMERS = new Set(["base64", "base32", "basenc", "xxd", "od", "hexdum
 const SAFE_ABSOLUTE = new Set(["/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random", "NUL", "nul"]);
 /** Arquivos de segredo (nome ou caminho). */
 const SECRET_FILE = /(^|[\\/])\.env(\.|$)|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.npmrc$|\.netrc$|\.pgpass$|\.pypirc$|\.git-credentials$|credentials(\.json)?$|\.aws([\\/]|$)|\.ssh([\\/]|$)|\.gnupg([\\/]|$)|\.kube[\\/]config|\.docker[\\/]config\.json|\.pem$|\.p12$|\.pfx$/i;
+/** Os que não têm nome próprio de ferramenta: `prod.env`, chave de certificado, conta de serviço. Vale para caminho de arquivo; num comando, `.key` também é filtro do jq. */
+const OUTRO_SEGREDO = /(^|[\\/])(?!(example|exemplo|sample|template)\.env$)([^\\/]+\.env|\.envrc|\.dev\.vars|\.htpasswd|secrets?\.(json|ya?ml|toml)|[^\\/]*(service[-_]?account|firebase-adminsdk|client_secret)[^\\/]*\.json|[^\\/]+\.(key|ppk|p8|jks|keystore))$/i;
 /** Variável com segredo citada no comando (expansão `$X`/`${X}`, inclusive indireta `${!X}`). */
 const SECRET_VAR = /\$\{!|\$\{?[A-Za-z0-9_]*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|PRIVATE|COOKIE)[A-Za-z0-9_]*|\$\{?[a-z0-9_]*_(key|token|secret|password|passwd)\b/;
 /** Variáveis que apontam para fora do espaço de trabalho. */
@@ -368,13 +370,13 @@ export function normProtected(rel: string): string {
     .join("/");
 }
 /** Modelos de `.env` sem segredo, feitos para ir ao repositório. Só o nome sai da conta: a pasta continua valendo (`.ssh/.env.example`). */
-const ENV_DE_EXEMPLO = /(^|[\\/])\.env\.(example|sample|template)$/i;
+const ENV_DE_EXEMPLO = /(^|[\\/])\.env\.(example|exemplo|sample|template)$/i;
 /**
  * `p` é um arquivo de segredo? Para as ferramentas de arquivo do chat (o bash usa SECRET_FILE direto, sem as exceções).
  * Confere também o caminho como o Windows o abre: `.env::$DATA` e `.env ` são o mesmo arquivo que `.env`.
  */
 export function arquivoDeSegredo(p: string): boolean {
-  return [p, normProtected(p)].some((c) => SECRET_FILE.test(c.replace(ENV_DE_EXEMPLO, "$1")));
+  return [p, normProtected(p)].some((c) => SECRET_FILE.test(c.replace(ENV_DE_EXEMPLO, "$1")) || OUTRO_SEGREDO.test(c));
 }
 /** `.armes/` (snapshots, histórico, hooks do repositório sombra) não pode ser tocado pelo agente. */
 const ARMES_DIR = /(^|\/)\.armes(\/|$)/;
@@ -552,6 +554,7 @@ function checkPath(p: string, ctx: BashCtx, glob = true): string | null {
     try { real = resolveFrom(ctx.rootReal, cwd, p); } catch { return `caminho fora do espaço de trabalho: ${p}`; }
     const prot = protectedPath(relative(ctx.rootReal, real), false);
     if (prot) return `bash não pode tocar em ${prot}: ${p}`;
+    if (OUTRO_SEGREDO.test(real) && existsSync(real)) return `acesso a arquivo de segredo: ${p}`;
     if (hasGlob) {
       for (const m of expandGlob(cwd, p.replace(/\\/g, "/"))) {
         if (!existsSync(m)) continue;
@@ -691,7 +694,7 @@ function arquivosEnviados(head: string, rest: string[]): string[] {
 /** Motivo da recusa se `p` não pode sair pela rede: fora do projeto, segredo pelo nome (`prod.env` conta) ou pelo arquivo a que ele leva (link, nome curto 8.3). */
 function recusaDeEnvio(p: string, ctx: BashCtx): string | null {
   for (const c of pathCandidates(p)) { const r = checkPath(c, ctx); if (r) return r; }
-  const segredo = (x: string) => SECRET_FILE.test(x) || /\.env(\.|$)/i.test(x);
+  const segredo = (x: string) => SECRET_FILE.test(x) || OUTRO_SEGREDO.test(x) || /\.env(\.|$)/i.test(x);
   if (segredo(p) || segredo(normProtected(p))) return `acesso a arquivo de segredo: ${p}`;
   for (const cwd of ctx.cwds) {
     try { if (segredo(relative(ctx.rootReal, realpathSync.native(resolve(cwd, p))))) return `acesso a arquivo de segredo: ${p}`; } catch { /* não existe ainda */ }
@@ -1049,7 +1052,7 @@ export function decideBash(command: string, root: string, pol: PermissionPolicy 
   }
   if (ctx.rede) {
     // rede de segurança para o que a análise acima não enxergar (texto montado, programa que chama o curl); "...-Credentials" solto é nome de cabeçalho
-    if (/\b(curl|wget)\b/i.test(flat) && flat.split(/[\s'"`@=<>,;|&(){}]+/).some((w) => arquivoDeSegredo(w) && !/^[\w-]*credentials:?$/i.test(w))) return deny("curl ou wget no mesmo comando que um arquivo de segredo");
+    if (/\b(curl|wget)\b/i.test(flat) && flat.split(/[\s'"`@=<>,;|&(){}]+/).some((w) => SECRET_FILE.test(w.replace(ENV_DE_EXEMPLO, "$1")) && !/^[\w-]*credentials:?$/i.test(w))) return deny("curl ou wget no mesmo comando que um arquivo de segredo");
     const r = recusaNoFim(ctx, ctx.rede); if (r) return deny(r);
     // rede e instalação perguntam em todos os modos, inclusive com `ask` vazio (autonomous)
     if (ctx.rede.motivos.size) return { action: "ask", reason: [...ctx.rede.motivos, ...(ctx.ask ? [ctx.ask] : [])].join("; ") };

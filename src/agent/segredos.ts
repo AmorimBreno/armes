@@ -28,12 +28,13 @@ export function ambienteDosFilhos(tirar: readonly string[], env: NodeJS.ProcessE
 
 /** O diff que vai a um modelo: de um arquivo de segredo fica o nome, sem o conteúdo, como em `read_file`. */
 export function semConteudoDeSegredo(patch: string): string {
+  // só depois de `\n`: um `\r` solto dentro do arquivo também começa linha para `^`, e dali em diante o conteúdo passaria
   return patch
-    .split(/^(?=diff --git )/m)
+    .split(/(?<=\n)(?=diff --git )/)
     .map((b) => {
       const nome = /^diff --git .* "?b\/(.+?)"?\r?\n/.exec(b)?.[1];
       if (!nome || !arquivoDeSegredo(nome)) return b;
-      const corpo = b.search(/^@@ /m);
+      const corpo = b.search(/(?<=\n)@@ /);
       return corpo < 0 ? b : `${b.slice(0, corpo)}@@ -0,0 +0,0 @@ arquivo de segredo: mudou, conteúdo oculto\n`;
     })
     .join("");

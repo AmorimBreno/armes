@@ -245,7 +245,7 @@ test("site de fora: pergunta uma vez com a URL inteira, em qualquer modo, e depo
     await b.capturar({ url: "https://exemplo.com/a?dado=123" });
     await b.capturar({ url: "https://www.exemplo.com/b" });
     assert.equal(b.perguntas.length, 1, modo);
-    assert.match(b.perguntas[0].reason, /abrir https:\/\/exemplo\.com\/a\?dado=123/);
+    assert.match(b.perguntas[0].reason, /deste trabalho: https:\/\/exemplo\.com\/a\?dado=123/);
     assert.equal(b.pedidos.length, 2);
   }
 });

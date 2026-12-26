@@ -1,8 +1,9 @@
 /* Armes · ContratoCard: o contrato do Extra e do Máximo dentro do chat: o que vai ser entregue, como cada item vai ser
    conferido, o que fica de fora e quem ajuda. Só devolve HTML; quem liga no chat é o global-chat.js. CSS em contrato-card.css.
 
-   ContratoCard.html(contrato, { podeMudar, especialistas }) → HTML   (contrato: forma Contrato de src/conversa/tipos.ts)
+   ContratoCard.html(contrato, { podeMudar, especialistas, versao }) → HTML   (contrato: forma Contrato de src/conversa/tipos.ts)
      podeMudar      mostra o botão [data-contrato-mudar]; o clique põe ContratoCard.MUDAR na caixa de texto
+     versao         a conta que a pessoa vê (o 2º contrato da conversa é a versão 2)
      especialistas  project.especialistas ([{ id, nome }]): troca o id de quem ajuda pelo nome */
 (function (g) {
   "use strict";
@@ -42,7 +43,7 @@
   function html(contrato, o) {
     if (!contrato) return "";
     o = o || {};
-    const itens = lista(contrato.itens), fora = lista(contrato.fora), equipe = lista(contrato.equipe), v = +contrato.versao || 1;
+    const itens = lista(contrato.itens), fora = lista(contrato.fora), equipe = lista(contrato.equipe), v = +o.versao || +contrato.versao || 1;
     const conta = Object.keys(PROVA).map((k) => [itens.filter((i) => i.prova && i.prova.tipo === k).length, PROVA[k][2]]).filter((x) => x[0]).map((x) => x[0] + " " + x[1]).join(", ");
     return '<section class="gask ctr" aria-label="Contrato do trabalho, versão ' + v + '">' +
       '<div class="ctr__top"><h4 class="ctr__h">' + ico("list", 16) + "O que vai ser entregue</h4>" + (v > 1 ? '<span class="gask__stag">versão ' + v + "</span>" : "") + "</div>" +

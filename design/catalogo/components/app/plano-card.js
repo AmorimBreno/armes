@@ -2,11 +2,12 @@
    crítico achou e TODOS os especialistas, com caixa de marcar e o motivo. Só devolve HTML; quem liga no chat é o global-chat.js.
    CSS em plano-card.css.
 
-   PlanoCard.html(plano, { respondido, restanteUsd, substituido, especialistas, texto, acoes }) → HTML   (plano: forma PlanoMaximo)
+   PlanoCard.html(plano, { respondido, restanteUsd, substituido, especialistas, texto, acoes, versao }) → HTML   (plano: forma PlanoMaximo)
      respondido     a escolha feita (ask.picked) ou true: sem botões nem caixas, e o plano inteiro fica recolhido
      restanteUsd    o que resta no mês (usoMes.restanteUsd)
      substituido    já existe uma versão mais nova: sem botões, com o aviso; a escolha feita, se houve, continua à vista
      especialistas  project.especialistas: diz quem está indisponível ({ id, disponivel, motivo }); sem ela, ninguém aparece assim
+     versao         a conta que a pessoa vê (o 2º plano da conversa é a versão 2); o primeiro não leva número
      texto          o recado que a pessoa escreveu (ask.texto); na falta dele, vale plano.aprovacao.nota
      acoes          os rótulos que o app mandou (ask.opts); o primeiro é o principal
    Botões [data-act="rótulo"] e recado em [data-txt], como nos outros cartões.
@@ -83,7 +84,7 @@
 
   function pessoaHtml(e, p, o, travado) {
     const info = fora(e.id, o), rev = sempre(e), on = entra(e, p, o), partes = lista(p.partes).filter((x) => x.autor === e.id);
-    const faz = e.serve ? e.tarefa || partes.map((x) => x.titulo).join("; ") : rev ? "Confere o que for construído, no fim de cada etapa." : "";
+    const faz = e.serve ? e.tarefa || partes.map((x) => x.titulo).join("; ") : rev && !info ? "Confere o que for construído, no fim de cada etapa." : "";
     const tx = '<span class="plc__ec"><span class="plc__en"><b>' + esc(e.nome || nomeDe(e.id, p)) + '</b><span class="plc__faz">' + (FAZ[e.grupo] || "") + "</span>" + (info ? selo("Indisponível", "", "lock") : "") + (e.semMotivo && !rev ? selo("O Chefe não explicou", "is-warn", "warning") : "") + (p.aprovacao && !info && !rev ? selo(on ? "Entrou" : "Não entrou", on ? "is-ok" : "", on ? "check" : "") : "") + "</span>" +
       (faz ? "<span>" + esc(faz) + "</span>" : "") + (info ? "<span>" + esc(info.motivo || "Não pode ser chamado agora.") + "</span>" : "") + (e.semMotivo || ((rev || info) && !e.serve) ? "" : '<span class="plc__mot">' + (faz ? "Por quê: " + esc(e.motivo) : esc(frase(e.motivo))) + "</span>") + "</span>";
     if (info || rev || travado) return '<li class="plc__e' + (info && !rev && !travado ? " is-fora" : "") + '">' + tx + "</li>";
@@ -108,12 +109,12 @@
   function html(p, o) {
     if (!p) return "";
     o = o || {};
-    const travado = !!(o.respondido || o.substituido), v = +p.versao || 1, id = "plc-" + (++n), acoes = lista(o.acoes).length ? lista(o.acoes) : ACOES, nota = o.texto || (p.aprovacao && p.aprovacao.nota) || "";
+    const travado = !!(o.respondido || o.substituido), v = +o.versao || +p.versao || 1, id = "plc-" + (++n), acoes = lista(o.acoes).length ? lista(o.acoes) : ACOES, nota = o.texto || (p.aprovacao && p.aprovacao.nota) || "";
     const fim = o.substituido && !o.respondido ? "" : o.respondido ? '<p class="gm__done">' + (o.respondido === "—" ? "Plano encerrado sem resposta." : o.respondido === true ? "Já respondido." : "Você escolheu: <strong>" + esc(o.respondido) + "</strong>") + "</p>" + (nota ? '<p class="plc__nota">' + (o.respondido === "—" ? esc(frase(nota)) : "“" + esc(nota) + "”") + "</p>" : "")
       : '<label class="plc__rec" for="' + id + '-t">Recado para o Chefe<small>Para pedir mudança, escreva aqui o que mudar.</small></label><textarea class="gask__txt" id="' + id + '-t" data-txt rows="2" maxlength="2000"></textarea>' +
         '<div class="gask__opts" role="group" aria-label="Resposta ao plano">' + acoes.map((a, i) => '<button type="button" data-act="' + esc(a) + '"' + (i ? "" : ' class="is-pri"') + ">" + esc(a) + "</button>").join("") + "</div>";
     const corpo = '<div class="plc__bl" data-plc-custo>' + custoHtml(p, travado ? undefined : o.restanteUsd) + "</div>" + etapasHtml(p, o) + contratoHtml(p) + criticaHtml(p) + equipeHtml(p, o, travado);
-    return '<section class="gask is-phase plc" aria-labelledby="' + id + '" data-versao="' + v + '"><div class="plc__top"><h4 class="plc__tit" id="' + id + '">' + (travado ? "Plano" : "Este é o plano. Posso começar?") + "</h4>" + selo("versão " + v) + "</div>" +
+    return '<section class="gask is-phase plc" aria-labelledby="' + id + '" data-versao="' + (+p.versao || 1) + '"><div class="plc__top"><h4 class="plc__tit" id="' + id + '">' + (travado ? "Plano" : "Este é o plano. Posso começar?") + "</h4>" + (v > 1 ? selo("versão " + v) : "") + "</div>" +
       (o.substituido ? aviso("Este plano foi trocado por uma versão mais nova, que está mais abaixo na conversa.") : "") +
       '<p class="plc__res">' + esc(p.resumo) + "</p>" + (travado ? '<details class="plc__det plc__tudo"><summary>' + ico("chevron-down", 12) + "<span>Ver o plano inteiro</span></summary>" + corpo + "</details>" : '<p class="plc__mudo">Nenhum código é gravado antes do seu ok.</p>' + corpo) + fim + "</section>";
   }

@@ -23,10 +23,12 @@
   const lista = (v) => (Array.isArray(v) ? v : []);
 
   function linha(r) {
-    const itens = lista(r.itens), n = {}; itens.forEach((i) => { const k = sitDe(i)[0]; n[k] = (n[k] || 0) + 1; });
+    const itens = lista(r.itens), n = {}, custo = " " + usd(r.custoUsd) + (r.simulado ? " (simulado)" : "");
+    /* um item só, e ele ficou para trás: a linha diz qual, em vez de "Não conferido: 1" */
+    if (itens.length === 1 && itens[0].texto && (r.emParte || r.estado === "nao_concluido") && sitDe(itens[0])[0] !== "ok") { const x = String(itens[0].texto).replace(/\s+/g, " ").trim(); return (x.length > 90 ? x.slice(0, 89).trimEnd() + "…" : /[.!?]$/.test(x) ? x : x + ".") + custo; } itens.forEach((i) => { const k = sitDe(i)[0]; n[k] = (n[k] || 0) + 1; });
     const partes = CONTA.filter((c) => n[c[0]]).map((c) => c[1] + ": " + n[c[0]] + ".");
     if (!itens.length) partes.push(r.semItens || (r.arquivos ? "Nada foi conferido." : "Nenhum arquivo mudou."));
-    return partes.join(" ") + " " + usd(r.custoUsd) + (r.simulado ? " (simulado)" : "");
+    return partes.join(" ") + custo;
   }
   function itemHtml(i) {
     const s = sitDe(i);
@@ -47,8 +49,7 @@
   }
   function acoesHtml(acoes, semSaldo) {
     return '<div class="rc__a" role="group" aria-label="O que fazer com este trabalho">' +
-      acoes.map((a) => '<button type="button" data-tr-acao="' + esc(a.acao) + '"' + (a.precisaDeSaldo ? " data-saldo" + (semSaldo ? " disabled" : "") : "") + (a.explica ? ' title="' + esc(a.explica) + '"' : "") + ">" + esc(a.rotulo) + "</button>").join("") + "</div>" +
-      (acoes.some((a) => a.precisaDeSaldo) ? '<p class="rc__sem" data-sem-saldo' + (semSaldo ? "" : " hidden") + '>O limite do mês não cobre mais um passo. <a href="#/settings/modelos?limite">Mudar o limite</a></p>' : "");
+      acoes.map((a) => '<button type="button" data-tr-acao="' + esc(a.acao) + '"' + (a.precisaDeSaldo ? " data-saldo" + (semSaldo ? " disabled" : "") : "") + (a.explica ? ' title="' + esc(a.explica) + '"' : "") + ">" + esc(a.rotulo) + "</button>").join("") + "</div>";   // sem saldo, o porquê e o "Mudar o limite" estão no aviso acima da caixa de texto, uma vez só
   }
   function html(recibo, acoes, o) {
     const bs = lista(acoes).filter((a) => a && a.acao && a.rotulo);
@@ -57,7 +58,6 @@
   }
   function saldo(raiz, semSaldo) {
     raiz.querySelectorAll("[data-saldo]").forEach((b) => { b.disabled = !!semSaldo || b.hasAttribute("aria-busy"); });
-    raiz.querySelectorAll("[data-sem-saldo]").forEach((p) => { p.hidden = !semSaldo; });
   }
   g.Recibo = { html, linha, saldo };
 })(window);

@@ -110,6 +110,9 @@ test("recibo: com o cartão na tela, o texto dele sai da bolha; sem recibo no ev
   /* texto do Chefe parecido, mas sem a última linha do recibo */
   assert.equal(GlobalChat.semTextoDoRecibo("**Pronto.** Troquei a cor.\n\nQuer mais algo?", recibo()), "**Pronto.** Troquei a cor.\n\nQuer mais algo?");
   assert.equal(GlobalChat.semTextoDoRecibo(undefined, recibo()), "");
+  const parou = "Li tudo.\n\n_Parei antes do fim: limite do mês._\n\n**Não concluído.** O limite acabou.\n\nNível Extra · 5 s · US$ 0,45";
+  assert.equal(GlobalChat.semTextoDoRecibo(parou, recibo({ estado: "nao_concluido", motivo: "O limite acabou." })), "Li tudo.", "o motivo já está abaixo do recibo");
+  assert.match(GlobalChat.semTextoDoRecibo(parou, recibo({ estado: "nao_concluido" })), /Parei antes do fim/, "sem motivo, é só ali que se diz");
 });
 
 const caixas = (...marcadas: boolean[]): Cartao => {

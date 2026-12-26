@@ -48,6 +48,9 @@ const paths = await packager({
 
 const exe = join(paths[0] || target, "Armes.exe");
 if (!existsSync(exe)) { console.error("O empacotamento terminou mas Armes.exe não apareceu em " + target); process.exit(1); }
+// O processo principal tem o token do núcleo e a chave: um script da máquina não pode abrir o depurador dele (o do núcleo, core.cjs fecha).
+const { flipFuses, FuseVersion, FuseV1Options } = await import("@electron/fuses");
+await flipFuses(exe, { version: FuseVersion.V1, [FuseV1Options.EnableNodeCliInspectArguments]: false });
 // O Electron traz 55 idiomas do Chromium (~48 MB). O app é em português: ficam pt-BR e en-US (o Chromium exige o en-US).
 const locales = join(dirname(exe), "locales");
 if (existsSync(locales)) {

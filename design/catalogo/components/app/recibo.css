@@ -28,7 +28,4 @@
 .gchat .rc__a button { min-height: 36px; padding: 0 var(--s-4); border-radius: var(--r-chip); background: var(--surface-2); font-weight: 500; transition: background var(--dur-2) var(--ease-out); }
 .gchat .rc__a button:hover:not(:disabled) { background: var(--surface-3); }
 .gchat .rc__a button:disabled { opacity: .5; cursor: not-allowed; }
-.rc__sem { margin: 0; font-size: var(--fs-12); color: var(--ink-2); }
-.rc__sem[hidden] { display: none; }
-.rc__sem a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .rc__v, .gchat .rc__a button { transition: none; } }

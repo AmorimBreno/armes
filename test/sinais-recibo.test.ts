@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { comRevisao, montarRecibo, textoDoRecibo, type EntradaDoRecibo } from "../src/conversa/recibo.js";
 import { areaSensivel, arquivosDoDiff, assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, soTextoEstiloDocs, tocaTela } from "../src/conversa/sinais.js";
+import { SUBIU } from "../src/conversa/trabalho.js";
 import type { AchadoRevisao, ResultadoDeTeste, ResultadoRevisao, TrabalhoSalvo } from "../src/conversa/tipos.js";
 import { createSnapshot, diffSnapshot } from "../src/workbench/git-snapshot.js";
 
@@ -405,6 +406,14 @@ test("recibo: limite, parada, pedido de simplificar e pasta mexida saem com o mo
   assert.match(textoDoRecibo(recibo(trabalho({ simplificar: true }))), /Terminado mais simples, a seu pedido/);
   assert.ok(item(recibo(trabalho(), { pastaPodeTerMudado: true }), /app estava fechado/));
   assert.ok(item(recibo(trabalho({ ctx: { ficouSemRevisao: true } })), /antes da pausa/));
+});
+
+test("recibo: trabalho que subiu para o Máximo: a revisão do nível de baixo não vale pela etapa que ninguém leu", () => {
+  const marcos = [1, 2].map((n) => ({ n, titulo: `m${n}`, funciona: "abre" }));
+  const plano = { versao: 1, resumo: "x", contrato: { versao: 1, itens: [], fora: [], equipe: [] }, marcos, partes: [], equipe: [], estimativa: { usdDe: 1, usdAte: 2 }, aprovacao: { versao: 1, marcados: [], em: 1 } } as unknown as NonNullable<TrabalhoSalvo["plano"]>;
+  const com = (devolucoes: [string, number][]) => recibo(trabalho({ nivel: "maximo", plano, andamento: { marco: 2, revisoes: 1, aceitos: [] } as unknown as NonNullable<TrabalhoSalvo["andamento"]>, revisoes: [revisao()], ctx: { ...REVISADO, devolucoes } }));
+  assert.ok(item(com([[SUBIU, 1]]), /Ninguém revisou (esta|a) /));
+  assert.ok(!item(com([]), /Ninguém revisou (esta|a) /), "salvo por versão anterior, sem dizer de que etapa ela é");
 });
 
 test("recibo: sem a foto, diz o que não deu para olhar", () => {

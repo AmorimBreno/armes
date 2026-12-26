@@ -49,8 +49,10 @@
     if (status >= 500) return "O núcleo do Armes teve um erro interno. Tente de novo.";
     return cap(msg) || "O núcleo recusou o pedido (código " + status + ").";
   }
+  /* hora em que cada resposta foi pedida: o retrato do projeto é de então, e o que o SSE trouxe depois é mais novo que ele */
+  const pedidoEm = new WeakMap();
   async function call(method, path, body) {
-    const headers = {};
+    const headers = {}, saiu = Date.now();
     if (token) headers["x-armes-token"] = token;
     if (body !== undefined) headers["content-type"] = "application/json";
     let r;
@@ -60,6 +62,7 @@
     try { data = await r.json(); } catch (e) { data = null; }
     if (r.status >= 502 && r.status <= 504) throw new CoreError(r.status, OFFLINE_TXT, true);   // proxy ou porta sem o núcleo
     if (!r.ok) throw new CoreError(r.status, errText(r.status, data && data.error), false, data && data.codigo);
+    [data, data && data.project].forEach((x) => { if (x && typeof x === "object") pedidoEm.set(x, saiu); });
     return data;
   }
   const pathOf = (pid, rest) => "/api/projects/" + encodeURIComponent(pid) + (rest || "");
@@ -119,9 +122,12 @@
     if (emitDiagrams) fresh.forEach((d) => AD.emit("diagram", { projectId: p.id, benchId: b.id, diagram: d }));
     return b;
   }
-  function mergeMessages(p, list) {
+  /* saiu: quando a lista foi pedida. A mensagem que o SSE trouxe ou mudou depois disso vale mais que a da lista, mesmo que não esteja nela */
+  function mergeMessages(p, list, saiu) {
+    const nova = (m) => m._em >= saiu;
     const byId = new Map(p.messages.filter((m) => m.id).map((m) => [m.id, m]));
-    const out = list.map((m) => { m = normMsg(p.id, m); const o = byId.get(m.id); return o ? replaceIn(o, m, localKey) : m; });
+    const out = list.map((m) => { m = normMsg(p.id, m); const o = byId.get(m.id); return !o ? m : nova(o) ? o : replaceIn(o, m, localKey); });
+    p.messages.forEach((m) => { if (m.id && !m.streaming && nova(m) && !out.includes(m)) out.push(m); });
     const casados = new Set();
     p.messages.filter((m) => m.local || m.streaming).forEach((m) => {
       if (out.includes(m)) return;
@@ -200,7 +206,8 @@
     p.createdTs = raw.createdAt; p.updatedTs = raw.updatedAt; p.createdAt = ago(raw.createdAt);
     p.archived = !!raw.archived || raw.status === "archived"; p.permissionMode = raw.permissionMode;
     p.modo = raw.modo || "bancadas";
-    if (raw.conversa) { p.equipe = equipeDe(raw.conversa); if (!p.equipe.ocupada) soltarVivas(p); }
+    const saiu = pedidoEm.get(raw) || Date.now(), conversa = p._equipeEm >= saiu ? null : raw.conversa;
+    if (conversa) { p.equipe = equipeDe(conversa); if (!p.equipe.ocupada) soltarVivas(p); }
     if (raw.nivel && !p._nivelIndo) p.nivel = raw.nivel;   // com uma troca a caminho, vale a da tela
     if (Array.isArray(raw.niveis)) p.niveis = raw.niveis;
     if (Array.isArray(raw.especialistas)) p.especialistas = raw.especialistas;
@@ -213,8 +220,8 @@
     if (Array.isArray(raw.tree)) p.tree = raw.tree;
     p.treeTruncated = !!raw.treeTruncated;
     if (Array.isArray(raw.artefatos)) p.artefatos = raw.artefatos;   // artefatos HTML (resumos; artefato-embed.js)
-    if (Array.isArray(raw.messages)) mergeMessages(p, raw.messages);
-    if (raw.conversa) juntarTrabalho(p, raw.conversa.trabalho);   // depois das mensagens: são elas que dizem se um cartão espera
+    if (Array.isArray(raw.messages)) mergeMessages(p, raw.messages, saiu);
+    if (conversa) juntarTrabalho(p, conversa.trabalho);   // depois das mensagens: são elas que dizem se um cartão espera
     if (raw.conversa) buscarLista(p);
     setUsage(p, raw.ctx, raw.ctxParts, raw.cost);
     if (raw.modelos) p.modelos = raw.modelos;   // modelo de cada nível (light, medium, heavy)
@@ -460,6 +467,7 @@
         if (o) replaceIn(o, m, (k) => k.charAt(0) === "_");
         else { o = m; p.messages.push(o); isNew = true; }
         delete o.streaming; delete o.local; delete o.failed; delete o.error; delete o.codigo;
+        o._em = +e.ts || Date.now();
         if (o.from === "ai" && !o.bench && (isNew || was)) think(p, null);
         if (o.diagram) addDiagram(p, o.diagram.benchId || o.bench, o.diagram, true);
         if (o.from === "ai" && p._notice && p._notice.level !== "err") p._notice = null;
@@ -519,7 +527,7 @@
         return;
       case "equipe": {
         /* chat simples: especialistas e lista de tarefas do principal; vira um "retrato" de bancada virtual no chat */
-        p.equipe = equipeDe(e);
+        p.equipe = equipeDe(e); p._equipeEm = +e.ts || Date.now();
         if (!p.equipe.ocupada) soltarVivas(p);
         if (e.trabalho || !p.equipe.ocupada) juntarTrabalho(p, e.trabalho);
         actBench(p, { id: "conversa", name: "Equipe", icon: "sparkle", state: e.ocupada ? "running" : "done", agents: p.equipe.agentes, steps: p.equipe.tarefas }, e.ts || Date.now());

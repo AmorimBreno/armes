@@ -83,6 +83,9 @@ test("recibo: cada situação tem texto, a desconhecida conta como não conferid
     itens: [{ texto: "Reserva", situacao: "conferido por comando" }, { texto: "Tela", situacao: "conferido na tela" }, { texto: XSS, situacao: "não concluído", detalhe: XSS }, { texto: "Antigo", situacao: "já falhava antes" }, { texto: "Novo", situacao: "inventada" as "revisado" }],
     agentes: [{ agente: "chefe", nome: XSS, modelo: "google/gemini", custoUsd: 0.4, turnos: 1 }],
   });
+  const um = { itens: [{ texto: "Não foi liberado, e ficou sem fazer: “npm install”", situacao: "não conferido" as const }] };
+  assert.equal(ReciboTela.linha(recibo({ ...um, emParte: true })), "Não foi liberado, e ficou sem fazer: “npm install”. US$ 0,42", "um item só: a linha diz qual");
+  assert.equal(ReciboTela.linha(recibo(um)), "Não conferido: 1. US$ 0,42", "concluído: a contagem não deixa o item parecer conferido");
   assert.equal(ReciboTela.linha(r), "Conferido: 2. Não conferido: 1. Não concluído: 1. Já falhava antes: 1. US$ 0,42 (simulado)");
   const h = ReciboTela.html(r, [{ acao: "continuar", rotulo: XSS }]), t = texto(h);
   semInjecao(h);
@@ -217,22 +220,23 @@ test("botão que precisa de saldo desliga e religa com o evento uso-mes, e um ev
   const { AD, evento } = await ligar(["niveis"]);
   await ate(() => AD.usoMes !== null, "gasto do mês na carga");
   const ocupado = new Set<string>();
-  const botao = { disabled: false, hasAttribute: (a: string) => ocupado.has(a) }, frase = { hidden: true };
-  const raiz: Raiz = { querySelectorAll: (s) => (s === "[data-saldo]" ? [botao] : s === "[data-sem-saldo]" ? [frase] : []) };
+  const botao = { disabled: false, hasAttribute: (a: string) => ocupado.has(a) };
+  const raiz: Raiz = { querySelectorAll: (s) => (s === "[data-saldo]" ? [botao] : []) };
   AD.on("uso-mes", () => ReciboTela.saldo(raiz, !!AD.usoMes?.atingido));
   const agora = Date.now() + 1000;
   evento({ type: "uso-mes", seq: 1, ts: agora, ...uso({ atingido: true }) });
-  assert.deepEqual([botao.disabled, frase.hidden], [true, false]);
+  assert.equal(botao.disabled, true);
   evento({ type: "uso-mes", seq: 2, ts: agora - 60_000, ...uso() });
   assert.equal(botao.disabled, true, "o histórico repassado ao abrir o projeto não religa o botão");
   evento({ type: "uso-mes", seq: 3, ts: agora + 1, ...uso() });
-  assert.deepEqual([botao.disabled, frase.hidden], [false, true]);
+  assert.equal(botao.disabled, false);
   ocupado.add("aria-busy");
   evento({ type: "uso-mes", seq: 4, ts: agora + 2, ...uso() });
   assert.equal(botao.disabled, true, "com a ação a caminho, o saldo não religa");
   /* e o mesmo no HTML já desenhado sem saldo; quem não gasta continua ligado */
   const h = ReciboTela.html(recibo(), ACOES, { semSaldo: true });
   assert.match(marca(h, 'data-tr-acao="continuar"'), / data-saldo disabled/);
+  assert.doesNotMatch(texto(h), /limite/i, "o aviso acima da caixa de texto já diz, uma vez só");
   assert.doesNotMatch(marca(h, 'data-tr-acao="entregar"'), /disabled|data-saldo/);
   assert.doesNotMatch(marca(ReciboTela.html(recibo(), ACOES), 'data-tr-acao="continuar"'), /disabled/);
 });
@@ -267,6 +271,27 @@ test("troca de nível aparece na hora e volta atrás se o núcleo recusar", asyn
   soltar({ status: 200, corpo: projeto({ nivel: "baixo", niveis: niveis() }) });
   await bom;
   assert.equal(AD.get("p1").nivel, "baixo");
+});
+
+test("trocar de nível e mandar em seguida: a resposta da troca, pedida antes, não apaga o que chegou depois dela", async () => {
+  let soltar: (r: Resposta) => void = () => assert.fail("PATCH não saiu");
+  const { AD, evento, ultimo } = await ligar(["niveis"], (p) => (p.rota === "PATCH /api/projects/p1/nivel" ? new Promise<Resposta>((r) => { soltar = r; }) : undefined));
+  const cartao = (picked: string | null) => ({ id: "q1", from: "ai", t: "Qual?", ts: 5, ask: { kind: "question", q: "Qual?", opts: ["A", "B"], picked } });
+  evento({ type: "message", seq: 1, ts: 5, message: cartao(null) });
+  evento({ type: "message", seq: 2, ts: 6, message: { id: "velha", from: "ai", t: "não existe mais no núcleo", ts: 6 } });
+  const troca = AD.core.setNivel("p1", "extra");
+  await ate(() => !!ultimo("PATCH /api/projects/p1/nivel"), "PATCH");
+  await AD.core.send("p1", "faça a página");
+  const agora = Date.now() + 5;
+  evento({ type: "message", seq: 3, ts: agora, message: cartao("B") });
+  evento({ type: "message", seq: 4, ts: agora, message: { id: "m1", from: "me", t: "faça a página", ts: agora } });
+  evento({ type: "equipe", seq: 5, ts: agora, ocupada: true, agentes: [], tarefas: [], trabalho: { id: "t1", nivel: "extra", etapa: "fazer", custoUsd: 0 } });
+  soltar({ status: 200, corpo: projeto({ nivel: "extra", niveis: niveis(), messages: [cartao(null)] }) });
+  await troca;
+  const p = AD.get("p1") as unknown as { messages: { id: string; ask?: { picked: string | null } }[]; equipe: { ocupada: boolean }; trabalho: { id: string } | null };
+  assert.deepEqual([...p.messages].map((m) => m.id), ["q1", "m1"], "a mensagem fica, e a que já não existia sai");
+  assert.equal(p.messages[0]?.ask?.picked, "B", "o cartão respondido não reabre");
+  assert.deepEqual([p.equipe.ocupada, p.trabalho?.id], [true, "t1"], "o trabalho que começou continua na tela");
 });
 
 test("trabalho: o evento junta etapa e gasto, some quando a equipe para, e a ação vai para a rota dele", async () => {

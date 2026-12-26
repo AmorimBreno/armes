@@ -22,8 +22,8 @@ Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `al
 | `bash`: variáveis | atribuir `LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS`, `GIT_SSH_COMMAND` (e outras `GIT_*`), `PYTHONSTARTUP`, `CDPATH`, `HOME`, `*_PROXY`, `npm_config_*` é barrado; `GIT_PAGER`/`PAGER`/`EDITOR` só aceitam `cat`/`less`/`true` |
 | `bash`: outros | `find -exec` tem o subcomando analisado; `sed` com `e`/`w`/`r`; `tar --to-command`, `-P`, `-I`; `ps e` (ambiente dos processos); `rm -rf` amplo |
 | Segredos | variáveis `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` (e minúsculas `_key`, `_token`) no comando e arquivos `.env*`, `.ssh`, `id_rsa`, `.npmrc`, `.netrc`, `.aws`, `.kube/config`, `.pem` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
-| Senhas do app | nenhum comando do projeto (bash, segundo plano, testes) recebe variável `ARMES_*`: a senha do núcleo e a da captura saem do ambiente na abertura (`src/agent/segredos.ts`) |
-| Diff que vai a outro modelo | de arquivo de segredo (`.env`, chaves) vai só o nome; com segredo escrito no código, o diff não segue |
+| Senhas do app | nenhum comando do projeto (bash, segundo plano, testes) recebe variável `ARMES_*`: a senha do núcleo e a da captura saem do ambiente na abertura (`src/agent/segredos.ts`). No app de desktop o depurador do núcleo não abre (`--disable-sigusr1`), e no executável empacotado o do processo principal também não: por ele um script leria a senha na memória |
+| Diff que vai a outro modelo | de arquivo de segredo (`.env`, `prod.env`, chaves, conta de serviço; os mesmos que `read_file` recusa) vai só o nome; com segredo escrito no código, o diff não segue |
 | Limites | tempo (padrão 25 s, depois `SIGKILL`) e saída (1 MB, cortada) |
 
 ### Snapshots (repositório sombra `.armes/snapshots.git`)
@@ -89,7 +89,7 @@ Verificados à mão; todos passam como `allow` hoje:
 - **Executar código do espaço de trabalho**: `node server.js`, `python3 x.py`, `npm test`, `make`. O que o script faz (rede, ler `~/.ssh`) não é visto. Gravar o script com `write_file` e executar em outra chamada passa. Só "grava e executa no mesmo comando" é analisado.
 - **Caminho montado em tempo de execução** dentro de código inline: `open(os.path.join(os.sep,'etc','passwd'))`, `readFileSync(['','etc','passwd'].join('/'))`. Só literais de texto são vistos.
 - **Dados que viram caminho**: `while read f; do cat "$f"; done < lista.txt`, `cat $(cat lista.txt)`. O conteúdo do arquivo não é conhecido na análise.
-- **Leitura recursiva de pasta que contém segredo**: `grep -r KEY .` lê o `.env` do próprio espaço de trabalho.
+- **Leitura recursiva de pasta que contém segredo**: `grep -r KEY .` lê o `.env` do próprio espaço de trabalho. O mesmo vale para `git show HEAD:.env` e `git log -p`, se o `.env` foi para o git.
 - **Wrappers desconhecidos**: só os listados (`timeout`, `nice`, `time`, `command`, `stdbuf`...) são pulados; um executor que não está na lista nem em `deny` esconde o comando seguinte.
 - **`npx ferramenta`** sem versão e sem `-y` pode baixar o pacote se ele não estiver instalado; `cargo build` e similares podem baixar dependências.
 - **Opções que mudam o diretório** (`git -C src`, `make -C`, `tar -C`): o destino é checado, mas os caminhos relativos seguintes continuam sendo avaliados a partir da raiz.

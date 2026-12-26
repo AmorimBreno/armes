@@ -46,7 +46,7 @@ import { blocoDeEstado, dia, impressaoDoPrefixo, lerPrefixo, preencherPrefixo, p
 import { comRevisao, faltouParte, montarRecibo, textoDoRecibo } from "./recibo.js";
 import { AVISO_DA_REVISAO, cobrancaDeResposta, faltaReler, faltaResponder, ferramentaResponderRevisao, foiPorSaldo, gravesAbertos, guardarEmScratch, Revisao, CRITICO, REVISOR, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA, semDesempate, SO_O_APP_CHAMA, textoDaRevisao, textoDoDesempate } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, soTextoEstiloDocs, tocaTela } from "./sinais.js";
-import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria } from "./trabalho.js";
+import { acoesPossiveis, comCotas, doSalvo, limitesBatidos, paraSalvar, PAROU_MES, PAROU_TEMPO, Relogio, RepositorioMemoria, SUBIU } from "./trabalho.js";
 import { lerLista, Ultracode, type RodarItem } from "./ultracode.js";
 import { clip, DEVOLVER, novoCtx, type AcaoTrabalho, type AutorConversa, type BotaoTrabalho, type CartaoConversa, type EscolhaModelo, type EtapaTrabalho, type FeitoPeloAgente, type FerramentaDaConversa, type FocoRevisao, type HostConversa, type LimiteBatido, type Mensagem, type MensagemConversa, type ModeloEEsforco, type MsgCtx, type Nivel, type Recibo, type RepositorioTrabalhos, type ResultadoDeTeste, type ResultadoRevisao, type TrabalhoSalvo } from "./tipos.js";
 
@@ -191,8 +191,6 @@ const CONTRATO_A_PEDIDO = "contrato a pedido";
 const MUITOS_ITENS = "muitos itens";
 /** em `ctx.devolucoes`: o Chefe já recebeu o resultado da lista, e ela não volta a andar */
 const LISTA_ENTREGUE = "lista entregue";
-/** em `ctx.devolucoes`: o trabalho veio de um nível abaixo, com a pasta já mudada */
-const SUBIU = "subiu de nível";
 const AVISO_DA_LISTA =
   "[Armes, muitos itens] O usuário marcou “Muitos itens iguais”: ele quer a mesma leitura feita em cada item de uma lista. Descubra a lista na pasta e mande tudo de uma vez com `lista_de_itens`. Se der menos de 4 itens, ou se o pedido não for esse, siga como de costume.";
 const NAO_PRECISA = "erro: neste nível isso não é preciso";
@@ -227,9 +225,12 @@ function tirarAvisos(ctx: MsgCtx, comeco: string): string[] {
   return meus;
 }
 
+/** As imagens não ficam guardadas com a mensagem: quando ela não roda agora, o Chefe acha o arquivo pelo caminho. */
+const imagensDe = (m: { anexos?: string[] }) => (m.anexos?.length ? `\n\nImagens que vieram com a mensagem: ${m.anexos.join(", ")}` : "");
+
 /** O que a pessoa escreveu para abrir o trabalho: as respostas dela entram no fim do pedido, e a mudança no contrato vem dentro de um aviso do app. */
 export function pedidoDaPessoa(t: TrabalhoSalvo): string {
-  const [pedido] = t.ctx.pedido.split(/\n(?:Resposta à pergunta “|Mudança pedida no plano: )/);
+  const [pedido] = t.ctx.pedido.split(/\n(?:Resposta à pergunta “|Mudança pedida no plano: |\nImagens que vieram com a mensagem: )/);
   if (!pedido.startsWith("[Armes,")) return pedido;
   const mudar = /^\[Armes, mudar o contrato\][^:\n]*: (.*)/.exec(pedido);
   return mudar ? `Mudar o contrato: ${mudar[1]}` : pedido.replace(/^\[Armes,[^\]]*\]\s*/, "");
@@ -354,7 +355,8 @@ export class Conversa {
       this.cartoes.abertos.delete(id);
       this.liberarDominios(texto);
       this.h.fecharCartao(id, "resposta no chat");
-      c.resolver({ escolha: "", texto });
+      // a resposta de um especialista é só texto: a imagem vai pelo caminho
+      c.resolver({ escolha: "", texto: texto + imagensDe(extra) });
       return { ok: true, resposta: true };
     }
     const noCartao = this.respostaEscrita(texto, extra);
@@ -638,7 +640,8 @@ export class Conversa {
   retomar(): void {
     if (this.ocupado) return;
     this.devolverFila(this.h.registro.fila<NaFila>(this.h.projeto));
-    for (const t of this.trabalhos.recuperar(this.h.projeto)) {
+    // na ordem em que cada um parou: o cartão mais novo do chat é o último a abrir, e é ele que a caixa de texto responde
+    for (const t of this.trabalhos.recuperar(this.h.projeto).sort((a, b) => a.atualizado - b.atualizado)) {
       if (t.cartao?.kind === "question" || t.cartao?.kind === "limite" || t.cartao?.kind === "plano" || t.cartao?.kind === "ultracode") {
         if (t.estado === "parado") {
           // o app fechou entre a pergunta e o fim da conferência: a pergunta vale mais que o botão Continuar
@@ -671,7 +674,7 @@ export class Conversa {
         continue;
       }
       const t = dela ?? this.criar(m, m.nivel ?? lerNivel(this.h.nivel()));
-      if (!dela && m.anexos?.length) t.ctx.pedido += `\n\nImagens que vieram com a mensagem: ${m.anexos.join(", ")}`;
+      t.ctx.pedido += imagensDe(m);
       if (!dela && m.aviso) t.ctx.avisos.push(m.aviso);
       t.estado = "parado";
       t.motivo = "o app fechou antes de esta mensagem rodar";
@@ -960,7 +963,7 @@ export class Conversa {
     const frase = `Não comecei “${emUmaLinha(t ? pedidoDaPessoa(t) : (m.fala ?? m.texto))}”: ${n.motivo.replace(/\.$/, "")}.${saida}`;
     if (t) {
       // a resposta já dada não se perde: volta com o pedido quando ele continuar
-      if (!m.interna && !m.noPedido) t.ctx.pedido += `\n${m.texto}`;
+      if (!m.interna) t.ctx.pedido += `${m.noPedido ? "" : `\n${m.texto}`}${imagensDe(m)}`;
       delete t.cartao;
       delete t.limite;
       t.estado = n.mes ? "esperando_limite" : "parado";
@@ -1063,18 +1066,26 @@ export class Conversa {
     const mudou = t.foto ? t.diffHash !== undefined && t.diffHash !== SEM_MUDANCA : ctx.escreveu;
     const velha = t.foto;
     const tinhaFoto = !!velha;
+    // sem a foto de antes, sabe-se só o que ele gravou pelas ferramentas
+    const feito = velha ? await this.feitoAte(velha, t) : Object.keys(t.gravados ?? {});
     const intacta = t.diffHash === SEM_MUDANCA;
     // sem foto antes nem agora, a conferência não perdeu nada: ela continua valendo para a pasta inteira
     const soOPlano = !!ctx.regras?.plano && !x.subiu && (antesDoOk(t) || !ctx.escreveu);
-    // a foto nova apaga o que ele fez do diff: a lista fica aqui, para ser testado e contado no recibo
-    if (velha && mudou && !soOPlano) t.fezAntes = [...new Set([...(t.fezAntes ?? []), ...(await this.feitoAte(velha))])];
     const foto = await this.serializarSnapshot(() => this.h.snapshot(`antes: ${clip(ctx.pedido.replace(/\s+/g, " "), 60)}`));
+    // a foto nova apaga o que ele fez do diff: a lista fica aqui, para ser testado e contado no recibo
+    if (feito.length && mudou && !soOPlano && (velha || foto)) {
+      t.fezAntes = [...new Set([...(t.fezAntes ?? []), ...feito])];
+      if (velha) t.fotoDeAntes ??= velha;
+    }
     if (foto) {
       t.foto = foto;
-      t.diffHash = SEM_MUDANCA;
+      this.anotarPasta(t, "");
+      // o diff de antes os mostrava: não aparecer no de agora não quer dizer que o projeto os manda ignorar
+      const vistos = new Set(feito.map((a) => a.toLowerCase()));
+      if (t.gravados) t.gravados = Object.fromEntries(Object.entries(t.gravados).filter(([a]) => !vistos.has(a.toLowerCase())));
     } else {
       delete t.foto;
-      delete t.diffHash;
+      this.anotarPasta(t, undefined);
     }
     if (mudou && !soOPlano && !ctx.revisado && (tinhaFoto || foto)) ctx.ficouSemRevisao = true;
     // o que veio do nível de baixo não é do plano: ele se mede daqui
@@ -1498,8 +1509,17 @@ export class Conversa {
     return [...new Set([...Object.keys(pasta.arquivos), ...Object.keys(agora)])].filter((a) => pasta.arquivos[a] !== agora[a]).sort();
   }
 
-  /** O que tinha mudado desde a foto quando o Chefe parou. Sem a lista daquela hora, vale o de agora, que pode ter também o da pessoa. */
-  private async feitoAte(foto: string): Promise<string[]> {
+  /** Como o trabalho deixou a pasta, no fim de uma execução dele. */
+  private anotarPasta(t: TrabalhoSalvo, patch: string | undefined) {
+    t.diffHash = hashDoDiff(patch);
+    const arquivos = patch === undefined ? undefined : arquivosDoDiff(patch);
+    if (arquivos && arquivos.length <= MAX_ARQUIVOS_DA_PASTA) t.mudados = arquivos;
+    else delete t.mudados;
+  }
+
+  /** O que tinha mudado desde a foto quando ele parou. Sem a lista daquela hora, vale o de agora, que pode ter também o da pessoa. */
+  private async feitoAte(foto: string, t: TrabalhoSalvo): Promise<string[]> {
+    if (t.mudados) return t.mudados;
     const pasta = lerPrefixo(this.h.registro.prefixo(this.h.projeto))?.pasta;
     return pasta?.foto === foto ? Object.keys(pasta.arquivos) : arquivosDoDiff((await this.h.diff(foto).catch(() => undefined)) ?? "");
   }
@@ -1696,14 +1716,19 @@ export class Conversa {
   private async revisar(x: Execucao, patch: string | undefined, testes: ResultadoDeTeste[] | undefined): Promise<string | null> {
     const { t, ctx, signal } = x;
     const { mes, registro } = this.h;
-    if (!pedeRevisao(ctx) || (patch === undefined ? !ctx.escreveu : !patch.trim())) return null;
+    const revisoes = this.revisoesDoMarco(t);
+    const noPlano = !!ctx.regras!.plano;
+    // também o que uma releitura achou. No Máximo relê-se a cada correção; nos outros níveis, uma vez por execução
+    const falta = faltaReler(revisoes, { todas: true });
+    // no Baixo e no Médio só há o que reler quando a pessoa pediu a revisão, e depois mandou consertar o que ela achou
+    if (!pedeRevisao(ctx) && !falta) return null;
+    // o conserto pode ter ficado antes da pausa: sem ele o diff sai vazio, e o defeito nunca fecharia. No Máximo o marco já o traz
+    const deAntes = falta && !noPlano ? await this.conferencia.feitoAntes(t) : "";
+    if (!deAntes && (patch === undefined ? !ctx.escreveu : !patch.trim())) return null;
     const lida = this.jaLida(t);
     const focos: FocoRevisao[] = [];
-    const revisoes = this.revisoesDoMarco(t);
-    // no Máximo relê-se a cada correção, e o que uma releitura achou também conta
-    const noPlano = !!ctx.regras!.plano;
-    if (lida ? faltaReler(revisoes, { todas: noPlano }) : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
-    if (tocaTela(patch ?? "") && this.delegacao.telas.length && !revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
+    if (lida ? falta : !soTextoEstiloDocs(patch ?? "")) focos.push(lida ? "correcao" : "tudo");
+    if (pedeRevisao(ctx) && tocaTela(patch ?? "") && this.delegacao.telas.length && !revisoes.some((r) => r.foco === "tela" && r.revisor !== REVISOR_DE_FLUXO && r.estado !== "falhou")) focos.push("tela");
     const agora = focos.filter((f) => !x.revisou.has(f) || (noPlano && f === "correcao"));
     if (!agora.length) return null;
     if (mes && !ctx.reservaRevisao && (ctx.semRevisao === SEM_VERBA_PARA_REVISAR || mes.motivoParaNaoComecar())) {
@@ -1716,7 +1741,7 @@ export class Conversa {
     const foto = agora.includes("tudo") || (noPlano && agora.includes("correcao")) ? await this.serializarSnapshot(() => this.h.snapshot("antes da revisão")) : undefined;
     if (foto && agora.includes("tudo")) x.fotoDaRevisao = foto;
     const rodar = async (foco: FocoRevisao): Promise<ResultadoRevisao[]> => {
-      const p = foco === "correcao" ? (conserto ?? patch) : patch;
+      const p = foco === "correcao" ? (conserto ?? ([deAntes, patch].filter(Boolean).join("\n") || patch)) : patch;
       const o = { ...(p !== undefined ? { patch: p } : {}), ...(testes ? { testes } : {}), capturas: [...this.delegacao.telas], signal };
       if (foco !== "tudo") return [await this.revisao.rodar(foco, ctx, o)];
       if (ctx.regras!.revisao === "dois-revisores") return this.revisao.rodarDupla(ctx, o);
@@ -1729,6 +1754,7 @@ export class Conversa {
     this.marcarMarco(t, jaFeitas);
     // o marco se mede do começo dele: quem o leu leu também o que foi feito antes da pausa
     if (noPlano && t.andamento?.foto && rs.some((r) => r.foco !== "tela" && r.estado === "ok")) delete ctx.ficouSemRevisao;
+    if (deAntes && rs.some((r) => r.foco === "correcao" && r.estado === "ok")) delete ctx.ficouSemRevisao;
     // releitura que não terminou não viu o conserto: a próxima parte de onde esta partiu
     if (foto && rs.some((r) => r.foco === "correcao" && r.estado === "ok")) x.fotoDaRevisao = foto;
     if (ctx.revisado && t.foto) x.revisadaEm = hashDoDiff(await this.h.diff(t.foto).catch(() => undefined));
@@ -2044,8 +2070,9 @@ export class Conversa {
     delete t.cartao;
     // já aqui, e não quando começar: o segundo clique encontra o trabalho andando e é recusado
     t.estado = "rodando";
-    // já no pedido: se o app fechar antes de o Chefe ler, a mudança não se perde
-    if (mudar) t.ctx.pedido += `\nMudança pedida no plano: ${texto}`;
+    // já no pedido: se o app fechar antes de o Chefe ler, a mudança não se perde. A execução que abriu o cartão pode estar fechando, e
+    // é o contexto dela que fica salvo
+    if (mudar) (this.atual?.t === t ? this.atual.ctx : t.ctx).pedido += `\nMudança pedida no plano: ${texto}`;
     this.guardar(t);
     if (mudar) return { enviada: this.receber(`Mudança pedida no plano: ${texto}`, { ...mais, continua: cartao, trabalho: t.id, escrito: texto, noPedido: true }) };
     const sairam = t.plano!.equipe.filter((e) => e.serve && !e.marcado).map((e) => e.id);
@@ -2260,7 +2287,7 @@ export class Conversa {
     // por último, porque é o que demora: sem isto, ao continuar, a pasta passaria por mexida por fora
     await x.hash;
     const patch = t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
-    t.diffHash = hashDoDiff(patch);
+    this.anotarPasta(t, patch);
     this.salvar(t);
     if (x.avisado && t.foto && patch !== undefined) this.guardarPasta(t.foto, patch);
   }
@@ -2277,7 +2304,7 @@ export class Conversa {
       .catch((): Conferido & { notas: string[] } => ({ notas: ["Não conferido: a conferência também falhou."] }));
     await x.hash;
     const patch = t.foto ? await this.h.diff(t.foto).catch(() => undefined) : undefined;
-    t.diffHash = hashDoDiff(patch);
+    this.anotarPasta(t, patch);
     if (t.diffHash && t.diffHash === x.revisadaEm) ctx.revisado = true;
     if (x.avisado && t.foto && patch !== undefined) this.guardarPasta(t.foto, patch);
     if (this.suspensa && signal.aborted) return this.interromper(x, vivo);

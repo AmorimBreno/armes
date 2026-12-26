@@ -375,8 +375,7 @@ const relidaDepois = (revisoes: readonly ResultadoRevisao[], i: number) => revis
 export const precisaSegundaPassada = (r: ResultadoRevisao): boolean => r.passada === 1 && r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id));
 
 /**
- * Há grave que vale e que nenhuma releitura terminada viu. `todas`: contam também os que uma releitura achou, no Máximo, onde se relê a
- * cada correção.
+ * Há grave que vale e que nenhuma releitura terminada viu. `todas`: contam também os que uma releitura achou, que senão nunca fechariam.
  */
 export const faltaReler = (revisoes: readonly ResultadoRevisao[], o: { todas?: boolean } = {}): boolean =>
   revisoes.some((r, i) => (o.todas ? r.achados.some((a) => a.gravidade === "grave" && vale(r, a.id)) : precisaSegundaPassada(r)) && !relidaDepois(revisoes, i));

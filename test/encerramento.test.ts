@@ -169,6 +169,14 @@ describe("fechar o app sem deixar processo", { concurrency: true }, () => {
     assert.ok(!registro().includes(`saiu ${pid}`));
   });
 
+  // com o depurador aberto, um script do projeto leria na memória do núcleo o token que saiu do ambiente dele
+  test("outro processo não abre o depurador do núcleo", { skip: process.platform !== "win32" }, async () => {
+    const { n } = nucleo("depurador");
+    assert.equal(await n.start(), true);
+    assert.throws(() => (process as unknown as { _debugProcess(pid: number): void })._debugProcess(n.pid!));
+    await n.stop();
+  });
+
   test("core-watchdog: sem ninguém ouvindo, o fim do stdin encerra na hora", async () => {
     const { p, fim } = comVigia(["-e", "setInterval(() => {}, 1000); process.send('pronto')"]);
     await new Promise((ok) => p.once("message", ok));
@@ -197,6 +205,16 @@ describe("fechar o app sem deixar processo", { concurrency: true }, () => {
     assert.equal(await fim, 0, saida());
     const ms = Date.now() - t0;
     assert.ok(ms >= 2900 && ms < 6000, `saiu em ${ms} ms`);
+  });
+
+  test("main.ts de verdade: a senha do app sai do ambiente na abertura, e um hook do git não a herda", async () => {
+    const { p, fim, saida } = servidorReal('process.env.ARMES_CORE_TOKEN = process.env.ARMES_CAPTURA_TOKEN = "senha-de-teste"; process.on("ver", () => process.send(Object.keys(process.env).filter((k) => /^ARMES_.*TOKEN/.test(k))));');
+    await ate(() => /Modo demonstração/.test(saida()) || p.exitCode !== null, "o servidor subir");
+    const nomes = new Promise((ok) => p.once("message", ok));
+    p.send("ver");
+    assert.deepEqual(await nomes, []);
+    p.send("SIGTERM");
+    assert.equal(await fim, 0, saida());
   });
 
   // O SQLite só apaga o arquivo -wal quando o banco é fechado: sem ele, o close() do servidor rodou até o fim.

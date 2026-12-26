@@ -18,11 +18,17 @@ interface Tela {
   GlobalChat: {
     ordemRespondidas(m: Msg[]): { movidas: Set<Msg>; ocultas: Set<Msg>; depois: Map<number, Msg[]> };
     gruposDe(e: Evento[], m: Msg[]): Map<string, { items: Evento[] }>;
+    acoesDoRecibo(m: object, msgs: object[]): { acao: string }[];
     naoTxt(acao: string, ask?: { prazoMin?: number; explica?: Record<string, string> }): string;
     motivoTxt(porque: string, alvo: string): string;
     pedidoTxt(q: string): string;
     escolhaHtml(a: { kind?: string; picked: string; texto?: string }): string;
     botoesHtml(opts: string[], rec: string | null, attr: string, id: string, explica?: Record<string, string>): string;
+    escrevendo(etapa: string): string;
+    saiuLinha(v: { n: number; ult?: object }, itens: object[]): boolean;
+    vazia(m: { streaming?: boolean; bench?: string; t?: string }): boolean;
+    semEscolha(m: { t: string; ask: { kind: string; picked: string | null } }): string;
+    respostaEm(msgs: { ask?: { kind: string; respondidaEm?: number } }[]): number;
     limiteHtml(l: { qual: string; uso: string; subirPara?: string }, n: NivelNaTela[], explica?: unknown): string;
   };
   McpView: { cartao(c: CartaoMcp, o?: { acoes?: string[]; prazoMin?: number; respondido?: string | true }): string };
@@ -34,7 +40,7 @@ interface Tela {
 }
 const escHtml = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const window = { Hz: { esc: escHtml, ico: () => "", pill: () => "" } } as unknown as Tela;
-for (const f of ["nivel-menu.js", "recibo.js", "uso-mes.js", "plano-card.js", "mcp-view.js", "global-chat.js", "agentes-view.js"]) runInNewContext(ler(f), { window });
+for (const f of ["nivel-menu.js", "recibo.js", "uso-mes.js", "plano-card.js", "mcp-view.js", "contrato-card.js", "global-chat.js", "agentes-view.js"]) runInNewContext(ler(f), { window });
 const { GlobalChat, McpView, PlanoCard, NivelMenu, Recibo: ReciboTela, UsoMes, AgentesView } = window;
 
 const texto = (h: string) => h.replace(/<\/?span[^>]*>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -106,7 +112,7 @@ test("cartão de limite: uma linha embaixo de cada escolha, ligada ao botão; se
   assert.doesNotMatch(GlobalChat.botoesHtml(["Continuar"], null, "data-act", "q1"), /gask__esc|aria-describedby/);
   const l = { qual: "correcoes", uso: "2 de 2", subirPara: "alto" };
   assert.match(texto(GlobalChat.limiteHtml(l, niveisParaTela())), /Nível Alto/);
-  assert.doesNotMatch(texto(GlobalChat.limiteHtml(l, niveisParaTela(), {})), /Nível Alto/, "a frase da escolha já diz");
+  assert.equal(GlobalChat.limiteHtml(l, niveisParaTela(), {}), "", "a frase acima do cartão e as das escolhas já dizem");
 });
 
 test("MCP: avisa quando baixa da internet, também com variável antes do comando; descrição em inglês fica dobrada", () => {
@@ -150,6 +156,17 @@ test("plano: desmarcar quem faz uma parte passa a parte para o Chefe na hora, e 
   caixa.checked = true; PlanoCard.quemFaz(el); assert.deepEqual([autor.textContent, chefe.textContent], ["API", "Chefe"]);
 });
 
+test("a frase do Chefe que virou mensagem não aparece de novo como nota, e o Mudar fica só no cartão do contrato", () => {
+  const diz = (ts: number, text: string): Evento => ({ kind: "say", ts, text });
+  const msgs: Msg[] = [{ id: "a", from: "me", t: "oi", ts: 1 }, { id: "b", from: "ai", t: "Preciso de uma decisão.", ts: 5 }, { id: "c", from: "me", t: "de novo", ts: 6 }, { id: "d", from: "ai", t: "Leio o pedido.", ts: 9 }];
+  const g = GlobalChat.gruposDe([diz(2, "Leio o pedido."), diz(3, "Preciso de uma decisão. "), diz(7, "Preciso de uma decisão.")], msgs);
+  assert.deepEqual([...g].map(([k, x]) => [k, ...x.items.map((i) => i.ts)]), [["a", 2], ["c", 7]], "só a do mesmo turno sai");
+  const acoes = [{ acao: "continuar" }, { acao: "mudar-contrato" }], recibo = { trabalho: "t1", acoes };
+  const quais = (m: object, l: object[]) => GlobalChat.acoesDoRecibo(m, l).map((a) => a.acao);
+  assert.deepEqual(quais(recibo, [{ contrato: {}, trabalho: "t1" }, recibo]), ["continuar"]);
+  assert.deepEqual(quais(recibo, [{ contrato: {}, trabalho: "t2" }, recibo]), ["continuar", "mudar-contrato"], "sem o cartão dele na conversa, o botão fica");
+});
+
 // ---------------------------------------------------------------- menu, recibo, mês e painel Agentes
 
 test("menu de nível: cada um compara o gasto sem inventar número, e os limites ficam em Detalhes, fechado", () => {
@@ -167,7 +184,7 @@ test("recibo: concluído em parte não sai verde, e a frase do núcleo diz por q
   assert.doesNotMatch(parte, /data-g="ok"/);
   assert.match(ReciboTela.html({ ...r, estado: "nao_concluido", emParte: true }), /data-g="erro"/, "só vale em trabalho concluído");
   const b = ReciboTela.html(r, [{ acao: "continuar", rotulo: "Consertar", precisaDeSaldo: true, explica: XSS }]);
-  semInjecao(b); assert.match(b, /href="#\/settings\/modelos\?limite"/);
+  semInjecao(b); assert.doesNotMatch(b, /limite/);
 });
 
 test("mês: o que resta e não paga um passo conta como limite, com o valor; zerado, diz que acabou", () => {
@@ -191,4 +208,47 @@ test("painel Agentes: a mensagem mostra o estado do recibo e o pedido da pessoa;
   const acao = (status: string) => texto(AgentesView.acaoHtml({ nome: "propor_plano", resumo: "{}", status, ms: 0 }));
   assert.equal(acao("devolvida"), "propôs o plano");
   assert.match(acao("error"), /falhou/);
+});
+
+const w = { Hz: { ico: () => "", esc: String, blobHTML: () => "" } } as unknown as { ChatEls: { palavraComum(antes: string): boolean; toolLine(e: object, quem: object): { k: string; verb: string; out?: string; tail?: string } } };
+runInNewContext(ler("chat-elements.js"), { window: w, document: { documentElement: {} }, matchMedia: () => ({ matches: false }) });
+
+test("Parar com uma permissão aberta: a tela não diz que você escolheu Não, nem que o comando rodou e deu erro", () => {
+  const perm = (nota: string, picked: string | null = "Negar") => GlobalChat.semEscolha({ t: "Chefe pede permissão (instala pacotes)." + nota, ask: { kind: "permission", picked } });
+  assert.equal(perm("\n\n_(parado)_"), "Pergunta encerrada sem resposta.");
+  assert.equal(perm("\n\n_(sem resposta a tempo: negado)_"), "Sem resposta a tempo: valeu o Não.");
+  assert.equal(perm(""), "", "você clicou em Não");
+  assert.equal(perm("\n\n_(parado)_", null), "", "ainda aberto");
+  assert.equal(GlobalChat.semEscolha({ t: "", ask: { kind: "question", picked: "parado" } }), "Pergunta encerrada sem resposta.");
+  const linha = (out: string) => w.ChatEls.toolLine({ name: "bash", status: "error", cmd: "npm install", out }, { name: "Chefe", role: "chefe" });
+  const parada = linha("erro: interrompido");
+  assert.deepEqual([parada.k === "error", parada.verb, parada.out, parada.tail], [false, "ia rodar", undefined, "· parado"]);
+  assert.equal(linha("erro: não achei o arquivo").k, "error");
+});
+
+test("texto do chat: \"só um revisor\" é palavra comum, e não ganha o retrato de um agente", () => {
+  for (const antes of ["Só um ", "a mudança: o segundo ", "Cada "]) assert.equal(w.ChatEls.palavraComum(antes), true, antes);
+  for (const antes of ["", "Chamei o ", "pelo ", "algum texto e o "]) assert.equal(w.ChatEls.palavraComum(antes), false, antes);
+});
+
+test("relógio do trabalho: recomeça quando você responde ao plano, e não numa permissão no meio dele", () => {
+  const plano = { ask: { kind: "plano", respondidaEm: 50 } }, permissao = { ask: { kind: "permission", respondidaEm: 90 } };
+  assert.equal(GlobalChat.respostaEm([{}, plano, permissao, { ask: { kind: "mcp", respondidaEm: 95 } }, { ask: { kind: "question" } }]), 50);
+  assert.equal(GlobalChat.respostaEm([]), 0);
+});
+
+test("durante o trabalho: a frase de cima não contradiz a etapa, e a resposta sem texto não deixa um vão", () => {
+  assert.deepEqual(["", "fazer", "entregar"].map(GlobalChat.escrevendo), Array(3).fill("Escrevendo a resposta"));
+  assert.deepEqual(["entender", "planejar", "criticar", "conferir", "revisar"].map(GlobalChat.escrevendo), Array(5).fill("Trabalhando no pedido"));
+  assert.deepEqual([{ streaming: true, t: " " }, { streaming: true }, { streaming: true, t: "Oi" }, { t: "" }, { streaming: true, bench: "b" }].map(GlobalChat.vazia), [true, true, false, false, false]);
+});
+
+test("a nota que vira mensagem depois de desenhada sai da tela, e a ação seguinte não é pulada", () => {
+  const nota = { kind: "say", ts: 1, text: "Mando o plano." }, acao = { kind: "tool", ts: 2, name: "propor_plano" }, outra = { kind: "tool", ts: 3, name: "bash" };
+  const v = { n: 2, ult: acao };
+  assert.equal(GlobalChat.saiuLinha(v, [nota, acao]), false);
+  assert.equal(GlobalChat.saiuLinha(v, [nota, { ...acao }, outra]), false, "chegou mais uma: só acrescenta");
+  assert.equal(GlobalChat.saiuLinha(v, [acao]), true);
+  assert.equal(GlobalChat.saiuLinha(v, [acao, outra]), true, "mesmo tamanho, mas a nota saiu");
+  assert.equal(GlobalChat.saiuLinha({ n: 0 }, [nota]), false);
 });

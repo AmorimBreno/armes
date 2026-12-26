@@ -7,6 +7,7 @@ import { itensDoRecibo, marcoQueVale } from "./contrato.js";
 import { TABELA_NIVEIS } from "./niveis.js";
 import { consertados, faltaResponder, gravesAbertos, REVISOR_DE_FLUXO, REVISOR_DE_SEGURANCA } from "./revisao.js";
 import { areaSensivel, arquivosDoDiff, compararTestes, nomesDosTestes, SEM_TESTES, soTextoEstiloDocs, tocaTela, type AreaSensivel, type FalhaDeTeste } from "./sinais.js";
+import { SUBIU } from "./trabalho.js";
 import { clip, type ItemRecibo, type LimiteBatido, type Recibo, type ResultadoDeTeste, type ResultadoRevisao, type SituacaoItem, type TrabalhoSalvo } from "./tipos.js";
 
 /**
@@ -24,6 +25,8 @@ export interface EntradaDoRecibo {
   agentes: Recibo["agentes"];
   /** o diff desde a foto; ausente = não havia foto */
   patch?: string;
+  /** o que foi feito antes de a foto ser trocada, como está agora */
+  patchDeAntes?: string;
   /** o que `portoesDoDiff` devolveu na última conferência */
   portao?: string | null;
   /** os do fim, um por comando. Lista vazia = o projeto não tem comando de teste; ausente = não chegaram a rodar */
@@ -85,7 +88,7 @@ function frasesDoComando(comando: string, umSo = false): FrasesDoComando {
 // ---------------------------------------------------------------- itens
 
 function itensDoPortao(e: EntradaDoRecibo): ItemRecibo[] {
-  const patch = e.patch ?? "";
+  const patch = [e.patch, e.patchDeAntes].filter(Boolean).join("\n");
   const itens: ItemRecibo[] = [];
   // visto aqui de novo, e não só pelo `portao`: segredo gravado nunca pode sair como concluído, mesmo que quem chama esqueça
   const seg = tocouSeguranca(patch);
@@ -138,9 +141,12 @@ interface Leitura { n?: number; rs: ResultadoRevisao[] }
 function leituras(t: TrabalhoSalvo): Leitura[] {
   if (!t.plano?.aprovacao) return [{ rs: t.revisoes }];
   const { marco, revisoes } = andamentoDe(t);
+  // trabalho salvo antes de cada leitura levar a etapa: se não é da de agora, é de uma que já fechou. As do nível de baixo não são do plano
+  const deBaixo = t.ctx.devolucoes.some(([chave]) => chave === SUBIU) || t.revisoes.slice(0, revisoes).some((r) => r.marco !== undefined);
+  const semMarco = (n: number, i: number) => (i >= revisoes ? n === marco : n < marco && !deBaixo);
   const varias = t.plano.marcos.length > 1;
   return Array.from({ length: marco }, (_, i) => i + 1)
-    .map((n): Leitura => ({ ...(varias ? { n } : {}), rs: t.revisoes.filter((r, i) => (r.marco === undefined ? n === marco && i >= revisoes : r.marco === n)) }))
+    .map((n): Leitura => ({ ...(varias ? { n } : {}), rs: t.revisoes.filter((r, i) => (r.marco === undefined ? semMarco(n, i) : r.marco === n)) }))
     // a etapa de agora só entra se alguém já a leu, ou se mudou algo nela que ninguém leu
     .filter((l, i) => i + 1 < marco || marco === 1 || l.rs.length > 0 || !t.ctx.revisado);
 }

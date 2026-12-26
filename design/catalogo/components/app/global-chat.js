@@ -121,7 +121,12 @@
     const a = m.ask; if (!a || !a.plano || a.plano.aprovacao || a.picked === "Aprovar" || a.picked === "Parar") return false;
     return (msgs || []).some((x) => x !== m && x.ask && x.ask.plano && (+x.ask.plano.versao || 0) > (+a.plano.versao || 0) && mesmoTrabalho(x.trabalho, m.trabalho));
   }
-  const planoHtml = (m, p, restanteUsd) => g.PlanoCard.html(m.ask.plano, { respondido: m.ask.picked, restanteUsd, substituido: planoTrocado(m, p.messages), especialistas: p.especialistas, texto: m.ask.texto, acoes: m.ask.opts });
+  /* o número que a pessoa conta: o 1º, o 2º... plano (ou contrato) deste trabalho na conversa. O do núcleo pula, porque ele conta também os que o crítico devolveu; o mesmo plano mostrado de novo não é outro */
+  function versaoNaTela(m, msgs, de) { const vistas = new Set(); for (const x of msgs || []) { const c = de(x); if (c && mesmoTrabalho(x.trabalho, m.trabalho)) vistas.add(+c.versao || 1); if (x === m) return vistas.size; } return 1; }
+  const planoDe = (x) => x.ask && x.ask.plano, contratoDe = (x) => x.contrato;
+  /* o pedido de mudança escrito na caixa do chat já está na mensagem logo abaixo: o cartão não o repete */
+  const recadoDoPlano = (m, msgs) => ((msgs || []).some((x) => x.entendida === "plano" && String(x.t || "").trim() === String(m.ask.texto || "").trim()) ? "" : m.ask.texto);
+  const planoHtml = (m, p, restanteUsd) => g.PlanoCard.html(m.ask.plano, { respondido: m.ask.picked, restanteUsd, substituido: planoTrocado(m, p.messages), especialistas: p.especialistas, texto: recadoDoPlano(m, p.messages), acoes: m.ask.opts, versao: versaoNaTela(m, p.messages, planoDe) });
   /* o plano do trabalho em curso: o que vem com ele ou o do último cartão */
   function planoDoTrabalho(t, msgs) {
     if (t.plano) return t.plano;
@@ -143,15 +148,34 @@
     }
     return g.UltracodeCard.html(c, u || undefined, { respondido: a.picked, acoes: a.opts });
   }
+  /* com níveis, toda frase entre uma ação e outra chega escrita ao vivo: só é a resposta quando a etapa é a de responder */
+  const escrevendo = (etapa) => (!etapa || etapa === "fazer" || etapa === "entregar" ? "Escrevendo a resposta" : "Trabalhando no pedido");
+  /* resposta ao vivo ainda sem texto: quem diz o que acontece é a linha de baixo, e não um cabeçalho com um vão */
+  const vazia = (m) => !!m.streaming && !m.bench && !String(m.t || "").trim();
+  /* as linhas são só acrescentadas; quando uma já desenhada sai da lista (a nota que chegou também como mensagem), o trecho é refeito:
+     sem isso ela ficaria na tela, e a próxima ação seria pulada */
+  const saiuLinha = (v, itens) => { const a = v.n ? v.ult : null, b = itens[v.n - 1]; return !!a && a !== b && !(b && a.ts === b.ts && a.kind === b.kind && a.text === b.text && a.name === b.name); };
+  /* cartão que o app fechou sozinho (Parar, app fechado ou prazo vencido): não foi escolha sua, e a tela não diz que foi. Na permissão o
+     núcleo grava o "não" e põe o porquê no fim do texto */
+  function semEscolha(m) {
+    const a = m.ask || {}, nota = a.kind === "permission" && a.picked && (/_\((parado|sem resposta a tempo)[^()]*\)_\s*$/.exec(m.t || "") || [])[1];
+    return nota === "sem resposta a tempo" ? "Sem resposta a tempo: valeu o Não." : a.picked === "parado" || nota ? "Pergunta encerrada sem resposta." : "";
+  }
+  /* a última resposta sua que fez o trabalho andar de novo: o tempo em que o cartão esperou você não é tempo de trabalho. Permissão e
+     ferramenta de fora são perguntas no meio dele, e não recomeçam a conta */
+  const respostaEm = (msgs) => Math.max(0, ...(msgs || []).map((m) => (m.ask && m.ask.kind !== "permission" && m.ask.kind !== "mcp" && +m.ask.respondidaEm) || 0));
+  /* os botões do recibo, sem o que faz a mesma coisa que o Mudar do cartão do contrato deste trabalho */
+  const acoesDoRecibo = (m, msgs) => (g.ContratoCard && (m.contrato || (m.trabalho && (msgs || []).some((x) => x.contrato && x.trabalho === m.trabalho))) ? (m.acoes || []).filter((a) => a && a.acao !== "mudar-contrato") : m.acoes);
   /* o que a resposta ao plano leva ao núcleo: { extra } ou { falta: frase } */
   function respostaDoPlano(op, marcados, recado) {
     if (op === "Pedir mudança") return recado ? { extra: { texto: recado } } : { falta: "Escreva no recado o que você quer mudar no plano." };
     return { extra: op === "Aprovar" ? Object.assign({ marcados }, recado ? { texto: recado } : {}) : null };
   }
-  /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele (quando a escolha já não explica) */
+  /* cartão "limite": o que acabou, quanto foi usado e, com um nível acima pronto, o que muda nele. Quando cada escolha se explica, a
+     frase logo acima do cartão já disse o que acabou, e a conta a contradiz: parar na mesma falha dá "1 de 2" */
   function limiteHtml(l, niveis, explica) {
-    if (!l) return "";
-    const n = !explica && l.subirPara && (niveis || []).find((x) => x.id === l.subirPara);
+    if (!l || explica) return "";
+    const n = l.subirPara && (niveis || []).find((x) => x.id === l.subirPara);
     return '<div class="gask__meta">' + ico("clock", 13) + "<span>" + (QUAL[l.qual] || "Limite do trabalho") + (l.uso ? ": <strong>" + esc(l.uso) + "</strong>" : "") + "</span></div>" +
       (n ? '<p class="gask__dettxt"><strong>Nível ' + esc(n.nome) + ".</strong> Quem faz: " + esc(n.quemFaz) + ". Quem confere: " + esc(n.quemConfere) + ".</p>" : "");
   }
@@ -170,8 +194,10 @@
     t = String(t || ""); if (!recibo) return t;
     let ini = -1; for (const m of t.matchAll(TITULO_RECIBO)) ini = m.index;
     const fim = t.trimEnd().split("\n\n").pop();
-    return ini >= 0 && /^Nível \S.* · US\$ [\d.,]+(?: \(simulado\))?$/.test(fim) ? t.slice(0, ini).trimEnd() : t;
+    return ini >= 0 && /^Nível \S.* · US\$ [\d.,]+(?: \(simulado\))?$/.test(fim) ? semParada(t.slice(0, ini).trimEnd(), recibo) : t;
   }
+  /* "_Parei antes do fim: limite do mês._" sai quando o motivo já está logo abaixo do recibo */
+  const semParada = (t, r) => (r.motivo && r.estado !== "concluido" ? t.replace(/(?:^|\n\n)_Parei antes do fim: [^\n]*_$/, "") : t);
   /* pedido para rodar os comandos da conferência: a pergunta (ask.q) traz todos numa linha só ("… · …"), e a mensagem os traz em lista,
      com o que cada um roda. Só separa se a lista for a mesma da pergunta: na dúvida, mostra a pergunta inteira, sem esconder nada */
   function pedidoDeComandos(q, t) {
@@ -263,6 +289,8 @@
   function gruposDe(ev, msgs) {
     const out = new Map(), lastOf = new Map();
     let mi = 0, key = "^", antes = "^", cartao = false;
+    /* a frase que o Chefe disse ao parar e perguntar sai duas vezes do núcleo, como nota e como mensagem: fica a mensagem */
+    const virouMensagem = (e) => { const tx = String(e.text || "").trim(); if (!tx || e.bench || e.quem) return false; for (const m of msgs) { if (mts(m) < e.ts) continue; if (m.from === "me") return false; if (!m.ask && !m.quem && !m.bench && !m.streaming && String(m.t || "").trim() === tx) return true; } return false; };
     (ev || []).forEach((e) => {
       /* aviso do sistema ("Parado.") não abre grupo: a ação que termina logo depois dele é do turno que parou e fica antes do aviso */
       while (mi < msgs.length && mts(msgs[mi]) <= e.ts) { const m = msgs[mi]; if (!m.system) { antes = key; key = mkey(m, mi); cartao = !!m.ask && !m.bench; } mi++; }
@@ -270,7 +298,7 @@
       let gp = out.get(k);
       if (!gp) out.set(k, (gp = { key: k, tools: [], items: [], benches: new Map(), btime: new Map(), files: new Map(), t0: e.ts, t1: e.ts }));
       gp.t1 = e.ts;
-      if (e.kind === "say") gp.items.push(e);
+      if (e.kind === "say") { if (!virouMensagem(e)) gp.items.push(e); }
       else if (e.kind === "tool") {
         gp.tools.push(e); gp.items.push(e);
         if (e.status === "ok" && e.path && (e.name === "write_file" || e.name === "edit_file") && !gp.files.has(e.path)) gp.files.set(e.path, e.name === "write_file");
@@ -626,14 +654,14 @@
       return '<span class="gask__fila">Pergunta ' + esc(a.filaPosicao.atual || 1) + " de " + esc(a.filaPosicao.total) + "</span>";
     }
     function askHtml(m, pop) {
-      /* "parado" é o app fechando o cartão (Parar ou app fechado), e não uma escolha sua */
-      if (m.ask.picked === "parado") m = Object.assign({}, m, { ask: Object.assign({}, m.ask, { picked: "—" }) });
+      const fechado = semEscolha(m);
+      if (fechado) m = Object.assign({}, m, { ask: Object.assign({}, m.ask, { picked: "—" }) });
       const a = m.ask, id = "gq-" + uid + "-" + (++qn), cls = "gask" + (pop ? " is-pop" : "");
       if (a.kind === "permission" && !a.picked && CE()) return permHtml(m, pop);
       if (a.kind === "mcp" && a.mcp && g.McpView) return g.McpView.cartao(a.mcp, { respondido: a.picked === NO_CHAT || a.picked, acoes: a.opts, prazoMin: a.prazoMin });
       if (a.kind === "plano" && a.plano && g.PlanoCard) return planoHtml(m, proj() || {}, restante());
       if (a.kind === "ultracode" && a.ultracode && g.UltracodeCard) { const p = proj() || {}; return ultracodeHtml(m, p.trabalho, p.messages); }
-      if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.q || "") + '</span><span class="gm__done">Pergunta encerrada sem resposta.</span></div>';
+      if (a.picked === "—") return '<div class="' + cls + '"><span class="gask__q">' + esc(a.kind === "permission" ? pedidoTxt(a.q) : a.q || "") + '</span><span class="gm__done">' + (fechado || "Pergunta encerrada sem resposta.") + "</span></div>";
       const opts = Array.isArray(a.opts) ? a.opts.filter((x) => typeof x === "string" && x.trim()) : [];
       const kind = a.kind || "";
       const inc = a.veredito === "inconclusivo", corr = a.veredito === "corrigir";
@@ -718,8 +746,8 @@
     }
     const RESOLVER = { "limite-mensal": ["#/settings/modelos?limite", "Mudar o limite"], "sem-modelo": ["#/settings/modelos", "Escolher o modelo"] };   // recusas que se resolvem em Configurações
     const ENTENDIDA = { pergunta: "Usei como resposta à pergunta.", plano: "Usei como pedido de mudança no plano." };   // o que você escreveu com um cartão aberto
-    /* na mensagem do contrato, quem tem o botão Mudar é o cartão dele */
-    const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.recibo, m.contrato && g.ContratoCard ? (m.acoes || []).filter((a) => a && a.acao !== "mudar-contrato") : m.acoes, { semSaldo: semSaldo() }) : "");
+    /* quem tem o botão Mudar é o cartão do contrato; no recibo ele só fica quando o cartão não está na conversa */
+    const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.recibo, acoesDoRecibo(m, (proj() || {}).messages), { semSaldo: semSaldo() }) : "");
     /* só o contrato mais novo da conversa muda, e não enquanto o trabalho dele espera uma resposta sua ou o mês virar */
     const MUDA = { rodando: 1, parado: 1, concluido: 1, nao_concluido: 1 };
     function podeMudar(m) {
@@ -761,7 +789,7 @@
         h += '<button type="button" class="gdg' + (pop ? " is-pop" : "") + '" data-dg aria-label="Ver diagrama: ' + esc(dg.title) + '">' + (g.DiagramEmbed ? '<span class="gdg__pv" data-pv></span>' : "") + '<span class="gdg__row"><span class="gdg__ico">' + ico("layout", 20) + '</span><span class="gdg__t"><strong title="' + esc(dg.title) + '">' + esc(dg.title) + "</strong><span>" + (KIND[dg.kind] || "Diagrama") + '</span></span><span class="gdg__go">Ver diagrama ' + ico("arrow-up-right", 14) + "</span></span></button>";
       }
       if (m.artefato && g.ArtefatoEmbed) h += g.ArtefatoEmbed.cardHtml(m.artefato, { rich: true });   // artefato HTML: prévia, "Abrir" (aba) e "⋯" (artefato-embed.js)
-      if (m.contrato && g.ContratoCard) h += g.ContratoCard.html(m.contrato, { podeMudar: podeMudar(m), especialistas: (proj() || {}).especialistas });
+      if (m.contrato && g.ContratoCard) h += g.ContratoCard.html(m.contrato, { podeMudar: podeMudar(m), especialistas: (proj() || {}).especialistas, versao: versaoNaTela(m, (proj() || {}).messages, contratoDe) });
       h += reciboDe(m);
       if (m.ask) h += askHtml(m, pop);   // a pergunta fica na conversa, no lugar dela (o agente pergunta por último)
       return h;
@@ -919,6 +947,7 @@
     function actNode(gp, live) {
       const E = CE(); let v = acts.get(gp.key);
       if (v && v.done && (live || v.n < gp.items.length)) { dropAct(v); acts.delete(gp.key); v = null; }   // voltou a andar sem mensagem nova: refaz vivo. E a ação que abriu um cartão só termina depois dele
+      if (v && saiuLinha(v, gp.items)) { dropAct(v); acts.delete(gp.key); v = null; }
       if (!v) {
         const el = document.createElement("div"); el.className = "gm-act ce";
         el.innerHTML = '<div data-trail></div><div data-files></div>';
@@ -940,6 +969,7 @@
           if (v.n < skip) continue;
           s.trail.add(E.toolLine(e, whoOf(e, gp), { soLeitura: soLeitura() }));
         }
+        v.ult = gp.items[v.n - 1];
       }
       /* checklist: os passos de cada bancada do grupo ("feito", "em andamento", "falta"), como a lista de tarefas do
          Claude Code: só enquanto a bancada trabalha. Esperando você, parada ou concluída, ela some */
@@ -1006,7 +1036,8 @@
     function whatNow(p, lt, gs) {
       const ask = p.messages.some((m) => m.ask && !m.ask.picked && m.ask.pending && !String(m.ask.ref || "").startsWith("mcp-rota-"));   // cartão aberto pela lista de servidores: ninguém para por causa dele
       if (ask || p.benches.some((b) => b.state === "waiting")) return ["attention", "Esperando você"];
-      if (p.messages.some((m) => m.streaming && !m.bench)) return ["coding", "Escrevendo a resposta"];
+      const etapa = p.trabalho && comNiveis(p) ? p.trabalho.etapa : "";
+      if (p.messages.some((m) => m.streaming && !m.bench)) return ["coding", escrevendo(etapa)];
       /* chat simples: com especialistas trabalhando, o chefe espera por eles (as ações deles não são do chefe) */
       if (p.equipe && (p.equipe.agentes || []).some((a) => a.state === "working")) return ["thinking", "Esperando a equipe"];
       /* a última ação do próprio chefe (as das bancadas e dos especialistas aparecem com eles) */
@@ -1033,11 +1064,13 @@
       if (run.length) return ["coding", run.length === 1 ? "A bancada " + run[0].name + " está trabalhando" : run.length + " bancadas trabalhando"];
       return ["thinking", "Trabalhando no pedido"];
     }
+    let acaoEm = 0;   // hora do último clique num botão do recibo (Continuar, Consertar): também recomeça a conta
     function paintNow(p, lt, gs) {
       if (!p) { stopNow(); return; }
-      if (!nowT0) {
-        /* o turno começa na sua última mensagem (se ela é recente); sem ela, agora */
-        const me = [...p.messages].reverse().find((m) => m.from === "me"), t = me && mts(me);
+      if (nowT0) nowT0 = Math.max(nowT0, respostaEm(p.messages), acaoEm);   // a hora da resposta chega depois da primeira pintura
+      else {
+        /* o turno começa na sua última mensagem ou resposta a um cartão (se é recente); sem ela, agora */
+        const t = Math.max(respostaEm(p.messages), acaoEm, ...p.messages.map((m) => (m.from === "me" ? mts(m) : 0)));
         nowT0 = t && Date.now() - t < 6 * 3600e3 ? t : Date.now();
         clearInterval(nowTimer); nowTimer = setInterval(() => {   // o tempo anda e a ação velha (mais de 15 s) sai
           if (st.dead) { stopNow(); return; }
@@ -1145,7 +1178,7 @@
         } else {
           const ord = ordemRespondidas(msgs);
           act("^"); msgs.forEach((m, i) => {
-            if (!abertas.includes(m) && !ord.movidas.has(m) && !ord.ocultas.has(m)) want.push(nodeFor(m));
+            if (!abertas.includes(m) && !ord.movidas.has(m) && !ord.ocultas.has(m) && !vazia(m)) want.push(nodeFor(m));
             (ord.depois.get(i) || []).forEach((c) => want.push(nodeFor(c)));
             act(mkey(m, i));
           });
@@ -1208,7 +1241,7 @@
       if (st.dead) return;
       if (d.kind === "tick" && d.msg) {
         if (hidden()) { st.dirty = true; return; }
-        const el = els.get(d.msg), lv = el && el.querySelector("[data-live]");
+        const el = els.get(d.msg), lv = el && el.isConnected && el.querySelector("[data-live]");
         if (lv && lv.hasAttribute("data-md")) {   // formatar custa mais que escrever: no máximo ~12 vezes por segundo
           if (!lv._t) lv._t = later(() => { lv._t = 0; if (st.dead || !d.msg.streaming || !lv.isConnected) return; lv.innerHTML = mdOf(d.msg.t); if (st.stick) toEnd(); }, 80);
           return;
@@ -1510,7 +1543,7 @@
         if (x.dataset.trAcao === "mudar-contrato") { pedirMudanca(tid); return; }   // precisa dizer o quê: escreve-se na caixa de texto
         const card = x.closest(".rc"), bs = [...card.querySelectorAll("[data-tr-acao]")];
         const religar = () => { bs.forEach((b) => { b.removeAttribute("aria-busy"); b.disabled = false; }); g.Recibo.saldo(card, semSaldo()); };
-        bs.forEach((b) => { b.setAttribute("aria-busy", "true"); b.disabled = true; }); st.stick = true; liveErr(null);
+        bs.forEach((b) => { b.setAttribute("aria-busy", "true"); b.disabled = true; }); st.stick = true; liveErr(null); acaoEm = Date.now();
         AD.core.acaoTrabalho(p.id, tid, x.dataset.trAcao).then(() => { religar(); input.focus({ preventScroll: true }); }, (err) => { religar(); liveErr(err.message || "Não consegui fazer isso agora."); });
         return;
       }
@@ -1764,5 +1797,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe };
+  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
 })(window);

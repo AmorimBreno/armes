@@ -141,7 +141,7 @@ test("ultracode: depois do teste mostra custo e acerto reais, a estimativa e qua
   const h = UltracodeCard.html(cartao(), estado()), t = texto(h);
   assert.match(t, /Rodei 3 itens de 40\. Sigo com os outros\?/);
   assert.match(t, /2 prontos, 1 falhou, 37 faltam/);
-  assert.match(t, /Custo do teste US\$ 0,06 Custo estimado do que falta US\$ 0,74/);
+  assert.match(t, /Gasto até aqui US\$ 0,06 Custo estimado do que falta US\$ 0,74/);
   assert.match(t, /libera mais 25 agentes, até 4 ao mesmo tempo\. Depois deles, pergunto de novo/);
   assert.match(t, /O que falhou Falhou b\.tsx sem resposta/);
   assert.deepEqual(botoes(h), ["Continuar", "Parar"]);

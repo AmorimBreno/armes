@@ -215,6 +215,8 @@
   /* ── reconhecedor: o que o modelo escreve em markdown ganha as entidades do projeto, sem outra chamada ao modelo ── */
   /* papéis das bancadas e o especialista do chat simples que não tem o nome do papel (Explorador lê e pesquisa: papel pesquisador) */
   const PAPEL = { implementador: "implementador", planejador: "planejador", verificador: "verificador", pesquisador: "pesquisador", revisor: "revisor", explorador: "pesquisador" };
+  /* "só um revisor", "o segundo revisor": aí é palavra comum, e não o nome de um agente */
+  const palavraComum = (antes) => /(?<![\p{L}\p{N}])(?:um|dois|três|cada|nenhum|algum|outros?|primeiro|segundo)\s+$/iu.test(antes);
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function textNodes(root) {
     const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest("code,pre,a,button,.ce-ent,kbd") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
@@ -261,7 +263,7 @@
     }
     /* 4. papel de agente vira o retrato dele */
     // o id inteiro do agente vira uma entidade só ("verificador-design", não "verificador" + "-design")
-    swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor|explorador)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
+    swap(root, /(?<![\p{L}\p{N}_-])((implementador|planejador|verificador|pesquisador|revisor|explorador)(?:-[\p{L}\p{N}]+)*)(?![\p{L}\p{N}_-])/giu, (m) => (!m[1].includes("-") && palavraComum(m.input.slice(0, m.index))) ? null : ent({ t: m[1], role: PAPEL[m[2].toLowerCase()] }, { sm: true, inline: true }));
     return root;
   }
 
@@ -368,7 +370,9 @@
     if (e.name === "bash") o.code = e.cmd || "um comando";
     else if (e.name === "list_dir" && /^\.?\/?$/.test(String(e.path || "").trim())) o.obj = "a pasta do projeto";   // "", "." e "./" são a raiz
     else if (e.path) { o.obj = e.path; if (e.name !== "list_dir" && e.status !== "denied" && e.status !== "error") o.open = "f:" + e.path; }   // o que não foi gravado nem lido não vira link
-    if (e.status === "error") { o.k = "error"; if (e.out) o.out = e.out; else o.tail = "· falhou"; }
+    /* você parou antes de ela começar: não rodou, e não é defeito */
+    if (e.status === "error" && String(e.out || "").trim() === "erro: interrompido") { if (TRY[e.name]) o.verb = "ia " + TRY[e.name]; o.tail = "· parado"; }
+    else if (e.status === "error") { o.k = "error"; if (e.out) o.out = e.out; else o.tail = "· falhou"; }
     else if (e.status === "denied") {
       o.k = "denied"; o.color = null;
       if (TRY[e.name]) o.verb = "tentou " + TRY[e.name];
@@ -378,5 +382,5 @@
     return o;
   }
 
-  g.ChatEls = { entHTML: ent, line, trail, blockedHTML, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify };
+  g.ChatEls = { entHTML: ent, line, trail, blockedHTML, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify, palavraComum };
 })(window);

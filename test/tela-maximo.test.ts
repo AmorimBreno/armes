@@ -68,6 +68,18 @@ test("plano: a versão velha aparece como trocada, sem botões, e guarda o que v
   assert.deepEqual(botoes(cartao(aberta, [aberta, v2])), []);
 });
 
+test("plano: o número é o que a pessoa conta, e o recado escrito no chat não se repete no cartão", () => {
+  const a = comPlano({ versao: 2 }, "Pedir mudança"), deNovo = comPlano({ versao: 2 }, "Parar"), b = comPlano({ versao: 4 }), outro = comPlano({ versao: 1 }, null, "t0");
+  const msgs = [outro, a, deNovo, b];
+  assert.deepEqual(msgs.map((m) => /versão (\d+)/.exec(texto(cartao(m, msgs)))?.[1]), [undefined, undefined, undefined, "2"]);
+  const um = comPlano({ marcos: [{ n: 1, titulo: "Reservar", funciona: "o cliente reserva" }] });
+  assert.match(texto(cartao(um)), /O que vai ser feito/);
+  assert.match(texto(cartao(b)), /Em 2 etapas/);
+  a.ask!.texto = "quero Pix";
+  assert.match(texto(cartao(a, [a])), /“quero Pix”/);
+  assert.doesNotMatch(texto(cartao(a, [a, { t: "quero Pix", entendida: "plano" } as unknown as Mensagem])), /quero Pix/);
+});
+
 test("plano: não conta como trocado o aprovado, o parado, o de outro trabalho nem o da mesma versão", () => {
   const novo = comPlano({ versao: 2 });
   for (const m of [comPlano({}, "Aprovar"), comPlano({}, "Parar"), comPlano({ aprovacao: { em: 1, marcados: [] } }, "sim"), comPlano({}, null, "t0"), comPlano({ versao: 2 }), comPlano({ versao: 3 })]) assert.equal(GlobalChat.planoTrocado(m, [m, novo]), false);
@@ -349,4 +361,12 @@ test("app.html inclui os dois cartões uma vez, antes do chat", () => {
     assert.equal(h.split(`src="${n}.js"`).length, 2);
     assert.ok(h.indexOf(`src="${n}.js"`) < h.indexOf('src="global-chat.js"'));
   }
+});
+
+test("plano: revisor que não dá para chamar diz só o porquê, sem prometer que vai conferir", () => {
+  const m = comPlano({ equipe: [{ id: "revisor-fluxo", nome: "Revisor de fluxo", grupo: "revisar", sempre: true, serve: false, motivo: "", marcado: false }] });
+  const com = (disponivel: boolean) => texto(GlobalChat.planoHtml(m, { messages: [m], especialistas: [{ id: "revisor-fluxo", disponivel, motivo: "Precisa do aplicativo de desktop para ver a tela." }] }));
+  assert.match(com(false), /Indisponível.*Precisa do aplicativo de desktop/);
+  assert.doesNotMatch(com(false), /Confere o que for construído/);
+  assert.match(com(true), /Confere o que for construído/);
 });

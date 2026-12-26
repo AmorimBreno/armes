@@ -178,6 +178,9 @@ export function doSalvo(c: ContextoSalvo, o: { id: string; raiz: string; trabalh
   };
 }
 
+/** em `ctx.devolucoes`: o trabalho veio de um nível abaixo, com a pasta já mudada */
+export const SUBIU = "subiu de nível";
+
 // ---------------------------------------------------------------- tempo e limites
 
 /** Motivos de parada que o `check` do laço devolve; compare por igualdade. */

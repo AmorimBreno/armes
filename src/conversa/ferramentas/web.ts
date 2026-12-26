@@ -361,7 +361,7 @@ export async function liberarDominio(ferramenta: string, url: string, ctx: CtxFe
   const negados = recusados.get(ctx.dominios) ?? new Set<string>();
   if (!conhecido && negados.has(dominio)) return `erro: o usuário não liberou ${dominio} neste trabalho; siga sem essa página`;
   const mostra = url.length > 500 ? `${url.slice(0, 500)}… (e mais ${url.length - 500} caracteres)` : url;
-  const r = await ctx.ws.autorizar(ferramenta, { url }, conhecido ? { action: "allow", reason: "ok" } : { action: "ask", reason: `abrir ${mostra}, site que não veio de você nem de uma busca deste trabalho` }, ctx.signal);
+  const r = await ctx.ws.autorizar(ferramenta, { url }, conhecido ? { action: "allow", reason: "ok" } : { action: "ask", reason: `site que não veio de você nem de uma busca deste trabalho: ${mostra}` }, ctx.signal);
   if (r.ok) ctx.dominios.add(dominio);
   else if (r.by === "human") recusados.set(ctx.dominios, negados.add(dominio));
   return r.ok ? undefined : (r.erro ?? "erro: endereço não liberado");
