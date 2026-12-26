@@ -7,6 +7,7 @@ import { desktopDoAmbiente } from "../conversa/ferramentas/desktop.js";
 import { encerrarOrfaos } from "../conversa/ferramentas/processos.js";
 import { Ajustes, AjustesError } from "../ajustes/index.js";
 import { loadConfig, loadWorkflow, ROOT } from "../core/config.js";
+import { estimarTurno } from "../core/conta-mes.js";
 import { loadGraphFile } from "../core/graph/load.js";
 import { Llm } from "../core/llm.js";
 import type { ArmesConfig } from "../core/types.js";
@@ -192,6 +193,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const mes = new LimiteMensal(projectStore.conexao, {
     limite: () => ajustes.limites().mensalUsd,
     simulado: () => llmMode === "demo",
+    passo: () => {
+      const chefe = ajustes.modeloDoChefe();
+      return estimarTurno("modelo" in chefe ? ajustes.precoDe(chefe.modelo) : undefined, 0);
+    },
     semente: (desde) => gastoAnterior(ajustes.metricas, desde),
   });
   const novoLlm = (c: ArmesConfig = cfg, chave = apiKey) => new Llm(c, mode, { env: envWithKey(chave), mes });

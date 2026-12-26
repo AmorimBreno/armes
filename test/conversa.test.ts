@@ -542,7 +542,7 @@ test("texto ao vivo: resposta recusada por um portão sai da tela; parar no meio
     assert.equal(b.fim, "gravada", JSON.stringify(b));
     assert.match(b.texto, /_\(interrompido\)_$/);
     const v = (await call("GET", `/api/projects/${outro}`)).body;
-    assert.ok(v.messages.some((m: any) => m.system && /^Parado/.test(m.t)));
+    assert.ok(v.messages.some((m: any) => m.recibo?.estado === "parado" && m.t === "Nada foi gravado."));
   });
 });
 

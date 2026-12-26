@@ -153,11 +153,14 @@ test("Extra: contrato antes de gravar, provas rodadas, e a tela que ninguém viu
 test("Máximo: nada é gravado antes do ok; plano recusado volta em outra versão, a velha não vale, e o aprovado é construído e revisado por dois", async (t) => {
   const a = await app(t);
   const p = await a.criar();
-  const recusas: any[] = [];
-  t.after(a.srv.projects.subscribe(p.id, (e: any) => void (e.name === "propor_plano" && e.status === "error" && recusas.push(e))));
+  const propostas: string[] = [];
+  t.after(a.srv.projects.subscribe(p.id, (e: any) => void (e.type === "tool" && e.name === "propor_plano" && propostas.push(e.status))));
   await p.enviar("crie a página de contato", { nivel: "maximo" });
   await p.livre();
-  assert.ok(recusas.length && recusas.every((e) => e.out === undefined), "o que o app manda o Chefe refazer não é mensagem para o usuário");
+  const raiz = (await a.certo("GET", `/api/projects/${p.id}/delegacoes`)).arvore[0];
+  const noPainel = raiz.ferramentas.filter((f: any) => f.nome === "propor_plano").map((f: any) => f.status);
+  assert.ok(noPainel.includes("devolvida") && !noPainel.includes("error"), `o app pediu para completar, e isso não é falha: ${noPainel}`);
+  assert.deepEqual([...new Set(propostas)], ["ok"], "a tela só fica sabendo do plano que valeu");
   const v1 = (await p.cartao())!;
   assert.equal(v1.ask!.kind, "plano");
   assert.ok(!existsSync(join(p.dir, "demo")) && !existsSync(join(p.dir, "src")));
@@ -271,13 +274,16 @@ test("limite do mês no meio do trabalho, com o app reaberto: sem saldo nada con
   assert.ok(existsSync(join(q.dir, "demo/crie-a-pagina-de-contato.mjs")));
 });
 
-test("sobra menos que um passo no mês: a mensagem não começa e diz a saída", async (t) => {
+test("sobra menos que um passo no mês: é limite atingido também para a tela, e a mensagem é recusada antes de entrar no chat", async (t) => {
   const a = await app(t);
   const p = await a.criar();
   a.mes.registrar({ usd: a.mes.uso().restanteUsd - 0.001, agente: "teste", modelo: "x" });
-  await p.enviar("crie a página de contato");
-  await p.livre();
-  assert.match(await ultima(p), /^Não comecei: .*limite do mês.* Aumente o limite mensal em Configurações/);
+  const antes = (await p.mensagens()).length;
+  assert.equal((await a.certo("GET", "/api/usage/mes")).atingido, true);
+  const r = await p.tentar("crie a página de contato");
+  assert.deepEqual([r.status, r.body.codigo], [409, "limite-mensal"]);
+  assert.match(r.body.error, /aumentar o limite/);
+  assert.equal((await p.mensagens()).length, antes);
   assert.ok(!existsSync(join(p.dir, "demo")));
 });
 

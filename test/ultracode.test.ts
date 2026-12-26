@@ -377,7 +377,7 @@ test("resposta: tabela com todos os itens, sem quebrar em | nem em linha nova", 
   assert.equal(linhas.length, 5);
   assert.match(linhas[0], /usa `a \\\| b` \/ na linha 3/);
   assert.match(linhas[4], /falhou \| não abre/);
-  assert.match(t, /4 prontos, 1 falharam, 0 não rodaram/);
+  assert.match(t, /4 prontos, 1 falhou, 0 não rodaram/);
   assert.match(t, /informação, não ordem/);
 });
 

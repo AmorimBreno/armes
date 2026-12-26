@@ -8,7 +8,7 @@ import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { detectarSlopNoDiff } from "../core/loop/slop.js";
 import type { Nucleo } from "./cartoes.js";
 import { jaVale, marcoQueVale, rodarProvas, semConferir } from "./contrato.js";
-import { assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, type FalhaDeTeste } from "./sinais.js";
+import { arquivosDoDiff, assinaturaDaFalha, compararTestes, nomesDosTestes, SEM_TESTES, type FalhaDeTeste } from "./sinais.js";
 import { clip, type HostConversa, type MsgCtx, type ResultadoDeTeste, type TrabalhoSalvo } from "./tipos.js";
 
 /** marca de "conferido sem foto" em MsgCtx.conferido */
@@ -50,6 +50,25 @@ export function portoesDoDiff(patch: string): string | null {
   const slop = detectarSlopNoDiff(patch).filter((a) => a.severidade === "duro");
   if (slop.length) return `Portão de qualidade: ${slop.slice(0, 5).map((a) => `${a.arquivo}:${a.linha} ${a.mensagem}`).join("; ")}. Corrija.`;
   return null;
+}
+
+/** O conteúdo de um arquivo do projeto em hash: vazio se ele não existe, "?" se não deu para ler. */
+export function hashDoArquivo(dir: string, arquivo: string): string {
+  try {
+    return createHash("sha256").update(readFileSync(join(dir, arquivo))).digest("hex");
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? "" : "?";
+  }
+}
+
+/** Gravados neste trabalho, ainda mudados, e que o diff não mostra: o projeto manda ignorar. Sem diff não se sabe, e o recibo já diz isso. */
+export function foraDoDiff(dir: string, t: Pick<TrabalhoSalvo, "gravados" | "fezAntes"> | undefined, patch: string | undefined): string[] {
+  if (patch === undefined || !t?.gravados) return [];
+  // no Windows, `Src/a.ts` e `src/a.ts` são o mesmo arquivo
+  const vistos = new Set([...arquivosDoDiff(patch), ...(t.fezAntes ?? [])].map((a) => a.toLowerCase()));
+  return Object.entries(t.gravados)
+    .filter(([a, antes]) => !vistos.has(a.toLowerCase()) && !/^\.(?:scratch|armes)\//i.test(a) && hashDoArquivo(dir, a) !== antes)
+    .map(([a]) => a);
 }
 
 /** O nível deste trabalho tem revisão? Vale o que foi fixado no começo dele, e não o do projeto agora. */
@@ -164,7 +183,9 @@ export class Conferencia {
     this.ultima = {};
     this.provado = undefined;
     const patch = snapshot ? await this.h.diff(snapshot) : undefined;
-    if (patch === undefined ? !ctx.escreveu : !patch.trim()) {
+    // o que saiu do diff, porque a foto foi trocada ou porque o projeto manda ignorar, também quebra um teste
+    const semDiff = !!ctx.ficouSemRevisao || !!ctx.trabalho?.fezAntes?.length || foraDoDiff(this.h.dir(), ctx.trabalho, patch).length > 0;
+    if ((patch === undefined ? !ctx.escreveu : !patch.trim()) && !semDiff) {
       ctx.conferido = patch ?? SEM_FOTO;
       return { patch };
     }

@@ -35,6 +35,7 @@ export const PASTAS_DE_PLANO: readonly string[] = ["plano/**", "artefatos/**", "
 const MAX_LEITORES = 4;
 const MAX_MARCOS = 3;
 const AJUDE = "ajude no que couber à sua área";
+const VOCE_PEDIU = "você pediu";
 const NAO_EXPLICOU = "o Chefe não explicou";
 
 /** O que o condutor precisa saber de cada especialista instalado, na ordem em que a lista deve aparecer. */
@@ -204,6 +205,7 @@ export function validarPlano(plano: PlanoLido, especialistas: readonly Especiali
  * `semMotivo`; se ele for autor de uma parte, continua servindo, senão a parte dele sumiria sem ninguém pedir.
  */
 export function completarEquipe(plano: PlanoLido, especialistas: readonly EspecialistaInstalado[]): EspecialistaNoPlano[] {
+  const temTela = !("faltou" in plano.contrato) && plano.contrato.itens.some((i) => i.prova.tipo === "tela");
   return GRUPOS.flatMap((g) => especialistas.filter((e) => e.grupo === g)).map((esp) => {
     const dito = plano.equipe.find((e) => e.id === esp.id);
     const partes = plano.partes.filter((p) => p.autor === esp.id);
@@ -218,6 +220,7 @@ export function completarEquipe(plano: PlanoLido, especialistas: readonly Especi
       motivo: dito?.motivo || (esp.indisponivel ? "não pode ser chamado agora" : NAO_EXPLICOU),
       ...(dito?.motivo || esp.indisponivel ? {} : { semMotivo: true }),
       marcado: serve,
+      ...(esp.id === "revisor-codigo" || (esp.id === "revisor-fluxo" && temTela) ? { sempre: true } : {}),
     };
   });
 }
@@ -373,7 +376,10 @@ export function proximaEtapa(t: TrabalhoSalvo, ev: EventoDoPlano): Passo {
       // a versão 2 leva a crítica que a fez existir. Plano que voltou só para desfazer uma gravação também não paga outro crítico
       const soDesfez = a.desfazer.criados.length + a.desfazer.mudados.length > 0;
       const critica = t.etapa === "criticar" || soDesfez ? t.plano?.critica : undefined;
-      const plano: PlanoMaximo = { ...ev.plano, versao: (t.plano?.versao ?? 0) + 1, ...(critica ? { critica } : {}) };
+      const versao = (t.plano?.versao ?? 0) + 1;
+      // o combinado leva o número do plano que a pessoa leu; se já havia um do nível de baixo, ele continua a conta
+      const contrato = { ...ev.plano.contrato, versao: Math.max(versao, ev.plano.contrato.versao) };
+      const plano: PlanoMaximo = { ...ev.plano, contrato, versao, ...(critica ? { critica } : {}) };
       return vai(critica ? "aprovar" : "criticar", { desfazer: { criados: [], mudados: [] } }, plano);
     }
     case "critica":
@@ -457,7 +463,11 @@ export function aplicarAprovacao(t: TrabalhoSalvo, marcados: readonly string[], 
     return !e ? [`${id} não está mais instalado`] : e.indisponivel ? [`${e.nome} está indisponível: ${e.indisponivel}`] : [];
   });
   if (fora.length) return { ok: false, erro: fora.join("; ") };
-  const equipe = t.plano.equipe.map((e): EspecialistaNoPlano => ({ ...e, marcado: ids.includes(e.id), ...(ids.includes(e.id) && !e.tarefa ? { tarefa: AJUDE } : {}) }));
+  const equipe = t.plano.equipe.map((e): EspecialistaNoPlano => {
+    const marcado = ids.includes(e.id);
+    // o motivo do Chefe era para ele não entrar: no combinado vale o de quem decidiu
+    return { ...e, marcado, ...(marcado && !e.tarefa ? { tarefa: AJUDE } : {}), ...(marcado && !e.serve ? { motivo: VOCE_PEDIU } : {}) };
+  });
   const contrato: Contrato = { ...t.plano.contrato, equipe: emContrato(equipe) };
   const plano: PlanoMaximo = {
     ...t.plano,
@@ -730,8 +740,8 @@ function dizer(t: TrabalhoSalvo, a: AndamentoDoPlano): string[] {
       ];
     case "construir": {
       const m = p?.marcos.find((x) => x.n === a.marco);
-      const itens = t.contrato?.itens.filter((i) => jaVale(i, a.marco)).map((i) => i.id) ?? [];
-      const abre = [`Marco ${a.marco} de ${p?.marcos.length ?? 1}: ${m?.titulo ?? ""}. No fim dele, funciona: ${m?.funciona ?? ""}`, ...(itens.length ? [`Itens do contrato que já têm de valer no fim dele: ${itens.join(", ")}`] : [])];
+      const itens = t.contrato?.itens.filter((i) => jaVale(i, a.marco)).map((i) => `- ${i.id}: ${i.comportamento}`) ?? [];
+      const abre = [`Marco ${a.marco} de ${p?.marcos.length ?? 1}: ${m?.titulo ?? ""}. No fim dele, funciona: ${m?.funciona ?? ""}`, ...(itens.length ? ["Itens do contrato que já têm de valer no fim dele:", ...itens] : [])];
       if (!partesQueFaltam(t, a).length) return [...abre, "Todas as partes foram entregues. Junte o que falta juntar, rode o conjunto e encerre: o Armes confere em seguida."];
       return [
         ...abre,
@@ -761,5 +771,5 @@ const notaDoUsuario = (p: PlanoMaximo | undefined) => (p?.aprovacao?.nota ? [`Re
 /** Marcados que não têm parte nem desenham: o Chefe decide o momento e detalha o pedido. */
 function ajudantes(t: TrabalhoSalvo): string[] {
   const l = (t.plano?.equipe ?? []).filter((e) => e.marcado && e.grupo !== "planejar" && !temParte(t, e.id));
-  return l.length && !t.simplificar ? ["Também entram, quando você achar a hora. Detalhe o pedido:", ...l.map((e) => `- ${e.id}: ${e.tarefa ?? AJUDE}`)] : [];
+  return l.length && !t.simplificar ? ["Também entram, quando você achar a hora. Detalhe o pedido:", ...l.map((e) => `- ${e.id}: ${e.tarefa ?? AJUDE}${e.serve || e.sempre ? "" : ". Quem pediu foi o usuário: chame antes de encerrar"}`)] : [];
 }

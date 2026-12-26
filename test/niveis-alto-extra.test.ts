@@ -456,7 +456,7 @@ test("Revisar este diff, no Médio: uma revisão só, no nível do trabalho, com
   assert.equal(fala.quem?.nome, "Revisor de código");
   assert.match(fala.t, /achei 1 problema:[\s\S]*\*\*Grave\*\*: o total sai errado[\s\S]*src\/login\.mjs/);
   assert.deepEqual(fala.recibo, t.recibo);
-  assert.equal(fala.acoes, undefined, "já foi revisado");
+  assert.deepEqual(fala.acoes?.map((a) => a.rotulo), ["Consertar", "Entregar como está"], "já foi revisado, e o defeito tem saída");
   // “conserte” na mensagem seguinte precisa fazer sentido para o Chefe
   await c.falar("conserte");
   assert.match(c.leu("principal", c.vezes("principal")), /\[Armes, revisão\][\s\S]*o total sai errado/);
@@ -984,7 +984,8 @@ test("resposta que estava na fila: a pergunta volta aberta e o aviso pede para r
   const c = chat({ roteiro: (_a, _c, n) => (n === 1 ? turno(PERGUNTA) : new Promise<TurnResult>((ok) => (preso = ok))) });
   await c.falar("faça o x");
   const cartao = c.mensagens.find((m) => m.ask)!;
-  c.conv.enviar("outra coisa");
+  // com a pergunta aberta, só a caixa de muitos itens faz do texto um pedido novo
+  c.conv.enviar("outra coisa", { ultracode: true });
   await ate(() => preso, "o outro trabalho rodando");
   c.conv.responder(cartao.ask!.id, ["A"], "");
   const s = c.conv.suspender();

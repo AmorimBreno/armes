@@ -726,6 +726,7 @@ test("chamado pelo app, o revisor encerra com `relatar_revisao`, o relato volta 
   const no = a.raiz().filhos[0];
   assert.equal(no.nivel, "medio");
   assert.deepEqual((no.entrega as { relato: unknown }).relato, r.relato);
+  assert.doesNotMatch((no.entrega as { resumo: string }).resumo, /relatar_revisao/, "a pessoa lê este resumo");
 });
 
 // ---------------------------------------------------------------- o que a conferência da tarefa achou
@@ -793,6 +794,32 @@ test("quem grava só pelo bash: a lista de arquivos diz, a revisão de antes dei
   assert.deepEqual([ctx.escreveu, ctx.revisado], [true, false]);
 });
 
+test("quem grava e muda arquivo fora das áreas dele pelo bash: o Chefe lê quais; com outro gravando ao lado, não acusa ninguém", async (t) => {
+  const p = porta();
+  const FORA = GRAVA_PELO_BASH.replace(/"$/, ";require('fs').writeFileSync('config.json','{}'+Date.now())\"");
+  const a = montar(t, {
+    git: true,
+    especialistas: [construtor("implementador"), construtor("api", ["api/**"])],
+    roteiro: async ({ agente, pedido, n }) => {
+      if (agente === "api") return await p.aberta, entrega({ estado: "parcial" });
+      if (n === 0) return usa("bash", { command: /dentro/.test(pedido) ? GRAVA_PELO_BASH : FORA });
+      if (/falha/.test(pedido)) throw new Error("400 pedido recusado");
+      return entrega({ evidencias: [{ comando: "node", resultado: "x" }] });
+    },
+  });
+  const ctx = a.ctxDe("alto");
+  assert.doesNotMatch((await a.pede(ctx, "implementador", "dentro")).texto, /fora das áreas/);
+  const r = await a.pede(ctx, "implementador", "grava");
+  assert.match(r.texto, /Mudou também, fora das áreas dele: config\.json\. Confira/);
+  assert.deepEqual(r.arquivos, ["src/novo.ts"], "a lista de sempre continua só com o que é dele");
+  assert.match((await a.pede(ctx, "implementador", "grava e falha")).texto, /src\/novo\.ts.*fora das áreas dele: config\.json/);
+  const outro = a.pede(ctx, "api", "ao lado");
+  await ate(() => a.specs.some((s) => s.agente === "api"), "o outro começar");
+  assert.doesNotMatch((await a.pede(ctx, "implementador", "grava de novo")).texto, /fora das áreas/);
+  p.abrir();
+  await outro;
+});
+
 test("especialista que grava pelo bash e depois falha não passa em branco", async (t) => {
   for (const e of [esp("explorador"), construtor("implementador")]) {
     const a = montar(t, {
@@ -814,12 +841,22 @@ test("especialista que grava pelo bash e depois falha não passa em branco", asy
 test("Revisor que parou antes do primeiro turno não conta como revisão", async (t) => {
   let acabou = true;
   const a = montar(t, { especialistas: [esp("revisor-codigo", { grupo: "revisar", aPartirDe: "alto" })], roteiro: () => entrega({ estado: "parcial" }) });
-  const ctx: MsgCtx = { ...a.ctxDe("alto"), tempoEsgotado: () => acabou };
+  const ctx: MsgCtx = { ...a.ctxDe("alto"), escreveu: true, tempoEsgotado: () => acabou };
   const r = await a.pede(ctx, "revisor-codigo", "revise", {}, undefined, { automatico: true });
   assert.deepEqual([r.parou, r.turnos, ctx.revisado, ctx.houveRevisao], ["tempo", 0, false, false]);
   acabou = false;
   await a.pede(ctx, "revisor-codigo", "revise", {}, undefined, { automatico: true });
   assert.deepEqual([ctx.revisado, ctx.houveRevisao, ctx.revisaoParcial], [true, true, true]);
+});
+
+test("Revisor chamado antes de alguém gravar não conta como revisão da mudança que vem depois", async (t) => {
+  const a = montar(t, { especialistas: [esp("revisor-codigo", { grupo: "revisar", aPartirDe: "alto" })] });
+  const ctx = a.ctxDe("alto");
+  await a.pede(ctx, "revisor-codigo", "como está o login hoje?");
+  assert.deepEqual([ctx.revisado, ctx.houveRevisao], [false, false]);
+  ctx.escreveu = true;
+  await a.pede(ctx, "revisor-codigo", "revise a mudança");
+  assert.deepEqual([ctx.revisado, ctx.houveRevisao], [true, true]);
 });
 
 test("comando que não chegou ao fim (tempo esgotado, ainda em segundo plano) não é evidência; o que falhou é", async (t) => {
@@ -867,7 +904,7 @@ test("quem gravou e tenta encerrar sem conferir é lembrado uma vez só, e as sk
   });
   const r = await a.pede(a.ctxDe("alto"), "implementador", "x");
   assert.equal(r.turnos, 3, "gravou, foi lembrado, encerrou");
-  assert.match(r.texto, /Encerrou sem chamar entregar/);
+  assert.match(r.texto, /Parou sem entregar\. Última resposta: pronto/);
   assert.match(sistema, /CORPO DE guia-x/);
 });
 

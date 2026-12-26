@@ -105,6 +105,10 @@ export interface Ask {
   plano?: CartaoConversa["plano"];
   mcp?: CartaoConversa["mcp"];
   ultracode?: CartaoConversa["ultracode"];
+  explica?: CartaoConversa["explica"];
+  prazoMin?: CartaoConversa["prazoMin"];
+  /** quando `picked` foi gravado, em ms */
+  respondidaEm?: number;
   /** question/phase (descoberta em fases, src/projects/fases.ts): aceita resposta livre (campo de texto) */
   livre?: boolean;
   /** question do chat simples: nome do especialista que pergunta (conversa direta); ausente = o chefe */
@@ -178,6 +182,8 @@ export interface ProjectMessage {
   /** mensagem do usuário esperando na fila (o chat estava ocupado) / descartada pelo Parar */
   queued?: boolean;
   discarded?: boolean;
+  /** chat simples: escrita na caixa com um cartão aberto, e usada como a resposta dele */
+  entendida?: "pergunta" | "plano";
   ask?: Ask;
   /** diagrama apresentado nesta mensagem (o front mostra o cartão "Ver diagrama"); `diagrams` quando há mais de um */
   diagram?: DiagramRef;

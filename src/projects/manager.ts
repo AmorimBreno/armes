@@ -2920,6 +2920,7 @@ export class ProjectManager {
     if (!m?.ask || m.ask.picked) return;
     m.ask.picked = picked;
     m.ask.pending = false;
+    m.ask.respondidaEm = Date.now();
     if (texto) m.ask.texto = texto;
     this.saveMessage(pid, note ? { ...m, t: `${m.t}\n\n_(${note})_` } : m);
   }

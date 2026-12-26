@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
+import { ENTRE_O_APP_E_O_AGENTE } from "./eventos.js";
 import type { Esforco, Nivel } from "./tipos.js";
 
 /**
@@ -108,7 +109,9 @@ export class RegistroConversa {
   ferramenta(id: string, item: ItemFerramenta) {
     const n = this.get(id);
     if (!n || n.ferramentas.length >= MAX_FERRAMENTAS) return;
-    n.ferramentas.push({ ...item, resumo: item.resumo.slice(0, 300) });
+    // o app pediu para completar: para quem lê, nada falhou
+    const status = item.status === "error" && ENTRE_O_APP_E_O_AGENTE.has(item.nome) ? "devolvida" : item.status;
+    n.ferramentas.push({ ...item, status, resumo: item.resumo.slice(0, 300) });
     this.db.prepare("UPDATE conversa_nos SET ferramentas = ? WHERE id = ?").run(JSON.stringify(n.ferramentas), id);
   }
 

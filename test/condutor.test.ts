@@ -271,14 +271,14 @@ test("contrato do plano: rascunho que o usuário não viu some sem alarde; item 
   let t = anda(propoe(trabalho(), combina("entra", "sai", "lista", "exporta")), ev.critica("A1"), { tipo: "respostas", respostas: [{ id: "A1", decisao: "aceito", motivo: "menos" }] });
   t = propoe(t, combina("entra", "sai", "lista"));
   assert.equal(t.etapa, "aprovar");
-  assert.deepEqual([t.plano?.contrato.versao, t.plano?.contrato.fora], [1, []]);
+  assert.deepEqual([t.plano?.contrato.versao, t.plano?.versao, t.plano?.contrato.fora], [2, 2, []]);
 
   t = anda(t, { tipo: "pedir-mudanca" });
   assert.match(instrucaoDaEtapa(t), /C1 entra; C2 sai; C3 lista/);
   t = JSON.parse(JSON.stringify(t)) as TrabalhoSalvo;
   t = propoe(t, combina("lista", "entra", "busca"));
   assert.deepEqual(itens(t), ["C3 lista", "C1 entra", "C4 busca"], "o id acompanha o item");
-  assert.equal(t.plano?.contrato.versao, 2);
+  assert.deepEqual([t.plano?.contrato.versao, t.plano?.versao], [3, 3]);
   assert.match(t.plano!.contrato.fora.join(), /sai/);
   // passa pelo crítico de novo: a versão seguinte ainda responde ao cartão que ele viu, não ao rascunho
   t = propoe(anda(t, ev.critica("A1"), { tipo: "respostas", respostas: [{ id: "A1", decisao: "aceito", motivo: "ok" }] }), combina("lista", "entra", "filtra"));

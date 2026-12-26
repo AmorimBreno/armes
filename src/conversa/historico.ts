@@ -93,6 +93,9 @@ export const precisaResumir = (msgs: Message[], limiteTokens = LIMITE_RESUMO_TOK
 /** Começo e fim de um texto longo: numa saída de ferramenta, o que interessa costuma estar numa das pontas. */
 const pontas = (s: string, n: number) => (s.length > n ? `${s.slice(0, n * 0.6)}\n[... ${s.length - n} caracteres fora ...]\n${s.slice(-n * 0.4)}` : s);
 
+/** O que foi combinado com o usuário não pode sair cortado do resumo: é por ele que o trabalho é cobrado. */
+const COMBINAM = new Set(["propor_plano", "contrato"]);
+
 /** A conversa como texto corrido. Sem ferramentas no pedido, há provedor que recusa um histórico com chamadas de ferramenta dentro. */
 function transcrever(msgs: Message[]): string {
   const linhas: string[] = [];
@@ -101,7 +104,7 @@ function transcrever(msgs: Message[]): string {
     if (m.role !== "assistant") { linhas.push(`[usuário] ${semEstado(textOfMsg(m))}`); continue; }
     const texto = textOfMsg(m).trim();
     if (texto) linhas.push(`[você] ${texto}`);
-    for (const c of m.content) if (c.type === "toolCall") linhas.push(`[você chamou ${c.name}] ${pontas(JSON.stringify(c.arguments), 1500)}`);
+    for (const c of m.content) if (c.type === "toolCall") linhas.push(`[você chamou ${c.name}] ${pontas(JSON.stringify(c.arguments), COMBINAM.has(c.name) ? 12_000 : 1500)}`);
   }
   return linhas.join("\n\n");
 }

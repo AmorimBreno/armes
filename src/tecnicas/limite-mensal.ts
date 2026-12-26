@@ -15,6 +15,8 @@ export interface OpcoesLimiteMensal {
   /** função, e não valor: a chave chega depois que o núcleo sobe e pode sair com o app aberto */
   simulado(): boolean;
   agora?(): number;
+  /** o que custa o menor passo de um trabalho, no modelo do Chefe: com menos que isto o mês já acabou. Ausente = zero */
+  passo?(): number;
   /** gasto real de antes de esta conta existir, desde o primeiro instante do mês; só é pedido uma vez na vida do banco */
   semente?(desde: number): { usd: number; agente: string }[];
 }
@@ -88,10 +90,10 @@ export class LimiteMensal implements ContaDoMes {
       limiteUsd,
       gastoUsd,
       reservadoUsd,
-      restanteUsd: Math.max(0, limiteUsd - gastoUsd - reservadoUsd),
+      restanteUsd: Math.max(0, limiteUsd - gastoUsd),
       reiniciaEm: new Date(d.getFullYear(), d.getMonth() + 1, 1).toISOString(),
       aviso80: gastoUsd >= limiteUsd * 0.8 - FOLGA,
-      atingido: gastoUsd >= limiteUsd - FOLGA,
+      atingido: gastoUsd >= limiteUsd - FOLGA || gastoUsd + positivo(this.o.passo?.() ?? 0) > limiteUsd + FOLGA,
       simulado,
     };
   }
@@ -99,14 +101,14 @@ export class LimiteMensal implements ContaDoMes {
   motivoParaNaoComecar(): string | undefined {
     const u = this.uso();
     if (u.atingido) return semSaldo(new Date(u.reiniciaEm).toLocaleDateString("pt-BR", { day: "numeric", month: "long" }));
-    return u.restanteUsd <= FOLGA ? TUDO_RESERVADO : undefined;
+    return u.restanteUsd - u.reservadoUsd <= FOLGA ? TUDO_RESERVADO : undefined;
   }
 
   /** `simulado`: a conta de quem vai gastar, quando ele já sabe (`Llm`); ausente = o modo de agora, até o primeiro gasto. */
   reservar(o: { usd: number; agente: string; projeto?: string; simulado?: boolean }): ResultadoReserva {
     const usd = Number.isNaN(o.usd) ? Infinity : Math.max(0, o.usd);
     const r: Reserva = { usd, gasto: 0, simulado: o.simulado };
-    if (!this.cabe(r, usd)) return { ok: false, motivo: this.motivoParaNaoComecar() ?? NAO_CABE };
+    if (!this.cabe(r, usd)) return { ok: false, motivo: this.motivoParaNaoComecar() ?? (this.gasto(r.simulado ?? this.o.simulado()) + usd <= this.limite() + FOLGA ? TUDO_RESERVADO : NAO_CABE) };
     const id = `mes-${randomUUID()}`;
     this.reservas.set(id, r);
     return { ok: true, id };

@@ -17,12 +17,13 @@ export interface UsoDoMes {
   limiteUsd: number;
   gastoUsd: number;
   reservadoUsd: number;
-  /** nunca negativo */
+  /** limite menos gasto, nunca negativo; o que está reservado ainda não foi gasto, e conta aqui */
   restanteUsd: number;
   /** ISO, primeiro instante local do mês seguinte */
   reiniciaEm: string;
   /** já passou de 80% */
   aviso80: boolean;
+  /** o que resta não cobre mais um passo do Chefe: nada novo começa */
   atingido: boolean;
   /** modo demo: conta à parte, nunca se mistura com dinheiro real */
   simulado: boolean;

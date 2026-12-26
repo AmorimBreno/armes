@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { emDolares } from "../core/dinheiro.js";
 import { lerNivel, TABELA_NIVEIS } from "./niveis.js";
 import type { BotaoTrabalho, ContextoSalvo, LimiteBatido, MsgCtx, Nivel, RegrasDoNivel, RepositorioTrabalhos, TrabalhoSalvo } from "./tipos.js";
 
@@ -142,6 +143,7 @@ export function paraSalvar(ctx: MsgCtx): ContextoSalvo {
     ...(testesDeAntes ? { testesDeAntes } : {}),
     dominios: [...(ctx.dominios ?? [])],
     ...(ctx.faltouDelegacao ? { faltouDelegacao: true } : {}),
+    ...(ctx.negados?.size ? { negados: [...ctx.negados] } : {}),
     avisos: [...(ctx.avisos ?? [])],
   };
 }
@@ -171,6 +173,7 @@ export function doSalvo(c: ContextoSalvo, o: { id: string; raiz: string; trabalh
     chamadosComArroba: new Map(c.chamadosComArroba),
     dominios: new Set(c.dominios),
     ...(c.faltouDelegacao ? { faltouDelegacao: true } : {}),
+    ...(c.negados?.length ? { negados: new Set(c.negados) } : {}),
     avisos: [...c.avisos],
   };
 }
@@ -243,6 +246,15 @@ export const limiteBatido = (t: TrabalhoSalvo, regras: RegrasDoNivel): LimiteBat
 
 // ---------------------------------------------------------------- ações
 
+/** O que se sabe do gasto da próxima rodada é o que as de antes gastaram: nenhum número aqui é previsão. */
+function explicarContinuar(t: TrabalhoSalvo, limite: LimiteBatido): string {
+  const r = TABELA_NIVEIS[t.nivel];
+  const gasto = t.contadores.custoUsd > 0 ? ` Até aqui o trabalho gastou ${emDolares(t.contadores.custoUsd)}.` : "";
+  return `${limite === "correcoes" ? "Tenta consertar de novo" : `Mais uma rodada, de até ${r.minutos} minutos`}, no mesmo nível e com gasto novo.${gasto}`;
+}
+const explicarSubir = (n: Nivel) => `Quem faz: ${TABELA_NIVEIS[n].quemFaz}.${TABELA_NIVEIS[n].plano ? " Antes, você aprova um plano." : ""} Costuma gastar mais.`;
+const ENTREGAR = { acao: "entregar", rotulo: "Entregar como está", explica: "Fecha o trabalho assim, sem gastar mais. O recibo guarda o que ficou em aberto." } satisfies BotaoTrabalho;
+
 /**
  * O que o usuário pode fazer com o trabalho agora (seções 4.3 e 5.2): vira os botões da mensagem, as opções do cartão
  * `limite` e a recusa de `agir`. No limite, chame com `t.limite` e o recibo já postos: é por eles que se sabe se vale
@@ -270,18 +282,24 @@ export function acoesPossiveis(t: TrabalhoSalvo, o: { nivelAcima?: Nivel; areaSe
       const falhou = limite === "correcoes" || !!t.recibo?.itens.some((i) => i.situacao === "não concluído");
       const subir = o.nivelAcima && (falhou || limite === "delegacoes" || faltouDelegacao(t, TABELA_NIVEIS[t.nivel]));
       return [
-        continuar,
-        ...(subir ? [{ acao: "subir-nivel", rotulo: `Continuar no ${TABELA_NIVEIS[o.nivelAcima!].nome}`, precisaDeSaldo: true } satisfies BotaoTrabalho] : []),
-        { acao: "entregar", rotulo: "Entregar como está" },
-        parar,
+        { ...continuar, explica: explicarContinuar(t, limite) },
+        ...(subir ? [{ acao: "subir-nivel", rotulo: `Continuar no ${TABELA_NIVEIS[o.nivelAcima!].nome}`, precisaDeSaldo: true, explica: explicarSubir(o.nivelAcima!) } satisfies BotaoTrabalho] : []),
+        ENTREGAR,
+        { ...parar, explica: "Deixa parado, sem gastar mais. Dá para continuar depois." },
       ];
     }
     case "parado":
       return [continuar, ...mudar(true)];
     case "concluido":
     case "nao_concluido": {
+      // no Máximo sem plano aprovado não há o que consertar
+      const aberto = t.estado === "nao_concluido" && !t.entregue && (t.nivel !== "maximo" || !!t.plano?.aprovacao) && !!t.recibo?.itens.some((i) => i.situacao === "não concluído");
       const revisar = o.areaSensivel && (t.nivel === "baixo" || t.nivel === "medio") && !t.ctx.houveRevisao;
-      return [...(revisar ? [{ acao: "revisar-diff", rotulo: "Revisar este diff", precisaDeSaldo: true } satisfies BotaoTrabalho] : []), ...mudar(true)];
+      return [
+        ...(aberto ? [{ ...continuar, rotulo: "Consertar", explica: "O Chefe volta para resolver o que ficou em aberto, com gasto novo." }, ENTREGAR] : []),
+        ...(revisar ? [{ acao: "revisar-diff", rotulo: "Revisar este diff", precisaDeSaldo: true } satisfies BotaoTrabalho] : []),
+        ...mudar(true),
+      ];
     }
   }
 }

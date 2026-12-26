@@ -336,7 +336,7 @@ test("recibo: limite, parada, pedido de simplificar e pasta mexida saem com o mo
   const ajuda = recibo(trabalho({ limite: "delegacoes" }));
   assert.equal(ajuda.estado, "concluido");
   assert.match(textoDoRecibo(ajuda), /^\*\*Pronto\.\*\* Acabaram os pedidos de ajuda/);
-  assert.deepEqual([recibo(trabalho({ estado: "parado" })).motivo, recibo(trabalho({ estado: "parado", motivo: "o app fechou no meio" })).motivo], ["Você pediu para parar.", "O app fechou no meio."]);
+  assert.deepEqual([recibo(trabalho({ estado: "parado" })).motivo, recibo(trabalho({ estado: "parado", motivo: "o app fechou no meio" })).motivo], [undefined, "O app fechou no meio."]);
   assert.match(textoDoRecibo(recibo(trabalho({ simplificar: true }))), /Terminado mais simples, a seu pedido/);
   assert.ok(item(recibo(trabalho(), { pastaPodeTerMudado: true }), /app estava fechado/));
   assert.ok(item(recibo(trabalho({ ctx: { ficouSemRevisao: true } })), /antes da pausa/));

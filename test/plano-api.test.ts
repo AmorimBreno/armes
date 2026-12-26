@@ -177,3 +177,24 @@ test("fluxo de verdade: o Máximo propõe, o cartão chega ao chat, pedir mudan�
   assert.deepEqual([r.body.estado, r.body.andamento?.prontas?.length], ["concluido", 2], JSON.stringify(r.body.recibo));
   assert.equal((await s.responder(id, "Aprovar", { marcados: [] })).status, 409);
 });
+
+test("pela porta: o que se escreve com o plano aberto muda o plano, e o painel mostra o pedido da pessoa e o estado do trabalho", async (t) => {
+  const s = await servidor(t);
+  const pronto = async () => {
+    for (const t0 = Date.now(); s.conv.estaOcupada; await new Promise((ok) => setTimeout(ok, 20))) if (Date.now() - t0 > 60_000) assert.fail("a conversa não terminou");
+  };
+  const diz = async (text: string, o: object = {}) => (await s.call("POST", `/api/projects/${s.pid}/messages`, { text, ...o })).status;
+  assert.equal(await diz("crie a soma", { nivel: "maximo" }), 202);
+  await pronto();
+  const { id } = s.repo.listar(s.pid)[0].cartao!;
+  await diz("quero em centavos");
+  await pronto();
+  const ask = s.cartao(id);
+  assert.deepEqual([ask.picked, ask.texto, typeof ask.respondidaEm], ["Pedir mudança", "quero em centavos", "number"]);
+  const v = (await s.call("GET", `/api/projects/${s.pid}`)).body;
+  const dela = v.messages.filter((m: any) => m.from === "me");
+  assert.deepEqual(dela.map((m: any) => [m.t, m.entendida]), [["crie a soma", undefined], ["quero em centavos", "plano"]]);
+  assert.equal(s.repo.listar(s.pid).length, 1, "nenhum trabalho novo");
+  const raizes = (await s.call("GET", `/api/projects/${s.pid}/delegacoes`)).body.arvore;
+  assert.deepEqual(raizes.map((r: any) => [r.titulo, r.trabalho, r.continuou]).sort(), [["crie a soma", undefined, true], ["crie a soma", "esperando_plano", undefined]].sort());
+});

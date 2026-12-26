@@ -299,7 +299,9 @@ test("entregar e parar não chamam modelo; ação que não cabe diz por quê", a
   await c.escolher("Entregar como está");
   assert.equal(c.m.chamadas, antes);
   assert.equal(c.t().estado, "nao_concluido", "ficou teste falhando");
-  assert.equal(c.mensagens.at(-1)!.recibo!.estado, "nao_concluido");
+  assert.equal(c.t().recibo!.estado, "nao_concluido");
+  assert.match(c.mensagens.at(-1)!.t, /^Entregue como está\. O recibo acima diz/);
+  assert.equal(c.mensagens.at(-1)!.recibo, undefined, "ele já está na mensagem de cima");
   assert.equal(c.t().cartao, undefined);
   for (const a of ["continuar", "entregar", "parar", "revisar-diff", "mudar-contrato"] as const) assert.match((c.conv.agir(c.t().id, a) as { motivo: string }).motivo, /já terminou/);
   assert.match((c.conv.agir("t-nada", "continuar") as { motivo: string }).motivo, /não existe/);
@@ -420,8 +422,9 @@ test("mês sem saldo: mensagem nova não começa, a resposta de uma pergunta gua
   const c = chat({ mes, roteiro: (_a, _x, n) => (n === 1 ? turno(PERGUNTA) : turno("Certo.")) });
   await c.falar("faça o x");
   mes.registrar({ usd: 2, agente: "outro", modelo: "m" });
-  await c.falar("e o y");
-  assert.match(c.mensagens.at(-1)!.t, /^Não comecei: O limite do mês acabou/);
+  c.conv.enviar("e o y", { ultracode: true });
+  await c.fim();
+  assert.match(c.mensagens.at(-1)!.t, /^Não comecei “e o y”: O limite do mês acabou/);
   assert.equal(c.trabalhos().length, 1, "nenhum trabalho novo");
   await c.escolher("B");
   assert.equal(c.m.chamadas, 1);
@@ -457,7 +460,7 @@ test("modelo do Chefe: vai com o esforço nos cinco níveis; sem modelo, não co
   const sem = chat({ modelo: () => ({ papel: "chefe", motivo: "escolha o modelo do Chefe em Configurações" }), roteiro: () => turno("Oi.") });
   await sem.falar("oi");
   assert.equal(sem.m.chamadas, 0);
-  assert.match(sem.textos(), /Não comecei: escolha o modelo do Chefe/);
+  assert.match(sem.textos(), /Não comecei “oi”: escolha o modelo do Chefe/);
 });
 
 // ---------------------------------------------------------------- app fechado
@@ -559,7 +562,8 @@ test("Parar solta tudo: no meio da ferramenta, com um cartão de permissão aber
   const c = chat({ mes, modo: "default", roteiro: (_a, _x, n) => (n === 1 ? turno(PERGUNTA) : turno([fauxToolCall("bash", { command: "npm run gerar" })])) });
   await c.falar("faça o x");
   const espera = c.t().id;
-  c.conv.enviar("faça o y");
+  // com a pergunta aberta, só a caixa de muitos itens faz do texto um pedido novo
+  c.conv.enviar("faça o y", { ultracode: true });
   await ate(() => c.cartoes("permission").length, "cartão de permissão");
   c.conv.enviar("na fila");
   assert.ok(mes.uso().reservadoUsd > 0);
@@ -609,7 +613,7 @@ test("configuração que lança ao começar vira “Não comecei”, e a convers
     return especialistas();
   };
   await c.falar("oi");
-  assert.match(c.textos(), /Não comecei: pasta ilegível/);
+  assert.match(c.textos(), /Não comecei “oi”: pasta ilegível/);
   assert.equal(c.host.mes!.uso().reservadoUsd, 0);
   quebrado = false;
   await c.falar("oi");
@@ -827,7 +831,8 @@ test("Parar com outro trabalho esperando, ou na fila: cada um fica com o botão 
   const c = chat({ nivel: () => "baixo", roteiro: async (a, x, n) => (n === 1 ? turno(PERGUNTA) : n <= 31 ? semFim(a, x, n) : n === 32 ? (await presa, turno("Outra.")) : turno("Fiz.")) });
   await c.falar("primeiro");
   const espera = c.t().id;
-  await c.falar("segundo");
+  c.conv.enviar("segundo", { ultracode: true });
+  await c.fim();
   const naFila = c.trabalhos().find((t) => t.id !== espera)!.id;
   c.conv.enviar("terceiro");
   await ate(() => c.m.chamadas === 32, "terceiro rodando");
@@ -851,7 +856,7 @@ test("parar um trabalho cuja resposta está na fila tira a resposta da fila, tam
   const c = chat({ roteiro: async (_a, _x, n) => (n === 1 ? turno(PERGUNTA) : (await presa, turno("Outra."))) });
   await c.falar("primeiro");
   const { id } = c.t();
-  c.conv.enviar("segundo");
+  c.conv.enviar("segundo", { ultracode: true });
   await ate(() => c.m.chamadas === 2, "segundo rodando");
   c.conv.responder(c.cartoes()[0].ask!.id, ["B"], "");
   assert.equal(c.mensagens.at(-1)!.queued, true);

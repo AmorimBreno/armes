@@ -3,14 +3,14 @@ import { join } from "node:path";
 import type { AuditLog } from "../agent/permissions.js";
 import type { Ajustes } from "../ajustes/index.js";
 import { OPCOES_MCP } from "../conversa/cartoes.js";
-import { Conversa, ESFORCOS, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
+import { Conversa, ESFORCOS, pedidoDaPessoa, type EscolhaModelo, type Esforco } from "../conversa/conversa.js";
 import { carregarEspecialistas, grupoPadrao } from "../conversa/especialistas.js";
 import { lerPagina } from "../conversa/ferramentas/web.js";
 import { AprovacoesMcp, carregarCatalogoMcp, McpProjeto, type ServidorDoCatalogo } from "../conversa/mcp.js";
 import { lerNivel, NIVEIS_PRONTOS, FALTA_NO_NIVEL, nivelAcima, niveisParaTela, TABELA_NIVEIS } from "../conversa/niveis.js";
 import { hostDoProjeto } from "../conversa/projeto.js";
 import type { RegistroConversa } from "../conversa/registro.js";
-import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type CapacidadesWeb, type CartaoMcp, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
+import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type CapacidadesWeb, type CartaoMcp, type EstadoTrabalho, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
 import { acoesPossiveis } from "../conversa/trabalho.js";
 import { limitesDoChat } from "../core/config.js";
 import type { ContaDoMes } from "../core/conta-mes.js";
@@ -267,7 +267,7 @@ export class ConversasDoProjeto {
           const antes = this.p.projects.getMessage(pid, m.id);
           const { limite, plano, mcp, ultracode } = m.ask ?? {};
           const ask: Ask | undefined = m.ask
-            ? { q: m.ask.q, opts: m.ask.opts, picked: null, kind: m.ask.kind, ref: m.ask.id, pending: true, ...(m.ask.livre ? { livre: true } : {}), ...(m.ask.recomendada ? { recomendada: m.ask.recomendada } : {}), ...(m.quem ? { quem: m.quem.nome } : {}), ...(limite ? { limite } : {}), ...(plano ? { plano } : {}), ...(mcp ? { mcp } : {}), ...(ultracode ? { ultracode } : {}) }
+            ? { q: m.ask.q, opts: m.ask.opts, picked: null, kind: m.ask.kind, ref: m.ask.id, pending: true, ...(m.ask.livre ? { livre: true } : {}), ...(m.ask.recomendada ? { recomendada: m.ask.recomendada } : {}), ...(m.quem ? { quem: m.quem.nome } : {}), ...(limite ? { limite } : {}), ...(plano ? { plano } : {}), ...(mcp ? { mcp } : {}), ...(ultracode ? { ultracode } : {}), ...(m.ask.explica ? { explica: m.ask.explica } : {}), ...(m.ask.prazoMin ? { prazoMin: m.ask.prazoMin } : {}) }
             : antes?.ask;
           this.p.salvarMensagem(pid, {
             id: m.id,
@@ -278,6 +278,7 @@ export class ConversasDoProjeto {
             ...(m.system ? { system: true } : {}),
             ...(m.queued ? { queued: true } : {}),
             ...(m.discarded ? { discarded: true } : {}),
+            ...(m.entendida ? { entendida: m.entendida } : {}),
             ...(m.anexos?.length ? { anexos: m.anexos } : {}),
             ...(m.nivel ? { nivel: m.nivel } : {}),
             ...(m.soNesta ? { soNesta: true } : {}),
@@ -482,9 +483,10 @@ export class ConversasDoProjeto {
           : e.exige.includes("web_buscar") && semBusca
             ? "Precisa da chave da OpenRouter para buscar na web."
             : undefined;
+    const segundo = this.p.ajustes?.segundoRevisor();
     return {
       nivel: lerNivel(r.nivel ?? r.verificacao),
-      niveis: niveisParaTela(),
+      niveis: niveisParaTela(segundo ? { segundoRevisor: segundo.ligado && !segundo.falta } : {}),
       especialistas: lista
         .filter((e) => !e.tipos || e.tipos.includes(r.kind))
         .map((e) => {
@@ -604,13 +606,25 @@ export class ConversasDoProjeto {
     const n = typeof limite === "string" ? Number(limite) : typeof limite === "number" ? limite : 200;
     return {
       modo: r.modo ?? "bancadas",
-      arvore: this.p.registro.arvore(pid, Number.isFinite(n) && n > 0 ? Math.min(1000, n) : 200),
+      arvore: this.comTrabalho(pid, this.p.registro.arvore(pid, Number.isFinite(n) && n > 0 ? Math.min(1000, n) : 200)),
       // tamanho do histórico do principal (o que vai em toda mensagem nova): a medição vê se delegar alivia o contexto
       historicoChars: JSON.stringify(this.p.registro.historico(pid)).length,
       // nome e papel de cada especialista, para a tela (o registro guarda só o id)
       agentes: conv?.nomesDosEspecialistas() ?? {},
       ...(conv ? { estado: conv.estado() } : {}),
     };
+  }
+
+  /**
+   * Em cada raiz, o pedido da pessoa e em que pé está o trabalho dele: a volta por um botão começa com um texto do app. Só a última
+   * execução de cada trabalho diz o estado; as de antes dizem que ele continuou. Medição não tem trabalho.
+   */
+  private comTrabalho<T extends { mensagem: string }>(pid: string, raizes: T[]): (T & { titulo?: string; trabalho?: EstadoTrabalho; continuou?: true })[] {
+    const de = new Map(this.p.trabalhos.listar(pid, 200).flatMap((t) => t.mensagens.map((m) => [m, t] as const)));
+    return raizes.map((r) => {
+      const t = de.get(r.mensagem);
+      return t ? { ...r, titulo: pedidoDaPessoa(t), ...(t.mensagens.at(-1) === r.mensagem ? { trabalho: t.estado } : { continuou: true as const }) } : r;
+    });
   }
 
   /** Medição de um especialista sozinho (bench/conversa): só em projetos no modo conversa. */

@@ -62,6 +62,8 @@ export const ehLocal = (url: string) => URL.canParse(url) && /^(localhost|127\.0
 
 const arquivosDoDiff = (patch: string) => [...new Set([...patch.matchAll(/^diff --git a\/.+? b\/(.+)$/gm)].map((m) => m[1]))];
 
+const algunsArquivos = (l: readonly string[]) => `${l.slice(0, 10).join(", ")}${l.length > 10 ? ` e mais ${l.length - 10}` : ""}`;
+
 // ---------------------------------------------------------------- filas
 
 /** Espera por uma vez, em ordem de chegada: quem ainda não cabe não é passado para trás por quem chegou depois dele. */
@@ -120,7 +122,7 @@ function comOTextoDele(d: TurnDriver, sistema: (modelo: string) => string): Turn
 }
 
 interface Escritor { id: string; nome: string; areas: readonly string[] }
-/** Quem só lê e rodou um comando que pode ter gravado. `sozinho` cai quando outro pode ter mexido na pasta no mesmo tempo. */
+/** Quem só lê e rodou um comando que pode ter gravado, ou quem grava. `sozinho` cai quando outro pode ter mexido na pasta no mesmo tempo. */
 interface Vigia { foto?: string; sozinho: boolean }
 
 const CHEFE = "chefe";
@@ -221,6 +223,8 @@ export class Delegacao {
         const agora = impedido();
         if (agora) return agora;
         const mudancas = this.mudancasDeLeitor;
+        // chamado antes de alguém gravar, ele leu o projeto, e não a mudança. Olha enquanto ele começa, para não atrasá-lo
+        const haviaMudanca = esp.id === "revisor-codigo" ? this.haMudanca(ctx) : undefined;
         const r = await this.rodarEspecialista(id, esp, pedido, areas, ctx, sig, o);
         if (!r.id) desfazer();
         ctx.custoEspecialistas += r.custoUsd;
@@ -229,7 +233,7 @@ export class Delegacao {
           ctx.revisado = false;
         }
         // parado antes do primeiro turno, ele não olhou nada
-        if (esp.id === "revisor-codigo" && r.estado !== "falhou" && r.turnos > 0) {
+        if (r.estado !== "falhou" && r.turnos > 0 && (await haviaMudanca)) {
           // o que um comando dele mudou na pasta ele não revisou
           ctx.revisado = this.mudancasDeLeitor === mudancas;
           ctx.houveRevisao = true;
@@ -244,6 +248,13 @@ export class Delegacao {
     } finally {
       if (areas.length) this.soltar(id);
     }
+  }
+
+  /** Este trabalho já mudou a pasta? Sem a foto, vale o que se sabe dele. */
+  private async haMudanca(ctx: MsgCtx): Promise<boolean> {
+    const foto = ctx.trabalho?.foto;
+    const patch = foto ? await this.h.diff(foto).catch(() => undefined) : undefined;
+    return patch === undefined ? ctx.escreveu : !!patch.trim();
   }
 
   /** Os modelos do arquivo dele, como o motorista os resolve hoje. Sem o especialista ou sem a chave, vazio. */
@@ -364,6 +375,8 @@ export class Delegacao {
     let snapshot: string | undefined;
     /** quem grava rodou um comando que pode ter mudado a pasta por fora de write_file e edit_file */
     let podeTerGravado = false;
+    /** ou uma ferramenta de fora, que também não passa pelas áreas dele */
+    let usouMcp = false;
     let semReserva = false;
     let feito = nadaFeito();
     const arquivos = new Set<string>();
@@ -379,6 +392,14 @@ export class Delegacao {
       if (patch === undefined ? !podeTerGravado : !patch.trim()) return;
       ctx.escreveu = true;
       ctx.revisado = false;
+    };
+    /** O que mudou fora das áreas dele enquanto só ele gravava: `write_file` não deixa, mas um comando sim. */
+    const mudouFora = (patch: string | undefined): string[] => {
+      if (!grava || !vigia?.sozinho || !(podeTerGravado || usouMcp) || !patch) return [];
+      const dele = new Set(arquivosDoDiff(diffNasAreas(patch, areas)));
+      const fora = arquivosDoDiff(patch).filter((a) => !dele.has(a));
+      if (fora.length) this.h.registro.disparo(id, `mudou fora das áreas dele: ${algunsArquivos(fora)}`);
+      return fora;
     };
     const semSaldo = (motivo: string): ResultadoDelegacao => {
       this.h.registro.disparo(ctx.raiz, `limite do mês: ${esp.id} não começou`);
@@ -429,6 +450,10 @@ export class Delegacao {
       this.n.equipe.ativos.set(id, eu);
       this.n.equipe.emitirEquipe();
       this.h.registro.abrir({ id, projeto: this.h.projeto, mensagem: ctx.id, pai: ctx.raiz, agente: esp.id, pedido, modelo: driver.model, inicio: Date.now(), ...(ctx.regras ? { nivel: ctx.regras.id } : {}), ...(esforco ? { esforco } : {}) });
+      if (grava) {
+        vigia = { sozinho: this.escritores.size === 1 && !this.vigias.size };
+        this.vigias.add(vigia);
+      }
       snapshot = grava ? await this.n.foto(() => this.h.snapshot(`antes: ${esp.nome}`)) : undefined;
       if (snapshot) this.h.registro.disparo(id, `snapshot antes: ${snapshot}`);
       const ws = this.n.workspace(signal, { nome: esp.nome, papel: esp.papel }, { rede: "perguntar", ...(grava ? { writePaths: areas } : {}) });
@@ -457,8 +482,8 @@ export class Delegacao {
             tool: o.encerrarCom,
             run: async (a) => {
               relato = a;
-              // só o que serve a qualquer relato; o conteúdo, quem chamou valida
-              entrega = { ...lerEntrega({ estado: a.estado ?? "ok", nao_conferido: a.nao_conferido }), resumo: `Encerrou com ${o.encerrarCom!.name}.` };
+              // só o que serve a qualquer relato; o conteúdo, quem chamou valida. A pessoa lê este resumo no painel Agentes
+              entrega = { ...lerEntrega({ estado: a.estado ?? "ok", nao_conferido: a.nao_conferido }), resumo: "Terminou e entregou o que achou." };
               return encerrar();
             },
           }
@@ -520,7 +545,7 @@ export class Delegacao {
           exec: async (c, sig) => {
             const a = (c.arguments ?? {}) as { path?: unknown; command?: unknown };
             if (o.soLeitura && (c.name === "write_file" || c.name === "edit_file" || c.name.startsWith("mcp__") || (c.name === "bash" && !bashSoLe(String(a.command ?? ""))))) {
-              this.h.registro.disparo(id, `só leitura: ${c.name} recusado`);
+              this.h.registro.disparo(id, `só leitura: ${c.name === "bash" ? "comando que pode gravar recusado" : "gravação recusada"}`);
               return "erro: neste trabalho você só lê. Siga com o que dá para ler, e diga em nao_conferido o que faltou.";
             }
             if (c.name === "bash" && !bashSoLe(String(a.command ?? ""))) {
@@ -531,6 +556,7 @@ export class Delegacao {
               if (grava) podeTerGravado = true;
               else vigia ??= await this.vigiar(esp);
             }
+            if (c.name.startsWith("mcp__")) usouMcp = true;
             const vistas = feito.capturas.length;
             const out = await conjunto.exec(c, sig);
             if (c.name === "write_file" || c.name === "edit_file" || c.name.startsWith("mcp__") || (grava && c.name === "bash" && !bashSoLe(String(a.command ?? "")))) this.telas = [];
@@ -586,7 +612,7 @@ export class Delegacao {
           ? semEntregar("parcial", "Parado pelo usuário antes de entregar.")
           : parouNoTeto
             ? semEntregar("parcial", r.text.trim() || "Parou no teto antes de entregar.", [`parou no teto: ${parouNoTeto}`])
-            : semEntregar("falhou", `Encerrou sem chamar ${entregar.tool.name}. Última resposta: ${clip(r.text.trim() || "(vazia)", 600)}`));
+            : semEntregar("falhou", `Parou sem entregar. Última resposta: ${clip(r.text.trim() || "(vazia)", 600)}`));
       // ele entregou, mas o laço ainda pedia uma conferência quando parou: ninguém viu como ficou
       if (r.status !== "done" && final.estado === "ok") final = { ...final, estado: "parcial", pendente: [...final.pendente, parouNoTeto ? `parou no teto: ${parouNoTeto}` : "parado pelo usuário antes da última conferência"] };
       const patch = r.status === "aborted" ? undefined : await patchDele();
@@ -594,7 +620,8 @@ export class Delegacao {
       // portão ainda aberto depois das devoluções (ou de uma parada no teto): a entrega não vale como "ok"
       const aberto = portao(patch);
       if (aberto) final = { ...final, estado: final.estado === "ok" ? "parcial" : final.estado, pendente: [...final.pendente, aberto] };
-      const mexeu = vigia ? await this.oQueOLeitorMudou(esp, vigia, ctx) : undefined;
+      const fora = mudouFora(patch);
+      const mexeu = vigia && !grava ? await this.oQueOLeitorMudou(esp, vigia, ctx) : undefined;
       if (mexeu) {
         this.h.registro.disparo(id, mexeu);
         final = { ...final, pendente: [...final.pendente, mexeu] };
@@ -607,7 +634,7 @@ export class Delegacao {
       const parou = r.status === "aborted" ? "usuario" : r.stopReason === "maxTurns" ? "turnos" : r.stopReason === PAROU_TEMPO ? "tempo" : r.stopReason === PAROU_MES ? "mes" : undefined;
       return {
         ...medido(),
-        texto: textoDaEntrega({ agente: esp.nome, entrega: final, conferidas: conf, arquivos: [...arquivos], custoUsd: custo, turnos, ...(parouNoTeto ? { parouNoTeto } : {}), ...(trocouPara ? { reserva: trocouPara } : {}) }),
+        texto: textoDaEntrega({ agente: esp.nome, entrega: final, conferidas: conf, arquivos: [...arquivos], ...(fora.length ? { fora: algunsArquivos(fora) } : {}), custoUsd: custo, turnos, ...(parouNoTeto ? { parouNoTeto } : {}), ...(trocouPara ? { reserva: trocouPara } : {}) }),
         estado: final.estado,
         ...(relato ? { relato } : {}),
         ...(parou ? { parou } : {}),
@@ -617,13 +644,15 @@ export class Delegacao {
       if (ativo) ativo.estado = "error";
       const msg = e instanceof Error ? e.message : String(e);
       // falhou, mas o que ele já tinha gravado continua na pasta
-      anotarMudancas(signal.aborted ? undefined : await patchDele().catch(() => undefined));
-      const mexeu = vigia ? await this.oQueOLeitorMudou(esp, vigia, ctx).catch(() => undefined) : undefined;
+      const patch = signal.aborted ? undefined : await patchDele().catch(() => undefined);
+      anotarMudancas(patch);
+      const fora = mudouFora(patch);
+      const mexeu = vigia && !grava ? await this.oQueOLeitorMudou(esp, vigia, ctx).catch(() => undefined) : undefined;
       if (mexeu) this.h.registro.disparo(id, mexeu);
       this.h.registro.fechar(id, { estado: signal.aborted ? "parado" : "falhou", entrega: { erro: msg, ...(arquivos.size ? { arquivos: [...arquivos] } : {}) } });
       if (signal.aborted) return { ...medido(), texto: `Entrega de ${esp.nome}: parcial (parado pelo usuário).`, estado: "parcial", parou: "usuario" };
       const falha = this.falhaDeEspecialista(id, esp, msg, o);
-      const ficou = mexeu ?? (arquivos.size ? `Antes de falhar ele mudou: ${[...arquivos].join(", ")}. Confira como ficou.` : "");
+      const ficou = mexeu ?? [arquivos.size ? `Antes de falhar ele mudou: ${[...arquivos].join(", ")}. Confira como ficou.` : "", fora.length ? `Mudou também, fora das áreas dele: ${algunsArquivos(fora)}.` : ""].filter(Boolean).join(" ");
       return { ...falha, ...medido(), texto: [falha.texto, ficou].filter(Boolean).join(" "), ...(semReserva ? { semReserva } : {}) };
     } finally {
       sigPai?.removeEventListener("abort", onPai);
@@ -660,7 +689,7 @@ export class Delegacao {
     this.telas = [];
     if (!patch || !v.sozinho) return undefined;
     const mudados = arquivosDoDiff(patch);
-    return `${esp.nome} só lê, mas um comando dele mudou a pasta: ${mudados.slice(0, 10).join(", ")}${mudados.length > 10 ? ` e mais ${mudados.length - 10}` : ""}. Confira se isso devia ficar.`;
+    return `${esp.nome} só lê, mas um comando dele mudou a pasta: ${algunsArquivos(mudados)}. Confira se isso devia ficar.`;
   }
 
   private falhaDeEspecialista(id: string, esp: Especialista, erro: string, o: OpcoesDoApp): ResultadoDelegacao {

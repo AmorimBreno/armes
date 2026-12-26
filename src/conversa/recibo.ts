@@ -30,9 +30,13 @@ export interface EntradaDoRecibo {
   testes?: ResultadoDeTeste[];
   /** `vista`: houve captura depois da última gravação. `motivo`: por que não houve */
   tela?: { vista: boolean; motivo?: string };
+  /** gravados neste trabalho e invisíveis no diff, porque o projeto manda ignorar */
+  foraDoDiff?: string[];
   /** o app fechou no meio e a foto original continuou valendo (seção 2.7) */
   pastaPodeTerMudado?: boolean;
   simulado?: boolean;
+  /** o gasto do mês agora: com saldo, quem parou o trabalho foi o que outros já têm guardado */
+  mes?: { atingido?: boolean };
 }
 
 // ---------------------------------------------------------------- frases
@@ -124,11 +128,28 @@ function itensDosTestes(e: EntradaDoRecibo, soTexto: boolean): ItemRecibo[] {
 
 const FOCO: Partial<Record<ResultadoRevisao["foco"], string>> = { "contrato-e-logica": "se faz o que foi combinado", "seguranca-e-dados": "segurança e dados", tela: "a tela", correcao: "os consertos" };
 
-function porQueNaoRevisou(e: EntradaDoRecibo, itens: readonly ItemRecibo[]): string {
+/** Uma leitura da mudança: a do trabalho inteiro ou, num plano com mais de uma etapa, a de cada etapa (`n`). */
+interface Leitura { n?: number; rs: ResultadoRevisao[] }
+
+function leituras(t: TrabalhoSalvo): Leitura[] {
+  if (!t.plano?.aprovacao) return [{ rs: t.revisoes }];
+  const { marco, revisoes } = andamentoDe(t);
+  const varias = t.plano.marcos.length > 1;
+  return Array.from({ length: marco }, (_, i) => i + 1)
+    .map((n): Leitura => ({ ...(varias ? { n } : {}), rs: t.revisoes.filter((r, i) => (r.marco === undefined ? n === marco && i >= revisoes : r.marco === n)) }))
+    // a etapa de agora só entra se alguém já a leu, ou se mudou algo nela que ninguém leu
+    .filter((l, i) => i + 1 < marco || marco === 1 || l.rs.length > 0 || !t.ctx.revisado);
+}
+
+function porQueNaoRevisou(e: EntradaDoRecibo, itens: readonly ItemRecibo[], { n, rs }: Leitura = { rs: e.trabalho.revisoes }): string {
   const t = e.trabalho;
+  const falhas = rs.filter((r) => r.estado === "falhou");
+  // na etapa, quem devia ler tudo falhou primeiro; o segundo revisor desligado não é o motivo de ninguém ter lido
+  const falhou = n === undefined ? falhas.at(-1) : falhas[0];
+  // a etapa fechou sem leitura, e o trabalho seguiu: o motivo é o dela, e não o de agora
+  if (n !== undefined && n < andamentoDe(t).marco) return falhou?.motivo ? frase(falhou.motivo) : t.ctx.semRevisao ? frase(t.ctx.semRevisao) : "";
   if (t.simplificar) return "Você pediu para terminar mais simples.";
   if (t.ctx.semRevisao) return frase(t.ctx.semRevisao);
-  const falhou = t.revisoes.filter((r) => r.estado === "falhou").at(-1);
   if (falhou) return falhou.motivo ? frase(falhou.motivo) : "O revisor não conseguiu terminar.";
   if (t.estado === "parado") return "Você parou antes da revisão.";
   if (t.limite && t.limite !== "delegacoes" && t.limite !== "correcoes") return LIMITE[t.limite];
@@ -141,10 +162,16 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
   const regras = TABELA_NIVEIS[t.nivel];
   const areas = areaSensivel(e.patch ?? "").map((a) => AREA[a]);
   const mexe = areas.length ? `a mudança mexe em ${lista(areas)}` : "";
-  const leram = t.revisoes.filter((r) => r.estado !== "falhou" && r.foco !== "tela" && r.passada === 1);
-  // só segurança não é a leitura inteira
-  const leu = leram.some((r) => r.revisor !== REVISOR_DE_SEGURANCA) ? leram : [];
-  const itens: ItemRecibo[] = gravesAbertos(t.revisoes).map(({ achado, porque }) => ({
+  const partes = leituras(t).map((l) => {
+    const leram = l.rs.filter((r) => r.estado !== "falhou" && r.foco !== "tela" && r.passada === 1);
+    // só segurança não é a leitura inteira
+    const leu = leram.some((r) => r.revisor !== REVISOR_DE_SEGURANCA) ? leram : [];
+    return { ...l, leu, quantos: new Set(leu.filter((r) => r.estado === "ok").map((r) => `${r.revisor}|${r.modelo}`)).size };
+  });
+  const leu = partes.flatMap((p) => p.leu);
+  const nadaMudou = e.patch !== undefined && !e.patch.trim();
+  const abertos = gravesAbertos(t.revisoes);
+  const itens: ItemRecibo[] = abertos.map(({ achado, porque }) => ({
     texto: `Defeito grave em aberto: ${umaLinha(achado.problema, 240)}`,
     situacao: "não concluído",
     detalhe: `${porque} Onde: ${achado.arquivo}${achado.linha ? `, linha ${achado.linha}` : ""}.`,
@@ -152,6 +179,8 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
 
   // o Revisor de antes dos níveis só deixa marca no contexto
   if (!leu.length && !(t.ctx.houveRevisao && !t.revisoes.length)) {
+    // o que mudou está fora do diff, e o item dele já diz que ninguém leu
+    if (nadaMudou) return itens;
     // pedida pelo botão e sem resultado: o motivo é o da tentativa, não o do nível
     if (regras.revisao === "nenhuma" && !t.revisoes.length) {
       if (mexe) itens.push({ texto: `Ninguém revisou, e ${mexe}`, situacao: "não revisado", detalhe: `No nível ${regras.nome} não há revisão. Peça uma antes de usar de verdade.` });
@@ -160,28 +189,44 @@ function itensDaRevisao(e: EntradaDoRecibo, soTexto: boolean, anteriores: readon
     return itens;
   }
 
-  const inteiras = leu.filter((r) => r.estado === "ok");
-  const quantos = new Set(inteiras.map((r) => `${r.revisor}|${r.modelo}`)).size;
-  const incompleta = leu.length ? !inteiras.length : !!t.ctx.revisaoParcial;
-  const achados = leu.flatMap((r) => r.achados.map((a) => ({ a, resposta: r.respostas.find((x) => x.id === a.id), decisao: r.conferente.find((x) => x.id === a.id) })));
-  const recusados = achados.filter((x) => x.resposta?.decisao === "recusado" && x.a.gravidade !== "menor");
-  const conta = achados.length
-    ? [`${achados.length === 1 ? "Apontou 1 problema" : `Apontou ${achados.length} problemas`}.`, ...recusados.slice(0, 2).map((x) => `O Chefe não concordou com “${umaLinha(x.a.problema, 120)}”: ${frase(x.resposta!.motivo, 160)}${x.decisao ? ` Um segundo olhar ${x.decisao.vale ? "confirmou o defeito" : "deu razão a ele"}: ${frase(x.decisao.motivo, 200)}` : ""}`)].join(" ")
-    : leu.length
-      ? "Nenhum defeito apontado."
-      : "";
-  if (incompleta) itens.push({ texto: "A revisão parou antes do fim", situacao: "não revisado", detalhe: [mexe && `${frase(mexe)}`, conta].filter(Boolean).join(" ") || "Só parte da mudança foi lida." });
-  else itens.push({ texto: quantos > 1 ? `${quantos === 2 ? "Dois" : quantos} revisores leram a mudança` : "Um revisor leu a mudança", situacao: "revisado", ...(conta ? { detalhe: conta } : {}) });
-
-  // de quem usou a tela, cada item do contrato já diz o que faltou
-  const faltaram = t.revisoes.filter((r) => r.foco !== "correcao" && r.revisor !== REVISOR_DE_FLUXO && (r.estado === "falhou" || (r.estado === "parcial" && !incompleta)) && !t.revisoes.some((o) => o !== r && o.estado === "ok" && o.foco === r.foco && o.revisor === r.revisor));
-  if (regras.revisao === "dois-revisores" && !incompleta && quantos < 2) itens.push({ texto: "Só um revisor leu a mudança", situacao: "não revisado", detalhe: `O nível ${regras.nome} pede dois. ${faltaram[0]?.motivo ? frase(faltaram[0].motivo) : ""}`.trim() });
-  else for (const r of faltaram) itens.push({ texto: `Uma parte da revisão não terminou${FOCO[r.foco] ? `: ${FOCO[r.foco]}` : ""}`, situacao: "não revisado", ...(r.motivo ? { detalhe: frase(r.motivo) } : {}) });
+  const conta = (rs: readonly ResultadoRevisao[]) => {
+    const achados = rs.flatMap((r) => r.achados.map((a) => ({ a, resposta: r.respostas.find((x) => x.id === a.id), decisao: r.conferente.find((x) => x.id === a.id) })));
+    // o que continua em aberto já tem a linha dele
+    const recusados = achados.filter((x) => x.resposta?.decisao === "recusado" && x.a.gravidade !== "menor" && !abertos.some((a) => a.achado.id === x.a.id));
+    if (!achados.length) return rs.length ? "Nenhum defeito apontado." : "";
+    return [`${achados.length === 1 ? "Apontou 1 problema" : `Apontou ${achados.length} problemas`}.`, ...recusados.slice(0, 2).map((x) => `O Chefe não concordou com “${umaLinha(x.a.problema, 120)}”: ${frase(x.resposta!.motivo, 160)}${x.decisao ? ` Um segundo olhar ${x.decisao.vale ? "confirmou o defeito" : "deu razão a ele"}: ${frase(x.decisao.motivo, 200)}` : ""}`)].join(" ");
+  };
+  const parou = (p: (typeof partes)[number]) => (p.leu.length ? !p.quantos : !t.revisoes.length && !!t.ctx.revisaoParcial);
+  const leitura = (p: (typeof partes)[number]) => (parou(p) ? "parou" : t.revisoes.length && !p.leu.length ? "ninguém" : p.quantos);
+  // todas as etapas lidas do mesmo jeito: vale dizer uma vez só, da mudança inteira
+  const juntas = new Set(partes.map(leitura)).size === 1;
+  const revisores = (n: number) => (n > 1 ? `${n === 2 ? "Dois" : n} revisores leram` : "Um revisor leu");
+  for (const p of juntas ? partes.slice(0, 1) : partes) {
+    const oque = juntas ? "a mudança" : `a etapa ${p.n}`;
+    const disse = conta(juntas ? leu : p.leu);
+    const como = leitura(p);
+    // de quem usou a tela, cada item do contrato já diz o que faltou
+    const faltaram = (juntas ? partes : [p]).flatMap(({ rs }) => rs.filter((r) => r.foco !== "correcao" && r.revisor !== REVISOR_DE_FLUXO && (r.estado === "falhou" || (r.estado === "parcial" && como !== "parou")) && !rs.some((o) => o !== r && o.estado === "ok" && o.foco === r.foco && o.revisor === r.revisor)));
+    if (como === "ninguém") {
+      const porque = porQueNaoRevisou(e, anteriores, p);
+      itens.push({ texto: `Ninguém revisou ${oque}`, situacao: "não revisado", ...(porque ? { detalhe: porque } : {}) });
+      continue;
+    }
+    const soUm = regras.revisao === "dois-revisores" && como !== "parou" && como < 2;
+    if (como === "parou") itens.push({ texto: `A revisão parou antes do fim${juntas ? "" : ` n${oque}`}`, situacao: "não revisado", detalhe: [mexe && frase(mexe), disse].filter(Boolean).join(" ") || "Só parte da mudança foi lida." });
+    else if (juntas || !soUm) itens.push({ texto: `${revisores(como)} ${oque}`, situacao: "revisado", ...(disse ? { detalhe: disse } : {}) });
+    if (soUm) itens.push({ texto: `Só um revisor leu ${oque}`, situacao: "não revisado", detalhe: [`O nível ${regras.nome} pede dois.`, faltaram[0]?.motivo && frase(faltaram[0].motivo), !juntas && disse].filter(Boolean).join(" ") });
+    else for (const r of faltaram) {
+      const texto = `Uma parte da revisão não terminou${FOCO[r.foco] ? `: ${FOCO[r.foco]}` : ""}`;
+      if (!itens.some((i) => i.texto === texto)) itens.push({ texto, situacao: "não revisado", ...(r.motivo ? { detalhe: frase(r.motivo) } : {}) });
+    }
+  }
+  const agora = leitura(partes[partes.length - 1]);
 
   // de todas as passadas, também a da tela e a releitura do conserto
   const semResposta = t.revisoes.flatMap((r) => (r.estado === "falhou" ? [] : faltaResponder(r))).filter((a) => a.gravidade === "importante");
   if (semResposta.length) itens.push({ texto: `${semResposta.length === 1 ? "Um problema apontado na revisão ficou" : `${semResposta.length} problemas apontados na revisão ficaram`} sem resposta`, situacao: "não concluído", detalhe: frase(semResposta[0].problema, 240) });
-  if (!t.ctx.revisado && !incompleta) itens.push({ texto: "O que mudou depois da revisão não foi relido", situacao: "não revisado" });
+  if (!t.ctx.revisado && !nadaMudou && agora !== "parou" && agora !== "ninguém") itens.push({ texto: "O que mudou depois da revisão não foi relido", situacao: "não revisado" });
   const doContrato = (r: ResultadoRevisao, s: string) => r.revisor === REVISOR_DE_FLUXO && !!t.contrato?.itens.some((i) => new RegExp(`\\b${i.id}\\b`, "i").test(s));
   const olhar = [...new Set(t.revisoes.flatMap((r) => (r.estado === "falhou" ? [] : r.naoConferido.filter((s) => !doContrato(r, s)))).map((s) => umaLinha(s, 240)).filter(Boolean))];
   for (const texto of olhar.slice(0, 5)) itens.push({ texto, situacao: "não conferido", detalhe: "Quem revisou avisou que não olhou." });
@@ -209,6 +254,9 @@ function itensDoPlano(e: EntradaDoRecibo): ItemRecibo[] {
   // quem pediu para terminar mais simples já sabe que ficou parte de fora
   const situacao = t.simplificar ? "não conferido" : "não concluído";
   const fora = foraDoPlano(t, arquivosDoDiff(e.patch ?? ""));
+  // só no fim: antes disso ele ainda pode ser chamado
+  const acabou = !faltam.length && !t.plano.marcos.some((m) => m.n > marco);
+  const naoEntraram = acabou ? t.plano.equipe.filter((x) => x.marcado && !x.serve && !x.sempre && !e.agentes.some((a) => a.agente === x.id)) : [];
   return [
     ...t.plano.marcos.flatMap((m): ItemRecibo[] =>
       m.n > marco
@@ -218,7 +266,23 @@ function itensDoPlano(e: EntradaDoRecibo): ItemRecibo[] {
           : [],
     ),
     ...(fora.length ? [{ texto: `${fora.length === 1 ? "Mudou um arquivo que não estava" : `Mudaram ${fora.length} arquivos que não estavam`} no plano`, situacao: "não conferido", detalhe: `Passou pelas mesmas conferências, mas você não tinha visto: ${algunsDe(fora, 5)}.` } satisfies ItemRecibo] : []),
+    ...(naoEntraram.length ? [{ texto: `Você pediu ${lista(naoEntraram.map((x) => x.nome))}, e o Chefe não chamou`, situacao: "não conferido" } satisfies ItemRecibo] : []),
   ];
+}
+
+/** Extra: o que mudou antes de haver contrato, e continua mudado. */
+function itensAntesDoContrato(e: EntradaDoRecibo): ItemRecibo[] {
+  const agora = arquivosDoDiff(e.patch ?? "");
+  const antes = (e.trabalho.antesDoContrato ?? []).filter((a) => agora.includes(a));
+  return antes.length ? [{ texto: antes.length === 1 ? "Um arquivo mudou antes de haver o combinado" : `${antes.length} arquivos mudaram antes de haver o combinado`, situacao: "não conferido", detalhe: `Veja se é o que você queria: ${algunsDe(antes, 5)}.` }] : [];
+}
+
+/** O que foi gravado e o diff não mostra. Do Alto para cima havia quem lesse; abaixo, "não revisado" pediria uma revisão que também não o veria. */
+function itensForaDoDiff(e: EntradaDoRecibo): ItemRecibo[] {
+  const fora = e.foraDoDiff ?? [];
+  if (!fora.length) return [];
+  const um = fora.length === 1;
+  return [{ texto: `${um ? "Um arquivo ficou" : `${fora.length} arquivos ficaram`} fora da conferência`, situacao: TABELA_NIVEIS[e.trabalho.nivel].revisao === "nenhuma" ? "não conferido" : "não revisado", detalhe: `O projeto manda ignorar ${um ? "este arquivo" : "estes arquivos"} (.gitignore), e ninguém leu o que mudou: ${algunsDe(fora, 5)}.` }];
 }
 
 /** Só o que mudou na pasta e o que foi combinado têm o que conferir: resposta a uma pergunta sai com o recibo sem itens. */
@@ -227,11 +291,12 @@ function itensDaMudanca(e: EntradaDoRecibo): ItemRecibo[] {
   const patch = e.patch;
   if (TABELA_NIVEIS[t.nivel].plano && antesDoOk(t) && !t.contrato) return itensSemOk(e);
   const combinado = [...(t.contrato ? itensDoRecibo(t.contrato, marcoQueVale(t)) : []), ...itensDoPlano(e)];
-  if (patch === undefined ? !t.ctx.escreveu : !patch.trim()) return combinado.length ? [{ texto: "Nenhum arquivo mudou neste trabalho", situacao: "não conferido" }, ...combinado] : [];
-  const soTexto = soTextoEstiloDocs(patch ?? "");
-  const semContrato: ItemRecibo[] = TABELA_NIVEIS[t.nivel].contrato && !t.contrato ? [{ texto: "O que foi combinado não ficou escrito", situacao: "não conferido", detalhe: "O Chefe não registrou o contrato, então não dá para dizer, item por item, o que ficou pronto." }] : [];
-  const itens = [...itensDoPortao(e), ...itensDosTestes(e, soTexto), ...combinado, ...semContrato];
-  itens.push(...itensDaRevisao(e, soTexto, itens));
+  const mudou = patch === undefined ? t.ctx.escreveu : !!patch.trim();
+  if (!mudou && !t.ctx.ficouSemRevisao && !t.fezAntes?.length && !e.foraDoDiff?.length) return combinado.length ? [{ texto: "Nenhum arquivo mudou neste trabalho", situacao: "não conferido" }, ...combinado] : [];
+  const soTexto = mudou && soTextoEstiloDocs(patch ?? "");
+  const semContrato: ItemRecibo[] = TABELA_NIVEIS[t.nivel].contrato && !t.contrato ? [{ texto: "O que foi combinado não ficou escrito", situacao: "não conferido", detalhe: `O Chefe não registrou o contrato, então não dá para dizer, item por item, o que ficou pronto.${mudou && patch ? ` Mudou sem combinar: ${algunsDe(arquivosDoDiff(patch), 5)}.` : ""}` }] : [];
+  const itens = [...itensDoPortao(e), ...itensDosTestes(e, soTexto), ...combinado, ...semContrato, ...itensAntesDoContrato(e)];
+  itens.push(...itensDaRevisao(e, soTexto, itens), ...itensForaDoDiff(e));
   if (tocaTela(patch ?? ""))
     itens.push(
       e.tela?.vista
@@ -239,7 +304,7 @@ function itensDaMudanca(e: EntradaDoRecibo): ItemRecibo[] {
         : { texto: "Tela não conferida", situacao: "não conferido", detalhe: `${t.simplificar ? "Você pediu para terminar mais simples." : e.tela?.motivo ? frase(e.tela.motivo) : "Ninguém abriu a tela depois da mudança."} Abra e veja se ficou como você queria.` },
     );
   if (patch === undefined) itens.push({ texto: "Não deu para ver tudo o que mudou na pasta", situacao: "não conferido", detalhe: "Faltou a cópia de antes do trabalho. Por isso não procurei senha escrita nos arquivos nem teste apagado." });
-  if (t.ctx.ficouSemRevisao) itens.push({ texto: "O que foi feito antes da pausa ficou fora desta conferência", situacao: "não conferido", detalhe: "A pasta mudou enquanto o trabalho esperava." });
+  if (t.ctx.ficouSemRevisao || t.fezAntes?.length) itens.push({ texto: "O que foi feito antes da pausa ficou fora desta conferência", situacao: "não conferido", detalhe: `A pasta mudou enquanto o trabalho esperava.${t.fezAntes?.length ? ` ${t.ctx.ficouSemRevisao ? "Ninguém releu" : "São estes"}: ${algunsDe(t.fezAntes, 5)}.` : ""}` });
   if (e.pastaPodeTerMudado) itens.push({ texto: "A pasta pode ter mudado enquanto o app estava fechado", situacao: "não conferido", detalhe: "O que mudou nesse tempo entrou aqui como se fosse deste trabalho." });
   return itens;
 }
@@ -277,10 +342,10 @@ export function montarRecibo(e: EntradaDoRecibo): Recibo {
   const esperando = t.estado === "esperando_limite" || t.estado === "esperando_resposta" || t.estado === "esperando_plano";
   const estado: Recibo["estado"] = t.estado === "parado" ? "parado" : aberto || esperando || t.estado === "nao_concluido" ? "nao_concluido" : "concluido";
   const agentes = somarAgentes(e.agentes);
-  const limite = t.limite && LIMITE[t.limite];
+  const limite = t.limite && (t.limite === "mes" && e.mes && !e.mes.atingido ? "O que resta do limite do mês está guardado para o trabalho que já está em andamento." : LIMITE[t.limite]);
   const motivo =
     estado === "parado"
-      ? t.motivo ? frase(t.motivo) : "Você pediu para parar."
+      ? t.motivo && frase(t.motivo)
       : estado === "concluido"
         ? t.limite === "delegacoes" ? limite : undefined
         : (limite ?? (t.motivo ? frase(t.motivo) : aberto && frase(aberto.texto)));
@@ -293,7 +358,7 @@ export function montarRecibo(e: EntradaDoRecibo): Recibo {
     // o total nunca aparece menor que a soma das linhas, mesmo que um contador tenha ficado para trás
     custoUsd: Math.max(t.contadores.custoUsd, agentes.reduce((s, a) => s + a.custoUsd, 0)),
     tempoAtivoMs: t.contadores.tempoAtivoMs,
-    arquivos: arquivosDoDiff(e.patch ?? "").length,
+    arquivos: new Set([...arquivosDoDiff(e.patch ?? ""), ...(t.fezAntes ?? []), ...(e.foraDoDiff ?? [])]).size,
     itens,
     ...(e.simulado ? { simulado: true } : {}),
   };

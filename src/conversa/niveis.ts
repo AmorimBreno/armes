@@ -38,7 +38,7 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
     id: "medio",
     nome: "Médio",
     paraQue: "O dia a dia: uma funcionalidade normal ou um defeito a investigar.",
-    quemFaz: "o Chefe, com até 2 leitores",
+    quemFaz: "o Chefe, e até 2 agentes que só leem",
     quemConfere: "os testes do projeto",
     delegacoes: 2,
     simultaneos: 2,
@@ -74,9 +74,9 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
   extra: {
     id: "extra",
     nome: "Extra",
-    paraQue: "Uma entrega com várias partes, que precisa funcionar em uso real.",
+    paraQue: "Uma entrega com várias partes, testada como você usaria.",
     quemFaz: "o Chefe e os especialistas da área",
-    quemConfere: "os testes, o contrato, um revisor com dois focos e o uso real",
+    quemConfere: "os testes, um revisor e o app usado de verdade",
     delegacoes: 10,
     simultaneos: 4,
     turnos: 80,
@@ -94,7 +94,7 @@ export const TABELA_NIVEIS: Record<Nivel, RegrasDoNivel> = {
     nome: "Máximo",
     paraQue: "Um trabalho grande, com plano aprovado por você antes de começar.",
     quemFaz: "a equipe completa, por etapas",
-    quemConfere: "os testes, o contrato, dois revisores e o uso real",
+    quemConfere: "os testes, dois revisores e o app usado de verdade",
     delegacoes: 24,
     simultaneos: 5,
     turnos: 120,
@@ -141,10 +141,12 @@ export function nivelAcima(n: Nivel): Nivel | undefined {
   return NIVEIS.slice(ordemDoNivel(n) + 1).find((x) => NIVEIS_PRONTOS.includes(x));
 }
 
-/** Os cinco, na ordem, com o motivo dos que ainda não podem ser escolhidos. */
-export function niveisParaTela(): NivelNaTela[] {
+/** Os cinco, na ordem, com o motivo dos que ainda não podem ser escolhidos. `segundoRevisor`: o que está em Configurações; ausente = ligado. */
+export function niveisParaTela(o: { segundoRevisor?: boolean } = {}): NivelNaTela[] {
   return NIVEIS.map((n) => {
     const disponivel = NIVEIS_PRONTOS.includes(n);
-    return { ...TABELA_NIVEIS[n], disponivel, ...(disponivel ? {} : { motivo: FALTA_NO_NIVEL[n] ?? "Ainda não está pronto nesta versão." }) };
+    const r = TABELA_NIVEIS[n];
+    const umSo = r.revisao === "dois-revisores" && o.segundoRevisor === false;
+    return { ...r, ...(umSo ? { quemConfere: r.quemConfere.replace("dois revisores", "um revisor") } : {}), disponivel, ...(disponivel ? {} : { motivo: FALTA_NO_NIVEL[n] ?? "Ainda não está pronto nesta versão." }) };
   });
 }

@@ -33,10 +33,10 @@ after(() => {
 const DEZ = new Date(2026, 11, 10, 12).getTime();
 
 /** Conta com o limite, o modo e o relógio na mão do teste. */
-function conta(o: { limite?: number; simulado?: boolean; agora?: number; db?: string | DatabaseSync; semente?: OpcoesLimiteMensal["semente"] } = {}) {
+function conta(o: { limite?: number; simulado?: boolean; agora?: number; passo?: number; db?: string | DatabaseSync; semente?: OpcoesLimiteMensal["semente"] } = {}) {
   const m = { limite: o.limite ?? 10, simulado: o.simulado ?? false, agora: o.agora ?? DEZ };
   const db = o.db instanceof DatabaseSync ? o.db : new DatabaseSync(o.db ?? ":memory:");
-  const mes = new LimiteMensal(db, { limite: () => m.limite, simulado: () => m.simulado, agora: () => m.agora, ...(o.semente ? { semente: o.semente } : {}) });
+  const mes = new LimiteMensal(db, { limite: () => m.limite, simulado: () => m.simulado, agora: () => m.agora, ...(o.passo ? { passo: () => o.passo! } : {}), ...(o.semente ? { semente: o.semente } : {}) });
   const linhas = () => db.prepare("SELECT * FROM gastos_mes ORDER BY id").all() as Record<string, unknown>[];
   return { m, db, mes, linhas };
 }
@@ -83,12 +83,40 @@ test("reservas que somam exatamente o limite cabem, mesmo com erro de ponto flut
   assert.equal(mes.uso().atingido, false, "reservado não é gasto");
 });
 
-test("gasto acima da reserva passa a reter do resto, e nunca fica negativo", () => {
+test("o que resta não cobre um passo: é limite atingido, com o mesmo motivo de quando acaba, e um limite maior religa", () => {
+  const { m, mes } = conta({ limite: 30, passo: 0.05 });
+  gasta(mes, 29.95);
+  assert.deepEqual([mes.uso().atingido, mes.motivoParaNaoComecar()], [false, undefined], "o último passo ainda cabe");
+  gasta(mes, 0.01);
+  const u = mes.uso();
+  assert.equal(u.atingido, true);
+  perto(u.restanteUsd, 0.04);
+  assert.match(mes.motivoParaNaoComecar()!, /^O limite do mês acabou\./);
+  const r = mes.reservar({ usd: 0.05, agente: "a" });
+  assert.equal(!r.ok && r.motivo, mes.motivoParaNaoComecar());
+  m.limite = 40;
+  assert.deepEqual([mes.uso().atingido, mes.motivoParaNaoComecar()], [false, undefined]);
+});
+
+test("não coube por causa da reserva de outro: o motivo não é que o limite acabou", () => {
+  const { mes } = conta({ limite: 10, passo: 0.05 });
+  gasta(mes, 0.6);
+  abre(mes, 9.2);
+  const pedir = (usd: number) => {
+    const r = mes.reservar({ usd, agente: "a" });
+    return r.ok ? "" : r.motivo;
+  };
+  assert.match(pedir(1), /comprometido/);
+  assert.match(pedir(9.5), /não cobre/, "nem sozinho caberia");
+  assert.equal(mes.uso().atingido, false);
+});
+
+test("gasto acima da reserva passa a reter do resto, e o que resta é sempre o limite menos o gasto", () => {
   const { mes } = conta({ limite: 10 });
   const id = abre(mes, 2);
   gasta(mes, 1.5, { reserva: id });
   let u = mes.uso();
-  assert.deepEqual([u.gastoUsd, u.reservadoUsd, u.restanteUsd], [1.5, 0.5, 8]);
+  assert.deepEqual([u.gastoUsd, u.reservadoUsd, u.restanteUsd], [1.5, 0.5, 8.5]);
   gasta(mes, 1.5, { reserva: id });
   u = mes.uso();
   assert.deepEqual([u.gastoUsd, u.reservadoUsd, u.restanteUsd], [3, 0, 7]);

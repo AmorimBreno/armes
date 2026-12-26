@@ -312,7 +312,7 @@ test("8: a fila não começa com o projeto no teto de gasto", async () => {
   assert.equal(c.conv.enviar("segunda").queued, true);
   teto = "o projeto chegou ao teto de gasto";
   soltar();
-  await ate(() => c.mensagens.some((m) => /Não comecei: o projeto chegou ao teto/.test(m.t)), "aviso do teto");
+  await ate(() => c.mensagens.some((m) => /Não comecei “segunda”: o projeto chegou ao teto/.test(m.t)), "aviso do teto");
   await c.fim();
   assert.equal(c.chamadas.length, 1);
 });
@@ -369,7 +369,10 @@ test("revisão: parar durante a conferência não vira teste falhando, e é dito
 test("revisão: mensagem nova não apaga o trabalho que espera resposta, nem os tetos dele", async () => {
   const c = chat({ roteiro: (_a, _ctx, n) => (n === 1 ? turno(PERGUNTA, { custo: 0.6 }) : turno("Outra.")), limiteUsd: 0.5 });
   await c.falar("faça o x");
-  assert.equal(await c.falar("e outra coisa"), "Outra.");
+  // com a pergunta aberta, só a caixa de muitos itens faz do texto um pedido novo
+  c.conv.enviar("e outra coisa", { ultracode: true });
+  await c.fim();
+  assert.equal(c.mensagens.at(-1)!.t, "Outra.");
   await responder(c);
   assert.equal(c.chamadas.length, 2, "o trabalho da pergunta já tinha estourado o teto dele");
 });

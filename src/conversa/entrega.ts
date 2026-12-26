@@ -187,6 +187,8 @@ export function textoDaEntrega(o: {
   entrega: Entrega;
   conferidas: EvidenciasConferidas;
   arquivos: string[];
+  /** o que um comando dele mudou onde ele não podia gravar */
+  fora?: string;
   custoUsd: number;
   turnos: number;
   parouNoTeto?: string;
@@ -207,6 +209,7 @@ export function textoDaEntrega(o: {
     itens("Pendente", e.pendente),
     itens("Perguntas para o usuário", e.perguntas),
     o.arquivos.length ? `Arquivos mudados: ${o.arquivos.join(", ")}.` : "Arquivos mudados: nenhum.",
+    o.fora ? `Mudou também, fora das áreas dele: ${o.fora}. Confira se isso devia ficar.` : "",
     `Custo: US$ ${o.custoUsd.toFixed(4).replace(".", ",")} em ${o.turnos} turno(s)${o.reserva ? `; usou o modelo de reserva ${o.reserva}` : ""}.`,
     "Confira o resultado antes de dizer ao usuário que terminou.",
   ];

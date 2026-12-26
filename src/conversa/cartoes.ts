@@ -83,6 +83,11 @@ export class Cartoes {
     private naLista: (trabalho: string, escolha: string) => string | undefined = () => "esta conversa não tem lista para continuar",
   ) {}
 
+  /** Depois disto, quem não respondeu disse "não": a tela avisa. */
+  private get prazoMin() {
+    return Math.max(1, Math.round((this.h.askTimeoutMs ?? DEFAULT_ASK_TIMEOUT_MS) / 60_000));
+  }
+
   /** Marca o começo de uma espera e devolve o fim dela, que vale uma vez só (também depois de a execução ter mudado). */
   private esperar(): () => void {
     const e = this.espera;
@@ -97,8 +102,8 @@ export class Cartoes {
   }
 
   /** Fecha sem responder: a ação veio de outro lugar (botão da mensagem, Parar). */
-  fechar(id: string, escolha: string) {
-    if (this.abertos.delete(id)) this.h.fecharCartao(id, escolha);
+  fechar(id: string, escolha: string, texto?: string) {
+    if (this.abertos.delete(id)) this.h.fecharCartao(id, escolha, undefined, texto);
   }
 
   /** Resposta a um cartão aberto pela conversa. Devolve false se o cartão não é desta conversa. */
@@ -202,7 +207,7 @@ export class Cartoes {
         ok(v);
       };
       this.abertos.set(id, { tipo: "permissao", q: what, resolver: ({ escolha }) => ok(escolha === "Permitir" ? "allow" : "deny") });
-      this.h.mensagem({ id, from: "ai", t: `${quem.nome} pede permissão (${r.reason}).`, ...(quem.papel ? { quem: { nome: quem.nome, papel: quem.papel } } : {}), ask: { id, q: `Permitir ${what}?`, opts: ["Permitir", "Negar"], kind: "permission", texto: what } });
+      this.h.mensagem({ id, from: "ai", t: `${quem.nome} pede permissão (${r.reason}).`, ...(quem.papel ? { quem: { nome: quem.nome, papel: quem.papel } } : {}), ask: { id, q: `Permitir ${what}?`, opts: ["Permitir", "Negar"], kind: "permission", texto: what, prazoMin: this.prazoMin } });
       sig.addEventListener("abort", () => fim("deny", "sem resposta a tempo: negado"), { once: true });
       execSignal.addEventListener("abort", () => fim("deny", "parado"), { once: true });
       // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
@@ -237,7 +242,7 @@ export class Cartoes {
       const parou = () => fim("parado", "parado");
       const prazo = setTimeout(() => fim("nao", CONFERENCIA.nao, "sem resposta a tempo: não rodei"), this.h.askTimeoutMs ?? DEFAULT_ASK_TIMEOUT_MS);
       this.abertos.set(id, { tipo: "permissao", q, resolver: ({ escolha }) => ok(escolha === CONFERENCIA.sempre && o.sempre ? "sempre" : escolha === CONFERENCIA.vez ? "vez" : "nao") });
-      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...(o.sempre ? [CONFERENCIA.sempre] : []), CONFERENCIA.vez, CONFERENCIA.nao], kind: "permission", texto } });
+      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...(o.sempre ? [CONFERENCIA.sempre] : []), CONFERENCIA.vez, CONFERENCIA.nao], kind: "permission", texto, prazoMin: this.prazoMin } });
       signal.addEventListener("abort", parou, { once: true });
       // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
       if (signal.aborted) parou();
@@ -265,7 +270,7 @@ export class Cartoes {
       const prazo = setTimeout(() => fim(OPCOES_MCP[1], "sem resposta a tempo: não liguei"), this.h.askTimeoutMs ?? DEFAULT_ASK_TIMEOUT_MS);
       this.abertos.set(id, { tipo: "mcp", q, resolver: ({ escolha, marcados }) => ok(escolha === OPCOES_MCP[0] && marcados?.length ? marcados : undefined) });
       const texto = `Preciso do servidor ${c.nome} para continuar. Nada roda antes do seu ok.`;
-      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...OPCOES_MCP], kind: "mcp", texto, mcp: c } });
+      this.h.mensagem({ id, from: "ai", t: texto, ask: { id, q, opts: [...OPCOES_MCP], kind: "mcp", texto, mcp: c, prazoMin: this.prazoMin } });
       signal?.addEventListener("abort", parou, { once: true });
       // parado antes de o cartão abrir: o evento já passou, e ninguém responderia
       if (signal?.aborted) parou();

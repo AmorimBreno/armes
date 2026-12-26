@@ -41,6 +41,11 @@ test("tabela: os limites são os da seção 0.1 e só sobem de um nível para o 
 test("os cinco podem ser escolhidos, e do Máximo não há para onde subir", () => {
   assert.deepEqual(NIVEIS_PRONTOS, ["baixo", "medio", "alto", "extra", "maximo"]);
   assert.deepEqual(niveisParaTela().map((n) => [n.id, n.disponivel, !!n.motivo]), [["baixo", true, false], ["medio", true, false], ["alto", true, false], ["extra", true, false], ["maximo", true, false]]);
+  const [ligado, desligado] = [true, false].map((segundoRevisor) => niveisParaTela({ segundoRevisor }).map((n) => n.quemConfere));
+  assert.deepEqual(ligado, niveisParaTela().map((n) => n.quemConfere));
+  assert.match(ligado[4], /dois revisores/);
+  assert.deepEqual(desligado.slice(0, 4), ligado.slice(0, 4));
+  assert.equal(desligado[4], ligado[4].replace("dois revisores", "um revisor"), "sem o segundo revisor, o Máximo não promete dois");
   assert.equal(nivelAcima("baixo"), "medio");
   assert.equal(nivelAcima("medio"), "alto");
   assert.equal(nivelAcima("alto"), "extra");

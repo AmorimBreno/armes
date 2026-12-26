@@ -441,7 +441,7 @@ test("pergunta no meio: sem recibo ainda, e o que ficou em aberto é dito; parad
 
   const p = chat({ roteiro: (_a, _x, n) => (n === 1 ? turno([grava("src/a.mjs", "1;\n")]) : (p.conv.parar(), turno("tarde"))) });
   await p.falar("faça o x");
-  assert.match(p.ultima().t, /^Parado\. O que já foi gravado/);
+  assert.match(p.ultima().t, /^O que já foi gravado continua na pasta\./);
   assert.equal(p.ultima().recibo!.estado, "parado");
   assert.match(item(p, "não conferido")[0].detalhe!, /Você parou antes/);
 });

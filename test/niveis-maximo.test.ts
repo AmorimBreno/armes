@@ -15,7 +15,7 @@ import { carregarEspecialistas, type Especialista } from "../src/conversa/especi
 import { MCP_SO_LE } from "../src/conversa/mcp.js";
 import { TABELA_NIVEIS } from "../src/conversa/niveis.js";
 import { RegistroConversa } from "../src/conversa/registro.js";
-import type { CapacidadesDesktop, McpDoChat, Nivel, SpecDriver, TrabalhoSalvo } from "../src/conversa/tipos.js";
+import type { CapacidadesDesktop, McpDoChat, Nivel, SpecDriver } from "../src/conversa/tipos.js";
 import { RepositorioMemoria } from "../src/conversa/trabalho.js";
 import { ROOT } from "../src/core/config.js";
 import type { ExtraToolCtx } from "../src/core/session.js";
@@ -86,6 +86,7 @@ interface Opcoes {
   compara?: boolean;
   /** o modo que pergunta antes de rodar `npm` */
   pergunta?: boolean;
+  modo?: ReturnType<HostConversa["modoPermissao"]>;
   /** abre de novo o que outro chat deixou */
   antes?: { dir: string; repo: RepositorioMemoria; registro: RegistroConversa; fotos: Pasta[] };
 }
@@ -113,7 +114,7 @@ function chat(o: Opcoes = {}) {
     projeto: "p",
     dir: () => dir,
     nomeChefe: () => "Chefe",
-    modoPermissao: () => (o.pergunta ? "acceptEdits" : "autonomous"),
+    modoPermissao: () => o.modo ?? (o.pergunta ? "acceptEdits" : "autonomous"),
     ...(o.pergunta ? { compararTestes: true, conferenciaLiberada: () => false, liberarConferencia: () => {} } : {}),
     ...(o.compara ? { compararTestes: true } : {}),
     nivel: () => m.nivel,
@@ -314,6 +315,31 @@ test("servidor de fora que altera algo espera o ok, como o bash; o que só lê p
   await extra.falar("mude lá fora");
   assert.match(resultado(extra, 2), /antes do contrato, só rodam/);
   assert.deepEqual(feitos, ["ler", "depois"]);
+});
+
+test("clicar no app pela captura espera o contrato ou o ok, e não acontece no modo planejar; só olhar passa", async () => {
+  const sairam: string[] = [];
+  const tela = { capturar: async (p: { url: string; passos?: { acao: string }[] }) => (sairam.push(p.passos?.map((x) => x.acao).join("+") ?? "foto"), desktop.capturar(p as never)) } as unknown as CapacidadesDesktop;
+  const usa = (...acoes: string[]) => fauxToolCall("capturar_tela", { url: "http://localhost:3000/admin", ...(acoes.length ? { passos: acoes.map((acao) => ({ acao, alvo: "Excluir tudo", texto: "x" })) } : {}) });
+  const olha = [usa(), usa("rolar", "recarregar")];
+
+  const maximo = await comCartao([], { desktop: tela, roteiro: chefe([[usa("clicar"), ...olha], [plano()], [usa("clicar"), delega("implementador", "P1")], minha("src/p2.mjs")], (a, ctx) => (a === "implementador" ? constroi("src/p1.mjs")(ctx) : semDefeito(a))) });
+  assert.match(resultado(maximo, 2), /antes do ok do usuário no plano, só rodam ferramentas que leem/);
+  assert.deepEqual(sairam.splice(0), ["foto", "rolar+recarregar"]);
+  await responde(maximo, "Aprovar");
+  assert.equal(sairam.splice(0)[0], "clicar", "depois do ok, o mesmo passo roda");
+
+  const contrato = fauxToolCall("contrato", { itens: [1, 2, 3].map((n) => ({ comportamento: `faz ${n}`, prova: { tipo: "comando", comando: "node teste.mjs" } })), fora: [], equipe: [] });
+  const extra = chat({ nivel: "extra", desktop: tela, roteiro: chefe([[usa("digitar"), ...olha], [contrato], [usa("digitar")]], semDefeito) });
+  await extra.falar("mude pela tela");
+  assert.match(resultado(extra, 2), /antes do contrato, só rodam ferramentas que leem/);
+  assert.deepEqual(sairam.splice(0, 3), ["foto", "rolar+recarregar", "digitar"]);
+  sairam.length = 0;
+
+  const planejar = chat({ nivel: "medio", modo: "plan", desktop: tela, roteiro: chefe([[usa("tecla"), ...olha]], semDefeito) });
+  await planejar.falar("olhe o app");
+  assert.match(resultado(planejar, 2), /no modo planejar, só rodam ferramentas que leem/);
+  assert.deepEqual(sairam, ["foto", "rolar+recarregar"]);
 });
 
 test("gravação que escapou das portas aparece no diff: o cartão não abre até o Chefe desfazer", async () => {
@@ -637,16 +663,16 @@ test("defeito grave recusado pelo Chefe não abre o marco seguinte", async () =>
 });
 
 test("subiu do Extra: o que já estava feito não segura o cartão", async () => {
-  const c = await comCartao();
-  // o trabalho como o Extra o deixa: com foto, código gravado e etapa de outro nível
-  const { plano: _p, andamento: _a, cartao: _c, ...velho } = c.t();
-  c.conv.parar();
-  c.poe("src/velho.mjs", "1\n");
-  c.repo.salvar({ ...velho, estado: "parado", etapa: "fazer", interrompido: true } as TrabalhoSalvo);
-  const d = chat({ antes: c.antes(), roteiro: chefe([[plano()]], semDefeito) });
-  assert.ok(d.conv.agir(velho.id, "continuar").ok);
+  const combinado = fauxToolCall("contrato", { itens: [item(1, "test -f src/velho.mjs"), item(2, "node teste.mjs"), item(3, "test -d src")], fora: [] });
+  const c = chat({ nivel: "extra", roteiro: chefe([[combinado], [grava("src/velho.mjs", "1\n"), grava("quebrado.txt", "x")], "Pronto."], semDefeito) });
+  await c.falar("faça a soma");
+  assert.equal(c.t().estado, "esperando_resposta", c.textos());
+  // o app fecha e abre entre o cartão de limite e o botão
+  const d = chat({ antes: c.antes(), nivel: "extra", roteiro: chefe([[plano()]], semDefeito) });
+  d.conv.retomar();
+  assert.ok(d.conv.agir(c.t().id, "subir-nivel").ok);
   await d.fim();
-  assert.equal(d.t().estado, "esperando_plano", d.textos());
+  assert.deepEqual([d.t().nivel, d.t().estado], ["maximo", "esperando_plano"], d.textos());
 });
 
 // ---------------------------------------------------------------- conferir, corrigir, entregar
@@ -1029,7 +1055,7 @@ test("demo: lista de 5 com o quarto falhando", async () => {
   const c = chat({ nivel: "maximo" });
   await c.falar("[demo:itens:5] [demo:item-falha:4] conte", muitos);
   await naLista(c, "Continuar");
-  assert.match(c.ultima().t, /Lista de 5 itens: 4 prontos, 1 falharam/);
+  assert.match(c.ultima().t, /Lista de 5 itens: 4 prontos, 1 falhou/);
   assert.deepEqual(c.t().ultracode!.itens.map((i) => i.estado), ["feito", "feito", "feito", "falhou", "feito"]);
 });
 

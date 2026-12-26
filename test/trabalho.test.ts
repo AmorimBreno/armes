@@ -53,6 +53,7 @@ test("contexto: vai para o JSON e volta igual, com Map, Set e os testes de antes
     devolucoes: new Map([["portão", 1]]),
     recusados: new Set(["npm test"]),
     chamadosComArroba: new Map([["seguranca", 1]]),
+    negados: new Set(["npm install"]),
     dominios: new Set(["exemplo.com"]),
     avisos: ["terminou o servidor"],
     escreveu: true,
@@ -285,15 +286,35 @@ test("ações: cartão de limite, em cada limite, com e sem nível acima", () =>
   assert.deepEqual(acoes(no("turnos", { nivel: "baixo", ctx: { faltouDelegacao: true } }), { nivelAcima: "medio" }), base, "no Baixo a recusa é regra");
 });
 
-test("ações: textos dos botões e quais dependem do saldo", () => {
-  const t = trabalho({ nivel: "baixo", estado: "esperando_resposta", limite: "correcoes", cartao: cartao("limite", "correcoes") });
-  assert.deepEqual(acoesPossiveis(t, { nivelAcima: "medio" }), [
+test("ações: textos dos botões, o que cada um faz e quais dependem do saldo", () => {
+  const t = trabalho({ nivel: "baixo", estado: "esperando_resposta", limite: "correcoes", cartao: cartao("limite", "correcoes"), contadores: { custoUsd: 0.12 } });
+  const quatro = acoesPossiveis(t, { nivelAcima: "medio" });
+  assert.deepEqual(quatro.map(({ explica: _, ...b }) => b), [
     { acao: "continuar", rotulo: "Continuar", precisaDeSaldo: true },
     { acao: "subir-nivel", rotulo: "Continuar no Médio", precisaDeSaldo: true },
     { acao: "entregar", rotulo: "Entregar como está" },
     { acao: "parar", rotulo: "Parar" },
   ]);
+  const diz = Object.fromEntries(quatro.map((b) => [b.acao, b.explica ?? ""]));
+  assert.match(diz.continuar, /consertar de novo.*gasto novo\. Até aqui o trabalho gastou US\$ 0,12\./);
+  assert.match(diz["subir-nivel"], /Quem faz: .*gastar mais/);
+  assert.match(diz.entregar, /sem gastar mais/);
+  assert.match(diz.parar, /continuar depois/);
+  assert.equal(new Set(Object.values(diz)).size, 4);
+  const semGasto = acoesPossiveis(trabalho({ estado: "esperando_resposta", limite: "tempo" }))[0].explica!;
+  assert.match(semGasto, /^Mais uma rodada, de até \d+ minutos/);
+  assert.doesNotMatch(semGasto, /US\$/, "não inventa valor");
   assert.deepEqual(acoesPossiveis(trabalho({ estado: "esperando_limite", limite: "mes" }), { nivelAcima: "alto" }), [{ acao: "continuar", rotulo: "Continuar", precisaDeSaldo: true }]);
+});
+
+test("ações: não concluído com algo a resolver dá Consertar e Entregar como está, uma vez, e no Máximo só com o plano aprovado", () => {
+  const recibo = (situacao: "não concluído" | "não conferido"): TrabalhoSalvo["recibo"] => ({ trabalho: "t", nivel: "alto", estado: "nao_concluido", agentes: [], custoUsd: 0, tempoAtivoMs: 0, arquivos: 1, itens: [{ texto: "Defeito grave em aberto", situacao }] });
+  const no = (o: Mudanca = {}) => trabalho({ nivel: "alto", estado: "nao_concluido", recibo: recibo("não concluído"), ...o });
+  const [consertar, entregar] = acoesPossiveis(no());
+  assert.deepEqual([consertar.acao, consertar.rotulo, consertar.precisaDeSaldo, entregar.acao], ["continuar", "Consertar", true, "entregar"]);
+  assert.deepEqual(acoes(no({ entregue: true })), [], "a pessoa já aceitou como está");
+  assert.deepEqual(acoes(no({ recibo: recibo("não conferido") })), []);
+  assert.deepEqual(acoes(no({ nivel: "maximo" })), []);
 });
 
 test("ações: só o cartão de limite dá Continuar; outro cartão aberto, mesmo com limite velho, só dá Parar", () => {
