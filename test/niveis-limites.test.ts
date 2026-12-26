@@ -596,6 +596,7 @@ test("erro do provedor deixa o trabalho parado, com o motivo e o botão Continua
   await c.falar("faça o x");
   const ultima = c.mensagens.at(-1)!;
   assert.match(ultima.t, /Não consegui terminar: 400 recusado/);
+  assert.deepEqual([ultima.falha?.causa, ultima.falha?.bruto], ["400 recusado", "400 recusado"], "a tela mostra o cartão da falha");
   assert.deepEqual(ultima.acoes!.map((a) => a.acao), ["continuar"]);
   assert.match(JSON.stringify(c.registro.historico("p")), /list_dir/, "o turno que deu certo ficou no histórico");
   assert.deepEqual(c.conv.agir(ultima.trabalho!, "continuar"), { ok: true });

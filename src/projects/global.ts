@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { emDolares } from "../core/dinheiro.js";
 import type { Llm } from "../core/llm.js";
+import { mensagemDeFalha } from "../core/falhas.js";
 import { LlmAbortError } from "../core/llm.js";
 import { PROJECT_SESSION_PREFIX, type Store } from "../core/store.js";
 import type { ProjectMessage, ProjectStore } from "./store.js";
@@ -355,7 +356,7 @@ export class GlobalChat {
     void this.responder(t)
       .catch((e) => {
         if (e instanceof LlmAbortError) this.salvar({ id: randomUUID(), from: "ai", system: true, t: "_(interrompido)_", ts: this.p.now() });
-        else this.salvar({ id: randomUUID(), from: "ai", system: true, t: `Não consegui responder: ${e instanceof Error ? e.message : String(e)}`, ts: this.p.now() });
+        else this.salvar({ id: randomUUID(), from: "ai", system: true, ...mensagemDeFalha("responder", e instanceof Error ? e.message : String(e)), ts: this.p.now() });
       })
       .finally(() => {
         this.abort = undefined;

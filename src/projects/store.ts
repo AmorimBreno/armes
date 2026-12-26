@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { lerNivel } from "../conversa/niveis.js";
 import type { BotaoTrabalho, CartaoConversa, Contrato, Nivel, Recibo } from "../conversa/tipos.js";
-import type { Falha } from "../core/falhas.js";
+import { comFalha, type Falha } from "../core/falhas.js";
 import type { PermissionMode } from "../core/types.js";
 import type { PlataformaProjeto, TipoProjeto } from "../workbench/plataformas.js";
 
@@ -371,12 +371,12 @@ export class ProjectStore {
 
   messages(projectId: string, limit = 500): ProjectMessage[] {
     const rows = this.db.prepare("SELECT payload FROM project_messages WHERE project_id = ? ORDER BY seq DESC LIMIT ?").all(projectId, limit) as any[];
-    return rows.reverse().map((r) => JSON.parse(r.payload));
+    return rows.reverse().map((r) => comFalha(JSON.parse(r.payload) as ProjectMessage));
   }
 
   getMessage(projectId: string, id: string): ProjectMessage | undefined {
     const r = this.db.prepare("SELECT payload FROM project_messages WHERE project_id = ? AND id = ?").get(projectId, id) as any;
-    return r ? JSON.parse(r.payload) : undefined;
+    return r ? comFalha(JSON.parse(r.payload) as ProjectMessage) : undefined;
   }
 
   // ---------------------------------------------------------------- eventos do projeto (SSE com Last-Event-ID)

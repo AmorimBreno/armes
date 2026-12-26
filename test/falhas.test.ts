@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { explicarFalha, textoDaFalha } from "../src/core/falhas.js";
+import { comFalha, explicarFalha, mensagemDeFalha, textoDaFalha } from "../src/core/falhas.js";
 import { TETO_RESPOSTA, tetoDaResposta } from "../src/providers/pi.js";
 
 // o erro real do OpenRouter (limite mensal da chave), como chegou ao chat
@@ -52,4 +52,23 @@ test("teto da resposta: 32 mil por padrão, o do perfil quando definido, nunca a
   assert.equal(tetoDaResposta(8_192, undefined), 8_192);
   assert.equal(tetoDaResposta(200_000, 64_000), 64_000);
   assert.equal(tetoDaResposta(undefined, undefined), TETO_RESPOSTA);
+});
+
+const OR403 = `openrouter: 403: {"message":"Workspace monthly budget of $30.00 exceeded. Contact your org admin. $30.02 of $30.00 used; resets 2027-01-01T00:00:00.000Z. Limit: Workspace budget — manage at https://openrouter.ai/workspaces/default/settings#budgets.","code":403,"metadata":{"limit_source":"openrouter_workspace_budget"}}`;
+
+test("403 do orçamento do workspace não é chave errada: diz quanto, quando renova e onde mudar", () => {
+  const f = explicarFalha(OR403);
+  assert.deepEqual([f.tipo, f.titulo, f.causa, f.link], ["credito", "O orçamento no OpenRouter acabou", "O orçamento de US$ 30,00 por mês já foi usado (US$ 30,02). Ele renova em 01/01/2027.", { rotulo: "Abrir o orçamento", url: "https://openrouter.ai/workspaces/default/settings#budgets" }]);
+  assert.equal(explicarFalha(OR403.replaceAll("openrouter.ai", "evil.example")).link, undefined, "link de outro lugar não entra");
+  assert.equal(explicarFalha('openrouter: 403: {"message":"Forbidden","code":403}').tipo, "chave");
+  const m = mensagemDeFalha("terminar", OR403);
+  assert.match(m.t, /^Não consegui terminar: O orçamento no OpenRouter acabou\. /);
+  assert.doesNotMatch(m.t, /[{}]/);
+});
+
+test("mensagem antiga, com o JSON cortado no meio, ganha a mesma falha; as outras ficam como estão", () => {
+  const velha = { t: `Não consegui terminar: ${OR403.slice(0, 299)}…`, system: true };
+  assert.deepEqual([comFalha(velha).falha?.titulo, comFalha(velha).falha?.link?.url], ["O orçamento no OpenRouter acabou", "https://openrouter.ai/workspaces/default/settings#budgets"]);
+  assert.equal(comFalha({ t: 'Não consegui terminar: openrouter: 400: {"message":"campo \\"x\\" inv…', system: true }).falha?.causa, 'campo "x" inv…');
+  for (const m of [{ t: velha.t }, { t: "Parei antes do fim.", system: true }]) assert.equal(comFalha(m), m);
 });

@@ -4,6 +4,7 @@ import { runAgentLoop, type ToolOutput, type TurnUsage } from "../agent/loop.js"
 import { matchWritePath } from "../agent/permissions.js";
 import type { Workspace } from "../agent/tools.js";
 import { estimarAgente, estimarTurno, LimiteMensalError, PRECO_PADRAO } from "../core/conta-mes.js";
+import { explicarFalha, mensagemDeFalha } from "../core/falhas.js";
 import { tocouSeguranca } from "../core/loop/seguranca.js";
 import { toolOutcome } from "../core/tool-events.js";
 import { Cartoes, OPCOES_MCP, OPCOES_PLANO, OPCOES_ULTRACODE, type Nucleo, type RespostaAoPlano } from "./cartoes.js";
@@ -152,6 +153,12 @@ interface Fim {
   motivo: string;
   erro?: string;
 }
+
+/** O motivo do recibo numa linha: o cartão da falha diz o resto. */
+const motivoDoErro = (erro: string) => {
+  const f = explicarFalha(erro);
+  return `não consegui terminar: ${f.tipo === "outro" ? clip(f.causa, 300) : f.titulo}`;
+};
 
 /** Por que uma execução não começa. `mes`: dá para continuar depois, quando houver saldo. */
 interface NaoComeca { motivo: string; mes?: boolean }
@@ -1146,10 +1153,10 @@ export class Conversa {
       // nem o fim deu certo (disco cheio, pasta que sumiu): o usuário fica sabendo, e a conversa não trava
       const msg = err instanceof Error ? err.message : String(err);
       x.t.estado = "parado";
-      x.t.motivo = `não consegui terminar: ${clip(msg, 300)}`;
+      x.t.motivo = motivoDoErro(msg);
       this.salvar(x.t);
       this.h.registro.fechar(x.ctx.raiz, { estado: "falhou", entrega: { erro: msg } });
-      this.h.mensagem({ id: randomUUID(), from: "ai", system: true, t: `Não consegui terminar: ${clip(msg, 300)}`, trabalho: x.t.id, acoes: this.acoes(x.t) });
+      this.h.mensagem({ id: randomUUID(), from: "ai", system: true, ...mensagemDeFalha("terminar", msg), trabalho: x.t.id, acoes: this.acoes(x.t) });
     } finally {
       vivo.descartar();
       this.terminar(x);
@@ -2332,7 +2339,7 @@ export class Conversa {
     this.fecharItensDeTela(x, patch);
     // Parar pode cair com o laço já terminado, no meio da conferência
     const parou = signal.aborted ? "usuario" : fim.parou;
-    if (parou === "outro") t.motivo = fim.erro ? `não consegui terminar: ${clip(fim.erro, 300)}` : traduzirParada(fim.motivo);
+    if (parou === "outro") t.motivo = fim.erro ? motivoDoErro(fim.erro) : traduzirParada(fim.motivo);
     this.retrato(x);
     x.t.ctx = paraSalvar(ctx);
     // o que este trabalho guardava já não segura o mês: o recibo diz se quem o parou foi o limite ou o que é de outro
@@ -2344,7 +2351,8 @@ export class Conversa {
       estado: parou === "usuario" ? "parado" : fim.erro ? "falhou" : parou || notas.length ? "parcial" : "ok",
       entrega: { ...(fim.erro ? { erro: fim.erro } : { resposta: clip(fim.resposta, 4000), motivo: fim.motivo }), ...(notas.length ? { emAberto: notas } : {}) },
     });
-    const semResposta = fim.parou === "usuario" ? oQueFicou(this.deixouGravado(t)) : fim.erro ? `Não consegui terminar: ${clip(fim.erro, 300)}` : "";
+    const falhou = fim.parou !== "usuario" && fim.erro ? mensagemDeFalha("terminar", fim.erro) : undefined;
+    const semResposta = fim.parou === "usuario" ? oQueFicou(this.deixouGravado(t)) : (falhou?.t ?? "");
     // que parou, o recibo diz
     const aviso = semResposta || (signal.aborted && this.h.trabalhos && t.recibo) ? "" : signal.aborted ? "_Parado durante a conferência._" : parou ? `_Parei antes do fim: ${traduzirParada(fim.motivo)}._` : "";
     // com o trabalho salvo, quem diz o que ficou em aberto é o recibo; numa pergunta ele ainda não existe. Sem nada em aberto, ou
@@ -2356,7 +2364,7 @@ export class Conversa {
     // o recibo é do fim do trabalho: numa pergunta ele ainda não acabou. Com cartão, quem tem os botões é o cartão
     const acoes = t.estado === "esperando_resposta" || t.estado === "esperando_plano" ? [] : this.acoes(t);
     if (texto || t.recibo)
-      this.h.mensagem({ id: (semResposta ? undefined : vivo.fechar()) ?? randomUUID(), from: "ai", ...(system ? { system: true } : {}), t: texto, trabalho: t.id, ...(t.recibo ? { recibo: t.recibo } : {}), ...(acoes.length ? { acoes } : {}) });
+      this.h.mensagem({ id: (semResposta ? undefined : vivo.fechar()) ?? randomUUID(), from: "ai", ...(system ? { system: true } : {}), t: texto, ...(falhou ? { falha: falhou.falha } : {}), trabalho: t.id, ...(t.recibo ? { recibo: t.recibo } : {}), ...(acoes.length ? { acoes } : {}) });
     this.mostrarContrato(x);
     if (cartao) this.cartoes.abrirDoTrabalho(cartao, t.id);
   }

@@ -169,6 +169,21 @@
     const fim = t.trimEnd().split("\n\n").pop();
     return ini >= 0 && /^Nível \S.* · US\$ [\d.,]+(?: \(simulado\))?$/.test(fim) ? semParada(t.slice(0, ini).trimEnd(), recibo) : t;
   }
+  /* a execução parou: cartão com o que aconteceu, por quê, o que fazer e o link do provedor; o texto técnico fica fechado */
+  const LIMITE = { "limite-chamadas": 1, orcamento: 1, tempo: 1, repeticao: 1 };
+  function falhaHtml(f) {
+    const aviso = !!LIMITE[f.tipo];
+    const url = f.link && /^https:\/\//.test(f.link.url) ? f.link.url : "";
+    const tags = [f.agente && ["Agente", f.agente], f.provedor && ["Provedor", f.provedor], f.status && ["Código", String(f.status)]].filter(Boolean)
+      .map((x) => '<span class="gfail__tag"><span>' + x[0] + "</span>" + esc(x[1]) + "</span>").join("");
+    return '<div class="gfail' + (aviso ? " is-limit" : "") + '" role="' + (aviso ? "status" : "alert") + '">' +
+      '<div class="gfail__head"><span class="gfail__ico">' + ico(aviso ? "clock" : "st-error", aviso ? 16 : 20) + '</span><strong>' + esc(f.titulo) + "</strong></div>" +
+      '<p class="gfail__why">' + esc(f.causa) + "</p>" +
+      (f.acao ? '<p class="gfail__do">' + esc(f.acao) + "</p>" : "") +
+      (url ? '<div class="gfail__acts"><a class="gfail__btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.link.rotulo || "Abrir") + " " + ico("arrow-up-right", 14) + "</a></div>" : "") +
+      (f.bruto && f.bruto !== f.causa ? '<details class="gfail__raw"><summary>' + ico("chevron-down", 12) + "Detalhes técnicos</summary>" + (tags ? '<div class="gfail__tags">' + tags + "</div>" : "") + "<pre>" + esc(f.bruto) + "</pre></details>" : "") +
+      "</div>";
+  }
   /* "_Parei antes do fim: limite do mês._" sai quando o motivo já está logo abaixo do recibo */
   const semParada = (t, r) => (r.motivo && r.estado !== "concluido" ? t.replace(/(?:^|\n\n)_Parei antes do fim: [^\n]*_$/, "") : t);
   /* pedido para rodar os comandos da conferência: a pergunta (ask.q) traz todos numa linha só ("… · …"), e a mensagem os traz em lista,
@@ -533,25 +548,10 @@
         (a.livre ? '<textarea class="gask__txt" data-txt rows="2" maxlength="2000" placeholder="Outra resposta…" aria-label="Resposta livre"></textarea>' : "") +
         (hasInput ? '<button class="gask__ok" type="button" data-ok disabled>Confirmar</button>' : '<span class="gask__hint">Responda no chat para continuar.</span>') + "</div>";
     }
-    /* a execução parou: cartão com o que aconteceu, por quê, o que fazer e o link do provedor; o texto técnico fica fechado */
-    const LIMITE = { "limite-chamadas": 1, orcamento: 1, tempo: 1, repeticao: 1 };
-    function falhaHtml(f) {
-      const aviso = !!LIMITE[f.tipo];
-      const url = f.link && /^https:\/\//.test(f.link.url) ? f.link.url : "";
-      const tags = [f.agente && ["Agente", f.agente], f.provedor && ["Provedor", f.provedor], f.status && ["Código", String(f.status)]].filter(Boolean)
-        .map((x) => '<span class="gfail__tag"><span>' + x[0] + "</span>" + esc(x[1]) + "</span>").join("");
-      return '<div class="gfail' + (aviso ? " is-limit" : "") + '" role="' + (aviso ? "status" : "alert") + '">' +
-        '<div class="gfail__head"><span class="gfail__ico">' + ico(aviso ? "clock" : "warning", 16) + '</span><strong>' + esc(f.titulo) + "</strong></div>" +
-        '<p class="gfail__why">' + esc(f.causa) + "</p>" +
-        (f.acao ? '<p class="gfail__do">' + esc(f.acao) + "</p>" : "") +
-        (url ? '<div class="gfail__acts"><a class="gfail__btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.link.rotulo || "Abrir") + " " + ico("arrow-up-right", 14) + "</a></div>" : "") +
-        (f.bruto && f.bruto !== f.causa ? '<details class="gfail__raw"><summary>' + ico("chevron-down", 12) + "Detalhes técnicos</summary>" + (tags ? '<div class="gfail__tags">' + tags + "</div>" : "") + "<pre>" + esc(f.bruto) + "</pre></details>" : "") +
-        "</div>";
-    }
     const RESOLVER = { "limite-mensal": ["#/settings/modelos?limite", "Mudar o limite"], "sem-modelo": ["#/settings/modelos", "Escolher o modelo"] };   // recusas que se resolvem em Configurações
     const ENTENDIDA = { pergunta: "Usei como resposta à pergunta.", plano: "Usei como pedido de mudança no plano." };   // o que você escreveu com um cartão aberto
     /* quem tem o botão Mudar é o cartão do contrato; no recibo ele só fica quando o cartão não está na conversa */
-    const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.recibo, acoesDoRecibo(m, (proj() || {}).messages), { semSaldo: semSaldo() }) : "");
+    const reciboDe = (m) => (g.Recibo ? g.Recibo.html(m.falha && m.recibo ? Object.assign({}, m.recibo, { motivo: "" }) : m.recibo, acoesDoRecibo(m, (proj() || {}).messages), { semSaldo: semSaldo() }) : "");
     /* só o contrato mais novo da conversa muda, e não enquanto o trabalho dele espera uma resposta sua ou o mês virar */
     const MUDA = { rodando: 1, parado: 1, concluido: 1, nao_concluido: 1 };
     function podeMudar(m) {
@@ -1522,5 +1522,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, marcoTxt, filaTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
+  g.GlobalChat = { mount, falhaHtml, marcoTxt, filaTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
 })(window);

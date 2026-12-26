@@ -72,6 +72,10 @@ O arquivo que versões antigas deixaram em pasta sem Git fica no disco e a aba n
 **HTML como página (26/12/2026):** toda página `.html` da pasta pode ser vista como artefato, também solta (`artefatos/animacoes-ui.html`), com
 "Ver página" no código e "Ver código" na página ([ARTEFATOS.md](ARTEFATOS.md), "Abrir pelo caminho"). Conferência: `node tools/pagina-check.mjs`.
 
+**Cartão de erro (26/12/2026):** erro do provedor aparece uma vez só, num cartão vermelho com causa, o que fazer e link; o texto cru fica em "Detalhes
+técnicos". Quem traduz é `src/core/falhas.ts` (`mensagemDeFalha`); mensagem antiga ganha o cartão ao ser lida (`comFalha`, no `ProjectStore`). O 403 do
+orçamento do workspace no OpenRouter não é mais lido como chave recusada. Conferência: `node tools/erro-check.mjs` (usa `[demo:erro]`).
+
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
 **No GitHub:** a `main` foi enviada em 26/12/2026 até `c3f166a`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.

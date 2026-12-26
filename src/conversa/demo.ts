@@ -14,6 +14,7 @@ import { semEstado } from "./prompt.js";
  * - `[demo:lento]` faz o especialista demorar uns segundos no primeiro turno (testes de parar um agente);
  * - `[demo:quebra]` grava uma conta errada e um teste de `node --test` que falha, e nunca conserta;
  * - `[demo:quebra-uma]` faz o mesmo e conserta na primeira devolução;
+ * - `[demo:erro]` o provedor recusa o turno do Chefe (o orçamento da conta acabou);
  * - `[demo:sem-fim]` lê sem parar, com um argumento diferente por turno, até o limite do nível;
  * - `[demo:grava-bash]` grava por `bash`, e não por `write_file`;
  * - `[demo:segundo-plano]` sobe um processo com `segundo_plano`;
@@ -98,9 +99,12 @@ const aceita = (ctx: Context, nome: string, argumento: string) => argumento in (
 
 const SOMA = (sinal: string) => `export const soma = (a, b) => a ${sinal} b;\n`;
 
+const ERRO_DO_PROVEDOR = `openrouter: 403: ${JSON.stringify({ message: "Workspace monthly budget of $30.00 exceeded. Contact your org admin. $30.02 of $30.00 used; resets 2027-01-01T00:00:00.000Z. Limit: Workspace budget — manage at https://openrouter.ai/workspaces/default/settings#budgets.", code: 403, metadata: { limit_source: "openrouter_workspace_budget" } })}`;
+
 /** Marcas em que o Chefe do demo sai do caminho normal para exercitar um limite ou uma permissão. */
 function roteiroDasMarcas(ctx: Context, { pedido, chamadas, ultimoLembrete }: Passado): Reply | undefined {
   const feitas = (n: string) => chamadas.filter((c) => c.name === n);
+  if (/\[demo:erro\]/.test(pedido)) throw new Error(ERRO_DO_PROVEDOR);
   if (/\[demo:sem-fim\]/.test(pedido)) return [fauxText("Continuo lendo."), fauxToolCall("list_dir", { path: `.${"/.".repeat(chamadas.length)}` })];
   if (/\[demo:quebra(-uma)?\]/.test(pedido)) {
     if (!feitas("write_file").length)

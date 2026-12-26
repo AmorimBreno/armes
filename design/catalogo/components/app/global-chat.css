@@ -236,6 +236,10 @@
 
 /* ── falha da execução: cartão legível (src/core/falhas.ts) ── */
 .gfail { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; box-sizing: border-box; padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--r-card); background: var(--surface-2); --gf: var(--st-error-fg); --gf-bg: var(--st-error-bg); }
+.gfail:not(.is-limit) { background: var(--st-error-bg); --gf-bg: transparent; }
+.gfail:not(.is-limit) .gfail__head strong, .gfail:not(.is-limit) .gfail__why { color: color-mix(in srgb, var(--st-error-fg) 82%, var(--ink)); }   /* o erro em vermelho, com contraste de leitura nos dois temas */
+.gfail:not(.is-limit) .gfail__ico { width: 20px; height: 20px; }
+.gfail + .rc { margin-top: var(--s-2); }
 .gfail.is-limit { --gf: var(--st-review-fg); --gf-bg: var(--st-review-bg); }
 .gfail__head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .gfail__head strong { font-size: var(--fs-14); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }

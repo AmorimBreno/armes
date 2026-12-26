@@ -123,7 +123,7 @@
   }
   function msgHTML(m) {
     if (m.from === "me") return '<div class="gp-m__b">' + esc(m.t) + "</div>" + (m.failed ? '<span class="gp-m__err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span></span>" : "");
-    const body = m.system ? '<p class="gp-m__t is-sys">' + esc(m.t) + "</p>"
+    const body = m.falha && g.GlobalChat ? g.GlobalChat.falhaHtml(m.falha) : m.system ? '<p class="gp-m__t is-sys">' + esc(m.t) + "</p>"
       : '<div class="gp-m__t md">' + (g.ArmesMarkdown ? g.ArmesMarkdown.render(tidy(m.t), { headings: false }) : "<p>" + esc(tidy(m.t)) + "</p>") + "</div>";
     return '<span class="gp-m__from">Armes</span>' + (m.t ? body : "") + (m.artefato && g.ArtefatoEmbed ? g.ArtefatoEmbed.cardHtml(m.artefato, { preview: true }) : "") + (m.ask ? askHTML(m) : "");
   }

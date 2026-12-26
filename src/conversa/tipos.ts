@@ -5,6 +5,7 @@ import type { AuditLog } from "../agent/permissions.js";
 import type { Workspace } from "../agent/tools.js";
 import type { ContaDoMes, PrecoPorMilhao } from "../core/conta-mes.js";
 import type { ExtraTool } from "../core/extra-tool.js";
+import type { Falha } from "../core/falhas.js";
 import type { PapelAgente, PermissionMode, Tier } from "../core/types.js";
 import type { CostSource } from "../providers/types.js";
 import type { roteiroPrincipal } from "./demo.js";
@@ -601,6 +602,8 @@ export interface MensagemConversa {
   /** na resposta final: o trabalho a que pertence */
   trabalho?: string;
   recibo?: Recibo;
+  /** parou por erro: a tela mostra o cartão da falha no lugar do texto */
+  falha?: Falha;
   /** a mensagem que mostra o contrato */
   contrato?: Contrato;
   acoes?: BotaoTrabalho[];

@@ -281,6 +281,7 @@ export class ConversasDoProjeto {
             ...(m.soNesta ? { soNesta: true } : {}),
             ...(m.trabalho ? { trabalho: m.trabalho } : {}),
             ...(m.recibo ? { recibo: m.recibo } : {}),
+            ...(m.falha ? { falha: m.falha } : {}),
             ...(m.contrato ? { contrato: m.contrato } : {}),
             ...(m.acoes?.length ? { acoes: m.acoes } : {}),
             ...(ask ? { ask } : {}),

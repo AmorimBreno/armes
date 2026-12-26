@@ -80,6 +80,19 @@ const HOSTS: Record<string, string[]> = {
   deepseek: ["deepseek.com"],
 };
 
+/** a mensagem do provedor num JSON cortado no meio (não abre mais como JSON) */
+function mensagemCortada(s: string): string | undefined {
+  const m = /"message"\s*:\s*("(?:[^"\\]|\\.)*)("?)/.exec(s);
+  if (!m) return undefined;
+  try {
+    return JSON.parse(`${m[1].replace(/\\$/, "")}"`) as string;
+  } catch {
+    return undefined;
+  }
+}
+
+const dolares = (s: string) => `US$ ${s.replace(/[.,]$/, "").replace(/,/g, "").replace(".", ",")}`;
+
 /** Motivo técnico → falha legível. Sempre devolve algo (cai em "outro" quando não reconhece). */
 export function explicarFalha(motivo: string): Falha {
   const bruto = motivo.trim();
@@ -123,7 +136,7 @@ export function explicarFalha(motivo: string): Falha {
   const msg = p ? p[3] : resto;
   const j = jsonDe(msg);
   const err = (j?.error && typeof j.error === "object" ? j.error : j) as Record<string, any> | undefined;
-  const texto = String(err?.message ?? msg).trim();
+  const texto = String(err?.message ?? mensagemCortada(msg) ?? msg).trim();
   const meta = (err?.metadata ?? {}) as Record<string, any>;
   if (status === undefined && typeof err?.code === "number") status = err.code;
   const prov = nomeDo(provedor);
@@ -131,6 +144,22 @@ export function explicarFalha(motivo: string): Falha {
   const ctx = { ...base, ...(provedor ? { provedor } : {}), ...(status ? { status } : {}) };
   const s = status ?? 0;
 
+  // orçamento que a pessoa (ou a organização) pôs na conta: vem como 403, e não é a chave que está errada
+  if (/\bbudget\b[^.]*(?:\.\d+)?[^.]*\bexceeded\b/i.test(texto)) {
+    const teto = /budget of \$([\d.,]+)/i.exec(texto)?.[1];
+    const usado = /\$([\d.,]+) of \$[\d.,]+ used/i.exec(texto)?.[1];
+    const volta = /resets (\d{4})-(\d{2})-(\d{2})/i.exec(texto);
+    const gerir = linkSeguro(meta.manage_url, hosts) ?? linkSeguro(/https:\/\/[^\s"']+/.exec(texto)?.[0].replace(/[.,)]+$/, ""), hosts);
+    const quanto = teto ? `O orçamento de ${dolares(teto)}${/monthly/i.test(texto) ? " por mês" : ""} já foi usado${usado ? ` (${dolares(usado)})` : ""}.` : "O orçamento da conta já foi usado.";
+    return {
+      ...ctx,
+      tipo: "credito",
+      titulo: `O orçamento no ${prov} acabou`,
+      causa: `${quanto}${volta ? ` Ele renova em ${volta[3]}/${volta[2]}/${volta[1]}.` : ""}`,
+      acao: `Aumente o orçamento no ${prov} e continue daqui${volta ? ", ou espere a renovação" : ""}.`,
+      ...(gerir ? { link: { rotulo: "Abrir o orçamento", url: gerir } } : {}),
+    };
+  }
   if (s === 402 || /requires more credits|insufficient credits|can only afford|insufficient_quota|credit balance/i.test(texto)) {
     const pede = /requested up to (\d+) tokens, but can only afford (\d+)/i.exec(texto);
     const daChave = meta.limit_source === "openrouter_key_limit" || meta.scope === "key_limit" || /key'?s? (monthly )?limit|key_limit/i.test(texto);
@@ -163,6 +192,18 @@ export function explicarFalha(motivo: string): Falha {
 function limpa(t: string): string {
   const s = t.replace(/\s+/g, " ").trim();
   return s.length > 280 ? s.slice(0, 279) + "…" : s || "Erro sem detalhes.";
+}
+
+/** Erro cru numa mensagem do app: a frase para quem só lê texto, e a falha que a tela mostra num cartão. */
+export function mensagemDeFalha(verbo: "terminar" | "responder", erro: string): { t: string; falha: Falha } {
+  const f = explicarFalha(erro);
+  return { t: `Não consegui ${verbo}: ${f.tipo === "outro" ? f.causa : textoDaFalha(f)}`, falha: { ...f, bruto: f.bruto.slice(0, 4000) } };
+}
+
+/** Mensagem gravada antes de a falha ir junto (o texto trazia o erro cru): a tela a mostra no mesmo cartão. */
+export function comFalha<M extends { t: string; system?: boolean; falha?: Falha }>(m: M): M {
+  const cru = m.system && !m.falha ? /^Não consegui (?:terminar|responder): ([\s\S]+)$/.exec(m.t)?.[1] : undefined;
+  return cru ? { ...m, falha: explicarFalha(cru) } : m;
 }
 
 /** Uma linha de texto da falha (para o chat em texto, a memória do chefe e a CLI). */
