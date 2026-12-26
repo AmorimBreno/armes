@@ -1,4 +1,6 @@
 /** O que é segredo e não pode chegar a quem roda dentro do projeto nem a outro modelo: as senhas do app e os arquivos de segredo. */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { arquivoDeSegredo } from "./permissions.js";
 
 /** Com elas se responde um cartão no lugar da pessoa (`ARMES_CORE_TOKEN`), se captura a tela ou se gasta a chave. */
@@ -38,4 +40,107 @@ export function semConteudoDeSegredo(patch: string): string {
       return corpo < 0 ? b : `${b.slice(0, corpo)}@@ -0,0 +0,0 @@ arquivo de segredo: mudou, conteúdo oculto\n`;
     })
     .join("");
+}
+
+// ---------------------------------------------------------------- saída dos comandos
+
+export const OCULTO = "[segredo oculto pelo Armes]";
+const SEM_SEGREDO = new Set(["node_modules", ".git", ".armes", ".next", ".venv", "venv", "dist", "build", "target", "__pycache__"]);
+const MAX_ENTRADAS = 3000;
+const MAX_BYTES = 64 * 1024;
+const MAX_LINHA = 8192;
+const MAX_VALORES = 500;
+const MODELO_DE_ENV = /(^|\/)(\.env\.)?(example|exemplo|sample|template)(\.env)?$/i;
+/** O nome diz que o valor é segredo. `KEYCLOAK_URL`, `AUTH_PROVIDER` e `AUTHOR` ficam de fora. */
+const NOME_DE_SEGREDO = /secret|segredo|senha|passw|passphrase|pwd|token|credential|webhook|dsn|salt|(api|access|private|auth)[_-]?(key|chave)|(^|[_.-])(pass|key|chave)$/i;
+
+interface Segredos {
+  /** escondidos onde aparecerem */
+  fortes: Set<string>;
+  /** `postgres` ou `1234` também são palavras comuns: só somem ao lado do nome (`SENHA=postgres`) */
+  fracos: Map<string, Set<string>>;
+}
+/** Por pasta. O que já foi segredo continua escondido: o comando pode ter mudado o arquivo de nome. */
+const vistos = new Map<string, Segredos>();
+
+/** Palavras e números soltos ou ligados por hífen, ponto ou barra (`loja-2024-uploads`, `app:cache`) não parecem segredo. */
+const comum = (v: string) => /^[a-z\d\-_.:/]+$/.test(v) && !/[a-z]\d|\d[a-z]/.test(v);
+const tipos = (v: string) => [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
+const forte = (v: string) => v.length >= 8 && !/\s/.test(v) && !comum(v) && tipos(v) >= 2;
+
+/** As expressões daqui leem arquivo de fora: nenhuma pode voltar atrás em cima de uma linha longa. */
+function lerValores(texto: string, para: Segredos): void {
+  const esconder = (v: string) => { if (para.fortes.size < MAX_VALORES) para.fortes.add(v); };
+  const par = (nome: string, valor: string) => {
+    if (!valor || !NOME_DE_SEGREDO.test(nome)) return;
+    // endereço sem senha só é segredo quando o nome diz que ele é um gancho (webhook)
+    const gancho = /webhook/i.test(nome);
+    if (/^[a-z][\w+.-]*:\/\//i.test(valor) && !gancho) return;
+    if (gancho || forte(valor) || (/\s/.test(valor) && valor.length >= 16)) esconder(valor);
+    else if (para.fracos.size < MAX_VALORES) para.fracos.set(nome, (para.fracos.get(nome) ?? new Set()).add(valor));
+  };
+  for (const bruta of texto.split("\n")) {
+    const linha = bruta.slice(0, MAX_LINHA).trim();
+    // NOME=valor, também comentado: o nome da variável não é segredo
+    const m = /^(?:#\s*)?(?:export\s+)?["']?([\w.-]+)["']?\s*[:=]\s*(.*)$/.exec(linha);
+    const resto = m ? m[2] : linha;
+    if (/^[A-Za-z0-9+/=]{40,}$/.test(linha)) esconder(linha);
+    // chave gerada, onde estiver: .npmrc, .netrc e conta de serviço não são NOME=valor
+    for (const [v] of resto.matchAll(/(?<![A-Za-z0-9_+-])[A-Za-z0-9_+-]{20,}(?![A-Za-z0-9_+-]|["']?\s*[:=]\s*["']?[^\s=])/g)) if (/\d/.test(v) && /[A-Za-z]/.test(v) && forte(v)) esconder(v);
+    for (const [url, quem, senha] of resto.matchAll(/(?<![\w+.-])[a-z][\w+.-]*:\/\/([^\s:/@"']*):([^\s/@"']+)@[^\s"']*/gi)) {
+      esconder(url);
+      esconder(`${quem}:${senha}@`);
+      if (forte(senha)) esconder(senha);
+    }
+    if (!m) for (const [, nome, valor] of linha.matchAll(/"([\w.-]{1,80})"\s*:\s*"([^"]*)"/g)) par(nome, valor);
+    if (!m) continue;
+    const nota = m[2].search(/\s#/);
+    par(m[1], /^(["'])(.*?)\1/.exec(m[2])?.[2] ?? (nota < 0 ? m[2] : m[2].slice(0, nota)).replace(/,$/, "").trimEnd());
+  }
+}
+
+/** Lê de novo os arquivos de segredo da pasta e soma ao que já se sabia dela. */
+function segredosDe(raiz: string): Segredos {
+  const antes = vistos.get(raiz);
+  const s: Segredos = antes && antes.fortes.size + antes.fracos.size < 4 * MAX_VALORES ? antes : { fortes: new Set(), fracos: new Map() };
+  const novos: Segredos = { fortes: new Set(), fracos: new Map() };
+  let modelos = "", olhadas = 0;
+  const pastas = [""];
+  for (let rel = pastas.shift(); rel !== undefined && olhadas < MAX_ENTRADAS; rel = pastas.shift()) {
+    try {
+      for (const d of readdirSync(join(raiz, rel), { withFileTypes: true })) {
+        olhadas++;
+        const r = rel ? `${rel}/${d.name}` : d.name;
+        if (d.isDirectory()) { if (!SEM_SEGREDO.has(d.name)) pastas.push(r); continue; }
+        const modelo = MODELO_DE_ENV.test(r);
+        if (!modelo && !arquivoDeSegredo(r)) continue;
+        const st = statSync(join(raiz, r), { throwIfNoEntry: false });
+        if (!st?.isFile() || st.size > MAX_BYTES) continue;
+        const texto = readFileSync(join(raiz, r), "utf8");
+        if (modelo) modelos += `${texto}\n`;
+        else lerValores(texto, novos);
+      }
+    } catch { /* pasta ou arquivo que sumiu ou não abre */ }
+  }
+  // o que está no modelo sem senha (.env.example) é público
+  for (const v of novos.fortes) if (!modelos.includes(v)) s.fortes.add(v);
+  for (const [nome, valores] of novos.fracos) for (const v of valores) if (!modelos.includes(`${nome}=${v}`)) s.fracos.set(nome, (s.fracos.get(nome) ?? new Set()).add(v));
+  if (s.fortes.size || s.fracos.size) vistos.set(raiz, s);
+  return s;
+}
+
+const literal = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Tira da saída de um comando os valores que estão nos arquivos de segredo da pasta. O filtro de comandos recusa quem cita o `.env`;
+ * `grep -r` ou `git show` chegam a ele sem citar. Chame antes de rodar: o comando pode apagar o arquivo, e por isso ele é lido duas vezes.
+ */
+export function esconderSegredos(raiz: string): (saida: string) => string {
+  segredosDe(raiz);
+  return (saida) => {
+    const { fortes, fracos } = segredosDe(raiz);
+    for (const v of [...fortes].sort((a, b) => b.length - a.length)) saida = saida.replaceAll(v, OCULTO);
+    for (const [nome, valores] of fracos) for (const v of valores) saida = saida.replace(new RegExp(`(${literal(nome)}["']?\\s*[:=]\\s*["']?)${literal(v)}(?!\\w)`, "g"), (_, antes: string) => antes + OCULTO);
+    return saida;
+  };
 }

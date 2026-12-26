@@ -4,7 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import { arvore, comAviso, derrubarJa, encerrarArvores, encerrarComandos, gruposDoBash, lerSistema, ouvirGrupo, pausa, semAviso, shellVivo, sinal, soltar, vigiar, WIN, type Comando, type LerSistema, type ProcessoDoSistema } from "../../agent/arvore-processos.js";
 import { bashPath } from "../../agent/bash-path.js";
 import { DEFAULT_POLICY, decideBash, policyForMode } from "../../agent/permissions.js";
-import { ambienteDosFilhos } from "../../agent/segredos.js";
+import { ambienteDosFilhos, esconderSegredos } from "../../agent/segredos.js";
 import { argumentosInvalidos } from "../../agent/tools.js";
 import { redigirSegredos } from "../../projects/observacoes.js";
 import { clip, type CtxFerramenta, type FerramentaDaConversa } from "../tipos.js";
@@ -83,6 +83,8 @@ interface Aberto extends Comando {
   /** só o que ainda não foi lido por `ver` */
   saida: string;
   perdidos: number;
+  /** tira da saída as senhas do projeto */
+  esconder: (saida: string) => string;
   /** a saída fechou: ninguém mais escreve nela */
   fechou: Promise<void>;
   fim: Promise<void>;
@@ -106,11 +108,12 @@ export class Processos {
     if (vivos.length >= MAX_PROCESSOS)
       throw new Error(`já há ${MAX_PROCESSOS} processos em segundo plano (${vivos.map((v) => `${v.id}: ${clip(v.comando, 60)}`).join("; ")}). Pare um deles antes`);
     const env = ambienteDosFilhos(DEFAULT_POLICY.bash.scrubEnv, o.env);
+    const esconder = esconderSegredos(o.cwd);
     const filho = spawn(bashPath(), ["-c", comAviso(comando)], { cwd: o.cwd, env, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let avisarFim = () => {};
     const fim = new Promise<void>((ok) => (avisarFim = ok));
     const fechou = new Promise<void>((ok) => filho.once("close", () => ok()));
-    const v: Aberto = { id: `p${++this.seq}`, comando, filho, parado: false, rodando: true, nos: [], fotos: Promise.resolve(), saida: "", perdidos: 0, fechou, fim, avisarFim };
+    const v: Aberto = { id: `p${++this.seq}`, comando, filho, parado: false, rodando: true, nos: [], fotos: Promise.resolve(), saida: "", perdidos: 0, esconder, fechou, fim, avisarFim };
     this.todos.set(v.id, v);
     vigiar(v);
     this.ouvir(v);
@@ -134,7 +137,7 @@ export class Processos {
   /** `saida` é só o que apareceu desde a última vez. */
   ver(id: string): { saida: string; rodando: boolean; codigo?: number } {
     const v = this.achar(id);
-    const saida = (v.perdidos ? `[… ${v.perdidos} caracteres mais antigos descartados …]\n` : "") + semAviso(v.saida);
+    const saida = (v.perdidos ? `[… ${v.perdidos} caracteres mais antigos descartados …]\n` : "") + v.esconder(semAviso(v.saida));
     v.saida = "";
     v.perdidos = 0;
     return { saida, rodando: v.rodando, ...(!v.rodando && !v.parado && v.codigo !== undefined ? { codigo: v.codigo } : {}) };

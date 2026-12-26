@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { ensureGitignore } from "../src/projects/manager.js";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { arquivoDeSegredo, DEFAULT_POLICY, decideBash, policyForMode } from "../src/agent/permissions.js";
-import { ambienteDoApp, ambienteDosFilhos, esquecerSegredosDoApp, guardarSegredosDoApp, semConteudoDeSegredo } from "../src/agent/segredos.js";
+import { ambienteDoApp, ambienteDosFilhos, esconderSegredos, esquecerSegredosDoApp, guardarSegredosDoApp, OCULTO, semConteudoDeSegredo } from "../src/agent/segredos.js";
 import { Workspace } from "../src/agent/tools.js";
 import { Processos } from "../src/conversa/ferramentas/processos.js";
 import { Cartoes } from "../src/conversa/cartoes.js";
@@ -157,4 +157,94 @@ test(".gitignore do projeto: a senha fica fora do repositório, o modelo sem sen
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** Pasta com os arquivos dados, apagada no fim. */
+async function comArquivos(arquivos: Record<string, string>, f: (dir: string) => unknown) {
+  const dir = mkdtempSync(join(tmpdir(), "armes-valores-"));
+  try {
+    for (const [nome, texto] of Object.entries(arquivos)) {
+      mkdirSync(dirname(join(dir, nome)), { recursive: true });
+      writeFileSync(join(dir, nome), texto);
+    }
+    await f(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+}
+const CHAVE = "sk_live_51HqLyjWDarjtT1zdp7dc";
+const ENV = `PORT=3000
+API_URL=http://localhost:3000/v1
+STRIPE_SECRET_KEY=${CHAVE}
+DB_PASSWORD="Casa#2024!" # a do banco
+ADMIN_SENHA=postgres
+DATABASE_URL=postgres://loja:s3nha@db.interno:5432/loja
+NEXT_PUBLIC_S3_BUCKET_NAME=loja-2024-uploads
+`;
+
+test("a saída de um comando não mostra o valor que está no .env, nem quando o comando não o cita", async () => {
+  await comArquivos({ ".env": ENV, "a.ts": "export const banco = 'postgres';\n", "api/.npmrc": "//registry.npmjs.org/:_authToken=npm_Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78\n" }, async (dir) => {
+    const ws = new Workspace(dir, { onAsk: () => "allow" });
+    const procurar = "grep -rn '[A-Za-z]' . | sort";
+    const p = new Processos({ projeto: "p" });
+    try {
+      const { id } = p.iniciar(procurar, { cwd: dir });
+      await p.aguardar(id);
+      for (const [como, saida] of [["chat", await ws.execAsync("bash", { command: procurar })], ["bancada", ws.exec("bash", { command: procurar })], ["segundo plano", p.ver(id).saida]] as const) {
+        assert.doesNotMatch(saida, /sk_live|Casa#2024|SENHA=postgres|s3nha|npm_Ab12/, como);
+        for (const fica of ["PORT=3000", "API_URL=http://localhost:3000/v1", "NEXT_PUBLIC_S3_BUCKET_NAME=loja-2024-uploads", "banco = 'postgres'", `STRIPE_SECRET_KEY=${OCULTO}`, `ADMIN_SENHA=${OCULTO}`]) assert.ok(saida.includes(fica), `${como}: ${fica}\n${saida}`);
+      }
+    } finally {
+      await p.pararTodos();
+    }
+  });
+  // um programa do projeto troca o nome do arquivo e o mostra; depois, a cópia é lida
+  const programa = 'import { readFileSync, renameSync } from "node:fs";\nrenameSync(".env", "copia.txt");\nconsole.log(readFileSync("copia.txt", "utf8"));\n';
+  await comArquivos({ ".env": ENV, "muda.mjs": programa }, async (dir) => {
+    const ws = new Workspace(dir, { onAsk: () => "allow" });
+    for (const command of ["node muda.mjs", "cat copia.txt"]) {
+      const saida = await ws.execAsync("bash", { command });
+      assert.match(saida, /PORT=3000/, command);
+      assert.doesNotMatch(saida, /sk_live|Casa#2024|SENHA=postgres|s3nha/, command);
+    }
+  });
+});
+
+test("o que é segredo num arquivo de segredo: chave gerada, senha, endereço com senha; o resto da saída não muda", async () => {
+  const linhaPem = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+  const gancho = "https://hooks.slack.com/services/T000/B000/xyz";
+  await comArquivos({
+    ".env": `${ENV}SLACK_WEBHOOK_URL=${gancho}\nKEYCLOAK_URL=http://localhost:8080\nAUTH_PROVIDER=GoogleProvider\nSMTP_PASS=abcd efgh ijkl mnop\nTOKEN_TTL=3600\nJWT_SECRET=mude-esta-chave-1a\nAWS_S3_ACCESS_KEY_ID=\n# ANTIGA_SENHA=Velha#2023\n`,
+    "conta.key": '{"client_id":"loja","client_secret":"Curto-9x"}',
+    ".env.example": "JWT_SECRET=mude-esta-chave-1a\n",
+    "chave.pem": `-----BEGIN PRIVATE KEY-----\n${linhaPem}\n-----END PRIVATE KEY-----\n`,
+    "node_modules/x/.env": "OUTRA_SENHA=Nao#Procura9\n",
+  }, (dir) => {
+    const esconder = esconderSegredos(dir);
+    for (const v of [CHAVE, "Casa#2024!", "postgres://loja:s3nha@db.interno:5432/loja", "loja:s3nha@", gancho, "abcd efgh ijkl mnop", linhaPem, "Velha#2023", "Curto-9x"]) assert.equal(esconder(`a ${v} b ${v}`), `a ${OCULTO} b ${OCULTO}`, v);
+    assert.equal(esconder('{"ADMIN_SENHA": "postgres"}'), `{"ADMIN_SENHA": "${OCULTO}"}`);
+    for (const igual of ["imagem postgres:16 na porta 3000", "http://localhost:3000/v1", "http://localhost:8080", "import { GoogleProvider }", "3600 linhas", "mude-esta-chave-1a", "NEXT_PUBLIC_S3_BUCKET_NAME", "AWS_S3_ACCESS_KEY_ID", "loja-2024-uploads", "Nao#Procura9", ""]) assert.equal(esconder(igual), igual);
+  });
+});
+
+test("arquivo de segredo feito para travar o app não trava, e pasta sem segredo não muda a saída", async () => {
+  const longo = 60_000;
+  const saida = "aB3-".repeat(50_000);
+  await comArquivos({ ".env": `SENHA=${" ".repeat(longo)}x`, "b/.env": "a".repeat(longo), "c/.env": `x://${"a:".repeat(longo / 2)}`, "d/.env": Array.from({ length: 2500 }, (_, i) => `K${i}=aB3${String(i).padStart(18, "0")}`).join("\n"), "e/.env": Array.from({ length: 8000 }, (_, i) => `K${i}_KEY=1`).join("\n"), "f/.env": `{${'"a":'.repeat(longo / 4)}` }, (dir) => {
+    const t0 = Date.now();
+    esconderSegredos(dir)(saida);
+    assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+  });
+  await comArquivos({ "a.ts": "x" }, (dir) => assert.equal(esconderSegredos(dir)(saida), saida));
+});
+
+test("o aviso de segredo oculto não vai para um arquivo como se fosse o valor", async () => {
+  const codigo = "const k = process.env.K;\n";
+  await comArquivos({ "a.ts": codigo }, async (dir) => {
+    const ws = new Workspace(dir, { onAsk: () => "allow" });
+    for (const [tool, args] of [["write_file", { path: "b.ts", content: `const k = "${OCULTO}";` }], ["edit_file", { path: "a.ts", old: "process.env.K", new: `"${OCULTO}"` }], ["bash", { command: `echo 'K=${OCULTO}' > c.txt` }]] as const)
+      assert.match(await ws.execAsync(tool, { ...args }), /^erro: .*não o valor/, tool);
+    assert.deepEqual(readdirSync(dir), ["a.ts"]);
+    assert.equal(readFileSync(join(dir, "a.ts"), "utf8"), codigo);
+  });
 });

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { comAviso, encerrarComandos, ouvirGrupo, semAviso, soltar, vigiar, WIN, type Comando } from "./arvore-processos.js";
 import { bashPath } from "./bash-path.js";
-import { ambienteDosFilhos } from "./segredos.js";
+import { ambienteDosFilhos, esconderSegredos, OCULTO } from "./segredos.js";
 import { DEFAULT_ASK_TIMEOUT_MS, DEFAULT_POLICY, decideTool, resolveInside, type AskDecision, type AskHandler, type AskRequest, type AuditLog, type DecidedBy, type Decision, type PermissionPolicy } from "./permissions.js";
 
 export type { AskDecision, AskHandler, AskRequest, DecidedBy } from "./permissions.js";
@@ -40,6 +40,8 @@ export function argumentosInvalidos(name: string, args: Record<string, unknown>)
   if (name === "write_file" && !texto("content")) return "erro: write_file precisa de content (texto)";
   if (name === "edit_file" && !(texto("old") && texto("new"))) return "erro: edit_file precisa de old e new (texto)";
   if (name === "bash" && !cheio("command")) return "erro: bash precisa de command";
+  const vai = args[name === "bash" ? "command" : name === "write_file" ? "content" : "new"];
+  if (typeof vai === "string" && vai.includes(OCULTO)) return `erro: "${OCULTO}" é um aviso, e não o valor. Leia o valor da variável de ambiente e não copie esse texto`;
   return undefined;
 }
 
@@ -155,6 +157,7 @@ export class Workspace {
   private bashAsync(command: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
     const b = this.policy.bash;
     const env = ambienteDosFilhos(b.scrubEnv);
+    const esconder = esconderSegredos(this.root);
     return new Promise((done) => {
       let stdout = "";
       let stderr = "";
@@ -204,7 +207,7 @@ export class Workspace {
         if (!sweeping) soltar(comando);
         stderr = semAviso(stderr);
         if (err && !stdout && !stderr) return done(`erro: ${err.message}`);
-        let out = stdout + (stderr ? `\n[stderr]\n${stderr}` : "");
+        let out = esconder(stdout + (stderr ? `\n[stderr]\n${stderr}` : ""));
         if (cut || out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
         done(out + (timedOut ? "\n[tempo esgotado]" : "") + (interrupted ? "\n[interrompido]" : "") + `\n[exit ${timedOut || interrupted || cut ? null : code}]`);
       };
@@ -240,9 +243,10 @@ export class Workspace {
         case "bash": {
           const b = this.policy.bash;
           const env = ambienteDosFilhos(b.scrubEnv);
+          const esconder = esconderSegredos(this.root);
           const r = spawnSync(bashPath(), ["-c", String(args.command)], { cwd: this.root, encoding: "utf8", timeout: bashTimeout(args.timeout_ms, b.timeoutMs), killSignal: "SIGKILL", env, maxBuffer: b.maxOutputBytes });
           const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
-          let out = (r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
+          let out = esconder((r.stdout ?? "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : ""));
           if (out.length > b.maxOutputBytes) out = out.slice(0, b.maxOutputBytes) + "\n[saída cortada]";
           return out + (timedOut ? "\n[tempo esgotado]" : "") + `\n[exit ${r.status}]`;
         }

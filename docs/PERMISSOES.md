@@ -24,6 +24,7 @@ Cada chamada de ferramenta passa por `decideTool` antes de executar e recebe `al
 | Segredos | variáveis `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` (e minúsculas `_key`, `_token`) no comando e arquivos `.env*`, `.ssh`, `id_rsa`, `.npmrc`, `.netrc`, `.aws`, `.kube/config`, `.pem` são barrados; `OPENROUTER_API_KEY` e outras são removidas do ambiente do processo |
 | Senhas do app | nenhum comando do projeto (bash, segundo plano, testes) recebe variável `ARMES_*`: a senha do núcleo e a da captura saem do ambiente na abertura (`src/agent/segredos.ts`). No app de desktop o depurador do núcleo não abre (`--disable-sigusr1`), e no executável empacotado o do processo principal também não: por ele um script leria a senha na memória |
 | Diff que vai a outro modelo | de arquivo de segredo (`.env`, `prod.env`, chaves, conta de serviço; os mesmos que `read_file` recusa) vai só o nome; com segredo escrito no código, o diff não segue |
+| Saída de comando | no bash e em segundo plano, os valores que estão nos arquivos de segredo do projeto saem como `[segredo oculto pelo Armes]`, mesmo quando o comando não cita o arquivo (`grep -r`, `git show HEAD:.env`, um programa do projeto que o imprime). O que também está no `.env.example` aparece (`esconderSegredos`, em `src/agent/segredos.ts`) |
 | Limites | tempo (padrão 25 s, depois `SIGKILL`) e saída (1 MB, cortada) |
 
 ### Snapshots (repositório sombra `.armes/snapshots.git`)
@@ -89,7 +90,7 @@ Verificados à mão; todos passam como `allow` hoje:
 - **Executar código do espaço de trabalho**: `node server.js`, `python3 x.py`, `npm test`, `make`. O que o script faz (rede, ler `~/.ssh`) não é visto. Gravar o script com `write_file` e executar em outra chamada passa. Só "grava e executa no mesmo comando" é analisado.
 - **Caminho montado em tempo de execução** dentro de código inline: `open(os.path.join(os.sep,'etc','passwd'))`, `readFileSync(['','etc','passwd'].join('/'))`. Só literais de texto são vistos.
 - **Dados que viram caminho**: `while read f; do cat "$f"; done < lista.txt`, `cat $(cat lista.txt)`. O conteúdo do arquivo não é conhecido na análise.
-- **Leitura recursiva de pasta que contém segredo**: `grep -r KEY .` lê o `.env` do próprio espaço de trabalho. O mesmo vale para `git show HEAD:.env` e `git log -p`, se o `.env` foi para o git.
+- **Segredo na saída de um comando**: `grep -r KEY .` chega ao `.env` do projeto, e a saída esconde o valor. Escapam: o valor transformado (`base64`, letras trocadas), o que já não está em nenhum arquivo de segredo (senha antiga no histórico do git) e senha que é palavra comum (`postgres`, `1234`) longe do nome dela. Nas bancadas, os comandos cadastrados (`src/tecnicas/comandos.ts`) e a prova do teste vermelho (`src/core/loop/prova-vermelho.ts`) não escondem, nem o que um servidor MCP devolve.
 - **Wrappers desconhecidos**: só os listados (`timeout`, `nice`, `time`, `command`, `stdbuf`...) são pulados; um executor que não está na lista nem em `deny` esconde o comando seguinte.
 - **`npx ferramenta`** sem versão e sem `-y` pode baixar o pacote se ele não estiver instalado; `cargo build` e similares podem baixar dependências.
 - **Opções que mudam o diretório** (`git -C src`, `make -C`, `tar -C`): o destino é checado, mas os caminhos relativos seguintes continuam sendo avaliados a partir da raiz.
