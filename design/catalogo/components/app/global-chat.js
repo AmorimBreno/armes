@@ -114,6 +114,8 @@
   }
   /* "Médio · Conferindo · Chefe e 2 especialistas · US$ 0,03"; com plano aprovado, "Máximo · Construindo, etapa 1 de 2: …" */
   const trabalhoTxt = (t, n, niveis, plano) => [g.NivelMenu ? g.NivelMenu.nome(t.nivel, niveis) : "", [ETAPA[t.etapa] || "Trabalhando", marcoTxt(t, plano)].filter(Boolean).join(", "), n ? "Chefe e " + plural(n, "especialista", "especialistas") : "só o Chefe", usdTxt(t.custoUsd)].filter(Boolean).join(" · ");
+  /* mensagem à espera: o que se escreve antes de o plano abrir vira mudança nele */
+  const filaTxt = (pos, t) => "Na fila (" + pos + "ª). " + (t && t.estado === "rodando" && ["entender", "planejar", "criticar"].includes(t.etapa) ? "Se abrir um plano, entra nele." : "Roda quando o chefe terminar.");
   /* planos do Máximo na conversa: o trabalho é o mesmo quando os dois dizem qual é e bate */
   const mesmoTrabalho = (a, b) => !a || !b || a === b;
   /* há um plano mais novo do mesmo trabalho. O aprovado e o parado são a resposta final, e não um plano trocado */
@@ -760,7 +762,7 @@
         let st = "";
         if (m.failed) st = '<span class="gm__st is-err" role="alert">' + ico("warning", 14) + "<span>Não enviada. " + esc(m.error || "") + "</span>" + (RESOLVER[m.codigo] ? '<a href="' + RESOLVER[m.codigo][0] + '">' + RESOLVER[m.codigo][1] + "</a>" : "") + '<button type="button" data-retry>Tentar de novo</button></span>';
         else if (m.discarded) st = '<span class="gm__st">' + (aoFechar(m) ? "Não rodou: o app fechou" : "Descartada ao parar") + "</span>";
-        else if (filaPos(m)) st = '<span class="gm__st is-fila">' + ico("clock", 14) + "<span>Na fila (" + filaPos(m) + "ª). Roda quando o chefe terminar.</span></span>";
+        else if (filaPos(m)) st = '<span class="gm__st is-fila">' + ico("clock", 14) + "<span>" + filaTxt(filaPos(m), (proj() || {}).trabalho) + "</span></span>";
         else if (ENTENDIDA[m.entendida]) st = '<span class="gm__st">' + ENTENDIDA[m.entendida] + "</span>";
         else if (m.soNesta && m.nivel && g.NivelMenu) st = '<span class="gm__st">Nível ' + esc(g.NivelMenu.nome(m.nivel)) + ", só nesta mensagem</span>";
         const pid = (proj() || {}).id, ims = (m.anexos || []).map((c, i) => {
@@ -1797,5 +1799,5 @@
     return api;
   }
 
-  g.GlobalChat = { mount, trabalhoTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
+  g.GlobalChat = { mount, trabalhoTxt, filaTxt, planoHtml, planoTrocado, planoDoTrabalho, respostaDoPlano, ultracodeHtml, limiteHtml, termoArroba, acharEspecialistas, arrobaHtml, semTextoDoRecibo, pedidoDeComandos, comandosHtml, respostasHtml, naoTxt, motivoTxt, pedidoTxt, escolhaHtml, botoesHtml, ordemRespondidas, gruposDe, acoesDoRecibo, versaoNaTela, respostaEm, semEscolha, escrevendo, vazia, saiuLinha };
 })(window);

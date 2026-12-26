@@ -653,7 +653,7 @@ export class Conversa {
         this.cartoes.abrirDoTrabalho(t.cartao, t.id);
       } else if (t.interrompido)
         // id fixo por execução: abrir o app várias vezes não repete o aviso, e fechar no meio de novo dá outro, no fim da conversa
-        this.h.mensagem({ id: `interrompido-${t.id}-${t.mensagens.length}`, from: "ai", system: true, t: `O app fechou no meio deste trabalho: “${emUmaLinha(pedidoDaPessoa(t))}”. O que já foi gravado continua na pasta.`, trabalho: t.id, acoes: this.acoes(t) });
+        this.h.mensagem({ id: `interrompido-${t.id}-${t.mensagens.length}`, from: "ai", system: true, t: `O app fechou no meio deste trabalho: “${emUmaLinha(pedidoDaPessoa(t))}”.${this.deixouGravado(t) ? ` ${oQueFicou(true)}` : ""}`, trabalho: t.id, acoes: this.acoes(t) });
     }
   }
 

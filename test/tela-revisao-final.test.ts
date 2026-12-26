@@ -16,6 +16,7 @@ interface Item { value: string; checked: boolean }
 interface Autor { dataset: { autor: string; nome: string }; textContent: string }
 interface Tela {
   GlobalChat: {
+    filaTxt(pos: number, t?: { etapa: string; estado: string }): string;
     ordemRespondidas(m: Msg[]): { movidas: Set<Msg>; ocultas: Set<Msg>; depois: Map<number, Msg[]> };
     gruposDe(e: Evento[], m: Msg[]): Map<string, { items: Evento[] }>;
     acoesDoRecibo(m: object, msgs: object[]): { acao: string }[];
@@ -252,4 +253,12 @@ test("a nota que vira mensagem depois de desenhada sai da tela, e a ação segui
   assert.equal(GlobalChat.saiuLinha(v, [acao]), true);
   assert.equal(GlobalChat.saiuLinha(v, [acao, outra]), true, "mesmo tamanho, mas a nota saiu");
   assert.equal(GlobalChat.saiuLinha({ n: 0 }, [nota]), false);
+});
+
+test("mensagem na fila: antes de o plano abrir, ela diz que entra nele", () => {
+  const diz = (etapa: string, estado = "rodando") => GlobalChat.filaTxt(1, { etapa, estado });
+  for (const etapa of ["entender", "planejar", "criticar"]) assert.equal(diz(etapa), "Na fila (1ª). Se abrir um plano, entra nele.");
+  for (const etapa of ["fazer", "aprovar", "construir"]) assert.equal(diz(etapa), "Na fila (1ª). Roda quando o chefe terminar.");
+  assert.equal(diz("planejar", "parado"), "Na fila (1ª). Roda quando o chefe terminar.");
+  assert.equal(GlobalChat.filaTxt(2), "Na fila (2ª). Roda quando o chefe terminar.");
 });

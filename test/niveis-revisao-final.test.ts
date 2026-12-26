@@ -345,6 +345,22 @@ test("parar é dito uma vez, e o painel Git só aparece quando algo foi gravado"
   }
 });
 
+test("o app fecha sem nada gravado: o aviso ao reabrir não fala em arquivo gravado", async () => {
+  for (const [primeiro, gravou] of [[[abre("package.json")], false], [[A], true]] as [Blocos, boolean][]) {
+    let soltar = (_: TurnResult) => {};
+    const a = chat({ nivel: "medio", roteiro: (x, ctx, n, s) => (n === 2 ? new Promise<TurnResult>((ok) => (soltar = ok)) : chefe([primeiro])(x, ctx, n, s)) });
+    a.conv.enviar("faça a soma");
+    await ate(() => a.chamadas.principal?.length === 2, "segundo turno preso");
+    const b = chat({ antes: a.antes(), roteiro: chefe([]) });
+    b.conv.retomar();
+    assert.match(b.ultima().t, /O app fechou no meio deste trabalho: “faça a soma”\./);
+    assert.equal(/gravado/.test(b.ultima().t), gravou, b.ultima().t);
+    // a instância velha ainda está presa no turno dela, e o processo do teste não sairia
+    soltar(turno("Tarde demais."));
+    await a.fim();
+  }
+});
+
 test("parar no meio da conferência ou com revisão por vir: quem diz que parou é o estado, e nenhuma linha repete", async () => {
   for (const quando of ["laço", "conferência"] as const) {
     const c: Chat = chat({ nivel: "extra", roteiro: (a, x, n, s) => (quando === "laço" && n === 3 && c.conv.parar(), chefe([[COMBINADO], [A], "Pronto."], semDefeito)(a, x, n, s)) });
