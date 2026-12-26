@@ -590,26 +590,27 @@
     const top = $(".top"), l = $("#pid"), mode = $(".pj-mode"), r = $(".top > .top__r"), pn = $("#p-name");
     if (!top || !l || !mode || !r || !pn || !proj) return;
     const cs = getComputedStyle(top), gap = parseFloat(cs.columnGap) || 0, tr = top.getBoundingClientRect();
-    const x0 = tr.left + (parseFloat(cs.paddingLeft) || 0), w = top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    /* com o painel da direita aberto ao lado (não por cima), a faixa do nome e do seletor é só a do cartão do chat: dali em diante são as abas */
+    const sc = proj.view === "chat" ? $("#slot .cv.has-side > .cv-col--side") : null;
+    const lado = !!(sc && sc.offsetWidth && getComputedStyle(sc).position !== "absolute");
+    const x0 = tr.left + (parseFloat(cs.paddingLeft) || 0), w = lado ? sc.getBoundingClientRect().left - x0 : top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
     top.classList.remove("is-curto");
     const nat = l.getBoundingClientRect().width + Math.max(0, pn.scrollWidth - pn.clientWidth);   // largura do nome sem cortar
-    const rw = r.offsetWidth;
+    const rw = lado ? 0 : r.offsetWidth;
     /* sem lugar para um pedaço do nome ao lado do seletor inteiro (380 px), o seletor fica só com os ícones */
     top.classList.toggle("is-curto", Math.min(nat, 140) + mode.offsetWidth + rw + 2 * gap > w);
     const mw = mode.offsetWidth;
-    /* centro desejado: o do cartão; com o painel da direita aberto ao lado (não por cima), o da coluna do chat */
-    const sc = proj.view === "chat" ? $("#slot .cv.has-side > .cv-col--side") : null;
-    const lado = !!(sc && sc.offsetWidth && getComputedStyle(sc).position !== "absolute");
     const ch = lado ? $("#slot .cv-col--chat") : null, cr = ch && ch.getBoundingClientRect();
     const centro = cr && cr.width ? (cr.left + cr.right) / 2 - x0 : w / 2;
     const livre = Math.max(0, w - nat - mw - rw - 2 * gap);   // o que sobra com tudo encostado
     const ml = Math.round(Math.max(0, Math.min(livre, centro - mw / 2 - nat - gap)));
     top.classList.toggle("has-side", lado);
     top.style.setProperty("--c-ml", ml + "px");
+    top.style.setProperty("--c-lmax", Math.max(60, w - mw - rw - 2 * gap) + "px");
   }
   function placeInd(anim) {
     const on = $('.pj-mode button[aria-pressed="true"]'), ind = $("#ind"); if (!on || !ind || !on.offsetWidth) return;
-    ind.style.transition = anim && !reduce() ? "" : "none"; ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+    ind.style.transition = anim && !reduce() ? "" : "none"; ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 2}px)`;
     if (!anim) { void ind.offsetWidth; ind.style.transition = ""; }
   }
   function projTeardown() {

@@ -168,7 +168,24 @@
 .gc-note__x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-chip); color: inherit; }
 .gc-note__x:hover { background: var(--surface-3); }
 
-.gm--ai .gm__t.md { white-space: normal; }
+/* texto corrido da conversa: letra de 16, linha de 1,7 e no máximo ~75 letras por linha. O espaço separa: item < parágrafo < título.
+   Quem confere é desktop/tools/leitura-check.mjs */
+.gm--ai .gm__t.md { white-space: normal; max-width: 36em; font-size: var(--fs-16); line-height: 1.7; }
+.gm__t.md :is(p, ul, ol, blockquote, .md-pre, .md-tbl) { margin-bottom: 1em; }
+.gm__t.md :is(ul, ol) { padding-left: 1.6em; }
+.gm__t.md li { margin: 0; padding-left: .2em; }
+.gm__t.md li + li, .gm__t.md li > :is(ul, ol) { margin-top: .4em; }
+.gm__t.md li > :is(ul, ol) { margin-bottom: 0; }
+.gm__t.md li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.gm__t.md .md-h { margin: 1.6em 0 .5em; line-height: 1.35; }
+.gm__t.md h4.md-h { font-size: 1.375em; }
+.gm__t.md h5.md-h { font-size: 1.25em; }
+.gm__t.md h6.md-h { font-size: 1.1em; }
+.gm__t.md blockquote { padding: .6em 1em; }
+.gm__t.md .md-pre { font-size: 13px; line-height: 1.6; }
+.gm__t.md hr { margin: 1.6em 0; }
+.gm__t.md > :first-child, .gm__t.md blockquote > :first-child { margin-top: 0; }
+.gm__t.md > :last-child, .gm__t.md blockquote > :last-child { margin-bottom: 0; }
 .gm--ai .gm__t--sys { color: var(--ink-2); font-size: var(--fs-12); }
 .gm__st { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 88%; color: var(--ink-3); font-size: var(--fs-12); }
 .gm__st.is-err { color: var(--st-error-fg); }

@@ -20,15 +20,15 @@ async function mede(nome, faz) {
 }
 try {
   await page.waitForSelector("#ini-q", { timeout: 20000 }); await sleep(2500); await app.shot("inicio");
-  const c = await ev(() => { const s = document.querySelector("#screen").getBoundingClientRect(), t = document.querySelector(".ini__t").getBoundingClientRect(), b = document.querySelector(".ini__box").getBoundingClientRect(); return { acima: Math.round(t.top - s.top), abaixo: Math.round(s.bottom - b.bottom), link: /plataformas/.test(document.querySelector(".ini").innerText) }; });
+  const c = await ev(() => { const s = document.querySelector(".ini").getBoundingClientRect(), t = document.querySelector(".ini__t").getBoundingClientRect(), b = document.querySelector(".ini__box").getBoundingClientRect(); return { acima: Math.round(t.top - s.top), abaixo: Math.round(s.bottom - b.bottom), link: /plataformas/.test(document.querySelector(".ini").innerText) }; });
   ok(Math.abs(c.acima - c.abaixo) <= 12 && !c.link, "boas-vindas no meio e sem o link de nome e plataformas", c);
   await app.go(`#/p/${ARMES_ID}/chat`); await sleep(1500);
   const f = await mede("fecha", () => ev(() => document.querySelector('[data-sb="recolher"]').click()));
   ok(f.every((x) => x.barraOp < 0.05 || Math.abs(x.barra - x.cartao) <= 1), "a barra e o cartão andam juntos ao fechar");
   ok(f.every((x) => !(x.botao > 0.3 && x.barraOp > 0.3)), "o botão de mostrar não aparece por cima da barra");
-  const fim = await quadro(9999); ok(fim.cartao === 52 && fim.barraOp === 0 && fim.botao === 1, "fechada: some a barra e fica o botão", fim); await app.shot("fechada");
+  const fim = await quadro(9999); ok(fim.cartao === 8 && fim.barraOp === 0 && fim.botao === 1, "fechada: some a barra e fica o botão", fim); await app.shot("fechada");
   ok(await ev(() => document.querySelector(".sb").inert && getComputedStyle(document.querySelector(".sb")).visibility === "hidden"), "fechada, a barra não recebe foco nem clique");
-  await page.mouse.move(600, 400); await page.mouse.move(3, 400); await sleep(900); const p = await quadro(9999); ok(p.barra === 264 && p.barraOp === 1 && p.cartao === 52, "o canto esquerdo mostra a barra por cima", p); await app.shot("espiada");
+  await page.mouse.move(600, 400); await page.mouse.move(3, 400); await sleep(900); const p = await quadro(9999); ok(p.barra === 264 && p.barraOp === 1 && p.cartao === 8, "o canto esquerdo mostra a barra por cima", p); await app.shot("espiada");
   await page.mouse.move(700, 400, { steps: 4 }); await sleep(1000); ok((await quadro(9999)).barraOp === 0, "sair dela esconde de novo");
   const a = await mede("abre", () => ev(() => document.querySelector(".sb-open").click()));
   ok(a.every((x) => x.barraOp < 0.05 || Math.abs(x.barra - x.cartao) <= 1), "andam juntos ao abrir");
@@ -39,7 +39,7 @@ try {
     console.log("  ritmo " + v, JSON.stringify(r)); await ev(() => document.querySelector(".sb-open").click()); await sleep(500);
   }
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  ok(await ev(async () => { document.querySelector('[data-sb="recolher"]').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector("#screen").getBoundingClientRect().left === 52 && getComputedStyle(document.querySelector(".sb")).visibility === "hidden"; }), "com “reduzir movimento”, recolhe na hora");
+  ok(await ev(async () => { document.querySelector('[data-sb="recolher"]').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector("#screen").getBoundingClientRect().left === 8 && getComputedStyle(document.querySelector(".sb")).visibility === "hidden"; }), "com “reduzir movimento”, recolhe na hora");
   const erros = app.takeErrors(); ok(!erros.length, "sem erro no console", erros.length ? erros : undefined);
 } catch (e) { bad++; console.log("  !! " + (e.stack || e)); } finally { await app.close(); }
 console.log(bad ? `\n${bad} falha(s)` : "\ntudo certo"); process.exit(bad ? 1 : 0);

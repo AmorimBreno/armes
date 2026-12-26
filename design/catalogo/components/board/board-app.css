@@ -13,7 +13,7 @@
   --bt-shadow: color-mix(in srgb, var(--agent-ink) 24%, transparent);
   --bt-hover: color-mix(in srgb, var(--tool-fg) 12%, transparent);
   position: relative; isolation: isolate; overflow: hidden; width: 100%; height: 100%; min-height: 360px;
-  background: var(--surface-2);
+  background: var(--surface);
   font-family: var(--font-ui); color: var(--ink);
   user-select: none; -webkit-user-select: none;   /* o quadro é uma superfície, não um texto: Ctrl+A e o arrasto não selecionam letras do app */
 }

@@ -1,20 +1,27 @@
-/* Armes · moldura com barra lateral (sidebar.js): a barra fica no fundo da janela e a tela é um cartão claro com
-   cantos arredondados ao lado dela. Recolhida, a barra some e sobra uma faixa estreita com o botão que a mostra de novo
-   (.sb-open, no canto de cima, fora do cartão); parar o mouse no canto esquerdo também a mostra por cima. */
-.app.has-sb { --sb-w: 264px; --sb-gap: 8px; --sb-rail: 52px; --sb-mov: 280ms cubic-bezier(.4, 0, .2, 1); --c-shell: var(--surface-2); background: var(--c-shell); }
-:root[data-theme="dark"] .app.has-sb { --c-shell: var(--bg); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .app.has-sb { --c-shell: var(--bg); } }
+/* Armes · moldura (sidebar.js): o fundo da janela é um só, da barra lateral à faixa do topo (--tb-h), onde ficam o nome, Chat | Whiteboard,
+   as abas do painel da direita e os botões da janela. O conteúdo é um cartão claro embaixo da faixa; com o painel da direita aberto, o
+   cartão do chat encolhe e o painel fica no próprio fundo. Recolhida, a barra some e o botão que a mostra de novo fica na faixa
+   (.sb-open); parar o mouse no canto esquerdo também a mostra por cima. */
+.app { --tb-h: 48px; --tb-c: 32px; }
+.app.has-sb { --sb-w: 264px; --sb-gap: 8px; --sb-rail: 8px; --sb-mov: 280ms cubic-bezier(.4, 0, .2, 1); --c-shell: var(--surface-2); --c-cartao: var(--surface); --c-seg: var(--surface); background: var(--c-shell); }
+:root[data-theme="dark"] .app.has-sb { --c-shell: var(--bg); --c-seg: var(--surface-3); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .app.has-sb { --c-shell: var(--bg); --c-seg: var(--surface-3); } }
 
-.app.has-sb > .screen { top: var(--sb-gap); right: var(--sb-gap); bottom: var(--sb-gap); left: var(--sb-w); border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--e1); overflow: hidden; transition: left var(--sb-mov); }
+.app.has-sb > .screen { top: 0; right: 0; bottom: 0; left: var(--sb-w); overflow: hidden; transition: left var(--sb-mov); }
+.app.has-sb .screen :is(.ini, .errscr, .pbody--board, .cv-col--chat) { border-radius: 14px; background: var(--c-cartao); box-shadow: 0 0 0 1px var(--line), var(--e1); }
+.app.has-sb .screen :is(.ini, .errscr, .pbody--board) { inset: var(--tb-h) var(--sb-gap) var(--sb-gap) 0; overflow: hidden; }
+.app.has-sb .screen .ini { overflow: auto; }
+.app.has-sb .screen .top { transition: padding-left var(--sb-mov); }
+.app.has-sb.sb-off .screen .top { padding-left: calc(var(--tb-c) + var(--s-2)); }
 .app.has-sb.sb-off > .screen { left: var(--sb-rail); }
-.sb-open { position: absolute; z-index: 67; top: var(--sb-gap); left: var(--sb-gap); width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; opacity: 0; visibility: hidden; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), opacity 80ms linear, visibility 0s linear 80ms; }
+.sb-open { position: absolute; z-index: 67; top: calc((var(--tb-h) - var(--tb-c)) / 2); left: var(--sb-gap); width: var(--tb-c); height: var(--tb-c); display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; opacity: 0; visibility: hidden; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 /* só aparece depois que a barra saiu do lugar dele */
 .app.has-sb.sb-off .sb-open { opacity: 1; visibility: visible; transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), opacity 140ms linear 150ms, visibility 0s; }
 .sb-open:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .sb-open svg { width: 18px; height: 18px; }
 .has-wc .sb-open { -webkit-app-region: no-drag; }
 
-.sb { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: var(--sb-w); display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-3); background: var(--c-shell); color: var(--ink); transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s; }
+.sb { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: var(--sb-w); display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-2) var(--s-3) var(--s-3); background: var(--c-shell); color: var(--ink); transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s; }
 /* recolher: a barra anda colada na borda do cartão (a mesma distância e a mesma curva) e apaga no caminho */
 .app.sb-off .sb { transform: translateX(calc(var(--sb-rail) - var(--sb-w))); opacity: 0; visibility: hidden; transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s linear 280ms; }
 .app.sb-off.sb-peek .sb { transform: none; opacity: 1; visibility: visible; transition: transform var(--sb-mov), opacity 150ms linear, box-shadow var(--dur-3) var(--ease-out), visibility 0s; box-shadow: var(--e3); border-radius: 0 18px 18px 0; z-index: 70; }
@@ -22,14 +29,14 @@
 .app.sb-off .sb-edge { display: block; }
 
 .sb button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-.sb-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 40px; }
+.sb-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: var(--tb-h); }
 .has-wc .sb-top { -webkit-app-region: drag; }
 .has-wc .sb-top button { -webkit-app-region: no-drag; }
-.sb-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.sb-tabs button { display: grid; place-items: center; width: 36px; height: 30px; border-radius: var(--r-chip); color: var(--ink-3); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sb-tabs { display: inline-flex; height: var(--tb-c); box-sizing: border-box; padding: 2px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sb-tabs button { display: grid; place-items: center; width: 36px; height: 28px; border-radius: var(--r-chip); color: var(--ink-3); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 .sb-tabs button:hover { color: var(--ink); }
-.sb-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--e1); }
-.sb-ib { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+.sb-tabs button[aria-pressed="true"] { background: var(--c-seg); color: var(--ink); box-shadow: var(--e1); }
+.sb-ib { display: grid; place-items: center; width: var(--tb-c, 32px); height: var(--tb-c, 32px); border-radius: 10px; color: var(--ink-2); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 .sb-ib:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .sb-ib svg { width: 18px; height: 18px; }
 
@@ -65,17 +72,21 @@
 
 @media (prefers-reduced-motion: reduce) { .app .sb, .app.sb-off .sb, .app.sb-off.sb-peek .sb, .app.has-sb .sb-open, .app.has-sb.sb-off .sb-open, .app.has-sb > .screen, .sb-pj__chev { transition: none; } .sb-dot--run { animation: none; } }
 
-/* projeto dentro do cartão: chat em fundo claro, sem cartão dentro do cartão; o painel da direita fica separado por uma linha */
-.app.has-sb .pbody--chat { background: var(--surface); }
-.app.has-sb .cv { --cv-page: var(--surface); }
-.app.has-sb .cv-col--chat { margin: 0; border-radius: 0; box-shadow: none; }
-.app.has-sb .cv.has-side .cv-col--side { border-left: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 40%, var(--surface)); }
-.app.has-sb .cv-split { margin-right: -1px; }
+/* chat e painel da direita: o chat é um cartão e, com o painel aberto, encolhe para dar lugar a ele; o painel não tem fundo próprio, e as
+   abas dele ficam na faixa do topo */
+.app.has-sb .cv { background: none; }
+.app.has-sb .cv-col--chat { margin: var(--tb-h) var(--sb-gap) var(--sb-gap) 0; }
+.app.has-sb .cv.has-side:not(.is-narrow) .cv-col--chat { margin-right: 0; }
+.app.has-sb .cv-col--side { background: none; }
+.app.has-sb .cv:not(.is-narrow) .cv-tabsbar { height: var(--tb-h); padding: 0 var(--s-2) 0 0; margin-right: calc(var(--wc-w, var(--sb-gap)) + var(--tb-c) + var(--s-5)); -webkit-app-region: drag; }
+.has-wc .cv-tabsbar :is(button, [role="tab"], .cv-addmenu) { -webkit-app-region: no-drag; }
+.app.has-sb .cv:not(.is-narrow) [data-hide] { display: none; }   /* quem fecha o painel é o botão da faixa, ao lado das abas */
+.app.has-sb .cv:not(.is-narrow) .cv-panel { padding: 0 var(--sb-gap) var(--sb-gap) 1px; }
+.app.has-sb .cv.is-narrow.has-side .cv-col--side { top: var(--tb-h); right: var(--sb-gap); bottom: var(--sb-gap); border-radius: 14px; background: var(--c-shell); }
+.app.has-sb .cv-veil { inset: var(--tb-h) var(--sb-gap) var(--sb-gap) 0; border-radius: 14px; }
 /* botão do painel da direita, na barra de cima do projeto */
-.pj-panel { display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; min-width: 44px; padding: 0 var(--s-3); justify-content: center; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); color: var(--ink-2); transition: box-shadow var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out); }
+.pj-panel { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-width: var(--tb-c); color: var(--ink-2); }
 .pj-panel[hidden] { display: none; }
-.pj-panel:hover { box-shadow: var(--e3); color: var(--ink); }
-.pj-panel[aria-expanded="true"] { background: var(--ink); color: var(--ink-inverse); }
 .pj-panel__i { display: inline-flex; transform: scaleX(-1); }
 .pj-panel__n { font: 500 var(--fs-12)/1 var(--font-mono); }
 .pj-panel__n:empty { display: none; }
@@ -88,7 +99,7 @@
 .app.has-sb .pj-name .chip { display: none; }
 
 /* início (#/inicio): só a caixa de texto no centro, como um chat novo */
-.ini { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: var(--s-7) var(--s-5); }
+.ini { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: var(--s-5); }
 .ini__c { width: min(720px, 100%); display: grid; gap: var(--s-4); }
 .ini__t { margin: 0 0 var(--s-2); text-align: center; font: 600 clamp(1.75rem, 3vw, 2.25rem)/1.15 var(--font-display); letter-spacing: var(--track-display); }
 .ini__box { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-3); border-radius: 22px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); transition: box-shadow var(--dur-2) var(--ease-out); }

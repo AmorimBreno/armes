@@ -14,15 +14,15 @@
   --wc-rot: 0deg; --wc-tilt: 0deg;
   --wc-paper: var(--surface);
   --wc-shine: rgba(255,255,255,.7);
-  --wc-shadow: var(--e1);
+  --wc-shadow: 0 0 0 1px var(--line), var(--e1);
   position: relative; width: var(--wc-w); box-sizing: border-box;
   color: var(--ink); font-family: var(--font-ui); text-align: left; cursor: default; outline: none;
   rotate: calc(var(--wc-rot) + var(--wc-tilt));
   transition: box-shadow var(--dur-2) var(--ease-out), rotate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out);
 }
 .wc-board > .wc-card { position: absolute; left: 0; top: 0; }
-.wc-card:hover, .wc-card.is-hover { --wc-shadow: var(--e2); }
-.wc-card.is-dragging { --wc-shadow: var(--e3); scale: 1.03; cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out), rotate var(--dur-1) var(--ease-out), scale var(--dur-2) var(--ease-out); }
+.wc-card:hover, .wc-card.is-hover { --wc-shadow: 0 0 0 1px var(--line), var(--e2); }
+.wc-card.is-dragging { --wc-shadow: 0 0 0 1px var(--line), var(--e3); scale: 1.03; cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out), rotate var(--dur-1) var(--ease-out), scale var(--dur-2) var(--ease-out); }
 .wc-card.is-selected { outline: 2px solid var(--wc-sel); outline-offset: 4px; border-radius: var(--r-control); }
 .wc-card:focus-visible, .app .wc-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-control); }   /* o 2º seletor vence o `.app :focus-visible` do app (afastamento de 2px) */
 .wc-board.is-draggable .wc-card { cursor: grab; }
