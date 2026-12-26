@@ -76,7 +76,7 @@
     let el = document.getElementById("hz-toast");
     if (!el) { el = document.createElement("div"); el.id = "hz-toast"; el.className = "toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
     el.innerHTML = html; el.classList.add("is-on");
-    clearTimeout(tt); tt = setTimeout(() => el.classList.remove("is-on"), 3200);
+    clearTimeout(tt); tt = setTimeout(() => el.classList.remove("is-on"), el.querySelector("a, button") ? 7000 : 3200);   // com um botão ou link, fica mais tempo
   }
 
   /** Nascimento de um blob: mola (gesto-assinatura, personagem). */

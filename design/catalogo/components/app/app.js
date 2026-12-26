@@ -554,10 +554,10 @@
     const where = () => (DR ? DR.status().where : "computador");
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar ao chat">${ico("chevron-left", 20)}</a>
         <div class="dr-id"><h1 class="dr-h">Rascunho</h1><span class="dr-sub" id="dr-sub"></span></div></div><span></span>
-      <div class="top__r dr-top-r"><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
+      <div class="top__r dr-top-r"><button class="fpill" type="button" id="dr-send" aria-haspopup="menu">Salvar em um projeto</button><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
           <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${gBtn()}${themeBtn()}</div></div>
       <main class="pbody pbody--board" id="main" tabindex="-1" aria-label="Quadro do rascunho" aria-busy="true"><div class="mount" id="mount"></div></main>`;
-    if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; return; }
+    if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; $("#dr-send").hidden = true; return; }
     let mod = null, gone = false, prevState = "ok";
     const paintSub = () => { const s = DR.status(), bad = s.state === "failed"; $("#dr-sub").classList.toggle("is-bad", bad); $("#dr-sub").innerHTML = bad ? `${ico("warning", 14)}<span>Não salvo</span>` : `<span>Salvo neste ${s.where}</span>`; };
     /* o aviso discreto é o do próprio quadro (fica sob a barra de cima, fora da barra de ferramentas); sem quadro montado, o aviso geral do app */
@@ -576,6 +576,25 @@
       prevState = s.state;
     }));
     cleanup.push(() => { gone = true; stopMod(); DR.flush(); });   // sair da tela grava na hora (stopMod() salva o quadro; flush() leva para o disco)
+
+    /* salvar num projeto: copia o rascunho inteiro para o quadro dele; o rascunho continua aqui */
+    const bs = $("#dr-send"), vazio = (b) => !b || !(b.items.length + b.folders.length + b.objs.length);
+    const levar = async (nome, acha) => {
+      if (mod) mod.save();
+      const b = D.draft.board; if (vazio(b)) { say("O rascunho está vazio. Ponha algo no quadro antes de salvar."); return; }
+      bs.disabled = true; bs.setAttribute("aria-busy", "true"); bs.textContent = "Salvando…";
+      try {
+        const p = await acha(), r = await ArmesQuadros.enviar(ArmesQuadros.doQuadro(b), p.id);
+        toast(`<span>${r.n === 1 ? "1 item salvo" : r.n + " itens salvos"} em ${esc(p.name || nome)}</span> <a class="toast__a" href="${ArmesQuadros.link(p.id)}">Abrir quadro</a>`);
+      } catch (e) { toast(esc((e && e.message) || "Não consegui salvar no projeto.")); }
+      if (gone) return; bs.disabled = false; bs.removeAttribute("aria-busy"); bs.textContent = "Salvar em um projeto";
+    };
+    bs.onclick = () => {
+      const r = bs.getBoundingClientRect(), l = window.ArmesQuadros ? ArmesQuadros.destinos(DR.ID) : [];
+      ArmesMenu.open({ x: r.left, y: r.bottom + 8, label: "Salvar em", back: bs, teclado: true, items: [
+        { label: "Novo projeto com este rascunho", icon: "plus", off: !D.live, run: () => levar("novo projeto", () => D.create({ name: nomeDoPedido("Projeto do rascunho"), kind: "web", plataformas: [], nivel: "medio" })) }, "-",
+      ].concat(l.map((q) => ({ label: q.nome, icon: "layout", run: () => levar(q.nome, async () => D.get(q.id)) }))) });
+    };
 
     /* apagar: confirmação em linha. Abrir leva o foco para "Cancelar" (o gesto não se desfaz); Esc e Cancelar devolvem o foco ao botão */
     const pop = $("#dr-pop"), btn = $("#dr-btn");

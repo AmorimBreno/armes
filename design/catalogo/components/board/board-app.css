@@ -228,10 +228,29 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-map i { position: absolute; left: 0; top: 0; border-radius: 2px; background: var(--ink-3); opacity: .7; will-change: transform; pointer-events: none; }
 .bf-map i.is-view { background: color-mix(in srgb, var(--a-blue) 16%, transparent); outline: 1.5px solid var(--a-blue); opacity: 1; border-radius: 3px; }
 .bf-map.is-drag { cursor: grabbing; }
-.bf-handle { position: absolute; left: 0; top: 0; z-index: 8; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: nwse-resize; touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out); display: grid; place-items: center; color: var(--a-blue); }
-.bf-handle::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.bf-handle::before { content: ""; position: absolute; inset: -2px; }   /* área de toque de 26 px sem mudar o visual */
-.bf-handle.is-on { opacity: 1; visibility: visible; }
+/* moldura da seleção: acompanha o tamanho e o giro do item; só as bordas, os cantos e a bolinha recebem o ponteiro */
+.bf-fr { position: absolute; left: 0; top: 0; z-index: 8; pointer-events: none; transform-origin: 50% 50%; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out); }
+.bf-fr.is-on { opacity: 1; visibility: visible; }
+.bf-fr > i { position: absolute; touch-action: none; }
+.bf-fr.is-on > i, .bf-fr.is-on > .bf-handle { pointer-events: auto; }
+.bf-fr > [data-z="n"], .bf-fr > [data-z="s"] { left: 10px; right: 10px; height: 14px; } .bf-fr > [data-z="n"] { top: -8px; } .bf-fr > [data-z="s"] { bottom: -8px; }
+.bf-fr > [data-z="w"], .bf-fr > [data-z="e"] { top: 10px; bottom: 10px; width: 14px; } .bf-fr > [data-z="w"] { left: -8px; } .bf-fr > [data-z="e"] { right: -8px; }
+.bf-fr > [data-z="nw"], .bf-fr > [data-z="ne"], .bf-fr > [data-z="sw"] { width: 24px; height: 24px; }
+.bf-fr > [data-z="nw"] { left: -9px; top: -9px; } .bf-fr > [data-z="ne"] { right: -9px; top: -9px; } .bf-fr > [data-z="sw"] { left: -9px; bottom: -9px; }
+.bf-fr.is-tiny > :is([data-z="n"], [data-z="s"], [data-z="e"], [data-z="w"]) { display: none; }   /* item minúsculo na tela: só os cantos e a bolinha, senão não sobra onde pegar para arrastar */
+.bf-vp.is-space ~ .bf-fr > * { pointer-events: none !important; }
+.bf-handle { position: absolute; right: var(--in, 0px); bottom: var(--in, 0px); width: 22px; height: 22px; margin: 0 -11px -11px 0; border-radius: var(--r-chip); background: var(--surface); box-shadow: var(--e2); cursor: grab; touch-action: none; display: grid; place-items: center; color: var(--a-blue); }
+.bf-handle::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; transition: scale var(--dur-1) var(--ease-out); }
+.bf-handle:hover::after, .bf-fr[data-live="rot"] .bf-handle::after { scale: 1.4; }
+.bf-handle::before { content: ""; position: absolute; inset: -4px; }   /* área de toque de 30 px sem mudar o visual */
+/* medida ou ângulo enquanto se mexe na moldura */
+.bf-val { position: absolute; left: 0; top: 0; z-index: 9; padding: 4px var(--s-3); border-radius: var(--r-chip); background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-12); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; }
+.bf-val.is-on { opacity: 1; visibility: visible; }
+.bf-win.is-xf .bf-world > .wc-card, .bf-win.is-xf .bf-world > .ws-stack { transition: none; }
+/* forma livre: o papel tem a altura que a pessoa deu; o texto que não cabia numa linha passa a quebrar */
+.wc-note.is-free .wc-note__list li { align-items: flex-start; } .wc-note.is-free .wc-note__list li span { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.wc-text.is-free { align-content: start; }
+.wc-diagram.is-free { display: flex; flex-direction: column; } .wc-diagram.is-free .ba-dg__head { flex: none; } .wc-diagram.is-free .ba-dg__view { flex: 1; min-height: 0; aspect-ratio: auto; }
 .bt-draw .bt-hit { stroke: transparent; fill: none; pointer-events: none; }
 .bf-vp[data-tool="select"] .bt-draw .bt-hit { pointer-events: stroke; cursor: grab; }
 .bf-vp[data-tool="eraser"] .bt-draw .bt-hit { pointer-events: stroke; }
@@ -240,7 +259,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-world .wc-note__list li.is-done span, .bf-world .wc-checks li.is-done span { text-decoration: line-through; }
 .wc-card.is-editing .wc-bullet, .wc-card.is-editing .wc-box { cursor: pointer; outline: 2px solid transparent; }
 .bf-sa__b[aria-pressed="true"] { background: var(--surface-3); }
-@media (prefers-reduced-motion: reduce) { .bf-handle { transition-duration: 1ms !important; } }
+@media (prefers-reduced-motion: reduce) { .bf-fr, .bf-handle::after { transition-duration: 1ms !important; } }
 
 /* ═════ Contêiner e peça de diagrama ═════ */
 
@@ -284,6 +303,20 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 /* ── Ver de perto (item em destaque) e grade de fotos ── */
 .bf-fx { position: absolute; inset: 0; z-index: 25; font-family: var(--font-ui); background: color-mix(in srgb, var(--bg) 78%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); outline: none; overflow: hidden; }
 .bf-fx.is-on { opacity: 1; }
+.bf-fx > .ws-stack { position: absolute; left: 0; top: 0; pointer-events: none; transition: translate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out); }
+.bf-win .bf-fx .wc-card [contenteditable="true"], .bf-fx .wc-card.is-editing [contenteditable="true"]:focus-visible { outline: none; }
+.bf-fx [contenteditable="true"] { border-radius: 2px; cursor: text; min-width: 1ch; min-height: 1.25em; caret-color: var(--a-blue); }
+.bf-fx .wc-card.is-editing [contenteditable="true"]:hover:not(:focus) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.wc-card.is-editing li > span { flex: 1; }
+/* post-it do quadro: linha comprida quebra em vez de ser cortada; o papel cresce */
+:is(.bf-world, .bf-fx) .wc-note__list li { align-items: flex-start; } :is(.bf-world, .bf-fx) .wc-note__list li span { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+:is(.bf-world, .bf-fx) .wc-note { height: auto; }
+.bf-fx__dica { position: absolute; left: 50%; translate: -50% 0; margin: 0; display: flex; align-items: center; gap: var(--s-1); color: var(--ink-2); font-size: var(--fs-12); white-space: nowrap; pointer-events: none; }
+.bf-fx__dica i { width: var(--s-4); } .bf-fx__dica kbd { font: 500 var(--fs-12)/1 var(--font-ui); padding: 5px 7px; border-radius: 7px; background: var(--surface-2); color: var(--ink); }
+.bf-fx__form { position: absolute; left: 50%; translate: -50% 0; z-index: 2; display: flex; gap: var(--s-2); max-width: calc(100% - 32px); }
+.bf-fx__form label { display: grid; gap: var(--s-1); min-width: 0; } .bf-fx__form span { font-size: var(--fs-12); color: var(--ink-2); padding-left: var(--s-3); }
+.bf-fx__form input { width: 260px; max-width: 100%; height: 44px; padding: 0 var(--s-4); border: 0; border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font: 500 var(--fs-14)/1 var(--font-ui); box-shadow: var(--e2); } .bf-fx__form label + label input { width: 120px; }
+.bf-fx__form input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bf-fx > .wc-card { position: absolute; left: 0; top: 0; transition: translate var(--dur-2) var(--ease-out), scale var(--dur-2) var(--ease-out), rotate var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); --wc-shadow: var(--e3); cursor: default; }
 .bf-fx > .wc-card.is-selected, .bf-fx > .wc-card:focus-visible { outline: none; }
 .bf-fx--grid { background: color-mix(in srgb, var(--bg) 88%, transparent); }
@@ -306,7 +339,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-fx__prev, .bf-fx__next { top: 50%; translate: 0 -50%; }
 .bf-fx__prev { left: var(--s-4); } .bf-fx__next { right: var(--s-4); }
 .bf-fx__cap { position: absolute; left: 50%; bottom: var(--s-6); translate: -50% 0; margin: 0; padding: var(--s-2) var(--s-4); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font-size: var(--fs-14); box-shadow: var(--e2); }
-@media (prefers-reduced-motion: reduce) { .bf-fx, .bf-fx > .wc-card, .bf-fx__big, .bf-fx__cell { transition-duration: 1ms !important; } }
+@media (prefers-reduced-motion: reduce) { .bf-fx, .bf-fx > .wc-card, .bf-fx > .ws-stack, .bf-fx__big, .bf-fx__cell { transition-duration: 1ms !important; } }
 
 /* ── Calendário: bolinha na borda direita (quando o widget sai da tela) e modal ── */
 .bf-cdots { position: absolute; inset: 0; z-index: 12; pointer-events: none; }

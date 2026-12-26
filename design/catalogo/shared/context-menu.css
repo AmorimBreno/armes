@@ -1,0 +1,16 @@
+/* Armes · menu do botão direito (context-menu.js) */
+.cm { position: fixed; z-index: 400; min-width: 232px; max-width: 340px; max-height: calc(100vh - 16px); overflow-y: auto; padding: var(--s-2); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--e3), 0 0 0 1px var(--line); font: 400 var(--fs-14)/1.3 var(--font-ui); outline: none; user-select: none; opacity: 0; scale: .97; transition: opacity var(--dur-1) var(--ease-out), scale var(--dur-1) var(--ease-out); }
+.cm.is-on { opacity: 1; scale: 1; }
+.cm__i { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cm__i:focus { background: var(--surface-2); outline: none; }
+.cm__i:focus-visible { background: var(--surface-2); outline: none; }
+.cm__i[aria-disabled="true"] { color: var(--ink-3); opacity: .6; cursor: default; }
+.cm__i.is-danger { color: var(--a-red); }
+.cm__ic, .cm__m, .cm__s { flex: none; display: grid; place-items: center; width: 16px; height: 16px; }
+.cm__ic, .cm__s { color: var(--ink-3); } .is-danger .cm__ic { color: inherit; }
+.cm__dot { width: 14px; height: 14px; border-radius: 50%; }
+.cm__l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm__k { color: var(--ink-3); font-size: var(--fs-12); white-space: nowrap; }
+.cm__sep { height: 1px; margin: var(--s-2) var(--s-3); background: var(--line); }
+.cm__v { margin: 0; padding: var(--s-2) var(--s-3); color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { .cm { transition: none; } }
