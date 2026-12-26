@@ -83,7 +83,7 @@
     const eq = lista(p.equipe), sim = eq.filter((e) => e.serve), nao = eq.filter((e) => !e.serve);
     const grupo = (t, l) => (l.length ? '<div role="group" aria-label="' + t + '"><h5 class="plc__sub">' + t + " (" + l.length + ')</h5><ul class="plc__eq">' + l.map((e) => pessoaHtml(e, p, o, travado)).join("") + "</ul></div>" : "");
     if (!eq.length) return "";
-    return '<div class="plc__bl"><h4 class="plc__h">Quem trabalha</h4>' + (travado ? "" : '<p class="plc__mudo">Marque ou desmarque quem você quiser. Se você tirar quem faz uma parte, o Chefe faz no lugar.</p>') + grupo("O Chefe indica", sim) + grupo("O Chefe acha que não precisa", nao) + "</div>";
+    return '<div class="plc__bl"><h4 class="plc__h">Quem trabalha</h4>' + (travado ? "" : '<p class="plc__mudo">Marque ou desmarque quem você quiser. Se você tirar quem faz uma parte, o Chefe faz no lugar. O que for construído sempre é revisado no fim de cada etapa, com o revisor marcado aqui ou não.</p>') + grupo("O Chefe indica", sim) + grupo("O Chefe acha que não precisa", nao) + "</div>";
   }
   function contratoHtml(p) {
     const c = p.contrato || {}, itens = lista(c.itens), fora = lista(c.fora);

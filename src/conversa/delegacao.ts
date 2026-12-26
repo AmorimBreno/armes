@@ -563,7 +563,7 @@ export class Delegacao {
             this.h.custo({ agente: esp.id, papel: esp.papel, modelo: driver.model, input: usage.input, output: usage.output, custoUsd: usage.costUsd, turnos: 1, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, ...(usage.costSource ? { fonte: usage.costSource } : {}) });
             anotarUso();
             const txt = message.content.map((p) => (p.type === "text" ? p.text : "")).join("").replace(/\s+/g, " ").trim();
-            if (message.content.some((p) => p.type === "toolCall") && txt) this.h.evento({ type: "narration", bench: "conversa", agent: id, text: clip(txt, 400) });
+            if (message.content.some((p) => p.type === "toolCall") && txt) this.h.evento({ type: "narration", bench: "conversa", agent: id, quem: eu.nome, text: clip(txt, 400) });
           },
           review: async () => {
             const p = portao(await patchDele());

@@ -123,7 +123,8 @@ export class Workspace {
         const ac = new AbortController();
         let timer: NodeJS.Timeout | undefined;
         let onStop: (() => void) | undefined;
-        const expired = new Promise<"__timeout__">((r) => { timer = setTimeout(() => r("__timeout__"), req.timeoutMs); });
+        // `unref`: com o app já fechado, ninguém responde, e a espera não pode segurar o processo aberto
+        const expired = new Promise<"__timeout__">((r) => { timer = setTimeout(() => r("__timeout__"), req.timeoutMs).unref(); });
         // botão Parar enquanto o humano decide: nega na hora e fecha o diálogo
         const stopped = new Promise<"__stop__">((r) => { onStop = () => r("__stop__"); stop?.addEventListener("abort", onStop, { once: true }); });
         try {

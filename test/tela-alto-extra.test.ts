@@ -174,7 +174,7 @@ test("app.html inclui o contrato e o MCP uma vez, antes do chat", () => {
 interface MsgTela { id: string; ask?: { picked: string | null; opts: string[] } }
 interface AppData {
   ready: boolean;
-  get(id: string): { mcp?: SituacaoMcp[]; messages: MsgTela[] };
+  get(id: string): { mcp?: SituacaoMcp[]; messages: MsgTela[]; equipe?: { ocupada: boolean; agentes: unknown[] }; trabalho?: unknown; _chat?: { thinking: string | null } };
   emit(ev: string, d: unknown): void; on(ev: string, f: (d: unknown) => void): void;
   core: { decide(pid: string, m: MsgTela, r: string, extra?: { marcados?: string[] } | null): Promise<unknown>; mcp(pid: string): Promise<unknown>; mcpAcao(pid: string, s: string, a: string): Promise<unknown>; acaoTrabalho(pid: string, t: string, a: string, texto?: string): Promise<unknown> };
 }
@@ -184,7 +184,8 @@ const ate = async (ok: () => boolean, oque: string) => { for (const fim = Date.n
 async function ligar(rotas: Record<string, { status: number; corpo: unknown }>) {
   const pedidos: Pedido[] = [];
   let evento: ((d: unknown) => void) | undefined;
-  class EventSource { onmessage?: (e: { data: string }) => void; constructor() { evento = (d) => this.onmessage?.({ data: JSON.stringify(d) }); } close() { /* nada a fechar */ } }
+  let fonte: EventSource | undefined;
+  class EventSource { onmessage?: (e: { data: string }) => void; onopen?: () => void; onerror?: () => void; constructor() { fonte = this; evento = (d) => this.onmessage?.({ data: JSON.stringify(d) }); } close() { /* nada a fechar */ } }
   const p = { id: "p1", name: "Agenda", modo: "conversa", status: "draft", benches: [], createdAt: 1, updatedAt: 1, conversa: { ocupada: false, agentes: [], tarefas: [] }, messages: [{ id: "m1", from: "ai", t: "Pedido", ts: 1, ask: { q: "Ligar?", opts: ["Ligar", "Não ligar"], picked: null, kind: "mcp" } }] };
   const padrao: Record<string, unknown> = { "GET /api/projects": [p], "GET /api/projects?archived=1": [p], "GET /api/projects/p1": p, "GET /api/health": { ok: true }, "GET /api/versao": { recursos: ["niveis"] } };
   const fetch = async (url: string, o: { method: string; body?: string }) => {
@@ -201,7 +202,7 @@ async function ligar(rotas: Record<string, { status: number; corpo: unknown }>) 
   await ate(() => AD.ready, "carga inicial");
   AD.emit("current", "p1");
   await ate(() => !!evento && !!AD.get("p1").messages.length, "projeto aberto");
-  return { AD, evento: (d: unknown) => evento?.(d), corpos: (rota: string) => pedidos.filter((x) => x.rota === rota).map((x) => x.corpo) };
+  return { AD, evento: (d: unknown) => evento?.(d), fonte: () => fonte!, corpos: (rota: string) => pedidos.filter((x) => x.rota === rota).map((x) => x.corpo) };
 }
 
 test("resposta do cartão leva os marcados; recusada pelo núcleo, o cartão reabre", async () => {
@@ -233,4 +234,18 @@ test("mudar o contrato vai para o trabalho, com o que a pessoa escreveu", async 
   assert.deepEqual(corpos("POST /api/projects/p1/trabalhos/t1/acao"), [{ acao: "mudar-contrato", texto: "sem login" }]);
   /* o botão do recibo não manda a ação vazia: abre a caixa de texto antes de chegar ao envio comum */
   assert.match(ler("global-chat.js"), /if \(x\.dataset\.trAcao === "mudar-contrato"\) \{ pedirMudanca\(tid\); return; \}[^]*AD\.core\.acaoTrabalho\(p\.id, tid, x\.dataset\.trAcao\)/);
+});
+
+test("o núcleo caiu no meio do trabalho e voltou parado: a tela para de dizer que está trabalhando", async () => {
+  const { AD, evento, fonte } = await ligar({});
+  evento({ type: "equipe", ocupada: true, tarefas: [], agentes: [{ id: "d1", role: "pesquisador", state: "working", nome: "Explorador", task: "ler" }], trabalho: { id: "t1", nivel: "alto", etapa: "fazer", estado: "rodando" } });
+  assert.equal(AD.get("p1").equipe!.ocupada, true);
+  assert.ok(AD.get("p1")._chat?.thinking);
+  const antes = fonte();
+  antes.onerror!();
+  await ate(() => fonte() !== antes, "nova ligação");
+  assert.ok(AD.get("p1")._chat?.thinking, "enquanto não volta, não dá para saber");
+  fonte().onopen!();
+  await ate(() => !AD.get("p1")._chat?.thinking, "o Trabalhando sair");
+  assert.deepEqual([AD.get("p1").equipe!.ocupada, AD.get("p1").equipe!.agentes.length, AD.get("p1").trabalho ?? null], [false, 0, null]);
 });

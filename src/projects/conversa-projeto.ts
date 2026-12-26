@@ -472,8 +472,15 @@ export class ConversasDoProjeto {
   paraTela(r: ProjectRow) {
     const { lista } = carregarEspecialistas(this.pastasDosAgentes());
     const desligados = new Set(this.estado(r.id)?.desligados ?? []);
+    const semBusca = !this.web(r.id).buscar;
     const motivo = (e: (typeof lista)[number]) =>
-      desligados.has(e.id) ? "Falhou nesta conversa e foi desligado." : e.exige.includes("capturar_tela") && !this.p.desktop ? "Precisa do aplicativo de desktop para ver a tela." : undefined;
+      desligados.has(e.id)
+        ? "Falhou nesta conversa e foi desligado."
+        : e.exige.includes("capturar_tela") && !this.p.desktop
+          ? "Precisa do aplicativo de desktop para ver a tela."
+          : e.exige.includes("web_buscar") && semBusca
+            ? "Precisa da chave da OpenRouter para buscar na web."
+            : undefined;
     return {
       nivel: lerNivel(r.nivel ?? r.verificacao),
       niveis: niveisParaTela(),
@@ -651,6 +658,8 @@ export class ConversasDoProjeto {
     this.p.ativar(row);
     const r = this.conversa(pid).enviar(text, {
       ...(escolha ? { escolha } : {}), ...(nivel ? { nivel } : {}), ...(nivel && e.soNesta ? { soNesta: true } : {}), ...(e.ultracode ? { ultracode: true } : {}), ...(ax?.images.length ? { imagens: ax.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) } : {}), ...(ax?.caminhos.length ? { anexos: ax.caminhos } : {}) });
+    // a tela não oferece a caixa nesses níveis; se o pedido chega assim mesmo, o usuário não pode achar que a lista rodou
+    if (e.ultracode && !r.resposta && !TABELA_NIVEIS[nivel ?? lerNivel(row.nivel ?? row.verificacao)].ultracode) this.aviso(pid, "“Muitos itens iguais” funciona a partir do Alto. Este pedido segue sem a lista.");
     this.p.atualizar(pid);
     return { ok: true, ...(r.queued ? { queued: true, position: r.position } : {}), ...(r.resposta ? { resposta: true } : {}) };
   }

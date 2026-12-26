@@ -377,6 +377,12 @@ export class GlobalChat {
     return { ok: true, stopped: was };
   }
 
+  /** O app vai fechar: interrompe a resposta e espera ela ser salva, ou o prazo. Em seguida quem chama fecha o banco. */
+  async suspender(prazoMs: number): Promise<void> {
+    this.abort?.abort();
+    for (const fim = Date.now() + prazoMs; this.busy && Date.now() < fim; ) await new Promise((ok) => setTimeout(ok, 20));
+  }
+
   /** Resposta a uma pergunta do chat global: repasse (Confirmar/Cancelar) ou proposta (Aprovar/Recusar). */
   decide(body: { messageId?: unknown; answer?: unknown }) {
     const answer = typeof body.answer === "string" ? body.answer.trim() : "";

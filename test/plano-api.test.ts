@@ -161,8 +161,7 @@ test("fluxo de verdade: o Máximo propõe, o cartão chega ao chat, pedir mudan�
   const pronto = async () => {
     for (const t0 = Date.now(); s.conv.estaOcupada; await new Promise((ok) => setTimeout(ok, 20))) if (Date.now() - t0 > 60_000) assert.fail("a conversa não terminou");
   };
-  // pela conversa, e não por POST /messages: o nível ainda não pode ser escolhido
-  s.conv.enviar("crie a soma", { nivel: "maximo" });
+  assert.equal((await s.call("POST", `/api/projects/${s.pid}/messages`, { text: "crie a soma", nivel: "maximo" })).status, 202);
   await pronto();
   const [esperando] = s.repo.listar(s.pid);
   assert.equal(esperando.estado, "esperando_plano");

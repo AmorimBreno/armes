@@ -5,9 +5,13 @@
  *
  * Sobe o núcleo (modo demo, pasta de dados temporária) numa porta interna e serve design/catalogo nesta porta,
  * repassando /api e /events ao núcleo. A página recebe `window.armesDesktop.core` = esta mesma origem.
+ *
+ * ARMES_DEMO_GASTO_MES=29.9   abre com este gasto simulado no mês, para ver o limite chegar
+ * ARMES_DEMO_DADOS=<pasta>    guarda os dados ali e não os apaga: parar e abrir de novo é fechar e reabrir o app
+ * ARMES_DEMO_RITMO=0          sem a espera do texto simulado (padrão 90 tokens por segundo)
  */
 import http from "node:http";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { ROOT } from "../src/core/config.js";
@@ -33,8 +37,12 @@ for (const nome of readdirSync(tmpdir())) {
   const pid = /^armes-demo-navegador-(\d+)-/.exec(nome)?.[1];
   if (pid && !vivo(Number(pid))) apagar(join(tmpdir(), nome));
 }
-const dados = mkdtempSync(join(tmpdir(), `armes-demo-navegador-${process.pid}-`));
+const guardados = process.env.ARMES_DEMO_DADOS ? resolve(process.env.ARMES_DEMO_DADOS) : undefined;
+if (guardados) mkdirSync(guardados, { recursive: true });
+const dados = guardados ?? mkdtempSync(join(tmpdir(), `armes-demo-navegador-${process.pid}-`));
 const core = await startServer({ port: 0, dbPath: join(dados, "armes.db"), mode: "demo", projectsDir: join(dados, "projetos"), dataDir: dados, modoPadrao: "conversa" });
+const gasto = Number(process.env.ARMES_DEMO_GASTO_MES ?? 0) - core.mes.uso().gastoUsd;
+if (gasto > 0) core.mes.registrar({ usd: gasto, agente: "demo", modelo: "demo" });
 const raiz = resolve(ROOT, "design/catalogo");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 
@@ -66,7 +74,7 @@ for (const sinal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const)
     if (saindo) return;
     saindo = true;
     void Promise.race([core.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]).then(() => {
-      apagar(dados);
+      if (!guardados) apagar(dados);
       process.exit(0);
     });
   });

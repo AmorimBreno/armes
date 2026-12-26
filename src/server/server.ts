@@ -79,6 +79,8 @@ export interface RunningServer {
   session: Session;
   projects: ProjectManager;
   ajustes: Ajustes;
+  /** a conta do mês, para os testes chegarem ao limite sem roteiro */
+  mes: LimiteMensal;
   port: number;
   close(): Promise<void>;
 }
@@ -924,12 +926,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     session,
     projects,
     ajustes,
+    mes,
     port,
     close: () =>
       new Promise((ok) => {
         server.closeAllConnections?.();
         server.close(async () => {
-          await projects.close();
+          await projects.close(session);
           projectStore.close();
           ajustes.close();
           store.close();

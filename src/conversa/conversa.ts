@@ -840,7 +840,9 @@ export class Conversa {
 
   /** Vale também para a fila e para a resposta de um cartão, que não passam pela conferência de quem digita. */
   private naoComecar(m: NaFila, t: TrabalhoSalvo | undefined, n: NaoComeca) {
-    const frase = `Não comecei: ${n.motivo.replace(/\.$/, "")}.`;
+    // nem todo motivo do limite diz a saída
+    const saida = n.mes && !/aumentar o limite/.test(n.motivo) ? " Aumente o limite mensal em Configurações para seguir." : "";
+    const frase = `Não comecei: ${n.motivo.replace(/\.$/, "")}.${saida}`;
     if (t) {
       // a resposta já dada não se perde: volta com o pedido quando ele continuar
       if (!m.interna && !m.noPedido) t.ctx.pedido += `\n${m.texto}`;

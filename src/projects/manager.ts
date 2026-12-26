@@ -6391,8 +6391,11 @@ export class ProjectManager {
     return { ok: true, removed: bid, project: this.view(pid) };
   }
 
-  /** Para tudo (ao fechar o servidor). Em seguida quem chama fecha os bancos: ninguém pode gravar depois disto. */
-  async close(): Promise<void> {
+  /**
+   * Para tudo (ao fechar o servidor). Em seguida quem chama fecha os bancos: ninguém pode gravar depois disto. `raiz`: a sessão
+   * principal, que é do servidor e grava no mesmo banco.
+   */
+  async close(raiz?: Session): Promise<void> {
     const sessoes = [...this.lives].flatMap(([pid, live]): [string, Handle][] => [
       ...(live.chat ? [[chatSessionId(pid), live.chat] as [string, Handle]] : []),
       ...[...live.benches].map(([bid, h]): [string, Handle] => [benchSessionId(pid, bid), h]),
@@ -6402,8 +6405,9 @@ export class ProjectManager {
     this.listeners.clear();
     this.pararDeOuvirOMes?.();
     clearTimeout(this.usoMesDepois);
+    if (raiz) sessoes.push([raiz.sessionId, { session: raiz, off: () => {} }]);
     const conversas = this.o.projects.listProjects().filter((p) => this.conversas.ocupada(p.id)).map((p) => this.conversas.conversa(p.id));
-    await Promise.allSettled([this.pararSessoes(sessoes), ...conversas.map((c) => c.suspender(PRAZO_AO_FECHAR_MS))]);
+    await Promise.allSettled([this.pararSessoes(sessoes), this.global.suspender(PRAZO_AO_FECHAR_MS), ...conversas.map((c) => c.suspender(PRAZO_AO_FECHAR_MS))]);
     await this.conversas.fechar();
   }
 

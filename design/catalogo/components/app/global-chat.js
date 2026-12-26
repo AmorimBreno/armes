@@ -832,7 +832,7 @@
       const a = snap && (snap.agents || []).find((x) => x.id === e.agent);
       if (a) { const r = E.roleOf(a); return { name: a.nome || E.ROLE[r][0], role: r }; }
       /* chat simples: reaberta a tela, quem já terminou não está mais na equipe, e ele é um especialista, não uma bancada */
-      return { name: e.bench === "conversa" ? "Especialista" : (snap && snap.name) || "Bancada", role: null };
+      return { name: e.bench === "conversa" ? e.quem || "Especialista" : (snap && snap.name) || "Bancada", role: null };
     }
     /* rodada terminada: as frases dos agentes e as ações recolhem num resumo só ("Front-end · 14 ações · 5 notas · 3 min"),
        como o Claude Code faz depois que acaba; ficam à vista o cartão dos agentes, os arquivos e as mensagens. Abre de novo com um clique. */

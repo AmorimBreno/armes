@@ -24,9 +24,12 @@ export interface FauxDriverOptions {
   model: string;
   /** US$ por milhão de tokens (demoPricing do nível); cache: leitura 0,1x e escrita 1,25x a entrada */
   price: { input: number; output: number };
-  /** velocidade simulada do streaming (padrão 90 tokens/s, como o modo demo; 0 = sem atraso) */
+  /** velocidade simulada do streaming (padrão `ritmoDoDemo`; 0 = sem atraso) */
   tokensPerSecond?: number;
 }
+
+/** Tokens por segundo do modo demo, lido a cada uso. `ARMES_DEMO_RITMO=0` tira a espera, para os testes que passam pelo app inteiro. */
+export const ritmoDoDemo = (): number => Number(process.env.ARMES_DEMO_RITMO ?? 90);
 
 const est = (chars: number) => Math.ceil(chars / 4);
 const textOf = (m: AssistantMessage) => m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
@@ -43,7 +46,7 @@ export function demoTurnCost(u: Omit<TurnUsage, "costUsd">, price: FauxDriverOpt
  */
 export function fauxDriver(script: TurnScript, o: FauxDriverOptions): TurnDriver {
   const id = `armes-tools/${o.model}`;
-  const faux = fauxProvider({ provider: "armes-tools", tokensPerSecond: o.tokensPerSecond ?? 90, models: [{ id, name: o.model, reasoning: false }] });
+  const faux = fauxProvider({ provider: "armes-tools", tokensPerSecond: o.tokensPerSecond ?? ritmoDoDemo(), models: [{ id, name: o.model, reasoning: false }] });
   const models = createModels();
   models.setProvider(faux.provider);
   const model = faux.getModel(id)!;

@@ -6,7 +6,7 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import type { TurnDriver } from "../agent/loop.js";
-import { fauxDriver } from "./agent-driver.js";
+import { fauxDriver, ritmoDoDemo } from "./agent-driver.js";
 import { estimarTurno, LimiteMensalError, type ContaDoMes, type PrecoPorMilhao } from "./conta-mes.js";
 import { demoReply, demoToolTurn, type DemoFacts } from "./demo.js";
 import type { ArmesConfig, Role, Tier, Usage } from "./types.js";
@@ -146,7 +146,7 @@ export class Llm {
     } else {
       this.faux = fauxProvider({
         provider: "demo",
-        tokensPerSecond: 90,
+        tokensPerSecond: ritmoDoDemo(),
         models: (["heavy", "medium", "light"] as Tier[]).map((t) => ({
           id: `demo/${cfg.tiers[t].model}`,
           name: cfg.tiers[t].model,

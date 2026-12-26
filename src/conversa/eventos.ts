@@ -40,16 +40,19 @@ export function textoAoVivo(h: HostConversa) {
   };
 }
 
+/** Recusadas, dizem ao agente o que refazer, com ids e nomes de campo: a tela mostra só que não deu, e o registro guarda o texto. */
+const ENTRE_O_APP_E_O_AGENTE = new Set(["propor_plano", "contrato", "responder_revisao", "lista_de_itens", "tarefas", "entregar", "relatar_revisao", "decidir_achado"]);
+
 export function eventoFerramenta(h: HostConversa, c: ToolCall, status: "running" | undefined, out: string | undefined, ms: number | undefined, quem?: AgenteAtivo) {
   if (status === "running") return;
   const o = toolOutcome(c.name, out ?? "");
   const args = (c.arguments ?? {}) as Record<string, unknown>;
   const path = toolPath(c.name, args);
   const cmd = c.name === "bash" && typeof args.command === "string" ? clip(String(args.command).replace(/\s+/g, " ").trim(), 160) : undefined;
-  const falha = o.status === "error" && out ? clip(out.trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? "", 200) : undefined;
+  const falha = o.status === "error" && out && !ENTRE_O_APP_E_O_AGENTE.has(c.name) ? clip(out.trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? "", 200) : undefined;
   h.evento({
     type: "tool",
-    ...(quem ? { bench: "conversa", agent: quem.id } : {}),
+    ...(quem ? { bench: "conversa", agent: quem.id, quem: quem.nome } : {}),
     name: c.name,
     status: o.status,
     ...(path ? { path } : {}),

@@ -285,7 +285,7 @@
   }
 
   /* ───────── projeto aberto: SSE ───────── */
-  let es = null, esPid = null, retryT = 0, tries = 0;
+  let es = null, esPid = null, retryT = 0, tries = 0, caiu = false;
   const lastSeq = {};
   const treeT = {};
   function closeStream() { clearTimeout(retryT); retryT = 0; if (es) { es.onmessage = es.onerror = es.onopen = null; es.close(); } es = null; }
@@ -298,13 +298,13 @@
     const qs = q.toString();
     try { es = new EventSource(base + pathOf(pid, "/events") + (qs ? "?" + qs : "")); }
     catch (e) { return retry(); }
-    es.onopen = () => { tries = 0; if (AD.conn.state !== "ok") { setConn("ok"); refresh(); } };
+    es.onopen = () => { tries = 0; if (AD.conn.state !== "ok") { setConn("ok"); refresh(); } if (caiu) { caiu = false; reler(pid); } };
     es.onmessage = (ev) => {
       let e; try { e = JSON.parse(ev.data); } catch (x) { return; }
       if (e.seq) { if (e.seq <= (lastSeq[pid] || 0)) return; lastSeq[pid] = e.seq; }
       try { handle(pid, e); } catch (x) { console.error("[armes] evento do núcleo", e && e.type, x); }
     };
-    es.onerror = () => { if (dead) { closeStream(); setConn("down"); return; } setConn("down", "A conexão com o núcleo do Armes caiu. Reconectando…"); retry(); };
+    es.onerror = () => { if (dead) { closeStream(); setConn("down"); return; } caiu = true; setConn("down", "A conexão com o núcleo do Armes caiu. Reconectando…"); retry(); };
   }
   function retry() {
     closeStream();
@@ -322,6 +322,13 @@
     }
     try { const v = await call("GET", pathOf(pid)); const p = adopt(v); AD.emit("projects", p); AD.emit("bench", { projectId: pid }); AD.emit("usage", pid); AD.emit("tree", { projectId: pid }); AD.emit("messages", { projectId: pid, kind: "sync" }); }
     catch (e) { if (e.offline) setConn("down", e.message); }
+  }
+  /* A ligação voltou, e o núcleo pode ser outro (caiu e subiu de novo): o que rodava parou sem mandar evento nenhum. Relê o projeto
+     e, se ele está parado, tira da tela o "Trabalhando", a equipe e os botões de quem trabalha. */
+  async function reler(pid) {
+    await openProject(pid);
+    const p = AD.get(pid);
+    if (p && pid === esPid && p.equipe && !p.equipe.ocupada) handle(pid, { type: "equipe", ocupada: false, agentes: [], tarefas: p.equipe.tarefas, trabalho: p.trabalho });
   }
   function refreshTree(pid, wait) {
     clearTimeout(treeT[pid]);
@@ -490,7 +497,7 @@
         return;
       case "tool":
         if (e.status === "ok" || e.path) refreshTree(pid);
-        if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
+        if (e.status !== "running") actPush(p, { kind: "tool", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, quem: e.quem || null, name: e.name, status: e.status, path: e.path, cmd: e.cmd, out: e.out, ms: e.ms });
         return;
       case "equipe": {
         /* chat simples: especialistas e lista de tarefas do principal; vira um "retrato" de bancada virtual no chat */
@@ -517,7 +524,7 @@
         if (Array.isArray(e.servidores)) { p.mcp = e.servidores; AD.emit("mcp", { projectId: pid }); }
         return;
       case "narration":   // a frase do agente antes das ferramentas: o chat a põe entre as linhas de ação
-        if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, text: String(e.text) });
+        if (e.text) actPush(p, { kind: "say", ts: e.ts || Date.now(), bench: e.bench || null, agent: e.agent || null, quem: e.quem || null, text: String(e.text) });
         return;
       case "artefato": {
         /* artefato HTML apresentado ou com versão nova: atualiza a lista do projeto e avisa ('artefato': aba, peça do quadro, modal aberto) */
