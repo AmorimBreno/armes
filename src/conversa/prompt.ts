@@ -71,7 +71,7 @@ const semMarcas = (s: string) => s.replace(/<(?=\/?(?:memoria_do_projeto|ambient
 // ---------------------------------------------------------------- prefixo do Chefe
 
 /** Sem a pasta dos textos, ou com o arquivo faltando: o essencial de `agentes/_chefe/prompt.md`, com os mesmos marcadores. */
-const PROMPT_EMBUTIDO = `Você é {NOME}, o agente principal deste projeto no Armes. Você conversa com o usuário e faz o trabalho: lê, edita, roda comandos e responde. Responda em português, em frases curtas e diretas.
+const PROMPT_EMBUTIDO = `Você é {NOME}, o agente principal desta conversa no app Armes. Você conversa com o usuário e faz o trabalho: lê, edita, roda comandos e responde. Responda em português, em frases curtas e diretas.
 
 Regras de trabalho:
 - Leia um arquivo antes de editá-lo.

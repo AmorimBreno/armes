@@ -191,7 +191,7 @@ No `run.mjs`, o braço `armesor:haiku` roda a v17; `armesor:haiku:v12` roda a v1
 |---|---|
 | `src/agent/` | laço do agente, ferramentas, permissões |
 | `src/conversa/` | o chat: Chefe, especialistas, níveis, plano, limites |
-| `src/projects/`, `src/server/` | projetos, quadro, artefatos, chat global e a API local |
+| `src/projects/`, `src/server/` | projetos e seus chefes, quadro, artefatos e a API local |
 | `agentes/`, `skills-ecc/` | especialistas, guias e skills |
 | `src/core/` | configuração, banco, chamadas de modelo |
 | `src/providers/` | provedores, fallback, preços |

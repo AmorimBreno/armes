@@ -1,4 +1,4 @@
-// Chat global e visão de chat: abas (resumo, arquivo), árvore de arquivos, conversa com a IA em modo demo
+// Visão de chat: abas (resumo, arquivo), árvore de arquivos, conversa com a IA em modo demo
 // (resposta escrita aos poucos, pergunta com opções), chat longo (220 mensagens) e chat flutuante no whiteboard
 // (abrir/fechar por botão e tecla C, abrir/fechar rápido, troca Chat ⇄ Whiteboard no meio de uma resposta).
 // Termina repetindo o ciclo inteiro para medir vazamento (heap, nós do DOM, timers, rAF, assinaturas do AppData).
@@ -99,7 +99,7 @@ export async function run(app) {
   const segments = [], growth = [];
   await app.go("#/p/p-armes/chat"); await sleep(900);
   segments.push(await app.measure("visão de chat: abas e árvore", () => tour(app)));
-  segments.push(await app.measure("chat global: conversa completa", () => conversa(app)));
+  segments.push(await app.measure("chat: conversa completa", () => conversa(app)));
   segments.push(await app.measure("chat com 220 mensagens", () => longo(app)));
   await app.go("#/p/p-armes/board"); await sleep(1500);   // o quadro monta fora da medição: aqui se mede só o chat flutuante
   segments.push(await app.measure("chat flutuante no whiteboard", () => flutuante(app)));

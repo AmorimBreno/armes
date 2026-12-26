@@ -133,7 +133,7 @@ test("prefixo: igual byte a byte entre duas mensagens; o histórico só cresce e
   assert.equal(b.systemPrompt, a.systemPrompt);
   assert.equal(JSON.stringify(b.tools), JSON.stringify(a.tools), "nível diferente, mesma lista de ferramentas");
   assert.equal(JSON.stringify(b.messages.slice(0, a.messages.length)), JSON.stringify(a.messages));
-  assert.match(a.systemPrompt!, /^<papel>\nVocê é o Chefe da Loja no Armes/);
+  assert.match(a.systemPrompt!, /^<papel>\nVocê é o Chefe da Loja\. O Armes é um app/);
   assert.doesNotMatch(a.systemPrompt!, /\{[A-Z_]+\}|2026-12-25/);
   assert.match(ultima(a), /^oi\n\n<estado_do_armes>\ndata: 2026-12-25\nNível Médio:[\s\S]*agora, dos instalados: explorador\nmodo de permissão: autônomo[\s\S]*<\/estado_do_armes>$/);
   assert.match(ultima(b), /^de novo\n\n<estado_do_armes>\nNível Baixo:[\s\S]*agora, dos instalados: ninguém\n<\/estado_do_armes>$/);

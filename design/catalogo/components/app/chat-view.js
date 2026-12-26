@@ -117,23 +117,11 @@
     /* ── painel da direita: some quando não há nada aberto; abre sozinho quando algo é aberto (aba nova ativa) ── */
     let panelOpen = false, sideW = saved && saved.w > 0 ? saved.w : 0;   // largura em px escolhida no divisor (0 = padrão do CSS)
     /* tela estreita: a visão (não a janela) tem menos de NARROW px, porque não cabem o chat (420) e o painel (420) lado a lado.
-       Conta a largura real: barra lateral fixa e o painel do Armes aberto estreitam a visão sem mudar a janela.
+       Conta a largura real: a barra lateral fixa estreita a visão sem mudar a janela.
        Estreita, o painel só abre por cima do chat a pedido; ao estreitar ele fecha sozinho (autoHid) e reabre quando o espaço volta. */
     const NARROW = 860;
-    let isNarrow = false, autoHid = false, holdPanel = false, settleUntil = 0;
+    let isNarrow = false, autoHid = false, holdPanel = false;
     const narrow = () => isNarrow;
-    /* abrir o painel a pedido, com o Armes aberto e sem espaço para o chat (420 px) e o painel lado a lado: o Armes fecha,
-       como abrir o Armes fecha o painel. Vale o último que você abriu, e o chat do projeto continua à vista.
-       Em janela larga o Armes empurra a tela: se ao fechar ele o painel couber ao lado, o painel já abre como coluna
-       (sem passar por cima do chat enquanto a tela alarga). */
-    function makeRoom() {
-      const A = g.ArmesGlobal;
-      if (panelOpen || !narrow() || !A || !A.isOpen || !A.isOpen()) return;
-      const gp = document.getElementById("gp"), pushes = !!(g.matchMedia && g.matchMedia("(min-width: 1100px)").matches);
-      const gain = pushes && gp ? gp.getBoundingClientRect().width + 16 : 0;
-      A.close();
-      if (cvW() + gain >= NARROW) { isNarrow = false; el.classList.remove("is-narrow"); settleUntil = Date.now() + 500; later(onSize, 520); }
-    }
     const cvW = () => el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || g.innerWidth;
     function applyW() {
       if (!sideW) { el.style.removeProperty("--cv-side"); return; }
@@ -183,7 +171,7 @@
       const c = opts.chat, box = $("[data-chat]");
       const GC = (c && typeof c.mount === "function") ? c : g.GlobalChat;
       if (c && c.el && typeof c.mount !== "function") { box.appendChild(c.el); chatApi = c; }
-      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId, noBlob: true, noHead: !!opts.enxuto }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
+      else if (GC && GC.mount) { chatApi = GC.mount(box, { mode: "docked", getContext: ctxFn, projectId, noBlob: true, noHead: !!opts.enxuto, chegou: !!opts.chegou }); ownChat = true; if (chatApi && chatApi.setProject) chatApi.setProject(projectId); }
       else box.innerHTML = `<p class="cv-empty">O Armes ainda não está disponível.</p>`;
       /* atalhos do painel no cabeçalho do chat (à direita do título); sem cabeçalho, ficam no topo da coluna */
       const tools = document.createElement("div");
@@ -611,7 +599,6 @@
       if (add) { const open = menu.hidden; menu.hidden = !open; add.setAttribute("aria-expanded", String(open)); if (open) { const f = menu.querySelector("button"); if (f) f.focus({ preventScroll: true }); } return; }
       if (menu && !menu.hidden) { menu.hidden = true; el.querySelector("[data-add]").setAttribute("aria-expanded", "false"); }
       if (e.target.closest("[data-veil]")) { showPanel(false, true); return; }   // tela estreita: a faixa escurecida do chat fecha o painel
-      if (e.target.closest("[data-open], [data-toggle]")) makeRoom();
       const o = e.target.closest("[data-open]");
       if (o) {   // Resumo / Arquivos / Git: abre a aba; se já é a aba à vista, fecha o painel
         if (o.closest("[data-addmenu]")) {   // o menu fechou com o foco num item dele: o foco vai para a aba aberta
@@ -638,7 +625,6 @@
        (o chat nunca some); alargou depois disso → ele reabre */
     function onSize() {
       const n = cvW() < NARROW;
-      if (n && !isNarrow && Date.now() < settleUntil) return;   // a tela ainda está alargando depois de o Armes fechar (makeRoom)
       if (n !== isNarrow) {
         isNarrow = n; el.classList.toggle("is-narrow", n);
         if (!booting && !dead) {
@@ -680,11 +666,11 @@
     /* o Armes abriu com o painel por cima do chat (tela estreita): o painel fecha, como em janela larga quando o Armes estreita
        a tela; vale o último que você abriu. O botão do painel mostra a contagem; ele não reabre sozinho por cima do chat. */
     offs.push(AD.on("armes", (ev) => { if (!ev || !ev.open || dead || !panelOpen || !narrow()) return; showPanel(false, sideEl.contains(document.activeElement)); autoHid = true; save(); }));
-    offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; makeRoom(); openDiagram(ev.diagramId, true); }));
-    offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; makeRoom(); openTab(ev.id); }));   // arquivo ou agentes citados no chat (a pedido: abre espaço como o botão do painel)
+    offs.push(AD.on("open-diagram", (ev) => { if (!ev || ev.projectId !== projectId) return; openDiagram(ev.diagramId, true); }));
+    offs.push(AD.on("open-tab", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; openTab(ev.id); }));   // arquivo ou agentes citados no chat (a pedido: abre espaço como o botão do painel)
     /* artefato HTML: o novo abre como aba (como o diagrama); versão nova de um aberto atualiza a própria aba; "Ver artefato" no chat foca a aba */
     offs.push(AD.on("artefato", (ev) => { if (!ev || ev.projectId !== projectId || !ev.artefato) return; P = AD.get(projectId) || P; if (AD.artefatosNaFila) return drenarFila(); if (!byId("a:" + ev.artefato.id)) openArtefato(ev.artefato.id, true, ev.artefato); }));
-    offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; makeRoom(); if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
+    offs.push(AD.on("open-artefato", (ev) => { if (!ev || ev.projectId !== projectId || dead) return; if (openArtefato(ev.id, true, ev.artefato)) ev.handled = true; }));
     /* cartão respondido ou estado do projeto mudou (core-link.js): o Resumo reflete na hora */
     ["decision", "projeto"].forEach((n) => offs.push(AD.on(n, (ev) => { if (!ev || ev.projectId !== projectId) return; P = AD.get(projectId) || P; tabs.forEach((x) => { if (x.built && x.refresh) x.refresh(); }); syncTools(); })));
     /* o que o chat criou muda com um artefato, um diagrama ou um arquivo gravado (as ações do histórico chegam uma a uma ao abrir) */
@@ -752,7 +738,7 @@
       /* janela estreita: o painel cobre o chat; o "C" e "Perguntar sobre isto" chamam isto antes de focar a caixa de mensagem */
       showChat() { if (narrow() && panelOpen) showPanel(false); },
       /* botão do painel (fora do chat): sem nada aberto, abre Arquivos */
-      togglePanel() { makeRoom(); if (!panelOpen && !tabs.length) openTree(true); else showPanel(!panelOpen, true); },
+      togglePanel() { if (!panelOpen && !tabs.length) openTree(true); else showPanel(!panelOpen, true); },
       panelOpen: () => panelOpen,
       destroy() {
         if (dead) return; dead = true;

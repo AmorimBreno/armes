@@ -19,7 +19,7 @@ test("UI-02: telas do app não expõem jargão interno ao usuário", () => {
   const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
   const proibidos = [/\bGATE\s+[PA]\b/, /\bG0\b/, /\bD1\b/, /\bD2\b/, /\bF0\b/];
 
-  const uiFiles = ["app.js", "chat-view.js", "global-chat.js", "global-panel.js", "core-link.js", "git-view.js", "app-data.js", "settings-view.js", "agentes-view.js", "sidebar.js", "model-menu.js"];
+  const uiFiles = ["app.js", "chat-view.js", "global-chat.js", "core-link.js", "git-view.js", "app-data.js", "settings-view.js", "agentes-view.js", "sidebar.js", "model-menu.js"];
   for (const f of uiFiles) {
     const raw = stripComments(readFileSync(join(UI_APP_DIR, f), "utf8"));
     for (const re of proibidos) {

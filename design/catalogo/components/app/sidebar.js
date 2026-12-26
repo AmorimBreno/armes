@@ -70,7 +70,7 @@
   function projeto(p, r) {
     const filhas = C.comFixosAntes(C.doProjeto(p.id)), neta = r.name === "project" && filhas.some((c) => c.id === r.id);
     const aqui = r.name === "project" && (r.id === p.id || neta), aberto = aqui || st.abertos.indexOf(p.id) >= 0, base = "#/p/" + encodeURIComponent(p.id);
-    return '<li class="sb-pj' + (aberto ? " is-open" : "") + (aqui ? " is-here" : "") + '"><div class="sb-pj__r"><button type="button" class="sb-pj__h" data-pj="' + esc(p.id) + '" aria-expanded="' + aberto + '"><span class="sb-pj__chev">' + ico("chevron-right", 14) + '</span><span class="sb-pj__n" title="' + esc(p.name) + '">' + esc(p.name) + "</span>" + (C.fixo(p.id) ? '<span class="sb-fixo" title="Fixado">' + ico("bookmark", 12) + "</span>" : "") + (dot(p) || (aberto ? "" : filhas.map(dot).find(Boolean) || "")) + "</button>" + mais("#/inicio/" + encodeURIComponent(p.id), "Nova conversa em " + p.name) + "</div>" +
+    return '<li class="sb-pj' + (aberto ? " is-open" : "") + (aqui ? " is-here" : "") + '"><div class="sb-pj__r"><button type="button" class="sb-pj__h" data-pj="' + esc(p.id) + '" aria-expanded="' + aberto + '"><span class="sb-pj__chev">' + ico("chevron-right", 14) + '</span><i class="sb-blob"' + (p.cor ? ' style="--blob:var(--chefe-' + esc(p.cor) + ')"' : "") + '></i><span class="sb-pj__n" title="' + esc(p.name) + '">' + esc(p.name) + "</span>" + (C.fixo(p.id) ? '<span class="sb-fixo" title="Fixado">' + ico("bookmark", 12) + "</span>" : "") + (dot(p) || (aberto ? "" : filhas.map(dot).find(Boolean) || "")) + "</button>" + mais("#/inicio/" + encodeURIComponent(p.id), "Nova conversa em " + p.name) + "</div>" +
       '<ul class="sb-pj__l"' + (aberto ? "" : " hidden") + ">" +
       "<li>" + item(base + "/chat", "chat", filhas.length ? "Conversa principal" : "Conversa", aqui && !neta && r.view === "chat") + "</li>" +
       filhas.map((c) => conversa(c, r, "chat")).join("") +
@@ -93,7 +93,6 @@
     /* sem o núcleo, a tela mostra só o aviso da ligação: nada abre além do rascunho, então nada além dele fica marcado */
     const sem = !D.ready, caiu = sem && D.conn && D.conn.state === "down";
     const vazio = D.ready ? "Nenhum projeto ainda." : caiu ? "Sem conexão com o núcleo do Armes." : "Carregando…";
-    const gOn = !!(g.ArmesGlobal && g.ArmesGlobal.isOpen && g.ArmesGlobal.isOpen());
     el.innerHTML =
       '<div class="sb-top"><div class="sb-tabs" role="group" aria-label="Aba da barra lateral">' +
       '<button type="button" data-sb="chat" aria-pressed="' + !codigo + '" title="Chat com o Armes, fora dos projetos">' + ico("chat") + '<span class="hz-sr">Chat</span></button>' +
@@ -104,8 +103,7 @@
       item("#/rascunho", "pencil", "Rascunho", r.name === "rascunho") + "</nav>" +
       (codigo
         ? '<div class="sb-sec" data-aba="codigo">' + (soltas.length ? '<section><h2 class="sb-sec__t">Conversas</h2><ul class="sb-pjs">' + soltas.map((p) => conversa(p, r, "folder", p.pastaNome)).join("") + "</ul></section>" : "") + '<section><h2 class="sb-sec__t">Projetos</h2>' + (lista.length ? '<ul class="sb-pjs">' + lista.map((p) => projeto(p, r)).join("") + "</ul>" : '<p class="sb-empty"' + (caiu ? ' role="status"' : "") + ">" + vazio + "</p>") + "</section></div>"
-        /* o item do Armes é um [data-global-btn]: global-panel.js abre e fecha o painel e mantém o aria-expanded (o destaque vem dele) */
-        : '<div class="sb-sec" data-aba="chat"><h2 class="sb-sec__t">Chat</h2><ul class="sb-pjs"><li><button type="button" class="sb-it" data-sb="armes" data-global-btn aria-controls="gp" aria-expanded="' + gOn + '" aria-keyshortcuts="G" title="Pergunte sobre todos os projetos de uma vez (G)">' + ico("sparkle") + '<span class="sb-it__t">Conversa com o Armes</span></button></li></ul>' + (chats.length ? '<section><h2 class="sb-sec__t">Seus chats</h2><ul class="sb-pjs">' + chats.map((p) => conversa(p, r, "chat")).join("") + "</ul></section>" : '<p class="sb-empty">Um chat não mexe nas suas pastas: serve para pesquisar, tirar dúvida ou criar um artefato.</p>') + "</div>") +
+        : '<div class="sb-sec" data-aba="chat">' + (chats.length ? '<section><h2 class="sb-sec__t">Seus chats</h2><ul class="sb-pjs">' + chats.map((p) => conversa(p, r, "chat")).join("") + "</ul></section>" : '<p class="sb-empty">Aqui você fala com o Armes, fora dos projetos: para pesquisar, criar um artefato ou saber como tudo anda.</p>') + "</div>") +
       '<div class="sb-foot">' + item("#/settings", "settings", "Configurações", false) +
       '<button class="sb-ib" type="button" data-theme-toggle aria-label="' + temaRotulo() + '" title="' + temaRotulo() + '">' + ico(escuro() ? "moon" : "sun") + "</button></div>";
     if (foco) { const b = el.querySelector(foco); if (b) b.focus({ preventScroll: true }); }
@@ -174,7 +172,6 @@
       if (route().name === "inicio") location.hash = a === "chat" ? "#/inicio/chat" : "#/inicio"; else paint();   // nas boas-vindas, a caixa acompanha a aba
       return;
     }
-    // a === "armes": quem abre e fecha o painel é o clique em [data-global-btn] (global-panel.js)
   });
   /* botão direito num projeto ou numa conversa (conversas.js dá os itens); "Mudar o nome" troca o texto por um campo no lugar dele */
   function renomear(p) {

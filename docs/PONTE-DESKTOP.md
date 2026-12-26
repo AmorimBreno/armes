@@ -45,7 +45,7 @@ Já consome `armesDesktop.core` / `coreToken` (trabalho do front: `design/catalo
 Desenho completo: `docs/ARTEFATOS.md`.
 
 - **Registro**: `armes-artefato` é registrado como esquema privilegiado (`standard`, `secure`) no mesmo `registerSchemesAsPrivileged` do `armes`. O `protocol.handle` é ligado depois do `armes`.
-- **Endereço**: `armes-artefato://<projeto>.<id>/[?v=n]`, ou `global.<id>` para o chat global.
+- **Endereço**: `armes-artefato://<projeto>.<id>/[?v=n]`, ou `global.<id>` para os artefatos do antigo chat global.
 - **Caminho do conteúdo**: o processo principal busca `GET /api/(projects/<projeto>|global)/artefatos/<id>/conteudo` no núcleo com `x-armes-token`. A página e o artefato nunca veem o token.
 - **Resposta do protocolo**: CSP sem rede (idêntica a `CSP_ARTEFATO` do núcleo, conferido por teste) mais `sandbox allow-scripts`, `nosniff`, `no-referrer` e `no-store`. O protocolo injeta a ponte de altura, que manda só `postMessage({ armesArtefato: 1, tipo: "altura", altura })`.
 - **CSP da página principal**: ganhou `frame-src armes-artefato:`. Os pedidos de permissão (câmera, notificações...) vindos desses quadros, inclusive de origem `null`, são negados.

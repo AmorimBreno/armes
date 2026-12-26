@@ -7,7 +7,7 @@
    API:
      ArtefatoEmbed.available                     -> true no app de desktop (protocolo registrado)
      ArtefatoEmbed.mount(el, ref, { interactive, fit, versao }) -> { el, frame, destroy(), setVersion(v) }
-       ref = { id, projectId ('$global' = chat global), titulo, versao }
+       ref = { id, projectId ('$global' = antigo chat global), titulo, versao }
        interactive:false = prévia silenciosa (miniatura em escala, sem ponteiro nem foco, só carrega quando aparece na tela)
        interactive:true  = a página de verdade; fit:true ocupa o contêiner, fit:false cresce com a altura do conteúdo
      ArtefatoEmbed.modal(ref, { onClose })       -> { close(), el }   modal com foco preso, Esc, Exportar, Copiar, Versões, Abrir no navegador
@@ -243,7 +243,7 @@
     return { destroy() { dead = true; subs.delete(onNew); inst.destroy(); }, update(nr) { onNew(norm(nr)); } };
   }
 
-  /* ───────── cartão "Ver artefato" (chat do projeto e chat global) ───────── */
+  /* ───────── cartão "Ver artefato" (no chat) ───────── */
   function cardHtml(ref, o) {
     const r = norm(ref), pv = !!(o && o.preview);
     if (o && o.rich) return richHtml(r);
@@ -270,7 +270,7 @@
     return inst;
   }
   const refOfCard = (c) => ({ id: c.dataset.id, projectId: c.dataset.proj, titulo: c.dataset.t, versao: +c.dataset.v || 0 });
-  /* abrir: a visão do projeto abre a aba (marca handled); sem quem trate (chat global, whiteboard), abre o modal */
+  /* abrir: a visão do projeto abre a aba (marca handled); sem quem trate (whiteboard), abre o modal */
   function open(ref) {
     const r = norm(ref);
     const ev = { projectId: r.projectId, id: r.id, artefato: r, handled: false };

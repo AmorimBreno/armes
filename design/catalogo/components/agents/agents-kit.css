@@ -14,17 +14,17 @@
 .ab .eh, .ab .ex { fill: none; stroke: var(--c-eye); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* esfera preta some no tema escuro: sobe um degrau de superfície */
-:root[data-theme="dark"] .ab[data-role="chefe"] { --blob: var(--surface-3) !important; }
-:root[data-theme="dark"] .ab[data-role="chefe"] .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
+:root[data-theme="dark"] .ab[data-role="chefe"]:not([data-cor]) { --blob: var(--surface-3) !important; }
+:root[data-theme="dark"] .ab[data-role="chefe"]:not([data-cor]) .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ab[data-role="chefe"] { --blob: var(--surface-3) !important; }
-  :root:not([data-theme="light"]) .ab[data-role="chefe"] .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
+  :root:not([data-theme="light"]) .ab[data-role="chefe"]:not([data-cor]) { --blob: var(--surface-3) !important; }
+  :root:not([data-theme="light"]) .ab[data-role="chefe"]:not([data-cor]) .fill { stroke: var(--ink-3); stroke-width: 1.5; stroke-opacity: .55; }
 }
 
 /* botão do chat da casca (.pj-cbtn) pressionado: o fundo vira --ink e a esfera preta sumiria. Inverte esfera e olhos,
    nos dois temas, só com tokens (fundo = --ink, esfera = --surface, olhos = --ink). */
-.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"] { --blob: var(--surface) !important; --c-eye: var(--ink); }
-.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"] .fill { stroke: none; }
+.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"]:not([data-cor]) { --blob: var(--surface) !important; --c-eye: var(--ink); }
+.pj-cbtn[aria-pressed="true"] .ab[data-role="chefe"]:not([data-cor]) .fill { stroke: none; }
 
 /* adereços */
 .ab .kb-base { fill: var(--ink); }

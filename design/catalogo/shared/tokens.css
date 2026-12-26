@@ -45,6 +45,17 @@
   --agent-green: #00c878;
   --agent-brown: #93623a;
 
+  /* Cor do chefe de cada projeto, sorteada pelo núcleo (CORES_DO_CHEFE em src/projects/chefe.ts). Nenhuma repete a de um especialista;
+     os olhos brancos passam de 3:1 em todas */
+  --chefe-rosa: #e83e8c;
+  --chefe-roxo: #8b5cf6;
+  --chefe-vermelho: #e5383b;
+  --chefe-turquesa: #0095a6;
+  --chefe-mostarda: #b57b00;
+  --chefe-vinho: #a8245a;
+  --chefe-petroleo: #17746e;
+  --chefe-oliva: #758000;
+
   /* Raios por tipo de componente (nada de um raio só para tudo) */
   --r-chip: 999px;     /* pílulas e botões */
   --r-control: 14px;   /* campos, ícones-botão */

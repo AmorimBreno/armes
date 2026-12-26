@@ -70,26 +70,6 @@ test("(m): arquivo com link físico (nlink > 1) não é servido por /file nem /a
   }
 });
 
-test("(g): chat global casa projeto por palavra inteira, pede para escolher se ambíguo e diz 'projeto não encontrado'", async () => {
-  const { m } = setup();
-  m.create({ name: "App", kind: "web" });
-  m.create({ name: "Loja", kind: "web" });
-  const g = m.global;
-  assert.equal(g.acharProjeto("aplicativo"), undefined, "'App' não casa dentro de 'aplicativo'");
-  assert.equal(g.acharProjeto("loja")?.name, "Loja");
-  const resp = async (t: string) => {
-    g.send(t);
-    for (let i = 0; i < 200 && g.isBusy; i++) await new Promise((ok) => setTimeout(ok, 10));
-    return g.messages().at(-1)!.t;
-  };
-  assert.doesNotMatch(await resp("como vai o aplicativo de vendas?"), /Chefe do App|App responde/);
-  assert.match(await resp("como está o projeto Inexistente?"), /[Pp]rojeto não encontrado/);
-  m.create({ name: "Loja Norte", kind: "web" });
-  m.create({ name: "Loja Sul", kind: "web" });
-  assert.equal(g.acharProjeto("norte")?.name, "Loja Norte");
-  assert.match(await resp("como está a Loja Norte e a Loja Sul?"), /Mais de um projeto/);
-});
-
 test("(j): projeto arquivado nunca aparece como 'running'", async () => {
   const { m } = setup();
   const p = m.create({ name: "Arq", kind: "web" });

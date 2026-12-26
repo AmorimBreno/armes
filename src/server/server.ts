@@ -317,32 +317,6 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     if (await artefatosApi({ method, p, url, res, projects, body, json })) return true;
     if (await gitApi({ method, p, url, res, projects, body, json })) return true;
     if (await conversaApi({ method, p, url, res, projects, body, exigeModelo, json })) return true;
-    if (p === "/api/global" || p.startsWith("/api/global/")) {
-      // chat global (fora dos projetos): consulta os chefes; nunca escreve em pasta de projeto (docs/API.md)
-      const g = projects.global;
-      if (p === "/api/global") {
-        only("GET");
-        json(res, 200, g.view());
-      } else if (p === "/api/global/messages" || p === "/api/global/chat") {
-        only("GET", "POST");
-        if (method === "GET") json(res, 200, { messages: g.messages(), busy: g.isBusy });
-        else { exigeModelo(); json(res, 202, g.send((await body()).text)); }
-      } else if (p === "/api/global/decision") {
-        only("POST");
-        json(res, 200, g.decide(await body()));
-      } else if (p === "/api/global/stop") {
-        only("POST");
-        json(res, 200, g.stop());
-      } else if (p === "/api/global/pendencias") {
-        // tudo que espera pelo usuário em todos os projetos, sem modelo
-        only("GET");
-        json(res, 200, { ok: true, pendencias: g.pendencias() });
-      } else if (p === "/api/global/events") {
-        only("GET");
-        sse(req, res, (after) => g.history(after), (fn) => g.subscribe(fn));
-      } else throw new HttpError(404, "rota não encontrada");
-      return true;
-    }
     if (p === "/api/saldo") {
       // quanto ainda dá para gastar no OpenRouter (src/providers/saldo-openrouter.ts); cache de 1 min, ?fresco=1 força
       only("GET");

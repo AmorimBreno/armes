@@ -155,9 +155,9 @@ export class CaixaDeFerramentas {
       const i = proprias.findIndex((p) => p.tool.name === "delegar");
       proprias.splice(i < 0 ? proprias.length : i, 0, guias);
     }
-    const mcp = await this.deMcp(o.esp, o.ctx);
+    const extras = [...(o.esp ? [] : (this.h.extras?.() ?? [])), ...(await this.deMcp(o.esp, o.ctx))];
     const porNome = new Map([...proprias, ...locais].map((f) => [f.tool.name, f]));
-    const tools: Tool[] = [...locais, ...proprias, ...mcp].map((f) => f.tool);
+    const tools: Tool[] = [...locais, ...proprias, ...extras].map((f) => f.tool);
     // um conjunto só por trabalho: é nele que fica o que o usuário liberou
     const dominios = (o.ctx.dominios ??= new Set());
 
@@ -165,7 +165,7 @@ export class CaixaDeFerramentas {
       const args = (c.arguments ?? {}) as Record<string, unknown>;
       const f = porNome.get(c.name);
       if (!f) {
-        const x = mcp.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, o.esp));
+        const x = extras.find((e) => e.tool.name === c.name) ?? (await this.mcpLigadoNoMeio(c.name, o.esp));
         return x ? this.rodarExtra(x, c, o, sig) : undefined;
       }
       const modelo = typeof o.modelo === "function" ? o.modelo() : o.modelo;
@@ -267,7 +267,7 @@ export class CaixaDeFerramentas {
         permissionMode: this.h.modoPermissao(),
         autorizar: async (a, d) => {
           // a mesma porta do bash: servidor de fora também grava, e o que ele muda pode nem estar na pasta
-          const falta = d.reason === MCP_SO_LE ? undefined : faltaCombinar(ctx);
+          const falta = d.semCombinar || d.reason === MCP_SO_LE ? undefined : faltaCombinar(ctx);
           if (falta) return { ok: false, humano: false, erro: `erro: antes ${falta}, só rodam ferramentas que leem` };
           const r = await ws.autorizar(c.name, a, d, sig);
           return { ok: r.ok, humano: r.by === "human", ...(r.erro ? { erro: r.erro } : {}) };

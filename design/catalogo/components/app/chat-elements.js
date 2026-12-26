@@ -173,9 +173,20 @@
 
   /* grupo de agentes na frase: a forma de cada papel, um atrás do outro e um pouco ao lado (o primeiro na frente) */
   /* retrato parado de um papel, como HTML em <span> (o retrato vem num <div>, que quebraria um <p>) */
-  function face(r, size, z, state) {
+  /* quem fala numa conversa: o Armes (preto) fora de projeto; no projeto, o chefe dele, com a cor que ganhou ao nascer */
+  function quem(p) {
+    const solta = !!p && (p.tipo === "pasta" || p.tipo === "chat");
+    return { solta, nome: solta ? "Armes" : "Chefe", titulo: solta ? "Armes" : "Chefe do projeto", cor: solta || !p ? "" : p.cor || "" };
+  }
+  /* conversa solta: os cartões e recibos, escritos para o chefe, dizem Armes. O texto da conversa (.md) e o conteúdo dos pedidos (pre) ficam como são */
+  function semChefe(el) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/chefe/i.test(n.data) && !n.parentElement.closest(".md, pre, code, textarea, .gm__b") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+    while (w.nextNode()) w.currentNode.data = w.currentNode.data.replace(/\bchefe\b(?! do projeto)/gi, "Armes");
+    return el;
+  }
+  function face(r, size, z, state, cor) {
     if (g.ArmesAgents && g.ArmesAgents.portrait) {
-      const p = g.ArmesAgents.portrait(r, { size, shadow: false, state }), s = document.createElement("span");
+      const p = g.ArmesAgents.portrait(r, { size, shadow: false, state, cor }), s = document.createElement("span");
       for (const at of p.attributes) s.setAttribute(at.name, at.value);
       if (z != null) s.style.zIndex = z;
       s.innerHTML = p.innerHTML;
@@ -193,7 +204,7 @@
   function from(o) {
     o = o || {};
     const r = o.role || "chefe";
-    return `<div class="ce-from"><span class="ce-from__face" aria-hidden="true">${face(r, 52)}</span><b>${esc(o.name || (ROLE[r] || ROLE.chefe)[0])}</b>${o.when ? `<span>${esc(o.when)}</span>` : ""}</div>`;
+    return `<div class="ce-from"><span class="ce-from__face" aria-hidden="true">${face(r, 52, null, undefined, o.cor)}</span><b>${esc(o.name || (ROLE[r] || ROLE.chefe)[0])}</b>${o.when ? `<span>${esc(o.when)}</span>` : ""}</div>`;
   }
 
   /* ── frase-resumo: texto apagado, entidades em tinta com ícone (clicáveis quando abrem algo) ── */
@@ -256,7 +267,7 @@
 
   /* ── narração: a frase do agente antes de um grupo de ferramentas (fica visível quando as ações recolhem) ── */
   function note(text, who, ctx) {
-    const el = node(`<div class="ce-note">${who && who.role ? `<span class="ce-note__f" title="${esc(who.name || "")}">${face(who.role, 22)}</span>` : ""}<p></p></div>`);
+    const el = node(`<div class="ce-note">${who && who.role ? `<span class="ce-note__f" title="${esc(who.name || "")}">${face(who.role, 22, null, undefined, who.cor)}</span>` : ""}<p></p></div>`);
     /* o agente escreve markdown curto: `código` vira <code> (e o reconhecedor troca o que for arquivo do projeto) */
     el.querySelector("p").innerHTML = String(text).split("`").map((s, i) => (i % 2 ? "<code>" + esc(s) + "</code>" : esc(s))).join("");
     linkify(el.querySelector("p"), ctx);
@@ -343,6 +354,8 @@
     ver_imagem: ["read", "olhou uma imagem"], capturar_tela: ["read", "capturou a tela"], analisar_imagem: ["read", "mediu a imagem"], analisar_site: ["read", "analisou um site"], grep: ["search", "procurou nos arquivos"], glob: ["search", "procurou arquivos"],
     web_buscar: ["search", "pesquisou na web"], web_ler: ["read", "leu uma página da web"], processo: ["run", "olhou um comando em segundo plano"], pedir_mcp: ["ask", "pediu para ligar um servidor"],
     contrato: ["plan", "registrou o contrato"], propor_plano: ["plan", "propôs o plano"], lista_de_itens: ["plan", "dividiu o trabalho em itens"], relatar_revisao: ["done", "entregou a revisão"], responder_revisao: ["done", "respondeu à revisão"], decidir_achado: ["done", "decidiu um achado"], mapa: ["search", "consultou o mapa do projeto"], memoria: ["read", "consultou a memória do projeto"],
+    listar_projetos: ["read", "olhou os projetos"], consultar_chefe: ["read", "viu como está um projeto"], consultar_custos: ["read", "somou os custos"], o_que_espera_por_mim: ["read", "viu o que espera por você"],
+    listar_especialistas: ["read", "olhou os especialistas"], repassar_ao_chefe: ["ask", "mandou um recado a um chefe"],
     entregar: ["done", "entregou o trabalho"], apresentar_artefato: ["write", "apresentou um artefato"] };
   /* a mesma ação no infinitivo, para a que foi bloqueada ("tentou escrever", nunca "escreveu … · negado") */
   const TRY = { read_file: "ler", list_dir: "listar", write_file: "escrever", edit_file: "editar", bash: "rodar", rodar_comando: "rodar" };
@@ -367,5 +380,5 @@
     return o;
   }
 
-  g.ChatEls = { entHTML: ent, line, trail, blockedHTML, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, crumbHTML, checklist, note, linkify, palavraComum };
+  g.ChatEls = { entHTML: ent, line, trail, blockedHTML, thinking, crew, say, from, files, ask, perm, composer, ROLE, ST, toolLine, roleOf, AST, faceHTML: face, quem, semChefe, crumbHTML, checklist, note, linkify, palavraComum };
 })(window);

@@ -49,7 +49,7 @@
 .ws-stack.is-pop { animation: bf-pop var(--dur-3) var(--ease-out) backwards; }
 
 /* Pasta aberta como canvas menor */
-.bf-sub { position: absolute; inset: 132px 76px 120px; z-index: 2; border-radius: var(--r-sheet); background: var(--surface-2); box-shadow: var(--e3); overflow: hidden; opacity: 0; scale: .94; transition: opacity var(--dur-3) var(--ease-out), scale var(--dur-3) var(--ease-out); }
+.bf-sub { position: absolute; inset: 68px 76px 120px; z-index: 2; border-radius: var(--r-sheet); background: var(--surface-2); box-shadow: var(--e3); overflow: hidden; opacity: 0; scale: .94; transition: opacity var(--dur-3) var(--ease-out), scale var(--dur-3) var(--ease-out); }
 .bf-sub[hidden] { display: none; }
 .bf-sub.is-in { opacity: 1; scale: 1; }
 .bf-sub .bf-vp { border-radius: var(--r-sheet); }
@@ -176,7 +176,7 @@
 .bf-vp.is-decking, .bf-vp.is-decking .bf-world > .wc-card { cursor: grabbing; }
 
 /* ── Caminho (breadcrumb) ── */
-.bf-crumbs { position: absolute; top: 78px; left: 76px; z-index: 9; display: flex; align-items: center; gap: var(--s-1); height: 44px; padding: var(--s-1); border-radius: var(--r-chip); background: var(--bf-glass); color: var(--ink-2); font-size: var(--fs-14); -webkit-backdrop-filter: blur(16px) saturate(1.05); backdrop-filter: blur(16px) saturate(1.05); max-width: calc(100% - 152px); }
+.bf-crumbs { position: absolute; top: var(--s-3); left: 76px; z-index: 9; display: flex; align-items: center; gap: var(--s-1); height: 44px; padding: var(--s-1); border-radius: var(--r-chip); background: var(--bf-glass); color: var(--ink-2); font-size: var(--fs-14); -webkit-backdrop-filter: blur(16px) saturate(1.05); backdrop-filter: blur(16px) saturate(1.05); max-width: calc(100% - 152px); }
 .bf-crumbs svg { width: 18px; height: 18px; flex: none; }
 .bf-crumb, .bf-back { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-3); border-radius: var(--r-chip); color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
 button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color: var(--ink); }
@@ -192,7 +192,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 /* ── Popovers (chat) ── */
 
 /* ── Aviso curto ── */
-.bf-toast { position: absolute; left: 50%; top: calc(var(--s-4) + 44px + var(--s-3)); z-index: 10; translate: -50% -6px; max-width: calc(100% - 48px); padding: var(--s-2) var(--s-4); border-radius: var(--r-chip); background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); box-shadow: var(--e2); opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
+.bf-toast { position: absolute; left: 50%; top: var(--s-4); z-index: 10; translate: -50% -6px; max-width: calc(100% - 48px); padding: var(--s-2) var(--s-4); border-radius: var(--r-chip); background: var(--tool-bg); color: var(--tool-fg); font-size: var(--fs-14); box-shadow: var(--e2); opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2); }
 .bf-toast.has-act { display: flex; align-items: center; gap: var(--s-3); padding-right: var(--s-2); }
 .bf-toast__b { height: 32px; padding: 0 var(--s-3); border-radius: var(--r-chip); color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .bf-toast__b:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -332,7 +332,7 @@ button.bf-crumb:hover, .bf-back:hover { background: var(--bf-glass-hover); color
 .bf-fx__btn { position: absolute; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-chip); background: var(--surface); color: var(--ink); box-shadow: var(--e2); cursor: pointer; transition: background var(--dur-1) var(--ease-out); }
 .bf-fx__btn:hover { background: var(--surface-2); }
 .bf-fx__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.bf-fx__close { top: 84px; right: var(--s-4); }
+.bf-fx__close { top: var(--s-4); right: var(--s-4); }
 .bf-fx__big { position: absolute; inset: 0; z-index: 1; background: color-mix(in srgb, var(--bg) 70%, transparent); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); display: grid; place-items: center; }
 .bf-fx__big[hidden] { display: none; }
 .bf-fx__big.is-on { opacity: 1; }

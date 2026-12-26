@@ -59,6 +59,11 @@
 .sb-pj__h:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .sb-pj__chev { display: inline-flex; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
 .sb-pj.is-open .sb-pj__chev { transform: rotate(90deg); }
+/* o blob do chefe do projeto, parado e em miniatura */
+.sb-blob { flex: none; position: relative; width: 16px; height: 16px; border-radius: 50%; background: var(--blob, var(--agent-ink)); }
+.sb-blob::before, .sb-blob::after { content: ""; position: absolute; top: 5px; width: 2.5px; height: 5px; border-radius: 2px; background: #fff; }
+.sb-blob::before { left: 4.5px; }
+.sb-blob::after { right: 4.5px; }
 .sb-pj__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .sb-dot--run { background: var(--a-blue); animation: sb-pulse 1.4s ease-in-out infinite; }

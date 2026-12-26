@@ -13,6 +13,6 @@ export interface ExtraToolCtx {
   /** nome do agente que chamou */
   agent: string;
   permissionMode: PermissionMode;
-  /** pede a permissão da pessoa quando a decisão é `ask`; `humano` = foi ela quem respondeu */
-  autorizar(args: Record<string, unknown>, d: { action: "allow" | "ask" | "deny"; reason: string }): Promise<{ ok: boolean; erro?: string; humano: boolean }>;
+  /** pede a permissão da pessoa quando a decisão é `ask`; `humano` = foi ela quem respondeu. `semCombinar`: não mexe na pasta, e por isso vale antes do contrato e do plano */
+  autorizar(args: Record<string, unknown>, d: { action: "allow" | "ask" | "deny"; reason: string; semCombinar?: boolean }): Promise<{ ok: boolean; erro?: string; humano: boolean }>;
 }

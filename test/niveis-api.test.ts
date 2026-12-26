@@ -275,33 +275,31 @@ test("o Chefe sai com o modelo dele nos cinco níveis", async () => {
 
 // ---------------------------------------------------------------- limite do mês
 
-test("limite atingido: chat, chat global e cartão dão 409 com código, o cartão continua aberto, e subir o limite religa", async (t) => {
+test("limite atingido: chat e cartão dão 409 com código, o cartão continua aberto, e subir o limite religa", async (t) => {
   const s = await servidor(t);
   const [p, b] = [await s.criar(), await s.criar()];
   const projetos = new ProjectStore(s.dbPath);
   t.after(() => projetos.close());
   const pergunta: ProjectMessage = { id: "q1", from: "ai", t: "A ou B?", ts: Date.now(), ask: { q: "A ou B?", opts: ["A", "B"], picked: null, kind: "question", ref: "q1", pending: true } };
   projetos.saveMessage(p.id, pergunta);
-  const [noProjeto, noGlobal] = [await s.ouvir(`/api/projects/${p.id}/events`), await s.ouvir("/api/global/events")];
+  const [noProjeto, noOutro] = [await s.ouvir(`/api/projects/${p.id}/events`), await s.ouvir(`/api/projects/${b.id}/events`)];
   s.gastar(30);
   for (const [url, corpo] of [
     [`/api/projects/${p.id}/messages`, { text: "oi" }],
     [`/api/projects/${b.id}/messages`, { text: "oi" }],
-    ["/api/global/messages", { text: "oi" }],
     [`/api/projects/${p.id}/decision`, { messageId: "q1", answer: "A" }],
   ] as const) {
     const r = await s.call("POST", url, corpo);
     assert.deepEqual([r.status, r.body.codigo], [409, "limite-mensal"], `${url} ${r.texto}`);
   }
   assert.equal(projetos.getMessage(p.id, "q1")!.ask!.picked, null);
-  assert.deepEqual((await s.call("GET", "/api/global")).body.messages, [], "a pergunta recusada não fica no chat global");
   const cheio = (await s.call("GET", "/api/usage/mes")).body;
   assert.deepEqual([cheio.atingido, cheio.gastoUsd, cheio.limiteUsd, cheio.simulado], [true, 30, 30, true]);
 
   const r = await s.call("PUT", "/api/settings/models", { limites: { mensalUsd: 100 } });
   assert.equal(r.status, 200, r.texto);
   assert.equal(r.body.limites.mensalUsd, 100);
-  for (const eventos of [noProjeto, noGlobal]) {
+  for (const eventos of [noProjeto, noOutro]) {
     const e = await ate(() => eventos.find((x) => x.type === "uso-mes"), "evento uso-mes");
     assert.deepEqual([e.atingido, e.limiteUsd, e.gastoUsd], [false, 100, 30]);
     assert.ok(e.ts > 0 && e.seq === undefined, "tem hora e não fica no histórico");
@@ -335,33 +333,34 @@ test("sem modelo para o Chefe: 409 com código, antes de gravar qualquer coisa",
   assert.ok(!(await s.call("GET", `/api/projects/${p.id}`)).body.messages.some((m: ProjectMessage) => m.from === "me"));
 });
 
-test("80% pelo chat global: uma mensagem nele e uma em cada projeto aberto, uma vez só", async () => {
+test("80% sem projeto: uma mensagem em cada um aberto, uma vez só", async () => {
   const { m, mes, projects, criar } = gerente({ limite: 10 });
   const [aberto, fechado] = [criar("Aberto"), criar("Fechado")];
   m.subscribe(aberto, () => {});
   const avisos = (id: string) => projects.messages(id).filter((x) => /do limite do mês|limite do mês acabou/.test(x.t));
-  mes.registrar({ usd: 7.9, agente: "Chat global", modelo: "x" });
-  assert.equal(avisos("$global").length, 0);
-  mes.registrar({ usd: 0.2, agente: "Chat global", modelo: "x" });
-  mes.registrar({ usd: 0.2, agente: "Chat global", modelo: "x" });
-  assert.deepEqual([avisos("$global").length, avisos(aberto).length, avisos(fechado).length], [1, 1, 0]);
+  mes.registrar({ usd: 7.9, agente: "chefe", modelo: "x" });
+  assert.equal(avisos(aberto).length, 0);
+  mes.registrar({ usd: 0.2, agente: "chefe", modelo: "x" });
+  mes.registrar({ usd: 0.2, agente: "chefe", modelo: "x" });
+  assert.deepEqual([avisos(aberto).length, avisos(fechado).length], [1, 0]);
   assert.match(avisos(aberto)[0].t, /81% do limite do mês: US\$ 8,10 de US\$ 10,00 \(gasto simulado/);
   assert.equal(avisos(aberto)[0].system, true);
   await m.close();
 });
 
-test("80% por um projeto: a mensagem fica só nele; projeto que não existe mais avisa no chat global", async () => {
+test("80% por um projeto: a mensagem fica só nele; projeto que não existe mais avisa no mais recente", async () => {
   const a = gerente({ limite: 10 });
   const [um, outro] = [a.criar("Um"), a.criar("Outro")];
   a.m.subscribe(outro, () => {});
   a.mes.registrar({ usd: 10, agente: "chefe", modelo: "x", projeto: um });
   const n = (g: ReturnType<typeof gerente>, id: string) => g.projects.messages(id).filter((x) => /limite do mês/.test(x.t)).length;
-  assert.deepEqual([n(a, um), n(a, outro), n(a, "$global")], [1, 0, 0]);
+  assert.deepEqual([n(a, um), n(a, outro)], [1, 0]);
   assert.match(a.projects.messages(um).at(-1)!.t, /O limite do mês acabou/);
   await a.m.close();
   const b = gerente({ limite: 10 });
+  const unico = b.criar("Um");
   b.mes.registrar({ usd: 9, agente: "chefe", modelo: "x", projeto: "p-excluido" });
-  assert.equal(n(b, "$global"), 1);
+  assert.equal(n(b, unico), 1);
   await b.m.close();
 });
 
@@ -425,7 +424,7 @@ test("subir sem chave e mandar a chave troca a conta simulada pela real na hora;
   assert.equal(respostas[0].status, 200);
   assert.deepEqual(await uso(), [false, 5]);
   await ate(() => eventos.find((e) => e.type === "uso-mes" && e.simulado === false), "a tela troca sem esperar um gasto");
-  for (const url of [`/api/projects/${p.id}`, "/api/settings", "/api/usage/mes", "/api/health", "/api/global", `/api/projects/${p.id}/trabalhos/x`]) respostas.push(await s.call("GET", url));
+  for (const url of [`/api/projects/${p.id}`, "/api/settings", "/api/usage/mes", "/api/health", "/api/projects", `/api/projects/${p.id}/trabalhos/x`]) respostas.push(await s.call("GET", url));
   assert.equal((await s.call("DELETE", "/api/config/key")).status, 200);
   assert.deepEqual(await uso(), [true, 2]);
   await ate(() => eventos.filter((e) => e.type === "uso-mes").at(-1)?.simulado === true, "e volta para a simulada");

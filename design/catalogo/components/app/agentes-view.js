@@ -68,9 +68,10 @@
     el.classList.add("av-panel"); el.innerHTML = '<div class="av-mcp" data-mcp-box hidden></div><div data-av-box></div>';
     const caixa = el.querySelector("[data-av-box]"), mcpEl = el.querySelector("[data-mcp-box]");
 
-    const nomeDe = (no) => (no.agente === "principal" ? "Chefe" : no.agente === "medicao" ? "Medição" : (dados.agentes && dados.agentes[no.agente] && dados.agentes[no.agente].nome) || no.agente);
+    const ela = () => (g.ChatEls && g.ChatEls.quem ? g.ChatEls.quem(AD.get(pid)) : { nome: "Chefe", cor: "" });   // quem conduz: o chefe, ou o Armes fora de projeto
+    const nomeDe = (no) => (no.agente === "principal" ? ela().nome : no.agente === "medicao" ? "Medição" : (dados.agentes && dados.agentes[no.agente] && dados.agentes[no.agente].nome) || no.agente);
     const papelDe = (no) => (dados.agentes && dados.agentes[no.agente] && dados.agentes[no.agente].papel) || "chefe";
-    const rosto = (no, size) => (g.ChatEls && g.ChatEls.faceHTML ? g.ChatEls.faceHTML(papelDe(no), size) : "");
+    const rosto = (no, size) => (g.ChatEls && g.ChatEls.faceHTML ? g.ChatEls.faceHTML(papelDe(no), size, null, undefined, ela().cor) : "");
     /* o registro só diz "rodando"; quem está parado numa pergunta vem do estado ao vivo da equipe */
     const espera = (no) => {
       const p = AD.get(pid), vivos = lista(p && p.equipe && p.equipe.agentes);
@@ -121,7 +122,7 @@
     function msgHtml(raiz) {
       const texto = tituloDe(raiz);
       const n = lista(raiz.filhos).length, on = abertos.has(raiz.id), pronto = situacao(raiz, false)[0] === "done";
-      return `<li class="av-msg${on ? " is-open" : ""}"><button type="button" class="av-msg__b" data-av="${esc(raiz.id)}" aria-expanded="${on}"><span class="av-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="av-msg__t"><span class="av-msg__q" title="${esc(clip(texto, 400))}">${esc(clip(texto, 160))}</span><span class="av-meta"><span>${hora(raiz.inicio)}</span><span>${n ? plural(n, "especialista", "especialistas") : "só o chefe"}</span><span>${usd(soma(raiz))}</span></span></span>${pronto ? "" : estado(raiz)}</button>${on ? `<ul class="av-tree">${noHtml(raiz)}</ul>` : ""}</li>`;
+      return `<li class="av-msg${on ? " is-open" : ""}"><button type="button" class="av-msg__b" data-av="${esc(raiz.id)}" aria-expanded="${on}"><span class="av-chev" aria-hidden="true">${ico("chevron-right", 14)}</span><span class="av-msg__t"><span class="av-msg__q" title="${esc(clip(texto, 400))}">${esc(clip(texto, 160))}</span><span class="av-meta"><span>${hora(raiz.inicio)}</span><span>${n ? plural(n, "especialista", "especialistas") : "só o " + (ela().solta ? "Armes" : "chefe")}</span><span>${usd(soma(raiz))}</span></span></span>${pronto ? "" : estado(raiz)}</button>${on ? `<ul class="av-tree">${noHtml(raiz)}</ul>` : ""}</li>`;
     }
 
     function draw() {

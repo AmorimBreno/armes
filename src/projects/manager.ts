@@ -26,12 +26,11 @@ import {
   type TipoProjeto,
 } from "../workbench/plataformas.js";
 import { garantirGitignoreExistente, inspecionarPastaExistente, validarDiretorioExistente } from "./abrir-pasta.js";
-import { ARTEFATO_HELP_BLOCO, Artefatos, GLOBAL_ESCOPO } from "./artefatos.js";
-import { htmlDemoGlobal, pedeArtefato } from "./artefatos-demo.js";
-import { estadoDoChat, MAX_INSTRUCOES, nomeDeQuemFala, nomeDoChefe, textoDoResumo, type ResumoEstado } from "./chefe.js";
+import { ferramentasDoArmes, GLOBAL_ID, GLOBAL_SESSION_ID, type CartaoProjeto, type PendenciaGlobal } from "./armes.js";
+import { Artefatos, GLOBAL_ESCOPO } from "./artefatos.js";
+import { estadoDoChat, MAX_INSTRUCOES, nomeDeQuemFala, nomeDoChefe, sortearCor, textoDoResumo, type ResumoEstado } from "./chefe.js";
 import { ConversasDoProjeto, type BuscaDoChat, type EscolhasDaMensagem } from "./conversa-projeto.js";
 import { IGNORE_DAS_PASTAS, IGNORE_DAS_SENHAS, listTree, ProjectFileError, readProjectFile, safeResolve } from "./files.js";
-import { GLOBAL_SESSION_ID, GlobalChat, type CartaoProjeto, type PendenciaGlobal } from "./global.js";
 import { lerImagem, salvarReferencia } from "./imagens.js";
 import { reconhecerRepositorio, renderizarReconhecimentoMarkdown } from "./reconhecimento.js";
 import { ProjectStore, TIPOS_CONVERSA, TIPOS_DE_PERGUNTA, type Ask, type ProjectMessage, type ProjectRow, type ProjectStatus, type TipoConversa } from "./store.js";
@@ -39,7 +38,7 @@ import { ProjectStore, TIPOS_CONVERSA, TIPOS_DE_PERGUNTA, type Ask, type Project
 /**
  * Camada de projetos (docs/API.md): projetos com pasta própria e o chat de cada um. O chat é a conversa com o CHEFE DO
  * PROJETO, que faz o trabalho e chama especialistas (src/conversa, ligada aqui por src/projects/conversa-projeto.ts). O
- * chat global (fora dos projetos, src/projects/global.ts) só consulta os chefes.
+ * Armes, que fala nas conversas fora de projeto, consulta os chefes (src/projects/armes.ts).
  */
 
 /** Erro com código HTTP e mensagem em português (sem caminhos da máquina). */
@@ -142,7 +141,7 @@ export interface SnapshotOps {
 
 export interface ProjectManagerOptions {
   cfg: ArmesConfig;
-  /** Store do núcleo: gasto do chat global e, em bancos antigos, as sessões dos projetos */
+  /** Store do núcleo, em bancos antigos: gasto do chat global e as sessões dos projetos */
   store: Store;
   projects: ProjectStore;
   /** um `Llm` por uso (no modo demo o provedor falso guarda uma resposta por vez); recebe a config efetiva */
@@ -156,7 +155,7 @@ export interface ProjectManagerOptions {
   defaultPermissionMode?: PermissionMode;
   /** configurações do usuário (modelos, limites, skills e medições; src/ajustes). Ausente = padrão. */
   ajustes?: Ajustes;
-  /** pasta dos artefatos do chat global (`<dados>/artefatos-globais`); padrão: ao lado da pasta dos projetos */
+  /** pasta dos artefatos do antigo chat global (`<dados>/artefatos-globais`); padrão: ao lado da pasta dos projetos */
   artefatosGlobaisDir?: string;
   /** operações de snapshot git (padrão: src/workbench/git-snapshot.ts; injetável nos testes) */
   snapshot?: SnapshotOps;
@@ -192,8 +191,6 @@ export class ProjectManager {
   private now: () => number;
   private makeLlm: (cfg?: ArmesConfig) => Llm;
   private snap: SnapshotOps;
-  /** chat global (fora dos projetos): consulta os chefes, só leitura; repasse só com confirmação */
-  readonly global: GlobalChat;
   /** páginas HTML abertas como artefato (src/projects/artefatos.ts) */
   readonly artefatos: Artefatos;
   /** o chat de cada projeto (src/projects/conversa-projeto.ts) */
@@ -242,6 +239,7 @@ export class ProjectManager {
       checarGasto: (r) => this.checkCap(r),
       origemDoCusto: (total, provedor, fonte) => this.origemDoCusto(total, provedor, fonte),
       responderConfianca: (pid, resposta) => this.responderConfiancaPasta(pid, resposta),
+      doArmes: () => this.doArmes,
     });
     mkdirSync(o.projectsDir, { recursive: true });
     this.artefatos = new Artefatos({
@@ -249,35 +247,13 @@ export class ProjectManager {
       now: () => this.now(),
       pastaDoProjeto: (pid, ativo) => this.dirOf(ativo ? this.active(pid) : this.row(pid)),
       pastaGlobal: resolve(o.artefatosGlobaisDir ?? join(o.projectsDir, "..", "artefatos-globais")),
-      emitir: (escopo, payload) => (escopo === GLOBAL_ESCOPO ? this.global.avisar(payload) : this.emit(escopo, payload)),
-    });
-    this.global = new GlobalChat({
-      store: o.store,
-      projects: o.projects,
-      now: () => this.now(),
-      llm: () => this.makeLlm(this.cfgDoGlobal()),
-      cartao: () => this.cartao(),
-      pendencias: () => this.pendenciasGlobais(),
-      especialistas: () => this.conversas.especialistas(),
-      resumo: (pid) => this.resumo(pid),
-      contextoDoChefe: (pid) => this.contextoDoChefe(pid),
-      usage: () => this.usage(),
-      repassar: (pid, texto) => this.send(pid, texto),
-      checarMes: () => this.checarMes(),
-      erro: (m, st) => new ProjectError(m, st),
-      artefatos: {
-        ajuda: ARTEFATO_HELP_BLOCO,
-        anexar: (m) => this.artefatos.anexarDoTexto(GLOBAL_ESCOPO, m, { origem: "global" }),
-        // modo demo: "painel/tabela/gráfico/dashboard/artefato" no chat global vira um painel dos projetos
-        demo: (text) => {
-          if (!pedeArtefato(text)) return undefined;
-          const t = `Montei um painel com o estado e o custo dos projetos.\n\n\`\`\`artefato Painel dos projetos\n${htmlDemoGlobal(this.cartao())}\`\`\``;
-          const msg: ProjectMessage = { id: randomUUID(), from: "ai", t, ts: this.now() };
-          return this.artefatos.anexarDoTexto(GLOBAL_ESCOPO, msg, { origem: "global" });
-        },
+      emitir: (escopo, payload) => {
+        if (escopo !== GLOBAL_ESCOPO) this.emit(escopo, payload);
       },
     });
     this.pararDeOuvirOMes = o.mes?.onMudanca((u, m) => this.mudouOMes(u, m));
+    this.trazerChatGlobal();
+    this.darCorAosChefes();
     this.fecharCartoesSemDono();
     this.limparExcluidos();
   }
@@ -287,26 +263,42 @@ export class ProjectManager {
     this.makeLlm = make;
   }
 
-  /** O chat global fala com o mesmo modelo dos chefes. Sem modelo escolhido, diz o que falta em vez de trocar por outro. */
-  private cfgDoGlobal(): ArmesConfig {
-    const base = this.o.ajustes?.cfgPara(this.o.cfg) ?? this.o.cfg;
-    const chefe = this.o.ajustes?.modeloDoChefe();
-    const perfil = profilesOf(base)[base.provider];
-    if (!chefe || !perfil) return base;
-    if ("motivo" in chefe) throw new ProjectError(chefe.motivo, 409, "sem-modelo");
-    const commander = { ...perfil.roles?.commander, model: chefe.modelo, reasoning: chefe.esforco };
-    return { ...base, providers: { ...profilesOf(base), [base.provider]: { ...perfil, roles: { ...perfil.roles, commander } } } };
+  /** O antigo chat global vira uma conversa como as outras, com tudo o que foi dito nele. */
+  private trazerChatGlobal() {
+    const antigas = this.o.projects.messages(GLOBAL_ID);
+    if (!antigas.some((m) => m.from === "me")) return;
+    const id = this.novaConversa({ tipo: "chat", name: "Conversa com o Armes" }, antigas[antigas.length - 1].ts).id;
+    this.o.projects.moverConversa(GLOBAL_ID, id);
   }
 
-  /** Para o chat global perguntar ao chefe de um projeto sem mexer na conversa dele. */
-  private contextoDoChefe(pid: string) {
+  /** Projeto de antes das cores ganha a dele. */
+  private darCorAosChefes() {
+    for (const r of this.o.projects.listProjects()) if (!r.tipo && !r.chefe?.cor) this.o.projects.updateProject({ ...r, chefe: { ...r.chefe, cor: this.corNova() } });
+  }
+
+  private corNova() {
+    return sortearCor(this.o.projects.listProjects().filter((r) => !r.tipo).map((r) => r.chefe?.cor));
+  }
+
+  /** O que o Armes faz a mais nas conversas fora de projeto: ver os projetos e falar com os chefes. */
+  private readonly doArmes = ferramentasDoArmes({
+    projetos: () => this.o.projects.listProjects().filter((r) => !r.tipo),
+    cartao: () => this.cartao(),
+    pendencias: () => this.pendenciasGlobais(),
+    especialistas: () => this.conversas.especialistas(),
+    estadoDoChefe: (pid) => this.estadoDoChefe(pid),
+    usage: () => this.usage(),
+    repassar: (pid, texto) => this.send(pid, texto),
+  });
+
+  private estadoDoChefe(pid: string) {
     const r = this.row(pid);
     const recentes = this.o.projects
       .messages(pid, 40)
       .filter((m) => !m.system)
       .slice(-10)
       .map((m) => `${m.from === "me" ? "Usuário" : (m.quem?.nome ?? "Chefe")}: ${clip(m.t, 600)}`);
-    return { nome: nomeDoChefe(r.name), contexto: [this.resumo(pid).texto, ...(recentes.length ? [`Conversa recente no projeto:\n${recentes.join("\n")}`] : [])].join("\n\n") };
+    return { nome: nomeDoChefe(r.name), texto: [this.resumo(pid).texto, ...(recentes.length ? [`Conversa recente com o chefe:\n${recentes.join("\n")}`] : [])].join("\n\n") };
   }
 
   /** Permissão que esperava resposta quando o app fechou, e cartões de versões antigas, que ninguém mais responde. */
@@ -447,6 +439,7 @@ export class ProjectManager {
       updatedAt: t,
       archived: false,
       permissionMode,
+      chefe: { cor: this.corNova() },
       ...(nivel ? { nivel } : {}),
     };
     const dir = this.dirOf(row);
@@ -464,7 +457,7 @@ export class ProjectManager {
     this.saveMessage(row.id, {
       id: randomUUID(),
       from: "ai",
-      t: `Criei o projeto ${name}.${summary ? citaResumo(summary) : ""} Me diga o que fazer. Eu faço o trabalho e, quando a tarefa for grande, chamo especialistas e mostro cada um aqui.`,
+      t: `Oi! Eu sou o chefe do projeto ${name} e, a partir de agora, sou o responsável por ele.${summary ? citaResumo(summary) : ""} Me diga o que fazer. Eu faço o trabalho e, quando a tarefa for grande, chamo especialistas e mostro cada um aqui.`,
       ts: t,
     });
     this.touch(row.id);
@@ -506,13 +499,16 @@ export class ProjectManager {
       const confia = input.confiar === true || this.o.projects.listProjects().some((p) => pastaReal(this.dirOf(p)) === alvo && p.pastaConfiavel !== false);
       pasta = { pastaExterna: abs, pastaConfiavel: confia };
     }
-    const t = this.now();
+    const { id } = this.novaConversa({ name, tipo, ...pasta, ...(nivel ? { nivel } : {}) }, this.now(), pai);
+    this.touch(id);
+    return this.view(id);
+  }
+
+  private novaConversa(o: { name: string; tipo: TipoConversa } & Partial<ProjectRow>, t: number, pai?: ProjectRow): ProjectRow {
     const id = `c-${randomUUID().slice(0, 8)}`;
     const row: ProjectRow = {
       id,
       slug: id,
-      name,
-      tipo,
       ...(pai ? { pai: pai.id } : {}),
       kind: pai?.kind ?? "web",
       ...(pai ? {} : { plataformas: [] }),
@@ -522,13 +518,11 @@ export class ProjectManager {
       updatedAt: t,
       archived: false,
       permissionMode: pai?.permissionMode ?? this.o.defaultPermissionMode ?? "acceptEdits",
-      ...pasta,
-      ...(nivel ? { nivel } : {}),
+      ...o,
     };
-    if (tipo === "chat") mkdirSync(this.dirOf(row), { recursive: true });
+    if (o.tipo === "chat") mkdirSync(this.dirOf(row), { recursive: true });
     this.o.projects.insertProject(row);
-    this.touch(id);
-    return this.view(id);
+    return row;
   }
 
   /** Atualiza plataformas do projeto ao vivo (multiplataforma evolutivo), com o tipo e o Design System juntos. */
@@ -637,6 +631,12 @@ export class ProjectManager {
     };
   }
 
+  /** nome e cor de quem fala: o Armes, fora de projeto, não tem cor */
+  private quemFala(r: ProjectRow) {
+    const cor = r.tipo && !r.pai ? undefined : r.chefe?.cor;
+    return { nome: nomeDeQuemFala(r), ...(cor ? { cor } : {}) };
+  }
+
   private summary(r: ProjectRow) {
     return {
       id: r.id,
@@ -653,6 +653,7 @@ export class ProjectManager {
       archived: r.archived,
       ctx: this.ctx(r).ctx,
       cost: { total: this.cost(r).total },
+      chefe: this.quemFala(r),
       agentsWorking: this.conversas.resumoDaConversa(r.id).especialistas,
       // trabalhando agora: o ponto da barra lateral lê daqui sem abrir o projeto
       ocupado: this.conversas.ocupada(r.id),
@@ -686,7 +687,7 @@ export class ProjectManager {
       conversa: this.conversas.estado(r.id) ?? { ocupada: false, tarefas: [], agentes: [], desligados: [], processos: [] },
       ...this.conversas.paraTela(r),
       ...(this.o.mes ? { usoMes: this.o.mes.uso() } : {}),
-      chefe: { nome: nomeDeQuemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
+      chefe: { ...this.quemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}), ...(r.chefe?.conselho ? { conselho: true } : {}) },
       ctx: ctx.ctx,
       ctxParts: ctx.parts,
       cost: this.cost(r),
@@ -733,7 +734,7 @@ export class ProjectManager {
       const ins = (cc.instrucoes !== undefined ? (cc.instrucoes as string) : cc.conselho !== undefined ? (r.chefe?.instrucoes ?? "") : "").trim();
       if (ins.length > MAX_INSTRUCOES) throw new ProjectError(`instruções do chefe longas demais (máximo ${MAX_INSTRUCOES} caracteres)`);
       const conselho = cc.conselho !== undefined ? cc.conselho === true : r.chefe?.conselho === true;
-      r.chefe = ins || conselho ? { ...(ins ? { instrucoes: ins } : {}), ...(conselho ? { conselho: true } : {}) } : undefined;
+      r.chefe = { ...(r.chefe?.cor ? { cor: r.chefe.cor } : {}), ...(ins ? { instrucoes: ins } : {}), ...(conselho ? { conselho: true } : {}) };
     }
     if (patch.summary !== undefined) {
       if (typeof patch.summary !== "string") throw new ProjectError("summary precisa ser texto");
@@ -1028,7 +1029,6 @@ export class ProjectManager {
     this.usoMesEm = Date.now();
     const e = { type: "uso-mes", ts: this.usoMesEm, ...this.usoDoMes() };
     for (const pid of this.ouvidos()) this.emit(pid, e, false);
-    this.global.avisar(e, false);
   }
 
   /** projetos com alguém ouvindo agora */
@@ -1047,9 +1047,12 @@ export class ProjectManager {
       this.saveMessage(projeto, aviso());
       return true;
     }
-    for (const pid of this.ouvidos()) if (this.o.projects.getProject(pid)) this.saveMessage(pid, aviso());
-    this.global.salvar(aviso());
-    return true;
+    // sem dono, vai para o que está aberto na tela; com nada aberto, para a conversa mais recente
+    const vivos = this.o.projects.listProjects().filter((r) => !r.archived).sort((a, b) => b.updatedAt - a.updatedAt).map((r) => r.id);
+    const abertos = this.ouvidos().filter((pid) => vivos.includes(pid));
+    const destinos = abertos.length ? abertos : vivos.slice(0, 1);
+    for (const pid of destinos) this.saveMessage(pid, aviso());
+    return destinos.length > 0;
   }
 
   private checarTetoDoProjeto(r: ProjectRow) {
@@ -1142,7 +1145,7 @@ export class ProjectManager {
     return { ok: true, discarded };
   }
 
-  /** Custo total, por projeto e do chat global. */
+  /** Custo total, por projeto e, em bancos antigos, o do chat global de antes (`global`). */
   usage() {
     // as outras conversas de um projeto já estão na soma dele
     const projects = this.o.projects.listProjects().filter((r) => !r.pai).map((r) => ({ id: r.id, name: r.name, tipo: r.tipo ?? "projeto", archived: r.archived, ...this.cost(r) }));
@@ -1151,19 +1154,19 @@ export class ProjectManager {
     return { total: r6(projects.reduce((s, p) => s + p.total, 0) + global), global, projects };
   }
 
-  // ---------------------------------------------------------------- resumo de estado e chat global
+  // ---------------------------------------------------------------- resumo de estado e o que o Armes vê dos projetos
 
   private cartoesAbertos(pid: string) {
     return this.o.projects.messages(pid, 300).filter((m): m is ProjectMessage & { ask: Ask } => !!m.ask && !m.ask.picked);
   }
 
-  /** Resumo de estado do projeto, sem modelo: é o que o chat global consulta (GET /api/projects/:id/resumo). */
+  /** Resumo de estado do projeto, sem modelo: é o que o Armes consulta (GET /api/projects/:id/resumo). */
   resumo(pid: string): ResumoEstado {
     const r = this.row(pid);
     const c = this.conversas.resumoDaConversa(pid);
     const base: Omit<ResumoEstado, "texto"> = {
       projeto: { id: r.id, nome: r.name, tipo: r.kind, plataformas: this.plataformas(r).plataformas, status: this.status(r), arquivado: r.archived, resumo: r.summary },
-      chefe: { nome: nomeDeQuemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
+      chefe: { ...this.quemFala(r), ...(r.chefe?.instrucoes ? { instrucoes: r.chefe.instrucoes } : {}) },
       tarefas: { total: c.tarefas, feitas: c.feitas },
       especialistas: c.especialistas,
       pendencias: this.cartoesAbertos(pid).map(({ ask }) => ({ q: ask.q, opts: ask.opts, tipo: ask.kind })),
@@ -1183,7 +1186,7 @@ export class ProjectManager {
       .sort((a, b) => b.ts - a.ts);
   }
 
-  /** Cartão curto de cada projeto para o chat global. As conversas fora de projeto não entram. */
+  /** Cartão curto de cada projeto para o Armes. As conversas fora de projeto não entram. */
   cartao(): CartaoProjeto[] {
     return this.o.projects.listProjects().filter((r) => !r.tipo).map((r) => {
       const c = this.conversas.resumoDaConversa(r.id);
@@ -1248,6 +1251,7 @@ export class ProjectManager {
       updatedAt: t,
       archived: false,
       permissionMode,
+      chefe: { cor: this.corNova() },
     };
     this.o.projects.insertProject(row);
 
@@ -1298,7 +1302,7 @@ export class ProjectManager {
       id: midTrust,
       from: "ai",
       ts: t,
-      t: `Abri a pasta existente **${name}** em modo somente leitura. Revise o reconhecimento inicial e confirme se confia nesta pasta antes de liberar edições ou comandos.`,
+      t: `Oi! Eu sou o chefe do projeto **${name}** e, a partir de agora, sou o responsável por ele. Abri a pasta em modo somente leitura: revise o reconhecimento inicial e confirme se confia nesta pasta antes de liberar edições ou comandos.`,
       ask: askTrust,
     });
 
@@ -1384,7 +1388,7 @@ export class ProjectManager {
     this.pararDeOuvirOMes?.();
     clearTimeout(this.usoMesDepois);
     const conversas = this.o.projects.listProjects().filter((p) => this.conversas.ocupada(p.id)).map((p) => this.conversas.conversa(p.id));
-    await Promise.allSettled([this.global.suspender(PRAZO_AO_FECHAR_MS), ...conversas.map((c) => c.suspender(PRAZO_AO_FECHAR_MS))]);
+    await Promise.allSettled(conversas.map((c) => c.suspender(PRAZO_AO_FECHAR_MS)));
     await this.conversas.fechar();
   }
 }

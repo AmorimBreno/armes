@@ -1,9 +1,9 @@
 # Artefatos HTML (painéis, tabelas, gráficos e protótipos que os agentes apresentam)
 
-Um artefato é uma página HTML que um agente monta para mostrar algo visual. O app a exibe isolada, sem rede, numa aba do projeto, numa peça do whiteboard, no modal ou no cartão do chat global.
+Um artefato é uma página HTML que um agente monta para mostrar algo visual. O app a exibe isolada, sem rede, numa aba do projeto, numa peça do whiteboard, no modal ou no cartão do chat.
 
 Código:
-- Núcleo: `src/projects/artefatos.ts` (registro, versões, empacotador, extração do bloco), `src/projects/artefatos-libs.ts` (bibliotecas embutidas), `src/projects/artefatos-demo.ts` (modo demo) e `src/server/artefatos-api.ts` (rotas).
+- Núcleo: `src/projects/artefatos.ts` (registro, versões, empacotador), `src/projects/artefatos-libs.ts` (bibliotecas embutidas) e `src/server/artefatos-api.ts` (rotas).
 - App de desktop: `desktop/src/artefatos.cjs` (protocolo `armes-artefato://`, Abrir no navegador, Exportar).
 - Front: `design/catalogo/components/app/artefato-embed.js` e `.css`.
 - Testes: `test/artefatos.test.ts` e a verificação de isolamento no Electron em `desktop/tools/smoke.mjs`.
@@ -12,16 +12,8 @@ Código:
 
 | Quem | Como apresenta | Onde o HTML fica |
 |---|---|---|
-| Especialista que grava | grava `artefatos/<id>/index.html` (CSS, JS e imagens podem ficar na mesma pasta) e chama a ferramenta `apresentar_artefato(caminho, titulo)` | pasta do projeto, `artefatos/<id>/` |
-| Chefe do projeto | escreve um bloco ` ```artefato Título ` com o HTML completo na resposta | o núcleo grava `artefatos/<id>/index.html` na pasta do projeto |
-| Chat global | o mesmo bloco | `<dados>/artefatos-globais/<id>/` (não toca pasta de projeto) |
+| Armes, chefe ou especialista que grava | grava `artefatos/<id>/index.html` (CSS, JS e imagens podem ficar na mesma pasta) e chama a ferramenta `apresentar_artefato(caminho, titulo)` | pasta do projeto, `artefatos/<id>/` |
 | Especialista `designer` | grava `artefatos/<pasta>/<arquivo>.html` e cita o caminho; a página abre quando a pessoa clica nele | pasta do projeto (veja "Abrir pelo caminho") |
-
-O bloco aceita duas formas:
-- HTML cru, com o título na linha da cerca.
-- JSON `{ "titulo", "html", "id"? }`.
-
-Até 2 artefatos por resposta. O bloco sai do texto da mensagem, e os `delta` ao vivo nunca o mostram. A mensagem ganha `artefato: { id, projectId, titulo, versao, benchId?, chars? }`, que vira o cartão "Ver artefato". `chars` é o tamanho do HTML embutido na resposta, que conta no contexto da conversa (`ctxParts.conversa`).
 
 **Versão nova:** apresentar de novo com o mesmo título (o id sai do título) ou com o mesmo `id`/caminho cria uma versão nova do mesmo artefato.
 
@@ -36,7 +28,7 @@ Até 2 artefatos por resposta. O bloco sai do texto da mensagem, e os `delta` ao
 - na página, "Ver código" abre o arquivo;
 - a página aberta é relida quando a conversa para, se ela ou um arquivo da pasta dela foi gravado depois da versão guardada.
 
-Só o que está na pasta da página é embutido, e arquivo de senha (`.env`, chaves) nunca é. Não existe no chat global.
+Só o que está na pasta da página é embutido, e arquivo de senha (`.env`, chaves) nunca é. Não existe nos artefatos do antigo chat global.
 
 - **Id:** `index.html` fica com o id da pasta (`direcoes`), o mesmo de `apresentar_artefato`. Outro arquivo tem id próprio, o caminho sem `artefatos/` e sem extensão (`direcoes-a`, `animacoes-ui`), para `a.html` e `b.html` não virarem versões um do outro. Se esse id já é de outra pasta ou de outro arquivo, ganha 8 letras do hash do caminho no fim. Se a pasta com esse nome só aparece depois, o id passa a ser dela, e a página leva as versões para o id com hash.
 - **Título:** o `<title>` da página, ou o nome do arquivo. Página que um agente apresentou mantém o título e a autoria que ele deu.
@@ -91,7 +83,7 @@ Projeto arquivado não recebe artefato novo (409).
 ## Segurança (o requisito central)
 
 - O artefato roda num `<iframe sandbox="allow-scripts">` **sem** `allow-same-origin`. A origem é opaca (`null`): o artefato não lê a página do app nem o `localStorage`, e não alcança o token nem a API do núcleo.
-- Ele é servido pelo protocolo próprio `armes-artefato://<projeto>.<id>/` (`global.<id>` para o chat global), registrado em `desktop/src/artefatos.cjs`. O processo principal busca o conteúdo no núcleo com o token, e a página nunca vê o token. A resposta leva a CSP abaixo e mais `sandbox allow-scripts`:
+- Ele é servido pelo protocolo próprio `armes-artefato://<projeto>.<id>/` (`global.<id>` para os do antigo chat global), registrado em `desktop/src/artefatos.cjs`. O processo principal busca o conteúdo no núcleo com o token, e a página nunca vê o token. A resposta leva a CSP abaixo e mais `sandbox allow-scripts`:
 
   `default-src 'none'; script-src 'unsafe-inline' armes-artefato:; style-src 'unsafe-inline'; img-src data: blob: armes-artefato:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 
@@ -135,15 +127,9 @@ Também:
   - o modo interativo mostra a página de verdade.
 - `ArtefatoEmbed.modal(ref)` abre o modal, com foco preso, Esc, transição de 300 ms e os botões Versões (ver e restaurar), Copiar, Exportar e Abrir no navegador.
 - `ArtefatoEmbed.panel(el, ref)` é a aba do projeto, com o id `a:<id>`. Ela fica lembrada entre aberturas, e uma versão nova atualiza a própria aba.
-- `ArtefatoEmbed.cardHtml(ref, { preview })` é o cartão "Ver artefato". No chat do chefe, ele abre a aba. No chat global, ele abre o modal e tem uma prévia expansível.
+- `ArtefatoEmbed.cardHtml(ref, { preview })` é o cartão "Ver artefato". No chat, ele abre a aba; sem uma visão de projeto por perto, abre o modal.
 - Whiteboard: um artefato novo vira peça (kind `diagram` com `spec.artefato`, id `art:<id>`) com prévia ao vivo, e o duplo clique abre o modal.
 - `core-link.js` repassa o evento SSE como `AppData 'artefato'` e mantém `project.artefatos`.
-
-## Modo demo
-
-No chat do projeto, os pedidos com "dashboard", "painel", "tabela", "gráfico" ou "artefato" recebem um painel montado com o custo do projeto. No chat global, os mesmos pedidos recebem um painel com os projetos.
-
-Se a mensagem já traz um bloco ` ```artefato `, o demo o apresenta como veio. É assim que o harness testa HTML arbitrário sem chave.
 
 ## Fase 2 (não implementada)
 

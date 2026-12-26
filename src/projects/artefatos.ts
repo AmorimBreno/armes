@@ -13,8 +13,7 @@ import { ProjectFileError, safeResolve } from "./files.js";
  *
  * - Agente do projeto: grava `artefatos/<id>/index.html` (e, se quiser, CSS/JS/imagens na mesma pasta); a pessoa abre
  *   pelo caminho no chat (`registrarPagina`), que aceita também qualquer outra página `.html` da pasta do projeto, como `artefatos/solta.html`.
- * - Chat global (sem ferramentas de arquivo): escreve um bloco cercado ```artefato na resposta (HTML cru, com o título na
- *   linha da cerca, ou JSON `{ titulo, html, id? }`). O núcleo grava em `<dados>/artefatos-globais/<id>/index.html`.
+ * - Os do antigo chat global (escopo `$global`, em `<dados>/artefatos-globais/<id>/index.html`) continuam abrindo.
  * - Registrar = validar o caminho (só dentro de `artefatos/<id>/`, as mesmas defesas do `safeResolve`), EMPACOTAR num
  *   arquivo único (CSS/JS/imagens relativos da pasta do artefato e as bibliotecas `armes:lib/<nome>` viram conteúdo
  *   embutido, e o `<iframe>` de página da mesma pasta vira `srcdoc`; nada é buscado na rede), conferir os limites e guardar
@@ -28,12 +27,9 @@ import { ProjectFileError, safeResolve } from "./files.js";
 export const ARTEFATO_LIMITES = {
   /** tamanho máximo do HTML depois de empacotado (e do arquivo de entrada) */
   bytes: 2 * 1024 * 1024,
-  /** HTML embutido num bloco ```artefato (chat global): o texto inteiro passa pelo modelo */
-  inline: 256 * 1024,
   porProjeto: 50,
   versoes: 30,
   titulo: 120,
-  porMensagem: 2,
   /** profundidade de @import de CSS local */
   imports: 3,
   /** tempo para empacotar uma página (o núcleo fica parado enquanto isso; o normal são milissegundos) */
@@ -80,15 +76,6 @@ export interface Artefato {
   /** arquivo de onde veio a versão atual (falta nos artefatos gravados antes de 26/12/2026) */
   fonte?: string;
   avisos?: string[];
-}
-
-/** Referência na mensagem do chat (cartão "Ver artefato"). `chars` = HTML embutido na resposta (conta no contexto). */
-export interface ArtefatoRef {
-  id: string;
-  projectId: string;
-  titulo: string;
-  versao: number;
-  chars?: number;
 }
 
 export class ArtefatoErro extends Error {
@@ -450,75 +437,12 @@ export function empacotar(dirArtefato: string, html: string, o: { arquivo?: stri
   return { html: out, avisos: [...avisos] };
 }
 
-// ---------------------------------------------------------------- bloco ```artefato (chat global)
-
-const FENCE = "```artefato";
-const BLOCK = /```artefato([^\n]*)\n([\s\S]*?)\n?```(?!\w)/g;
-
+/** Página que o próprio app escreve e registra (não veio de um arquivo do projeto). */
 export interface ArtefatoBloco {
   titulo: string;
   html: string;
   id?: string;
 }
-
-/**
- * Tira os blocos ```artefato do texto. Formas aceitas:
- *   ```artefato Título do painel        (HTML cru no corpo; o título é o resto da linha da cerca)
- *   ```artefato  + {"titulo": "...", "html": "...", "id": "opcional"}
- * Devolve o texto sem os blocos, os blocos válidos e os erros (em português).
- */
-export function extrairArtefatos(text: string): { text: string; blocos: ArtefatoBloco[]; erros: string[] } {
-  const blocos: ArtefatoBloco[] = [];
-  const erros: string[] = [];
-  if (!text.includes(FENCE)) return { text, blocos, erros };
-  let n = 0;
-  let out = text.replace(BLOCK, (_all, info: string, corpo: string) => {
-    n++;
-    if (n > ARTEFATO_LIMITES.porMensagem) {
-      if (n === ARTEFATO_LIMITES.porMensagem + 1) erros.push(`no máximo ${ARTEFATO_LIMITES.porMensagem} artefatos por resposta`);
-      return "";
-    }
-    let titulo = info.trim();
-    let html = corpo;
-    let id: string | undefined;
-    if (corpo.trimStart().startsWith("{")) {
-      try {
-        const o = JSON.parse(corpo) as Record<string, unknown>;
-        titulo = typeof o.titulo === "string" ? o.titulo : typeof o.title === "string" ? o.title : titulo;
-        html = typeof o.html === "string" ? o.html : "";
-        if (o.id !== undefined) id = typeof o.id === "string" ? o.id : "";
-      } catch {
-        erros.push("o JSON do bloco artefato está quebrado");
-        return "";
-      }
-    }
-    titulo = titulo.replace(/\s+/g, " ").trim();
-    if (!titulo) erros.push("falta o título do artefato (na linha ```artefato Título)");
-    else if (titulo.length > ARTEFATO_LIMITES.titulo) erros.push(`título longo demais (máximo ${ARTEFATO_LIMITES.titulo} caracteres)`);
-    else if (!html.trim()) erros.push("o artefato está vazio (falta o HTML)");
-    else if (Buffer.byteLength(html, "utf8") > ARTEFATO_LIMITES.inline) erros.push(`HTML grande demais no bloco (máximo ${ARTEFATO_LIMITES.inline / 1024} KB; use a ferramenta apresentar_artefato)`);
-    else if (id !== undefined && !ARTEFATO_ID.test(id)) erros.push("id do artefato inválido: minúsculas, números e hífen");
-    else blocos.push({ titulo, html, ...(id ? { id } : {}) });
-    return "";
-  });
-  const open = out.indexOf(FENCE);
-  if (open >= 0) {
-    out = out.slice(0, open);
-    erros.push("bloco artefato sem o fechamento ```");
-  }
-  return { text: out.replace(/\n{3,}/g, "\n\n").trim(), blocos, erros };
-}
-
-const LIBS_TXT = Object.values(ARTEFATO_LIBS)
-  .map((l) => `armes:lib/${l.nome} (${l.descricao})`)
-  .join("; ");
-
-/** Instrução para o chefe do projeto e o chat global (bloco na resposta). */
-export const ARTEFATO_HELP_BLOCO = `Para APRESENTAR uma página visual (painel, tabela, gráfico, protótipo de tela), escreva uma frase curta e depois um bloco com HTML completo, com o título na linha da cerca:
-\`\`\`artefato Título curto
-<!doctype html><html><head><link rel="stylesheet" href="armes:lib/estilo.css"></head><body>...</body></html>
-\`\`\`
-O app mostra a página isolada, SEM rede (nada de CDN, fetch ou imagens da internet). Bibliotecas embutidas: ${LIBS_TXT}. Até ${ARTEFATO_LIMITES.inline / 1024} KB. Para mudar um artefato, apresente de novo com o MESMO título (vira uma versão nova).`;
 
 // ---------------------------------------------------------------- registro
 
@@ -529,7 +453,7 @@ export interface ArtefatosPorts {
   pastaDoProjeto: (pid: string, ativo: boolean) => string;
   /** `<dados>/artefatos-globais` */
   pastaGlobal: string;
-  /** evento no SSE do projeto (ou do chat global, escopo `$global`) */
+  /** evento no SSE do projeto (ou do antigo chat global, escopo `$global`) */
   emitir: (escopo: string, payload: Record<string, unknown> & { type: string }) => void;
 }
 
@@ -742,36 +666,5 @@ export class Artefatos {
     }
     this.p.emitir(escopo, { type: "artefato", projectId: escopo, artefato: novo });
     return novo;
-  }
-
-  // ------------------------------------------------ integração com o chat
-
-  /** Referência para a mensagem do chat. */
-  static ref(a: Artefato, chars?: number): ArtefatoRef {
-    return { id: a.id, projectId: a.projectId, titulo: a.titulo, versao: a.versao, ...(chars ? { chars } : {}) };
-  }
-
-  /**
-   * Resposta do chefe (ou do global): tira os blocos ```artefato, registra os válidos e liga a mensagem ao primeiro
-   * (`artefato`, o cartão "Ver artefato"). Bloco inválido vira nota na mensagem. Devolve a mensagem alterada.
-   */
-  anexarDoTexto<M extends { t: string; artefato?: ArtefatoRef }>(escopo: string, msg: M, o: { origem: string }): M {
-    const ex = extrairArtefatos(msg.t);
-    if (!ex.blocos.length && !ex.erros.length) return msg;
-    const erros = [...ex.erros];
-    const refs: ArtefatoRef[] = [];
-    for (const b of ex.blocos) {
-      try {
-        refs.push(Artefatos.ref(this.registrarBloco(escopo, b, o), Buffer.byteLength(b.html, "utf8")));
-      } catch (e) {
-        erros.push(e instanceof Error ? e.message : String(e));
-      }
-    }
-    let t = ex.text;
-    if (!t && refs.length) t = `Apresentei ${refs.length > 1 ? "os artefatos" : "o artefato"} ${refs.map((r) => `“${r.titulo}”`).join(" e ")}.`;
-    if (erros.length) t = `${t}${t ? "\n\n" : ""}_(artefato recusado: ${erros.join("; ")})_`;
-    msg.t = t;
-    if (refs.length) msg.artefato = refs.length > 1 ? { ...refs[0], chars: refs.reduce((s, r) => s + (r.chars ?? 0), 0) } : refs[0];
-    return msg;
   }
 }

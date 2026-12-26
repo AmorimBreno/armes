@@ -110,7 +110,7 @@ test("conversa numa pasta do computador: confiança pedida uma vez, sem arquivo 
     assert.equal(a.tipo, "pasta");
     assert.equal(a.pastaNome, "minhas-notas");
     assert.equal(a.pastaConfiavel, false);
-    assert.equal(a.chefe.nome, "Chefe");
+    assert.equal(a.chefe.nome, "Armes");
     assert.deepEqual(readdirSync(pasta), ["nota.txt"], "criar a conversa não grava nada na pasta");
     await call("POST", `/${a.id}/confiar`, {});
     assert.ok(!existsSync(join(pasta, "plano")), "confiar também não");

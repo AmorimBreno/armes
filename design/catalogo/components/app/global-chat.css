@@ -1,4 +1,4 @@
-/* Armes · GlobalChat (o chat do chefe do projeto; o chat global fora dos projetos é global-panel.css). Só tokens de shared/tokens.css.
+/* Armes · GlobalChat (o chat do chefe do projeto; fora de projeto, o do próprio Armes). Só tokens de shared/tokens.css.
    Variáveis do hospedeiro (modo flutuante): --gc-left, --gc-top, --gc-bottom, --gc-width. */
 .gchat { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-14); line-height: 1.5; }
 .gchat *, .gchat *::before, .gchat *::after { box-sizing: border-box; }
@@ -12,7 +12,7 @@
 /* flutuante: balão de fala do blob do chefe, que fica logo acima do canto esquerdo (.pj-char em app.css). Nasce dele, crescendo a partir
    da ponta, e é opaco: a transição não vira cross-fade com o texto do quadro. Ao restaurar a tela (is-boot) aparece direto, sem animar. */
 .gchat--floating {
-  position: absolute; z-index: 20; left: var(--gc-left, var(--s-4)); top: var(--gc-top, var(--s-4)); bottom: var(--gc-bottom, var(--s-4));
+  position: absolute; z-index: 20; left: var(--gc-left, var(--s-3)); top: var(--gc-top, var(--s-4)); bottom: var(--gc-bottom, var(--s-4));
   width: var(--gc-width, min(400px, calc(100% - 2 * var(--s-4)))); border-radius: var(--r-card); border-top-left-radius: var(--s-3); box-shadow: var(--e3), 0 0 0 1px var(--line);
   visibility: hidden; transform: scale(0); transform-origin: 22px -8px;
   transition: transform var(--dur-3) var(--ease-out), visibility 0s linear var(--dur-3);
@@ -202,6 +202,12 @@
 .gc-open { display: grid; gap: var(--s-3); }
 .gc-open .ce-say { margin: 0; }
 .gc-open__hint { margin: 0; color: var(--ink-3); font-size: var(--fs-12); }
+/* projeto que acabou de nascer: o Armes passa a conversa para o chefe */
+.gc-troca { flex: none; display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-5) 0 var(--s-3); }
+.gc-troca__b { display: grid; place-items: center; width: 84px; height: 84px; }
+.gc-troca__t { margin: 0; font: 600 var(--fs-20)/1.2 var(--font-display); letter-spacing: var(--track-display); text-align: center; overflow-wrap: anywhere; }
+.gc-log > :not(.gc-troca) { transition: opacity var(--dur-3) var(--ease-out); }
+.gc-log.is-troca > :not(.gc-troca) { opacity: 0; visibility: hidden; transition: none; }
 /* o que o chefe está fazendo agora (embaixo de tudo enquanto o projeto trabalha): só os blobs, animados pela ação */
 .gc-now { flex: none; display: flex; align-items: center; gap: var(--s-3); min-height: 40px; }
 .gc-now__blob { flex: none; width: 34px; height: 34px; display: grid; place-items: center; }

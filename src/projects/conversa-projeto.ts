@@ -14,6 +14,7 @@ import type { RegistroConversa } from "../conversa/registro.js";
 import { ACOES_TRABALHO, NIVEIS, type AcaoTrabalho, type CapacidadesDesktop, type CapacidadesWeb, type CartaoMcp, type EstadoTrabalho, type HostConversa, type Nivel, type RepositorioTrabalhos, type TrabalhoSalvo } from "../conversa/tipos.js";
 import { acoesPossiveis } from "../conversa/trabalho.js";
 import type { ContaDoMes } from "../core/conta-mes.js";
+import type { ExtraTool } from "../core/extra-tool.js";
 import type { Llm } from "../core/llm.js";
 import type { ArmesConfig, PermissionMode } from "../core/types.js";
 import { buscarNaWeb } from "../providers/busca-openrouter.js";
@@ -82,6 +83,8 @@ export interface PortasConversa {
   origemDoCusto(total: number, provedor: number, fonte?: string): Partial<Pick<Medicao, "custoProvedor" | "custoTabela" | "fonteCusto">>;
   /** resposta ao cartão de confiança da pasta aberta */
   responderConfianca(pid: string, resposta: string): void;
+  /** ferramentas do Armes para as conversas fora de projeto */
+  doArmes?(): ExtraTool[];
 }
 
 /** Nível e modelo escolhidos para uma mensagem (corpo de POST /messages). */
@@ -253,6 +256,7 @@ export class ConversasDoProjeto {
         ...(this.p.desktop ? { desktop: this.p.desktop } : {}),
         web: this.web(pid),
         mcpChat: this.mcp(pid),
+        ...(this.p.doArmes ? { extras: () => { const r = row(); return r.tipo && !r.pai ? this.p.doArmes!() : []; } } : {}),
         ...(aj ? { segundoRevisor: () => aj.segundoRevisor() } : {}),
         ...(this.p.agentesDir ? { textosDoChefe: join(this.p.agentesDir, "_chefe") } : {}),
         ...(aj ? { modeloDoChefe: () => aj.modeloDoChefe(), preco: (id: string) => aj.precoDe(id), veImagem: (id: string) => aj.veImagem(id) } : {}),
@@ -687,12 +691,12 @@ export class ConversasDoProjeto {
     return { ...(typeof modelo === "string" ? { modelo } : {}), ...(typeof esforco === "string" ? { esforco: esforco as Esforco } : {}) };
   }
 
-  /** Os especialistas instalados (os do Armes e os do usuário), para o chat global. */
+  /** Os especialistas instalados (os do Armes e os do usuário), para o Armes. */
   especialistas() {
     return carregarEspecialistas(this.pastasDosAgentes()).lista.map((e) => ({ id: e.id, nome: e.nome, quandoUsar: e.quandoUsar }));
   }
 
-  /** Estado do chat simples em números (ocupado, tarefas, especialistas trabalhando), para o chat global e o resumo. */
+  /** Estado do chat simples em números (ocupado, tarefas, especialistas trabalhando), para o Armes e o resumo. */
   resumoDaConversa(pid: string) {
     const e = this.conversas.get(pid)?.estado();
     return {

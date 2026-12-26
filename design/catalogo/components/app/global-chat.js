@@ -1,5 +1,6 @@
 /* Armes · GlobalChat: o chat do CHEFE DO PROJETO (cada projeto tem o seu; o nome do módulo ficou por compatibilidade).
-   O chat global de verdade (fora dos projetos, consulta os chefes) é outro módulo: global-panel.js (ArmesGlobal).
+   Fora de projeto quem fala é o Armes (blob preto); no projeto, o chefe dele, com a cor que ganhou ao nascer (ChatEls.quem).
+   mount(..., { chegou: true }): o projeto acabou de nascer, e o Armes passa a conversa para o chefe na frente da pessoa.
    Sem núcleo (protótipo), a IA é mockada por palavras-chave.
    Requer: app/app-data.js. Usa se existirem: shared/icons.js (ArmesIcons), agents/agents-kit.js (ArmesAgents, blob do
    assistente), diagrams/diagram-embed.js (DiagramEmbed, mini prévia), app/chat-elements.js (ChatEls: abertura do projeto,
@@ -211,7 +212,7 @@
     return '<div class="ce-acts" role="group" aria-label="Resposta">' + (l.length ? l : ["Permitir", "Negar"]).sort((a, b) => peso(a) - peso(b)).map((x, i) => '<button class="ce-btn' + (i ? "" : " ce-btn--pri") + '" type="button" data-perm="' + esc(x) + '">' + esc(nomePerm(x)) + "</button>").join("") + "</div>";
   }
   /* o que acontece com o Não e, quando o app diz, o prazo. acao: "comando", "conferir", "gravar", "ler" ou "" */
-  const NAO = { comando: "o comando não roda, e o Chefe segue sem ele", conferir: "nada roda, e o trabalho fica sem essa conferência", gravar: "o arquivo não é gravado, e o Chefe segue sem ele", ler: "o arquivo não é lido, e o Chefe segue sem ele" };
+  const NAO = { comando: "o comando não roda, e o Chefe segue sem ele", conferir: "nada roda, e o trabalho fica sem essa conferência", gravar: "o arquivo não é gravado, e o Chefe segue sem ele", ler: "o arquivo não é lido, e o Chefe segue sem ele", recado: "o recado não vai, e nada muda no projeto" };
   function naoTxt(acao, ask) {
     const e = (ask && ask.explica) || {}, min = ask && +ask.prazoMin;
     return (e["Não"] || e["Negar"] || "Se você disser Não, " + (NAO[acao] || "isso não é feito, e o Chefe segue sem ele") + ".") + (min > 0 ? " Sem resposta em " + plural(Math.round(min), "minuto", "minutos") + ", vale o Não." : "");
@@ -451,7 +452,7 @@
 
     /* blob do assistente: pensando enquanto espera, digitando (teclado) enquanto escreve */
     let blob = null;
-    const blobOn = () => { if (!blob && !o.noBlob && g.ArmesAgents) { try { blob = g.ArmesAgents.create("chefe", { mount: $("[data-blob]") }); } catch (e) { blob = null; } } };
+    const blobOn = () => { if (!blob && !o.noBlob && g.ArmesAgents) { try { blob = g.ArmesAgents.create("chefe", { mount: $("[data-blob]"), cor: fala().cor }); } catch (e) { blob = null; } } };
     /* fechado/oculto: destrói o blob (o laço global do kit anima tudo que existe) */
     const blobOff = () => { if (blob) { try { blob.destroy(); } catch (e) {} blob = null; } };
     if (o.noBlob) $("[data-blob]").remove();
@@ -459,6 +460,7 @@
     const mood = (s) => { if (blob) try { blob.setState(s); } catch (e) {} };
 
     const proj = () => AD.get(st.pid);
+    const fala = () => (CE() && CE().quem ? CE().quem(proj()) : { solta: false, nome: "Chefe", titulo: "Chefe do projeto", cor: "" });
     /* modo real: "Pensando" enquanto o núcleo não começa a escrever a resposta do chat */
     const liveTyping = () => { if (!LIVE()) return null; const p = proj(); if (!p || !p._chat || !p._chat.thinking) return null; return p.messages.some((m) => m.streaming) ? null : p._chat.thinking; };
     const ctxNow = () => (o.getContext ? o.getContext() || {} : {});
@@ -495,14 +497,14 @@
     /* pedido de permissão ainda sem resposta: quem pede aparece em pessoa (o blob do papel, precisando de você), com o comando exato */
     function permHtml(m, pop) {
       const a = m.ask, E = CE();
-      const role = m.quem ? m.quem.papel : "chefe", who = m.quem ? m.quem.nome : "O chefe";   // m.quem: o especialista
+      const role = m.quem ? m.quem.papel : "chefe", who = m.quem ? m.quem.nome : "O chefe", recado = alvoDaPermissao(a.q).tool === "repassar_ao_chefe";   // m.quem: o especialista
       const { tool, alvo: target } = alvoDaPermissao(a.q);
-      const verb = tool === "bash" ? "quer rodar um comando" : /write|edit/.test(tool) ? "quer gravar um arquivo" : tool === "read_file" ? "quer ler um arquivo" : "pede permissão";
+      const verb = tool === "bash" ? "quer rodar um comando" : /write|edit/.test(tool) ? "quer gravar um arquivo" : tool === "read_file" ? "quer ler um arquivo" : recado ? "quer mandar um recado" : "pede permissão";
       const why = motivoTxt((/\(([^()]+)\)\.?\s*$/.exec(m.t || "") || [])[1], target);
       const cmds = target ? null : pedidoDeComandos(a.q, m.t);
-      const nao = naoTxt(cmds ? "conferir" : tool === "bash" ? "comando" : /write|edit/.test(tool) ? "gravar" : tool === "read_file" ? "ler" : "", a);
+      const nao = naoTxt(cmds ? "conferir" : tool === "bash" ? "comando" : /write|edit/.test(tool) ? "gravar" : tool === "read_file" ? "ler" : recado ? "recado" : "", a);
       return '<section class="ce ce-ask ce-perm gperm' + (pop ? " is-pop" : "") + '" aria-label="Pedido de permissão">' +
-        '<div class="ce-ask__in"><div class="ce-perm__h">' + (floating && role === "chefe" ? "" : '<span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention") + '</span>') + '<span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
+        '<div class="ce-ask__in"><div class="ce-perm__h">' + (floating && role === "chefe" ? "" : '<span class="ce-perm__blob" aria-hidden="true">' + E.faceHTML(role, 48, null, "attention", fala().cor) + '</span>') + '<span><span class="ce-who">' + esc(who) + '</span> <span class="ce-verb">' + (cmds ? "quer conferir o trabalho" : verb) + "</span></span></div>" +
         (target ? "<pre>" + esc(target) + "</pre>" : '<p class="ce-ask__q">' + esc(cmds ? cmds.pergunta : a.q) + "</p>" + (cmds ? comandosHtml(cmds) : "")) + (why ? '<p class="ce-perm__why">' + esc(why) + "</p>" : "") + '<p class="ce-perm__why">' + esc(nao) + "</p></div>" +
         respostasHtml(a.opts) + "</section>";
     }
@@ -580,7 +582,7 @@
         return (n ? '<span class="gc-chip"><span>' + plural(n, "item como contexto", "itens como contexto") + "</span></span>" : "") + (ims ? '<div class="gm__imgs">' + ims + "</div>" : "") + '<div class="gm__b">' + g.ArmesEscrita.html(m.t) + "</div>" + st;
       }
       /* quem fala: o chefe do projeto ou um especialista (o blob dele ao lado do nome) */
-      const from = !m.system && floating && !m.quem ? (depoisDeEspecialista(m) ? '<div class="ce gm__chefe"><div class="ce-from"><b>Chefe</b></div></div>' : '<span class="hz-sr">Chefe: </span>') : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: "Chefe" }) + "</div>" : "";
+      const from = !m.system && floating && !m.quem ? (depoisDeEspecialista(m) ? '<div class="ce gm__chefe"><div class="ce-from"><b>' + fala().nome + "</b></div></div>" : '<span class="hz-sr">' + fala().nome + ": </span>") : !m.system && CE() ? '<div class="ce gm__chefe">' + CE().from(m.quem ? { role: m.quem.papel, name: m.quem.nome } : { role: "chefe", name: fala().nome, cor: fala().cor }) + "</div>" : "";
       if (m.streaming) return from + '<div class="gm__t md" data-live data-md>' + mdOf(m.t || "") + "</div>";   // a resposta já sai formatada
       const permDiz = m.ask && m.ask.kind === "permission" && (m.ask.picked ? pedidoTxt(m.ask.q) !== m.ask.q : CE());   // o cartão de permissão já diz o que foi pedido
       if (m.falha) return from + falhaHtml(m.falha) + reciboDe(m);
@@ -610,7 +612,7 @@
       el._sig = sigOf(m);
       el.className = "gm " + (m.from === "me" ? "gm--me" : "gm--ai") + (fresh && st.ready ? " is-new" : "");
       const lidos = fresh ? [] : [".rc__d", ".plc__tudo", ".plc__nao", ".ulc__det"].filter((s) => { const d = el.querySelector(s); return d && d.open; });
-      el.innerHTML = msgInner(m, false); linkMsg(el, m);
+      el.innerHTML = msgInner(m, false); linkMsg(el, m); if (fala().solta) CE().semChefe(el);
       lidos.forEach((s) => { const d = el.querySelector(s); if (d) d.open = true; });   // o recibo, o plano ou os itens que você estava lendo continuam abertos
       if (m._marcados) el.querySelectorAll("input[data-ferramenta], input[data-especialista]").forEach((i) => { i.checked = m._marcados.includes(i.value); });   // redesenhado: o que você desmarcou continua desmarcado, e o recado do plano não some
       if (m._marcados && m.ask && m.ask.plano && g.PlanoCard) g.PlanoCard.quemFaz(el);
@@ -629,7 +631,7 @@
     function adopt(m) {
       if (!liveEl || !liveEl.isConnected) return;
       els.set(m, liveEl); owner.set(liveEl, m); liveEl._sig = sigOf(m); liveEl.className = "gm gm--ai";
-      liveEl.innerHTML = msgInner(m, true); linkMsg(liveEl, m); liveEl = null; liveText = null;
+      liveEl.innerHTML = msgInner(m, true); linkMsg(liveEl, m); if (fala().solta) CE().semChefe(liveEl); liveEl = null; liveText = null;
     }
     const typEl = document.createElement("div"); typEl.className = "gc-typing"; typEl.setAttribute("role", "status");
     const emptyEl = document.createElement("div"); emptyEl.className = "gc-empty";
@@ -716,7 +718,7 @@
     /* pasta aberta em modo só leitura (ainda sem confiança): o motivo provável de uma ação bloqueada */
     const soLeitura = () => { const p = proj(); return !!(p && (p.pastaConfiavel === false || p.permissionMode === "plan")); };
     function whoOf(e, gp) {
-      if (!e.quem && !e.agent) return { name: "Chefe", role: floating ? null : "chefe" };
+      if (!e.quem && !e.agent) return { name: fala().nome, role: floating ? null : "chefe", cor: fala().cor };
       const E = CE(), a = gp.equipe && gp.equipe.agents.find((x) => x.id === e.agent);
       if (a) { const r = E.roleOf(a); return { name: a.nome || E.ROLE[r][0], role: r }; }
       return { name: e.quem || "Especialista", role: null };   // quem já terminou não está mais na equipe
@@ -728,7 +730,7 @@
       const box = v.el.querySelector("[data-trail]"); if (!box || v.body || gp.items.length < 3) return;
       const notas = gp.items.filter((e) => e.kind === "say").length, acoes = gp.items.length - notas, blk = gp.items.filter((e) => e.kind === "tool" && e.status === "denied").length;
       const ms = Math.max(1000, (gp.items[gp.items.length - 1].ts || 0) - (gp.items[0].ts || 0)), s = Math.round(ms / 1000);
-      const quem = gp.items.some((e) => e.quem || e.agent) ? "Equipe" : "Chefe";
+      const quem = gp.items.some((e) => e.quem || e.agent) ? "Equipe" : fala().nome;
       const body = document.createElement("div"); body.className = "gm-act__body"; body.id = "gm-rec-" + uid + "-" + (++recN); body.hidden = true;
       while (box.firstChild) body.appendChild(box.firstChild);
       const head = document.createElement("button"); head.type = "button"; head.className = "ce-trail__head gm-act__head";
@@ -801,8 +803,8 @@
       helloSig = html; if (hello) { hello.destroy(); hello = null; }
       emptyEl.className = "gc-empty gc-empty--open"; emptyEl.innerHTML = html;
       const m = emptyEl.querySelector("[data-hello]"); if (!m) return true;
-      if (g.ArmesAgents) { try { hello = g.ArmesAgents.create("chefe", { mount: m, size: 56, decorative: true }); } catch (e) { hello = null; } }
-      else m.innerHTML = E.faceHTML("chefe", 56);
+      if (g.ArmesAgents) { try { hello = g.ArmesAgents.create("chefe", { mount: m, size: 56, cor: fala().cor, decorative: true }); } catch (e) { hello = null; } }
+      else m.innerHTML = E.faceHTML("chefe", 56, null, undefined, fala().cor);
       return true;
     }
     function dropHello() { if (hello) { hello.destroy(); hello = null; } helloSig = ""; }
@@ -869,15 +871,15 @@
         }, 1000);
       }
       const w = whatNow(p, lt); avisaHumor();
-      if (!nowBlob && !floating && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
+      if (!nowBlob && !floating && g.ArmesAgents) { try { nowBlob = g.ArmesAgents.create("chefe", { mount: nowEl.querySelector("[data-now-blob]"), size: 34, state: w[0], cor: fala().cor, decorative: true }); nowState = w[0]; } catch (e) { nowBlob = null; } }
       if (nowBlob && nowState !== w[0]) { try { nowBlob.setState(w[0]); } catch (e) {} nowState = w[0]; }
-      if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34);
+      if (!nowBlob && !g.ArmesAgents && CE() && !nowEl.querySelector("[data-now-blob]").firstChild) nowEl.querySelector("[data-now-blob]").innerHTML = CE().faceHTML("chefe", 34, null, undefined, fala().cor);
       if (nowTxt !== w[1]) {
         nowTxt = w[1]; nowEl.querySelector("[data-now-t]").textContent = w[1];
-        nowEl.querySelector("[data-now-me]").setAttribute("aria-label", "Chefe do projeto: " + w[1]);
+        nowEl.querySelector("[data-now-me]").setAttribute("aria-label", fala().titulo + ": " + w[1]);
       }
       const t = p.trabalho, marco = t && comNiveis(p) && t.nivel === "maximo" ? marcoTxt(t, planoDoTrabalho(t, p.messages)) : "";
-      nowEl.querySelector("[data-now-say]").textContent = ["Chefe: " + w[1], marco, fechando(p) ? "terminando mais simples" : "", dur(Date.now() - nowT0)].filter(Boolean).join(" · ");
+      nowEl.querySelector("[data-now-say]").textContent = [fala().nome + ": " + w[1], marco, fechando(p) ? "terminando mais simples" : "", dur(Date.now() - nowT0)].filter(Boolean).join(" · ");
       paintCrew(p);
     }
     /* "Terminar mais simples" fica no botão direito do blob do chefe, enquanto o trabalho roda */
@@ -926,6 +928,26 @@
       nowEl.querySelector("[data-now-blob]").textContent = "";
     }
 
+    /* ── projeto que acabou de nascer: o Armes sai e o chefe chega com a cor dele, no topo da conversa; as mensagens aparecem depois ── */
+    let troca = null;
+    function entregaAoChefe() {
+      const p = proj(), A = g.ArmesAgents; if (!p || !A) return;
+      const el = document.createElement("div"); el.className = "gc-troca";
+      el.innerHTML = '<span class="gc-troca__b" aria-hidden="true"></span><p class="gc-troca__t"></p>';
+      const onde = el.firstChild, tx = el.lastChild, T = { el, b: null }; troca = T;
+      const poe = (cor, nome) => { tx.textContent = nome; T.b = A.create("chefe", { mount: onde, size: 84, cor, decorative: true }); };
+      const chefe = () => poe(p.cor, "Chefe do projeto " + p.name);
+      if (g.matchMedia("(prefers-reduced-motion: reduce)").matches) { chefe(); T.fim = true; return; }
+      poe("", "Armes"); log.classList.add("is-troca");
+      later(() => T.b.hop({ power: .7 }), 350);
+      later(async () => {
+        await Promise.race([T.b.exit("pop"), new Promise((r) => setTimeout(r, 700))]); if (st.dead) return;
+        T.b.destroy(); onde.textContent = ""; chefe(); T.b.spawn("drip");
+        tx.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
+        later(() => { log.classList.remove("is-troca"); T.b.hop({ power: .9 }); later(() => { T.fim = true; if (st.stick) toEnd(); }, 1800); }, 650);
+      }, 1000);
+    }
+
     function render(quiet) {
       if (st.dead) return;
       if (floating && !st.open) { st.dirty = true; return; }
@@ -954,7 +976,7 @@
           if (v.ckSig && live) pinned = v.ck;
         };
         if (!msgs.length && !lt && !gs.size) {
-          if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Ele faz o trabalho e chama especialistas quando a tarefa é grande. Peça um plano, uma explicação ou uma mudança.</p>";
+          if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>" + fala().titulo + (p && !fala().solta ? " " + esc(p.name) : "") + "</h3><p>Ele faz o trabalho e chama especialistas quando a tarefa é grande. Peça um plano, uma explicação ou uma mudança.</p>";
           want.push(emptyEl);
         } else {
           const ord = ordemRespondidas(msgs);
@@ -971,13 +993,14 @@
         }
         if (!busy && !lt) stopNow();
       } else if (!msgs.length && !(c && (c.typing || c.live != null))) {
-        if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>Chefe do projeto" + (p ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
+        if (!paintEmpty(p)) emptyEl.innerHTML = "<h3>" + fala().titulo + (p && !fala().solta ? " " + esc(p.name) : "") + "</h3><p>Peça um resumo, um diagrama ou uma decisão. Eu apresento o resultado aqui e nas outras telas.</p>";
         want.push(emptyEl);
       } else {
         msgs.forEach((m) => want.push(nodeFor(m)));
         if (c.typing) { typEl.textContent = c.typing; want.push(typEl); }
         if (c.live != null) { want.push(liveNode()); liveText.data = c.live; }
       }
+      if (troca) want.unshift(troca.el);
       patch(want);
       if (!emptyEl.isConnected) dropHello();
       acts.forEach((v, k) => { if (!keep.has(k)) { dropAct(v); acts.delete(k); } });
@@ -1040,11 +1063,11 @@
       const p = proj(), busy = !!(st.conv && st.conv.busy);
       if (LIVE()) root.querySelectorAll("[data-stop]").forEach((b) => { b.hidden = !(p && AD.core.busy(p.id)); });
       $("[data-name]").textContent = p ? p.name : "Sem projeto";
-      const solta = p && (p.tipo === "pasta" || p.tipo === "chat"), quem = solta ? "Chefe" : "Chefe do projeto", nomeP = p ? p.projetoNome || p.name : "";
-      if (p) { input.placeholder = solta ? "Escreva sua mensagem" : "Escreva para o chefe do projeto"; input.setAttribute("aria-label", solta ? "Mensagem" : "Mensagem para o chefe do projeto"); }
-      /* com quem se fala: rótulo visível e nome acessível (o chat global é outro painel, com o rótulo "Chat global") */
+      const { solta, titulo: quem } = fala(), nomeP = p ? p.projetoNome || p.name : "";
+      if (p) { input.placeholder = solta ? "Escreva para o Armes" : "Escreva para o chefe do projeto"; input.setAttribute("aria-label", solta ? "Mensagem para o Armes" : "Mensagem para o chefe do projeto"); }
+      /* com quem se fala: rótulo visível e nome acessível: o Armes nos chats soltos, o chefe nos projetos */
       $("[data-gc-role]").textContent = p && !solta ? quem + " · " + nomeP : quem;
-      root.setAttribute("aria-label", solta ? "Conversa " + p.name : p ? "Chat com o chefe do projeto " + nomeP : "Chat com o chefe do projeto");
+      root.setAttribute("aria-label", solta ? "Conversa com o Armes: " + p.name : p ? "Chat com o chefe do projeto " + nomeP : "Chat com o chefe do projeto");
       newBtn.disabled = busy || !(p && p.messages.length);
       if (newBtn.disabled && !confirmEl.hidden) askNew(false);
       sugg();
@@ -1107,7 +1130,7 @@
       if (!el || !el.isConnected) { st.sobre = false; return max; }
       return Math.max(0, Math.min(max, log.scrollTop + el.getBoundingClientRect().top - log.getBoundingClientRect().bottom + SOBRE_PX));
     }
-    const toEnd = () => { log.scrollTop = fimDe(); };
+    const toEnd = () => { if (!troca || troca.fim) log.scrollTop = fimDe(); };   // na troca do Armes pelo chefe, o topo fica à vista
     const hidden = () => floating && !st.open;
     log.addEventListener("scroll", () => {
       if (ro && log.clientWidth !== larg) return;   // a largura mudou e o navegador ajustou a rolagem: não foi você que saiu do fim
@@ -1164,7 +1187,7 @@
       if (!oque) { liveErr("Escreva o que mudar no contrato."); return true; }
       if (imagens) { liveErr("O pedido de mudança vai só com texto. Tire as imagens para enviar."); return true; }
       c.mudar = null; c.draft = input.value = ""; fecharArroba(); fit(); liveErr(null); st.stick = true;
-      AD.core.acaoTrabalho(p.id, tid, "mudar-contrato", oque).then(() => { if (!st.dead && st.conv === c) say("Pedido de mudança enviado ao Chefe."); }, (err) => {
+      AD.core.acaoTrabalho(p.id, tid, "mudar-contrato", oque).then(() => { if (!st.dead && st.conv === c) say("Pedido de mudança enviado ao " + fala().nome + "."); }, (err) => {
         /* recusado: o que você escreveu volta para a caixa, antes do que tiver começado a escrever depois */
         c.mudar = tid; c.draft = MUDAR + oque + (c.draft ? "\n" + c.draft : "");
         if (st.dead || st.conv !== c) return;
@@ -1515,11 +1538,13 @@
         if (mmenu) { mmenu.destroy(); mmenu = null; }
         if (nmenu) { nmenu.destroy(); nmenu = null; }
         if (blob) try { blob.destroy(); } catch (e) {}
+        if (troca && troca.b) try { troca.b.destroy(); } catch (e) {}
         root.remove();
       }
     };
     if (floating) { root.inert = true; }
     api.setProject(pickProject());
+    if (o.chegou && !floating) { entregaAoChefe(); render(true); }
     return api;
   }
 

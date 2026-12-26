@@ -34,8 +34,7 @@
   /* tema efetivo (claro/escuro) e botão do topo: o ícone e o rótulo dizem o tema de agora e o que o clique faz */
   const effTheme = () => { const t = document.documentElement.dataset.theme; return t === "dark" || t === "light" ? t : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); };
   const themeLabel = () => (effTheme() === "dark" ? "Tema escuro. Alternar para o claro" : "Tema claro. Alternar para o escuro");
-  /* botão do chat global (global-panel.js) e de tema no topo: só sem a barra lateral (ela já tem "Conversa com o Armes" e o tema) */
-  const gBtn = () => (window.ArmesGlobal && !window.ArmesSidebar ? ArmesGlobal.button() : "");
+
   const themeBtn = () => window.ArmesSidebar ? "" : `<button class="ico-btn ico-btn--lg" type="button" data-theme-toggle aria-label="${themeLabel()}" title="${themeLabel()}">${ico(effTheme() === "dark" ? "moon" : "sun", 22)}</button>`;
   function paintThemeBtns() {
     const dark = effTheme() === "dark";
@@ -305,7 +304,7 @@
     const mo = new MutationObserver(paint); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); clean.push(() => mo.disconnect());
   }
   function pgAtalhos(panel) {
-    panel.innerHTML = `<section class="sec" aria-labelledby="cfg-t"><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões, as configurações e a tela de novo projeto</dd><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Recolhe e fixa a barra lateral; recolhida, ela aparece ao parar o mouse no canto esquerdo</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>G</kbd></dt><dd>Abre e fecha o Armes (o chat fora dos projetos), em qualquer tela</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>`;
+    panel.innerHTML = `<section class="sec" aria-labelledby="cfg-t"><dl class="keys"><dt><kbd>Esc</kbd></dt><dd>Fecha popovers, cartões, as configurações e a tela de novo projeto</dd><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Recolhe e fixa a barra lateral; recolhida, ela aparece ao parar o mouse no canto esquerdo</dd><dt><kbd>C</kbd></dt><dd>No whiteboard, abre e fecha o chat do chefe do projeto. Na visão de chat, foca a mensagem para o chefe</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Movem entre itens de listas e abas</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Movem entre os itens de um popover</dd><dt><kbd>Enter</kbd></dt><dd>Envia a mensagem; Shift + Enter quebra a linha</dd></dl></section>`;
   }
   const tipoDe = (p) => ({ conversa: "Conversa de " + esc(p.projetoNome), pasta: "Conversa em " + esc(p.pastaNome), chat: "Chat" })[p.tipo] || TYPES[p.kind] || "";
   function pgUso(panel, clean) {
@@ -422,7 +421,7 @@
     screen.innerHTML = `<div class="top"><div class="top__l"><a class="pj-back" href="#/" id="back" aria-label="Voltar ao chat">${ico("chevron-left", 20)}</a>
         <div class="dr-id"><h1 class="dr-h">Rascunho</h1><span class="dr-sub" id="dr-sub"></span></div></div><span></span>
       <div class="top__r dr-top-r"><button class="fpill" type="button" id="dr-send" aria-haspopup="menu">Salvar em um projeto</button><div class="dr-del" id="dr-del"><button class="fpill" type="button" id="dr-btn" aria-expanded="false" aria-controls="dr-pop">Apagar rascunho…</button>
-          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${gBtn()}${themeBtn()}</div></div>
+          <div class="pop dr-pop" id="dr-pop" role="group" aria-labelledby="dr-q"><span id="dr-q">Apagar o rascunho? Isso não dá para desfazer.</span><div class="acts"><button type="button" class="is-primary" id="dr-yes">Apagar</button><button type="button" id="dr-no">Cancelar</button></div></div></div>${themeBtn()}</div></div>
       <main class="pbody pbody--board" id="main" tabindex="-1" aria-label="Quadro do rascunho" aria-busy="true"><div class="mount" id="mount"></div></main>`;
     if (!DR || !window.BoardApp) { $("#main").removeAttribute("aria-busy"); missing($("#mount"), "O rascunho"); $("#dr-sub").hidden = true; $("#dr-btn").hidden = true; $("#dr-send").hidden = true; return; }
     let mod = null, gone = false, prevState = "ok";
@@ -551,7 +550,7 @@
     $(".pj-mode").addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const l = $$(".pj-mode button"), i = l.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); l[(i + (e.key === "ArrowRight" ? 1 : -1) + 2) % 2].focus(); } });
     $("#cbtn").onclick = chatBtn;
     /* o blob do chefe no whiteboard: a conversa é o balão de fala dele */
-    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art") }); proj.chefe = h; cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
+    try { if (window.ArmesAgents) { const h = window.ArmesAgents.create("chefe", { mount: $("#cbtn-art"), cor: p.cor }); proj.chefe = h; cleanup.push(() => { try { h && h.destroy && h.destroy(); } catch (e) {} }); } } catch (e) { console.error(e); }
     cleanup.push(() => { if (proj) projTeardown(); });
     projectView(r.view, false);
   }
@@ -647,7 +646,7 @@
     if (view === "chat") {
       const pb = $("#panel-btn");
       const onPanel = (s) => { requestAnimationFrame(fitTop); if (!pb) return; pb.setAttribute("aria-expanded", String(s.open)); const l = (s.open ? "Fechar o painel" : "Mostrar o painel") + (s.n ? ` (${s.n} ${s.n === 1 ? "aba" : "abas"})` : ""); pb.setAttribute("aria-label", l); pb.title = l; $("#panel-n").textContent = s.n ? String(s.n) : ""; };
-      proj.mod = safeMount(mount, "A visão de chat", () => window.ChatView && ChatView.mount(mount, { projectId: p.id, enxuto: !!window.ArmesSidebar, onPanel }));
+      proj.mod = safeMount(mount, "A visão de chat", () => window.ChatView && ChatView.mount(mount, { projectId: p.id, enxuto: !!window.ArmesSidebar, chegou: firstChat === p.id && ArmesConversas.ehProjeto(p), onPanel }));
       if (pb) { pb.hidden = !(proj.mod && proj.mod.togglePanel); pb.onclick = () => { if (proj && proj.mod && proj.mod.togglePanel) proj.mod.togglePanel(); }; }
       { const sc = $("#slot .cv-col--side"); if (sc && proj.roTop) proj.roTop.observe(sc); }   // arrastar a divisória muda a largura do painel
       if (firstChat === p.id) { firstChat = null; setTimeout(() => { const c = composer(); if (c) c.focus({ preventScroll: true }); }, 60); }
@@ -817,7 +816,6 @@
     if (cfg) return;   // com as configurações abertas, os atalhos das telas esperam
     const r = parse().name;
     if ((e.key === "c" || e.key === "C") && r === "project" && proj) { e.preventDefault(); chatBtn(); }
-    else if ((e.key === "g" || e.key === "G") && window.ArmesGlobal && r !== "error") { e.preventDefault(); ArmesGlobal.toggle(document.querySelector("[data-global-btn]")); }
   });
   /* conteúdo adicionado pelos módulos pode trazer <i data-icon>: mantém os ícones montados */
   if (window.ArmesIcons) new MutationObserver((recs) => {

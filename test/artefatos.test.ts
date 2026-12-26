@@ -8,8 +8,7 @@ import { AuditLog } from "../src/agent/permissions.js";
 import { loadConfig, ROOT } from "../src/core/config.js";
 import { Llm } from "../src/core/llm.js";
 import { Store } from "../src/core/store.js";
-import { ARTEFATO_ID, ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, extrairArtefatos, validarCaminho } from "../src/projects/artefatos.js";
-import { pedeArtefato } from "../src/projects/artefatos-demo.js";
+import { ARTEFATO_ID, ARTEFATO_LIMITES, CSP_ARTEFATO, empacotar, validarCaminho } from "../src/projects/artefatos.js";
 import { ProjectFileError } from "../src/projects/files.js";
 import { ProjectManager } from "../src/projects/manager.js";
 import { ProjectStore } from "../src/projects/store.js";
@@ -129,25 +128,6 @@ test("caminhos: página .html da pasta do projeto; recusa .., absoluto, pasta pr
   mkdirSync(join(root, "artefatos", "fisico"));
   linkSync(join(fora, "index.html"), join(root, "artefatos", "fisico", "index.html"));
   recusa("artefatos/fisico/index.html", /link físico/);
-});
-
-// ---------------------------------------------------------------- bloco ```artefato
-
-test("bloco ```artefato: HTML cru com título na cerca ou JSON; erros claros", () => {
-  const t = "Veja:\n```artefato Painel de vendas\n<!doctype html><p>oi</p>\n```\nfim";
-  const ex = extrairArtefatos(t);
-  assert.equal(ex.blocos.length, 1);
-  assert.deepEqual(ex.blocos[0], { titulo: "Painel de vendas", html: "<!doctype html><p>oi</p>" });
-  assert.equal(ex.text, "Veja:\n\nfim");
-  const j = extrairArtefatos('```artefato\n{"titulo":"Tabela","html":"<table></table>","id":"tab-1"}\n```');
-  assert.deepEqual(j.blocos[0], { titulo: "Tabela", html: "<table></table>", id: "tab-1" });
-  assert.match(extrairArtefatos("```artefato\n<p>sem título</p>\n```").erros[0], /título/);
-  assert.match(extrairArtefatos("```artefato\n{quebrado\n```").erros[0], /quebrado/);
-  assert.match(extrairArtefatos("x\n```artefato T\n<p>aberto").erros[0], /fechamento/);
-  assert.match(extrairArtefatos("```artefato T\n" + "a".repeat(ARTEFATO_LIMITES.inline + 1) + "\n```").erros[0], /grande demais/);
-  assert.match(extrairArtefatos('```artefato\n{"titulo":"T","html":"<p>","id":"Maiúsculo"}\n```').erros[0], /id/);
-  const tres = ["A", "B", "C"].map((x) => "```artefato " + x + "\n<p>" + x + "</p>\n```").join("\n");
-  assert.equal(extrairArtefatos(tres).blocos.length, ARTEFATO_LIMITES.porMensagem);
 });
 
 // ---------------------------------------------------------------- registro, versões, restaurar, limites
@@ -462,27 +442,6 @@ test("furar: página enorme ou malfeita de propósito é recusada depressa (413)
   assert.equal(m.artefatos.registrarPagina(p.id, "artefatos/x/cheia.html").titulo, "Cheia");
 });
 
-// ---------------------------------------------------------------- chefe e global no modo demo
-
-test("modo demo: 'painel' no chat global vira artefato na pasta de dados e não toca projeto", async () => {
-  const { m, dir } = setup();
-  assert.ok(pedeArtefato("me mostra um painel") && pedeArtefato("quero um gráfico de custo") && !pedeArtefato("implemente a tabela de usuários no banco de dados"));
-  m.create({ name: "Loja da Ana", kind: "web" });
-  // global: guarda em <dados>/artefatos-globais, nunca na pasta de projeto
-  const antes = snapshot(join(dir, "projetos"));
-  const gev: any[] = [];
-  m.global.subscribe((e) => gev.push(e));
-  m.global.send("monta um dashboard dos projetos");
-  for (let i = 0; i < 300 && m.global.isBusy; i++) await sleep(10);
-  const g = m.global.messages().find((x) => x.artefato);
-  assert.ok(g, "mensagem do global com o cartão");
-  assert.equal(g!.artefato!.projectId, "$global");
-  assert.ok(existsSync(join(dir, "dados", "artefatos-globais", g!.artefato!.id, "index.html")));
-  assert.equal(snapshot(join(dir, "projetos")), antes, "nenhum arquivo de projeto mudou");
-  assert.match(m.artefatos.conteudo("$global", g!.artefato!.id).html, /Loja da Ana/);
-  assert.ok(gev.some((e) => e.type === "artefato" && e.projectId === "$global" && e.seq), "evento no SSE do global");
-});
-
 // ---------------------------------------------------------------- rotas e SSE
 
 test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, global, 404/405/409 e SSE", async () => {
@@ -537,9 +496,8 @@ test("rotas: lista, detalhe, conteúdo com CSP, exportar como anexo, restaurar, 
     const view = (await call("GET", `/api/projects/${p.id}`)).json;
     assert.equal(view.artefatos[0].id, "tab");
 
-    // global (demo): pedido de painel no chat global
-    await call("POST", "/api/global/messages", { text: "me dá um painel" });
-    for (let i = 0; i < 300 && srv.projects.global.isBusy; i++) await sleep(10);
+    // os do antigo chat global continuam abrindo
+    srv.projects.artefatos.registrarBloco("$global", { titulo: "Painel dos projetos", html: "<p>Painel dos projetos</p>" }, { origem: "global" });
     const gl = await call("GET", "/api/global/artefatos");
     assert.equal(gl.json.artefatos.length, 1);
     const gid = gl.json.artefatos[0].id;

@@ -1527,7 +1527,7 @@
           dotsEl.appendChild(d); dotMap.set(q.id, d);
           requestAnimationFrame(() => d.classList.add('is-on'));
         }
-        d.style.top = clamp(cy, 72, Math.max(72, vh - 120)) + 'px';
+        d.style.top = clamp(cy, 16, Math.max(16, vh - 120)) + 'px';
         const ac = window.WCal && WCal.account(q.spec.account); d.style.background = ac ? WCal.cv(ac.color) : '';
       });
       dotMap.forEach((d, id) => { if (!live.has(id)) { dotMap.delete(id); d.classList.remove('is-on'); setTimeout(() => d.remove(), 200); } });
@@ -1557,7 +1557,7 @@
     /* ════════ Ver de perto: o item sobe para o centro (duplo clique / Enter / "Ver"); várias fotos abrem em grade ════════ */
     const isPhotos = (l) => l.length > 0 && l.every((q) => q.kind === 'photo');
     const FXMS = 220;
-    function fxRect() { const wr = win.getBoundingClientRect(); return { wr, top: 84, bottom: 130, side: 40 }; }
+    function fxRect() { const wr = win.getBoundingClientRect(); return { wr, top: 72, bottom: 130, side: 40 }; }
     function fxPlace(card, it, instant, from) {
       /* estado final: centro da vista, em escala que cabe, sem rotação */
       const { wr, top, bottom, side } = fxRect(), w = card.offsetWidth, h = card.offsetHeight;
@@ -1951,7 +1951,7 @@
       if (scope === 'pasta') return;
       sel = sel.filter((q) => q.el); if (!sel.length) return;
       const cx0 = sel.reduce((a, q) => a + q.x + q.w / 2, 0) / sel.length, cy0 = sel.reduce((a, q) => a + q.y + q.h / 2, 0) / sel.length, sw = Math.round(176 * winZoom());
-      const f = createFolder({ at: { x: cx0 - sw / 2, y: Math.max(R.pan.y + 84 / R.z, cy0 - sw * 10 / 17) } });
+      const f = createFolder({ at: { x: cx0 - sw / 2, y: Math.max(R.pan.y + 24 / R.z, cy0 - sw * 10 / 17) } });
       say('barra da seleção: Pasta com ' + plural(sel.length, 'item', 'itens'), 'mock');
       intoFolder(R, f, sel, null, null, 'criar', true);
     }
@@ -1981,7 +1981,7 @@
       i.cards.forEach((q) => add(q.el.getBoundingClientRect())); i.folders.forEach((f) => add(f.el.getBoundingClientRect())); if (i.obj) add(i.obj.g.getBoundingClientRect());
       bar.classList.add('is-on'); const bw = bar.offsetWidth, bh = bar.offsetHeight;
       let x = (l + r) / 2 - wr.left - bw / 2, y = t - wr.top - bh - 16;
-      const SAFE_TOP = 84; /* o topo do app (modo e custo) flutua sobre o quadro */
+      const SAFE_TOP = 16;
       if (y < SAFE_TOP) y = b - wr.top + 16;
       x = Math.max(8, Math.min(Math.max(x, leftInset(), 8), wr.width - bw - 8));   /* nunca atrás do chat aberto */ y = clamp(y, 8, Math.max(8, wr.height - bh - 8));
       bar.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';

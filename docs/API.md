@@ -37,7 +37,7 @@ Tela: um modal por cima da tela aberta, no endereço `#/settings/<página>` (men
 ```
 
 - **Limite do mês**: `mensalUsd` (padrão US$ 30) soma tudo o que chama um modelo. Ver "Limite do mês" abaixo.
-- **Modelo do Chefe**: vale para o chat dos projetos e para o chat global. Sem modelo definido ou fora do catálogo, `POST .../messages` responde **409** com `codigo: "sem-modelo"`.
+- **Modelo do Chefe**: vale para o Armes (chats fora de projeto) e para os chefes dos projetos. Sem modelo definido ou fora do catálogo, `POST .../messages` responde **409** com `codigo: "sem-modelo"`.
 - **Limite do projeto**: atingido, `POST /api/projects/:id/messages` responde **409**.
 - **Skills**: guias que o chefe e os especialistas abrem quando a tarefa pede. As do usuário valem para todos os projetos.
 
@@ -135,34 +135,33 @@ Uma conversa usa as mesmas rotas de um projeto (`/api/projects/:id/...`) com id 
 
 Excluir uma conversa (`POST /api/projects/:id/excluir { confirmar }`, com o nome exato dela) apaga o histórico e preserva a pasta do projeto ou do computador. O nome de uma conversa pode repetir; o de um projeto, não.
 
-## Chefe do projeto e chat global
+## O Armes e os chefes de projeto
 
-Cada projeto tem o seu **chefe** (o chat do projeto); o **chat global** fica fora dos projetos e só conversa com os chefes. O chat global nunca grava na pasta de um projeto.
+Quem responde numa conversa fora de projeto (tipos `chat` e `pasta`) é o **Armes**. Cada projeto, ao nascer, ganha um **chefe**: um nome, uma cor sorteada e uma primeira mensagem em que ele se apresenta como responsável. Todas as conversas de um projeto falam com o mesmo chefe.
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/projects/:id/resumo` | resumo de estado derivado pelo núcleo, **sem modelo**: `{ projeto, chefe, tarefas: { total, feitas }, especialistas, pendencias, custo, ocupado, atualizadoEm, texto }`. É o que o chat global consulta |
-| `PATCH /api/projects/:id` | aceita `chefe: { instrucoes }` (até 4000 caracteres): instruções fixas do chefe. `GET /api/projects/:id` devolve `chefe: { nome, instrucoes? }`. |
-| `GET /api/global` | `{ id, busy, messages, projetos: [{ id, nome, status, arquivado, chefe, pendencias, custo, ocupado, tarefas, especialistas, estado }], pendencias, custo }` (o cartão de estado do painel) |
-| `GET /api/global/pendencias` | os cartões abertos de todos os projetos: `{ projetoId, projetoNome, titulo, detalhe, ref, ts }` |
-| `GET /api/global/messages` (ou `/chat`) | mensagens do chat global |
-| `POST /api/global/messages` (ou `/chat`) | `{ text }` → 202; a resposta chega pelo SSE. 409 se já está respondendo. |
-| `POST /api/global/decision` | `{ messageId?, answer }`: responde o repasse (`Confirmar`/`Cancelar`) |
-| `POST /api/global/stop` | interrompe a resposta em curso |
-| `GET /api/global/events` | SSE (`Last-Event-ID` ou `?after=`): `message` (gravado, com `seq`), `state` `{ busy }` e `usage` `{ custo }`; todos com `scope: "global"` |
+| `GET /api/projects` e `GET /api/projects/:id` | cada item traz `chefe: { nome, cor? }`. A `cor` é um nome de `CORES_DO_CHEFE` (`src/projects/chefe.ts`), que a tela pinta com `--chefe-<cor>`; sem ela, quem fala é o Armes. No projeto aberto vêm também as `instrucoes` |
+| `PATCH /api/projects/:id` | aceita `chefe: { instrucoes }` (até 4000 caracteres): instruções fixas do chefe. A cor não muda |
+| `GET /api/projects/:id/resumo` | resumo de estado derivado pelo núcleo, **sem modelo**: `{ projeto, chefe, tarefas: { total, feitas }, especialistas, pendencias, custo, ocupado, atualizadoEm, texto }`. É o que o Armes consulta |
 
-Sessão própria (id fixo `projeto:$global:chat`, mensagens guardadas sob o pseudo-projeto `$global`), só conversa, sem ferramentas de arquivo. Ferramentas, todas de leitura:
+A cor não se repete enquanto houver uma livre. Projetos de antes ganham a deles na primeira abertura.
 
-- `listar_projetos`: o cartão de cada projeto.
-- `consultar_chefe(projeto, pergunta)`: responde a partir do resumo de estado do chefe daquele projeto (no modo demo, sem modelo nenhum).
-- `consultar_custos`: custo por projeto e do próprio chat global.
-- `repassar_ao_chefe(projeto, texto)`: **não repassa direto**: abre uma pergunta Confirmar/Cancelar. Só com Confirmar o texto vai ao chat daquele projeto como `Do chat global: <texto>` (o chefe sabe que veio de fora).
+O Armes tem as ferramentas de sempre e mais estas (`src/projects/armes.ts`), que os chefes não recebem:
 
-O chat global usa o modelo do Chefe (Configurações). No modo real, ele pede ferramentas em texto (`FERRAMENTA: nome {json}`, até 4 rodadas). O custo real entra em `GET /api/usage` numa parte `global` (somada ao total). O projeto se acha por id, slug ou nome, exato ou por **palavra inteira** (o projeto "App" não casa dentro de "aplicativo"); mais de um candidato → pede para escolher; nenhum → "projeto não encontrado".
+- `listar_projetos`: o estado de cada projeto.
+- `consultar_chefe(projeto, pergunta)`: responde a partir do resumo de estado daquele projeto.
+- `consultar_custos`: custo por projeto e total.
+- `o_que_espera_por_mim`: os cartões abertos de todos os projetos.
+- `listar_especialistas`: quem os chefes podem chamar.
+- `repassar_ao_chefe(projeto, texto)`: abre um pedido de permissão em **todas** as vezes. Só com Permitir o texto chega ao chat daquele projeto, como `Recado do Armes: <texto>`.
+
+O projeto se acha por id, slug ou nome, exato ou por **palavra inteira** (o projeto "App" não casa dentro de "aplicativo"); mais de um candidato → pede para escolher; nenhum → "projeto não encontrado".
+
+O antigo chat global (um painel à parte, com rotas `/api/global`) saiu. O que foi dito nele virou a conversa "Conversa com o Armes", e o gasto antigo continua em `GET /api/usage` (`global`). Só `/api/global/artefatos/...` ficou, para abrir artefatos daquela época.
 
 ```bash
 curl -s localhost:4317/api/projects/p-1a2b3c4d/resumo
-curl -s -X POST localhost:4317/api/global/messages -H 'content-type: application/json' -d '{"text":"Como estão os projetos?"}'
 ```
 
 ## Chat: níveis, trabalhos, limite e MCP
@@ -276,7 +275,7 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 | `GET …/artefatos/:aid/exportar[?v=n]` | o HTML como anexo (`<id>-v<n>.html`) |
 
 - `GET /api/projects/:id` traz `artefatos` (resumos). Mensagens com artefato trazem `artefato: { id, projectId, titulo, versao, chars? }`.
-- Como chegam: a pessoa clica no caminho do arquivo no chat (`POST …/artefatos`), ferramenta `apresentar_artefato(caminho, titulo)` (arquivo em `artefatos/<id>/index.html`), ou bloco ` ```artefato Título ` na resposta do chat global. O bloco sai do texto e nunca aparece nos `delta`.
+- Como chegam: a pessoa clica no caminho do arquivo no chat (`POST …/artefatos`), ou o agente usa a ferramenta `apresentar_artefato(caminho, titulo)` (arquivo em `artefatos/<id>/index.html`).
 - No app de desktop, o WebRTC é tirado dos quadros dos artefatos, porque a CSP não o cobre: o preload apaga o construtor
   (`desktop/src/preload.cjs`) e o cabeçalho `Connection-Allowlist` barra a conexão (`desktop/src/artefatos.cjs`).
 - Erros: 400 (caminho ou HTML inválido), 404, 405, 409 (limite de 50 por projeto, projeto arquivado, restaurar a atual), 413 (acima de 2 MB depois de embutir CSS/JS/imagens/bibliotecas).
@@ -286,7 +285,7 @@ Páginas que os agentes apresentam (painel, tabela, gráfico), isoladas e sem re
 | Rota | O que faz |
 |---|---|
 | `GET /api/usage/mes` | o limite do mês (ver "Limite do mês") |
-| `GET /api/usage` | `{ total, global, projects: [{ id, name, archived, total, parts }] }` (`global` = chat global, só custo real) |
+| `GET /api/usage` | `{ total, global, projects: [{ id, name, archived, total, parts }] }` (`global` = gasto do antigo chat global) |
 | `GET /api/health` | `{ ok, protocol, mode: "demo"\|"live", hasKey, semChave, projects, avisos? }` (nunca a chave). `hasKey` = há uma chave que o modelo de fato usa: a enviada pelo app ou, **sem** token e fora do demo, a do ambiente. Com token (app de desktop), chaves de provedor herdadas do ambiente (`OPENROUTER_API_KEY`, `*_API_KEY`...) são ignoradas: a chave só vem pelo POST, e "remover a chave" desliga de fato o modo real. `avisos`: ex. banco corrompido guardado na subida |
 | `POST /api/config/key` | `{ key: "sk-or-..." }` só de 127.0.0.1 e **sem** `Origin` (processo principal do app); guarda só em memória → `{ ok, mode, hasKey }` |
 | `DELETE /api/config/key` | mesma regra; esquece a chave (a pessoa removeu do cofre) → `{ ok, mode, hasKey: false }` |

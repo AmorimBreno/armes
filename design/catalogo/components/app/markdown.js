@@ -1,4 +1,4 @@
-/* Armes · ArmesMarkdown: markdown mínimo e SEGURO para as mensagens da IA (chefe do projeto e chat global) e o "Visualizar" de arquivos .md.
+/* Armes · ArmesMarkdown: markdown mínimo e SEGURO para as mensagens da IA (Armes e chefes de projeto) e o "Visualizar" de arquivos .md.
    Segurança: todo o texto é escapado ANTES de qualquer marcação (HTML cru nunca passa); links só http/https (abrem fora do app,
    rel="noopener noreferrer"); imagens viram link de texto (nada remoto é carregado). Sem biblioteca externa.
    Suporta: parágrafos, quebra de linha, títulos (#..######), listas (-, *, +, 1.), citação (>), linha (---), blocos de código (```),

@@ -1,4 +1,4 @@
-/* Armes · texto em markdown (markdown.js): mensagens da IA (chefe e chat global) e "Visualizar" de arquivos .md. Só tokens; sem bordas decorativas. */
+/* Armes · texto em markdown (markdown.js): mensagens da IA (Armes e chefes) e "Visualizar" de arquivos .md. Só tokens; sem bordas decorativas. */
 .md { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-body, 1.5); }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

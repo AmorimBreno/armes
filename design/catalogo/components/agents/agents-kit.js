@@ -70,7 +70,7 @@
 
   const ROLES = [
     { id: "chefe", name: "Orquestrador", shape: "sphere", color: "--agent-ink", colorName: "Preto", tier: "heavy", model: "claude-opus-5-5", bias: ["thinking", "thinking", "reading"],
-      does: "Distribui as tarefas aos especialistas e responde ao chat global." },
+      does: "Responde pelo projeto: faz o trabalho e chama os especialistas quando a tarefa é grande." },
     { id: "planejador", name: "Planejador", shape: "triangle", color: "--agent-blue", colorName: "Azul", tier: "heavy", model: "claude-opus-5-5", bias: ["thinking", "reading", "thinking"],
       does: "Quebra o pedido em passos e monta o plano para aprovação." },
     { id: "implementador", name: "Implementador", shape: "cloud", color: "--agent-orange", colorName: "Laranja", tier: "medium", model: "claude-sonnet-5-5", bias: ["coding", "coding", "coding", "thinking"],
@@ -310,6 +310,12 @@
 
   const mountTarget = (m) => (m instanceof Element ? m : typeof m === "string" ? document.querySelector(m) : null);
 
+  /* a cor do papel, ou a do chefe deste projeto (`cor`: um nome de --chefe-*). Sem ela, o chefe é o Armes, preto */
+  function pinta(el, role, cor) {
+    if (role.id === "chefe" && /^[a-z]+$/.test(cor || "")) { el.dataset.cor = cor; el.style.setProperty("--blob", "var(--chefe-" + cor + ", var(" + role.color + "))"); }
+    else el.style.setProperty("--blob", "var(" + role.color + ")");
+  }
+
   /* ───────── Agente ───────── */
   class Agent {
     constructor(roleId, opts) {
@@ -320,7 +326,7 @@
       this.el = document.createElement("div");
       this.el.className = "ab";
       this.el.dataset.role = this.role.id;
-      this.el.style.setProperty("--blob", "var(" + this.role.color + ")");
+      pinta(this.el, this.role, opts.cor);
       if (+opts.size >= 8) this.el.style.setProperty("--ab-size", Math.round(+opts.size) + "px");
       this.el.innerHTML = svgMarkup(this.role, this.S);
       const q = (s) => this.el.querySelector(s);
@@ -828,7 +834,7 @@
     const role = roleById(roleId), S = SHAPES[role.shape];
     const el = document.createElement("div");
     el.className = "ab"; el.dataset.role = role.id;
-    el.style.setProperty("--blob", "var(" + role.color + ")");
+    pinta(el, role, o.cor);
     if (o.size) el.style.setProperty("--ab-size", o.size + "px");
     el.innerHTML = svgMarkup(role, S);
     el.querySelectorAll(".p-kb,.p-bk,.p-arms,.p-bb,.p-ex,.p-dn,.p-sw").forEach((n) => { n.style.display = "none"; });

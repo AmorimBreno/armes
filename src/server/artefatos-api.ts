@@ -11,7 +11,7 @@ import { ProjectError, type ProjectManager } from "../projects/manager.js";
  *   GET  /api/projects/:id/artefatos/:aid/conteudo?v=   HTML empacotado (text/html, com a CSP do artefato)
  *   POST /api/projects/:id/artefatos/:aid/restaurar     { versao } → versão nova igual à escolhida
  *   GET  /api/projects/:id/artefatos/:aid/exportar?v=   o mesmo HTML como anexo (download)
- *   /api/global/artefatos/...                           o mesmo para o chat global
+ *   /api/global/artefatos/...                           os do antigo chat global
  *
  * Devolve false quando a rota não é daqui.
  */
@@ -56,7 +56,7 @@ export async function artefatosApi(o: {
   try {
     art.checarEscopo(escopo);
     if (aid === undefined) {
-      only("GET", ...(escopo === GLOBAL_ESCOPO ? [] : ["POST"])); // o chat global não tem pasta de projeto
+      only("GET", ...(escopo === GLOBAL_ESCOPO ? [] : ["POST"])); // o antigo chat global não tem pasta de projeto
       if (method === "POST") json(res, 200, art.registrarPagina(escopo, (await o.body()).caminho));
       else json(res, 200, { artefatos: art.lista(escopo) });
       return true;

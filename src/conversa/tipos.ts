@@ -657,6 +657,8 @@ export interface HostConversa {
   desktop?: CapacidadesDesktop;
   web?: CapacidadesWeb;
   mcpChat?: McpDoChat;
+  /** ferramentas a mais do agente principal (as do Armes, nas conversas fora de projeto) */
+  extras?(): ExtraTool[];
   /** pasta com os textos do Chefe (agentes/_chefe) */
   textosDoChefe?: string;
   /** rodar os testes antes da primeira gravação, para saber o que já falhava (seção 5.1, item 4) */

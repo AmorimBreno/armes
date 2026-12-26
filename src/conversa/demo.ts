@@ -292,6 +292,28 @@ function mandarLista(ctx: Context, { pedido, chamadas }: Passado): Reply | undef
   return conta ? `Pronto. ${conta}` : `A lista não rodou: ${feita.resultado.replace(/^erro:\s*/, "").split("\n")[0]}`;
 }
 
+/** O Armes, fora de projeto: pergunta sobre os projetos vira a ferramenta que responde, e recado a um chefe vira o cartão. */
+function dosProjetos(pedido: string, chamadas: Passado["chamadas"]): Reply | undefined {
+  const recado = /\b(?:diga|peça|peca|avise|mande|repasse)\b.*?\bchefe\s+d[aeo]\s+(?:projeto\s+)?([^:]+?)\s*:\s*([\s\S]+)/i.exec(pedido);
+  const estado = /\bcomo\s+(?:está|esta|anda|vai)\s+(?:o\s+|a\s+)?(?:projeto\s+)?([^?.!]+)/i.exec(pedido);
+  const chamada: { nome: string; args: Record<string, string> } | undefined = recado
+    ? { nome: "repassar_ao_chefe", args: { projeto: recado[1], texto: recado[2].trim() } }
+    : /espera(?:ndo)? por mim|pend[eê]ncias/i.test(pedido)
+      ? { nome: "o_que_espera_por_mim", args: {} }
+      : /\bcust(?:o|os|ou|aram)\b|\bgast(?:ei|o|os)\b/i.test(pedido)
+        ? { nome: "consultar_custos", args: {} }
+        : /\b(?:meus|quais|os) projetos\b/i.test(pedido)
+          ? { nome: "listar_projetos", args: {} }
+          : estado
+            ? { nome: "consultar_chefe", args: { projeto: estado[1].trim() } }
+            : undefined;
+  if (!chamada) return undefined;
+  const feita = chamadas.findLast((c) => c.name === chamada.nome);
+  if (!feita) return fauxToolCall(chamada.nome, chamada.args);
+  if (/^erro: requer aprovação/.test(feita.resultado)) return "Não mandei o recado: ele não foi permitido.";
+  return feita.resultado.replace(/^(?:ok|erro):\s*/, "").replace(/ \(p-[0-9a-z]+\)/g, "").replace(/^./, (c) => c.toUpperCase());
+}
+
 /** Roteiro do agente principal. */
 export function roteiroPrincipal(ctx: Context): Reply {
   const p = passado(ctx);
@@ -351,6 +373,9 @@ export function roteiroPrincipal(ctx: Context): Reply {
     if (ferramentas.has("tarefas") && feitas("tarefas").length < 2) return [fauxText("Confiro o que voltou."), fauxToolCall("tarefas", { itens: [...alvos.map((a) => ({ texto: `Trabalho de ${a}`, estado: "feito" })), { texto: "Conferir o resultado", estado: "feito" }] })];
     return `Pronto. ${resumo}`;
   }
+
+  const projetos = ferramentas.has("listar_projetos") ? dosProjetos(pedido, chamadas) : undefined;
+  if (projetos) return projetos;
 
   if (ACAO.test(pedido) && ferramentas.has("write_file")) {
     const comOnly = /\[demo:only\]/.test(pedido);

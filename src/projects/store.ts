@@ -6,6 +6,7 @@ import type { BotaoTrabalho, CartaoConversa, Contrato, Nivel, Recibo } from "../
 import { comFalha, type Falha } from "../core/falhas.js";
 import type { PermissionMode } from "../core/types.js";
 import type { PlataformaProjeto, TipoProjeto } from "../workbench/plataformas.js";
+import type { CorDoChefe } from "./chefe.js";
 
 /**
  * Persistência dos projetos (tabelas `projects`, `project_messages`, `project_events`, `project_boards`) no mesmo
@@ -56,26 +57,24 @@ export interface ProjectRow {
   updatedAt: number;
   archived: boolean;
   permissionMode: PermissionMode;
-  /** chefe do projeto: instruções do usuário somadas ao prompt padrão do chefe (src/projects/chefe.ts) */
-  chefe?: { instrucoes?: string; conselho?: boolean };
+  /** chefe do projeto: a cor dele e as instruções do usuário, somadas ao prompt padrão (src/projects/chefe.ts) */
+  chefe?: { instrucoes?: string; conselho?: boolean; cor?: CorDoChefe };
 }
 
 /** Tipos de pergunta que o app ainda responde. Os outros, de versões antigas, são fechados ao abrir (ProjectManager). */
-export const TIPOS_DE_PERGUNTA = ["permission", "question", "relay", "portao", "limite", "plano", "mcp", "ultracode"] as const;
+export const TIPOS_DE_PERGUNTA = ["permission", "question", "portao", "limite", "plano", "mcp", "ultracode"] as const;
 
 /** Pergunta aberta: permissão de ferramenta, pergunta do chefe ou de um especialista, ou um dos cartões do chat. */
 export interface Ask {
   q: string;
   opts: string[];
   picked: string | null;
-  /** portao = confiar na pasta aberta; relay = repasse do chat global */
+  /** portao = confiar na pasta aberta */
   kind: (typeof TIPOS_DE_PERGUNTA)[number];
   /** alguém está parado esperando esta resposta */
   pending?: boolean;
   /** id do pedido na conversa, ou `confiar-pasta` */
   ref?: string;
-  /** relay (chat global): projeto e texto que vão para o chefe do projeto se o usuário confirmar */
-  relay?: { projeto: string; texto: string };
   /** cartões do chat por nível (kind de mesmo nome) */
   limite?: CartaoConversa["limite"];
   plano?: CartaoConversa["plano"];
@@ -377,6 +376,18 @@ export class ProjectStore {
   getMessage(projectId: string, id: string): ProjectMessage | undefined {
     const r = this.db.prepare("SELECT payload FROM project_messages WHERE project_id = ? AND id = ?").get(projectId, id) as any;
     return r ? comFalha(JSON.parse(r.payload) as ProjectMessage) : undefined;
+  }
+
+  /** Leva a conversa inteira de um id para outro, com a ordem que tinha. */
+  moverConversa(de: string, para: string) {
+    this.db.exec("BEGIN");
+    try {
+      for (const t of ["project_messages", "project_events"]) this.db.prepare(`UPDATE ${t} SET project_id = ? WHERE project_id = ?`).run(para, de);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   // ---------------------------------------------------------------- eventos do projeto (SSE com Last-Event-ID)

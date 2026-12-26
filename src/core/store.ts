@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 /** Prefixo das sessões que o fluxo de bancadas gravava por projeto. Só existe em bancos antigos. */
 export const PROJECT_SESSION_PREFIX = "projeto:";
 
-/** Gasto do chat global (tabela `sessions`), no mesmo arquivo SQLite dos projetos. */
+/** Gasto do antigo chat global (tabela `sessions`), no mesmo arquivo SQLite dos projetos. */
 export class Store {
   private db: DatabaseSync;
 

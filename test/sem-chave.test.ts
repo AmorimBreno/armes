@@ -40,7 +40,6 @@ test("sem chave e sem demo explícito: nada de resposta simulada, tudo que preci
 
     for (const [m, path, body] of [
       ["POST", `/api/projects/${p.json.id}/messages`, { text: "oi" }],
-      ["POST", "/api/global/messages", { text: "como estão os projetos?" }],
     ] as const) {
       const r = await http(srv.port, m, path, body);
       assert.equal(r.status, 409, path);

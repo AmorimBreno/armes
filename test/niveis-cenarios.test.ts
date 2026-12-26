@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test, type TestContext } from "node:test";
 import type { AcaoTrabalho, EstadoTrabalho, Nivel, Recibo } from "../src/conversa/tipos.js";
-import { LlmAbortError } from "../src/core/llm.js";
 import type { ProjectMessage } from "../src/projects/store.js";
 import { startServer } from "../src/server/server.js";
 
@@ -502,7 +501,7 @@ test("banco de antes dos níveis: o projeto antigo abre com a conversa, no níve
 
 // ---------------------------------------------------------------- fechar com outra coisa trabalhando
 
-test("fechar com o chat global e um projeto respondendo: os dois param antes de o banco fechar", async (t) => {
+test("fechar com um chat solto e um projeto respondendo: os dois param antes de o banco fechar", async (t) => {
   const erros = t.mock.method(console, "error", () => {});
   const soltos: unknown[] = [];
   const anotar = (e: unknown) => void soltos.push(e);
@@ -511,18 +510,16 @@ test("fechar com o chat global e um projeto respondendo: os dois param antes de 
   ritmo(true);
   t.after(() => ritmo());
   const a = await app(t);
-  // no demo o chat global responde na hora: aqui ele fica à espera do modelo, como na vida real
-  const global = a.srv.projects.global as unknown as { abort: AbortController; responder(): Promise<void> };
-  global.responder = () => new Promise((_, falha) => global.abort.signal.addEventListener("abort", () => setTimeout(() => falha(new LlmAbortError(undefined!)), 50)));
-  await a.certo("POST", "/api/global/messages", { text: "como estão os projetos?" });
+  const chat = await a.certo("POST", "/api/projects/conversas", { tipo: "chat" });
+  await a.certo("POST", `/api/projects/${chat.id}/messages`, { text: "como estão os projetos?" });
   const p = await a.criar();
   await p.enviar("crie a soma");
   const conversas = (a.srv.projects as unknown as { conversas: { ocupada(id: string): boolean } }).conversas;   // depois de fechar não dá para perguntar ao banco
-  assert.deepEqual([a.srv.projects.global.isBusy, conversas.ocupada(p.id)], [true, true]);
+  assert.deepEqual([conversas.ocupada(chat.id), conversas.ocupada(p.id)], [true, true]);
   await a.fechar();
-  assert.deepEqual([a.srv.projects.global.isBusy, conversas.ocupada(p.id)], [false, false]);
+  assert.deepEqual([conversas.ocupada(chat.id), conversas.ocupada(p.id)], [false, false]);
   await new Promise((ok) => setTimeout(ok, 100));
   assert.deepEqual([soltos, erros.mock.calls.map((c) => String(c.arguments[0])).filter((x) => !/ExperimentalWarning/.test(x))], [[], []]);
   const b = await app(t, a.raiz);
-  assert.ok((await b.certo("GET", "/api/global")).messages.some((m: ProjectMessage) => /interrompido/.test(m.t)), "o que ficou pela metade é dito");
+  assert.ok((await b.certo("GET", `/api/projects/${chat.id}`)).messages.some((m: ProjectMessage) => /app (foi )?fech|interromp/i.test(m.t)), "o que ficou pela metade é dito");
 });

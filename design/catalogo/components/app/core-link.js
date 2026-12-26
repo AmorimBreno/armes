@@ -30,8 +30,7 @@
     const NO_CORE = DESK ? "O núcleo do Armes não subiu quando o app abriu." : "Esta janela não está ligada ao núcleo do Armes. Abra o Armes pelo atalho do aplicativo de desktop.";
     AD.conn = { state: "down", error: NO_CORE, fatal: !!restartCore };
     const done = () => Promise.resolve(null);
-    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null, global: null, restartCore, quitApp };
-    AD.global = { loaded: false, busy: false, messages: [], projetos: [], custo: 0, error: NO_CORE };
+    AD.core = { base: null, boot() { AD.emit("conn", AD.conn); return done(); }, refresh: done, health: done, openProject: done, boards: null, restartCore, quitApp };
     return;
   }
   const token = DESK && typeof DESK.coreToken === "string" && DESK.coreToken ? DESK.coreToken : null;
@@ -155,7 +154,7 @@
   function soltarVivas(p) { for (let i = p.messages.length - 1; i >= 0; i--) if (p.messages[i].streaming) p.messages.splice(i, 1); }
   /* projeto ou conversa (conversas.js): de quem ela é e em que pasta está */
   function deOnde(p, raw) {
-    p.tipo = raw.tipo || "projeto"; p.pai = raw.pai || null; p.projetoNome = raw.projetoNome || ""; p.pasta = raw.pasta || ""; p.pastaNome = raw.pastaNome || "";
+    p.tipo = raw.tipo || "projeto"; p.pai = raw.pai || null; p.projetoNome = raw.projetoNome || ""; p.pasta = raw.pasta || ""; p.pastaNome = raw.pastaNome || ""; p.cor = (raw.chefe && raw.chefe.cor) || "";
     p.updatedTs = raw.updatedAt || p.updatedTs;
   }
   function adopt(raw) {
@@ -828,77 +827,6 @@
   let saldoEm = 0, saldoP = null;
   AD.core = core;
 
-  /* ───────── chat global (fora dos projetos: GET/POST /api/global/*, SSE /api/global/events) ─────────
-     AD.global guarda a conversa (sobrevive à troca de tela: o painel lê daqui). O SSE só abre quando o painel abre pela
-     primeira vez e continua aberto (retoma com ?after= o último seq visto). Evento do barramento: 'global' ({ kind, msg? }). */
-  const glob = AD.global = { loaded: false, busy: false, messages: [], projetos: [], pendencias: [], custo: 0, error: null };
-  let ges = null, gSeq = 0, gTries = 0, gRetry = 0;
-  const gEmit = (kind, msg) => AD.emit("global", { kind, msg });
-  function gUpsert(m) {
-    if (!m || !m.id) return null;
-    let o = glob.messages.find((x) => x.id === m.id);
-    if (!o && m.from === "me") o = glob.messages.find((x) => x.local && x.t === m.t);
-    if (o) { Object.keys(o).forEach((k) => { if (!(k in m)) delete o[k]; }); Object.assign(o, m); }
-    else { o = m; glob.messages.push(o); }
-    return o;
-  }
-  function gOpen() {
-    if (ges) return;
-    const q = new URLSearchParams(); if (gSeq) q.set("after", String(gSeq)); if (token) q.set("token", token);
-    try { ges = new EventSource(base + "/api/global/events?" + q.toString()); } catch (e) { return gLater(); }
-    ges.onopen = () => { gTries = 0; };
-    ges.onmessage = (ev) => {
-      let e; try { e = JSON.parse(ev.data); } catch (x) { return; }
-      if (e.seq) { if (e.seq <= gSeq) return; gSeq = e.seq; }
-      if (e.type === "message") { const o = gUpsert(e.message); if (o) gEmit("message", o); }
-      else if (e.type === "state") { glob.busy = !!e.busy; gEmit("state"); if (!e.busy) gLoad(); }   // terminou: relê o cartão dos projetos
-      else if (e.type === "usage") { glob.custo = +e.custo || 0; gEmit("state"); }
-    };
-    ges.onerror = () => { gLater(); };
-  }
-  function gLater() {
-    if (ges) { ges.onmessage = ges.onerror = ges.onopen = null; ges.close(); ges = null; }
-    clearTimeout(gRetry); if (dead) return;   // núcleo parado de vez: volta a abrir quando ele reiniciar
-    gRetry = setTimeout(gOpen, [1000, 2000, 4000, 8000, 15000][Math.min(gTries++, 4)]);
-  }
-  async function gLoad() {
-    try {
-      const v = await call("GET", "/api/global");
-      glob.projetos = Array.isArray(v.projetos) ? v.projetos : [];
-      glob.pendencias = Array.isArray(v.pendencias) ? v.pendencias : [];
-      glob.busy = !!v.busy; glob.custo = +v.custo || 0;
-      const local = glob.messages.filter((m) => m.local);
-      glob.messages.length = 0; (v.messages || []).forEach((m) => glob.messages.push(m)); local.forEach((m) => { if (!glob.messages.some((x) => x.from === "me" && x.t === m.t)) glob.messages.push(m); });
-      glob.loaded = true; glob.error = null;   // o SSE que abrir depois repassa o histórico: upsert por id, nada duplica
-    } catch (e) { glob.error = e.message; if (e.offline) setConn("down", e.message); }
-    gEmit("sync");
-    return glob;
-  }
-  core.global = {
-    /** primeira abertura do painel: carrega a conversa e liga o SSE */
-    async open() { const r = await gLoad(); gOpen(); return r; },
-    refresh: gLoad,
-    async pendencias() {
-      const r = await call("GET", "/api/global/pendencias");
-      glob.pendencias = Array.isArray(r && r.pendencias) ? r.pendencias : [];
-      gEmit("sync");
-      return glob.pendencias;
-    },
-    async send(text) {
-      const m = { from: "me", t: text, local: true, ts: Date.now() };
-      glob.messages.push(m); glob.busy = true; gEmit("message", m);
-      try { return await call("POST", "/api/global/messages", { text }); }
-      catch (e) { m.failed = true; m.error = e.message; glob.busy = false; gEmit("message", m); throw e; }
-    },
-    async decide(m, answer) {
-      const a = m && m.ask; if (!a) return null;
-      const before = a.picked; a.picked = answer; gEmit("message", m);
-      try { return await call("POST", "/api/global/decision", { messageId: m.id, answer }); }
-      catch (e) { a.picked = before; gEmit("message", m); throw e; }
-    },
-    stop() { return call("POST", "/api/global/stop", {}); },
-  };
-
   /* criar projeto (Novo projeto): devolve uma Promise com o projeto do núcleo */
   AD.create = async function ({ name, kind, plataformas, designSystemCompartilhado, summary, nivel }) {
     const body = { name, summary: summary || "" };
@@ -918,13 +846,12 @@
   /* estado real do núcleo (processo principal): "down" = parou de vez (o reinício automático já foi gasto); "restarted" = voltou */
   if (DESK && typeof DESK.onCoreStatus === "function") DESK.onCoreStatus((s) => {
     if (!s) return;
-    if (s.state === "down") { dead = true; closeStream(); clearTimeout(gRetry); if (ges) { ges.onmessage = ges.onerror = ges.onopen = null; ges.close(); ges = null; } setConn("down"); }
+    if (s.state === "down") { dead = true; closeStream(); setConn("down"); }
     else if (s.state === "restarted" || s.state === "up") {
-      const was = dead; dead = false; tries = 0; gTries = 0;
+      const was = dead; dead = false; tries = 0;
       if (!AD.ready) { boot(); return; }
       setConn("ok"); refresh(); health();
       if (esPid && (was || !es)) openStream();
-      if (was && glob.loaded) { gLoad(); gOpen(); }
     }
   });
   boot();

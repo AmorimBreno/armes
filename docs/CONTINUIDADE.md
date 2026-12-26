@@ -33,7 +33,7 @@ marcos, dois revisores de fabricantes diferentes e conferente; trabalho salvo, l
 catálogo de MCP, busca na web; páginas do `designer` abertas pelo chat.
 
 **E7 feita em 26/12/2026:** o dono mandou apagar o fluxo de bancadas e os projetos de teste, sem esperar a medição. Todo projeto agora é o chat
-(Chefe e especialistas). O chat global usa o modelo do Chefe e não fala mais em bancadas. O roteador antigo ficou em `bench/commander/`.
+(Chefe e especialistas). Fora de projeto quem responde é o próprio Armes, e cada projeto tem o seu chefe, com uma cor; o painel do chat global saiu em 26/12/2026. O roteador antigo ficou em `bench/commander/`.
 Os projetos de teste e o banco antigo foram apagados de vez, a pedido dele; os gastos do mês continuam contando.
 
 **Está tudo em commit**, sem agente rodando: as ondas 0 a 7, a revisão final e os consertos dela. Três agentes que não escreveram os consertos
