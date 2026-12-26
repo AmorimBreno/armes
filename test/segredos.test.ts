@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { ensureGitignore } from "../src/projects/manager.js";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -60,13 +62,18 @@ test("o .env preenchido durante o trabalho não vai no diff que o projeto entreg
     const r = await fetch(`http://127.0.0.1:${srv.port}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Loja", kind: "web", modo: "conversa" }) });
     const p = (await r.json()) as { id: string; slug: string };
     const { h } = (srv.projects as unknown as { conversas: { conversa(id: string): { h: HostConversa } } }).conversas.conversa(p.id);
-    const foto = await h.snapshot("antes");
-    writeFileSync(join(dir, "projetos", p.slug, ".env"), "DATABASE_URL=postgres://u:s3nha@h/db\n");
-    writeFileSync(join(dir, "projetos", p.slug, "a.ts"), "export const x = 1;\n");
-    const diff = (await h.diff(foto!)) ?? "";
-    assert.match(diff, /export const x = 1/);
-    assert.match(diff, /b\/\.env\n@@ -0,0 \+0,0 @@ arquivo de segredo: mudou, conteúdo oculto/);
-    assert.doesNotMatch(diff, /s3nha/);
+    const pasta = join(dir, "projetos", p.slug);
+    // projeto novo: o .gitignore que o app cria já deixa o .env de fora; com a regra trocada pela pessoa, o diff traz só o nome
+    for (const [regra, senha, mostra] of [["", "s3nha1", false], ["!.env\n", "s3nha2", true]] as const) {
+      if (regra) writeFileSync(join(pasta, ".gitignore"), regra);
+      const foto = await h.snapshot("antes");
+      writeFileSync(join(pasta, ".env"), `DATABASE_URL=postgres://u:${senha}@h/db\n`);
+      writeFileSync(join(pasta, "a.ts"), `export const x = "${mostra}";\n`);
+      const diff = (await h.diff(foto!)) ?? "";
+      assert.match(diff, new RegExp(`export const x = "${mostra}"`));
+      assert.equal(/b\/\.env\n@@ -0,0 \+0,0 @@ arquivo de segredo: mudou, conteúdo oculto/.test(diff), mostra, diff);
+      assert.doesNotMatch(diff, /s3nha/);
+    }
   } finally {
     await srv.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -122,4 +129,32 @@ test("publicar com fly e falar com banco em outro servidor perguntam; banco dest
   for (const c of ["fly deploy", "stripe listen", "psql -h db.exemplo.com -c 'select 1'", "mysql --host=10.0.0.5 x", "mysql -hdb.exemplo.com x", "redis-cli -h cache.exemplo.com ping"]) assert.equal(acao(c), "ask", c);
   for (const c of ["psql postgres://u:s@db.exemplo.com:5432/x", "mongosh mongodb+srv://c.exemplo.net/x"]) assert.notEqual(acao(c), "allow", c);
   for (const c of ["psql -c 'select 1' loja", "psql -h localhost loja", "mysql -h 127.0.0.1 x", "redis-cli ping"]) assert.equal(acao(c), "allow", c);
+});
+
+test(".gitignore do projeto: a senha fica fora do repositório, o modelo sem senha entra, e a regra que a pessoa já tinha fica", () => {
+  const dir = mkdtempSync(join(tmpdir(), "armes-ignora-"));
+  const ignorado = (arquivo: string) => {
+    try {
+      execFileSync("git", ["check-ignore", "-q", arquivo], { cwd: dir });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    writeFileSync(join(dir, ".gitignore"), "node_modules/");
+    ensureGitignore(dir);
+    const primeiro = readFileSync(join(dir, ".gitignore"), "utf8");
+    assert.deepEqual([".env", ".env.local", "api/.env", ".env.example", ".env.exemplo", "node_modules/x", ".armes/x"].map(ignorado), [true, true, true, false, false, true, true]);
+    ensureGitignore(dir);
+    assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), primeiro, "não repete as linhas");
+    for (const dela of [".env", "/.env.local", "*.env", "!.env", "**/.env"]) {
+      writeFileSync(join(dir, ".gitignore"), `${dela}\n`);
+      ensureGitignore(dir);
+      assert.doesNotMatch(readFileSync(join(dir, ".gitignore"), "utf8"), /^\.env\*$/m, dela);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

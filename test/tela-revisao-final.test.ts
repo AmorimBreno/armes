@@ -200,6 +200,7 @@ test("painel Agentes: a mensagem mostra o estado do recibo e o pedido da pessoa;
   assert.equal(diz({ estado: "parcial", trabalho: "concluido" }), "Concluído");
   assert.equal(diz({ estado: "ok", trabalho: "esperando_plano" }), "Esperando você");
   assert.equal(diz({ estado: "parcial", continuou: true }), "Continuou");
+  assert.equal(diz({ estado: "ok", trabalho: "concluido", emParte: true }), "Concluído em parte");
   assert.equal(diz({ estado: "parcial" }), "Parcial", "especialista e registro antigo seguem o estado deles");
   assert.equal(diz({ estado: "rodando" }, true), "Esperando você");
   assert.equal(AgentesView.tituloDe({ titulo: "Crie um site", pedido: { texto: "outro" } }), "Crie um site");

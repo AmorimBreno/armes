@@ -6516,6 +6516,8 @@ export function ensureGitignore(dir: string) {
   const faltam: string[] = [];
   if (!linhas.some((l) => /^\/?\.armes\/?$/.test(l))) faltam.push(".armes/");
   if (!linhas.some((l) => /^\/?\.scratch\/?$/.test(l))) faltam.push(".scratch/");
+  // a senha do projeto não vai para o repositório; o modelo sem senha vai. Quem já escreveu uma regra para o .env fica com a dela
+  if (!linhas.some((l) => /^!?(\/|\*\*\/)?(\*?\.env|\*\.env)\b/.test(l))) faltam.push(".env*", "!.env.example", "!.env.exemplo", "!.env.sample", "!.env.template");
   if (!faltam.length) return;
   writeFileSync(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${faltam.join("\n")}\n`);
 }

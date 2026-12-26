@@ -19,6 +19,7 @@
   function situacao(no, esperando) {
     if (no.continuou) return ["paused", "Continuou"];
     if (no.estado === "rodando" && esperando) return ["waiting", "Esperando você"];
+    if (no.trabalho === "concluido" && no.emParte) return ["waiting", "Concluído em parte"];
     return TRABALHO[no.trabalho] || ESTADO[no.estado] || ESTADO.parado;
   }
   const VERBO = { read_file: "leu", write_file: "gravou", edit_file: "editou", list_dir: "olhou a pasta", bash: "rodou", delegar: "chamou", perguntar: "perguntou", tarefas: "atualizou a lista de tarefas", usar_skill: "carregou o guia", entregar: "entregou",

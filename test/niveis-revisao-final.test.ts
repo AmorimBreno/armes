@@ -556,6 +556,36 @@ test("mudança no plano escrita enquanto a execução dele ainda fecha: fica no 
   assert.match(c.leu("critico-plano", 2), /quero em centavos/);
 });
 
+test("o que a pessoa escreve enquanto o Chefe planeja entra no plano que abre, e não vira outro trabalho", async () => {
+  for (const saldo of [true, false]) {
+    let teto: string | undefined;
+    const roteiro = chefe([[plano()], [plano()]], semDefeito);
+    const c: Chat = chat({ teto: () => teto, roteiro: (a, ctx, n, spec) => {
+      if (a === "principal" && n === 1) {
+        assert.equal(c.conv.enviar("quero também o CPF").queued, true);
+        c.conv.enviar("e o telefone", { imagens: FOTO, anexos: ["referencias/pix.png"] });
+      }
+      if (a === "critico-plano" && !saldo) teto = "O teto do projeto foi atingido";
+      return roteiro(a, ctx, n, spec);
+    } });
+    await c.falar("crie o cadastro");
+    await c.fim();
+    const minhas = falas(c).map((f) => [f.t, f.entendida, f.queued]);
+    if (!saldo) {
+      // sem saldo o plano continua aberto, e nada do que ela escreveu some
+      assert.deepEqual([c.t().estado, c.t().plano!.versao, c.conv.esperaCartao(cartao(c).id)], ["esperando_plano", 1, true], c.textos());
+      assert.deepEqual(minhas.map((m) => m[0]), ["crie o cadastro", "quero também o CPF", "e o telefone"]);
+      continue;
+    }
+    assert.deepEqual([trabalhos(c), c.t().estado, c.t().plano!.versao], [1, "esperando_plano", 2], c.textos());
+    assert.deepEqual(minhas, [["crie o cadastro", undefined, undefined], ["quero também o CPF", "plano", undefined], ["e o telefone", "plano", undefined]]);
+    const leu = JSON.stringify(c.chamadas.principal.at(-1)!.messages);
+    assert.match(leu, /Mudança pedida no plano: quero também o CPF\\n\\ne o telefone/);
+    assert.match(leu, new RegExp(imagem));
+    assert.match(c.leu("critico-plano", 2), /quero também o CPF/);
+  }
+});
+
 test("a imagem mandada com a resposta não se perde: sem saldo na vez dela, ou com o app fechado, o caminho fica no pedido", async () => {
   const anexos = ["referencias/b.png"];
   let teto: string | undefined;

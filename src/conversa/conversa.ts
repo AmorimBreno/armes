@@ -346,7 +346,7 @@ export class Conversa {
     return this.receber(texto, extra);
   }
 
-  private receber(texto: string, extra: Parameters<Conversa["enviar"]>[1] & Pick<NaFila, "continua" | "trabalho" | "escrito" | "fala" | "entendida" | "noPedido"> = {}): ReturnType<Conversa["enviar"]> {
+  private receber(texto: string, extra: Parameters<Conversa["enviar"]>[1] & Pick<NaFila, "continua" | "trabalho" | "escrito" | "fala" | "entendida" | "noPedido"> & { id?: string } = {}): ReturnType<Conversa["enviar"]> {
     if (extra.escolha) this.escolha = { ...extra.escolha };
     const direta = extra.continua ? undefined : [...this.cartoes.abertos.entries()].find(([, c]) => c.tipo === "especialista");
     if (direta) {
@@ -362,7 +362,7 @@ export class Conversa {
     const noCartao = this.respostaEscrita(texto, extra);
     if (noCartao) return noCartao;
     const m: NaFila = {
-      id: randomUUID(),
+      id: extra.id ?? randomUUID(),
       texto,
       ...(extra.imagens?.length ? { imagens: extra.imagens } : {}),
       ...(extra.anexos?.length ? { anexos: extra.anexos } : {}),
@@ -1180,12 +1180,33 @@ export class Conversa {
     // a mudança do contrato chegou depois do último turno: com o trabalho acabado, ela vira o próximo
     const mudar = t.estado === "concluido" || t.estado === "nao_concluido" ? tirarAvisos(ctx, MUDAR_CONTRATO) : [];
     if (mudar.length) this.porFila([{ id: randomUUID(), texto: mudar.join("\n\n"), nivel: t.nivel, interna: true, aviso: this.avisoDaCorrecao(t) }, ...this.fila]);
-    if (this.suspensa) return;
+    if (this.suspensa || this.juntarNoPlano(t)) return;
     const [prox, ...resto] = this.fila;
     if (!prox) return;
     this.porFila(resto);
     this.mostrar(prox);
     this.iniciar(this.rodar(prox));
+  }
+
+  /** O que a pessoa escreveu enquanto o Chefe planejava é mudança no plano que acabou de abrir, e não um pedido à parte, pago. */
+  private juntarNoPlano(t: TrabalhoSalvo): boolean {
+    const id = t.etapa === "aprovar" && t.cartao?.kind === "plano" ? t.cartao.id : undefined;
+    const antes = this.fila;
+    const dela = id && this.cartoes.abertos.has(id) ? antes.filter((m) => !m.trabalho && !m.interna && !m.ultracode) : [];
+    const ultima = dela.at(-1);
+    if (!id || !ultima) return false;
+    const texto = dela.map((m) => m.texto).join("\n\n");
+    const imagens = dela.flatMap((m) => m.imagens ?? []), anexos = dela.flatMap((m) => m.anexos ?? []);
+    this.porFila(antes.filter((m) => !dela.includes(m)));
+    const r = this.responderPlano(t.id, { escolha: OPCOES_PLANO.mudar, texto }, { ...(imagens.length ? { imagens } : {}), ...(anexos.length ? { anexos } : {}), id: ultima.id, fala: ultima.texto, entendida: "plano" });
+    if ("erro" in r) {
+      // sem saldo, por exemplo: seguem na fila, e cada uma diz por que não começou
+      this.porFila(antes);
+      return false;
+    }
+    for (const m of dela) if (m !== ultima) this.mostrar({ ...m, entendida: "plano" });
+    this.cartoes.fechar(id, OPCOES_PLANO.mudar, texto);
+    return true;
   }
 
   /** Um laço do Chefe: do pedido até ele encerrar, perguntar ou bater num limite. */
@@ -2048,7 +2069,7 @@ export class Conversa {
   }
 
   /** O que a pessoa respondeu no cartão do plano. Com `erro`, ele continua aberto. */
-  private responderPlano(id: string, r: RespostaAoPlano, mais: Pick<NaFila, "imagens" | "anexos" | "fala" | "entendida"> = {}): { erro: string } | { plano?: TrabalhoSalvo["plano"]; enviada?: ReturnType<Conversa["enviar"]> } {
+  private responderPlano(id: string, r: RespostaAoPlano, mais: Pick<NaFila, "imagens" | "anexos" | "fala" | "entendida"> & { id?: string } = {}): { erro: string } | { plano?: TrabalhoSalvo["plano"]; enviada?: ReturnType<Conversa["enviar"]> } {
     const t = this.ler(id);
     if (!t?.plano || t.etapa !== "aprovar") return { erro: "este plano não espera mais resposta" };
     if (r.escolha === OPCOES_PLANO.parar) {

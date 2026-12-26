@@ -619,11 +619,11 @@ export class ConversasDoProjeto {
    * Em cada raiz, o pedido da pessoa e em que pé está o trabalho dele: a volta por um botão começa com um texto do app. Só a última
    * execução de cada trabalho diz o estado; as de antes dizem que ele continuou. Medição não tem trabalho.
    */
-  private comTrabalho<T extends { mensagem: string }>(pid: string, raizes: T[]): (T & { titulo?: string; trabalho?: EstadoTrabalho; continuou?: true })[] {
+  private comTrabalho<T extends { mensagem: string }>(pid: string, raizes: T[]): (T & { titulo?: string; trabalho?: EstadoTrabalho; emParte?: true; continuou?: true })[] {
     const de = new Map(this.p.trabalhos.listar(pid, 200).flatMap((t) => t.mensagens.map((m) => [m, t] as const)));
     return raizes.map((r) => {
       const t = de.get(r.mensagem);
-      return t ? { ...r, titulo: pedidoDaPessoa(t), ...(t.mensagens.at(-1) === r.mensagem ? { trabalho: t.estado } : { continuou: true as const }) } : r;
+      return t ? { ...r, titulo: pedidoDaPessoa(t), ...(t.mensagens.at(-1) === r.mensagem ? { trabalho: t.estado, ...(t.recibo?.emParte ? { emParte: true as const } : {}) } : { continuou: true as const }) } : r;
     });
   }
 
