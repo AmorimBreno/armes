@@ -38,9 +38,10 @@ Os relatos da revisão estão em `roteiros/segunda-conta/rodada-3/` (`revisao-nu
 
 **Aberto, para quem continuar:** só defeitos menores e o que ninguém testou, em [NAO-CONFERIDO.md](NAO-CONFERIDO.md).
 
+**No GitHub:** a `main` foi enviada em 26/12/2026 até `bcdd819`, com o ok do dono. O repositório é público. Cada envio novo pede outro ok.
+
 **Espera o dono:**
 
-- push para o GitHub;
 - uma verba para a primeira medição com modelo real. Até aqui nenhum modelo real rodou nos níveis novos;
 - a E7 (apagar o fluxo antigo), só depois da medição;
 - `docker` e `gh`: hoje o chat recusa sem perguntar. Sugestão: pedir ok, como já faz com rede e instalação;
